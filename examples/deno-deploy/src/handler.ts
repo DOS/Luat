@@ -17,7 +17,7 @@ import {
   type WebhookEvent,
 } from "./webhook.ts";
 
-export const APP_VERSION = "0.33.0";
+export const APP_VERSION = "0.34.0";
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const CATALOG_QUERY_MAX_LEN = 160;
 const MAX_JSON_API_BODY_BYTES = 64 * 1024; // 64 KiB

@@ -61,6 +61,8 @@ var (
 		"subscribe_changes",
 		"check_business_risk",
 		"check_invoice_vendor_risk",
+		"search_hs_codes",
+		"get_hs_tariff",
 		"assess_regulatory_impact",
 		"search_precedents",
 		"get_precedent",
@@ -496,7 +498,7 @@ Usage:
 
 Subcommands:
   doctor      Verify SDK/Go runtime, URL safety, API key (redacted), REST /health, and MCP tools/list
-  mcp-test    Run MCP 2025-03-26 initialize, tools/list (18 tools), and safe read-only tools/call (--mock supported)
+  mcp-test    Run MCP 2025-03-26 initialize, tools/list (20 tools), and safe read-only tools/call (--mock supported)
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates (--validate-id, --check-url)
   catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings
 
@@ -1102,7 +1104,7 @@ func runDoctor(ctx context.Context, args []string, ioCtx cliIO) int {
 		}
 	}
 
-	// 5. MCP initialize + tools/list (18 tools) check
+	// 5. MCP initialize + tools/list (20 tools) check
 	if mode == "offline" {
 		report.Checks = append(report.Checks, doctorCheckResult{
 			Name:   "mcp_health",

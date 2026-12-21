@@ -22,9 +22,9 @@ Drop-in `CLAUDE.md` / `AGENTS.md` instructions for AI coding agents working with
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6); normalize via NFD diacritic stripping (`Đ`/`đ` -> `d`).
 4. **Required Citation Output Fields:** Every cited provision must surface `doc_number`, `node_uri`, immutable `uuidv7` `version_id`, `effectiveness_at_date` + `valid_range`, `official_url`, and any `silver` `quality_tier` / `warnings` caveats.
 
-## 3. Exact 18 MCP Tools (`mcp/tools.json`)
+## 3. Exact 20 MCP Tools (`mcp/tools.json`)
 
-Only call or document these exact 18 canonical tools:
+Only call or document these exact 20 canonical tools:
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` — Never combine `province` with `scope: "central"`.
 2. `get_article(node_uri, as_of_date?)` — Exact clause/article, hierarchy breadcrumbs, and active amendments.
@@ -41,7 +41,7 @@ Only call or document these exact 18 canonical tools:
 13. `search_precedents(q?, domain?, status?, year?, doc_uri?, page?, limit?)` — Free-read search across official Supreme People's Court Precedents (*Án lệ TANDTC*; `GET /v1/law/case-law`).
 14. `get_precedent(slug)` — Free-read full Supreme People's Court Precedent detail with `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` (`GET /v1/law/case-law/{slug}`).
 15. `search_templates(q?, domain?, source_type?, status?, as_of_date?, page?, limit?)` — Free-read search across official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*; `GET /v1/law/templates`).
-16. `get_template(id, as_of_date?)` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and `legal_bases` (`GET /v1/law/templates/{id}`).
+16. `get_template, `search_hs_codes`, `get_hs_tariff`(id, as_of_date?)` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and `legal_bases` (`GET /v1/law/templates/{id}`).
 17. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
 18. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
 

@@ -6,7 +6,7 @@ DOS/Luat ships a **zero-dependency, automated contract verification suite** that
 
 ## 1. Contract & Live Smoke Matrix (`scripts/smoke-live-contract.mjs`)
 
-`scripts/smoke-live-contract.mjs` verifies live REST OpenAPI and Streamable HTTP MCP contract parity against `docs/openapi-v1.yaml` (**32 REST operations across 29 paths**) and `mcp/tools.json` (**18 MCP tools**).
+`scripts/smoke-live-contract.mjs` verifies live REST OpenAPI and Streamable HTTP MCP contract parity against `docs/openapi-v1.yaml` (**35 REST operations across 32 paths**) and `mcp/tools.json` (**20 MCP tools**).
 
 ### Key Capabilities
 
@@ -47,7 +47,7 @@ DOS_API_KEY="dos_sk_..." node scripts/smoke-live-contract.mjs \
 
 | Mode | CLI Flag | What It Checks |
 |---|---|---|
-| **Mode 1: 4-Way Internal Consistency** | `--internal` | Cross-checks `docs/openapi-v1.yaml` (29 paths / 32 operations), `mcp/tools.json` (18 tools), `specs/*.schema.json` (13 `LawErrorCode`s, 64 `VietnamProvinceCode`s, `CATALOG_QUERY_MAX_LENGTH = 160`, 6 `EvidencePack` required fields), and `scripts/build-docs-site.mjs`. |
+| **Mode 1: 4-Way Internal Consistency** | `--internal` | Cross-checks `docs/openapi-v1.yaml` (32 paths / 35 operations), `mcp/tools.json` (20 tools), `specs/*.schema.json` (13 `LawErrorCode`s, 64 `VietnamProvinceCode`s, `CATALOG_QUERY_MAX_LENGTH = 160`, 6 `EvidencePack` required fields), and `scripts/build-docs-site.mjs`. |
 | **Mode 2: Live Gateway Diff** | `--live-openapi <url>` & `--live-mcp <url>` | Diffs live OpenAPI JSON and live MCP `2025-03-26` `tools/list` against `docs/openapi-v1.yaml` and `mcp/tools.json`. Only allows `https://api.dos.ai`, `https://beta-api.dos.ai`, or loopback URLs. |
 | **Mode 3: Upstream Go Policy Diff** | `--upstream-policy <path>` | Read-only diff of a local Go gateway `policy.go` file (e.g., from a sibling `DOS/DOS.AI` checkout) against `docs/openapi-v1.yaml` to catch undocumented or unrouted endpoints before deployment. |
 

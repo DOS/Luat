@@ -98,6 +98,10 @@ const FREE_MCP_TOOLS = new Set([
   "verify_citation",
   "search_precedents",
   "get_precedent",
+  "search_templates",
+  "get_template",
+  "search_hs_codes",
+  "get_hs_tariff",
 ]);
 
 const CONFIG_ORDER = [
@@ -473,6 +477,37 @@ const TOOL_I18N = {
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
+  search_hs_codes: {
+    viTitle: "Tra cứu Mã HS & Biểu thuế XNK – FTA Việt Nam",
+    enTitle: "Search Vietnam HS Codes & FTA Tariffs",
+    viDescription:
+      "Tìm kiếm mã HS 2/4/6/8 chữ số theo mô tả hàng hóa hoặc tiền tố mã HS kèm mức thuế MFN và ưu đãi FTA tốt nhất trên 21 chế độ thuế.",
+    tsMethod: "searchHsCodes",
+    pyMethod: "search_hs_codes",
+    sampleArgs: {
+      query: "cà phê",
+      chapter: "09",
+      level: 8,
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+      limit: 10,
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool search_hs_codes',
+  },
+  get_hs_tariff: {
+    viTitle: "Lấy chi tiết phân cấp Mã HS & Biểu thuế theo thời điểm",
+    enTitle: "Get Vietnam HS Code Detail & Tariff Rates",
+    viDescription:
+      "Lấy đầy đủ cây phân cấp mã HS (breadcrumb), mã con (children) và toàn bộ mức thuế MFN, NORMAL, EXPORT, VAT, SCT, 16 FTA kèm mẫu C/O và nguồn Nghị định.",
+    tsMethod: "getHsTariff",
+    pyMethod: "get_hs_tariff",
+    sampleArgs: {
+      hs_code: "09012110",
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool get_hs_tariff',
+  },
 };
 
 const REST_OPERATION_META = {
@@ -580,6 +615,38 @@ const REST_OPERATION_META = {
     pyMethod: "download_template_docx",
     samplePathParams: { id: "curated:hdld-xac-dinh-thoi-han" },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id "curated:hdld-xac-dinh-thoi-han" --download-docx "./hdld.docx"',
+  },
+  searchHsCodes: {
+    tier: "free",
+    viSummary: "Tìm kiếm mã HS 2/4/6/8 chữ số kèm thuế suất MFN và ưu đãi FTA tốt nhất theo thời điểm",
+    tsMethod: "searchHsCodes",
+    pyMethod: "search_hs_codes",
+    sampleQuery: { q: "cà phê", chapter: "09", level: 8, regime: "EVFTA", as_of: "2026-12-21", page: 1, limit: 20 },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  getHsCodeDetail: {
+    tier: "free",
+    viSummary: "Lấy phân cấp mã HS, mã con và toàn bộ biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định",
+    tsMethod: "getHsCodeDetail",
+    pyMethod: "get_hs_code_detail",
+    samplePathParams: { code: "09012110" },
+    sampleQuery: { regime: "EVFTA", as_of: "2026-12-21" },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  calculateHsTariff: {
+    tier: "free",
+    viSummary: "Tính thuế nhập khẩu, TTĐB, GTGT và tổng chi phí nhập khẩu tất định bằng VND theo mã HS & CIF",
+    tsMethod: "calculateHsTariff",
+    pyMethod: "calculate_hs_tariff",
+    sampleBody: {
+      hs_code: "09012110",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getWikiTopic: {
     tier: "free",
@@ -756,6 +823,37 @@ const REST_OPERATION_META = {
       evidence_note: "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.",
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  search_hs_codes: {
+    viTitle: "Tra cứu Mã HS & Biểu thuế XNK – FTA Việt Nam",
+    enTitle: "Search Vietnam HS Codes & FTA Tariffs",
+    viDescription:
+      "Tìm kiếm mã HS 2/4/6/8 chữ số theo mô tả hàng hóa hoặc tiền tố mã HS kèm mức thuế MFN và ưu đãi FTA tốt nhất trên 21 chế độ thuế.",
+    tsMethod: "searchHsCodes",
+    pyMethod: "search_hs_codes",
+    sampleArgs: {
+      query: "cà phê",
+      chapter: "09",
+      level: 8,
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+      limit: 10,
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool search_hs_codes',
+  },
+  get_hs_tariff: {
+    viTitle: "Lấy chi tiết phân cấp Mã HS & Biểu thuế theo thời điểm",
+    enTitle: "Get Vietnam HS Code Detail & Tariff Rates",
+    viDescription:
+      "Lấy đầy đủ cây phân cấp mã HS (breadcrumb), mã con (children) và toàn bộ mức thuế MFN, NORMAL, EXPORT, VAT, SCT, 16 FTA kèm mẫu C/O và nguồn Nghị định.",
+    tsMethod: "getHsTariff",
+    pyMethod: "get_hs_tariff",
+    sampleArgs: {
+      hs_code: "09012110",
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool get_hs_tariff',
   },
 };
 
@@ -1600,7 +1698,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.33.0",
+    version: versionMatch?.[1] ?? "0.34.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1613,7 +1711,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.33.0",
+    version: versionMatch?.[1] ?? "0.34.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1628,7 +1726,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.33.0",
+    version: versionMatch?.[1] ?? "0.34.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1641,7 +1739,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.33.0",
+    version: versionMatch?.[1] ?? "0.34.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1653,7 +1751,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.33.0",
+    version: versionMatch?.[1] ?? "0.34.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -1975,9 +2073,9 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
-    `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 18-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
-    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 18-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
-    `- [MCP 18-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 18 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
+    `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 20-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
+    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 20-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
+    `- [MCP 20-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 20 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
     `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
@@ -2169,9 +2267,9 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "## 4. MCP Registry, Local Configs, Agent Skills & Workflows",
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` (\`mcpName: "${serverJson.name}"\`) stdio proxy (\`dos-law-check mcp-proxy\`); validated via \`scripts/validate-mcp-registry.mjs\` & \`.github/workflows/mcp-registry-publish.yml\``,
-    `- **MCP & AI Directories (\`glama.json\`, \`smithery.yaml\`, \`connectors/directories/\`):** Glama & Smithery root manifests, 18-tool \`pulsemcp-listing.json\`, \`awesome-mcp-entry.md\`, and bilingual distribution playbook`,
-    `- **OpenAI Apps & Gemini Extensions (\`connectors/openai-apps/\`, \`connectors/gemini-extensions/\`):** 18-tool OpenAI Responses API Remote MCP (\`responses-mcp.json\`), ChatGPT Connector (\`chatgpt-connector.json\`), Apps SDK manifest (\`apps-sdk-manifest.json\`), Gemini CLI Extension (\`gemini-extension.json\` + \`GEMINI.md\`), and Vertex AI tool template (\`vertex-ai-tool.json\`)`,
-    `- **End-to-End MCP Tester CLI (\`dos-law-check mcp-test\`):** Available in both TypeScript (\`@dos.ai/law\`) and Python (\`dos-law\`) with offline loopback \`--mock\`, \`--all\`, and \`--json\` exercising \`initialize\`, \`tools/list\` (18 tools), and 6 read-only \`tools/call\` checks`,
+    `- **MCP & AI Directories (\`glama.json\`, \`smithery.yaml\`, \`connectors/directories/\`):** Glama & Smithery root manifests, 20-tool \`pulsemcp-listing.json\`, \`awesome-mcp-entry.md\`, and bilingual distribution playbook`,
+    `- **OpenAI Apps & Gemini Extensions (\`connectors/openai-apps/\`, \`connectors/gemini-extensions/\`):** 20-tool OpenAI Responses API Remote MCP (\`responses-mcp.json\`), ChatGPT Connector (\`chatgpt-connector.json\`), Apps SDK manifest (\`apps-sdk-manifest.json\`), Gemini CLI Extension (\`gemini-extension.json\` + \`GEMINI.md\`), and Vertex AI tool template (\`vertex-ai-tool.json\`)`,
+    `- **End-to-End MCP Tester CLI (\`dos-law-check mcp-test\`):** Available in both TypeScript (\`@dos.ai/law\`) and Python (\`dos-law\`) with offline loopback \`--mock\`, \`--all\`, and \`--json\` exercising \`initialize\`, \`tools/list\` (20 tools), and 6 read-only \`tools/call\` checks`,
     `- **Multi-Registry SDK Publishing (\`docs/PUBLISHING.md\` / \`docs/vi/PUBLISHING.md\`):** Opt-in release automation in \`.github/workflows/release.yml\` for npm, PyPI, NuGet.org (\`Dos.Law\`), crates.io (\`dos-law\`), Maven Central Portal (\`ai.dos:dos-law\`), and Packagist (\`dos-ai/law\`) + Go Module Proxy tag \`sdks/go/v<ver>\`, guarded by \`scripts/validate-package-manifests.mjs\``,
     `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
     "- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",
@@ -2188,7 +2286,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
     "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).",
-    "- **Offline Sandbox Explorer & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 32 REST v1 routes and 18 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.",
+    "- **Offline Sandbox Explorer & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 35 REST v1 routes and 20 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
     "",
@@ -2388,13 +2486,13 @@ export function verifyBuiltDocsSite({
     }
   }
 
-  // 2. Validate all 18 MCP tools
+  // 2. Validate all 20 MCP tools
   const sourceTools = JSON.parse(
     readFileSync(join(repoRoot, "mcp/tools.json"), "utf8")
   ).tools;
   assert(
-    Array.isArray(data.tools) && data.tools.length === 18,
-    `Expected 18 MCP tools, got ${data.tools?.length}`
+    Array.isArray(data.tools) && data.tools.length === 20,
+    `Expected 20 MCP tools, got ${data.tools?.length}`
   );
   const builtToolNames = (data.tools ?? []).map((t) => t.name);
   const sourceToolNames = sourceTools.map((t) => t.name);
@@ -2453,16 +2551,16 @@ export function verifyBuiltDocsSite({
 
   // 4. Validate REST v1 routes parsed from docs/openapi-v1.yaml
   assert(
-    data.meta?.counts?.restPathsTotal === 29,
-    `Expected 29 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
+    data.meta?.counts?.restPathsTotal === 32,
+    `Expected 32 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
   );
   assert(
-    Array.isArray(data.restRoutes) && data.restRoutes.length === 32,
-    `Expected 32 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
+    Array.isArray(data.restRoutes) && data.restRoutes.length === 35,
+    `Expected 35 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
   );
   assert(
-    data.meta?.counts?.restOpsFree === 17 && data.meta?.counts?.restOpsPaid === 15,
-    `Expected 17 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
+    data.meta?.counts?.restOpsFree === 20 && data.meta?.counts?.restOpsPaid === 15,
+    `Expected 20 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
     Array.isArray(data.errorCodes) &&

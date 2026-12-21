@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 18 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 20 công cụ và `tools/call` để thực thi từng công cụ.
 
 ---
 
-## Tóm tắt 18 công cụ MCP
+## Tóm tắt 20 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -41,12 +41,14 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 16 | `get_template` | `get_template(id, as_of_date?)` | Free | Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (`proc:`/`app:`) kèm liên kết chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn` và `legal_bases` |
 | 17 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức |
 | 18 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4 |
+| `search_hs_codes` | Miễn phí | Chỉ đọc | Tra cứu mã HS 2/4/6/8 số kèm thuế suất MFN và ưu đãi FTA tốt nhất theo thời điểm (`query`, `chapter?`, `level?`, `regime?`, `as_of?`, `limit?`) |
+| `get_hs_tariff` | Miễn phí | Chỉ đọc | Lấy đầy đủ phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định (`hs_code`, `regime?`, `as_of?`) |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 13 công cụ chỉ đọc (1–9, 13–16); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 15 công cụ chỉ đọc (1–9, 13–16); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 
 ---
 
-## Chi tiết hợp đồng 18 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 20 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 - **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).

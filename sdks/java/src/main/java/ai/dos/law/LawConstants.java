@@ -13,7 +13,7 @@ public final class LawConstants {
     }
 
     /** Semantic version of the {@code ai.dos:dos-law} Java / Kotlin SDK. */
-    public static final String SDK_VERSION = "0.33.0";
+    public static final String SDK_VERSION = "0.34.0";
 
     /** Production unified DOS Legal REST v1 gateway base URL. */
     public static final String DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
@@ -413,7 +413,9 @@ public final class LawConstants {
         "search_templates",
         "get_template",
         "check_business_risk",
-        "check_invoice_vendor_risk"
+        "check_invoice_vendor_risk",
+        "search_hs_codes",
+        "get_hs_tariff"
     );
 
     /** Fast lookup sets for client-side input validation. */

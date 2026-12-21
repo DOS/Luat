@@ -7,6 +7,7 @@
 * [Tra cứu văn bản & Hiệu lực theo thời điểm](luat-app/tra-cuu-va-hieu-luc.md)
 * [Tra cứu Án lệ TANDTC](luat-app/an-le-tandtc.md)
 * [Tra cứu Biểu mẫu Pháp lý Chính thức](luat-app/bieu-mau-phap-ly.md)
+* [Tra cứu Mã HS & Biểu thuế FTA](luat-app/ma-hs-va-bieu-thue-fta.md)
 * [Kiểm tra rủi ro Doanh nghiệp & Hóa đơn](luat-app/rui-ro-doanh-nghiep-hoa-don.md)
 * [Kết nối AI 1-chạm (`DOS.Me` OAuth 2.1)](luat-app/ket-noi-ai-mot-cham.md)
 
@@ -28,7 +29,7 @@
 
 ## Giao thức MCP & Tích hợp AI Agent
 
-* [Tài liệu 18 công cụ MCP (`MCP 2025-03-26`)](mcp-tools.md)
+* [Tài liệu 20 công cụ MCP (`MCP 2025-03-26`)](mcp-tools.md)
 * [Official MCP Registry & Xác minh Namespace](mcp-registry.md)
 * [Tích hợp AI Framework & Agent](integrations.md)
   * [Vercel AI SDK v6+](integrations-vercel-ai-sdk.md)

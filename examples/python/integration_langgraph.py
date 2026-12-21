@@ -1,6 +1,6 @@
-"""Zero-dependency LangGraph 18-tool stateful Vietnamese Legal Agent starter using dos-law.
+"""Zero-dependency LangGraph 20-tool stateful Vietnamese Legal Agent starter using dos-law.
 
-Exposes all 18 canonical DOS Law MCP tools (13 Free-tier read-only + 5 Paid:
+Exposes all 20 canonical DOS Law MCP tools (15 Free-tier read-only + 5 Paid:
 `check_obligations`, `assess_regulatory_impact`, `check_business_risk`,
 `check_invoice_vendor_risk`, `subscribe_changes`) via `get_law_tool_definitions`
 and `execute_law_tool`, plus a `langchain-mcp-adapters`-compatible Streamable
@@ -695,9 +695,9 @@ def build_langgraph_law_tools(
     """Build LangGraph / LangChain tools for all canonical DOS Law MCP tools.
 
     Returns `(tools, backend_name)`.
-    - `include_paid=False`: 13 Free-tier read-only tools.
-    - `include_paid=True, read_only_only=True`: 17 read-only tools.
-    - `include_paid=True, read_only_only=False`: all 18 canonical MCP tools.
+    - `include_paid=False`: 15 Free-tier read-only tools.
+    - `include_paid=True, read_only_only=True`: 19 read-only tools.
+    - `include_paid=True, read_only_only=False`: all 20 canonical MCP tools.
     `subscribe_changes` always requires explicit human approval (`approve_subscribe_changes=True`
     or an `approval_callback` returning `True`).
     """
@@ -1902,7 +1902,7 @@ def run_offline_demo(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="LangGraph 18-tool stateful Vietnamese Legal Agent starter for dos-law."
+        description="LangGraph 20-tool stateful Vietnamese Legal Agent starter for dos-law."
     )
     parser.add_argument(
         "--offline",
@@ -1912,7 +1912,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--include-paid",
         action="store_true",
-        help="Include all 18 canonical MCP tools (13 Free + 5 Paid).",
+        help="Include all 20 canonical MCP tools (15 Free + 5 Paid).",
     )
     parser.add_argument(
         "--query",

@@ -96,7 +96,7 @@ describe("dos-law-check mcp-test", () => {
     assert.equal(report.mode, "mock");
     assert.match(report.endpoint, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/law$/);
     assert.equal(report.protocol_version, MCP_PROTOCOL_VERSION);
-    assert.equal(report.tool_count, 18);
+    assert.equal(report.tool_count, 20);
     assert.equal(report.expected_tool_count, EXPECTED_MCP_TOOL_COUNT);
     assert.deepEqual(report.missing_tools, []);
     assert.equal(typeof report.total_duration_ms, "number");
@@ -353,8 +353,8 @@ describe("dos-law-check mcp-test", () => {
       const report = JSON.parse(cap.out.join("\n")) as McpTestReport;
       assert.equal(report.ok, false);
       assert.equal(report.tool_count, 1);
-      assert.equal(report.expected_tool_count, 18);
-      assert.equal(report.missing_tools.length, 17);
+      assert.equal(report.expected_tool_count, 20);
+      assert.equal(report.missing_tools.length, 19);
       const listStep = report.steps.find((s) => s.name === "tools/list");
       assert.ok(listStep);
       assert.equal(listStep.ok, false);

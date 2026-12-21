@@ -12,7 +12,7 @@ Sign in with **DOS.Me SSO** to unlock tenant-isolated bookmarks, private per-art
 
 ## 2. Unified Developer API & MCP Platform (`api.dos.ai`)
 
-> **1 Unified Base Domain + Dual Auth (`dos_sk_...` & `DOS.Me` OAuth 2.1):** All 32 DOS Legal Core REST v1 operations across 29 paths (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), the 18-tool Remote MCP server (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway with **1 unified `dos_sk_...` API key** or **1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, rolled out via Gateway `LAW_MCP_OAUTH_ENABLED`). See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+> **1 Unified Base Domain + Dual Auth (`dos_sk_...` & `DOS.Me` OAuth 2.1):** All 32 DOS Legal Core REST v1 operations across 32 paths (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), the 20-tool Remote MCP server (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway with **1 unified `dos_sk_...` API key** or **1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, rolled out via Gateway `LAW_MCP_OAUTH_ENABLED`). See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Availability Note (Production & Beta):** Production `https://api.dos.ai/v1/law` (`200 OK` on `/openapi.json`) and `https://api.dos.ai/mcp/law` (live `dos_sk_*` auth gate) are **LIVE** alongside Beta (`https://beta-api.dos.ai/v1/law` and `https://beta-api.dos.ai/mcp/law`). `DOS.Me` Remote MCP OAuth 2.1 rolls out separately via Gateway `LAW_MCP_OAUTH_ENABLED`, and scheduled live contract smoke checks in [`.github/workflows/contract-smoke.yml`](../.github/workflows/contract-smoke.yml) activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` once Production `/v1/law/openapi.json` exports all 27 paths and `DOS_SMOKE_API_KEY` is configured.
 
@@ -132,5 +132,5 @@ Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude
 - [Runnable TypeScript & Python Examples](../examples/README.md)
 - [Authentication & Webhook Verification](./authentication.md)
 - [18-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
-- [OpenAPI v1 Specification (32 REST Operations / 29 Paths)](./openapi-v1.yaml)
+- [OpenAPI v1 Specification (35 REST Operations / 29 Paths)](./openapi-v1.yaml)
 - [Canonical URI & EvidencePack Specs](../specs/canonical-uri.md)

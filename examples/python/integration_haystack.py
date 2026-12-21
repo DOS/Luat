@@ -15,7 +15,7 @@ Wires `DosLawClient`, `get_law_tool_definitions`, and `execute_law_tool` into:
      templates, Supreme People's Court precedents, and out-of-band approval-gated
      `subscribe_changes`)
 
-Exposes all 18 canonical DOS Law MCP tools (`13` Free read-only tools when
+Exposes all 20 canonical DOS Law MCP tools (`15` Free read-only tools when
 `include_paid=False`, `17` read-only tools when `include_paid=True` and
 `read_only_only=True`, and all `18` tools including `subscribe_changes` when
 `include_paid=True` and `read_only_only=False` with out-of-band approval).
@@ -862,7 +862,7 @@ def build_haystack_law_toolset(
     prefer_haystack: bool = True,
     approve_mutations: bool = False,
 ) -> HaystackLawToolset:
-    """Build a scoped `HaystackLawToolset` exposing 13 Free, 17 Read-Only, or all 18 tools."""
+    """Build a scoped `HaystackLawToolset` exposing 15 Free, 19 Read-Only, or all 20 tools."""
     tools, backend = build_haystack_law_tools(
         client,
         include_paid=include_paid,
@@ -2016,7 +2016,7 @@ def _run_live(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="deepset Haystack 2.x 18-tool legal GraphRAG & MCPToolset template for dos-law."
+        description="deepset Haystack 2.x 20-tool legal GraphRAG & MCPToolset template for dos-law."
     )
     parser.add_argument(
         "--offline",
@@ -2026,7 +2026,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--include-paid",
         action="store_true",
-        help="Include all 18 canonical MCP tools (paid compliance, risk, and Legal Watch tools).",
+        help="Include all 20 canonical MCP tools (paid compliance, risk, and Legal Watch tools).",
     )
     parser.add_argument(
         "--read-only-only",

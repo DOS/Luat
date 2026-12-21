@@ -1,0 +1,39 @@
+meta {
+  name: Search HS Codes & FTA Tariffs
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{base_url}}/hs-codes
+  body: none
+  auth: bearer
+}
+
+params:query {
+  q: cà phê
+  ~chapter: 09
+  ~level: 8
+  ~regime: EVFTA
+  ~as_of: 2026-01-01
+  ~as_of_date: 2026-01-01
+  page: 1
+  limit: 20
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries
+
+  Search Vietnam's official HS nomenclature (2/4/6/8-digit codes from Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff rate highlights across 21 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes). Free-read tier (AccessFreeRead).
+
+  Operation ID: searchHsCodes
+  Access: Free & Paid tiers
+}

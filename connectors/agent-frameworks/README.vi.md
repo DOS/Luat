@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu cấu hình sẵn dùng **18 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.33.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Bộ mẫu cấu hình sẵn dùng **20 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.34.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | Tệp cấu hình | Framework & Gói thư viện | Lớp / Hàm Client |
 |---|---|---|
@@ -138,7 +138,7 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
-# Mặc định kiểm soát chặt: chỉ nạp 17 công cụ chỉ đọc tự động phê duyệt.
+# Mặc định kiểm soát chặt: chỉ nạp 19 công cụ chỉ đọc tự động phê duyệt.
 # Khi muốn bật `subscribe_changes`, truyền `cfg["toolset"]["tool_names"]` và gắn
 # Haystack ConfirmationStrategy (ví dụ: BlockingConfirmationStrategy) cho `subscribe_changes`.
 toolset = MCPToolset(
@@ -207,7 +207,7 @@ try {
 
 ---
 
-## 5. Bảng đồng bộ 18 công cụ chuẩn & Chính sách phê duyệt
+## 5. Bảng đồng bộ 20 công cụ chuẩn & Chính sách phê duyệt
 
 Đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json) (`13` công cụ Miễn phí chỉ đọc + `5` công cụ Trả phí: `4` chỉ đọc + `1` công cụ ghi bắt buộc phê duyệt từ người dùng):
 
@@ -230,7 +230,7 @@ try {
 | 15 | `search_templates` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 16 | `get_template` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 17 | `check_business_risk` | Trả phí | Chỉ đọc | Tự động (`never`) |
-| 18 | `check_invoice_vendor_risk` | Trả phí | Chỉ đọc | Tự động (`never`) |
+| 18 | `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Trả phí | Chỉ đọc | Tự động (`never`) |
 
 ---
 

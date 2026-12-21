@@ -23,9 +23,9 @@ Follow these rules whenever researching Vietnamese regulations, generating legal
   - Depth ordering must strictly increase: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 - **Mandatory Citation Fields:** Report `doc_number`, structural article/clause/point, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## 3. Exact 18 MCP Tools (`mcp/tools.json`)
+## 3. Exact 20 MCP Tools (`mcp/tools.json`)
 
-Only invoke or reference these exact 18 tools:
+Only invoke or reference these exact 20 tools:
 
 | Tool | Role | Key Rule |
 |---|---|---|
@@ -46,7 +46,7 @@ Only invoke or reference these exact 18 tools:
 | `search_templates` | Search Official Legal Templates | Free read tool (`GET /v1/law/templates`); filter by `q`, `domain`, `source_type`, `status`, `as_of_date`, `page`, `limit` |
 | `get_template` | Get Official Legal Template detail | Free read tool (`GET /v1/law/templates/{id}`); requires `proc:`/`app:` ID, returns official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and `legal_bases` |
 | `check_business_risk` | Business risk & MST lookup | Paid read tool; REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET |
-| `check_invoice_vendor_risk` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
+| `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
 
 ## 4. Fail-Closed Verification Gate
 

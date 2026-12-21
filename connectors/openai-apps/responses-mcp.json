@@ -1,7 +1,7 @@
 {
   "type": "mcp",
   "server_label": "dos_law",
-  "server_description": "DOS Legal Core (Luat.app) — Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk MCP server (18 tools, MCP 2025-03-26).",
+  "server_description": "DOS Legal Core (Luat.app) — Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk MCP server (20 tools, MCP 2025-03-26).",
   "server_url": "https://api.dos.ai/mcp/law",
   "headers": {
     "Authorization": "Bearer ${DOS_API_KEY}",
@@ -25,7 +25,9 @@
     "search_templates",
     "get_template",
     "check_business_risk",
-    "check_invoice_vendor_risk"
+    "check_invoice_vendor_risk",
+    "search_hs_codes",
+    "get_hs_tariff"
   ],
   "require_approval": {
     "never": {
@@ -46,7 +48,9 @@
         "search_templates",
         "get_template",
         "check_business_risk",
-        "check_invoice_vendor_risk"
+        "check_invoice_vendor_risk",
+        "search_hs_codes",
+        "get_hs_tariff"
       ]
     },
     "always": {

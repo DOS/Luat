@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.33.0",
-  "description": "OpenAI Apps SDK manifest and 18-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
+  "version": "0.34.0",
+  "description": "OpenAI Apps SDK manifest and 20-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "publisher": {
     "name": "DOS",
@@ -269,6 +269,32 @@
         "idempotentHint": true,
         "destructiveHint": false,
         "openWorldHint": true
+      }
+    },
+    {
+      "name": "search_hs_codes",
+      "title": "Search Vietnam HS Codes & FTA Tariffs",
+      "description": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_hs_tariff",
+      "title": "Get Vietnam HS Code Detail & Tariff Rates",
+      "description": "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     }
   ]

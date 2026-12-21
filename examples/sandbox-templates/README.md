@@ -41,7 +41,7 @@ DOS_WEBHOOK_SECRET="<your-webhook-secret>" node examples/sandbox-templates/webho
 
 ## Security & Hygiene Guarantees
 
-- **Zero third-party runtime dependencies:** Each template declares only `@dos.ai/law` (`^0.33.0`) in `package.json` and falls back cleanly to pure Node.js 22+ built-ins when run offline without `node_modules/`.
+- **Zero third-party runtime dependencies:** Each template declares only `@dos.ai/law` (`^0.34.0`) in `package.json` and falls back cleanly to pure Node.js 22+ built-ins when run offline without `node_modules/`.
 - **Strict URL validation:** Non-loopback `http://` URLs and embedded credentials in `DOS_LAW_BASE_URL` / `DOS_LAW_MCP_URL` are rejected before any network call.
 - **Secret redaction:** API keys, Bearer tokens, and webhook signing secrets are always redacted from stdout and stderr.
 - **Read-only MCP safety:** `mcp-agent-inspector` only executes 6 read-only smoke tools and explicitly refuses to invoke mutating `subscribe_changes`.

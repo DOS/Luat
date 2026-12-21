@@ -981,7 +981,7 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
-        client_version: str = "0.33.0",
+        client_version: str = "0.34.0",
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
@@ -1574,6 +1574,19 @@ _ASYNC_TOOL_DISPATCH: dict[
         same_day_total_vnd=a.get("same_day_total_vnd"),
         invoice_type=a.get("invoice_type"),
     ),
+    "search_hs_codes": lambda c, a: c.search_hs_codes(
+        q=a["query"],
+        chapter=a.get("chapter"),
+        level=a.get("level"),
+        regime=a.get("regime"),
+        as_of=a.get("as_of"),
+        limit=a.get("limit"),
+    ),
+    "get_hs_tariff": lambda c, a: c.get_hs_code_detail(
+        a["hs_code"],
+        regime=a.get("regime"),
+        as_of=a.get("as_of"),
+    ),
 }
 
 
@@ -1588,6 +1601,7 @@ async def async_execute_law_tool(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
@@ -1600,6 +1614,7 @@ async def async_execute_law_tool(
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
             include_templates=include_templates,
+            include_hs_tariff=include_hs_tariff,
             names=names,
         )
     }

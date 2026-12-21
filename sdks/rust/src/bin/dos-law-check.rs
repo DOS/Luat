@@ -46,7 +46,7 @@ Usage:
 
 Commands:
   doctor      Verify SDK version, endpoint URL safety, API key config, REST /health & MCP tools
-  mcp-test    Run MCP 2025-03-26 handshake, tools/list (18 tools), and safe read-only tools/call
+  mcp-test    Run MCP 2025-03-26 handshake, tools/list (20 tools), and safe read-only tools/call
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates
   catalog     Browse & search the Vietnamese legal document catalog (/v1/law/catalog)
 

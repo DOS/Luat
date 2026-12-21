@@ -4,6 +4,8 @@ import {
   CASE_LAW_STATUSES,
   CATALOG_DOC_TYPE_INPUT_VALUES,
   EFFECTIVENESS_STATUSES,
+  HS_CODE_LEVELS,
+  HS_TARIFF_REGIMES,
   INVOICE_TYPES,
   SEARCH_IN_SCOPES,
   TEMPLATE_SOURCE_FILTERS,
@@ -20,6 +22,8 @@ import {
   type GetRecentChangesParams,
   type GetRelatedLawsParams,
   type GetWikiTopicParams,
+  type HsCodeLevel,
+  type HsTariffRegime,
   type InvoiceType,
   type JurisdictionScope,
   type LegalLocale,
@@ -52,7 +56,9 @@ export type LawToolName =
   | "search_templates"
   | "get_template"
   | "check_business_risk"
-  | "check_invoice_vendor_risk";
+  | "check_invoice_vendor_risk"
+  | "search_hs_codes"
+  | "get_hs_tariff";
 
 export interface LawToolDefinition {
   readonly name: LawToolName;
@@ -75,6 +81,8 @@ export interface LawToolFilterOptions {
   includeCaseLaw?: boolean;
   /** Include Official Legal Templates & Forms (Biểu mẫu pháp lý) MCP tools (`search_templates`, `get_template`). Default: `true`. */
   includeTemplates?: boolean;
+  /** Include Vietnam HS Code & FTA Tariff Lookup MCP tools (`search_hs_codes`, `get_hs_tariff`). Default: `true`. */
+  includeHsTariff?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -833,6 +841,85 @@ export const TEMPLATE_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   },
 ];
 
+export const HS_TARIFF_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
+  {
+    name: "search_hs_codes",
+    description:
+      "Search Vietnam HS nomenclature codes (2/4/6/8-digit) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["query"],
+      properties: {
+        query: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Product description in Vietnamese or English, or HS code digits/prefix (1..200 chars).",
+        },
+        chapter: {
+          type: "string",
+          pattern: "^[0-9]{2}$",
+          description: "Optional 2-digit HS chapter filter (00..99, e.g., '09', '84').",
+        },
+        level: {
+          type: "integer",
+          enum: [...HS_CODE_LEVELS],
+          description: "Optional HS nomenclature depth (2, 4, 6, or 8 digits).",
+        },
+        regime: {
+          type: "string",
+          enum: [...HS_TARIFF_REGIMES],
+          description: "Optional tariff regime filter (21 canonical regimes).",
+        },
+        as_of: {
+          type: "string",
+          format: "date",
+          description: "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          default: 10,
+          description: "Maximum number of HS codes to return (1..50, default 10).",
+        },
+      },
+    },
+  },
+  {
+    name: "get_hs_tariff",
+    description:
+      "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["hs_code"],
+      properties: {
+        hs_code: {
+          type: "string",
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$",
+          description: "2, 4, 6, or 8-digit Vietnam HS code (e.g., '09012110').",
+        },
+        regime: {
+          type: "string",
+          enum: [...HS_TARIFF_REGIMES],
+          description: "Optional tariff regime filter (21 canonical regimes).",
+        },
+        as_of: {
+          type: "string",
+          format: "date",
+          description: "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+        },
+      },
+    },
+  },
+];
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -873,6 +960,7 @@ export function getLawToolDefinitions(
   const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? true;
   const includeCaseLaw = options?.includeCaseLaw ?? true;
   const includeTemplates = options?.includeTemplates ?? true;
+  const includeHsTariff = options?.includeHsTariff ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
@@ -887,6 +975,9 @@ export function getLawToolDefinitions(
   }
   if (includeBusinessRisk) {
     pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
+  }
+  if (includeHsTariff) {
+    pool.push(...HS_TARIFF_TOOL_DEFINITIONS);
   }
 
   return pool.filter((def) => {
@@ -1136,6 +1227,34 @@ export function createLawToolExecutor(
           ...(args["invoice_type"] !== undefined &&
           args["invoice_type"] !== null
             ? { invoice_type: args["invoice_type"] as InvoiceType }
+            : {}),
+        });
+      case "search_hs_codes":
+        return client.searchHsCodes({
+          q: args["query"] as string,
+          ...(args["chapter"] !== undefined && args["chapter"] !== null
+            ? { chapter: args["chapter"] as string }
+            : {}),
+          ...(args["level"] !== undefined && args["level"] !== null
+            ? { level: args["level"] as HsCodeLevel }
+            : {}),
+          ...(args["regime"] !== undefined && args["regime"] !== null
+            ? { regime: args["regime"] as HsTariffRegime }
+            : {}),
+          ...(args["as_of"] !== undefined && args["as_of"] !== null
+            ? { as_of: args["as_of"] as string }
+            : {}),
+          ...(args["limit"] !== undefined && args["limit"] !== null
+            ? { limit: args["limit"] as number }
+            : {}),
+        });
+      case "get_hs_tariff":
+        return client.getHsCodeDetail(args["hs_code"] as string, {
+          ...(args["regime"] !== undefined && args["regime"] !== null
+            ? { regime: args["regime"] as HsTariffRegime }
+            : {}),
+          ...(args["as_of"] !== undefined && args["as_of"] !== null
+            ? { as_of: args["as_of"] as string }
             : {}),
         });
       case "assess_regulatory_impact": {

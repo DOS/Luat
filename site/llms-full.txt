@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.33.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.34.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -124,10 +124,10 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.33.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
-- **MCP & AI Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Glama & Smithery root manifests, 18-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook
-- **OpenAI Apps & Gemini Extensions (`connectors/openai-apps/`, `connectors/gemini-extensions/`):** 18-tool OpenAI Responses API Remote MCP (`responses-mcp.json`), ChatGPT Connector (`chatgpt-connector.json`), Apps SDK manifest (`apps-sdk-manifest.json`), Gemini CLI Extension (`gemini-extension.json` + `GEMINI.md`), and Vertex AI tool template (`vertex-ai-tool.json`)
-- **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (18 tools), and 6 read-only `tools/call` checks
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.34.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **MCP & AI Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Glama & Smithery root manifests, 20-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook
+- **OpenAI Apps & Gemini Extensions (`connectors/openai-apps/`, `connectors/gemini-extensions/`):** 20-tool OpenAI Responses API Remote MCP (`responses-mcp.json`), ChatGPT Connector (`chatgpt-connector.json`), Apps SDK manifest (`apps-sdk-manifest.json`), Gemini CLI Extension (`gemini-extension.json` + `GEMINI.md`), and Vertex AI tool template (`vertex-ai-tool.json`)
+- **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (20 tools), and 6 read-only `tools/call` checks
 - **Multi-Registry SDK Publishing (`docs/PUBLISHING.md` / `docs/vi/PUBLISHING.md`):** Opt-in release automation in `.github/workflows/release.yml` for npm, PyPI, NuGet.org (`Dos.Law`), crates.io (`dos-law`), Maven Central Portal (`ai.dos:dos-law`), and Packagist (`dos-ai/law`) + Go Module Proxy tag `sdks/go/v<ver>`, guarded by `scripts/validate-package-manifests.mjs`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
 - **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
@@ -162,7 +162,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)
 - **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`
 - **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).
-- **Offline Sandbox Explorer & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 32 REST v1 routes and 18 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.
+- **Offline Sandbox Explorer & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 35 REST v1 routes and 20 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.
 
 ## 5. Standard Error Codes (13 `LawErrorCode` Values)
 
@@ -180,7 +180,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (18 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (20 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -1137,7 +1137,7 @@ func main() {
 }
 ```
 
-### 15. `search_templates` (PAID)
+### 15. `search_templates` (FREE)
 
 Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu) from National Public Service Portal procedures, statutory document appendices, and curated contracts by keyword, domain, source_type, status, and point-in-time as_of_date.
 
@@ -1204,7 +1204,7 @@ func main() {
 }
 ```
 
-### 16. `get_template` (PAID)
+### 16. `get_template` (FREE)
 
 Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>).
 
@@ -1398,7 +1398,135 @@ func main() {
 }
 ```
 
-## 7. REST API v1 Reference (32 Operations across 29 Paths)
+### 19. `search_hs_codes` (FREE)
+
+Search Vietnam HS nomenclature codes (2/4/6/8-digit) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `query` | `json` | `string` | required | Product description in Vietnamese or English, or HS code digits/prefix (1..200 chars). · len: 1..200 |
+| `chapter` | `json` | `string` | optional | Optional 2-digit HS chapter filter (00..99, e.g., '09', '84'). · pattern: ^[0-9]{2}$ |
+| `level` | `json` | `enum(2 \| 4 \| 6 \| 8)` | optional | Optional HS nomenclature depth (2, 4, 6, or 8 digits). |
+| `regime` | `json` | `enum(MFN \| NORMAL \| EXPORT \| VAT \| SCT \| ATIGA \| ACFTA \| AJCEP \| VJEPA \| AKFTA \| AANZFTA \| AIFTA \| VKFTA \| VCFTA \| VN_EAEU \| CPTPP \| EVFTA \| UKVFTA \| RCEP \| AHKFTA \| VIFTA)` | optional | Optional tariff regime filter (21 canonical regimes). |
+| `as_of` | `json` | `string (date)` | optional | Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity. |
+| `limit` | `json` | `integer` | optional | Maximum number of HS codes to return (1..50, default 10). · range: 1..50 · default: 10 |
+- Key output fields: `items`, `total`, `as_of`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "search_hs_codes",
+    "arguments": {
+      "query": "cà phê",
+      "chapter": "09",
+      "level": 8,
+      "regime": "EVFTA",
+      "as_of": "2026-12-21",
+      "limit": 10
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 20. `get_hs_tariff` (FREE)
+
+Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `hs_code` | `json` | `string` | required | 2, 4, 6, or 8-digit Vietnam HS code (e.g., '09012110'). · pattern: ^(?:[0-9]{2}\|[0-9]{4}\|[0-9]{6}\|[0-9]{8})$ |
+| `regime` | `json` | `enum(MFN \| NORMAL \| EXPORT \| VAT \| SCT \| ATIGA \| ACFTA \| AJCEP \| VJEPA \| AKFTA \| AANZFTA \| AIFTA \| VKFTA \| VCFTA \| VN_EAEU \| CPTPP \| EVFTA \| UKVFTA \| RCEP \| AHKFTA \| VIFTA)` | optional | Optional tariff regime filter (21 canonical regimes). |
+| `as_of` | `json` | `string (date)` | optional | Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity. |
+- Key output fields: `code`, `code_formatted`, `parent_code`, `level`, `chapter`, `description_vi`, `description_en`, `unit_vi`, `unit_en`, `source_doc_uri`, `source_url`, `valid_range`, `updated_at`, `breadcrumb`, `children`, `rates`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_hs_tariff",
+    "arguments": {
+      "hs_code": "09012110",
+      "regime": "EVFTA",
+      "as_of": "2026-12-21"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+## 7. REST API v1 Reference (35 Operations across 32 Paths)
 
 ### `POST /v1/law/search` (`searchLaws`, FREE)
 
@@ -2979,6 +3107,152 @@ func main() {
 		log.Fatal(err)
 	}
 	res, err := client.downloadTemplateDocx(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/hs-codes` (`searchHsCodes`, FREE)
+
+Search Vietnam's official HS nomenclature (2/4/6/8-digit codes from Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff rate highlights across 21 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes). Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `q` | `query` | `string` | optional | Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars). · len: 1..200 |
+| `chapter` | `query` | `string` | optional | 2-digit HS chapter filter (00..99, e.g., "09" for coffee/tea, "84" for machinery). · pattern: ^[0-9]{2}$ |
+| `level` | `query` | `HsCodeLevel` | optional | HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line). |
+| `regime` | `query` | `HsTariffRegime` | optional | Filter HS codes with active rates under a specific tariff regime (21 canonical regimes). |
+| `as_of` | `query` | `string (date)` | optional | Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity. |
+| `as_of_date` | `query` | `string (date)` | optional | Alias for as_of point-in-time ISO date (YYYY-MM-DD). |
+| `page` | `query` | `integer` | optional | 1-based page number (1..200). · range: 1..200 |
+| `limit` | `query` | `integer` | optional | Maximum items per page (1..50). · range: 1..50 |
+- Responses: `200` (Paginated HS code summaries with MFN and best FTA tariff highlights), `400` (), `401` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/hs-codes?q=c%C3%A0+ph%C3%AA&chapter=09&level=8&regime=EVFTA&as_of=2026-12-21&page=1&limit=20" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.searchHsCodes(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/hs-codes/{code}` (`getHsCodeDetail`, FREE)
+
+Retrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `code` | `path` | `string` | required | 2, 4, 6, or 8-digit Vietnam HS code (e.g., 09012110 or 0901.21.10). |
+| `regime` | `query` | `HsTariffRegime` | optional | Optional tariff regime filter (21 canonical regimes). |
+| `as_of` | `query` | `string (date)` | optional | Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity. |
+| `as_of_date` | `query` | `string (date)` | optional | Alias for as_of point-in-time ISO date (YYYY-MM-DD). |
+- Responses: `200` (Full HS code detail with hierarchy breadcrumb, children, and active tariff rates), `400` (), `401` (), `404` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/hs-codes/09012110?regime=EVFTA&as_of=2026-12-21" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.getHsCodeDetail(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `POST /v1/law/hs-codes/calculate` (`calculateHsTariff`, FREE)
+
+Calculate deterministic Vietnam import duty, Special Consumption Tax (SCT), VAT, total tax, and landed cost in VND from CIF value, HS code, tariff regime, and point-in-time date, with statutory Decree provenance and C/O form metadata. Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `hs_code` | `json` | `string` | required | pattern: ^(?:[0-9]{2}\|[0-9]{4}\|[0-9]{6}\|[0-9]{8})$ |
+| `cif_value` | `json` | `number` | required | range: -∞..1000000000000000 |
+| `currency` | `json` | `HsTariffCurrency` | optional | — |
+| `exchange_rate_vnd` | `json` | `number` | optional | range: -∞..1000000000 |
+| `regime` | `json` | `HsTariffRegime` | optional | — |
+| `as_of` | `json` | `string (date)` | optional | — |
+| `sct_rate_pct` | `json` | `number` | optional | range: 0..500 |
+| `vat_rate_pct` | `json` | `number` | optional | range: 0..100 |
+- Responses: `200` (Deterministic import duty, SCT, VAT, and landed cost breakdown), `400` (), `401` (), `404` (), `429` (), `503` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/hs-codes/calculate" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "hs_code": "09012110",
+  "cif_value": 10000,
+  "currency": "USD",
+  "exchange_rate_vnd": 25500,
+  "regime": "EVFTA",
+  "as_of": "2026-12-21"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.calculateHsTariff(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

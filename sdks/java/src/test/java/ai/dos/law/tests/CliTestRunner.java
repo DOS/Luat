@@ -229,8 +229,8 @@ public final class CliTestRunner {
         assertEquals(Boolean.TRUE, report.get("ok"), "mcp-test ok");
         assertEquals("mock", report.get("mode"), "mcp-test mode");
         assertEquals("2025-03-26", report.get("protocol_version"), "mcp-test protocol_version");
-        assertEquals(18L, Json.asLong(report.get("tool_count")), "mcp-test tool_count == 18");
-        assertEquals(18L, Json.asLong(report.get("expected_tool_count")), "mcp-test expected_tool_count == 18");
+        assertEquals(20L, Json.asLong(report.get("tool_count")), "mcp-test tool_count == 20");
+        assertEquals(20L, Json.asLong(report.get("expected_tool_count")), "mcp-test expected_tool_count == 20");
         assertEquals(0, Json.asArray(report.get("missing_tools")).size(), "mcp-test missing_tools empty");
 
         List<Object> steps = Json.asArray(report.get("steps"));

@@ -259,7 +259,7 @@ describe("Wave v0.29.0 PHP & Java/Kotlin dos-law-check cross-CLI parity & hygien
     }
   });
 
-  it("runs `mcp-test --mock --all --json` with 18 canonical MCP tools & 6 safe read-only calls", async () => {
+  it("runs `mcp-test --mock --all --json` with 20 canonical MCP tools & 6 safe read-only calls", async () => {
     for (const cli of clis) {
       const res = await runCliAsync(
         cli.command,
@@ -289,11 +289,11 @@ describe("Wave v0.29.0 PHP & Java/Kotlin dos-law-check cross-CLI parity & hygien
         "2025-03-26",
         `${cli.label} mcp-test protocol_version must be 2025-03-26`
       );
-      assert.equal(report.tool_count, 18, `${cli.label} mcp-test tool_count must be 18`);
+      assert.equal(report.tool_count, 20, `${cli.label} mcp-test tool_count must be 20`);
       assert.equal(
         report.expected_tool_count,
-        18,
-        `${cli.label} mcp-test expected_tool_count must be 18`
+        20,
+        `${cli.label} mcp-test expected_tool_count must be 20`
       );
       assert.deepEqual(
         report.missing_tools,

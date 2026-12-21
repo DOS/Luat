@@ -12,7 +12,7 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 
 ## 2. Nền tảng Developer API & MCP thống nhất (`api.dos.ai`)
 
-> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 32 thao tác REST v1 trên 29 đường dẫn (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 18 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 32 thao tác REST v1 trên 32 đường dẫn (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 20 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
 >
@@ -139,7 +139,7 @@ npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2
 - [Mẫu prompt chống bịa đặt trích dẫn (Anti-Hallucination Citation Prompt Patterns)](../integrations/citation-prompt-patterns.md)
 - [Ví dụ TypeScript & Python chạy trực tiếp](../../examples/README.md)
 - [Xác thực & Bảo mật Webhook](./authentication.md)
-- [Tài liệu tham chiếu 18 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
-- [Đặc tả OpenAPI v1 (32 thao tác REST / 29 đường dẫn)](../openapi-v1.yaml)
+- [Tài liệu tham chiếu 20 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
+- [Đặc tả OpenAPI v1 (32 thao tác REST / 32 đường dẫn)](../openapi-v1.yaml)
 - [Đặc tả Canonical URI](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook](./evidence-pack.md)

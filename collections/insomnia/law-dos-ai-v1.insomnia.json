@@ -10,7 +10,7 @@
       "modified": 1765584000000,
       "created": 1765584000000,
       "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-      "description": "Canonical REST v1 (32 operations across 29 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 18-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support). (OpenAPI 3.1.0, v1.0.0)",
+      "description": "Canonical REST v1 (35 operations across 32 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu), Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 20-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support). (OpenAPI 3.1.0, v1.0.0)",
       "scope": "collection",
       "_type": "workspace"
     },
@@ -1590,6 +1590,182 @@
         "token": "{{ _.api_key }}"
       },
       "metaSortKey": 1300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_3d01f42cc89345e5cebf2d60",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/hs-codes",
+      "name": "Search HS Codes & FTA Tariffs",
+      "description": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries\n\nSearch Vietnam's official HS nomenclature (2/4/6/8-digit codes from Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff rate highlights across 21 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes). Free-read tier (AccessFreeRead).\n\nOperation ID: searchHsCodes\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "q",
+          "value": "cà phê",
+          "disabled": false,
+          "description": "Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars)."
+        },
+        {
+          "name": "chapter",
+          "value": "09",
+          "disabled": true,
+          "description": "2-digit HS chapter filter (00..99, e.g., \"09\" for coffee/tea, \"84\" for machinery)."
+        },
+        {
+          "name": "level",
+          "value": "8",
+          "disabled": true,
+          "description": "HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line)."
+        },
+        {
+          "name": "regime",
+          "value": "EVFTA",
+          "disabled": true,
+          "description": "Filter HS codes with active rates under a specific tariff regime (21 canonical regimes)."
+        },
+        {
+          "name": "as_of",
+          "value": "2026-01-01",
+          "disabled": true,
+          "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-01-01",
+          "disabled": true,
+          "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+        },
+        {
+          "name": "page",
+          "value": "1",
+          "disabled": false,
+          "description": "1-based page number (1..200)."
+        },
+        {
+          "name": "limit",
+          "value": "20",
+          "disabled": false,
+          "description": "Maximum items per page (1..50)."
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 1400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_302b3ea9abcb0163b10f5d23",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/hs-codes/:code",
+      "name": "Get HS Code Detail & Tariff Rates",
+      "description": "Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates\n\nRetrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).\n\nOperation ID: getHsCodeDetail\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "regime",
+          "value": "EVFTA",
+          "disabled": true,
+          "description": "Optional tariff regime filter (21 canonical regimes)."
+        },
+        {
+          "name": "as_of",
+          "value": "2026-01-01",
+          "disabled": true,
+          "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-01-01",
+          "disabled": true,
+          "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+        }
+      ],
+      "pathParameters": [
+        {
+          "name": "code",
+          "value": "09012110"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 1500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_2f4bb50430833d950af24be6",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/hs-codes/calculate",
+      "name": "Calculate HS Import Duty, SCT & VAT",
+      "description": "Deterministic Vietnam import duty, SCT, and VAT estimator with statutory Decree provenance\n\nCalculate deterministic Vietnam import duty, Special Consumption Tax (SCT), VAT, total tax, and landed cost in VND from CIF value, HS code, tariff regime, and point-in-time date, with statutory Decree provenance and C/O form metadata. Free-read tier (AccessFreeRead).\n\nOperation ID: calculateHsTariff\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"hs_code\": \"09012110\",\n  \"cif_value\": 10000,\n  \"currency\": \"USD\",\n  \"exchange_rate_vnd\": 25500,\n  \"regime\": \"EVFTA\",\n  \"as_of\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 1600,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

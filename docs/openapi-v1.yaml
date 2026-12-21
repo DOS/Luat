@@ -7,20 +7,21 @@
 # Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), Supreme Court Precedents /
 # Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), Official Legal Templates & Forms /
 # Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0), Curated Contract Templates & .docx Export
-# (DOS/DOS.AI#11357, d7e237b, v0.23.0), and GET /catalog q search + degraded flag
-# (DOS/DOS.AI#11405, v0.27.0).
+# (DOS/DOS.AI#11357, d7e237b, v0.23.0), GET /catalog q search + degraded flag
+# (DOS/DOS.AI#11405, v0.27.0), and Vietnam HS Code & FTA Tariff Lookup /
+# Biểu thuế XNK & FTA (DOS/DOS.AI#11576, cd68b82, v0.34.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 (32 operations across 29 paths) & EvidencePack contract for Vietnamese
+    Canonical REST v1 (35 operations across 32 paths) & EvidencePack contract for Vietnamese
     bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal
     Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu),
-    Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP
-    MCP 2025-03-26 18-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1
-    support).
+    Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA), Regulatory Impact Assessment,
+    and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 20-tool server
+    at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -1081,6 +1082,174 @@ paths:
               schema:
                 type: string
                 format: binary
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /hs-codes:
+    get:
+      operationId: searchHsCodes
+      summary: Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries
+      description: >-
+        Search Vietnam's official HS nomenclature (2/4/6/8-digit codes from Circular 31/2022/TT-BTC
+        and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff rate
+        highlights across 21 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes).
+        Free-read tier (AccessFreeRead).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: chapter
+          in: query
+          required: false
+          description: 2-digit HS chapter filter (00..99, e.g., "09" for coffee/tea, "84" for machinery).
+          schema:
+            type: string
+            pattern: "^[0-9]{2}$"
+        - name: level
+          in: query
+          required: false
+          description: HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line).
+          schema:
+            $ref: "#/components/schemas/HsCodeLevel"
+        - name: regime
+          in: query
+          required: false
+          description: Filter HS codes with active rates under a specific tariff regime (21 canonical regimes).
+          schema:
+            $ref: "#/components/schemas/HsTariffRegime"
+        - name: as_of
+          in: query
+          required: false
+          description: Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.
+          schema:
+            type: string
+            format: date
+        - name: as_of_date
+          in: query
+          required: false
+          description: Alias for as_of point-in-time ISO date (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (1..200).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: limit
+          in: query
+          required: false
+          description: Maximum items per page (1..50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Paginated HS code summaries with MFN and best FTA tariff highlights
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HsCodeSearchResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /hs-codes/{code}:
+    get:
+      operationId: getHsCodeDetail
+      summary: Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates
+      description: >-
+        Retrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings,
+        all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates
+        with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: "2, 4, 6, or 8-digit Vietnam HS code (e.g., 09012110 or 0901.21.10)."
+          schema:
+            type: string
+        - name: regime
+          in: query
+          required: false
+          description: Optional tariff regime filter (21 canonical regimes).
+          schema:
+            $ref: "#/components/schemas/HsTariffRegime"
+        - name: as_of
+          in: query
+          required: false
+          description: Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.
+          schema:
+            type: string
+            format: date
+        - name: as_of_date
+          in: query
+          required: false
+          description: Alias for as_of point-in-time ISO date (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Full HS code detail with hierarchy breadcrumb, children, and active tariff rates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HsCodeDetail"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /hs-codes/calculate:
+    post:
+      operationId: calculateHsTariff
+      summary: Deterministic Vietnam import duty, SCT, and VAT estimator with statutory Decree provenance
+      description: >-
+        Calculate deterministic Vietnam import duty, Special Consumption Tax (SCT), VAT, total tax,
+        and landed cost in VND from CIF value, HS code, tariff regime, and point-in-time date,
+        with statutory Decree provenance and C/O form metadata. Free-read tier (AccessFreeRead).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HsTariffCalculateRequest"
+      responses:
+        "200":
+          description: Deterministic import duty, SCT, VAT, and landed cost breakdown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HsTariffCalculateResponse"
         "400":
           $ref: "#/components/responses/ApiError"
         "401":
@@ -3987,3 +4156,468 @@ components:
           type: ["string", "null"]
           format: uri
           description: "Official Vietnamese government HTTPS source portal URL (*.gov.vn, vbpl.vn, or quochoi.vn) when available."
+
+    HsTariffRegime:
+      type: string
+      enum:
+        - MFN
+        - NORMAL
+        - EXPORT
+        - VAT
+        - SCT
+        - ATIGA
+        - ACFTA
+        - AJCEP
+        - VJEPA
+        - AKFTA
+        - AANZFTA
+        - AIFTA
+        - VKFTA
+        - VCFTA
+        - VN_EAEU
+        - CPTPP
+        - EVFTA
+        - UKVFTA
+        - RCEP
+        - AHKFTA
+        - VIFTA
+
+    HsCodeLevel:
+      type: integer
+      enum: [2, 4, 6, 8]
+
+    HsTariffCurrency:
+      type: string
+      enum:
+        - VND
+        - USD
+
+    HsTariffRate:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - hs_code
+        - regime
+        - rate_pct
+        - rate_text
+        - in_quota_rate_pct
+        - out_quota_rate_pct
+        - co_form
+        - source_doc_uri
+        - source_url
+        - notes
+        - effective_year
+        - valid_range
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        hs_code:
+          type: string
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        regime:
+          $ref: "#/components/schemas/HsTariffRegime"
+        rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        rate_text:
+          type: string
+          minLength: 1
+        in_quota_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        out_quota_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        co_form:
+          type: ["string", "null"]
+          minLength: 1
+        source_doc_uri:
+          type: ["string", "null"]
+          minLength: 8
+          maxLength: 256
+        source_url:
+          type: ["string", "null"]
+          format: uri
+          pattern: "^https://"
+        notes:
+          type: ["string", "null"]
+        effective_year:
+          type: ["integer", "null"]
+          minimum: 1990
+          maximum: 2100
+        valid_range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          prefixItems:
+            - type: string
+              format: date
+            - type: ["string", "null"]
+              format: date
+        updated_at:
+          type: string
+          format: date-time
+        is_overlay:
+          type: boolean
+
+    HsCodeSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - code_formatted
+        - parent_code
+        - level
+        - chapter
+        - description_vi
+        - description_en
+        - unit_vi
+        - unit_en
+        - source_doc_uri
+        - source_url
+        - valid_range
+        - updated_at
+      properties:
+        code:
+          type: string
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        code_formatted:
+          type: string
+          minLength: 2
+          maxLength: 16
+        parent_code:
+          type: ["string", "null"]
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6})$"
+        level:
+          $ref: "#/components/schemas/HsCodeLevel"
+        chapter:
+          type: string
+          pattern: "^[0-9]{2}$"
+        description_vi:
+          type: string
+          minLength: 1
+        description_en:
+          type: ["string", "null"]
+          minLength: 1
+        unit_vi:
+          type: ["string", "null"]
+          minLength: 1
+        unit_en:
+          type: ["string", "null"]
+          minLength: 1
+        source_doc_uri:
+          type: ["string", "null"]
+          minLength: 8
+          maxLength: 256
+        source_url:
+          type: ["string", "null"]
+          format: uri
+          pattern: "^https://"
+        valid_range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          prefixItems:
+            - type: string
+              format: date
+            - type: ["string", "null"]
+              format: date
+        updated_at:
+          type: string
+          format: date-time
+        mfn_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        mfn_rate_text:
+          type: ["string", "null"]
+          minLength: 1
+        best_fta_regime:
+          oneOf:
+            - $ref: "#/components/schemas/HsTariffRegime"
+            - type: "null"
+        best_fta_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        best_fta_rate_text:
+          type: ["string", "null"]
+          minLength: 1
+        best_fta_co_form:
+          type: ["string", "null"]
+          minLength: 1
+
+    HsCodeSearchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - limit
+        - as_of
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HsCodeSummary"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+        as_of:
+          type: string
+          format: date
+
+    HsCodeDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - code_formatted
+        - parent_code
+        - level
+        - chapter
+        - description_vi
+        - description_en
+        - unit_vi
+        - unit_en
+        - source_doc_uri
+        - source_url
+        - valid_range
+        - updated_at
+        - breadcrumb
+        - children
+        - rates
+      properties:
+        code:
+          type: string
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        code_formatted:
+          type: string
+          minLength: 2
+          maxLength: 16
+        parent_code:
+          type: ["string", "null"]
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6})$"
+        level:
+          $ref: "#/components/schemas/HsCodeLevel"
+        chapter:
+          type: string
+          pattern: "^[0-9]{2}$"
+        description_vi:
+          type: string
+          minLength: 1
+        description_en:
+          type: ["string", "null"]
+          minLength: 1
+        unit_vi:
+          type: ["string", "null"]
+          minLength: 1
+        unit_en:
+          type: ["string", "null"]
+          minLength: 1
+        source_doc_uri:
+          type: ["string", "null"]
+          minLength: 8
+          maxLength: 256
+        source_url:
+          type: ["string", "null"]
+          format: uri
+          pattern: "^https://"
+        valid_range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          prefixItems:
+            - type: string
+              format: date
+            - type: ["string", "null"]
+              format: date
+        updated_at:
+          type: string
+          format: date-time
+        mfn_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        mfn_rate_text:
+          type: ["string", "null"]
+          minLength: 1
+        best_fta_regime:
+          oneOf:
+            - $ref: "#/components/schemas/HsTariffRegime"
+            - type: "null"
+        best_fta_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        best_fta_rate_text:
+          type: ["string", "null"]
+          minLength: 1
+        best_fta_co_form:
+          type: ["string", "null"]
+          minLength: 1
+        breadcrumb:
+          type: array
+          items:
+            $ref: "#/components/schemas/HsCodeSummary"
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/HsCodeSummary"
+        rates:
+          type: array
+          items:
+            $ref: "#/components/schemas/HsTariffRate"
+        best_preferential_rate:
+          oneOf:
+            - $ref: "#/components/schemas/HsTariffRate"
+            - type: "null"
+        as_of:
+          type: string
+          format: date
+
+    HsTariffCalculateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - hs_code
+        - cif_value
+      properties:
+        hs_code:
+          type: string
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        cif_value:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000000000000000
+        currency:
+          $ref: "#/components/schemas/HsTariffCurrency"
+          default: VND
+        exchange_rate_vnd:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000000000
+        regime:
+          $ref: "#/components/schemas/HsTariffRegime"
+          default: MFN
+        as_of:
+          type: string
+          format: date
+        sct_rate_pct:
+          type: number
+          minimum: 0
+          maximum: 500
+        vat_rate_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    HsTariffCalculateResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - hs_code
+        - code_formatted
+        - description_vi
+        - regime
+        - co_form
+        - as_of
+        - cif_value
+        - currency
+        - exchange_rate_vnd
+        - cif_value_vnd
+        - import_duty_rate_pct
+        - import_duty_rate_text
+        - import_duty_vnd
+        - sct_rate_pct
+        - sct_vnd
+        - vat_rate_pct
+        - vat_rate_text
+        - vat_vnd
+        - total_tax_vnd
+        - landed_cost_vnd
+        - source_doc_uri
+        - notes
+      properties:
+        hs_code:
+          type: string
+          pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        code_formatted:
+          type: string
+          minLength: 2
+          maxLength: 16
+        description_vi:
+          type: string
+          minLength: 1
+        regime:
+          $ref: "#/components/schemas/HsTariffRegime"
+        co_form:
+          type: ["string", "null"]
+          minLength: 1
+        as_of:
+          type: string
+          format: date
+        cif_value:
+          type: number
+          exclusiveMinimum: 0
+        currency:
+          $ref: "#/components/schemas/HsTariffCurrency"
+        exchange_rate_vnd:
+          type: ["number", "null"]
+          exclusiveMinimum: 0
+        cif_value_vnd:
+          type: number
+          minimum: 0
+        import_duty_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 9999.99
+        import_duty_rate_text:
+          type: string
+          minLength: 1
+        import_duty_vnd:
+          type: number
+          minimum: 0
+        sct_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 500
+        sct_vnd:
+          type: number
+          minimum: 0
+        vat_rate_pct:
+          type: ["number", "null"]
+          minimum: 0
+          maximum: 100
+        vat_rate_text:
+          type: string
+          minLength: 1
+        vat_vnd:
+          type: number
+          minimum: 0
+        total_tax_vnd:
+          type: number
+          minimum: 0
+        landed_cost_vnd:
+          type: number
+          minimum: 0
+        source_doc_uri:
+          type: ["string", "null"]
+          minLength: 8
+          maxLength: 256
+        notes:
+          type: ["string", "null"]

@@ -6,20 +6,20 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 - **Dành cho người dùng & doanh nghiệp — [Luat.app](https://luat.app)** (*Powered by DOS*): Cổng tra cứu văn bản quy phạm pháp luật Việt Nam (trung ương và 64 tỉnh/thành), Án lệ Tòa án nhân dân tối cao (TANDTC), hiệu lực tại từng thời điểm, so sánh điều khoản giữa hai mốc ngày và kiểm tra rủi ro MST/hóa đơn nhà cung cấp.
 - **Dành cho lập trình viên & AI Agent — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Gateway thống nhất của DOS*):
-  - **REST API v1:** `https://api.dos.ai/v1/law` (OpenAPI 3.1.0 tại [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json) — **32 thao tác trên 29 đường dẫn**).
-  - **Remote MCP Server:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26` — **18 công cụ** có `inputSchema`/`outputSchema` chuẩn hóa).
+  - **REST API v1:** `https://api.dos.ai/v1/law` (OpenAPI 3.1.0 tại [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json) — **32 thao tác trên 32 đường dẫn**).
+  - **Remote MCP Server:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26` — **20 công cụ** có `inputSchema`/`outputSchema` chuẩn hóa).
   - **Xác thực thống nhất:** 1 tên miền gốc `api.dos.ai`, kết nối 1-chạm qua **`DOS.Me` OAuth 2.1** hoặc **1 API key `dos_sk_...`** cấp tại [`app.dos.ai`](https://app.dos.ai), cùng **Legal Watch Webhooks** ký bằng `HMAC-SHA256`.
 
 > **Kiến trúc Closed Core + Open Ecosystem (`Apache-2.0`):** Toàn bộ 7 SDK không phụ thuộc ngoài, đặc tả công khai (OpenAPI, MCP, Canonical URI, `EvidencePack`), 10 Agent Skills, cấu hình AI Connector, mẫu No-Code/ERP/Bot và bộ tài liệu này được mở mã nguồn theo giấy phép `Apache-2.0` tại [`github.com/DOS/Luat`](https://github.com/DOS/Luat). Engine xử lý lõi, kho dữ liệu Gold xác thực và gateway thương mại vận hành riêng tư tại `DOS/DOS.AI`.
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.33.0`)
+## Toàn cảnh Hệ sinh thái (`v0.34.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
-| **REST API v1 (OpenAPI 3.1.0)** | **32 thao tác / 29 đường dẫn** (tra cứu, hiệu lực, diff, trích dẫn, tuân thủ, tác động quy định, Legal Watch, rủi ro MST/hóa đơn, Án lệ TANDTC, Biểu mẫu pháp lý & Hợp đồng mẫu `.docx`) | [REST API v1 & OpenAPI](./ecosystem/rest-api-v1.md) |
-| **Remote MCP Server** | **18 công cụ** (`MCP 2025-03-26`), hỗ trợ `DOS.Me` OAuth 2.1 & `Bearer dos_sk_...` | [Tài liệu 18 công cụ MCP](./mcp-tools.md) |
+| **REST API v1 (OpenAPI 3.1.0)** | **32 thao tác / 32 đường dẫn** (tra cứu, hiệu lực, diff, trích dẫn, tuân thủ, tác động quy định, Legal Watch, rủi ro MST/hóa đơn, Án lệ TANDTC, Biểu mẫu pháp lý & Hợp đồng mẫu `.docx`) | [REST API v1 & OpenAPI](./ecosystem/rest-api-v1.md) |
+| **Remote MCP Server** | **20 công cụ** (`MCP 2025-03-26`), hỗ trợ `DOS.Me` OAuth 2.1 & `Bearer dos_sk_...` | [Tài liệu 20 công cụ MCP](./mcp-tools.md) |
 | **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` trên **cả 7/7 SDK** | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
 | **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **10 Agent Skills** pháp lý Việt Nam | [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
 | **Tự động hóa & CI/CD** | **4 nền tảng No-Code** (n8n, Make.com, Zapier, Dify/Flowise), Google Sheets, Excel Office Scripts + **3 GitHub Actions tái sử dụng** | [Tự động hóa & GitHub Actions](./ecosystem/automation-workflows.md) |
@@ -51,7 +51,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [Xác thực & Bảo mật Webhook (`authentication.md`)](./authentication.md) — `dos_sk_...`, `DOS.Me` OAuth 2.1, các gói dịch vụ, xử lý `402`/`429`/`503`, 13 mã lỗi chuẩn `LawErrorCode` và xác minh chữ ký webhook `HMAC-SHA256`.
 
 ### Trung tâm Hệ sinh thái (`ecosystem/`)
-- [REST API v1 & OpenAPI 3.1.0](./ecosystem/rest-api-v1.md) — Toàn bộ 32 thao tác trên 29 đường dẫn, Postman/Insomnia/Bruno và cách nhúng OpenAPI trên GitBook.
+- [REST API v1 & OpenAPI 3.1.0](./ecosystem/rest-api-v1.md) — Toàn bộ 32 thao tác trên 32 đường dẫn, Postman/Insomnia/Bruno và cách nhúng OpenAPI trên GitBook.
 - [7 SDK không phụ thuộc ngoài & CLI `dos-law-check`](./ecosystem/sdks.md) — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust và bộ kiểm thử chuẩn hóa 7 SDK.
 - [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 10 Agent Skills (gồm `vn-regulatory-impact`, `vn-precedent-research` & `vn-legal-templates`).
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./ecosystem/automation-workflows.md) — n8n, Make.com, Zapier, Dify, Flowise, Google Sheets, Excel Office Scripts, `audit-citations`, `legal-watch-digest` và `vendor-risk-gate`.
@@ -61,7 +61,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram, Zalo OA, Slack/Lark, Discord & Microsoft Teams đều hỗ trợ `/bieumau` & `/hopdong` `.docx`), 5 khung backend, **Chrome/Edge MV3 Extension** và VS Code / Raycast.
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật
-- [Tài liệu 18 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
+- [Tài liệu 20 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
 - [Tích hợp AI Framework (`integrations.md`)](./integrations.md): [Vercel AI SDK v6+](./integrations-vercel-ai-sdk.md) · [LangGraph](./integrations-langgraph.md) · [AutoGen v0.4+](./integrations-autogen.md) · [Haystack 2.x](./integrations-haystack.md) · [Claude Agent SDK](./integrations-claude-agent-sdk.md) · [CrewAI](./integrations-crewai.md) · [LlamaIndex](./integrations-llamaindex.md) · [Google ADK](./integrations-google-adk.md) · [PydanticAI](./integrations-pydantic-ai.md)
 - [Canonical ELI/AKN URI (`canonical-uri.md`)](./canonical-uri.md) · [Đặc tả `EvidencePack` (`evidence-pack.md`)](./evidence-pack.md)
 - [Pre-commit Hook kiểm toán trích dẫn (`pre-commit.md`)](./pre-commit.md) · [Giám sát Production & OpenTelemetry (`observability.md`)](./observability.md) · [Kiểm thử Hợp đồng & Trôi Schema (`contract-testing.md`)](./contract-testing.md) · [Phát hành Đa Registry (`PUBLISHING.md`)](./PUBLISHING.md)
@@ -81,6 +81,6 @@ npx --package @dos.ai/law dos-law-check init cursor
 ### Mã nguồn & Đặc tả trên GitHub (`DOS/Luat`)
 - **Kho mã nguồn chính:** [github.com/DOS/Luat](https://github.com/DOS/Luat)
 - **OpenAPI 3.1.0 Spec:** [docs/openapi-v1.yaml](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
-- **MCP 18-Tool Manifest:** [mcp/tools.json](https://github.com/DOS/Luat/blob/main/mcp/tools.json)
+- **MCP 20-Tool Manifest:** [mcp/tools.json](https://github.com/DOS/Luat/blob/main/mcp/tools.json)
 - **JSON Schemas chuẩn:** [specs/](https://github.com/DOS/Luat/tree/main/specs)
 - **Cổng Sandbox tương tác ngoại tuyến:** [dos.github.io/Luat](https://dos.github.io/Luat/)

@@ -86,7 +86,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 15 | `search_templates` | Free (Knowledge) | Search official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) by keyword, domain, `source_type`, `status`, and `as_of_date` |
 | 16 | `get_template` | Free (Knowledge) | Fetch full Official Legal Template detail by canonical ID (`proc:`/`app:`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and linked `legal_bases` |
 | 17 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
-| 18 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
+| 18 | `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 

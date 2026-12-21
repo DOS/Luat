@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Danh sách 18 công cụ MCP (đồng bộ với `mcp/tools.json`)
+## Danh sách 20 công cụ MCP (đồng bộ với `mcp/tools.json`)
 
 | # | Công cụ | Gói / Chế độ | Chức năng chính |
 |---:|---|---|---|
@@ -86,7 +86,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 15 | `search_templates` | Miễn phí (Knowledge) | Tìm kiếm Biểu mẫu pháp lý chính thức theo từ khóa, lĩnh vực, `source_type`, `status` và ngày `as_of_date` |
 | 16 | `get_template` | Miễn phí (Knowledge) | Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (`proc:`/`app:`) kèm liên kết chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn` và `legal_bases` |
 | 17 | `check_business_risk` | Trả phí (Risk) | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm liên kết xác minh chính thức |
-| 18 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
+| 18 | `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
 
 ---
 

@@ -245,9 +245,9 @@ ${mapEntries.join("\n")}
 test("Mode 1 (--internal): passes cleanly on the actual DOS/Luat repository", () => {
   const result = runInternalDriftCheck(REPO_ROOT);
   assert.equal(result.ok, true, `Expected clean internal check, got: ${JSON.stringify(result.findings)}`);
-  assert.equal(result.counts.openApiPaths, 29);
-  assert.equal(result.counts.openApiOperations, 32);
-  assert.equal(result.counts.mcpTools, 18);
+  assert.equal(result.counts.openApiPaths, 32);
+  assert.equal(result.counts.openApiOperations, 35);
+  assert.equal(result.counts.mcpTools, 20);
   assert.equal(result.counts.chatgptOperations, 10);
   assert.equal(result.counts.lawErrorCodes, 13);
   assert.equal(result.counts.vietnamProvinceCodes, 64);
@@ -399,8 +399,8 @@ test("Mode 2 (--live-openapi + --live-mcp): clean match on loopback mock server 
     const report = JSON.parse(cli.stdout);
     assert.equal(report.ok, true);
     assert.equal(report.status, "clean");
-    assert.equal(report.sections.liveOpenApi.liveCount, 32);
-    assert.equal(report.sections.liveMcp.liveCount, 18);
+    assert.equal(report.sections.liveOpenApi.liveCount, 35);
+    assert.equal(report.sections.liveMcp.liveCount, 20);
   } finally {
     await mock.close();
   }
@@ -605,7 +605,7 @@ test("Mode 3 (--upstream-policy): clean match, missing route (breaking), and ext
     const cleanGoPath = join(tempDir, "policy.clean.go");
     writeFileSync(cleanGoPath, buildSyntheticGoPolicy(expectedOps));
     const parsedClean = parseUpstreamGoPolicy(readFileSync(cleanGoPath, "utf8"));
-    assert.equal(parsedClean.length, 32);
+    assert.equal(parsedClean.length, 35);
 
     const cleanResult = runUpstreamPolicyDriftCheck({
       policyPath: cleanGoPath,
@@ -674,7 +674,7 @@ test("Outputs (--markdown, GITHUB_STEP_SUMMARY) and CLI usage exit code 2", () =
     });
     assert.equal(mdCli.status, 0);
     assert.match(mdCli.stdout, /^## Schema & Contract Drift Report: CLEAN/);
-    assert.match(mdCli.stdout, /32 REST ops \/ 29 paths/);
+    assert.match(mdCli.stdout, /35 REST ops \/ 32 paths/);
 
     const appended = readFileSync(summaryFile, "utf8");
     assert.equal(appended, mdCli.stdout);

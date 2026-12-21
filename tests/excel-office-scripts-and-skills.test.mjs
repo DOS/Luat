@@ -1200,7 +1200,7 @@ describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
   it("includes all 10 skill directories with valid YAML frontmatter and exact tool names", () => {
-    assert.equal(validToolNames.size, 18);
+    assert.equal(validToolNames.size, 20);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
       .filter((d) => d.isDirectory())
@@ -1387,7 +1387,7 @@ describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
     }
   });
 
-  it("updates skills/README.md and skills/README.vi.md index tables with all 10 skills, 18 tools, and valid MCP tools", () => {
+  it("updates skills/README.md and skills/README.vi.md index tables with all 10 skills, 20 tools, and valid MCP tools", () => {
     const readmeEn = readFileSync(join(SKILLS_DIR, "README.md"), "utf8");
     const readmeVi = readFileSync(join(SKILLS_DIR, "README.vi.md"), "utf8");
 
@@ -1414,7 +1414,7 @@ describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
         false,
         `${label} still has stale 16 tools reference`
       );
-      assert.match(md, /\b18 (?:tools|công cụ)/, `${label} must reference 18 MCP tools`);
+      assert.match(md, /\b20 (?:tools|công cụ)/, `${label} must reference 18 MCP tools`);
       for (const row of tableRows) {
         const cols = row.split("|").map((c) => c.trim());
         const toolsCol = cols[3] || "";
