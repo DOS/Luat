@@ -50,6 +50,7 @@
 
 * [Pre-Commit Citation Audit Hook](pre-commit.md)
 * [Production Observability & OpenTelemetry](observability.md)
+* [Contract Testing, Schema Drift & CI Verification](contract-testing.md)
 
 ## Open Specifications
 

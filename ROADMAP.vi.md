@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.30.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.31.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -357,6 +357,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **FastAPI Full-Stack Starter (`examples/fastapi-app/`)** | [`#400`](https://github.com/DOS/Luat/issues/400) (PR `#407`) | **Shipped:** Lõi Python 3.11+ stdlib `dos-law` + `adapters/main.py.example` FastAPI với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN và CSP/nosniff. |
 | **Django 5 Full-Stack Starter (`examples/django-app/`)** | [`#401`](https://github.com/DOS/Luat/issues/401) (PR `#404`) | **Shipped:** Lõi Python 3.11+ stdlib `dos-law` + `adapters/{views,urls,settings_snippet}.py.example` với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN và CSP/nosniff. |
 | **Wave `v0.30.0` Kiểm thử chéo 5 Web Starters, CI Wiring, Hướng dẫn GitBook/Docs Portal song ngữ & chuẩn bị `0.30.0`** | [`#402`](https://github.com/DOS/Luat/issues/402) | **Shipped:** Bổ sung `tests/fullstack-web-starters.test.mjs`, gắn cả 5 starter vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/web-starters.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.30.0`. |
+
+---
+
+### `v0.31.0` (2026-12-21) — Bộ Phát hiện Trôi Schema, Ma trận Smoke Prod/Beta, Kiểm toán Ma trận 7 SDK/7 CLI & Workflow Gia cố Bảo mật
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Bộ Phát hiện Trôi Schema Tự động (`scripts/detect-schema-drift.mjs`)** | [`#409`](https://github.com/DOS/Luat/issues/409) | **Shipped:** Bộ phát hiện drift 3 chế độ không phụ thuộc ngoài (`--internal` nhất quán 4 chiều, `--live-openapi`/`--live-mcp` đối chiếu gateway, `--upstream-policy` đọc chỉ đọc `policy.go`) với mã thoát `--fail-on-drift`/`--strict-breaking`, ẩn bí mật và `tests/schema-drift-detector.test.mjs`. |
+| **Ma trận Smoke Hợp đồng Đa môi trường Prod/Beta (`scripts/smoke-live-contract.mjs`)** | [`#410`](https://github.com/DOS/Luat/issues/410) | **Shipped:** Nâng cấp kiểm thử smoke trực tiếp với `--env-matrix prod,beta`, `--targets`, thăm dò REST chỉ đọc chuyên sâu (`/catalog` `degraded` `Cache-Control: no-store`, `q > 160`, `anle.toaan.gov.vn`, `.docx`, `EvidencePack`) và 6 thăm dò MCP chỉ đọc chặn cứng `subscribe_changes`. |
+| **Bộ Kiểm toán Ma trận Hợp đồng 7 SDK & 7 CLI (`scripts/verify-sdk-contract-matrix.mjs`)** | [`#412`](https://github.com/DOS/Luat/issues/412) | **Shipped:** Bộ kiểm toán không phụ thuộc ngoài xác minh cả 7 SDK chính thức và 7 CLI `dos-law-check` theo 13 nhóm endpoint REST, 18 công cụ MCP, `CATALOG_QUERY_MAX_LENGTH = 160`, hàm VBHN, 3 header webhook và URL chuẩn `api.dos.ai` (`tests/sdk-contract-matrix.test.mjs`). |
+| **Wave `v0.31.0` Workflow Gia cố, CI Wiring, Tài liệu Kiểm thử Hợp đồng song ngữ & chuẩn bị `0.31.0`** | [`#411`](https://github.com/DOS/Luat/issues/411) | **Shipped:** Nâng cấp `.github/workflows/contract-smoke.yml`, bổ sung `.github/workflows/schema-drift.yml` & `tests/contract-workflows.test.mjs`, gắn kiểm tra vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}contract-testing.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.31.0`. |
 
 ---
 

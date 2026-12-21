@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.30.0`)
+## Shipped Milestones (`v0.1.0` – `v0.31.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -357,6 +357,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **FastAPI Full-Stack Starter (`examples/fastapi-app/`)** | [`#400`](https://github.com/DOS/Luat/issues/400) (PR `#407`) | **Shipped:** Pure Python 3.11+ stdlib `dos-law` core + `adapters/main.py.example` FastAPI adapter with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, and CSP/nosniff headers. |
 | **Django 5 Full-Stack Starter (`examples/django-app/`)** | [`#401`](https://github.com/DOS/Luat/issues/401) (PR `#404`) | **Shipped:** Pure Python 3.11+ stdlib `dos-law` core + `adapters/{views,urls,settings_snippet}.py.example` & template with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, and CSP/nosniff headers. |
 | **Wave `v0.30.0` Cross-Starter Parity Test, CI Wiring, Bilingual GitBook/Docs Portal Guides & `0.30.0` Prep** | [`#402`](https://github.com/DOS/Luat/issues/402) | **Shipped:** Added `tests/fullstack-web-starters.test.mjs`, wired all 5 starters into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/web-starters.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.30.0`. |
+
+---
+
+### `v0.31.0` (2026-12-21) — Automated Schema Drift Detector, Prod/Beta Live Smoke Matrix, 7-SDK/7-CLI Contract Matrix Auditor & Hardened Workflows
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Automated Schema Drift Detector (`scripts/detect-schema-drift.mjs`)** | [`#409`](https://github.com/DOS/Luat/issues/409) | **Shipped:** Zero-dependency 3-mode drift detector (`--internal` 4-way spec consistency, `--live-openapi`/`--live-mcp` gateway diff, `--upstream-policy` read-only local Go `policy.go` diff) with `--fail-on-drift`/`--strict-breaking` exit codes, secret redaction, and `tests/schema-drift-detector.test.mjs`. |
+| **Multi-Environment Prod/Beta Live Contract Smoke Matrix (`scripts/smoke-live-contract.mjs`)** | [`#410`](https://github.com/DOS/Luat/issues/410) | **Shipped:** Upgraded live smoke verifier with `--env-matrix prod,beta`, `--targets`, deep read-only REST probes (`/catalog` `degraded` `Cache-Control: no-store`, oversized `q`, `anle.toaan.gov.vn`, `.docx`, `EvidencePack`), and 6 safe read-only MCP probes forbidding `subscribe_changes`. |
+| **7-SDK & 7-CLI E2E Contract Matrix Auditor (`scripts/verify-sdk-contract-matrix.mjs`)** | [`#412`](https://github.com/DOS/Luat/issues/412) | **Shipped:** Zero-dependency auditor verifying all 7 Official SDKs and 7 `dos-law-check` CLIs against 13 canonical REST endpoints, 18 MCP tools, `CATALOG_QUERY_MAX_LENGTH = 160`, VBHN helper parity, 3 webhook headers, and canonical `api.dos.ai` base URLs (`tests/sdk-contract-matrix.test.mjs`). |
+| **Wave `v0.31.0` Hardened Workflows, CI Wiring, Bilingual Contract Testing Guide & `0.31.0` Prep** | [`#411`](https://github.com/DOS/Luat/issues/411) | **Shipped:** Upgraded `.github/workflows/contract-smoke.yml`, added `.github/workflows/schema-drift.yml` & `tests/contract-workflows.test.mjs`, wired all checks into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}contract-testing.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.31.0`. |
 
 ---
 

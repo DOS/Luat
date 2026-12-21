@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.30.0`)
+## Toàn cảnh Hệ sinh thái (`v0.31.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
@@ -26,6 +26,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 | **Ứng dụng Web Full-Stack** | **5 Framework Web Full-Stack** (Next.js App Router, Nuxt 3/4 Nitro, SvelteKit 2, FastAPI, Django 5 — đủ 6 tuyến `/api/law/*`, `DOS_API_KEY` phía server, webhook HMAC + replay cache, `adapters/*.example`) | [5 Bộ khởi tạo Web Full-Stack](./ecosystem/web-starters.md) |
 | **ERP, Chat Bot, Trình duyệt & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams — đủ `/bieumau` & `/hopdong`), 5 Enterprise Starters, **Chrome/Edge MV3 Extension**, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |
 | **Giám sát Production** | **OpenTelemetry** (`dos.law.*`), ẩn PII/bí mật, SLO, PromQL & mẫu OTLP cho TS, Python, Go | [OpenTelemetry & SLO](./observability.md) |
+| **Kiểm thử Hợp đồng & Trôi Schema** | **3 bộ kiểm toán tự động** (Ma trận Smoke Prod/Beta, Bộ phát hiện Trôi Schema 3 chế độ, Kiểm toán Ma trận 7 SDK & 7 CLI) + **2 Workflow GitHub Actions gia cố bảo mật** | [Kiểm thử Hợp đồng & Trôi Schema](./contract-testing.md) |
 
 ---
 
@@ -59,7 +60,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [Tài liệu 18 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
 - [Tích hợp AI Framework (`integrations.md`)](./integrations.md): [Vercel AI SDK v6+](./integrations-vercel-ai-sdk.md) · [LangGraph](./integrations-langgraph.md) · [AutoGen v0.4+](./integrations-autogen.md) · [Haystack 2.x](./integrations-haystack.md) · [Claude Agent SDK](./integrations-claude-agent-sdk.md) · [CrewAI](./integrations-crewai.md) · [LlamaIndex](./integrations-llamaindex.md) · [Google ADK](./integrations-google-adk.md) · [PydanticAI](./integrations-pydantic-ai.md)
 - [Canonical ELI/AKN URI (`canonical-uri.md`)](./canonical-uri.md) · [Đặc tả `EvidencePack` (`evidence-pack.md`)](./evidence-pack.md)
-- [Pre-commit Hook kiểm toán trích dẫn (`pre-commit.md`)](./pre-commit.md) · [Giám sát Production & OpenTelemetry (`observability.md`)](./observability.md) · [Phát hành Đa Registry (`PUBLISHING.md`)](./PUBLISHING.md)
+- [Pre-commit Hook kiểm toán trích dẫn (`pre-commit.md`)](./pre-commit.md) · [Giám sát Production & OpenTelemetry (`observability.md`)](./observability.md) · [Kiểm thử Hợp đồng & Trôi Schema (`contract-testing.md`)](./contract-testing.md) · [Phát hành Đa Registry (`PUBLISHING.md`)](./PUBLISHING.md)
 
 ---
 

@@ -45,4 +45,5 @@
 * [Đặc tả `EvidencePack`, Mã lỗi & Webhook](evidence-pack.md)
 * [Pre-commit Hook kiểm toán trích dẫn](pre-commit.md)
 * [Giám sát Production, OpenTelemetry & SLO](observability.md)
+* [Kiểm thử Hợp đồng, Phát hiện Trôi Schema & CI](contract-testing.md)
 * [Hướng dẫn Phát hành Đa Registry](PUBLISHING.md)

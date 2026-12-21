@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-21
+
+### Added
+- **Automated Schema Drift Detector, Multi-Environment Live Contract Smoke Matrix & 7-SDK/7-CLI Contract Matrix Auditor:**
+  - **Automated Schema Drift Detector (`scripts/detect-schema-drift.mjs`, `tests/schema-drift-detector.test.mjs`):** Added zero-dependency 3-mode drift detector covering Mode 1 (`--internal` 4-way consistency across `docs/openapi-v1.yaml`, `mcp/tools.json`, `specs/*.schema.json`, and `scripts/build-docs-site.mjs`), Mode 2 (`--live-openapi` & `--live-mcp` against `https://api.dos.ai`, `https://beta-api.dos.ai`, or loopback), and Mode 3 (`--upstream-policy` read-only local Go gateway `policy.go` route diff), with `--fail-on-drift` / `--strict-breaking` exit codes (`0`/`1`/`2`/`3`), automatic secret redaction, and `GITHUB_STEP_SUMMARY` reporting (`#409`).
+  - **Multi-Environment Prod/Beta Live Contract Smoke Matrix (`scripts/smoke-live-contract.mjs`, `tests/smoke-live-contract.test.mjs`):** Upgraded live contract smoke verifier with `--env-matrix prod,beta`, `--targets`, deep read-only REST probes (`/catalog` `degraded` `Cache-Control: no-store`, oversized `q` `400`, canonical `anle.toaan.gov.vn`, `.docx` template checks, 6-field `EvidencePack`), and 6 safe read-only MCP `tools/call` probes with a hard guard forbidding `subscribe_changes` (`#410`).
+  - **7-SDK & 7-CLI E2E Contract Matrix Auditor (`scripts/verify-sdk-contract-matrix.mjs`, `tests/sdk-contract-matrix.test.mjs`):** Added zero-dependency auditor verifying all 7 Official SDKs (TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust) and all 7 `dos-law-check` CLIs (`doctor`, `mcp-test`, `templates`, `catalog`) against 13 canonical REST endpoints, 18 MCP tools, `CATALOG_QUERY_MAX_LENGTH = 160`, VBHN helper parity, 3 webhook headers, and canonical `api.dos.ai` base URLs (`#412`).
+  - **Hardened Daily Schema Drift Workflow & Workflow Security Test Suite (`.github/workflows/schema-drift.yml`, `tests/contract-workflows.test.mjs`):** Added daily `schema-drift.yml` (`target_env`: `prod` | `beta`) and hardened workflow test suite verifying 40-char SHA pins, `permissions: contents: read`, `persist-credentials: false`, zero `${{` inside `run:`, zero `pull_request_target`, strict `api.dos.ai`/`beta-api.dos.ai` allowlists, and gated scheduled live execution (`#411`).
+  - **Bilingual Contract Testing & Schema Drift GitBook Guides (`docs/contract-testing.md`, `docs/vi/contract-testing.md`):** Published EN & VI guides registered in `docs/SUMMARY.md` and `docs/vi/SUMMARY.md` covering all 3 contract verification tools and both hardened GitHub Actions workflows (`#411`).
+
+### Changed
+- **Hardened `contract-smoke.yml`, CI Wiring, GitBook Sync, Docs Portal Rebuild & Atomic `0.31.0` Prep (`0.30.0 -> 0.31.0`):**
+  - Upgraded `.github/workflows/contract-smoke.yml` with unconditional offline internal drift & 7-SDK/7-CLI matrix checks plus optional `env_matrix` (`single` | `both`) dispatch input supporting `--env-matrix prod,beta` without breaking existing `base_url`/`mcp_url` inputs (`#411`).
+  - Wired `detect-schema-drift.mjs --internal --fail-on-drift`, `verify-sdk-contract-matrix.mjs --check`, `tests/schema-drift-detector.test.mjs`, `tests/sdk-contract-matrix.test.mjs`, and `tests/contract-workflows.test.mjs` into `validate-specs` in `.github/workflows/ci.yml` (`#411`).
+  - Synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, updated `docs/{,vi/}README.md`, `README*.md`, and `ROADMAP*.md`, and atomically bumped all 18 SDK/`server.json` version anchors + all starter/connector/extension/skill/workflow manifests to `0.31.0` (`#411`).
+
 ## [0.30.0] - 2026-12-21
 
 ### Added

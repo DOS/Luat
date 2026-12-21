@@ -396,7 +396,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
     configPath: join(REPO_ROOT, "docs", ".gitbook.yaml"),
     label: "EN GitBook (docs/)",
     forbidPrefixes: ["vi/"],
-    strictHygieneFiles: ["README.md"],
+    strictHygieneFiles: ["README.md", "contract-testing.md"],
     strictHygieneDirs: ["luat-app", "ecosystem", "specs"],
   });
 
@@ -425,6 +425,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
     "integrations/README.md",
     "pre-commit.md",
     "observability.md",
+    "contract-testing.md",
     "specs/canonical-uri.md",
     "specs/evidence-pack.md",
     "PUBLISHING.md",
@@ -442,7 +443,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
   }
 });
 
-test("English homepage (docs/README.md) publishes accurate v0.30.0 ecosystem counts and zero ../ links", () => {
+test("English homepage (docs/README.md) publishes accurate v0.31.0 ecosystem counts and zero ../ links", () => {
   const readme = readFileSync(join(REPO_ROOT, "docs", "README.md"), "utf8");
   for (const token of [
     "32 REST",
@@ -487,7 +488,7 @@ test("Vietnamese GitBook space (docs/vi/.gitbook.yaml & docs/vi/SUMMARY.md) is v
     label: "VI GitBook (docs/vi/)",
     forbidPrefixes: ["en/", "docs/"],
     forbidProductOwnerConfigFile: true,
-    strictHygieneFiles: ["README.md"],
+    strictHygieneFiles: ["README.md", "contract-testing.md"],
     strictHygieneDirs: ["luat-app", "ecosystem", "specs"],
   });
 });
@@ -550,7 +551,7 @@ test("Generated English GitBook mirror (docs/en/) is valid, clean, and strictly 
     label: "EN GitBook mirror (docs/en/)",
     forbidPrefixes: ["vi/", "en/", "docs/"],
     forbidProductOwnerConfigFile: true,
-    strictHygieneFiles: ["README.md"],
+    strictHygieneFiles: ["README.md", "contract-testing.md"],
     strictHygieneDirs: ["luat-app", "ecosystem", "specs"],
   });
   assert.ok(links.includes("README.md"));
