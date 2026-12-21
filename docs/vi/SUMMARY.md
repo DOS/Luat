@@ -23,6 +23,7 @@
 * [Tự động hóa No-Code, Bảng tính & GitHub Actions](ecosystem/automation-workflows.md)
 * [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](ecosystem/web-starters.md)
 * [4 Bộ khởi tạo Di động & Edge (React Native/Expo, Flutter, Cloudflare Workers, Deno Deploy)](ecosystem/mobile-and-edge.md)
+* [Hướng dẫn Tương tác, Cloud Sandbox & Kịch bản Demo Playwright](ecosystem/interactive-walkthroughs.md)
 * [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](ecosystem/erp-bots-ide.md)
 
 ## Giao thức MCP & Tích hợp AI Agent

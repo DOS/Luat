@@ -1,4 +1,4 @@
-# DOS Legal — Bộ khởi tạo Django 5 Full-Stack (`dos-law` SDK v0.32.0)
+# DOS Legal — Bộ khởi tạo Django 5 Full-Stack (`dos-law` SDK v0.33.0)
 
 > Bản tiếng Anh: [README.md](./README.md)
 

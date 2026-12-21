@@ -39,6 +39,9 @@ jobs:
       - run: node --test tests/enterprise-starters.test.mjs
       - run: node --test tests/fullstack-web-starters.test.mjs
       - run: node --test tests/mobile-and-edge-starters.test.mjs
+      - run: node --test tests/walkthroughs-and-sandboxes.test.mjs
+      - run: node --test examples/sandbox-templates/tests/sandboxes.test.mjs
+      - run: node --test examples/playwright-demos/tests/playwright-demos.test.mjs
       - run: node --test tests/ide-desktop-and-observability.test.mjs
       - run: node --test examples/vscode-extension/test/extension.test.mjs
       - run: node --test examples/raycast-extension/test/raycast.test.mjs

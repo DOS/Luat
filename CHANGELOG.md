@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-21
+
+### Added
+- **Interactive Walkthroughs, 4 One-Click Cloud Sandbox Templates (StackBlitz/CodeSandbox) & 4 Playwright Demo/Video Scripts:**
+  - **One-Click Cloud Sandbox Templates (`examples/sandbox-templates/`):** Added 4 zero-3P-dep Node.js 22+ ESM templates (`legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with `catalog.json`, `.stackblitzrc`, `sandbox.config.json`, offline `--mock` loopback fallback, strict URL validation & secret redaction, read-only MCP safety (forbidding `subscribe_changes`), bilingual READMEs, and `tests/sandboxes.test.mjs` (`#428`, PR `#433`).
+  - **Playwright Demo Scripts & Deterministic Walkthrough Runner (`examples/playwright-demos/`):** Added zero-dependency loopback `src/demo-server.mjs` (path-traversal confinement, CSP/nosniff/DENY headers, mock REST & HMAC-SHA256 webhook routes), deterministic offline `src/walkthrough-runner.mjs` (`--markdown`/`--json` with secret redaction), 4 drop-in `scenarios/01..04-*.spec.mjs.example` Playwright E2E/video recording scripts, bilingual READMEs, and `tests/playwright-demos.test.mjs` (`#429`, PR `#432`).
+  - **Docs Portal Interactive Walkthroughs & Cloud Sandbox Launcher (`site/`):** Added bilingual VI/EN `#interactive-walkthroughs` section in `site/index.html` & `site/app.js` with 4 step-by-step integration scenarios, deterministic client-side dry-run simulator, keyboard-accessible scenario/step tabs, and 1-click StackBlitz, CodeSandbox & Playwright deep links (`#430`, PR `#434`).
+  - **Cross-Artifact Parity & Link Integrity Test Suite (`tests/walkthroughs-and-sandboxes.test.mjs`) & Bilingual GitBook Guides (`docs/{,vi/}ecosystem/interactive-walkthroughs.md`):** Added automated cross-artifact parity test verifying bilingual READMEs, zero-3P-dep `0.33.0` manifests, real-file link integrity for every StackBlitz/CodeSandbox/Playwright URL in `catalog.json` & `site/`, Closed-Core hygiene, and CI wiring; published bilingual EN/VI GitBook guides (`#431`).
+
+### Changed
+- **CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.33.0` Prep (`0.32.0 -> 0.33.0`):**
+  - Wired `tests/walkthroughs-and-sandboxes.test.mjs`, `examples/sandbox-templates/tests/sandboxes.test.mjs`, and `examples/playwright-demos/tests/playwright-demos.test.mjs` into `validate-specs` in `.github/workflows/ci.yml` while preserving all 10 canonical CI jobs (`#431`).
+  - Registered `docs/{,vi/}ecosystem/interactive-walkthroughs.md` in `docs/{,vi/}SUMMARY.md`, updated `examples/README.md`, `docs/{,vi/}README.md`, `docs/{,vi/}quickstart.md`, `README*.md`, and `ROADMAP*.md`, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 18 SDK/`server.json` version anchors + all starter/connector/extension/skill/workflow/sandbox/playwright manifests to `0.33.0` (`#431`).
+
 ## [0.32.0] - 2026-12-21
 
 ### Added

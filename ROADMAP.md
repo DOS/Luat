@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.32.0`)
+## Shipped Milestones (`v0.1.0` – `v0.33.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -380,6 +380,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Cloudflare Workers Edge BFF & Webhook Starter (`examples/cloudflare-workers/`)** | [`#419`](https://github.com/DOS/Luat/issues/419) (PR `#424`) | **Shipped:** Pure Web Standards edge BFF (zero `node:*` imports, empty `dependencies`) with 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verification, KV-compatible replay cache, `degraded` `Cache-Control: no-store`, CSP + nosniff, and `wrangler.jsonc` Logs + Traces observability. |
 | **Deno Deploy Edge BFF & Webhook Starter (`examples/deno-deploy/`)** | [`#420`](https://github.com/DOS/Luat/issues/420) (PR `#423`) | **Shipped:** Pure Web Standards edge BFF (`deno.json` `"lock": false`, zero `node:*` imports) with 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verification, Deno KV-compatible replay cache, `degraded` `Cache-Control: no-store`, CSP + nosniff, and XSS-safe preview UI. |
 | **Wave `v0.32.0` Mobile & Edge Parity Test, CI Wiring, Bilingual GitBook/Docs Portal Guides & `0.32.0` Prep** | [`#421`](https://github.com/DOS/Luat/issues/421) | **Shipped:** Added `tests/mobile-and-edge-starters.test.mjs`, wired all 4 starters (`tsc --noEmit`, npm test, `dart analyze`/test, `deno check`/test) into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/mobile-and-edge.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.32.0`. |
+
+---
+
+### `v0.33.0` (2026-12-21) — Interactive Walkthroughs, 4 Cloud Sandbox Templates (StackBlitz/CodeSandbox) & 4 Playwright Demos
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **4 One-Click StackBlitz & CodeSandbox Cloud Templates (`examples/sandbox-templates/`)** | [`#428`](https://github.com/DOS/Luat/issues/428) (PR `#433`) | **Shipped:** Zero-3P-dep Node 22+ ESM templates (`legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with `catalog.json`, `.stackblitzrc`, `sandbox.config.json`, offline `--mock` loopback fallback, strict URL/secret redaction guards, and `tests/sandboxes.test.mjs`. |
+| **Playwright Demo Scripts & Deterministic Walkthrough Runner (`examples/playwright-demos/`)** | [`#429`](https://github.com/DOS/Luat/issues/429) (PR `#432`) | **Shipped:** Zero-dependency loopback `src/demo-server.mjs`, offline `src/walkthrough-runner.mjs` (`--markdown`/`--json`), 4 drop-in `scenarios/01..04-*.spec.mjs.example` Playwright E2E/video recording scripts, and `tests/playwright-demos.test.mjs`. |
+| **Docs Portal Interactive Walkthroughs & Cloud Sandbox Launcher (`site/`)** | [`#430`](https://github.com/DOS/Luat/issues/430) (PR `#434`) | **Shipped:** Bilingual VI/EN `#interactive-walkthroughs` section in `site/index.html` & `site/app.js` with 4 step-by-step scenarios, deterministic offline dry-run simulation, and 1-click StackBlitz, CodeSandbox & Playwright deep links. |
+| **Wave `v0.33.0` Cross-Artifact Parity Test, CI Wiring, Bilingual GitBook Guide & `0.33.0` Prep** | [`#431`](https://github.com/DOS/Luat/issues/431) | **Shipped:** Added `tests/walkthroughs-and-sandboxes.test.mjs`, wired all 3 walkthrough/sandbox/Playwright suites into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/interactive-walkthroughs.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.33.0`. |
 
 ---
 
