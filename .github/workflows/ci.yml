@@ -32,6 +32,7 @@ jobs:
       - run: node --test actions/legal-watch-digest/run-action.test.mjs
       - run: node --test tests/ai-rules-and-claude-plugin.test.mjs
       - run: node --test tests/enterprise-starters.test.mjs
+      - run: node --test tests/fullstack-web-starters.test.mjs
       - run: node --test tests/ide-desktop-and-observability.test.mjs
       - run: node --test examples/vscode-extension/test/extension.test.mjs
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
@@ -88,6 +89,12 @@ jobs:
       - name: Verify Odoo 17/18 Vietnam Localization starter (examples/erp-odoo-vn)
         working-directory: .
         run: python3 -B -W error -m unittest discover -s examples/erp-odoo-vn -v
+      - name: Verify FastAPI full-stack web starter (examples/fastapi-app)
+        working-directory: .
+        run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v
+      - name: Verify Django 5 full-stack web starter (examples/django-app)
+        working-directory: .
+        run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v
 
   conformance:
     name: Cross-SDK Conformance & Examples
@@ -129,7 +136,10 @@ jobs:
           pnpm exec tsc --noEmit -p ../../examples/slack-lark-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/telegram-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/discord-law-bot/tsconfig.json &&
-          pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json
+          pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/nextjs-app/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/nuxt-app/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/sveltekit-app/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
       - run: node --experimental-strip-types --test tests/regulatory-impact-starters.test.mjs
       - run: node --experimental-strip-types --test tests/vercel-ai-sdk-integration.test.mjs
@@ -151,6 +161,11 @@ jobs:
       - run: npm --prefix examples/discord-law-bot test
       - run: npm --prefix examples/teams-law-bot test
       - run: node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts
+      - run: npm --prefix examples/nextjs-app test
+      - run: npm --prefix examples/nuxt-app test
+      - run: npm --prefix examples/sveltekit-app test
+      - run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v
+      - run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v
 
   go-sdk:
     name: Go SDK (sdks/go)

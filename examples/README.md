@@ -50,6 +50,18 @@ Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integratio
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
+## Full-Stack Web App Starters (5 Frameworks, Zero Third-Party Runtime Dependencies)
+
+Production-oriented full-stack web starters integrating `@dos.ai/law` (`^0.30.0`) and `dos-law` (`>=0.30.0`) with **100% 6-route server parity** (`/api/law/search`, `/api/law/catalog`, `/api/law/effectiveness`, `/api/law/templates`, `/api/law/risk`, `/api/law/webhooks/legal-watch`), server-only `DOS_API_KEY`, raw-body `HMAC-SHA256` webhook verification + bounded replay cache, `degraded` `Cache-Control: no-store` protection, `VBHN` editorial separation, XSS-safe UI with `Content-Security-Policy` + `X-Content-Type-Options: nosniff`, offline preview servers, and drop-in `adapters/*.example` files — see [`docs/ecosystem/web-starters.md`](../docs/ecosystem/web-starters.md) ([Tiếng Việt](../docs/vi/ecosystem/web-starters.md)):
+
+| Starter | Framework, SDK & Drop-In Adapters | Offline Verification Command |
+|---|---|---|
+| [`nextjs-app/`](./nextjs-app/README.md) ([Tiếng Việt](./nextjs-app/README.vi.md)) | **Next.js App Router** (`@dos.ai/law` `^0.30.0`): `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
+| [`nuxt-app/`](./nuxt-app/README.md) ([Tiếng Việt](./nuxt-app/README.vi.md)) | **Nuxt 3/4 Nitro** (`@dos.ai/law` `^0.30.0`): `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
+| [`sveltekit-app/`](./sveltekit-app/README.md) ([Tiếng Việt](./sveltekit-app/README.vi.md)) | **SvelteKit 2** (`@dos.ai/law` `^0.30.0`): `adapters/src/routes/api/law/[...path]/+server.ts.example`, `+page.server.ts.example`, `+page.svelte.example`, `svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
+| [`fastapi-app/`](./fastapi-app/README.md) ([Tiếng Việt](./fastapi-app/README.vi.md)) | **FastAPI** (`dos-law>=0.30.0`, Python 3.11+ stdlib core): `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
+| [`django-app/`](./django-app/README.md) ([Tiếng Việt](./django-app/README.vi.md)) | **Django 5** (`dos-law>=0.30.0`, Python 3.11+ stdlib core): `adapters/views.py.example`, `urls.py.example`, `settings_snippet.py.example`, `templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
+
 ## Enterprise Framework Starters (Zero Third-Party Dependencies)
 
 Production-oriented, fail-closed enterprise backend starters built directly on the zero-dependency native SDKs (`sdks/{java,dotnet,php,go,rust}`). Every starter implements constant-time HMAC-SHA256 Legal Watch webhook verification, bounded `delivery_id` replay protection, 1 MiB payload limits, fail-closed e-invoice vendor risk holds (`EXECUTION_GATE_BLOCKED`), `#11148` `impact_basis` checks (`unmapped_text_change`), and `VBHN` (`isConsolidatedLegalDocRef`) separation with offline unit tests:
@@ -116,6 +128,8 @@ php examples/php-laravel/tests/run.php
 dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests
 (cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)
 npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
+npm --prefix examples/nextjs-app test && npm --prefix examples/nuxt-app test && npm --prefix examples/sveltekit-app test
+PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v && PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v
 node --test examples/excel-office-scripts/templates.test.mjs && node --experimental-strip-types --test tests/bots-and-spreadsheets-templates.test.mjs
 node --test examples/vscode-extension/test/extension.test.mjs && node --test examples/raycast-extension/test/raycast.test.mjs && node --test examples/browser-extension/test/*.test.mjs && node --test examples/observability-otel-ts/test/otel-ts.test.mjs
 python3 -B -W error -m unittest discover -s examples/observability-otel-python -v

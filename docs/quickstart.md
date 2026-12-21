@@ -124,6 +124,7 @@ java -cp /path/to/dos-law.jar ai.dos.law.DosLawCheckCli mcp-test --mock --all --
 Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
 
 ### Next Steps
+- [Full-Stack Web App Starters (Next.js, Nuxt, SvelteKit, FastAPI, Django 5)](./ecosystem/web-starters.md)
 - [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)
 - [Anti-Hallucination Citation Prompt Patterns](./integrations/citation-prompt-patterns.md)
 - [Runnable TypeScript & Python Examples](../examples/README.md)

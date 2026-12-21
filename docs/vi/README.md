@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.29.0`)
+## Toàn cảnh Hệ sinh thái (`v0.30.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
@@ -23,6 +23,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 | **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` trên **cả 7/7 SDK** | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
 | **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **10 Agent Skills** pháp lý Việt Nam | [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
 | **Tự động hóa & CI/CD** | **4 nền tảng No-Code** (n8n, Make.com, Zapier, Dify/Flowise), Google Sheets, Excel Office Scripts + **3 GitHub Actions tái sử dụng** | [Tự động hóa & GitHub Actions](./ecosystem/automation-workflows.md) |
+| **Ứng dụng Web Full-Stack** | **5 Framework Web Full-Stack** (Next.js App Router, Nuxt 3/4 Nitro, SvelteKit 2, FastAPI, Django 5 — đủ 6 tuyến `/api/law/*`, `DOS_API_KEY` phía server, webhook HMAC + replay cache, `adapters/*.example`) | [5 Bộ khởi tạo Web Full-Stack](./ecosystem/web-starters.md) |
 | **ERP, Chat Bot, Trình duyệt & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams — đủ `/bieumau` & `/hopdong`), 5 Enterprise Starters, **Chrome/Edge MV3 Extension**, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |
 | **Giám sát Production** | **OpenTelemetry** (`dos.law.*`), ẩn PII/bí mật, SLO, PromQL & mẫu OTLP cho TS, Python, Go | [OpenTelemetry & SLO](./observability.md) |
 
@@ -51,6 +52,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [7 SDK không phụ thuộc ngoài & CLI `dos-law-check`](./ecosystem/sdks.md) — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust và bộ kiểm thử chuẩn hóa 7 SDK.
 - [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 10 Agent Skills (gồm `vn-regulatory-impact`, `vn-precedent-research` & `vn-legal-templates`).
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./ecosystem/automation-workflows.md) — n8n, Make.com, Zapier, Dify, Flowise, Google Sheets, Excel Office Scripts, `audit-citations`, `legal-watch-digest` và `vendor-risk-gate`.
+- [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](./ecosystem/web-starters.md) — 6 tuyến máy chủ chuẩn `/api/law/*`, `DOS_API_KEY` chỉ phía server, webhook HMAC-SHA256 + replay cache, cảnh báo `degraded` `Cache-Control: no-store`, tách biệt VBHN và tệp `adapters/*.example`.
 - [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram, Zalo OA, Slack/Lark, Discord & Microsoft Teams đều hỗ trợ `/bieumau` & `/hopdong` `.docx`), 5 khung backend, **Chrome/Edge MV3 Extension** và VS Code / Raycast.
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật

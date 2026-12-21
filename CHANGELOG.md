@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
+### Added
+- **5 Zero-Dependency Full-Stack Web App Starters (Next.js App Router, Nuxt 3/4 Nitro, SvelteKit 2, FastAPI & Django 5):**
+  - **Next.js App Router (`examples/nextjs-app/`):** Added zero-3P-dep `@dos.ai/law` starter implementing all 6 canonical `/api/law/*` routes (`/api/law/search`, `/api/law/catalog`, `/api/law/effectiveness`, `/api/law/templates`, `/api/law/risk`, `/api/law/webhooks/legal-watch`), server-only `DOS_API_KEY`, raw-body `HMAC-SHA256` webhook verification + `WebhookReplayCache`, `degraded` `Cache-Control: no-store`, `VBHN` editorial separation, `Content-Security-Policy` + `X-Content-Type-Options: nosniff`, offline preview server, and drop-in `adapters/app/**` templates (`#397`, PR `#405`).
+  - **Nuxt 3/4 Nitro (`examples/nuxt-app/`):** Added zero-3P-dep `@dos.ai/law` Nitro starter with 6-route parity, raw-body `HMAC-SHA256` + replay cache, `degraded` `Cache-Control: no-store`, `VBHN` separation, CSP/nosniff headers, offline preview server, and drop-in `adapters/server/api/law/[...path].ts.example` & `pages/index.vue.example` (`#398`, PR `#406`).
+  - **SvelteKit 2 (`examples/sveltekit-app/`):** Added zero-3P-dep `@dos.ai/law` SvelteKit 2 starter with 6-route parity, raw-body `HMAC-SHA256` + replay cache, `degraded` `Cache-Control: no-store`, `VBHN` separation, CSP/nosniff headers, offline preview server, and drop-in `adapters/src/routes/**` templates (`#399`, PR `#403`).
+  - **FastAPI (`examples/fastapi-app/`):** Added pure Python 3.11+ stdlib `dos-law` core (`app_core.py`, `preview_server.py`, `test_fastapi_app.py`) + drop-in `adapters/main.py.example` with 6-route parity, raw-body `HMAC-SHA256` + replay cache, `degraded` `Cache-Control: no-store`, `VBHN` separation, and CSP/nosniff headers (`#400`, PR `#407`).
+  - **Django 5 (`examples/django-app/`):** Added pure Python 3.11+ stdlib `dos-law` core (`law_portal_core.py`, `preview_server.py`, `test_django_app.py`) + drop-in `adapters/{views,urls,settings_snippet}.py.example` & `templates/law/index.html.example` with 6-route parity, raw-body `HMAC-SHA256` + replay cache, `degraded` `Cache-Control: no-store`, `VBHN` separation, and CSP/nosniff headers (`#401`, PR `#404`).
+  - **Cross-Starter Parity & Hygiene Test Suite (`tests/fullstack-web-starters.test.mjs`) & Bilingual GitBook Guides (`docs/{,vi/}ecosystem/web-starters.md`):** Added automated parity/hygiene suite verifying all 5 full-stack web starters (bilingual READMEs, zero 3P runtime deps, `0.30.0` manifests, drop-in `adapters/*.example`, 6 canonical routes, HMAC + replay cache, VBHN, `degraded` `Cache-Control: no-store`, CSP + nosniff, and CI wiring) and published bilingual EN/VI GitBook ecosystem guides (`#402`).
+
+### Changed
+- **CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.30.0` Prep (`0.29.0 -> 0.30.0`):**
+  - Wired `tests/fullstack-web-starters.test.mjs` into `validate-specs`, FastAPI & Django 5 unit tests into `python-sdk` (3.11 & 3.12), and TypeScript `tsc --noEmit` + unit tests for Next.js, Nuxt, SvelteKit, FastAPI, and Django 5 into `conformance` in `.github/workflows/ci.yml` (`#402`).
+  - Registered `docs/{,vi/}ecosystem/web-starters.md` in `docs/{,vi/}SUMMARY.md`, updated `examples/README.md`, `docs/{,vi/}README.md`, `docs/{,vi/}quickstart.md`, `README*.md`, and `ROADMAP*.md`, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 18 SDK/`server.json` version anchors + all starter/connector/extension/skill/workflow manifests to `0.30.0` (`#402`).
+
 ## [0.29.0] - 2026-12-20
 
 ### Added

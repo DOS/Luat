@@ -129,6 +129,7 @@ npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2
 ```
 
 ### Bước tiếp theo
+- [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django 5)](./ecosystem/web-starters.md)
 - [Trung tâm Tài liệu Lập trình viên Tiếng Việt (`docs/vi/README.md`)](./README.md)
 - [Bộ kết nối AI Client & cấu hình CLI/IDE (`connectors/README.vi.md`)](../../connectors/README.vi.md)
 - [Bộ sưu tập Postman, Insomnia & Bruno (`collections/README.vi.md`)](../../collections/README.vi.md)

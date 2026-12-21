@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.29.0`)
+## Shipped Milestones (`v0.1.0` – `v0.30.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -344,6 +344,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **PHP SDK `dos-law-check` CLI (`sdks/php/bin/dos-law-check`, `src/Cli.php`)** | [`#390`](https://github.com/DOS/Luat/issues/390) (PR `#394`) | **Shipped:** Zero-dep PHP 8.2+ `dos-law-check` CLI (`doctor`, `mcp-test`, `templates`, `catalog`) with secret redaction, Composer `bin` + `src/Autoload.php` fallback, `.docx` `PK\x03\x04` checks, and `tests/cli_test.php`. |
 | **Java / Kotlin SDK `DosLawCheckCli` (`sdks/java/src/main/java/ai/dos/law/DosLawCheckCli.java`)** | [`#391`](https://github.com/DOS/Luat/issues/391) (PR `#393`) | **Shipped:** Zero-dep Java 17+ / Kotlin `ai.dos.law.DosLawCheckCli` (`doctor`, `mcp-test`, `templates`, `catalog`) with secret redaction, embedded `HttpServer` loopback mock, and `CliTestRunner`. |
 | **Wave `v0.29.0` Cross-CLI Parity Test, CI Wiring, 7/7 CLI Bilingual Docs Sync & `0.29.0` Prep** | [`#392`](https://github.com/DOS/Luat/issues/392) | **Shipped:** Added `tests/cli-php-java-parity.test.mjs`, wired PHP/Java CLI tests, `javadoc`, and cross-CLI parity into CI, updated bilingual docs celebrating **7/7 Official SDKs** with zero-dep `dos-law-check` CLI parity, synced GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all 18 anchors & manifests to `0.29.0`. |
+
+---
+
+### `v0.30.0` (2026-12-21) — 5 Zero-Dependency Full-Stack Web App Starters (Next.js, Nuxt, SvelteKit, FastAPI & Django 5)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Next.js App Router Full-Stack Starter (`examples/nextjs-app/`)** | [`#397`](https://github.com/DOS/Luat/issues/397) (PR `#405`) | **Shipped:** Zero-3P-dep `@dos.ai/law` starter with 6 canonical `/api/law/*` routes, server-only `DOS_API_KEY`, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, CSP/nosniff headers, offline preview server, and drop-in `adapters/app/**` templates. |
+| **Nuxt 3/4 Nitro Full-Stack Starter (`examples/nuxt-app/`)** | [`#398`](https://github.com/DOS/Luat/issues/398) (PR `#406`) | **Shipped:** Zero-3P-dep `@dos.ai/law` Nitro starter with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, CSP/nosniff headers, and drop-in `adapters/server/api/law/[...path].ts.example` & `pages/index.vue.example`. |
+| **SvelteKit 2 Full-Stack Starter (`examples/sveltekit-app/`)** | [`#399`](https://github.com/DOS/Luat/issues/399) (PR `#403`) | **Shipped:** Zero-3P-dep `@dos.ai/law` SvelteKit 2 starter with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, CSP/nosniff headers, and drop-in `+server.ts.example` / `+page.svelte.example` adapters. |
+| **FastAPI Full-Stack Starter (`examples/fastapi-app/`)** | [`#400`](https://github.com/DOS/Luat/issues/400) (PR `#407`) | **Shipped:** Pure Python 3.11+ stdlib `dos-law` core + `adapters/main.py.example` FastAPI adapter with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, and CSP/nosniff headers. |
+| **Django 5 Full-Stack Starter (`examples/django-app/`)** | [`#401`](https://github.com/DOS/Luat/issues/401) (PR `#404`) | **Shipped:** Pure Python 3.11+ stdlib `dos-law` core + `adapters/{views,urls,settings_snippet}.py.example` & template with 6 canonical `/api/law/*` routes, raw-body HMAC + replay cache, `degraded` `Cache-Control: no-store`, VBHN badge, and CSP/nosniff headers. |
+| **Wave `v0.30.0` Cross-Starter Parity Test, CI Wiring, Bilingual GitBook/Docs Portal Guides & `0.30.0` Prep** | [`#402`](https://github.com/DOS/Luat/issues/402) | **Shipped:** Added `tests/fullstack-web-starters.test.mjs`, wired all 5 starters into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/web-starters.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.30.0`. |
 
 ---
 
