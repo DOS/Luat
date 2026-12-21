@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -1244,6 +1244,19 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(sbLink && csbLink && pwLink && runBtn && nextBtn && prevBtn);
 
       for (const expected of expectedScenarios) {
+        const scenarioObj = portal.getWalkthroughScenario(expected.id);
+        assert.equal(scenarioObj.steps.length, 3, `Scenario ${expected.id} must have exactly 3 steps`);
+        assert.equal(
+          existsSync(join(REPO_ROOT, "examples/sandbox-templates", expected.id, "index.mjs")),
+          true,
+          `Missing sandbox template examples/sandbox-templates/${expected.id}/index.mjs`
+        );
+        assert.equal(
+          existsSync(join(REPO_ROOT, "examples/playwright-demos/scenarios", expected.playwrightFile)),
+          true,
+          `Missing Playwright demo examples/playwright-demos/scenarios/${expected.playwrightFile}`
+        );
+
         const tabBtn = document.getElementById(`wt-tab-${expected.id}`);
         assert.ok(tabBtn, `Missing walkthrough tab #wt-tab-${expected.id}`);
         tabBtn.click();
