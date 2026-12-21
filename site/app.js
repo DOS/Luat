@@ -38,6 +38,7 @@
       navRest: "REST API v1",
       navQuickstart: "Bắt đầu nhanh & SDK",
       navTools: "Sandbox & Công cụ",
+      navWalkthroughs: "Hướng dẫn & Cloud Sandbox",
       navArchitecture: "Kiến trúc & Giấy phép",
       langGroupLabel: "Ngôn ngữ hiển thị",
       themeLightAction: "Chế độ sáng",
@@ -341,7 +342,38 @@
       whVerifyBadPrefix: "WEBHOOK_SIGNATURE_INVALID — chữ ký phải bắt đầu bằng tiền tố v1=",
       whVerifyBadHex: "WEBHOOK_SIGNATURE_INVALID — phần sau v1= phải gồm đúng 64 ký tự hex thường (0-9a-f)",
       whCurlHeading: "Lệnh curl kiểm thử local receiver",
-      archTitle: "6. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)",
+      walkthroughsTitle: "6. Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox",
+      walkthroughsLead:
+        "4 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox & kịch bản Playwright.",
+      walkthroughsCardHeading: "Chọn kịch bản tích hợp (4 mẫu Cloud Sandbox & Playwright)",
+      wtOfflineBadge: "● Mô phỏng Dry-Run an toàn (0 kết nối mạng)",
+      wtScenarioTabsAria: "Chọn kịch bản hướng dẫn tương tác",
+      wtTabLegalSearch: "1. Legal Search & Catalog Degraded",
+      wtTabWebhook: "2. HMAC-SHA256 Webhook & Replay Guard",
+      wtTabMcpInspector: "3. MCP 2025-03-26 Inspector (18 Tools)",
+      wtTabTemplatesVbhn: "4. Curated Templates (.docx) & VBHN",
+      wtLaunchLabel: "Khởi chạy 1 chạm:",
+      wtLaunchStackBlitz: "Mở trên StackBlitz ↗",
+      wtLaunchCodeSandbox: "Mở trên CodeSandbox ↗",
+      wtLaunchPlaywright: "Xem kịch bản Playwright ↗",
+      wtStepTabsAria: "Các bước trong kịch bản hướng dẫn",
+      wtCopyCodeAria: "Sao chép mã ví dụ bước hướng dẫn",
+      wtPrevStepBtn: "← Bước trước",
+      wtNextStepBtn: "Bước tiếp →",
+      wtRunDryRunBtn: "Chạy thử mô phỏng",
+      wtDryRunHeading: "Kết quả mô phỏng an toàn (Simulated Dry-Run)",
+      wtDryRunNoticeTitle: "An toàn tuyệt đối:",
+      wtDryRunNoticeBody:
+        "Nút Chạy thử mô phỏng trả về phản hồi chuẩn hóa cục bộ trong trình duyệt, không gọi endpoint trả phí và không dùng khóa thật.",
+      wtCopyOutputAria: "Sao chép kết quả mô phỏng Dry-Run",
+      wtStepCounter: (stepNum, total) => `Bước ${stepNum} / ${total}`,
+      wtDryRunReadyBadge: "Sẵn sàng chạy thử",
+      wtDryRunDoneBadge: (status) => `HTTP ${status} · Dry-Run Đạt`,
+      wtDryRunReadyPrompt:
+        'Nhấn "Chạy thử mô phỏng" để xem phản hồi JSON chuẩn hóa cục bộ (deterministic) cho bước này.',
+      wtDryRunLatency: "0ms · Mô phỏng cục bộ",
+      wtDryRunHeadersLabel: "Header quan trọng:",
+      archTitle: "7. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)",
       archLead:
         "DOS/Luat (giấy phép Apache-2.0) là lớp giao diện công khai mỏng hướng tới lập trình viên và AI Agent; toàn bộ dữ liệu pháp lý Gold và hạ tầng tính toán vận hành bảo mật trong DOS/DOS.AI.",
       archTableCaption: "Phân tách trách nhiệm giữa hệ sinh thái mở công khai và lõi độc quyền",
@@ -407,6 +439,7 @@
       navRest: "REST API v1",
       navQuickstart: "Quickstart & SDKs",
       navTools: "Sandbox & Tools",
+      navWalkthroughs: "Walkthroughs & Cloud Sandbox",
       navArchitecture: "Architecture & License",
       langGroupLabel: "Display language",
       themeLightAction: "Light mode",
@@ -710,7 +743,38 @@
       whVerifyBadPrefix: "WEBHOOK_SIGNATURE_INVALID — signature must start with v1=",
       whVerifyBadHex: "WEBHOOK_SIGNATURE_INVALID — digest after v1= must be 64 lowercase hex chars (0-9a-f)",
       whCurlHeading: "Local Receiver curl Test Snippet",
-      archTitle: "6. Architecture Boundary: Closed Core (DOS/DOS.AI) + Open Ecosystem (DOS/Luat)",
+      walkthroughsTitle: "6. Interactive Walkthroughs & Cloud Sandbox Launcher",
+      walkthroughsLead:
+        "4 bilingual step-by-step integration walkthroughs with deterministic offline dry-run simulation (zero live paid calls, zero leaked secrets) plus 1-click StackBlitz, CodeSandbox & Playwright deep links.",
+      walkthroughsCardHeading: "Choose an Integration Scenario (4 Cloud Sandbox & Playwright Templates)",
+      wtOfflineBadge: "● Safe Offline Dry-Run (0 Network Calls)",
+      wtScenarioTabsAria: "Select interactive walkthrough scenario",
+      wtTabLegalSearch: "1. Legal Search & Catalog Degraded",
+      wtTabWebhook: "2. HMAC-SHA256 Webhook & Replay Guard",
+      wtTabMcpInspector: "3. MCP 2025-03-26 Inspector (18 Tools)",
+      wtTabTemplatesVbhn: "4. Curated Templates (.docx) & VBHN",
+      wtLaunchLabel: "1-Click Launch:",
+      wtLaunchStackBlitz: "Open in StackBlitz ↗",
+      wtLaunchCodeSandbox: "Open in CodeSandbox ↗",
+      wtLaunchPlaywright: "View Playwright Demo ↗",
+      wtStepTabsAria: "Walkthrough steps",
+      wtCopyCodeAria: "Copy walkthrough step code snippet",
+      wtPrevStepBtn: "← Previous Step",
+      wtNextStepBtn: "Next Step →",
+      wtRunDryRunBtn: "Run Simulated Dry-Run",
+      wtDryRunHeading: "Simulated Dry-Run Output (Sanitized)",
+      wtDryRunNoticeTitle: "Zero-Risk Simulation:",
+      wtDryRunNoticeBody:
+        "Run Simulated Dry-Run executes 100% locally in your browser with deterministic sanitized fixtures — never calling live paid endpoints or exposing real secrets.",
+      wtCopyOutputAria: "Copy simulated dry-run output",
+      wtStepCounter: (stepNum, total) => `Step ${stepNum} of ${total}`,
+      wtDryRunReadyBadge: "Ready for Dry-Run",
+      wtDryRunDoneBadge: (status) => `HTTP ${status} · Dry-Run Passed`,
+      wtDryRunReadyPrompt:
+        'Click "Run Simulated Dry-Run" to inspect the deterministic sanitized response for this step.',
+      wtDryRunLatency: "0ms · Offline",
+      wtDryRunHeadersLabel: "Key Headers:",
+      archTitle: "7. Architecture Boundary: Closed Core (DOS/DOS.AI) + Open Ecosystem (DOS/Luat)",
       archLead:
         "DOS/Luat (Apache-2.0) is strictly the thin public Open Ecosystem layer for developers and AI agents; all Gold legal corpora, graph engines, and gateways stay private in DOS/DOS.AI.",
       archTableCaption: "Responsibility boundary between public Open Ecosystem and private Closed Core",
@@ -792,6 +856,9 @@
     sandboxJsonTab: "request",
     sandboxCmdTab: "curl",
     sandboxValuesByTarget: {},
+    walkthroughScenarioId: "legal-search-ts",
+    walkthroughStepIndex: 0,
+    walkthroughRuns: {},
   };
 
   function t(key, ...args) {
@@ -6923,6 +6990,770 @@
     }
   }
 
+  // --- Interactive Walkthroughs & Cloud Sandbox Launcher ---
+  const WALKTHROUGH_SCENARIOS = [
+    {
+      id: "legal-search-ts",
+      playwrightFile: "02-legal-search-and-catalog-degraded.spec.mjs.example",
+      stackblitzUrl:
+        "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts",
+      codesandboxUrl:
+        "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs",
+      playwrightUrl:
+        "https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/02-legal-search-and-catalog-degraded.spec.mjs.example",
+      badge: { vi: "REST v1 · EvidencePack & Degraded", en: "REST v1 · EvidencePack & Degraded" },
+      title: {
+        vi: "Tra cứu Pháp luật (EvidencePack) & Xử lý Catalog degraded (Cache-Control: no-store)",
+        en: "Legal Search (EvidencePack) & Catalog degraded (Cache-Control: no-store)",
+      },
+      summary: {
+        vi: "Thực hành truy vấn POST /v1/law/search có mốc hiệu lực as_of_date, kiểm tra trạng thái degraded kèm header Cache-Control: no-store trên GET /v1/law/catalog và xác minh trích dẫn bằng kịch bản Playwright.",
+        en: "Walk through POST /v1/law/search with point-in-time as_of_date grounding, handle GET /v1/law/catalog degraded mode with Cache-Control: no-store, and verify citations with Playwright.",
+      },
+      steps: [
+        {
+          label: { vi: "Bước 1: Search EvidencePack", en: "Step 1: Search EvidencePack" },
+          title: {
+            vi: "Bước 1 — Tìm kiếm pháp luật trả về EvidencePack chuẩn hóa",
+            en: "Step 1 — Query Hybrid Legal Search for a Grounded EvidencePack",
+          },
+          explanation: {
+            vi: "Gọi client.searchLaws() với as_of_date và min_tier để nhận bằng chứng gắn Canonical URI (vn/nd/2020/123-nd-cp/art-10/cl-2) cùng version_id bất biến.",
+            en: "Invoke client.searchLaws() with as_of_date and min_tier to receive grounded evidence bound to Canonical ELI/AKN URIs and immutable version_ids.",
+          },
+          code: [
+            'import { DosLawClient } from "@dos.ai/law";',
+            "",
+            "const client = new DosLawClient({",
+            "  apiKey: process.env.DOS_API_KEY,",
+            '  baseUrl: "https://api.dos.ai/v1/law",',
+            "});",
+            "",
+            "const pack = await client.searchLaws({",
+            '  query: "hóa đơn điện tử khởi tạo từ máy tính tiền",',
+            '  as_of_date: "2026-01-01",',
+            '  min_tier: "silver",',
+            "  limit: 3,",
+            "});",
+            "console.log(pack.evidence[0].node_uri, pack.evidence[0].version_id);",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Request-Id": "req_sim_wt_search_01",
+            },
+            payload: {
+              query_as_of_date: "2026-01-01",
+              answer_mode: "grounded",
+              confidence: "high",
+              evidence: [
+                {
+                  node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                  doc_number: "123/2020/NĐ-CP",
+                  version_id: "01950000-0000-7000-8000-000000000001",
+                  quality_tier: "gold",
+                  effectiveness_at_date: "effective",
+                  valid_range: ["2022-07-01", null],
+                },
+              ],
+              warnings: [],
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 2: Catalog degraded", en: "Step 2: Catalog degraded" },
+          title: {
+            vi: "Bước 2 — Nhận diện Catalog degraded & tuân thủ Cache-Control: no-store",
+            en: "Step 2 — Handle Catalog degraded Mode & Cache-Control: no-store",
+          },
+          explanation: {
+            vi: "Khi backend tạm suy giảm (degraded: true), gateway trả kèm header Cache-Control: no-store để client và CDN không lưu đệm kết quả danh mục chưa đầy đủ.",
+            en: "When the catalog index is partially degraded (degraded: true), the gateway emits Cache-Control: no-store so clients and CDNs never cache partial listings.",
+          },
+          code: [
+            "const catalog = await client.browseCatalog({",
+            '  domain: "tax",',
+            '  doc_type: "nd",',
+            "  page: 1,",
+            "  limit: 10,",
+            "});",
+            "",
+            "if (catalog.degraded) {",
+            '  // Respect Cache-Control: no-store — skip local/CDN caching',
+            '  console.warn("Catalog degraded:", catalog.warnings);',
+            "}",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Request-Id": "req_sim_wt_catalog_02",
+            },
+            payload: {
+              degraded: true,
+              page: 1,
+              limit: 10,
+              total: 1,
+              items: [
+                {
+                  doc_uri: "vn/nd/2020/123-nd-cp",
+                  doc_number: "123/2020/NĐ-CP",
+                  status: "effective",
+                  quality_tier: "gold",
+                },
+              ],
+              warnings: ["CATALOG_INDEX_DEGRADED: partial results served with Cache-Control: no-store"],
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 3: Chạy Playwright Demo", en: "Step 3: Run Playwright Demo" },
+          title: {
+            vi: "Bước 3 — Kiểm chứng tự động bằng kịch bản Playwright",
+            en: "Step 3 — Verify End-to-End with Playwright Scenario",
+          },
+          explanation: {
+            vi: "Chạy kịch bản 02-legal-search-and-catalog-degraded.spec.mjs.example để kiểm tra đồng thời EvidencePack và hành vi degraded/no-store mà không gọi endpoint trả phí.",
+            en: "Execute 02-legal-search-and-catalog-degraded.spec.mjs.example to assert EvidencePack fields and degraded Cache-Control: no-store handling offline.",
+          },
+          code: [
+            "# Open in StackBlitz / CodeSandbox or run locally:",
+            "node examples/sandbox-templates/legal-search-ts/index.mjs --dry-run",
+            "",
+            "# Playwright demo scenario:",
+            "npx playwright test \\",
+            "  examples/playwright-demos/scenarios/02-legal-search-and-catalog-degraded.spec.mjs.example",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "X-Walkthrough-Mode": "offline-dry-run",
+              "Cache-Control": "no-store",
+            },
+            payload: {
+              scenario: "legal-search-ts",
+              playwright_spec: "02-legal-search-and-catalog-degraded.spec.mjs.example",
+              checks: {
+                evidence_pack_grounded: true,
+                catalog_degraded_flag: true,
+                cache_control_no_store: true,
+                live_paid_calls: 0,
+              },
+              status: "passed",
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: "webhook-verifier-ts",
+      playwrightFile: "04-legal-watch-webhook-replay.spec.mjs.example",
+      stackblitzUrl:
+        "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts",
+      codesandboxUrl:
+        "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/webhook-verifier-ts/index.mjs",
+      playwrightUrl:
+        "https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/04-legal-watch-webhook-replay.spec.mjs.example",
+      badge: { vi: "Webhook · HMAC-SHA256 & Replay Guard", en: "Webhook · HMAC-SHA256 & Replay Guard" },
+      title: {
+        vi: "Xác thực Webhook Legal Watch HMAC-SHA256 & Chống phát lại (±300s)",
+        en: "HMAC-SHA256 Legal Watch Webhook & Replay Guard (±300s)",
+      },
+      summary: {
+        vi: "Bảo vệ endpoint nhận thông báo Legal Watch bằng xác thực chữ ký v1=<hex> constant-time trên raw UTF-8 bytes, từ chối replay quá ±300 giây và chống xử lý trùng theo delivery_id.",
+        en: "Secure Legal Watch webhook receivers with constant-time v1=<hex> HMAC-SHA256 verification over raw UTF-8 bytes, ±300s replay rejection, and delivery_id idempotency.",
+      },
+      steps: [
+        {
+          label: { vi: "Bước 1: Đọc Raw UTF-8 Body", en: "Step 1: Read Raw UTF-8 Body" },
+          title: {
+            vi: "Bước 1 — Đọc nguyên văn Raw UTF-8 Body & các header chuẩn",
+            en: "Step 1 — Capture Raw UTF-8 Body & Legal Watch Headers",
+          },
+          explanation: {
+            vi: "Luôn đọc buffer raw UTF-8 trước khi gọi JSON.parse để bảo toàn byte ký tự tiếng Việt khi ghép chuỗi ký <timestamp>.<raw_body>.",
+            en: "Always capture exact raw UTF-8 bytes before JSON.parse so Vietnamese diacritics remain byte-identical when computing <timestamp>.<raw_body>.",
+          },
+          code: [
+            "const rawBody = await readRawUtf8Body(req);",
+            'const timestamp = req.headers["x-dos-legal-timestamp"];',
+            'const signature = req.headers["x-dos-legal-signature"];',
+            'const deliveryId = req.headers["x-dos-legal-delivery-id"];',
+            "",
+            'console.log({ deliveryId, timestamp, bytes: Buffer.byteLength(rawBody, "utf8") });',
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "X-DOS-Legal-Timestamp": "1765350000",
+              "X-DOS-Legal-Delivery-Id": "01950000-0000-7000-8000-000000000042",
+              "X-DOS-Legal-Signature": "v1=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            },
+            payload: {
+              event: "legal.document.amended",
+              doc_uri: "vn/nd/2020/123-nd-cp",
+              delivery_id: "01950000-0000-7000-8000-000000000042",
+              raw_utf8_preserved: true,
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 2: Xác thực HMAC & Replay", en: "Step 2: Verify HMAC & Replay" },
+          title: {
+            vi: "Bước 2 — Kiểm chứng HMAC-SHA256 constant-time & cửa sổ ±300s",
+            en: "Step 2 — Constant-Time HMAC-SHA256 & ±300s Replay Window",
+          },
+          explanation: {
+            vi: "Dùng verifyWebhookSignature() từ @dos.ai/law để đối chiếu constant-time và trả mã lỗi WEBHOOK_REPLAY_EXPIRED hoặc WEBHOOK_SIGNATURE_INVALID khi không hợp lệ.",
+            en: "Use verifyWebhookSignature() from @dos.ai/law for constant-time comparison, returning WEBHOOK_REPLAY_EXPIRED or WEBHOOK_SIGNATURE_INVALID on failure.",
+          },
+          code: [
+            'import { verifyWebhookSignature } from "@dos.ai/law";',
+            "",
+            "const result = verifyWebhookSignature({",
+            "  secret: process.env.DOS_LEGAL_WEBHOOK_SECRET,",
+            "  rawBody,",
+            "  headers: req.headers,",
+            "  toleranceSeconds: 300,",
+            "});",
+            "",
+            "if (!result.valid) {",
+            "  return res.status(401).json({ error: { code: result.code, reason: result.reason } });",
+            "}",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Replay-Window-Seconds": "300",
+            },
+            payload: {
+              valid_delivery: { valid: true, clock_skew_seconds: 4 },
+              expired_replay: { valid: false, error_code: "WEBHOOK_REPLAY_EXPIRED", clock_skew_seconds: 915 },
+              tampered_body: { valid: false, error_code: "WEBHOOK_SIGNATURE_INVALID" },
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 3: Idempotency & Playwright", en: "Step 3: Idempotency & Playwright" },
+          title: {
+            vi: "Bước 3 — Chống trùng lặp delivery_id & chạy kịch bản Playwright",
+            en: "Step 3 — Deduplicate delivery_id & Run Playwright Replay Suite",
+          },
+          explanation: {
+            vi: "Lưu dấu X-DOS-Legal-Delivery-Id vào bộ nhớ/CSDL để xử lý idempotent, sau đó kiểm chứng toàn bộ ca hợp lệ, giả mạo và quá hạn qua Playwright.",
+            en: "Record X-DOS-Legal-Delivery-Id for idempotent processing, then verify valid, tampered, and expired deliveries with the Playwright scenario.",
+          },
+          code: [
+            "# Test local webhook verifier in dry-run mode:",
+            "node examples/sandbox-templates/webhook-verifier-ts/index.mjs --dry-run",
+            "",
+            "# Playwright webhook & replay guard demo:",
+            "npx playwright test \\",
+            "  examples/playwright-demos/scenarios/04-legal-watch-webhook-replay.spec.mjs.example",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "X-Walkthrough-Mode": "offline-dry-run",
+            },
+            payload: {
+              scenario: "webhook-verifier-ts",
+              playwright_spec: "04-legal-watch-webhook-replay.spec.mjs.example",
+              checks: {
+                constant_time_hmac: true,
+                replay_window_300s_enforced: true,
+                duplicate_delivery_ignored: true,
+                secret_leaked: false,
+              },
+              status: "passed",
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: "mcp-agent-inspector",
+      playwrightFile: "01-docs-portal-explorer.spec.mjs.example",
+      stackblitzUrl:
+        "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector",
+      codesandboxUrl:
+        "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs",
+      playwrightUrl:
+        "https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/01-docs-portal-explorer.spec.mjs.example",
+      badge: { vi: `MCP ${MCP_VER} · ${COUNTS.mcpToolsTotal} Công cụ`, en: `MCP ${MCP_VER} · ${COUNTS.mcpToolsTotal} Tools` },
+      title: {
+        vi: `Trình kiểm tra MCP ${MCP_VER} Streamable HTTP (${COUNTS.mcpToolsTotal} Công cụ)`,
+        en: `MCP ${MCP_VER} ${COUNTS.mcpToolsTotal}-Tool Streamable HTTP Inspector`,
+      },
+      summary: {
+        vi: `Khởi tạo phiên MCP ${MCP_VER} với https://api.dos.ai/mcp/law, liệt kê đủ ${COUNTS.mcpToolsTotal} công cụ pháp lý (${COUNTS.mcpToolsFree} Miễn phí + ${COUNTS.mcpToolsPaid} Trả phí) và kiểm tra Docs Portal Explorer qua Playwright.`,
+        en: `Negotiate an MCP ${MCP_VER} Streamable HTTP session with https://api.dos.ai/mcp/law, inspect all ${COUNTS.mcpToolsTotal} tools (${COUNTS.mcpToolsFree} Free + ${COUNTS.mcpToolsPaid} Paid), and verify the Docs Portal Explorer with Playwright.`,
+      },
+      steps: [
+        {
+          label: { vi: "Bước 1: MCP initialize", en: "Step 1: MCP initialize" },
+          title: {
+            vi: `Bước 1 — Bắt tay Streamable HTTP MCP ${MCP_VER} (initialize)`,
+            en: `Step 1 — Negotiate Streamable HTTP MCP ${MCP_VER} Handshake`,
+          },
+          explanation: {
+            vi: "Gửi JSON-RPC initialize kèm header MCP-Protocol-Version: 2025-03-26 tới https://api.dos.ai/mcp/law để nhận Mcp-Session-Id.",
+            en: "Send a JSON-RPC initialize request with MCP-Protocol-Version: 2025-03-26 to https://api.dos.ai/mcp/law and capture Mcp-Session-Id.",
+          },
+          code: [
+            'import { DosLawMcpClient } from "@dos.ai/law";',
+            "",
+            "const mcp = new DosLawMcpClient({",
+            "  apiKey: process.env.DOS_API_KEY,",
+            '  endpoint: "https://api.dos.ai/mcp/law",',
+            "});",
+            "",
+            "const init = await mcp.initialize();",
+            "console.log(init.protocolVersion, init.serverInfo);",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json",
+              "MCP-Protocol-Version": MCP_VER,
+              "Mcp-Session-Id": "mcp_sim_session_0195",
+            },
+            payload: {
+              jsonrpc: "2.0",
+              id: 1,
+              result: {
+                protocolVersion: MCP_VER,
+                capabilities: { tools: { listChanged: false } },
+                serverInfo: {
+                  name: "dos-law-mcp",
+                  version: DATA.meta?.tsSdk?.version || "0.32.0",
+                },
+              },
+            },
+          },
+        },
+        {
+          label: { vi: `Bước 2: tools/list (${COUNTS.mcpToolsTotal})`, en: `Step 2: tools/list (${COUNTS.mcpToolsTotal})` },
+          title: {
+            vi: `Bước 2 — Liệt kê toàn bộ ${COUNTS.mcpToolsTotal} công cụ MCP chuẩn`,
+            en: `Step 2 — Inspect All ${COUNTS.mcpToolsTotal} Canonical MCP Tools`,
+          },
+          explanation: {
+            vi: `Kiểm tra danh sách ${COUNTS.mcpToolsTotal} công cụ (${COUNTS.mcpToolsFree} Free + ${COUNTS.mcpToolsPaid} Paid/Tenant) khớp manifest mcp/tools.json bằng SDK hoặc dos-law-check mcp-test --mock --all.`,
+            en: `Verify all ${COUNTS.mcpToolsTotal} tools (${COUNTS.mcpToolsFree} Free + ${COUNTS.mcpToolsPaid} Paid/Tenant) match mcp/tools.json via SDK or dos-law-check mcp-test --mock --all.`,
+          },
+          code: [
+            "const { tools } = await mcp.listTools();",
+            "console.log(`Discovered ${tools.length} MCP tools`);",
+            "",
+            "# Or run the offline mock inspector via CLI:",
+            "npx --package @dos.ai/law dos-law-check mcp-test --mock --all --json",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json",
+              "MCP-Protocol-Version": MCP_VER,
+            },
+            payload: {
+              jsonrpc: "2.0",
+              id: 2,
+              result: {
+                total_tools: COUNTS.mcpToolsTotal,
+                free_tools: COUNTS.mcpToolsFree,
+                paid_tools: COUNTS.mcpToolsPaid,
+                sample_tools: [
+                  "search_laws",
+                  "get_article",
+                  "check_effectiveness",
+                  "verify_citation",
+                  "search_templates",
+                  "check_business_risk",
+                ],
+              },
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 3: tools/call & Playwright", en: "Step 3: tools/call & Playwright" },
+          title: {
+            vi: "Bước 3 — Gọi tools/call & kiểm chứng Docs Portal Explorer",
+            en: "Step 3 — Execute tools/call & Run Docs Portal Playwright Demo",
+          },
+          explanation: {
+            vi: "Gọi check_effectiveness trả về structuredContent chuẩn EvidencePack và chạy 01-docs-portal-explorer.spec.mjs.example kiểm thử giao diện portal.",
+            en: "Call check_effectiveness to inspect structuredContent EvidencePack output, then run 01-docs-portal-explorer.spec.mjs.example against the Docs Portal.",
+          },
+          code: [
+            'const res = await mcp.callTool("check_effectiveness", {',
+            '  doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",',
+            '  as_of_date: "2026-01-01",',
+            "});",
+            "",
+            "# Playwright Docs Portal Explorer scenario:",
+            "npx playwright test \\",
+            "  examples/playwright-demos/scenarios/01-docs-portal-explorer.spec.mjs.example",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "MCP-Protocol-Version": MCP_VER,
+              "X-Walkthrough-Mode": "offline-dry-run",
+            },
+            payload: {
+              scenario: "mcp-agent-inspector",
+              playwright_spec: "01-docs-portal-explorer.spec.mjs.example",
+              tool_called: "check_effectiveness",
+              effectiveness_status: "effective",
+              tools_verified: COUNTS.mcpToolsTotal,
+              status: "passed",
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: "templates-and-vbhn",
+      playwrightFile: "03-templates-and-vbhn-badge.spec.mjs.example",
+      stackblitzUrl:
+        "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn",
+      codesandboxUrl:
+        "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/templates-and-vbhn/index.mjs",
+      playwrightUrl:
+        "https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/03-templates-and-vbhn-badge.spec.mjs.example",
+      badge: { vi: "Templates (.docx) · VBHN Badge", en: "Templates (.docx) · VBHN Badge" },
+      title: {
+        vi: "Biểu mẫu Hợp đồng Tuyển chọn (.docx) & Nhãn Biên tập VBHN",
+        en: "Curated Legal Templates (.docx) & VBHN Editorial Badge",
+      },
+      summary: {
+        vi: "Tra cứu biểu mẫu curated:<slug>, tải tệp Word (.docx) chuẩn hóa, kiểm tra URL nguồn chính thức .gov.vn và phân tách rõ nhãn VBHN tổng hợp (synthesized) với văn bản hợp nhất chính thức.",
+        en: "Inspect curated:<slug> contract templates, download verified .docx binaries, validate official .gov.vn URLs, and distinguish synthesized VBHN views from official_consolidated texts.",
+      },
+      steps: [
+        {
+          label: { vi: "Bước 1: Tra cứu Curated Template", en: "Step 1: Inspect Curated Template" },
+          title: {
+            vi: "Bước 1 — Tra cứu biểu mẫu curated:hdld-xac-dinh-thoi-han",
+            en: "Step 1 — Inspect curated:hdld-xac-dinh-thoi-han Template Metadata",
+          },
+          explanation: {
+            vi: "Kiểm tra cú pháp mã biểu mẫu (proc: / app: / curated:) và lấy danh sách căn cứ pháp lý (legal_bases) kèm đường dẫn tải .docx chính thức.",
+            en: "Validate Template ID syntax (proc: / app: / curated:) and retrieve statutory legal_bases along with the verified .docx download endpoint.",
+          },
+          code: [
+            'import { DosLawClient } from "@dos.ai/law";',
+            "",
+            "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY });",
+            'const tpl = await client.getTemplateById("curated:hdld-xac-dinh-thoi-han", {',
+            '  as_of_date: "2026-12-20",',
+            "});",
+            "console.log(tpl.id, tpl.file_name, tpl.legal_bases.length);",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Request-Id": "req_sim_wt_tpl_01",
+            },
+            payload: {
+              id: "curated:hdld-xac-dinh-thoi-han",
+              source_type: "curated",
+              status: "valid",
+              docx_download_path: "/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx",
+              legal_bases: ["vn/bl/2019/45-2019-qh14/art-20"],
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 2: Tải file .docx", en: "Step 2: Download .docx" },
+          title: {
+            vi: "Bước 2 — Tải tệp Word (.docx) nhị phân an toàn",
+            en: "Step 2 — Download Verified Curated .docx Binary",
+          },
+          explanation: {
+            vi: "Gọi client.downloadTemplateDocx() hoặc CLI dos-law-check templates --download-docx để nhận đúng MIME OOXML và kiểm tra chữ ký ZIP (PK).",
+            en: "Use client.downloadTemplateDocx() or dos-law-check templates --download-docx to verify OOXML MIME headers and ZIP magic bytes (PK).",
+          },
+          code: [
+            'const docx = await client.downloadTemplateDocx("curated:hdld-xac-dinh-thoi-han");',
+            "console.log(`Downloaded ${docx.bytes.byteLength} bytes (${docx.contentType})`);",
+            "",
+            "# CLI equivalent:",
+            'DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law \\',
+            '  dos-law-check templates --id "curated:hdld-xac-dinh-thoi-han" --download-docx "./hdld.docx"',
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "Content-Disposition": 'attachment; filename="hdld-xac-dinh-thoi-han.docx"',
+            },
+            payload: {
+              template_id: "curated:hdld-xac-dinh-thoi-han",
+              zip_magic_header: "PK (0x50 0x4B)",
+              simulated_bytes: 28672,
+              official_gov_url_policy: "verified (*.gov.vn / vbpl.vn / quochoi.vn)",
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 3: Nhãn VBHN & Playwright", en: "Step 3: VBHN Badge & Playwright" },
+          title: {
+            vi: "Bước 3 — Phân tách nhãn VBHN biên tập & chạy kịch bản Playwright",
+            en: "Step 3 — Assert VBHN Editorial Badge & Run Playwright Demo",
+          },
+          explanation: {
+            vi: "Kiểm tra consolidation_type phân biệt rõ bản tổng hợp tự động (synthesized) với văn bản hợp nhất chính thức (official_consolidated) kèm official_source_disclaimer theo 03-templates-and-vbhn-badge.spec.mjs.example.",
+            en: "Confirm consolidation_type clearly labels synthesized views versus official_consolidated VBHN texts with official_source_disclaimer via 03-templates-and-vbhn-badge.spec.mjs.example.",
+          },
+          code: [
+            "const consolidated = await client.getLawAsOf({",
+            '  doc_uri: "vn/nd/2020/123-nd-cp",',
+            '  as_of_date: "2026-01-01",',
+            "});",
+            "console.log(consolidated.consolidation_type, consolidated.official_source_disclaimer);",
+            "",
+            "# Playwright Templates & VBHN Badge demo:",
+            "npx playwright test \\",
+            "  examples/playwright-demos/scenarios/03-templates-and-vbhn-badge.spec.mjs.example",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "X-Walkthrough-Mode": "offline-dry-run",
+            },
+            payload: {
+              scenario: "templates-and-vbhn",
+              playwright_spec: "03-templates-and-vbhn-badge.spec.mjs.example",
+              consolidation_type: "synthesized",
+              official_source_disclaimer: "VBHN Tổng hợp (Không thay thế văn bản gốc)",
+              official_consolidated_distinguished: true,
+              status: "passed",
+            },
+          },
+        },
+      ],
+    },
+  ];
+
+  function getWalkthroughScenario(scenarioId) {
+    return (
+      WALKTHROUGH_SCENARIOS.find((s) => s.id === scenarioId) || WALKTHROUGH_SCENARIOS[0]
+    );
+  }
+
+  function runWalkthroughDryRun(scenarioId, stepIndex) {
+    const scenario = getWalkthroughScenario(scenarioId);
+    const safeIdx = Math.max(0, Math.min(Number(stepIndex) || 0, scenario.steps.length - 1));
+    const step = scenario.steps[safeIdx];
+    const runKey = `${scenario.id}:${safeIdx}`;
+    const result = {
+      ok: true,
+      scenarioId: scenario.id,
+      stepIndex: safeIdx,
+      httpStatus: step.dryRun.httpStatus,
+      headers: { ...step.dryRun.headers },
+      payload: step.dryRun.payload,
+      formattedJson: JSON.stringify(step.dryRun.payload, null, 2),
+    };
+    state.walkthroughRuns[runKey] = result;
+    return result;
+  }
+
+  function renderWalkthroughs() {
+    const panelEl = document.getElementById("walkthrough-panel");
+    if (!panelEl) return;
+
+    const scenario = getWalkthroughScenario(state.walkthroughScenarioId);
+    state.walkthroughScenarioId = scenario.id;
+    const stepIdx = Math.max(0, Math.min(state.walkthroughStepIndex, scenario.steps.length - 1));
+    state.walkthroughStepIndex = stepIdx;
+    const step = scenario.steps[stepIdx];
+    const lang = state.lang;
+
+    const scenarioTabs = document.getElementById("walkthrough-scenario-tabs");
+    if (scenarioTabs) {
+      for (const btn of scenarioTabs.querySelectorAll('[role="tab"]')) {
+        const isActive = btn.dataset.wtScenario === scenario.id;
+        btn.setAttribute("aria-selected", String(isActive));
+        btn.setAttribute("tabindex", isActive ? "0" : "-1");
+      }
+    }
+    panelEl.setAttribute("aria-labelledby", `wt-tab-${scenario.id}`);
+
+    const titleEl = document.getElementById("walkthrough-scenario-title");
+    const badgeEl = document.getElementById("walkthrough-scenario-badge");
+    const summaryEl = document.getElementById("walkthrough-scenario-summary");
+    if (titleEl) titleEl.textContent = scenario.title[lang] || scenario.title.vi;
+    if (badgeEl) badgeEl.textContent = scenario.badge[lang] || scenario.badge.vi;
+    if (summaryEl) summaryEl.textContent = scenario.summary[lang] || scenario.summary.vi;
+
+    const sbLink = document.getElementById("walkthrough-link-stackblitz");
+    const csbLink = document.getElementById("walkthrough-link-codesandbox");
+    const pwLink = document.getElementById("walkthrough-link-playwright");
+    if (sbLink) {
+      sbLink.setAttribute("href", scenario.stackblitzUrl);
+      sbLink.setAttribute("rel", "noopener noreferrer");
+    }
+    if (csbLink) {
+      csbLink.setAttribute("href", scenario.codesandboxUrl);
+      csbLink.setAttribute("rel", "noopener noreferrer");
+    }
+    if (pwLink) {
+      pwLink.setAttribute("href", scenario.playwrightUrl);
+      pwLink.setAttribute("rel", "noopener noreferrer");
+    }
+
+    const stepTabs = document.getElementById("walkthrough-step-tabs");
+    if (stepTabs) {
+      for (const btn of stepTabs.querySelectorAll('[role="tab"]')) {
+        const idx = Number(btn.dataset.wtStep);
+        const s = scenario.steps[idx];
+        const isActive = idx === stepIdx;
+        btn.setAttribute("aria-selected", String(isActive));
+        btn.setAttribute("tabindex", isActive ? "0" : "-1");
+        if (s) btn.textContent = s.label[lang] || s.label.vi;
+      }
+    }
+
+    const stepTitleEl = document.getElementById("walkthrough-step-title");
+    const stepCounterEl = document.getElementById("walkthrough-step-counter");
+    const stepExplEl = document.getElementById("walkthrough-step-explanation");
+    const stepCodeEl = document.getElementById("walkthrough-step-code");
+    if (stepTitleEl) stepTitleEl.textContent = step.title[lang] || step.title.vi;
+    if (stepCounterEl) stepCounterEl.textContent = t("wtStepCounter", stepIdx + 1, scenario.steps.length);
+    if (stepExplEl) stepExplEl.textContent = step.explanation[lang] || step.explanation.vi;
+    if (stepCodeEl) stepCodeEl.textContent = step.code;
+
+    const prevBtn = document.getElementById("walkthrough-prev-step");
+    const nextBtn = document.getElementById("walkthrough-next-step");
+    if (prevBtn) {
+      if (stepIdx === 0) prevBtn.setAttribute("disabled", "true");
+      else prevBtn.removeAttribute("disabled");
+    }
+    if (nextBtn) {
+      if (stepIdx >= scenario.steps.length - 1) nextBtn.setAttribute("disabled", "true");
+      else nextBtn.removeAttribute("disabled");
+    }
+
+    const runKey = `${scenario.id}:${stepIdx}`;
+    const lastRun = state.walkthroughRuns[runKey] || null;
+    const statusBadgeEl = document.getElementById("walkthrough-dryrun-status");
+    const metaEl = document.getElementById("walkthrough-dryrun-meta");
+    const outputEl = document.getElementById("walkthrough-dryrun-output");
+
+    if (lastRun) {
+      if (statusBadgeEl) {
+        statusBadgeEl.textContent = t("wtDryRunDoneBadge", lastRun.httpStatus);
+        statusBadgeEl.className = "badge badge-free";
+      }
+      if (metaEl) {
+        const headerBadges = Object.entries(lastRun.headers).map(([k, v]) =>
+          el("code", {}, `${k}: ${v}`)
+        );
+        metaEl.replaceChildren(
+          el("span", { className: "badge badge-accent" }, t("wtDryRunLatency")),
+          el("span", { className: "preset-label" }, t("wtDryRunHeadersLabel")),
+          ...headerBadges
+        );
+      }
+      if (outputEl) outputEl.textContent = lastRun.formattedJson;
+    } else {
+      if (statusBadgeEl) {
+        statusBadgeEl.textContent = t("wtDryRunReadyBadge");
+        statusBadgeEl.className = "badge badge-accent";
+      }
+      if (metaEl) {
+        metaEl.replaceChildren(el("span", { className: "snippet-note" }, t("wtDryRunReadyPrompt")));
+      }
+      if (outputEl) {
+        outputEl.textContent = JSON.stringify(
+          {
+            mode: "offline_dry_run_ready",
+            scenario: scenario.id,
+            step: stepIdx + 1,
+            playwright_demo: scenario.playwrightFile,
+          },
+          null,
+          2
+        );
+      }
+    }
+  }
+
+  function wireWalkthroughListeners() {
+    const scenarioTabs = document.getElementById("walkthrough-scenario-tabs");
+    const stepTabs = document.getElementById("walkthrough-step-tabs");
+    const prevBtn = document.getElementById("walkthrough-prev-step");
+    const nextBtn = document.getElementById("walkthrough-next-step");
+    const runBtn = document.getElementById("walkthrough-run-btn");
+
+    if (scenarioTabs) {
+      for (const btn of scenarioTabs.querySelectorAll('[role="tab"]')) {
+        btn.addEventListener("click", () => {
+          const nextId = btn.dataset.wtScenario;
+          if (!nextId) return;
+          state.walkthroughScenarioId = nextId;
+          state.walkthroughStepIndex = 0;
+          renderWalkthroughs();
+        });
+      }
+      wireTablistKeyboard(scenarioTabs, (tabKey) => {
+        if (!tabKey) return;
+        state.walkthroughScenarioId = tabKey;
+        state.walkthroughStepIndex = 0;
+        renderWalkthroughs();
+        document.getElementById(`wt-tab-${tabKey}`)?.focus();
+      });
+    }
+
+    if (stepTabs) {
+      for (const btn of stepTabs.querySelectorAll('[role="tab"]')) {
+        btn.addEventListener("click", () => {
+          state.walkthroughStepIndex = Number(btn.dataset.wtStep) || 0;
+          renderWalkthroughs();
+        });
+      }
+      wireTablistKeyboard(stepTabs, (tabKey) => {
+        const nextIdx = Number(tabKey);
+        if (Number.isNaN(nextIdx)) return;
+        state.walkthroughStepIndex = nextIdx;
+        renderWalkthroughs();
+        document.getElementById(`wt-step-btn-${nextIdx}`)?.focus();
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", () => {
+        if (state.walkthroughStepIndex > 0) {
+          state.walkthroughStepIndex -= 1;
+          renderWalkthroughs();
+        }
+      });
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => {
+        const scenario = getWalkthroughScenario(state.walkthroughScenarioId);
+        if (state.walkthroughStepIndex < scenario.steps.length - 1) {
+          state.walkthroughStepIndex += 1;
+          renderWalkthroughs();
+        }
+      });
+    }
+
+    if (runBtn) {
+      runBtn.addEventListener("click", () => {
+        runWalkthroughDryRun(state.walkthroughScenarioId, state.walkthroughStepIndex);
+        renderWalkthroughs();
+      });
+    }
+  }
+
   // --- Static Translations & Language Switcher ---
   function applyStaticTranslations() {
     document.documentElement.lang = state.lang;
@@ -6974,6 +7805,7 @@
     renderUriInspector();
     renderTemplateGovInspector();
     renderWebhookTester();
+    renderWalkthroughs();
   }
 
   // --- Wire Filter & Language Listeners ---
@@ -7196,6 +8028,7 @@
   // --- Initial Render ---
   wireSandboxExplorerListeners();
   wireSnippetGeneratorListeners();
+  wireWalkthroughListeners();
   setLanguage(state.lang, false);
 
   globalThis.__DOS_LUAT_PORTAL__ = Object.freeze({
@@ -7222,6 +8055,10 @@
     simulateSandboxExecution,
     renderSandboxExplorer,
     renderSnippetGenerator,
+    WALKTHROUGH_SCENARIOS,
+    getWalkthroughScenario,
+    runWalkthroughDryRun,
+    renderWalkthroughs,
     setLanguage,
   });
 })();
