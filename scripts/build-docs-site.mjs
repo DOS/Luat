@@ -824,37 +824,6 @@ const REST_OPERATION_META = {
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
-  search_hs_codes: {
-    viTitle: "Tra cứu Mã HS & Biểu thuế XNK – FTA Việt Nam",
-    enTitle: "Search Vietnam HS Codes & FTA Tariffs",
-    viDescription:
-      "Tìm kiếm mã HS 2/4/6/8 chữ số theo mô tả hàng hóa hoặc tiền tố mã HS kèm mức thuế MFN và ưu đãi FTA tốt nhất trên 21 chế độ thuế.",
-    tsMethod: "searchHsCodes",
-    pyMethod: "search_hs_codes",
-    sampleArgs: {
-      query: "cà phê",
-      chapter: "09",
-      level: 8,
-      regime: "EVFTA",
-      as_of: "2026-12-21",
-      limit: 10,
-    },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool search_hs_codes',
-  },
-  get_hs_tariff: {
-    viTitle: "Lấy chi tiết phân cấp Mã HS & Biểu thuế theo thời điểm",
-    enTitle: "Get Vietnam HS Code Detail & Tariff Rates",
-    viDescription:
-      "Lấy đầy đủ cây phân cấp mã HS (breadcrumb), mã con (children) và toàn bộ mức thuế MFN, NORMAL, EXPORT, VAT, SCT, 16 FTA kèm mẫu C/O và nguồn Nghị định.",
-    tsMethod: "getHsTariff",
-    pyMethod: "get_hs_tariff",
-    sampleArgs: {
-      hs_code: "09012110",
-      regime: "EVFTA",
-      as_of: "2026-12-21",
-    },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool get_hs_tariff',
-  },
 };
 
 const ERROR_CODE_DESCRIPTIONS = {

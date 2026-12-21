@@ -209,7 +209,7 @@ try {
 
 ## 5. Bảng đồng bộ 20 công cụ chuẩn & Chính sách phê duyệt
 
-Đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json) (`13` công cụ Miễn phí chỉ đọc + `5` công cụ Trả phí: `4` chỉ đọc + `1` công cụ ghi bắt buộc phê duyệt từ người dùng):
+Đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json) (`15` công cụ Miễn phí chỉ đọc + `5` công cụ Trả phí: `4` chỉ đọc + `1` công cụ ghi bắt buộc phê duyệt từ người dùng):
 
 | # | Tên công cụ | Gói | Chế độ | Phê duyệt người dùng |
 |---:|---|---|---|---|
@@ -230,7 +230,9 @@ try {
 | 15 | `search_templates` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 16 | `get_template` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 17 | `check_business_risk` | Trả phí | Chỉ đọc | Tự động (`never`) |
-| 18 | `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Trả phí | Chỉ đọc | Tự động (`never`) |
+| 18 | `check_invoice_vendor_risk` | Trả phí | Chỉ đọc | Tự động (`never`) |
+| 19 | `search_hs_codes` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 20 | `get_hs_tariff` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 
 ---
 

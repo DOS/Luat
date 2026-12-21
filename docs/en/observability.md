@@ -6,7 +6,7 @@
 This guide defines the canonical **OpenTelemetry (`dos.law.*`) semantic conventions**, **privacy & secret redaction controls**, **production SLOs**, **PromQL alerting rules**, and **collector pipeline architecture** for applications integrating with the DOS Legal Core API:
 
 - **REST v1 Gateway:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`) — **32 operations**
-- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **18 tools**
+- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **20 tools**
 - **Legal Watch Webhooks:** HMAC-SHA256 signed `POST` deliveries with `X-DOS-Legal-Delivery-Id` idempotency correlation — **7 event types**
 
 ---

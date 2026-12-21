@@ -207,9 +207,9 @@ try {
 
 ---
 
-## 5. Canonical 18-Tool Parity & Approval Policy
+## 5. Canonical 20-Tool Parity & Approval Policy
 
-Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`13` Free read-only + `5` Paid: `4` read-only + `1` write tool requiring explicit human approval):
+Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`15` Free read-only + `5` Paid: `4` read-only + `1` write tool requiring explicit human approval):
 
 | # | Tool Name | Tier | Mode | Human Approval |
 |---:|---|---|---|---|
@@ -230,7 +230,9 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`13` Free read-only +
 | 15 | `search_templates` | Free | Read-only | Auto (`never`) |
 | 16 | `get_template` | Free | Read-only | Auto (`never`) |
 | 17 | `check_business_risk` | Paid | Read-only | Auto (`never`) |
-| 18 | `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Paid | Read-only | Auto (`never`) |
+| 18 | `check_invoice_vendor_risk` | Paid | Read-only | Auto (`never`) |
+| 19 | `search_hs_codes` | Free | Read-only | Auto (`never`) |
+| 20 | `get_hs_tariff` | Free | Read-only | Auto (`never`) |
 
 ---
 

@@ -35,12 +35,14 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
   - `get_precedent` — Free-read full Supreme People's Court Precedent detail by kebab-case `slug` with official `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` (`GET /v1/law/case-law/{slug}`).
   - `search_templates` — Free-read search across official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*; `GET /v1/law/templates`).
   - `get_template` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and linked statutory `legal_bases` (`GET /v1/law/templates/{id}`).
+  - `search_hs_codes` — Free-read search across Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`GET /v1/law/hs-codes`).
+  - `get_hs_tariff` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`GET /v1/law/hs-codes/{code}`).
 - **Execution, Watch, Regulatory Impact & Business Risk (5 paid tools):**
   - `check_obligations` — deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
   - `subscribe_changes` — Legal Watch in-app or HTTPS webhook subscription (`subscription_scope`, `delivery_mode`, public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).
   - `assess_regulatory_impact` — Paid deterministic before-vs-after regulatory impact assessment correlating legal diffs (`date_a <= date_b`) with `human_approved` compliance obligation deltas (always `human_review_required: true`; `POST /v1/law/compliance/impact`).
   - `check_business_risk` — Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
-  - `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` — point-in-time e-invoice vendor risk evaluation against historical tax notice windows and Gate 4 human-approved cashless thresholds.
+  - `check_invoice_vendor_risk` — point-in-time e-invoice vendor risk evaluation against historical tax notice windows and Gate 4 human-approved cashless thresholds.
 
 ## Fail-Closed Verification Policy
 

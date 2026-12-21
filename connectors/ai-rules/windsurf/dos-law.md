@@ -46,7 +46,9 @@ Only invoke or reference these exact 20 tools:
 | `search_templates` | Search Official Legal Templates | Free read tool (`GET /v1/law/templates`); filter by `q`, `domain`, `source_type`, `status`, `as_of_date`, `page`, `limit` |
 | `get_template` | Get Official Legal Template detail | Free read tool (`GET /v1/law/templates/{id}`); requires `proc:`/`app:` ID, returns official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and `legal_bases` |
 | `check_business_risk` | Business risk & MST lookup | Paid read tool; REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET |
-| `check_invoice_vendor_risk`, `search_hs_codes`, `get_hs_tariff` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
+| `check_invoice_vendor_risk` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
+| `search_hs_codes` | Search Vietnam HS codes & FTA tariffs | Free read tool (`GET /v1/law/hs-codes`); filter by `query`, `chapter`, `level`, `regime`, `as_of`, `limit` |
+| `get_hs_tariff` | Get HS code detail & tariff rates | Free read tool (`GET /v1/law/hs-codes/{code}`); returns hierarchy, children, rates, C/O forms & Decree provenance |
 
 ## 4. Fail-Closed Verification Gate
 

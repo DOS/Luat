@@ -41,9 +41,11 @@ Only call or document these exact 20 canonical tools:
 13. `search_precedents(q?, domain?, status?, year?, doc_uri?, page?, limit?)` — Free-read search across official Supreme People's Court Precedents (*Án lệ TANDTC*; `GET /v1/law/case-law`).
 14. `get_precedent(slug)` — Free-read full Supreme People's Court Precedent detail with `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` (`GET /v1/law/case-law/{slug}`).
 15. `search_templates(q?, domain?, source_type?, status?, as_of_date?, page?, limit?)` — Free-read search across official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*; `GET /v1/law/templates`).
-16. `get_template, `search_hs_codes`, `get_hs_tariff`(id, as_of_date?)` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and `legal_bases` (`GET /v1/law/templates/{id}`).
+16. `get_template(id, as_of_date?)` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and `legal_bases` (`GET /v1/law/templates/{id}`).
 17. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
 18. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
+19. `search_hs_codes(query, chapter?, level?, regime?, as_of?, limit?)` — Free-read search across Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`GET /v1/law/hs-codes`).
+20. `get_hs_tariff(hs_code, regime?, as_of?)` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`GET /v1/law/hs-codes/{code}`).
 
 ## 4. Fail-Closed Verification & Knowledge-vs-Execution Split
 

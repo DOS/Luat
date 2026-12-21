@@ -6,9 +6,9 @@ Tích hợp **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos
 
 ---
 
-## 1. Starter Vercel AI SDK v6+ 18 công cụ không phụ thuộc ngoài (`examples/typescript/integration-vercel-ai.ts`)
+## 1. Starter Vercel AI SDK v6+ 20 công cụ không phụ thuộc ngoài (`examples/typescript/integration-vercel-ai.ts`)
 
-[`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) bọc đầy đủ **18 công cụ MCP chuẩn của DOS Law** (**13 công cụ Free chỉ đọc + 5 công cụ Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; tổng **17 chỉ đọc + 1 ghi** `subscribe_changes`) qua `@dos.ai/law`:
+[`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) bọc đầy đủ **20 công cụ MCP chuẩn của DOS Law** (**15 công cụ Free chỉ đọc + 5 công cụ Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; tổng **17 chỉ đọc + 1 ghi** `subscribe_changes`) qua `@dos.ai/law`:
 
 - Cung cấp `buildVercelAiLawTools`, `bindVercelAiSdkTools`, `createVercelAiToolLoopAgent`, `createVercelAiMcpConfig`, `GROUNDED_LEGAL_ANSWER_SCHEMA` và `validateGroundedLegalAnswer`.
 - Áp dụng từ chối an toàn (*fail-closed abstention*) khi `insufficient_evidence`, tách Văn bản hợp nhất (`VBHN`) vào `consolidated_references`, kiểm tra miền chính thức (`*.gov.vn`, `vbpl.vn`, `quochoi.vn`, `https://anle.toaan.gov.vn/`), kiểm tra `curated:<slug>` + đường dẫn `.docx`, và khóa `subscribe_changes` bằng phê duyệt tường minh (`SubscribeChangesApprovalError`).
@@ -42,7 +42,7 @@ import {
 
 const lawClient = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
-// Mặc định: 13 công cụ Free chỉ đọc (truyền includePaid: true, readOnlyOnly: true cho 17 công cụ chỉ đọc)
+// Mặc định: 15 công cụ Free chỉ đọc (truyền includePaid: true, readOnlyOnly: true cho 19 công cụ chỉ đọc)
 const { agent } = createVercelAiToolLoopAgent(
   lawClient,
   { ToolLoopAgent, Output, stepCountIs, tool, jsonSchema },
@@ -125,13 +125,13 @@ try {
 }
 ```
 
-> **Phê duyệt Con người (Human-in-the-Loop):** Khi bật `subscribe_changes` qua MCP từ xa, hãy gắn `needsApproval: true` cho công cụ đó hoặc giữ `allowSubscribeChanges: false` để chỉ 17 công cụ chỉ đọc được phép chạy tự động. Phạm vi thuê bao được gắn chặt ở phía server từ `DOS_API_KEY`.
+> **Phê duyệt Con người (Human-in-the-Loop):** Khi bật `subscribe_changes` qua MCP từ xa, hãy gắn `needsApproval: true` cho công cụ đó hoặc giữ `allowSubscribeChanges: false` để chỉ 19 công cụ chỉ đọc được phép chạy tự động. Phạm vi thuê bao được gắn chặt ở phía server từ `DOS_API_KEY`.
 
 ---
 
 ## 4. Phân tách 18 Công cụ Chuẩn & Quy tắc An toàn
 
-- **13 công cụ Free chỉ đọc (`includePaid: false`):** `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`.
+- **15 công cụ Free chỉ đọc (`includePaid: false`):** `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`.
 - **+4 công cụ Paid chỉ đọc (`includePaid: true, readOnlyOnly: true` → 17 chỉ đọc):** `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`.
 - **+1 công cụ Paid ghi (`includePaid: true, readOnlyOnly: false` → 18 đầy đủ):** `subscribe_changes` (luôn yêu cầu phê duyệt tường minh từ con người).
 
