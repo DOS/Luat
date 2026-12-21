@@ -1,0 +1,49 @@
+/**
+ * Scenario 03: Legal Templates (.docx) & VBHN Consolidation Badge Walkthrough.
+ *
+ * Verifies effectiveness metadata for consolidated texts (Văn bản hợp nhất /
+ * VBHN) including the non-normative notice badge, lists legal templates, and
+ * validates PKZIP-framed `.docx` binary download headers.
+ */
+
+import { expect, test } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+
+test.describe("03 - Templates & VBHN Badge", () => {
+  test("verifies VBHN consolidation badge and .docx template download", async ({
+    request,
+  }) => {
+    // 1. VBHN effectiveness check
+    const effRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/effectiveness?doc_uri=${encodeURIComponent("vn/vbhn/2023/15-vbhn-vpqh")}`
+    );
+    expect(effRes.status()).toBe(200);
+    const effData = await effRes.json();
+    expect(effData.doc_type).toBe("vbhn");
+    expect(effData.consolidation_type).toBe("vbhn");
+    expect(effData.vbhn_badge?.badge_code).toBe("VBHN");
+    expect(effData.vbhn_badge?.non_normative_notice).toBe(true);
+
+    // 2. List templates
+    const listRes = await request.get(`${DEMO_BASE_URL}/api/law/templates`);
+    expect(listRes.status()).toBe(200);
+    const listData = await listRes.json();
+    expect(listData.items.length).toBeGreaterThanOrEqual(2);
+
+    // 3. Download .docx binary
+    const firstId = listData.items[0].id;
+    const dlRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/templates/${firstId}/download`
+    );
+    expect(dlRes.status()).toBe(200);
+    expect(dlRes.headers()["content-type"]).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    expect(dlRes.headers()["content-disposition"]).toContain(`${firstId}.docx`);
+
+    const body = await dlRes.body();
+    expect(body.length).toBeGreaterThan(64);
+    expect(Array.from(body.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+  });
+});

@@ -1,0 +1,50 @@
+/**
+ * Drop-in Playwright configuration for recording real browser walkthrough videos,
+ * traces, and screenshots against the local zero-dependency DOS/Luat demo server.
+ *
+ * Usage:
+ *   1. Copy this file to playwright.config.mjs
+ *   2. Copy scenarios/*.spec.mjs.example to scenarios/*.spec.mjs
+ *   3. Install Playwright locally (outside committed repo artifacts):
+ *      npm install --no-save @playwright/test && npx playwright install chromium
+ *   4. Run: npx playwright test --trace on
+ */
+
+import { defineConfig, devices } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+
+export default defineConfig({
+  testDir: "./scenarios",
+  testMatch: "**/*.spec.mjs",
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: [["list"], ["html", { open: "never" }]],
+  use: {
+    baseURL: DEMO_BASE_URL,
+    video: "on",
+    trace: "on",
+    screenshot: "on",
+    viewport: { width: 1280, height: 800 },
+    actionTimeout: 10_000,
+    navigationTimeout: 15_000,
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+    },
+  ],
+  webServer: {
+    command: "PORT=4173 node src/demo-server.mjs",
+    url: `${DEMO_BASE_URL}/healthz`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 15_000,
+    env: {
+      PORT: "4173",
+      HOST: "127.0.0.1",
+    },
+  },
+});
