@@ -9,16 +9,19 @@ use std::thread;
 use std::time::Duration;
 
 use dos_law::{
-    is_consolidated_legal_doc_ref, is_valid_case_law_slug, is_valid_curated_template_id,
-    is_valid_docx_download_path, is_valid_template_id, sanitize_official_gov_download_url,
-    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
-    GetTemplateInput, JsonValue, TemplateDetail, TemplatesListQuery, TemplatesListResponse,
-    ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES,
-    CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
-    DEFAULT_USER_AGENT, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
-    SDK_VERSION, TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
-    TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
-    VIETNAM_PROVINCE_CODES,
+    is_consolidated_legal_doc_ref, is_hs_fta_regime, is_safe_hs_source_url, is_valid_case_law_slug,
+    is_valid_curated_template_id, is_valid_docx_download_path, is_valid_hs_chapter,
+    is_valid_hs_code, is_valid_template_id, normalize_hs_code_input,
+    sanitize_official_gov_download_url, DosLawClient, DosLawClientConfig, DosLawError,
+    DosLawMcpClient, DosLawMcpClientConfig, GetHsTariffInput, GetTemplateInput,
+    HsCodeDetailOptions, HsCodeSearchQuery, HsTariffCalculateRequest, JsonValue, TemplateDetail,
+    TemplatesListQuery, TemplatesListResponse, ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS,
+    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES,
+    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HS_CODE_LEVELS, HS_FTA_REGIMES,
+    HS_MCP_TOOL_NAMES, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES, LAW_ERROR_CODES,
+    MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SDK_VERSION, TEMPLATE_EFFECTIVENESS_STATUSES,
+    TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES, TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES,
+    TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -1765,4 +1768,420 @@ fn browse_catalog_q_validation_trimming_and_degraded_flag() {
     assert_eq!(recorded[2].query, "domain=tax");
     // Request 3: 160-char trimmed Unicode q present
     assert_eq!(recorded[3].query, format!("q={}", "%C4%91".repeat(160)));
+}
+
+#[test]
+fn hs_tariff_constants_and_helpers_match_contract() {
+    assert_eq!(HS_TARIFF_REGIMES.len(), 21);
+    assert_eq!(HS_FTA_REGIMES.len(), 16);
+    assert_eq!(HS_CODE_LEVELS, [2, 4, 6, 8]);
+    assert_eq!(HS_TARIFF_CURRENCIES, ["VND", "USD"]);
+    assert_eq!(HS_MCP_TOOL_NAMES, ["search_hs_codes", "get_hs_tariff"]);
+    // CANONICAL_MCP_TOOLS stays 18 until Stage B atomic flip.
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 18);
+
+    // Every FTA regime is in HS_TARIFF_REGIMES, and the 5 non-FTA regimes are excluded.
+    for regime in HS_TARIFF_REGIMES {
+        let is_non_fta = matches!(regime, "MFN" | "NORMAL" | "EXPORT" | "VAT" | "SCT");
+        assert_eq!(is_hs_fta_regime(regime), !is_non_fta, "regime={regime}");
+    }
+    for fta in HS_FTA_REGIMES {
+        assert!(HS_TARIFF_REGIMES.contains(&fta));
+    }
+
+    assert_eq!(normalize_hs_code_input(" 8471.30.20 ").unwrap(), "84713020");
+    assert_eq!(normalize_hs_code_input("84 71").unwrap(), "8471");
+    assert!(is_valid_hs_code("84"));
+    assert!(is_valid_hs_code("8471.30"));
+    assert!(!is_valid_hs_code("../8471"));
+    assert!(!is_valid_hs_code("８４７１"));
+    assert!(!is_valid_hs_code("8471\n30"));
+
+    assert!(is_valid_hs_chapter("01"));
+    assert!(is_valid_hs_chapter("84"));
+    assert!(!is_valid_hs_chapter("8"));
+    assert!(!is_valid_hs_chapter("847"));
+    assert!(!is_valid_hs_chapter("８４"));
+
+    assert!(is_safe_hs_source_url(
+        "https://customs.gov.vn/bieu-thue/2026"
+    ));
+    assert!(!is_safe_hs_source_url("http://customs.gov.vn/bieu-thue"));
+    assert!(!is_safe_hs_source_url("javascript:alert(1)"));
+    assert!(!is_safe_hs_source_url(
+        "https://user:pass@customs.gov.vn/bieu-thue"
+    ));
+}
+
+#[test]
+fn hs_tariff_rest_endpoints_loopback_and_validation() {
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let counter = call_count.clone();
+
+    let (base_url, handle) = spawn_mock_server(5, move |req| {
+        let n = counter.fetch_add(1, Ordering::SeqCst);
+        // Simulate transient 503 on first POST /hs-codes/calculate to verify read-only retry.
+        if n == 3 {
+            return (
+                503,
+                vec![("Retry-After", "0".to_string())],
+                r#"{"error":{"code":"RATE_LIMITED","message":"retry"}}"#.to_string(),
+                false,
+            );
+        }
+        let body = match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/v1/law/hs-codes") => {
+                r#"{"items":[{"hs_code":"84713020","chapter":"84","level":8}],"total":1}"#
+            }
+            ("GET", "/v1/law/hs-codes/84713020") => {
+                r#"{"hs_code":"84713020","regime":"EVFTA","mfn_rate_pct":0.0}"#
+            }
+            ("POST", "/v1/law/hs-codes/calculate") => {
+                r#"{"hs_code":"84713020","total_tax_vnd":25000000.0}"#
+            }
+            _ => r#"{"error":{"code":"NOT_FOUND","message":"unexpected route"}}"#,
+        };
+        (200, vec![], body.to_string(), false)
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_hs_test")
+            .with_base_url(format!("{base_url}/v1/law"))
+            .with_max_retries(1)
+            .with_retry_delays(Duration::from_millis(1), Duration::from_millis(10)),
+    )
+    .expect("client");
+
+    // 1. GET /hs-codes via typed HsCodeSearchQuery
+    let search_q = HsCodeSearchQuery {
+        q: Some("  máy tính xách tay  ".to_string()),
+        chapter: Some("84".to_string()),
+        level: Some(8),
+        regime: Some("EVFTA".to_string()),
+        as_of: Some("2026-12-20".to_string()),
+        page: Some(1),
+        limit: Some(10),
+    };
+    let res_search = client
+        .search_hs_codes(&search_q.to_json_value())
+        .expect("search_hs_codes");
+    assert_eq!(res_search.get_i64("total"), Some(1));
+
+    // 2. GET /hs-codes/{code} with dotted code normalized in URL path
+    let detail_opts = HsCodeDetailOptions {
+        regime: Some("EVFTA".to_string()),
+        as_of: Some("2026-12-20".to_string()),
+    };
+    let res_detail = client
+        .get_hs_code_detail(" 8471.30.20 ", Some(&detail_opts))
+        .expect("get_hs_code_detail");
+    assert_eq!(res_detail.get_str("hs_code"), Some("84713020"));
+
+    // 3. POST /hs-codes/calculate with VND defaults
+    let calc_vnd = HsTariffCalculateRequest::new("8471.30.20", 100_000_000.0);
+    let res_vnd = client
+        .calculate_hs_tariff(&calc_vnd.to_json_value())
+        .expect("calculate_hs_tariff VND");
+    assert_eq!(res_vnd.get_str("hs_code"), Some("84713020"));
+
+    // 4. POST /hs-codes/calculate with USD + exchange_rate_vnd (triggers 503 then retry succeeds)
+    let mut calc_usd = HsTariffCalculateRequest::new("8471 30 20", 10_000.0);
+    calc_usd.currency = Some("USD".to_string());
+    calc_usd.exchange_rate_vnd = Some(25_000.0);
+    calc_usd.regime = Some("CPTPP".to_string());
+    calc_usd.vat_rate_pct = Some(10.0);
+    calc_usd.sct_rate_pct = Some(0.0);
+    calc_usd.as_of = Some("2026-12-20".to_string());
+    let res_usd = client
+        .calculate_hs_tariff(&calc_usd.to_json_value())
+        .expect("calculate_hs_tariff USD");
+    assert_eq!(res_usd.get_str("hs_code"), Some("84713020"));
+
+    // Client-side validation errors MUST fail without hitting the server.
+    for bad_search in [
+        obj(vec![("q", JsonValue::from("   "))]),
+        obj(vec![("q", JsonValue::from("a".repeat(201)))]),
+        obj(vec![("chapter", JsonValue::from("847"))]),
+        obj(vec![("chapter", JsonValue::from("８４"))]),
+        obj(vec![("level", JsonValue::from(3))]),
+        obj(vec![("regime", JsonValue::from("INVALID"))]),
+        obj(vec![("as_of", JsonValue::from("2026-02-30"))]),
+        obj(vec![("page", JsonValue::from(0))]),
+        obj(vec![("page", JsonValue::from(201))]),
+        obj(vec![("limit", JsonValue::from(0))]),
+        obj(vec![("limit", JsonValue::from(51))]),
+        obj(vec![("tenant_org_id", JsonValue::from("org-1"))]),
+    ] {
+        let err = client
+            .search_hs_codes(&bad_search)
+            .expect_err("expected search validation error");
+        assert!(
+            matches!(err, DosLawError::Validation(_)),
+            "unexpected error for {bad_search:?}: {err:?}"
+        );
+    }
+
+    assert!(matches!(
+        client.get_hs_code_detail("../8471", None),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.get_hs_code_detail(
+            "8471",
+            Some(&HsCodeDetailOptions {
+                regime: Some("BAD".to_string()),
+                as_of: None,
+            })
+        ),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.get_hs_code_detail(
+            "8471",
+            Some(&HsCodeDetailOptions {
+                regime: None,
+                as_of: Some("2026-13-01".to_string()),
+            })
+        ),
+        Err(DosLawError::Validation(_))
+    ));
+
+    for bad_calc in [
+        obj(vec![
+            ("hs_code", JsonValue::from("847")),
+            ("cif_value", JsonValue::from(1000.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(0.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(-5.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1e15 + 1e10)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::Number(f64::NAN)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::Number(f64::INFINITY)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("currency", JsonValue::from("EUR")),
+        ]),
+        // USD requires exchange_rate_vnd
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("currency", JsonValue::from("USD")),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("currency", JsonValue::from("USD")),
+            ("exchange_rate_vnd", JsonValue::from(0.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("currency", JsonValue::from("USD")),
+            ("exchange_rate_vnd", JsonValue::from(1e9 + 1.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("regime", JsonValue::from("UNKNOWN")),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("vat_rate_pct", JsonValue::from(-1.0)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("vat_rate_pct", JsonValue::from(100.1)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("sct_rate_pct", JsonValue::from(-0.1)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("sct_rate_pct", JsonValue::from(500.1)),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("as_of", JsonValue::from("2026-02-29")),
+        ]),
+        obj(vec![
+            ("hs_code", JsonValue::from("8471")),
+            ("cif_value", JsonValue::from(1000.0)),
+            ("tenant_org_id", JsonValue::from("org-1")),
+        ]),
+    ] {
+        let err = client
+            .calculate_hs_tariff(&bad_calc)
+            .expect_err("expected calculate validation error");
+        assert!(
+            matches!(err, DosLawError::Validation(_)),
+            "unexpected error for {bad_calc:?}: {err:?}"
+        );
+    }
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 5);
+    assert_eq!(call_count.load(Ordering::SeqCst), 5);
+
+    assert_eq!(recorded[0].method, "GET");
+    assert_eq!(recorded[0].path, "/v1/law/hs-codes");
+    assert!(recorded[0].query.contains("chapter=84"));
+    assert!(recorded[0].query.contains("level=8"));
+    assert!(recorded[0].query.contains("regime=EVFTA"));
+    assert!(recorded[0].query.contains("as_of=2026-12-20"));
+
+    assert_eq!(recorded[1].method, "GET");
+    assert_eq!(recorded[1].path, "/v1/law/hs-codes/84713020");
+    assert_eq!(recorded[1].query, "regime=EVFTA&as_of=2026-12-20");
+
+    let body_vnd = JsonValue::parse(&recorded[2].body).expect("vnd body json");
+    assert_eq!(body_vnd.get_str("hs_code"), Some("84713020"));
+    assert_eq!(body_vnd.get_str("currency"), Some("VND"));
+    assert_eq!(body_vnd.get_str("regime"), Some("MFN"));
+
+    let body_usd = JsonValue::parse(&recorded[4].body).expect("usd body json");
+    assert_eq!(body_usd.get_str("hs_code"), Some("84713020"));
+    assert_eq!(body_usd.get_str("currency"), Some("USD"));
+    assert_eq!(body_usd.get_str("regime"), Some("CPTPP"));
+    assert_eq!(
+        body_usd
+            .get("exchange_rate_vnd")
+            .and_then(JsonValue::as_f64),
+        Some(25_000.0)
+    );
+}
+
+#[test]
+fn hs_tariff_mcp_tools_loopback_and_validation() {
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let counter = call_count.clone();
+
+    let (base_url, handle) = spawn_mock_server(3, move |req| {
+        let n = counter.fetch_add(1, Ordering::SeqCst);
+        if n == 1 {
+            // Simulate 503 on first get_hs_tariff call to prove read-only retryability.
+            return (
+                503,
+                vec![("Retry-After", "0".to_string())],
+                r#"{"error":{"code":-32000,"message":"temporary"}}"#.to_string(),
+                false,
+            );
+        }
+        let parsed = JsonValue::parse(&req.body).expect("rpc json");
+        let tool_name = parsed
+            .get("params")
+            .and_then(|p| p.get_str("name"))
+            .unwrap_or("unknown");
+        let resp = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":{{"isError":false,"structuredContent":{{"ok":true,"tool":"{tool_name}"}}}}}}"#
+        );
+        (
+            200,
+            vec![("Mcp-Session-Id", "sess-hs-1".to_string())],
+            resp,
+            false,
+        )
+    });
+
+    let mcp = DosLawMcpClient::with_config(
+        DosLawMcpClientConfig::new("dos_sk_hs_mcp")
+            .with_endpoint(format!("{base_url}/mcp"))
+            .with_max_retries(1)
+            .with_retry_delays(Duration::from_millis(1), Duration::from_millis(10)),
+    )
+    .expect("mcp client");
+
+    let res_search = mcp
+        .search_hs_codes(
+            &HsCodeSearchQuery {
+                q: Some("máy tính".to_string()),
+                chapter: Some("84".to_string()),
+                level: Some(8),
+                regime: Some("EVFTA".to_string()),
+                as_of: Some("2026-12-20".to_string()),
+                page: Some(1),
+                limit: Some(5),
+            }
+            .to_json_value(),
+        )
+        .expect("mcp search_hs_codes");
+    assert_eq!(
+        res_search
+            .get("structuredContent")
+            .and_then(|s| s.get_str("tool")),
+        Some("search_hs_codes")
+    );
+
+    let mut tariff_in = GetHsTariffInput::new("8471.30.20");
+    tariff_in.regime = Some("EVFTA".to_string());
+    tariff_in.as_of = Some("2026-12-20".to_string());
+    tariff_in.cif_value = Some(5000.0);
+    tariff_in.currency = Some("USD".to_string());
+    tariff_in.exchange_rate_vnd = Some(25_000.0);
+    let res_tariff = mcp
+        .get_hs_tariff(&tariff_in.to_json_value())
+        .expect("mcp get_hs_tariff");
+    assert_eq!(
+        res_tariff
+            .get("structuredContent")
+            .and_then(|s| s.get_str("tool")),
+        Some("get_hs_tariff")
+    );
+
+    // Validation errors fail client-side before sending any HTTP request.
+    assert!(matches!(
+        mcp.search_hs_codes(&obj(vec![("level", JsonValue::from(5))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.get_hs_tariff(&obj(vec![("hs_code", JsonValue::from("invalid"))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.get_hs_tariff(&obj(vec![
+            ("hs_code", JsonValue::from("84713020")),
+            ("currency", JsonValue::from("USD")),
+        ])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.get_hs_tariff(&obj(vec![
+            ("hs_code", JsonValue::from("84713020")),
+            ("tenant_org_id", JsonValue::from("org-1")),
+        ])),
+        Err(DosLawError::Validation(_))
+    ));
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(call_count.load(Ordering::SeqCst), 3);
+
+    let rpc_tariff = JsonValue::parse(&recorded[2].body).expect("rpc tariff json");
+    let args = rpc_tariff
+        .get("params")
+        .and_then(|p| p.get("arguments"))
+        .expect("arguments");
+    assert_eq!(args.get_str("hs_code"), Some("84713020"));
+    assert_eq!(args.get_str("regime"), Some("EVFTA"));
+    assert_eq!(args.get_str("currency"), Some("USD"));
 }

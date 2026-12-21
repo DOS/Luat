@@ -8,9 +8,10 @@ use std::time::Duration;
 
 use crate::client::{
     build_assess_regulatory_impact_payload, build_check_business_risk_payload,
-    build_check_invoice_vendor_risk_payload, build_list_templates_payload,
-    build_search_case_law_payload, build_search_laws_payload, build_subscribe_changes_payload,
-    compute_retry_delay, parse_retry_after_secs, validate_iso_date,
+    build_check_invoice_vendor_risk_payload, build_get_hs_tariff_payload,
+    build_list_templates_payload, build_search_case_law_payload, build_search_hs_codes_payload,
+    build_search_laws_payload, build_subscribe_changes_payload, compute_retry_delay,
+    parse_retry_after_secs, validate_iso_date,
 };
 use crate::constants::{
     DEFAULT_MCP_URL, DEFAULT_USER_AGENT, LEGAL_LOCALES, MCP_PROTOCOL_VERSION, SDK_VERSION,
@@ -567,6 +568,18 @@ impl DosLawMcpClient {
             obj.insert("as_of_date".to_string(), JsonValue::from(date));
         }
         self.call_tool("get_template", JsonValue::Object(obj))
+    }
+
+    // 19. search_hs_codes (read-only, retryable)
+    pub fn search_hs_codes(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_hs_codes_payload(params)?;
+        self.call_tool("search_hs_codes", payload)
+    }
+
+    // 20. get_hs_tariff (read-only, retryable)
+    pub fn get_hs_tariff(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_get_hs_tariff_payload(params)?;
+        self.call_tool("get_hs_tariff", payload)
     }
 }
 

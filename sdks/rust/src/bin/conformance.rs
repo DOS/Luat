@@ -15,16 +15,18 @@ use std::time::Duration;
 
 use dos_law::{
     classify_tax_code_kind, extract_document_uri, headers_map_to_pairs,
-    is_consolidated_legal_doc_ref, is_loopback_host, is_valid_canonical_uri,
-    is_valid_case_law_slug, is_valid_curated_template_id, is_valid_document_uri,
-    is_valid_docx_download_path, is_valid_tax_code, is_valid_template_id, parse_canonical_uri,
+    is_consolidated_legal_doc_ref, is_hs_fta_regime, is_loopback_host, is_safe_hs_source_url,
+    is_valid_canonical_uri, is_valid_case_law_slug, is_valid_curated_template_id,
+    is_valid_document_uri, is_valid_docx_download_path, is_valid_hs_chapter, is_valid_hs_code,
+    is_valid_tax_code, is_valid_template_id, normalize_hs_code_input, parse_canonical_uri,
     parse_webhook_event, sanitize_official_gov_download_url, sign_webhook_payload,
     verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
-    DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue, SignWebhookOptions,
-    StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX, CASE_LAW_DOMAINS,
-    CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL,
-    DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES,
-    MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
+    DosLawMcpClientConfig, HsCodeDetailOptions, HttpRequest, HttpResponse, HttpTransport,
+    JsonValue, SignWebhookOptions, StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX,
+    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES,
+    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP,
+    HS_CODE_LEVELS, HS_FTA_REGIMES, HS_MCP_TOOL_NAMES, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES,
+    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
     TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
     TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
     VIETNAM_PROVINCE_CODES,
@@ -38,6 +40,7 @@ struct FeatureFlags {
     templates: bool,
     curated_docx: bool,
     catalog_query: bool,
+    hs_tariff: bool,
 }
 
 #[derive(Default)]
@@ -207,6 +210,7 @@ fn main() {
         templates: cfg.get_bool("enableTemplates").unwrap_or(false),
         curated_docx: cfg.get_bool("enableCuratedDocx").unwrap_or(false),
         catalog_query: cfg.get_bool("enableCatalogQuery").unwrap_or(false),
+        hs_tariff: cfg.get_bool("enableHsTariff").unwrap_or(false),
     };
 
     if run_all || modes.contains("mcp") {
@@ -252,6 +256,9 @@ fn main() {
     }
     if flags.templates {
         verify_template_validators(&mut rep);
+    }
+    if flags.hs_tariff {
+        verify_hs_validators(&mut rep);
     }
 
     if executed == 0 {
@@ -573,6 +580,54 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
     rep.check(CATALOG_QUERY_MAX_LENGTH == 160, || {
         format!("CATALOG_QUERY_MAX_LENGTH unexpected: {CATALOG_QUERY_MAX_LENGTH}")
     });
+    if let Some(vals) = want.get_array("hsTariffRegimes") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(HS_TARIFF_REGIMES.as_slice() == want_vec.as_slice(), || {
+            format!("HS_TARIFF_REGIMES diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("hsFtaRegimes") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(HS_FTA_REGIMES.as_slice() == want_vec.as_slice(), || {
+            format!("HS_FTA_REGIMES diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("hsCodeLevels") {
+        let want_vec: Vec<u8> = vals
+            .iter()
+            .filter_map(JsonValue::as_i64)
+            .filter_map(|n| u8::try_from(n).ok())
+            .collect();
+        rep.check(HS_CODE_LEVELS.as_slice() == want_vec.as_slice(), || {
+            format!("HS_CODE_LEVELS diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("hsTariffCurrencies") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(
+            HS_TARIFF_CURRENCIES.as_slice() == want_vec.as_slice(),
+            || format!("HS_TARIFF_CURRENCIES diverged: want {want_vec:?}"),
+        );
+    }
+    rep.check(HS_TARIFF_REGIMES.len() == 21, || {
+        format!(
+            "HS_TARIFF_REGIMES len = {}, want 21",
+            HS_TARIFF_REGIMES.len()
+        )
+    });
+    rep.check(HS_FTA_REGIMES.len() == 16, || {
+        format!("HS_FTA_REGIMES len = {}, want 16", HS_FTA_REGIMES.len())
+    });
+    rep.check(HS_CODE_LEVELS == [2, 4, 6, 8], || {
+        format!("HS_CODE_LEVELS unexpected: {HS_CODE_LEVELS:?}")
+    });
+    rep.check(HS_TARIFF_CURRENCIES == ["VND", "USD"], || {
+        format!("HS_TARIFF_CURRENCIES unexpected: {HS_TARIFF_CURRENCIES:?}")
+    });
+    rep.check(
+        HS_MCP_TOOL_NAMES == ["search_hs_codes", "get_hs_tariff"],
+        || format!("HS_MCP_TOOL_NAMES unexpected: {HS_MCP_TOOL_NAMES:?}"),
+    );
 }
 
 fn verify_vbhn_vectors(rep: &mut Reporter) {
@@ -1045,6 +1100,56 @@ fn verify_template_validators(rep: &mut Reporter) {
             sanitize_official_gov_download_url(bad_url).is_none(),
             || format!("sanitize_official_gov_download_url({bad_url:?}) = Some, want None"),
         );
+    }
+}
+
+fn verify_hs_validators(rep: &mut Reporter) {
+    for (raw, want) in [
+        ("84", "84"),
+        ("8471", "8471"),
+        ("8471.30", "847130"),
+        ("8471.30.20", "84713020"),
+        (" 8471 30 20 ", "84713020"),
+    ] {
+        rep.check(normalize_hs_code_input(raw).as_deref() == Ok(want), || {
+            format!("normalize_hs_code_input({raw:?}) != Ok({want:?})")
+        });
+        rep.check(is_valid_hs_code(raw), || {
+            format!("is_valid_hs_code({raw:?}) = false, want true")
+        });
+    }
+    for bad in ["", "847", "8471A020", "../8471", "8471\n30", "８４７１"] {
+        rep.check(normalize_hs_code_input(bad).is_err(), || {
+            format!("normalize_hs_code_input({bad:?}) = Ok, want Err")
+        });
+        rep.check(!is_valid_hs_code(bad), || {
+            format!("is_valid_hs_code({bad:?}) = true, want false")
+        });
+    }
+    rep.check(is_valid_hs_chapter("84"), || {
+        "is_valid_hs_chapter(\"84\") = false, want true".to_string()
+    });
+    rep.check(!is_valid_hs_chapter("8471"), || {
+        "is_valid_hs_chapter(\"8471\") = true, want false".to_string()
+    });
+    rep.check(is_hs_fta_regime("EVFTA"), || {
+        "is_hs_fta_regime(\"EVFTA\") = false, want true".to_string()
+    });
+    rep.check(!is_hs_fta_regime("MFN"), || {
+        "is_hs_fta_regime(\"MFN\") = true, want false".to_string()
+    });
+    rep.check(
+        is_safe_hs_source_url("https://customs.gov.vn/bieu-thue/2026"),
+        || "is_safe_hs_source_url(valid https) = false, want true".to_string(),
+    );
+    for bad_url in [
+        "http://customs.gov.vn/bieu-thue",
+        "javascript:alert(1)",
+        "https://user:pass@customs.gov.vn/bieu-thue",
+    ] {
+        rep.check(!is_safe_hs_source_url(bad_url), || {
+            format!("is_safe_hs_source_url({bad_url:?}) = true, want false")
+        });
     }
 }
 
@@ -1579,6 +1684,57 @@ fn verify_rest(
         ));
     }
 
+    if flags.hs_tariff {
+        // 33. SearchHsCodes -> GET /hs-codes
+        let hs_search = client.search_hs_codes(&obj(vec![
+            ("q", JsonValue::from("máy tính")),
+            ("chapter", JsonValue::from("84")),
+            ("level", JsonValue::from(8)),
+            ("regime", JsonValue::from("EVFTA")),
+            ("as_of", JsonValue::from("2026-12-20")),
+            ("page", JsonValue::from(1)),
+            ("limit", JsonValue::from(10)),
+        ]));
+        rep.check(
+            hs_search.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("search_hs_codes failed: {hs_search:?}"),
+        );
+
+        // 34. GetHsCodeDetail -> GET /hs-codes/{code}
+        let hs_detail = client.get_hs_code_detail(
+            "8471.30.20",
+            Some(&HsCodeDetailOptions {
+                regime: Some("EVFTA".to_string()),
+                as_of: Some("2026-12-20".to_string()),
+            }),
+        );
+        rep.check(
+            hs_detail.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("get_hs_code_detail failed: {hs_detail:?}"),
+        );
+
+        // 35. CalculateHsTariff -> POST /hs-codes/calculate
+        let hs_calc = client.calculate_hs_tariff(&obj(vec![
+            ("hs_code", JsonValue::from("8471.30.20")),
+            ("cif_value", JsonValue::from(10000.0)),
+            ("currency", JsonValue::from("USD")),
+            ("exchange_rate_vnd", JsonValue::from(25000.0)),
+            ("regime", JsonValue::from("EVFTA")),
+            ("vat_rate_pct", JsonValue::from(10.0)),
+            ("as_of", JsonValue::from("2026-12-20")),
+        ]));
+        rep.check(
+            hs_calc.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("calculate_hs_tariff failed: {hs_calc:?}"),
+        );
+
+        expected_routes.extend([
+            ("GET", "/v1/law/hs-codes", false),
+            ("GET", "/v1/law/hs-codes/84713020", false),
+            ("POST", "/v1/law/hs-codes/calculate", true),
+        ]);
+    }
+
     let mut catalog_q_idx: Option<usize> = None;
     let mut catalog_q_blank_idx: Option<usize> = None;
     if flags.catalog_query {
@@ -1800,6 +1956,12 @@ fn verify_mcp(
         if got_names.iter().any(|n| n == "search_templates") {
             flags.templates = true;
         }
+        if got_names
+            .iter()
+            .any(|n| n == "search_hs_codes" || n == "get_hs_tariff")
+        {
+            flags.hs_tariff = true;
+        }
         if !expected_tools.is_empty() {
             rep.check(got_names == expected_tools, || {
                 format!("MCP tools/list = {got_names:?}, want {expected_tools:?}")
@@ -1960,6 +2122,28 @@ fn verify_mcp(
         );
     }
 
+    if flags.hs_tariff {
+        run_tool(
+            "search_hs_codes",
+            mcp.search_hs_codes(&obj(vec![
+                ("q", JsonValue::from("máy tính")),
+                ("chapter", JsonValue::from("84")),
+                ("level", JsonValue::from(8)),
+                ("regime", JsonValue::from("EVFTA")),
+                ("page", JsonValue::from(1)),
+                ("limit", JsonValue::from(10)),
+            ])),
+        );
+        run_tool(
+            "get_hs_tariff",
+            mcp.get_hs_tariff(&obj(vec![
+                ("hs_code", JsonValue::from("8471.30.20")),
+                ("regime", JsonValue::from("EVFTA")),
+                ("as_of", JsonValue::from("2026-12-20")),
+            ])),
+        );
+    }
+
     let captured = transport.snapshot();
     let mut expected_count = 16usize;
     if flags.business_risk {
@@ -1972,6 +2156,9 @@ fn verify_mcp(
         expected_count += 2;
     }
     if flags.templates {
+        expected_count += 2;
+    }
+    if flags.hs_tariff {
         expected_count += 2;
     }
     rep.check(captured.len() == expected_count, || {
