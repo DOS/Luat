@@ -496,6 +496,55 @@ final class DosLawClient
     }
 
     /**
+     * GET /hs-codes — Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best
+     * preferential FTA tariff summaries.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function searchHsCodes(array $params = []): array
+    {
+        $query = self::buildHsCodeSearchQuery($params);
+
+        return $this->request('GET', '/hs-codes', $query, null, true);
+    }
+
+    /**
+     * GET /hs-codes/{code} — Fetch full HS code hierarchy breadcrumb, child subheadings,
+     * and point-in-time MFN/FTA/VAT/SCT tariff rates.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    public function getHsCodeDetail(string $code, array $options = []): array
+    {
+        $cleanCode = self::requireNormalizedHsCode($code, 'getHsCodeDetail');
+        $query = [];
+        if (array_key_exists('regime', $options) && $options['regime'] !== null) {
+            $query['regime'] = self::validateHsTariffRegime($options['regime'], 'getHsCodeDetail');
+        }
+        if (array_key_exists('as_of', $options) && $options['as_of'] !== null) {
+            $query['as_of'] = self::requireIsoDate($options, 'as_of', 'getHsCodeDetail');
+        }
+
+        return $this->request('GET', '/hs-codes/' . $cleanCode, $query, null, true);
+    }
+
+    /**
+     * POST /hs-codes/calculate — Deterministic Vietnam import duty, SCT, VAT, and landed cost
+     * estimator with statutory Decree provenance.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function calculateHsTariff(array $params): array
+    {
+        $payload = self::buildHsTariffCalculatePayload($params);
+
+        return $this->request('POST', '/hs-codes/calculate', [], $payload, true);
+    }
+
+    /**
      * POST /watch/subscriptions — Create a Legal Watch subscription (non-retryable).
      * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
      * `delivery_mode` (`in_app_only | webhook`), and optional/nullable HTTPS `webhook_url`.
@@ -1351,6 +1400,261 @@ final class DosLawClient
         $payload = ['id' => $cleanId];
         if (array_key_exists('as_of_date', $input) && $input['as_of_date'] !== null) {
             $payload['as_of_date'] = self::requireIsoDate($input, 'as_of_date', 'MCP getTemplate');
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and normalize an HS code input or throw InvalidArgumentException.
+     */
+    public static function requireNormalizedHsCode(mixed $raw, string $method): string
+    {
+        if (!is_string($raw)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s requires a string HS code', $method));
+        }
+        $normalized = Uri::normalizeHsCodeInput($raw);
+        if ($normalized === null) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s invalid HS code (must normalize to 2, 4, 6, or 8 ASCII digits)', $method)
+            );
+        }
+
+        return $normalized;
+    }
+
+    private static function validateHsTariffRegime(mixed $raw, string $method): string
+    {
+        if (!is_string($raw)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s regime must be a string', $method));
+        }
+        $clean = trim($raw);
+        if (!in_array($clean, Constants::HS_TARIFF_REGIMES, true)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s invalid HS tariff regime %s', $method, $clean));
+        }
+
+        return $clean;
+    }
+
+    private static function validateHsTariffCurrency(mixed $raw, string $method): string
+    {
+        if (!is_string($raw)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s currency must be a string', $method));
+        }
+        $clean = trim($raw);
+        if (!in_array($clean, Constants::HS_TARIFF_CURRENCIES, true)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s invalid HS tariff currency %s (must be VND or USD)', $method, $clean));
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Validate and build normalized payload for GET /hs-codes and MCP `search_hs_codes`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildHsCodeSearchPayload(array $input = []): array
+    {
+        $payload = [];
+
+        if (array_key_exists('q', $input) && $input['q'] !== null) {
+            if (!is_string($input['q'])) {
+                throw new \InvalidArgumentException('doslaw: HS code search q must be a string');
+            }
+            $q = trim($input['q']);
+            if ($q === '' || self::utf8Length($q) > 200) {
+                throw new \InvalidArgumentException('doslaw: HS code search q must be between 1 and 200 characters');
+            }
+            $payload['q'] = $q;
+        }
+
+        if (array_key_exists('chapter', $input) && $input['chapter'] !== null) {
+            if (!is_string($input['chapter'])) {
+                throw new \InvalidArgumentException('doslaw: HS code search chapter must be a string');
+            }
+            $chapter = trim($input['chapter']);
+            if (!Uri::isValidHsChapter($chapter)) {
+                throw new \InvalidArgumentException('doslaw: HS code search chapter must be a 2-digit ASCII string');
+            }
+            $payload['chapter'] = $chapter;
+        }
+
+        if (array_key_exists('level', $input) && $input['level'] !== null) {
+            if (!is_int($input['level']) || !in_array($input['level'], Constants::HS_CODE_LEVELS, true)) {
+                throw new \InvalidArgumentException('doslaw: HS code search level must be 2, 4, 6, or 8');
+            }
+            $payload['level'] = $input['level'];
+        }
+
+        if (array_key_exists('regime', $input) && $input['regime'] !== null) {
+            $payload['regime'] = self::validateHsTariffRegime($input['regime'], 'searchHsCodes');
+        }
+
+        if (array_key_exists('as_of', $input) && $input['as_of'] !== null) {
+            $payload['as_of'] = self::requireIsoDate($input, 'as_of', 'searchHsCodes');
+        }
+
+        if (array_key_exists('page', $input) && $input['page'] !== null) {
+            if (!is_int($input['page']) || $input['page'] < 1 || $input['page'] > 200) {
+                throw new \InvalidArgumentException('doslaw: HS code search page must be an integer between 1 and 200');
+            }
+            $payload['page'] = $input['page'];
+        }
+
+        if (array_key_exists('limit', $input) && $input['limit'] !== null) {
+            if (!is_int($input['limit']) || $input['limit'] < 1 || $input['limit'] > 50) {
+                throw new \InvalidArgumentException('doslaw: HS code search limit must be an integer between 1 and 50');
+            }
+            $payload['limit'] = $input['limit'];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build query parameters for GET /hs-codes.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    public static function buildHsCodeSearchQuery(array $input = []): array
+    {
+        $payload = self::buildHsCodeSearchPayload($input);
+        $query = [];
+        foreach ($payload as $key => $value) {
+            $query[$key] = (string) $value;
+        }
+
+        return $query;
+    }
+
+    /**
+     * Validate and build normalized payload for POST /hs-codes/calculate.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public static function buildHsTariffCalculatePayload(array $params): array
+    {
+        $cleanCode = self::requireNormalizedHsCode($params['hs_code'] ?? null, 'calculateHsTariff');
+
+        $cif = $params['cif_value'] ?? null;
+        if ((!is_int($cif) && !is_float($cif)) || !is_finite((float) $cif) || $cif <= 0 || $cif > 1e15) {
+            throw new \InvalidArgumentException('doslaw: calculateHsTariff cif_value must be a finite number > 0 and <= 1e15');
+        }
+
+        $currency = 'VND';
+        if (array_key_exists('currency', $params) && $params['currency'] !== null) {
+            $currency = self::validateHsTariffCurrency($params['currency'], 'calculateHsTariff');
+        }
+
+        $exchangeRate = null;
+        if (array_key_exists('exchange_rate_vnd', $params) && $params['exchange_rate_vnd'] !== null) {
+            $ex = $params['exchange_rate_vnd'];
+            if ((!is_int($ex) && !is_float($ex)) || !is_finite((float) $ex) || $ex <= 0 || $ex > 1e9) {
+                throw new \InvalidArgumentException('doslaw: calculateHsTariff exchange_rate_vnd must be a finite number > 0 and <= 1e9');
+            }
+            $exchangeRate = $ex;
+        }
+        if ($currency === 'USD' && $exchangeRate === null) {
+            throw new \InvalidArgumentException('doslaw: calculateHsTariff exchange_rate_vnd is required when currency is USD');
+        }
+
+        $regime = 'MFN';
+        if (array_key_exists('regime', $params) && $params['regime'] !== null) {
+            $regime = self::validateHsTariffRegime($params['regime'], 'calculateHsTariff');
+        }
+
+        $payload = [
+            'hs_code' => $cleanCode,
+            'cif_value' => $cif,
+            'currency' => $currency,
+            'regime' => $regime,
+        ];
+
+        if ($exchangeRate !== null) {
+            $payload['exchange_rate_vnd'] = $exchangeRate;
+        }
+
+        if (array_key_exists('vat_rate_pct', $params) && $params['vat_rate_pct'] !== null) {
+            $vat = $params['vat_rate_pct'];
+            if ((!is_int($vat) && !is_float($vat)) || !is_finite((float) $vat) || $vat < 0 || $vat > 100) {
+                throw new \InvalidArgumentException('doslaw: calculateHsTariff vat_rate_pct must be a finite number between 0 and 100');
+            }
+            $payload['vat_rate_pct'] = $vat;
+        }
+
+        if (array_key_exists('sct_rate_pct', $params) && $params['sct_rate_pct'] !== null) {
+            $sct = $params['sct_rate_pct'];
+            if ((!is_int($sct) && !is_float($sct)) || !is_finite((float) $sct) || $sct < 0 || $sct > 500) {
+                throw new \InvalidArgumentException('doslaw: calculateHsTariff sct_rate_pct must be a finite number between 0 and 500');
+            }
+            $payload['sct_rate_pct'] = $sct;
+        }
+
+        if (array_key_exists('as_of', $params) && $params['as_of'] !== null) {
+            $payload['as_of'] = self::requireIsoDate($params, 'as_of', 'calculateHsTariff');
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build normalized payload for MCP `get_hs_tariff`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildGetHsTariffPayload(array $input): array
+    {
+        $cleanCode = self::requireNormalizedHsCode($input['code'] ?? null, 'MCP getHsTariff');
+        $payload = ['code' => $cleanCode];
+
+        if (array_key_exists('regime', $input) && $input['regime'] !== null) {
+            $payload['regime'] = self::validateHsTariffRegime($input['regime'], 'MCP getHsTariff');
+        }
+        if (array_key_exists('as_of', $input) && $input['as_of'] !== null) {
+            $payload['as_of'] = self::requireIsoDate($input, 'as_of', 'MCP getHsTariff');
+        }
+        if (array_key_exists('cif_value', $input) && $input['cif_value'] !== null) {
+            $cif = $input['cif_value'];
+            if ((!is_int($cif) && !is_float($cif)) || !is_finite((float) $cif) || $cif <= 0 || $cif > 1e15) {
+                throw new \InvalidArgumentException('doslaw: MCP getHsTariff cif_value must be a finite number > 0 and <= 1e15');
+            }
+            $payload['cif_value'] = $cif;
+        }
+        $currency = null;
+        if (array_key_exists('currency', $input) && $input['currency'] !== null) {
+            $currency = self::validateHsTariffCurrency($input['currency'], 'MCP getHsTariff');
+            $payload['currency'] = $currency;
+        }
+        $exchangeRate = null;
+        if (array_key_exists('exchange_rate_vnd', $input) && $input['exchange_rate_vnd'] !== null) {
+            $ex = $input['exchange_rate_vnd'];
+            if ((!is_int($ex) && !is_float($ex)) || !is_finite((float) $ex) || $ex <= 0 || $ex > 1e9) {
+                throw new \InvalidArgumentException('doslaw: MCP getHsTariff exchange_rate_vnd must be a finite number > 0 and <= 1e9');
+            }
+            $exchangeRate = $ex;
+            $payload['exchange_rate_vnd'] = $ex;
+        }
+        if ($currency === 'USD' && $exchangeRate === null) {
+            throw new \InvalidArgumentException('doslaw: MCP getHsTariff exchange_rate_vnd is required when currency is USD');
+        }
+        if (array_key_exists('vat_rate_pct', $input) && $input['vat_rate_pct'] !== null) {
+            $vat = $input['vat_rate_pct'];
+            if ((!is_int($vat) && !is_float($vat)) || !is_finite((float) $vat) || $vat < 0 || $vat > 100) {
+                throw new \InvalidArgumentException('doslaw: MCP getHsTariff vat_rate_pct must be a finite number between 0 and 100');
+            }
+            $payload['vat_rate_pct'] = $vat;
+        }
+        if (array_key_exists('sct_rate_pct', $input) && $input['sct_rate_pct'] !== null) {
+            $sct = $input['sct_rate_pct'];
+            if ((!is_int($sct) && !is_float($sct)) || !is_finite((float) $sct) || $sct < 0 || $sct > 500) {
+                throw new \InvalidArgumentException('doslaw: MCP getHsTariff sct_rate_pct must be a finite number between 0 and 500');
+            }
+            $payload['sct_rate_pct'] = $sct;
         }
 
         return $payload;

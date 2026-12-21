@@ -410,6 +410,66 @@ if (!class_exists(Constants::class, false)) {
         'html',
     ];
 
+    /** @var list<string> All 21 canonical Vietnam HS tariff regimes in schema order. */
+    public const HS_TARIFF_REGIMES = [
+        'MFN',
+        'NORMAL',
+        'EXPORT',
+        'VAT',
+        'SCT',
+        'ATIGA',
+        'ACFTA',
+        'AJCEP',
+        'VJEPA',
+        'AKFTA',
+        'AANZFTA',
+        'AIFTA',
+        'VKFTA',
+        'VCFTA',
+        'VN_EAEU',
+        'CPTPP',
+        'EVFTA',
+        'UKVFTA',
+        'RCEP',
+        'AHKFTA',
+        'VIFTA',
+    ];
+
+    /** @var list<string> All 16 canonical preferential FTA tariff regimes in schema order. */
+    public const HS_FTA_REGIMES = [
+        'ATIGA',
+        'ACFTA',
+        'AJCEP',
+        'VJEPA',
+        'AKFTA',
+        'AANZFTA',
+        'AIFTA',
+        'VKFTA',
+        'VCFTA',
+        'VN_EAEU',
+        'CPTPP',
+        'EVFTA',
+        'UKVFTA',
+        'RCEP',
+        'AHKFTA',
+        'VIFTA',
+    ];
+
+    /** @var list<int> All 4 canonical Vietnam HS nomenclature hierarchy digit levels. */
+    public const HS_CODE_LEVELS = [2, 4, 6, 8];
+
+    /** @var list<string> All 2 canonical HS tariff calculation CIF currencies. */
+    public const HS_TARIFF_CURRENCIES = [
+        'VND',
+        'USD',
+    ];
+
+    /** @var list<string> Canonical HS Code & FTA Tariff MCP tool names. */
+    public const HS_MCP_TOOL_NAMES = [
+        'search_hs_codes',
+        'get_hs_tariff',
+    ];
+
     /**
      * Exact 64 canonical lowercase Vietnamese province/municipality slugs
      * (63 current provinces/municipalities plus historical 'ha-tay') in schema order.
@@ -528,5 +588,10 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\TEMPLATE_EFFECTIVENESS_STATUSES', Constants::TEMPLATE_EFFECTIVENESS_STATUSES);
     define('Dos\\Law\\TEMPLATE_STATUS_FILTERS', Constants::TEMPLATE_STATUS_FILTERS);
     define('Dos\\Law\\TEMPLATE_FILE_TYPES', Constants::TEMPLATE_FILE_TYPES);
+    define('Dos\\Law\\HS_TARIFF_REGIMES', Constants::HS_TARIFF_REGIMES);
+    define('Dos\\Law\\HS_FTA_REGIMES', Constants::HS_FTA_REGIMES);
+    define('Dos\\Law\\HS_CODE_LEVELS', Constants::HS_CODE_LEVELS);
+    define('Dos\\Law\\HS_TARIFF_CURRENCIES', Constants::HS_TARIFF_CURRENCIES);
+    define('Dos\\Law\\HS_MCP_TOOL_NAMES', Constants::HS_MCP_TOOL_NAMES);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

@@ -675,3 +675,44 @@ func (m *MCPClient) GetTemplate(ctx context.Context, input *GetTemplateInput) (*
 	}
 	return m.CallTool(ctx, "get_template", payload)
 }
+
+// SearchHsCodes calls the `search_hs_codes` MCP tool to search Vietnam HS nomenclature codes
+// (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries.
+func (m *MCPClient) SearchHsCodes(ctx context.Context, input *SearchHsCodesMCPInput) (*MCPToolCallResult, error) {
+	var params *HsCodeSearchParams
+	if input != nil {
+		params = &HsCodeSearchParams{
+			Q:       input.Q,
+			Chapter: input.Chapter,
+			Level:   input.Level,
+			Regime:  input.Regime,
+			AsOf:    input.AsOf,
+			Page:    input.Page,
+			Limit:   input.Limit,
+		}
+	}
+	clean, err := buildHsCodeSearchPayload(params)
+	if err != nil {
+		return nil, err
+	}
+	payload := &SearchHsCodesMCPInput{
+		Q:       clean.Q,
+		Chapter: clean.Chapter,
+		Level:   clean.Level,
+		Regime:  clean.Regime,
+		AsOf:    clean.AsOf,
+		Page:    clean.Page,
+		Limit:   clean.Limit,
+	}
+	return m.CallTool(ctx, "search_hs_codes", payload)
+}
+
+// GetHsTariff calls the `get_hs_tariff` MCP tool to fetch point-in-time MFN/FTA/VAT/SCT
+// tariff rates (and optional import duty calculation) for a Vietnam HS code.
+func (m *MCPClient) GetHsTariff(ctx context.Context, input *GetHsTariffMCPInput) (*MCPToolCallResult, error) {
+	payload, err := buildGetHsTariffMCPPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "get_hs_tariff", payload)
+}

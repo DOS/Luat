@@ -495,6 +495,34 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `search_hs_codes` MCP tool to search Vietnam HS nomenclature codes (2/4/6/8-digit)
+     * with MFN and best preferential FTA tariff summaries.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function searchHsCodes(array $input = []): array
+    {
+        $payload = DosLawClient::buildHsCodeSearchPayload($input);
+
+        return $this->callTool('search_hs_codes', $payload);
+    }
+
+    /**
+     * Call `get_hs_tariff` MCP tool to fetch point-in-time MFN/FTA/VAT/SCT tariff rates
+     * (and optional import duty calculation) for a Vietnam HS code.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function getHsTariff(array $input): array
+    {
+        $payload = DosLawClient::buildGetHsTariffPayload($input);
+
+        return $this->callTool('get_hs_tariff', $payload);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult

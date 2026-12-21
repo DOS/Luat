@@ -66,6 +66,11 @@ type constantsExpectation struct {
 	TemplateLanguages             []string `json:"templateLanguages,omitempty"`
 	CuratedContractCategories     []string `json:"curatedContractCategories,omitempty"`
 	CatalogQueryMaxLength         int      `json:"catalogQueryMaxLength,omitempty"`
+	HSTariffRegimes               []string `json:"hsTariffRegimes,omitempty"`
+	HSFTARegimes                  []string `json:"hsFtaRegimes,omitempty"`
+	HSCodeLevels                  []int    `json:"hsCodeLevels,omitempty"`
+	HSTariffCurrencies            []string `json:"hsTariffCurrencies,omitempty"`
+	HSMCPToolNames                []string `json:"hsMcpToolNames,omitempty"`
 }
 
 type conformanceInput struct {
@@ -84,6 +89,7 @@ type conformanceInput struct {
 	EnableTemplates        bool                  `json:"enableTemplates,omitempty"`
 	EnableCuratedDocx      bool                  `json:"enableCuratedDocx,omitempty"`
 	EnableCatalogQuery     bool                  `json:"enableCatalogQuery,omitempty"`
+	EnableHsTariff         bool                  `json:"enableHsTariff,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -206,7 +212,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx, cfg.EnableCatalogQuery)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx, cfg.EnableCatalogQuery, cfg.EnableHsTariff)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -215,7 +221,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableHsTariff)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -432,6 +438,38 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 
 	if want.CatalogQueryMaxLength > 0 {
 		rep.check(doslaw.CatalogQueryMaxLength == want.CatalogQueryMaxLength, "CatalogQueryMaxLength = %d, want %d", doslaw.CatalogQueryMaxLength, want.CatalogQueryMaxLength)
+	}
+
+	if len(want.HSTariffRegimes) > 0 {
+		got := make([]string, len(doslaw.HSTariffRegimes))
+		for i, v := range doslaw.HSTariffRegimes {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.HSTariffRegimes), "HSTariffRegimes diverged: got %v, want %v", got, want.HSTariffRegimes)
+	}
+
+	if len(want.HSFTARegimes) > 0 {
+		got := make([]string, len(doslaw.HSFTARegimes))
+		for i, v := range doslaw.HSFTARegimes {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.HSFTARegimes), "HSFTARegimes diverged: got %v, want %v", got, want.HSFTARegimes)
+	}
+
+	if len(want.HSCodeLevels) > 0 {
+		rep.check(reflect.DeepEqual(doslaw.HSCodeLevels, want.HSCodeLevels), "HSCodeLevels diverged: got %v, want %v", doslaw.HSCodeLevels, want.HSCodeLevels)
+	}
+
+	if len(want.HSTariffCurrencies) > 0 {
+		got := make([]string, len(doslaw.HSTariffCurrencies))
+		for i, v := range doslaw.HSTariffCurrencies {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.HSTariffCurrencies), "HSTariffCurrencies diverged: got %v, want %v", got, want.HSTariffCurrencies)
+	}
+
+	if len(want.HSMCPToolNames) > 0 {
+		rep.check(reflect.DeepEqual(doslaw.HSMCPToolNames, want.HSMCPToolNames), "HSMCPToolNames diverged: got %v, want %v", doslaw.HSMCPToolNames, want.HSMCPToolNames)
 	}
 }
 
@@ -652,7 +690,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx, enableCatalogQuery bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx, enableCatalogQuery, enableHsTariff bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1083,6 +1121,68 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		}{http.MethodGet, "/v1/law/catalog", false})
 	}
 
+	if enableHsTariff {
+		verifyHsTariffHelpers(rep)
+
+		hsSearch, err := client.SearchHsCodes(ctx, &doslaw.HsCodeSearchParams{
+			Q:       "máy vi tính",
+			Chapter: "84",
+			Level:   8,
+			Regime:  doslaw.HSTariffRegimeEVFTA,
+			AsOf:    "2026-12-21",
+			Page:    1,
+			Limit:   10,
+		})
+		rep.check(err == nil && hsSearch != nil && hsSearch.Page >= 1 && hsSearch.Limit >= 1, "SearchHsCodes failed: res=%+v err=%v", hsSearch, err)
+		if hsSearch != nil {
+			for idx, item := range hsSearch.Items {
+				rep.check(doslaw.IsValidHsCode(item.Code), "SearchHsCodes items[%d] invalid code=%q", idx, item.Code)
+				rep.check(doslaw.IsValidHsChapter(item.Chapter), "SearchHsCodes items[%d] invalid chapter=%q", idx, item.Chapter)
+				if item.SourceURL != nil && *item.SourceURL != "" {
+					rep.check(doslaw.IsSafeHsSourceURL(*item.SourceURL), "SearchHsCodes items[%d] unsafe source_url=%q", idx, *item.SourceURL)
+				}
+			}
+		}
+
+		hsDetail, err := client.GetHsCodeDetail(ctx, "8471.30.20", &doslaw.HsCodeDetailOptions{
+			Regime: doslaw.HSTariffRegimeEVFTA,
+			AsOf:   "2026-12-21",
+		})
+		rep.check(err == nil && hsDetail != nil && doslaw.IsValidHsCode(hsDetail.Code), "GetHsCodeDetail failed: detail=%+v err=%v", hsDetail, err)
+		if hsDetail != nil && hsDetail.SourceURL != nil && *hsDetail.SourceURL != "" {
+			rep.check(doslaw.IsSafeHsSourceURL(*hsDetail.SourceURL), "GetHsCodeDetail unsafe source_url=%q", *hsDetail.SourceURL)
+		}
+
+		exRate := 25400.0
+		hsCalc, err := client.CalculateHsTariff(ctx, &doslaw.HsTariffCalculateRequest{
+			HsCode:          "8471.30.20",
+			CifValue:        10000,
+			Currency:        doslaw.HSTariffCurrencyUSD,
+			ExchangeRateVND: &exRate,
+			Regime:          doslaw.HSTariffRegimeEVFTA,
+			AsOf:            "2026-12-21",
+		})
+		rep.check(err == nil && hsCalc != nil && doslaw.IsValidHsCode(hsCalc.HsCode) && hsCalc.LandedCostVND >= 0, "CalculateHsTariff failed: res=%+v err=%v", hsCalc, err)
+
+		expectedRoutes = append(expectedRoutes,
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/hs-codes", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/hs-codes/84713020", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodPost, "/v1/law/hs-codes/calculate", true},
+		)
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -1163,7 +1263,24 @@ func verifyCuratedTemplateHelpers(rep *reporter) {
 	rep.check(!doslaw.IsValidDocxDownloadPath("/v1/law/templates/proc:1.000123-mau-01/docx"), "IsValidDocxDownloadPath proc path should fail")
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates bool) []string {
+func verifyHsTariffHelpers(rep *reporter) {
+	norm, err := doslaw.NormalizeHsCodeInput(" 8471.30.20 ")
+	rep.check(err == nil && norm == "84713020", "NormalizeHsCodeInput valid failed: norm=%q err=%v", norm, err)
+	_, err = doslaw.NormalizeHsCodeInput("../8471")
+	rep.check(err != nil, "NormalizeHsCodeInput path traversal should fail")
+	rep.check(doslaw.IsValidHsCode("84713020"), "IsValidHsCode valid failed")
+	rep.check(!doslaw.IsValidHsCode("8471.30.20"), "IsValidHsCode unnormalized should fail")
+	rep.check(doslaw.IsValidHsChapter("84"), "IsValidHsChapter valid failed")
+	rep.check(!doslaw.IsValidHsChapter("847"), "IsValidHsChapter 3-digit should fail")
+	rep.check(doslaw.IsHsFtaRegime(doslaw.HSTariffRegimeEVFTA), "IsHsFtaRegime(EVFTA) should be true")
+	rep.check(!doslaw.IsHsFtaRegime(doslaw.HSTariffRegimeMFN), "IsHsFtaRegime(MFN) should be false")
+	rep.check(doslaw.IsSafeHsSourceURL("https://customs.gov.vn/bieu-thue/2026"), "IsSafeHsSourceURL valid https failed")
+	rep.check(!doslaw.IsSafeHsSourceURL("http://customs.gov.vn/bieu-thue/2026"), "IsSafeHsSourceURL http should fail")
+	rep.check(!doslaw.IsSafeHsSourceURL("javascript:alert(1)"), "IsSafeHsSourceURL javascript should fail")
+	rep.check(!doslaw.IsSafeHsSourceURL("https://user:pass@customs.gov.vn/"), "IsSafeHsSourceURL credentials should fail")
+}
+
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableHsTariff bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1191,14 +1308,16 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	if enableTemplates {
-		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 18, "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
+	if enableHsTariff {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 20, "MCP ListTools with enableHsTariff=true failed: res=%+v err=%v", toolsRes, err)
+	} else if enableTemplates {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableCaseLaw {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false
@@ -1211,6 +1330,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	hasTemplates := enableTemplates
 	hasSearchTemplates := false
 	hasGetTemplate := false
+	hasHsTariff := enableHsTariff
+	hasSearchHsCodes := false
+	hasGetHsTariff := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
@@ -1240,6 +1362,13 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 			if t.Name == "get_template" {
 				hasGetTemplate = true
 			}
+			if t.Name == "search_hs_codes" {
+				hasHsTariff = true
+				hasSearchHsCodes = true
+			}
+			if t.Name == "get_hs_tariff" {
+				hasGetHsTariff = true
+			}
 		}
 		if enableBusinessRisk {
 			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
@@ -1252,6 +1381,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		}
 		if enableTemplates {
 			rep.check(hasSearchTemplates && hasGetTemplate, "MCP ListTools missing Templates tools when enableTemplates=true (got %v)", gotNames)
+		}
+		if enableHsTariff {
+			rep.check(hasSearchHsCodes && hasGetHsTariff, "MCP ListTools missing HS Tariff tools when enableHsTariff=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
@@ -1386,6 +1518,35 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		)
 	}
 
+	if hasHsTariff {
+		toolCalls = append(toolCalls,
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"search_hs_codes", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.SearchHsCodes(ctx, &doslaw.SearchHsCodesMCPInput{
+					Q:       "máy vi tính",
+					Chapter: "84",
+					Level:   8,
+					Regime:  doslaw.HSTariffRegimeEVFTA,
+					AsOf:    "2026-12-21",
+					Page:    1,
+					Limit:   10,
+				})
+			}},
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"get_hs_tariff", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.GetHsTariff(ctx, &doslaw.GetHsTariffMCPInput{
+					Code:   "8471.30.20",
+					Regime: doslaw.HSTariffRegimeEVFTA,
+					AsOf:   "2026-12-21",
+				})
+			}},
+		)
+	}
+
 	called := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		res, callErr := tc.fn()
@@ -1406,6 +1567,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		expectedReqCount += 2
 	}
 	if hasTemplates {
+		expectedReqCount += 2
+	}
+	if hasHsTariff {
 		expectedReqCount += 2
 	}
 	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))
