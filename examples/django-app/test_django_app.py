@@ -49,6 +49,7 @@ class _MockDosLawState:
         self.catalog_items_override: list[dict[str, object]] | None = None
         self.risk_status_override: int | None = None
         self.risk_error_body: dict[str, object] | None = None
+        self.docx_content_disposition_override: str | None = None
 
     def reset(self) -> None:
         self.calls.clear()
@@ -56,6 +57,7 @@ class _MockDosLawState:
         self.catalog_items_override = None
         self.risk_status_override = None
         self.risk_error_body = None
+        self.docx_content_disposition_override = None
 
 
 def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _MockDosLawState]:
@@ -151,7 +153,8 @@ def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _Mock
                 )
                 self.send_header(
                     "Content-Disposition",
-                    'attachment; filename="labor-contract.docx"',
+                    state.docx_content_disposition_override
+                    or 'attachment; filename="labor-contract.docx"',
                 )
                 self.send_header("Content-Length", str(len(fake_docx)))
                 self.end_headers()
@@ -363,6 +366,36 @@ class DjangoStarterTests(unittest.TestCase):
         self.assertEqual(docx.headers.get("Cache-Control"), "no-store")
         self.assertIn("wordprocessingml.document", docx.headers.get("Content-Type", ""))
         self.assertTrue(docx.body.startswith(b"PK\x03\x04"))
+
+        # Verify unsafe/non-ASCII Content-Disposition filenames fall back to safe ASCII
+        for unsafe_cd in (
+            'attachment; filename="a\\"b;evil=1.docx"',
+            "attachment; filename*=UTF-8''h%E1%BB%A3p-%C4%91%E1%BB%93ng.docx",
+        ):
+            self.upstream_state.docx_content_disposition_override = unsafe_cd
+            sanitized = handle_request(
+                "GET",
+                "/api/law/templates/curated:labor-contract-indefinite/docx",
+                config=self.config,
+            )
+            self.assertEqual(sanitized.status, 200)
+            cd_val = sanitized.headers["Content-Disposition"]
+            self.assertEqual(
+                cd_val,
+                'attachment; filename="curated-labor-contract-indefinite.docx"',
+            )
+            cd_val.encode("latin-1")
+
+    def test_catalog_rejects_misaligned_offset_before_upstream_http(self) -> None:
+        resp = handle_request(
+            "GET",
+            "/api/law/catalog",
+            query={"limit": "10", "offset": "15"},
+            config=self.config,
+        )
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(resp.json()["error"]["code"], "INVALID_OFFSET")
+        self.assertEqual(len(self.upstream_state.calls), 0)
 
     # 5. Risk route + clean 401/402/503 without secret leakage
     def test_risk_lookup_invoice_and_error_handling_without_secret_leak(self) -> None:
@@ -605,6 +638,9 @@ class DjangoStarterTests(unittest.TestCase):
             source = path.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(path))
             self.assertIsInstance(tree, ast.Module)
+
+        views_src = (adapters_dir / "views.py.example").read_text(encoding="utf-8")
+        self.assertIn("from .law_portal_core import", views_src)
 
         # Ensure zero forbidden strings across examples/django-app/
         forbidden_host = "law." + "dos.ai"

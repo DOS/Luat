@@ -200,6 +200,10 @@ def validate_base_url(url: str, *, label: str = "DOS_LAW_BASE_URL") -> str:
         raise SsrfGuardError(f"{label} must not contain embedded credentials.")
     if parsed.query or parsed.fragment:
         raise SsrfGuardError(f"{label} must not contain query parameters or fragments.")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise SsrfGuardError(f"{label} contains an invalid port.") from exc
 
     raw_host = (parsed.hostname or "").strip().lower()
     hostname = raw_host.rstrip(".")
@@ -232,9 +236,9 @@ def validate_base_url(url: str, *, label: str = "DOS_LAW_BASE_URL") -> str:
                 f"{label} IPv4-mapped IPv6 literal '{hostname}' is blocked by SSRF guard."
             )
         if ip_obj.is_loopback:
-            if hostname not in _LOOPBACK_LITERALS:
+            if raw_host not in _LOOPBACK_LITERALS:
                 raise SsrfGuardError(
-                    f"{label} loopback IP must be explicit 127.0.0.1 or ::1, got '{hostname}'."
+                    f"{label} loopback IP must be explicit 127.0.0.1 or ::1, got '{raw_host}'."
                 )
             return cleaned.rstrip("/")
         if (
@@ -870,6 +874,13 @@ def _handle_catalog(
         return _error_response(400, "INVALID_PARAMETER", str(exc), config=config)
 
     effective_limit = limit if limit is not None else 20
+    if offset is not None and offset % effective_limit != 0:
+        return _error_response(
+            400,
+            "INVALID_OFFSET",
+            f"Parameter 'offset' ({offset}) must be a multiple of 'limit' ({effective_limit}).",
+            config=config,
+        )
     page = (offset // effective_limit) + 1 if offset is not None else None
 
     try:
@@ -991,6 +1002,10 @@ def _handle_templates_list(
 
     try:
         client = config.build_client()
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         result = client.list_templates(
             q=q,
             domain=category,
@@ -1000,6 +1015,8 @@ def _handle_templates_list(
         )
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config
@@ -1072,9 +1089,24 @@ def _handle_template_detail(
             return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
 
         headers = _base_security_headers(is_html=False)
-        headers["Content-Type"] = docx_res.content_type
+        allowed_docx_types = {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/octet-stream",
+        }
+        raw_ct = (docx_res.content_type or "").split(";", 1)[0].strip().lower()
+        headers["Content-Type"] = (
+            raw_ct
+            if raw_ct in allowed_docx_types
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
         headers["Cache-Control"] = "no-store"
-        safe_filename = docx_res.filename or f"{cleaned_id.replace(':', '-')}.docx"
+        fallback_name = f"{cleaned_id.replace(':', '-')}.docx"
+        raw_name = docx_res.filename or ""
+        safe_filename = (
+            raw_name
+            if re.fullmatch(r"[A-Za-z0-9._-]{1,128}\.docx", raw_name)
+            else fallback_name
+        )
         headers["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
         return HttpDispatchResponse(status=200, headers=headers, body=docx_res.data)
 
@@ -1144,6 +1176,10 @@ def _handle_risk(
     invoice_date_raw = payload.get("invoice_date")
     try:
         client = config.build_client()
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         if invoice_date_raw is not None:
             if not isinstance(invoice_date_raw, str):
                 raise ValueError("invoice_date must be an ISO YYYY-MM-DD string.")
@@ -1168,6 +1204,8 @@ def _handle_risk(
             mode = "business_risk"
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config

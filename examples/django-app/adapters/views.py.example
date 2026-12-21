@@ -12,7 +12,7 @@ from django.http import HttpRequest, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from law_portal_core import (
+from .law_portal_core import (
     DEFAULT_BASE_URL,
     HttpDispatchResponse,
     LawPortalConfig,
@@ -21,13 +21,14 @@ from law_portal_core import (
 )
 
 # For multi-worker production deployments, replace with a shared Redis/Django cache backend.
+# Wrap non-webhook views with @login_required / rate-limiting middleware before public exposure.
 _REPLAY_CACHE = WebhookReplayCache()
 
 
 def _get_portal_config() -> LawPortalConfig:
     return LawPortalConfig(
         api_key=getattr(settings, "DOS_API_KEY", ""),
-        base_url=getattr(settings, "DOS_LAW_BASE_URL", DEFAULT_BASE_URL),
+        base_url=getattr(settings, "DOS_LAW_BASE_URL", DEFAULT_BASE_URL) or DEFAULT_BASE_URL,
         webhook_secret=getattr(settings, "DOS_LAW_WEBHOOK_SECRET", ""),
         replay_cache=_REPLAY_CACHE,
     )

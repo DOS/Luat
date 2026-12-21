@@ -52,4 +52,4 @@ The loopback mock test suite verifies all 6 API routes, `q > 160` pre-HTTP `400`
    - `adapters/views.py.example` -> `law_portal/views.py`
    - `adapters/urls.py.example` -> `law_portal/urls.py`
    - `adapters/templates/law/index.html.example` -> `law_portal/templates/law/index.html`
-4. Include `law_portal.urls` in your root `urls.py`. For multi-worker production deployments, back the webhook replay cache with Django's shared Redis cache.
+4. Include `law_portal.urls` in your root `urls.py`. Before exposing `/api/law/*` publicly, add authentication (for example Django's `@login_required`) and rate limiting so anonymous callers cannot consume your server-side `DOS_API_KEY` quota. Note that `POST /api/law/risk` preserves Django CSRF protection, while `POST /api/law/webhooks/legal-watch` uses `@csrf_exempt` and authenticates requests via raw-body HMAC-SHA256. For multi-worker production deployments, back the webhook replay cache with Django's shared Redis cache.

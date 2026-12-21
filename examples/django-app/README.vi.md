@@ -51,4 +51,4 @@ Bộ kiểm thử mock loopback xác minh toàn bộ 6 route API, chặn `q > 16
    - `adapters/views.py.example` -> `law_portal/views.py`
    - `adapters/urls.py.example` -> `law_portal/urls.py`
    - `adapters/templates/law/index.html.example` -> `law_portal/templates/law/index.html`
-4. Gắn `law_portal.urls` vào `urls.py` gốc. Với môi trường production nhiều worker, hãy thay bộ nhớ đệm chống replay bằng Redis/Django cache dùng chung.
+4. Gắn `law_portal.urls` vào `urls.py` gốc. Trước khi mở công khai `/api/law/*`, hãy thêm lớp xác thực (ví dụ `@login_required`) và giới hạn tốc độ (rate limiting) để tránh người dùng ẩn danh tiêu tốn hạn mức `DOS_API_KEY` phía server. Lưu ý `POST /api/law/risk` giữ nguyên bảo vệ CSRF của Django, còn `POST /api/law/webhooks/legal-watch` dùng `@csrf_exempt` và xác thực bằng HMAC-SHA256 trên raw body. Với môi trường production nhiều worker, hãy thay bộ nhớ đệm chống replay bằng Redis/Django cache dùng chung.
