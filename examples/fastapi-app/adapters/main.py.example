@@ -240,15 +240,61 @@ def _client_missing_response() -> JSONResponse:
 
 @app.get("/", response_class=HTMLResponse)
 async def home(
+    request: Request,
     q: str = Query(default=""),
     uri: str = Query(default=""),
     as_of: str = Query(default=""),
 ) -> HTMLResponse:
     """Render minimal XSS-safe server-side HTML UI without exposing DOS_API_KEY."""
+    cleaned_q = q.strip()
+    cleaned_uri = uri.strip()
+    cleaned_as_of = as_of.strip()
+
+    catalog_data: dict[str, Any] | None = None
+    effectiveness_data: dict[str, Any] | None = None
+    error_message: str | None = None
+
+    if cleaned_q:
+        cat_resp = await browse_catalog(
+            request=request,
+            q=cleaned_q,
+            domain=None,
+            as_of=cleaned_as_of or None,
+            limit=None,
+            offset=None,
+            page=None,
+        )
+        cat_payload = json.loads(cat_resp.body.decode("utf-8"))
+        if cat_resp.status_code == 200:
+            catalog_data = cat_payload
+        else:
+            err = cat_payload.get("error") if isinstance(cat_payload, dict) else {}
+            error_message = err.get("message") if isinstance(err, dict) else "Catalog error."
+
+    if cleaned_uri:
+        eff_resp = await check_effectiveness(
+            request=request,
+            uri=cleaned_uri,
+            as_of=cleaned_as_of or None,
+        )
+        eff_payload = json.loads(eff_resp.body.decode("utf-8"))
+        if eff_resp.status_code == 200:
+            effectiveness_data = eff_payload
+        else:
+            err = eff_payload.get("error") if isinstance(eff_payload, dict) else {}
+            error_message = err.get("message") if isinstance(err, dict) else "Effectiveness error."
+
     headers = _base_security_headers()
     headers["Content-Security-Policy"] = HTML_CSP
     headers["Cache-Control"] = "no-store"
-    html_doc = render_home_html(query=q, uri=uri, as_of=as_of)
+    html_doc = render_home_html(
+        query=cleaned_q,
+        uri=cleaned_uri,
+        as_of=cleaned_as_of,
+        catalog_data=catalog_data,
+        effectiveness_data=effectiveness_data,
+        error_message=error_message,
+    )
     return HTMLResponse(content=html_doc, headers=headers)
 
 

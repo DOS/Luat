@@ -126,6 +126,10 @@ class UpstreamResponseTooLargeError(RuntimeError):
     """Raised when an upstream response exceeds the configured byte limit."""
 
 
+class ServerNotConfiguredError(RuntimeError):
+    """Raised when required server-side credentials (DOS_API_KEY) are missing."""
+
+
 def sanitize_docx_filename(filename: str | None, *, fallback_slug: str) -> str:
     """Return a strict ASCII filename safe for Content-Disposition double-quoted values."""
     safe_fallback = re.sub(r"[^A-Za-z0-9._-]", "_", fallback_slug).strip("._") or "template"
@@ -399,7 +403,7 @@ class AppConfig:
         if self.client is not None:
             return self.client
         if not self.api_key or self.api_key == "dos_sk_replace_me":
-            raise ValueError("DOS_API_KEY is not configured on the server.")
+            raise ServerNotConfiguredError("Server-side DOS_API_KEY is not configured.")
         self.client = DosLawClient(
             api_key=self.api_key,
             base_url=self.base_url,
@@ -612,6 +616,8 @@ def _map_upstream_error(exc: Exception) -> Response:
             str(exc),
             request_id=exc.request_id,
         )
+    if isinstance(exc, ServerNotConfiguredError):
+        return _error_response(503, "SERVER_NOT_CONFIGURED", str(exc))
     if isinstance(exc, SsrfGuardError):
         return _error_response(502, "SSRF_BLOCKED", str(exc))
     if isinstance(exc, UpstreamResponseTooLargeError):
