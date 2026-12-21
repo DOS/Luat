@@ -248,10 +248,17 @@ export function sanitizeAnlePortalUrl(
   return normalized;
 }
 
+const LOOPBACK_URL_HOSTNAMES: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+  "::1",
+]);
+
 /**
  * Sanitizes an external legal or official government URL for safe mobile `Linking.openURL`.
  * Allows `https://` URLs on verified Vietnamese legal hosts (`*.gov.vn`, `vbpl.vn`, `quochoi.vn`,
- * `api.dos.ai`), or explicitly allowlisted same-origin BFF origins (e.g., for `.docx` downloads).
+ * `api.dos.ai`), or explicitly allowlisted same-origin BFF origins (HTTPS or exact loopback HTTP).
  */
 export function sanitizeExternalLegalUrl(
   rawUrl: string | null | undefined,
@@ -280,12 +287,25 @@ export function sanitizeExternalLegalUrl(
     return null;
   }
 
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
   const normalizedOrigin = parsed.origin.toLowerCase();
   if (options?.allowedOrigins && options.allowedOrigins.length > 0) {
     for (const allowed of options.allowedOrigins) {
       if (typeof allowed === "string" && allowed.toLowerCase() === normalizedOrigin) {
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-          return parsed.toString();
+        if (
+          parsed.protocol === "https:" ||
+          (parsed.protocol === "http:" && LOOPBACK_URL_HOSTNAMES.has(hostname))
+        ) {
+          return normalized;
         }
       }
     }
@@ -298,17 +318,7 @@ export function sanitizeExternalLegalUrl(
     return null;
   }
 
-  const hostname = parsed.hostname.toLowerCase();
   if (!OFFICIAL_LEGAL_HOSTNAME_RE.test(hostname)) {
-    return null;
-  }
-
-  const normalized = parsed.toString();
-  if (
-    normalized.length > MAX_URL_LENGTH ||
-    ASCII_CONTROL_RE.test(normalized) ||
-    WHITESPACE_RE.test(normalized)
-  ) {
     return null;
   }
 

@@ -39,7 +39,8 @@ export function useDosLawSearch(
 ): UseDosLawSearchState {
   const debounceMs = options?.debounceMs ?? 300;
   const limit = options?.limit ?? 10;
-  const allowedOrigins = options?.allowedOrigins;
+  const allowedOriginsRef = useRef(options?.allowedOrigins);
+  allowedOriginsRef.current = options?.allowedOrigins;
 
   const [query, setQuery] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
@@ -87,22 +88,23 @@ export function useDosLawSearch(
 
       void (async () => {
         try {
+          const safeQuery = trimmed.slice(0, 160);
           const [catalog, searchPack, precedents, templates] =
             await Promise.all([
               client.browseCatalog(
-                { q: trimmed.slice(0, 160), limit },
+                { q: safeQuery, limit },
                 { signal: controller.signal }
               ),
               client.searchLaws(
-                { query: trimmed, limit },
+                { query: safeQuery, limit },
                 { signal: controller.signal }
               ),
               client.searchPrecedents(
-                { q: trimmed, limit: 5 },
+                { q: safeQuery, limit: 5 },
                 { signal: controller.signal }
               ),
               client.listTemplates(
-                { q: trimmed, limit: 5 },
+                { q: safeQuery, limit: 5 },
                 { signal: controller.signal }
               ),
             ]);
@@ -118,13 +120,19 @@ export function useDosLawSearch(
           setPrecedentCards(precedents.items.map(formatPrecedentCard));
           setTemplateCards(
             templates.items.map((item) =>
-              formatTemplateCard(item, { allowedOrigins })
+              formatTemplateCard(item, {
+                allowedOrigins: allowedOriginsRef.current,
+              })
             )
           );
         } catch (err) {
           if (controller.signal.aborted) {
             return;
           }
+          setEvidenceCards([]);
+          setPrecedentCards([]);
+          setTemplateCards([]);
+          setDegradedBanner(formatDegradedBanner(false));
           const message =
             err instanceof Error
               ? err.message
@@ -142,7 +150,7 @@ export function useDosLawSearch(
       clearTimeout(timer);
       activeControllerRef.current?.abort();
     };
-  }, [client, query, debounceMs, limit, allowedOrigins, refreshTick]);
+  }, [client, query, debounceMs, limit, refreshTick]);
 
   return {
     query,

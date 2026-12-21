@@ -427,6 +427,8 @@ describe("MobileDosLawClient & view-models", () => {
       "http://127.0.0.1.nip.io/api/law",
       "http://0.0.0.0:3000/api/law",
       "https://user:pass@api.dos.ai/v1/law",
+      "https://your-bff.example/api/law?v=1",
+      "https://your-bff.example/api/law#frag",
       "javascript:alert(1)",
       "file:///etc/passwd",
       "",
@@ -592,6 +594,30 @@ describe("MobileDosLawClient & view-models", () => {
     catalogMode = "normal";
   });
 
+  it("clears cache on session token switch and clones cached responses", async () => {
+    catalogMode = "normal";
+    let activeToken = "session_user_A_token";
+    const client = createMobileDosLawClient({
+      mode: "bff",
+      baseUrl,
+      getSessionToken: async () => activeToken,
+    });
+
+    const beforeFirst = requests.length;
+    const first = await client.browseCatalog({ q: "user-isolation" });
+    first.items.push({ ...first.items[0]!, doc_number: "MUTATED" });
+
+    // Same user hits cache and receives an unmutated clone
+    const second = await client.browseCatalog({ q: "user-isolation" });
+    assert.equal(requests.length - beforeFirst, 1);
+    assert.equal(second.items.length, 1);
+
+    // Switching user token clears cache and fetches fresh response
+    activeToken = "session_user_B_token";
+    await client.browseCatalog({ q: "user-isolation" });
+    assert.equal(requests.length - beforeFirst, 2);
+  });
+
   it("supports AbortSignal cancellation (pre-aborted and mid-flight)", async () => {
     const client = createMobileDosLawClient({
       mode: "direct-free",
@@ -629,7 +655,7 @@ describe("MobileDosLawClient & view-models", () => {
 
   it("redacts secrets in redactMobileSecrets and MobileLawApiError", async () => {
     const redacted = redactMobileSecrets(
-      "Failed with dos_sk_live_abc123 Authorization: Bearer my_secret_jwt_999 X-API-Key: k_123",
+      "Failed with _dos_sk_live_abc123 Authorization: Bearer my_secret_jwt_999 X-API-Key: k_123",
       ["custom_session_token_xyz"]
     );
     assert.equal(redacted.includes("dos_sk_live_abc123"), false);

@@ -70,12 +70,16 @@ export function LegalSearchScreen({
       );
       return;
     }
-    const supported = await Linking.canOpenURL(url);
-    if (!supported) {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        Alert.alert("Không thể mở liên kết", url);
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
       Alert.alert("Không thể mở liên kết", url);
-      return;
     }
-    await Linking.openURL(url);
   };
 
   const renderEvidenceItem = ({
@@ -160,6 +164,7 @@ export function LegalSearchScreen({
       <TextInput
         value={query}
         onChangeText={setQuery}
+        maxLength={160}
         placeholder="Nhập câu hỏi hoặc số hiệu văn bản (tối đa 160 ký tự)..."
         style={styles.input}
         autoCorrect={false}

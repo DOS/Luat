@@ -132,7 +132,7 @@ const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set([
 
 const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const DOS_KEY_DETECT_RE = /dos_sk_/i;
-const DOS_KEY_REDACT_RE = /\bdos_sk_[A-Za-z0-9_-]*/gi;
+const DOS_KEY_REDACT_RE = /dos_sk_[A-Za-z0-9_-]*/gi;
 const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 const AUTH_HEADER_RE = /\b(Authorization)\s*[:=]\s*[^\r\n,;]+/gi;
 const API_KEY_HEADER_RE = /\b(X-API-Key)\s*[:=]\s*[^\r\n,;]+/gi;
@@ -247,6 +247,12 @@ export function validateMobileBaseUrl(rawUrl: string): string {
   if (parsed.username !== "" || parsed.password !== "") {
     throw new InvalidMobileBaseUrlError(
       "baseUrl must not contain embedded credentials."
+    );
+  }
+
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new InvalidMobileBaseUrlError(
+      "baseUrl must not contain query parameters or URL fragments."
     );
   }
 
@@ -443,6 +449,7 @@ export class MobileDosLawClient {
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly cache: TtlLruCache<unknown>;
+  private lastSessionToken: string | undefined;
 
   constructor(options: MobileLawClientOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options)) {
@@ -490,6 +497,7 @@ export class MobileDosLawClient {
    */
   clearCache(): void {
     this.cache.clear();
+    this.lastSessionToken = undefined;
   }
 
   /**
@@ -527,6 +535,9 @@ export class MobileDosLawClient {
     let sessionToken: string | undefined;
     if (this.getSessionToken) {
       const rawToken = await this.getSessionToken();
+      if (options?.signal?.aborted) {
+        throw createAbortError(options.signal.reason);
+      }
       if (rawToken !== null && rawToken !== undefined) {
         if (typeof rawToken !== "string") {
           throw new MobileSecurityError(
@@ -540,14 +551,25 @@ export class MobileDosLawClient {
       }
     }
 
+    if (sessionToken !== this.lastSessionToken) {
+      this.cache.clear();
+      this.lastSessionToken = sessionToken;
+    }
+
     const serializedBody =
       options?.body !== undefined ? JSON.stringify(options.body) : undefined;
-    const cacheKey = `${this.mode}|${sessionToken ? "auth" : "anon"}|${method}|${url.toString()}|${serializedBody ?? ""}`;
+    const cacheKey = JSON.stringify([
+      this.mode,
+      sessionToken ? "auth" : "anon",
+      method,
+      url.toString(),
+      serializedBody ?? null,
+    ]);
 
     if (!options?.bypassCache) {
       const cached = this.cache.get(cacheKey);
       if (cached !== undefined) {
-        return cached as T;
+        return structuredClone(cached) as T;
       }
     }
 
@@ -655,7 +677,7 @@ export class MobileDosLawClient {
       responsePayloadIsDegraded(parsed);
 
     if (!shouldSkipCache) {
-      this.cache.set(cacheKey, parsed);
+      this.cache.set(cacheKey, structuredClone(parsed));
     }
 
     return parsed as T;
@@ -796,7 +818,9 @@ export class MobileDosLawClient {
     return {
       ...raw,
       isConsolidatedText,
-      vbhnBadge: isConsolidatedText ? formatVbhnBadge(raw.uri) : null,
+      vbhnBadge: isConsolidatedText
+        ? (formatVbhnBadge(raw.uri) ?? formatVbhnBadge(trimmedUri))
+        : null,
     };
   }
 
