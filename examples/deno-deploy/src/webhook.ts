@@ -593,13 +593,14 @@ export async function handleLegalWatchWebhook(
   }
 
   const secret = options.webhookSecret?.trim();
-  if (!secret) {
+  if (!secret || secret.length < MIN_WEBHOOK_SECRET_LENGTH) {
     return webhookJsonResponse(
       503,
       {
         error: {
           code: "WEBHOOK_NOT_CONFIGURED",
-          message: "DOS_LAW_WEBHOOK_SECRET is not configured on the server.",
+          message:
+            "DOS_LAW_WEBHOOK_SECRET is not configured or is shorter than 16 characters.",
         },
       },
       options.requestId
@@ -692,7 +693,21 @@ export async function handleLegalWatchWebhook(
     );
   }
 
-  const claimed = await store.claim(deliveryId, replayTtlMs, nowMs);
+  let claimed: boolean;
+  try {
+    claimed = await store.claim(deliveryId, replayTtlMs, nowMs);
+  } catch {
+    return webhookJsonResponse(
+      503,
+      {
+        error: {
+          code: "REPLAY_STORE_UNAVAILABLE",
+          message: "Webhook replay store is temporarily unavailable.",
+        },
+      },
+      options.requestId
+    );
+  }
   if (!claimed) {
     return webhookJsonResponse(
       200,
@@ -714,7 +729,11 @@ export async function handleLegalWatchWebhook(
         timestamp: verification.timestamp ?? Math.floor(nowMs / 1000),
       });
     } catch (err) {
-      await store.release(deliveryId);
+      try {
+        await store.release(deliveryId);
+      } catch {
+        // Best-effort rollback; preserve original handler error response
+      }
       const rawMsg =
         err instanceof Error ? err.message : "Webhook event handler failed.";
       const safeMsg = options.redact ? options.redact(rawMsg) : rawMsg;

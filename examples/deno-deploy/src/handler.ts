@@ -10,6 +10,7 @@ import {
 } from "./ui.ts";
 import {
   handleLegalWatchWebhook,
+  MIN_WEBHOOK_SECRET_LENGTH,
   PayloadTooLargeError,
   readBoundedRawBody,
   type ReplayStore,
@@ -562,7 +563,7 @@ function mapUpstreamError(err: unknown, requestId?: string): Response {
   }
 
   if (err instanceof RangeError) {
-    return errorResponse(400, "INVALID_REQUEST", err.message, requestId);
+    return errorResponse(503, "CONFIG_ERROR", err.message, requestId);
   }
 
   if (err instanceof UpstreamApiError) {
@@ -1189,9 +1190,31 @@ async function handleRiskRoute(
         invoice_date: rawInvoiceDate,
       };
       if (typeof body.invoice_amount_vnd === "number") {
+        if (
+          !Number.isFinite(body.invoice_amount_vnd) ||
+          body.invoice_amount_vnd < 0
+        ) {
+          return errorResponse(
+            400,
+            "INVALID_INVOICE_AMOUNT",
+            "Field 'invoice_amount_vnd' must be a non-negative finite number.",
+            requestId
+          );
+        }
         invoicePayload.invoice_amount_vnd = body.invoice_amount_vnd;
       }
       if (typeof body.same_day_total_vnd === "number") {
+        if (
+          !Number.isFinite(body.same_day_total_vnd) ||
+          body.same_day_total_vnd < 0
+        ) {
+          return errorResponse(
+            400,
+            "INVALID_INVOICE_AMOUNT",
+            "Field 'same_day_total_vnd' must be a non-negative finite number.",
+            requestId
+          );
+        }
         invoicePayload.same_day_total_vnd = body.same_day_total_vnd;
       }
       if (typeof body.invoice_type === "string") {
@@ -1352,7 +1375,9 @@ async function routeRequest(
         runtime: "deno",
         configured: {
           api_key: Boolean(config.apiKey?.trim()),
-          webhook_secret: Boolean(config.webhookSecret?.trim()),
+          webhook_secret:
+            (config.webhookSecret?.trim().length ?? 0) >=
+            MIN_WEBHOOK_SECRET_LENGTH,
         },
       },
       { requestId }
@@ -1503,14 +1528,24 @@ export async function handleLawRequest(
   }
 
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
-  const response = await routeRequest(
-    req,
-    url,
-    pathname,
-    method,
-    config,
-    requestId
-  );
+  let response: Response;
+  try {
+    response = await routeRequest(
+      req,
+      url,
+      pathname,
+      method,
+      config,
+      requestId
+    );
+  } catch (err) {
+    response = errorResponse(
+      500,
+      "INTERNAL_ERROR",
+      err instanceof Error ? err.message : "Unexpected server error.",
+      requestId
+    );
+  }
 
   log({
     timestamp: new Date().toISOString(),
