@@ -365,12 +365,15 @@ export function createDemoServer(options = {}) {
   // Bounded TTL replay cache: Map<deliveryId, expiresAtSeconds>
   const replayCache = new Map();
 
-  function pruneReplayCache(currentTs) {
+  function pruneExpiredReplayEntries(currentTs) {
     for (const [key, expiresAt] of replayCache.entries()) {
       if (expiresAt <= currentTs) {
         replayCache.delete(key);
       }
     }
+  }
+
+  function evictReplayCapacity() {
     while (replayCache.size >= maxReplayEntries) {
       const oldestKey = replayCache.keys().next().value;
       if (oldestKey === undefined) break;
@@ -379,6 +382,23 @@ export function createDemoServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    try {
+      await handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) {
+        writeJson(
+          res,
+          500,
+          { error: { code: "INTERNAL_ERROR", message: "Unexpected server error." } },
+          { "Cache-Control": "no-store" }
+        );
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  async function handleRequest(req, res) {
     const method = (req.method ?? "GET").toUpperCase();
     const rawUrl = req.url ?? "/";
     const rawPathOnly = rawUrl.split("?")[0] || "/";
@@ -812,7 +832,7 @@ export function createDemoServer(options = {}) {
         return;
       }
 
-      pruneReplayCache(currentTs);
+      pruneExpiredReplayEntries(currentTs);
       const deliveryId = deliveryHeader.value;
       const existingExpiry = replayCache.get(deliveryId);
       if (existingExpiry !== undefined && existingExpiry > currentTs) {
@@ -833,7 +853,11 @@ export function createDemoServer(options = {}) {
         return;
       }
 
-      replayCache.set(deliveryId, currentTs + replayWindowSeconds);
+      evictReplayCapacity();
+      replayCache.set(
+        deliveryId,
+        Math.max(currentTs, timestamp) + replayWindowSeconds
+      );
       writeJson(
         res,
         200,
@@ -904,7 +928,7 @@ export function createDemoServer(options = {}) {
       return;
     }
     res.end(content);
-  });
+  }
 
   function start({ host = "127.0.0.1", port = 0 } = {}) {
     return new Promise((resolvePromise, rejectPromise) => {

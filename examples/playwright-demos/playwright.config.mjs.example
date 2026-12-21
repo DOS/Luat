@@ -38,7 +38,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "PORT=4173 node src/demo-server.mjs",
+    command: "node src/demo-server.mjs",
     url: `${DEMO_BASE_URL}/healthz`,
     reuseExistingServer: !process.env.CI,
     timeout: 15_000,
