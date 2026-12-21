@@ -600,10 +600,13 @@ final class DosLawMobileClientConfig {
     for (final entry in this.defaultHeaders.entries) {
       assertNoMobileApiKey(entry.value, fieldName: 'defaultHeaders[${entry.key}]');
       final lowerHeader = entry.key.trim().toLowerCase();
-      if (lowerHeader == 'x-api-key') {
+      if (lowerHeader == 'x-api-key' ||
+          lowerHeader == 'authorization' ||
+          lowerHeader == 'proxy-authorization' ||
+          lowerHeader == 'cookie') {
         throw MobileSecurityException(
-          'Header "x-api-key" is forbidden in mobile client configuration. '
-          'Use a server BFF for Paid API keys.',
+          'Header "$lowerHeader" is forbidden in defaultHeaders. '
+          'Use LawClientMode.bff with sessionTokenProvider for user sessions.',
         );
       }
     }
@@ -1270,6 +1273,7 @@ final class DosLawMobileClient {
   bool _closed = false;
   String? _lastSessionToken;
   bool _hasSeenSessionToken = false;
+  int _sessionGeneration = 0;
 
   /// Validated base URI used for all outbound requests.
   Uri get baseUri => _baseUri;
@@ -1371,8 +1375,8 @@ final class DosLawMobileClient {
         'province': province.trim(),
     };
 
-    final sessionToken = await _resolveSessionToken();
-    final cacheKey = 'POST:/search:${jsonEncode(payload)}';
+    final session = await _resolveSession();
+    final cacheKey = 'g${session.generation}:POST:/search:${jsonEncode(payload)}';
     final cached = _cache.get(cacheKey);
     if (cached is EvidencePack) {
       return cached.copyWith(fromCache: true);
@@ -1382,13 +1386,14 @@ final class DosLawMobileClient {
       method: 'POST',
       endpointPath: '/search',
       body: payload,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final pack = EvidencePack.fromJson(
       response.body,
       fallbackQuery: trimmedQuery,
     );
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       pack,
       isDegraded: response.body['degraded'] == true,
@@ -1462,8 +1467,9 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
-    final sessionToken = await _resolveSessionToken();
-    final cacheKey = 'GET:/catalog:${_canonicalQueryKey(queryParams)}';
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/catalog:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is CatalogBrowseResult) {
       return cached.copyWith(fromCache: true);
@@ -1473,10 +1479,11 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/catalog',
       queryParameters: queryParams,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final result = CatalogBrowseResult.fromJson(response.body);
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       result,
       isDegraded: result.degraded,
@@ -1518,8 +1525,9 @@ final class DosLawMobileClient {
       'as_of_date': effectiveAsOfDate,
     };
 
-    final sessionToken = await _resolveSessionToken();
-    final cacheKey = 'POST:/effectiveness:${jsonEncode(payload)}';
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:POST:/effectiveness:${jsonEncode(payload)}';
     final cached = _cache.get(cacheKey);
     if (cached is EffectivenessResult) {
       return cached.copyWith(fromCache: true);
@@ -1529,13 +1537,14 @@ final class DosLawMobileClient {
       method: 'POST',
       endpointPath: '/effectiveness',
       body: payload,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final result = EffectivenessResult.fromJson(
       response.body,
       fallbackUri: trimmedUri,
     );
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       result,
       isDegraded: response.body['degraded'] == true,
@@ -1581,8 +1590,9 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
-    final sessionToken = await _resolveSessionToken();
-    final cacheKey = 'GET:/case-law:${_canonicalQueryKey(queryParams)}';
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/case-law:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is PrecedentSearchResult) {
       return cached.copyWith(fromCache: true);
@@ -1592,10 +1602,11 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/case-law',
       queryParameters: queryParams,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final result = PrecedentSearchResult.fromJson(response.body);
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       result,
       isDegraded: response.body['degraded'] == true,
@@ -1648,8 +1659,9 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
-    final sessionToken = await _resolveSessionToken();
-    final cacheKey = 'GET:/templates:${_canonicalQueryKey(queryParams)}';
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/templates:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is TemplateListResult) {
       return cached.copyWith(fromCache: true);
@@ -1659,13 +1671,14 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/templates',
       queryParameters: queryParams,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final result = TemplateListResult.fromJson(
       response.body,
       allowedBaseUri: _baseUri,
     );
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       result,
       isDegraded: response.body['degraded'] == true,
@@ -1700,9 +1713,9 @@ final class DosLawMobileClient {
       if (asOfDate != null && asOfDate.trim().isNotEmpty)
         'as_of_date': asOfDate.trim(),
     };
-    final sessionToken = await _resolveSessionToken();
+    final session = await _resolveSession();
     final cacheKey =
-        'GET:/templates/$trimmedId:${_canonicalQueryKey(queryParams)}';
+        'g${session.generation}:GET:/templates/$trimmedId:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is LegalTemplateDetail) {
       return cached.copyWith(fromCache: true);
@@ -1712,13 +1725,14 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/templates/$trimmedId',
       queryParameters: queryParams,
-      sessionToken: sessionToken,
+      sessionToken: session.token,
     );
     final detail = LegalTemplateDetail.fromJson(
       response.body,
       allowedBaseUri: _baseUri,
     );
-    _cache.put(
+    _putIfCurrentSession(
+      session.generation,
       cacheKey,
       detail,
       isDegraded: response.body['degraded'] == true,
@@ -1746,27 +1760,47 @@ final class DosLawMobileClient {
     );
   }
 
-  Future<String?> _resolveSessionToken() async {
+  void _putIfCurrentSession(
+    int requestGeneration,
+    String key,
+    Object value, {
+    required bool isDegraded,
+    String? cacheControlHeader,
+  }) {
+    if (_closed || requestGeneration != _sessionGeneration) {
+      return;
+    }
+    _cache.put(
+      key,
+      value,
+      isDegraded: isDegraded,
+      cacheControlHeader: cacheControlHeader,
+    );
+  }
+
+  Future<({String? token, int generation})> _resolveSession() async {
     final provider = config.sessionTokenProvider;
     if (provider == null) {
-      return null;
+      return (token: null, generation: _sessionGeneration);
     }
     final rawToken = await provider();
     // Always enforce the mobile secret guard even if caller misconfigured mode.
     assertNoMobileApiKey(rawToken, fieldName: 'sessionTokenProvider');
     if (config.mode != LawClientMode.bff) {
-      return null;
+      return (token: null, generation: _sessionGeneration);
     }
     final trimmed = rawToken?.trim() ?? '';
     final normalized = trimmed.isEmpty ? null : trimmed;
     if (_hasSeenSessionToken && _lastSessionToken != normalized) {
-      // Clear cached responses whenever the active BFF session changes
-      // (e.g. logout/login) so User A's cached data is never served to User B.
+      // Increment generation & clear cache whenever the active BFF session
+      // changes (e.g. logout/login) so in-flight or cached responses from User A
+      // can never be stored or served to User B.
+      _sessionGeneration += 1;
       _cache.clear();
     }
     _hasSeenSessionToken = true;
     _lastSessionToken = normalized;
-    return normalized;
+    return (token: normalized, generation: _sessionGeneration);
   }
 
   Future<_JsonHttpResponse> _sendJson({
@@ -1830,8 +1864,14 @@ final class DosLawMobileClient {
         final retryAfterSeconds =
             retryAfterHeader != null ? int.tryParse(retryAfterHeader) : null;
         String errorCode = 'HTTP_${response.statusCode}';
-        String errorMessage = rawText.isNotEmpty
-            ? rawText
+        final fallbackText = rawText
+            .replaceAll(_asciiControlPattern, ' ')
+            .trim();
+        final truncatedFallback = fallbackText.length > 512
+            ? '${fallbackText.substring(0, 512)}...'
+            : fallbackText;
+        String errorMessage = truncatedFallback.isNotEmpty
+            ? truncatedFallback
             : 'Request failed with HTTP ${response.statusCode}.';
 
         final parsedError = _tryDecodeJsonMap(rawText);
