@@ -37,6 +37,9 @@ from .types import (
     CASE_LAW_DOMAINS,
     CASE_LAW_STATUSES,
     CATALOG_QUERY_MAX_LENGTH,
+    HS_CODE_LEVELS,
+    HS_TARIFF_CURRENCIES,
+    HS_TARIFF_REGIMES,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
@@ -48,7 +51,9 @@ from .uri import (
     is_valid_curated_template_id,
     is_valid_document_uri,
     is_valid_docx_download_path,
+    is_valid_hs_chapter,
     is_valid_template_id,
+    normalize_hs_code_input,
     sanitize_official_gov_download_url,
 )
 from .connector_templates import (
@@ -2819,6 +2824,888 @@ def _handle_precedents(args: argparse.Namespace, runtime: CliRuntime) -> int:
     return 0
 
 
+_HS_MOCK_AS_OF = "2026-12-21"
+_HS_MOCK_UPDATED_AT = "2026-12-20T00:00:00.000Z"
+
+_HS_MOCK_CATALOG: tuple[dict[str, Any], ...] = (
+    {
+        "code": "84713020",
+        "code_formatted": "8471.30.20",
+        "parent_code": "847130",
+        "level": 8,
+        "chapter": "84",
+        "description_vi": "Máy tính xách tay kể cả notebook và subnotebook",
+        "description_en": "Laptops including notebooks and subnotebooks",
+        "unit_vi": "Cái/chiếc",
+        "unit_en": "Unit",
+        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+        "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+        "valid_range": "[2023-07-15,)",
+        "mfn_rate_pct": 0,
+        "mfn_rate_text": "0%",
+        "best_fta_regime": "ATIGA",
+        "best_fta_rate_pct": 0,
+        "best_fta_rate_text": "0%",
+        "best_fta_co_form": "Form D",
+        "updated_at": _HS_MOCK_UPDATED_AT,
+    },
+    {
+        "code": "09012110",
+        "code_formatted": "0901.21.10",
+        "parent_code": "090121",
+        "level": 8,
+        "chapter": "09",
+        "description_vi": "Cà phê đã rang, chưa khử chất caffein, chưa xay",
+        "description_en": "Coffee, roasted, not decaffeinated, unground",
+        "unit_vi": "Kg",
+        "unit_en": "Kg",
+        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+        "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+        "valid_range": "[2023-07-15,)",
+        "mfn_rate_pct": 30,
+        "mfn_rate_text": "30%",
+        "best_fta_regime": "EVFTA",
+        "best_fta_rate_pct": 0,
+        "best_fta_rate_text": "0%",
+        "best_fta_co_form": "EUR.1 / REX",
+        "updated_at": _HS_MOCK_UPDATED_AT,
+    },
+    {
+        "code": "87032351",
+        "code_formatted": "8703.23.51",
+        "parent_code": "870323",
+        "level": 8,
+        "chapter": "87",
+        "description_vi": "Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc",
+        "description_en": "Motor cars (sedan), cylinder capacity > 1,500 cc to 2,000 cc",
+        "unit_vi": "Chiếc",
+        "unit_en": "Unit",
+        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+        "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+        "valid_range": "[2023-07-15,)",
+        "mfn_rate_pct": 45,
+        "mfn_rate_text": "45%",
+        "best_fta_regime": "ATIGA",
+        "best_fta_rate_pct": 0,
+        "best_fta_rate_text": "0%",
+        "best_fta_co_form": "Form D",
+        "updated_at": _HS_MOCK_UPDATED_AT,
+    },
+)
+
+
+def _format_hs_code_digits(code: str) -> str:
+    if len(code) == 2:
+        return code
+    if len(code) == 4:
+        return f"{code[:2]}.{code[2:4]}"
+    if len(code) == 6:
+        return f"{code[:4]}.{code[4:6]}"
+    if len(code) == 8:
+        return f"{code[:4]}.{code[4:6]}.{code[6:8]}"
+    return code
+
+
+def _round_half_up_int(value: float) -> int:
+    return int(math.floor(value + 0.5))
+
+
+def _build_mock_hs_search(
+    *,
+    q: str | None,
+    chapter: str | None,
+    level: int | None,
+    as_of: str | None,
+    page: int | None,
+    limit: int | None,
+) -> dict[str, Any]:
+    q_lower = q.lower() if q is not None else None
+    q_digits = re.sub(r"[. ]+", "", q) if q is not None else None
+    filtered: list[dict[str, Any]] = []
+    for item in _HS_MOCK_CATALOG:
+        if chapter is not None and item["chapter"] != chapter:
+            continue
+        if level is not None and item["level"] != level:
+            continue
+        if q_lower is not None:
+            hay = " ".join(
+                [
+                    str(item["code"]),
+                    str(item["code_formatted"]),
+                    str(item["description_vi"]),
+                    str(item.get("description_en") or ""),
+                ]
+            ).lower()
+            if q_lower not in hay and not (q_digits and q_digits in str(item["code"])):
+                continue
+        filtered.append(dict(item))
+    eff_page = page if page is not None else 1
+    eff_limit = limit if limit is not None else 20
+    start = (eff_page - 1) * eff_limit
+    return {
+        "items": filtered[start : start + eff_limit],
+        "total": len(filtered),
+        "page": eff_page,
+        "limit": eff_limit,
+        "as_of": as_of or _HS_MOCK_AS_OF,
+    }
+
+
+def _build_mock_hs_rates(
+    code: str, mfn_rate_pct: int, regime_filter: str | None
+) -> list[dict[str, Any]]:
+    all_rates: list[dict[str, Any]] = [
+        {
+            "id": f"rate-{code}-mfn",
+            "hs_code": code,
+            "regime": "MFN",
+            "rate_pct": mfn_rate_pct,
+            "rate_text": f"{mfn_rate_pct}%",
+            "in_quota_rate_pct": None,
+            "out_quota_rate_pct": None,
+            "co_form": None,
+            "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+            "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+            "notes": "Preferential import tariff (MFN).",
+            "effective_year": 2026,
+            "is_overlay": False,
+            "valid_range": "[2023-07-15,)",
+            "updated_at": _HS_MOCK_UPDATED_AT,
+        },
+        {
+            "id": f"rate-{code}-evfta",
+            "hs_code": code,
+            "regime": "EVFTA",
+            "rate_pct": 0,
+            "rate_text": "0%",
+            "in_quota_rate_pct": None,
+            "out_quota_rate_pct": None,
+            "co_form": "EUR.1 / REX",
+            "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+            "source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612",
+            "notes": "Requires valid EUR.1 or REX self-certification.",
+            "effective_year": 2026,
+            "is_overlay": False,
+            "valid_range": "[2026-01-01,2026-12-31]",
+            "updated_at": _HS_MOCK_UPDATED_AT,
+        },
+        {
+            "id": f"rate-{code}-atiga",
+            "hs_code": code,
+            "regime": "ATIGA",
+            "rate_pct": 0,
+            "rate_text": "0%",
+            "in_quota_rate_pct": None,
+            "out_quota_rate_pct": None,
+            "co_form": "Form D",
+            "source_doc_uri": "vn/nd/2022/126-2022-nd-cp",
+            "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+            "notes": "Requires valid ASEAN C/O Form D.",
+            "effective_year": 2026,
+            "is_overlay": False,
+            "valid_range": "[2026-01-01,2026-12-31]",
+            "updated_at": _HS_MOCK_UPDATED_AT,
+        },
+    ]
+    if regime_filter is None:
+        return all_rates
+    matched = [r for r in all_rates if r["regime"] == regime_filter]
+    if matched:
+        return matched
+    rate_pct = 10 if regime_filter == "VAT" else 0
+    co_form = (
+        None
+        if regime_filter in ("VAT", "SCT", "NORMAL", "EXPORT", "MFN")
+        else f"C/O {regime_filter}"
+    )
+    return [
+        {
+            "id": f"rate-{code}-{regime_filter.lower()}",
+            "hs_code": code,
+            "regime": regime_filter,
+            "rate_pct": rate_pct,
+            "rate_text": f"{rate_pct}%",
+            "in_quota_rate_pct": None,
+            "out_quota_rate_pct": None,
+            "co_form": co_form,
+            "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+            "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+            "notes": None,
+            "effective_year": 2026,
+            "is_overlay": False,
+            "valid_range": "[2026-01-01,2026-12-31]",
+            "updated_at": _HS_MOCK_UPDATED_AT,
+        }
+    ]
+
+
+def _build_mock_hs_detail(
+    normalized_code: str, *, regime: str | None, as_of: str | None
+) -> dict[str, Any]:
+    existing = next(
+        (item for item in _HS_MOCK_CATALOG if item["code"] == normalized_code),
+        None,
+    )
+    level = len(normalized_code)
+    chapter = normalized_code[:2]
+    formatted = _format_hs_code_digits(normalized_code)
+    base: dict[str, Any] = (
+        dict(existing)
+        if existing is not None
+        else {
+            "code": normalized_code,
+            "code_formatted": formatted,
+            "parent_code": normalized_code[: level - 2] if level > 2 else None,
+            "level": level,
+            "chapter": chapter,
+            "description_vi": f"Hàng hóa thuộc mã HS {formatted} (mock fixture)",
+            "description_en": f"Goods classified under HS {formatted} (mock fixture)",
+            "unit_vi": "Cái/chiếc",
+            "unit_en": "Unit",
+            "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+            "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+            "valid_range": "[2023-07-15,)",
+            "mfn_rate_pct": 10,
+            "mfn_rate_text": "10%",
+            "best_fta_regime": "EVFTA",
+            "best_fta_rate_pct": 0,
+            "best_fta_rate_text": "0%",
+            "best_fta_co_form": "EUR.1 / REX",
+            "updated_at": _HS_MOCK_UPDATED_AT,
+        }
+    )
+    mfn_rate_pct = int(base.get("mfn_rate_pct") if base.get("mfn_rate_pct") is not None else 10)
+    rates = _build_mock_hs_rates(normalized_code, mfn_rate_pct, regime)
+    best_pref = next((r for r in rates if r["regime"] == "EVFTA"), rates[0] if rates else None)
+    breadcrumb: list[dict[str, Any]] = [
+        {
+            "code": chapter,
+            "code_formatted": chapter,
+            "level": 2,
+            "description_vi": f"Chương {chapter}",
+            "description_en": f"Chapter {chapter}",
+        }
+    ]
+    if level >= 4:
+        code4 = normalized_code[:4]
+        code4_fmt = _format_hs_code_digits(code4)
+        breadcrumb.append(
+            {
+                "code": code4,
+                "code_formatted": code4_fmt,
+                "level": 4,
+                "description_vi": f"Nhóm {code4_fmt}",
+                "description_en": f"Heading {code4_fmt}",
+            }
+        )
+    base.update(
+        {
+            "as_of": as_of or _HS_MOCK_AS_OF,
+            "breadcrumb": breadcrumb,
+            "children": [],
+            "rates": rates,
+            "best_preferential_rate": best_pref,
+        }
+    )
+    return base
+
+
+def _build_mock_hs_calc(
+    *,
+    hs_code: str,
+    cif_value: float,
+    currency: str,
+    exchange_rate_vnd: float | None,
+    regime: str,
+    vat_rate_pct: float | None,
+    sct_rate_pct: float | None,
+    as_of: str | None,
+) -> dict[str, Any]:
+    existing = next(
+        (item for item in _HS_MOCK_CATALOG if item["code"] == hs_code),
+        None,
+    )
+    formatted = _format_hs_code_digits(hs_code)
+    cif_value_vnd = (
+        _round_half_up_int(cif_value * exchange_rate_vnd)
+        if currency == "USD" and exchange_rate_vnd is not None
+        else _round_half_up_int(cif_value)
+    )
+    base_mfn = int(
+        existing["mfn_rate_pct"]
+        if existing is not None and existing.get("mfn_rate_pct") is not None
+        else 10
+    )
+    if regime == "MFN":
+        import_duty_rate_pct = base_mfn
+    elif regime == "NORMAL":
+        import_duty_rate_pct = _round_half_up_int(base_mfn * 1.5)
+    else:
+        import_duty_rate_pct = 0
+    import_duty_vnd = _round_half_up_int(cif_value_vnd * import_duty_rate_pct / 100.0)
+    eff_sct_pct = sct_rate_pct if sct_rate_pct is not None else 0
+    sct_vnd = _round_half_up_int((cif_value_vnd + import_duty_vnd) * eff_sct_pct / 100.0)
+    eff_vat_pct = vat_rate_pct if vat_rate_pct is not None else 10
+    vat_vnd = _round_half_up_int(
+        (cif_value_vnd + import_duty_vnd + sct_vnd) * eff_vat_pct / 100.0
+    )
+    total_tax_vnd = import_duty_vnd + sct_vnd + vat_vnd
+    landed_cost_vnd = cif_value_vnd + total_tax_vnd
+    if regime == "EVFTA":
+        co_form: str | None = "EUR.1 / REX"
+    elif regime == "ATIGA":
+        co_form = "Form D"
+    elif regime in ("MFN", "NORMAL", "EXPORT", "VAT", "SCT"):
+        co_form = None
+    else:
+        co_form = f"C/O {regime}"
+    return {
+        "hs_code": hs_code,
+        "code_formatted": formatted,
+        "description_vi": (
+            existing["description_vi"]
+            if existing is not None
+            else f"Hàng hóa thuộc mã HS {formatted} (mock fixture)"
+        ),
+        "regime": regime,
+        "co_form": co_form,
+        "as_of": as_of or _HS_MOCK_AS_OF,
+        "cif_value": cif_value,
+        "currency": currency,
+        "exchange_rate_vnd": exchange_rate_vnd,
+        "cif_value_vnd": cif_value_vnd,
+        "import_duty_rate_pct": import_duty_rate_pct,
+        "import_duty_rate_text": f"{import_duty_rate_pct}%",
+        "import_duty_vnd": import_duty_vnd,
+        "sct_rate_pct": eff_sct_pct,
+        "sct_vnd": sct_vnd,
+        "vat_rate_pct": eff_vat_pct,
+        "vat_rate_text": f"{eff_vat_pct:.15g}%",
+        "vat_vnd": vat_vnd,
+        "total_tax_vnd": total_tax_vnd,
+        "landed_cost_vnd": landed_cost_vnd,
+        "source_doc_uri": (
+            "vn/nd/2022/116-2022-nd-cp"
+            if regime == "EVFTA"
+            else "vn/nd/2023/26-2023-nd-cp"
+        ),
+        "notes": (
+            f"Offline mock calculation. Preferential rate requires valid {co_form}."
+            if co_form is not None
+            else "Offline mock calculation."
+        ),
+    }
+
+
+def _emit_hs_search_text(
+    output: Mapping[str, Any], stdout: TextIO, redact: Callable[[str], str]
+) -> None:
+    items = output.get("items") or []
+    as_of_label = output.get("as_of") or "latest"
+    total = output.get("total", len(items))
+    page = output.get("page", 1)
+    limit = output.get("limit", 20)
+    _emit_line(
+        stdout,
+        f"Vietnam HS Codes (as of {as_of_label}) — {total} matching item(s) (page {page}, limit {limit})",
+        redact,
+    )
+    if not items:
+        _emit_line(stdout, "", redact)
+        _emit_line(stdout, "No matching HS codes found.", redact)
+        return
+    _emit_line(stdout, "", redact)
+    _emit_line(stdout, "Items:", redact)
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, Mapping):
+            continue
+        mfn = item.get("mfn_rate_text")
+        if mfn is None:
+            pct = item.get("mfn_rate_pct")
+            mfn = f"{pct}%" if pct is not None else "n/a"
+        best_fta_regime = item.get("best_fta_regime")
+        if best_fta_regime:
+            fta_rate = item.get("best_fta_rate_text")
+            if fta_rate is None:
+                fta_pct = item.get("best_fta_rate_pct")
+                fta_rate = f"{fta_pct}%" if fta_pct is not None else "n/a"
+            co = item.get("best_fta_co_form")
+            fta = f"{best_fta_regime} {fta_rate}" + (f" ({co})" if co else "")
+        else:
+            fta = "none"
+        _emit_line(
+            stdout,
+            f"  {idx}. {item.get('code_formatted')} ({item.get('code')}, level {item.get('level')}, ch.{item.get('chapter')}) — {item.get('description_vi')}",
+            redact,
+        )
+        _emit_line(stdout, f"     MFN: {mfn} | Best FTA: {fta}", redact)
+
+
+def _emit_hs_detail_text(
+    detail: Mapping[str, Any], stdout: TextIO, redact: Callable[[str], str]
+) -> None:
+    _emit_line(
+        stdout,
+        f"HS Code: {detail.get('code_formatted')} ({detail.get('code')}) — Level {detail.get('level')}, Chapter {detail.get('chapter')}",
+        redact,
+    )
+    _emit_line(stdout, f"Description (VI): {detail.get('description_vi')}", redact)
+    if detail.get("description_en"):
+        _emit_line(stdout, f"Description (EN): {detail.get('description_en')}", redact)
+    if detail.get("as_of"):
+        _emit_line(stdout, f"As of: {detail.get('as_of')}", redact)
+    if detail.get("source_doc_uri"):
+        _emit_line(stdout, f"Source URI: {detail.get('source_doc_uri')}", redact)
+    rates = detail.get("rates") or []
+    if rates:
+        _emit_line(stdout, "", redact)
+        _emit_line(stdout, "Tariff Rates:", redact)
+        for rate in rates:
+            if not isinstance(rate, Mapping):
+                continue
+            rate_label = rate.get("rate_text")
+            if rate_label is None:
+                pct = rate.get("rate_pct")
+                rate_label = f"{pct}%" if pct is not None else "n/a"
+            co = f" | C/O: {rate.get('co_form')}" if rate.get("co_form") else ""
+            _emit_line(stdout, f"  - {rate.get('regime')}: {rate_label}{co}", redact)
+
+
+def _emit_hs_calc_text(
+    result: Mapping[str, Any], stdout: TextIO, redact: Callable[[str], str]
+) -> None:
+    _emit_line(
+        stdout,
+        f"HS Tariff Calculation: {result.get('code_formatted')} ({result.get('hs_code')}) — Regime: {result.get('regime')}",
+        redact,
+    )
+    _emit_line(stdout, f"Description: {result.get('description_vi')}", redact)
+    _emit_line(
+        stdout,
+        f"CIF: {result.get('cif_value')} {result.get('currency')} ({result.get('cif_value_vnd')} VND)",
+        redact,
+    )
+    duty_label = result.get("import_duty_rate_text") or f"{result.get('import_duty_rate_pct') or 0}%"
+    _emit_line(
+        stdout,
+        f"Import Duty ({duty_label}): {result.get('import_duty_vnd')} VND",
+        redact,
+    )
+    sct_pct = result.get("sct_rate_pct")
+    sct_label = f"{sct_pct:g}%" if isinstance(sct_pct, (int, float)) else "n/a"
+    _emit_line(
+        stdout,
+        f"SCT ({sct_label}): {result.get('sct_vnd')} VND",
+        redact,
+    )
+    vat_pct = result.get("vat_rate_pct")
+    vat_label = result.get("vat_rate_text") or (
+        f"{vat_pct:g}%" if isinstance(vat_pct, (int, float)) else "n/a"
+    )
+    _emit_line(stdout, f"VAT ({vat_label}): {result.get('vat_vnd')} VND", redact)
+    _emit_line(stdout, f"Total Tax: {result.get('total_tax_vnd')} VND", redact)
+    _emit_line(stdout, f"Landed Cost: {result.get('landed_cost_vnd')} VND", redact)
+    if result.get("co_form"):
+        _emit_line(stdout, f"C/O Form: {result.get('co_form')}", redact)
+    if result.get("source_doc_uri"):
+        _emit_line(stdout, f"Legal Basis: {result.get('source_doc_uri')}", redact)
+    if result.get("notes"):
+        _emit_line(stdout, f"Notes: {result.get('notes')}", redact)
+
+
+def _handle_hs(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    explicit_api_key = getattr(args, "api_key", None)
+    api_key_env = getattr(args, "api_key_env", DEFAULT_API_KEY_ENV)
+    raw_api_key, _, _ = _resolve_api_key(
+        explicit_api_key=explicit_api_key,
+        api_key_env=api_key_env,
+        env=runtime.env,
+    )
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+    as_json = bool(getattr(args, "json", False))
+
+    if args.normalize_code is not None and args.hs_action is not None:
+        _emit_line(
+            runtime.stderr,
+            f'Error: --normalize cannot be combined with subcommand "{args.hs_action}".',
+            redact,
+        )
+        return 1
+
+    # Offline --normalize mode
+    if args.normalize_code is not None:
+        raw_code = str(args.normalize_code)
+        normalized = normalize_hs_code_input(raw_code)
+        if normalized is None:
+            reason = (
+                "HS code must contain 2, 4, 6, or 8 ASCII digits "
+                "(optional '.' or ASCII space separators; no Unicode digits, letters, or '..')."
+            )
+            if as_json:
+                _emit_json(
+                    runtime.stdout,
+                    {
+                        "valid": False,
+                        "input": raw_code,
+                        "code": None,
+                        "reason": reason,
+                    },
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f'Error: invalid HS code "{raw_code}". {reason}',
+                    redact,
+                )
+            return 1
+        if as_json:
+            _emit_json(
+                runtime.stdout,
+                {
+                    "valid": True,
+                    "input": raw_code,
+                    "code": normalized,
+                    "code_formatted": _format_hs_code_digits(normalized),
+                    "level": len(normalized),
+                    "chapter": normalized[:2],
+                },
+                redact,
+            )
+        else:
+            _emit_line(runtime.stdout, normalized, redact)
+        return 0
+
+    action = args.hs_action
+    if action is None:
+        parser = build_parser()
+        for sub_action in parser._actions:
+            if isinstance(sub_action, argparse._SubParsersAction):
+                hs_parser = sub_action.choices.get("hs")
+                if hs_parser is not None:
+                    hs_parser.print_help(file=runtime.stdout)
+                    return 0
+        parser.print_help(file=runtime.stdout)
+        return 0
+
+    # Validate --as-of if supplied across search/detail/calc
+    cleaned_as_of: str | None = None
+    if getattr(args, "as_of_date", None) is not None:
+        try:
+            cleaned_as_of = parse_iso_date(args.as_of_date)
+        except ValueError:
+            _emit_line(
+                runtime.stderr,
+                "Error: --as-of must be a valid ISO date (YYYY-MM-DD).",
+                redact,
+            )
+            return 1
+
+    if action == "search":
+        ok_q, cleaned_q = _resolve_optional_query_arg(
+            args.query,
+            args.query_flag,
+            max_length=200,
+            stderr=runtime.stderr,
+            redact=redact,
+        )
+        if not ok_q:
+            return 1
+
+        cleaned_chapter: str | None = None
+        if args.chapter is not None:
+            if not is_valid_hs_chapter(args.chapter):
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --chapter must be a 2-digit ASCII HS chapter (00..99).",
+                    redact,
+                )
+                return 1
+            cleaned_chapter = args.chapter.strip()
+
+        if args.level is not None and args.level not in HS_CODE_LEVELS:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --level must be one of {', '.join(str(x) for x in HS_CODE_LEVELS)}.",
+                redact,
+            )
+            return 1
+
+        if args.page is not None and (args.page < 1 or args.page > 200):
+            _emit_line(
+                runtime.stderr,
+                "Error: --page must be an integer between 1 and 200.",
+                redact,
+            )
+            return 1
+
+        if args.limit is not None and (args.limit < 1 or args.limit > 50):
+            _emit_line(
+                runtime.stderr,
+                "Error: --limit must be an integer between 1 and 50.",
+                redact,
+            )
+            return 1
+
+        if args.mock:
+            mock_res = _build_mock_hs_search(
+                q=cleaned_q,
+                chapter=cleaned_chapter,
+                level=args.level,
+                as_of=cleaned_as_of,
+                page=args.page,
+                limit=args.limit,
+            )
+            if as_json:
+                _emit_json(runtime.stdout, mock_res, redact)
+            else:
+                _emit_hs_search_text(mock_res, runtime.stdout, redact)
+            return 0
+
+        if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+            return 1
+        if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            output = client.search_hs_codes(
+                q=cleaned_q,
+                chapter=cleaned_chapter,
+                level=args.level,
+                regime=args.regime,
+                as_of=cleaned_as_of,
+                page=args.page,
+                limit=args.limit,
+            )
+        except DosLawApiError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: hs search failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+            return 1
+        except Exception as exc:
+            _emit_line(runtime.stderr, f"Error: hs search failed: {exc}", redact)
+            return 1
+
+        if as_json:
+            _emit_json(runtime.stdout, output, redact)
+        else:
+            _emit_hs_search_text(
+                output if isinstance(output, Mapping) else {}, runtime.stdout, redact
+            )
+        return 0
+
+    if action == "detail":
+        normalized_code = normalize_hs_code_input(str(args.code))
+        if normalized_code is None:
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid HS code "{args.code}". Expected 2, 4, 6, or 8 ASCII digits (optional \'.\' or ASCII space separators).',
+                redact,
+            )
+            return 1
+
+        if args.mock:
+            mock_detail = _build_mock_hs_detail(
+                normalized_code, regime=args.regime, as_of=cleaned_as_of
+            )
+            if as_json:
+                _emit_json(runtime.stdout, mock_detail, redact)
+            else:
+                _emit_hs_detail_text(mock_detail, runtime.stdout, redact)
+            return 0
+
+        if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+            return 1
+        if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            detail = client.get_hs_code_detail(
+                normalized_code, regime=args.regime, as_of=cleaned_as_of
+            )
+        except DosLawApiError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: hs detail failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+            return 1
+        except Exception as exc:
+            _emit_line(runtime.stderr, f"Error: hs detail failed: {exc}", redact)
+            return 1
+
+        if as_json:
+            _emit_json(runtime.stdout, detail, redact)
+        else:
+            _emit_hs_detail_text(
+                detail if isinstance(detail, Mapping) else {}, runtime.stdout, redact
+            )
+        return 0
+
+    if action == "calc":
+        normalized_code = normalize_hs_code_input(str(args.code))
+        if normalized_code is None:
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid HS code "{args.code}". Expected 2, 4, 6, or 8 ASCII digits (optional \'.\' or ASCII space separators).',
+                redact,
+            )
+            return 1
+
+        cif_val = args.cif
+        if not math.isfinite(cif_val) or cif_val <= 0 or cif_val > 1e15:
+            _emit_line(
+                runtime.stderr,
+                "Error: --cif must be a finite positive number less than or equal to 1e15.",
+                redact,
+            )
+            return 1
+
+        currency = args.currency or "VND"
+        exchange_rate = args.exchange_rate
+        if exchange_rate is not None:
+            if not math.isfinite(exchange_rate) or exchange_rate <= 0 or exchange_rate > 1e9:
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --exchange-rate must be a finite positive number less than or equal to 1e9.",
+                    redact,
+                )
+                return 1
+        if currency == "USD" and exchange_rate is None:
+            _emit_line(
+                runtime.stderr,
+                "Error: --exchange-rate is required when --currency is 'USD'.",
+                redact,
+            )
+            return 1
+
+        vat_val = args.vat
+        if vat_val is not None and (not math.isfinite(vat_val) or vat_val < 0 or vat_val > 100):
+            _emit_line(
+                runtime.stderr,
+                "Error: --vat must be a finite number between 0 and 100.",
+                redact,
+            )
+            return 1
+
+        sct_val = args.sct
+        if sct_val is not None and (not math.isfinite(sct_val) or sct_val < 0 or sct_val > 500):
+            _emit_line(
+                runtime.stderr,
+                "Error: --sct must be a finite number between 0 and 500.",
+                redact,
+            )
+            return 1
+
+        regime = args.regime or "MFN"
+
+        if args.mock:
+            mock_calc = _build_mock_hs_calc(
+                hs_code=normalized_code,
+                cif_value=cif_val,
+                currency=currency,
+                exchange_rate_vnd=exchange_rate,
+                regime=regime,
+                vat_rate_pct=vat_val,
+                sct_rate_pct=sct_val,
+                as_of=cleaned_as_of,
+            )
+            if as_json:
+                _emit_json(runtime.stdout, mock_calc, redact)
+            else:
+                _emit_hs_calc_text(mock_calc, runtime.stdout, redact)
+            return 0
+
+        if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+            return 1
+        if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            calc_res = client.calculate_hs_tariff(
+                hs_code=normalized_code,
+                cif_value=cif_val,
+                currency=currency,
+                exchange_rate_vnd=exchange_rate,
+                regime=regime,
+                vat_rate_pct=vat_val,
+                sct_rate_pct=sct_val,
+                as_of=cleaned_as_of,
+            )
+        except DosLawApiError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: hs calc failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+            return 1
+        except Exception as exc:
+            _emit_line(runtime.stderr, f"Error: hs calc failed: {exc}", redact)
+            return 1
+
+        if as_json:
+            _emit_json(runtime.stdout, calc_res, redact)
+        else:
+            _emit_hs_calc_text(
+                calc_res if isinstance(calc_res, Mapping) else {}, runtime.stdout, redact
+            )
+        return 0
+
+    _emit_line(
+        runtime.stderr,
+        f'Error: unknown hs subcommand "{action}". Expected search, detail, calc, or --normalize <raw_code>.',
+        redact,
+    )
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
@@ -3556,6 +4443,255 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit structured JSON output.",
     )
 
+    # 12. hs
+    p_hs = subparsers.add_parser(
+        "hs",
+        help="Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, or normalize HS codes offline (/v1/law/hs-codes).",
+    )
+    p_hs.add_argument(
+        "--normalize",
+        dest="normalize_code",
+        default=None,
+        help="Offline HS code normalization & validation (2/4/6/8 ASCII digits; exit 0 valid, 1 invalid).",
+    )
+    p_hs.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+    hs_subparsers = p_hs.add_subparsers(dest="hs_action")
+
+    # 12a. hs search
+    p_hs_search = hs_subparsers.add_parser(
+        "search",
+        help="Search Vietnam HS codes (GET /hs-codes or offline --mock).",
+    )
+    p_hs_search.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Optional search query for HS codes or descriptions (1..200 chars).",
+    )
+    p_hs_search.add_argument(
+        "--query",
+        dest="query_flag",
+        default=None,
+        help="Optional search query for HS codes (alternative to positional query).",
+    )
+    p_hs_search.add_argument(
+        "--chapter",
+        default=None,
+        help="2-digit ASCII HS chapter filter (e.g., 01..97).",
+    )
+    p_hs_search.add_argument(
+        "--level",
+        type=int,
+        choices=HS_CODE_LEVELS,
+        default=None,
+        help="HS code digit level filter (2, 4, 6, or 8).",
+    )
+    p_hs_search.add_argument(
+        "--regime",
+        choices=HS_TARIFF_REGIMES,
+        default=None,
+        help="Tariff regime filter (e.g., MFN, EVFTA, ATIGA, CPTPP).",
+    )
+    p_hs_search.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time date (YYYY-MM-DD).",
+    )
+    p_hs_search.add_argument(
+        "--page",
+        type=int,
+        default=None,
+        help="Page number (1..200).",
+    )
+    p_hs_search.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Page size (1..50).",
+    )
+    p_hs_search.add_argument(
+        "--mock",
+        action="store_true",
+        help="Return deterministic offline mock HS search results (no API key or network required).",
+    )
+    p_hs_search.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_hs_search.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_hs_search.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_hs_search.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_hs_search.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit structured JSON output.",
+    )
+
+    # 12b. hs detail
+    p_hs_detail = hs_subparsers.add_parser(
+        "detail",
+        help="Inspect a single HS code and its tariff rates (GET /hs-codes/{code} or offline --mock).",
+    )
+    p_hs_detail.add_argument(
+        "code",
+        help="HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators).",
+    )
+    p_hs_detail.add_argument(
+        "--regime",
+        choices=HS_TARIFF_REGIMES,
+        default=None,
+        help="Optional tariff regime filter (e.g., MFN, EVFTA, ATIGA).",
+    )
+    p_hs_detail.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time date (YYYY-MM-DD).",
+    )
+    p_hs_detail.add_argument(
+        "--mock",
+        action="store_true",
+        help="Return deterministic offline mock HS code detail (no API key or network required).",
+    )
+    p_hs_detail.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_hs_detail.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_hs_detail.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_hs_detail.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_hs_detail.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit structured JSON output.",
+    )
+
+    # 12c. hs calc
+    p_hs_calc = hs_subparsers.add_parser(
+        "calc",
+        help="Calculate Vietnam import duty, SCT, VAT, and landed cost (POST /hs-codes/calculate or offline --mock).",
+    )
+    p_hs_calc.add_argument(
+        "code",
+        help="HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators).",
+    )
+    p_hs_calc.add_argument(
+        "--cif",
+        type=float,
+        required=True,
+        help="CIF value (> 0 and <= 1e15).",
+    )
+    p_hs_calc.add_argument(
+        "--currency",
+        choices=HS_TARIFF_CURRENCIES,
+        default="VND",
+        help="CIF currency (VND or USD, default: VND).",
+    )
+    p_hs_calc.add_argument(
+        "--exchange-rate",
+        dest="exchange_rate",
+        type=float,
+        default=None,
+        help="VND per USD exchange rate (required when --currency USD).",
+    )
+    p_hs_calc.add_argument(
+        "--regime",
+        choices=HS_TARIFF_REGIMES,
+        default="MFN",
+        help="Tariff regime (default: MFN).",
+    )
+    p_hs_calc.add_argument(
+        "--vat",
+        type=float,
+        default=None,
+        help="Optional VAT rate override in percent (0..100).",
+    )
+    p_hs_calc.add_argument(
+        "--sct",
+        type=float,
+        default=None,
+        help="Optional Special Consumption Tax (SCT) rate override in percent (0..500).",
+    )
+    p_hs_calc.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time date (YYYY-MM-DD).",
+    )
+    p_hs_calc.add_argument(
+        "--mock",
+        action="store_true",
+        help="Return deterministic offline mock tariff calculation (no API key or network required).",
+    )
+    p_hs_calc.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_hs_calc.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_hs_calc.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_hs_calc.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_hs_calc.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit structured JSON output.",
+    )
+
     return parser
 
 
@@ -3641,6 +4777,7 @@ def run_cli(
         "init": _handle_init,
         "mcp-proxy": _handle_mcp_proxy,
         "mcp-test": _handle_mcp_test,
+        "hs": _handle_hs,
     }
     handler = handlers.get(args.command)
     if handler is None:

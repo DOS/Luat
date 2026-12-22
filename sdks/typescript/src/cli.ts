@@ -15,6 +15,11 @@ import {
   type ParsedCliArgs,
 } from "./cli-query.js";
 import {
+  HS_HELP_TEXT,
+  getHsBooleanFlags,
+  runHsCommand,
+} from "./cli-hs.js";
+import {
   PRECEDENTS_HELP_TEXT,
   TEMPLATES_HELP_TEXT,
   runPrecedentsCommand,
@@ -69,6 +74,10 @@ Usage:
   dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check templates [query] [--query <text>] [--id <proc:...|app:...|curated:...>] [--docx <curated:slug> [--out <path>] [--force]] [--source-type <all|curated_contract|procedure|appendix>] [--status <all|valid|amended|expired>] [--domain <text>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--validate-id <id>] [--check-url <url>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check precedents [query] [--query <text>] [--slug <slug>] [--domain <domain>] [--status <active|superseded|revoked>] [--year <YYYY>] [--doc-uri <uri>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--validate-slug <slug>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check hs --normalize <raw_code> [--json]
+  dos-law-check hs search [query] [--chapter <01-97>] [--level <2|4|6|8>] [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check hs detail <code> [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check hs calc <code> --cif <amount> [--currency <VND|USD>] [--exchange-rate <vnd>] [--regime <MFN|EVFTA|...>] [--vat <pct>] [--sct <pct>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://api.dos.ai/v1/law] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
   dos-law-check mcp-test [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--tool <name>] [--args <json>] [--all] [--mock] [--json] [--timeout-ms 15000]
@@ -164,6 +173,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stdout(PRECEDENTS_HELP_TEXT);
     return 0;
   }
+  if (
+    argv[0] === "hs" &&
+    (argv.includes("--help") || argv.includes("-h"))
+  ) {
+    io.stdout(HS_HELP_TEXT);
+    return 0;
+  }
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
     io.stdout(HELP_TEXT);
     return 0;
@@ -185,7 +201,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
             ? getAuditBooleanFlags()
             : command === "mcp-test"
               ? getMcpTestBooleanFlags()
-              : undefined;
+              : command === "hs"
+                ? getHsBooleanFlags()
+                : undefined;
   const parsedArgs = parseFlags(rest, booleanFlags);
   const { positional, flags, missingValueFlags } = parsedArgs;
 
@@ -211,6 +229,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   if (command === "precedents") {
     return runPrecedentsCommand(parsedArgs, io);
+  }
+
+  if (command === "hs") {
+    return runHsCommand(parsedArgs, io);
   }
 
   if (command === "doctor") {

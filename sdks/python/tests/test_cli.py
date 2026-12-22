@@ -1568,5 +1568,416 @@ class VerifyWebhookCliTests(unittest.TestCase):
             server.server_close()
 
 
+class TestHsCli(unittest.TestCase):
+    def _never_transport(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("Offline mode must not perform network I/O")
+
+    def test_hs_help_and_normalize_offline(self) -> None:
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(["hs", "--help"], env={}, stdout=out, stderr=err, transport=self._never_transport)
+        self.assertEqual(rc, 0)
+        self.assertIn("--normalize", out.getvalue())
+        self.assertIn("search", out.getvalue())
+        self.assertIn("detail", out.getvalue())
+        self.assertIn("calc", out.getvalue())
+
+        # Valid plain normalize
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "--normalize", "8471.30.20"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertEqual(out.getvalue().strip(), "84713020")
+
+        # Valid JSON normalize
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "--normalize", " 8471 30 ", "--json"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        parsed = json.loads(out.getvalue())
+        self.assertTrue(parsed["valid"])
+        self.assertEqual(parsed["code"], "847130")
+        self.assertEqual(parsed["code_formatted"], "8471.30")
+        self.assertEqual(parsed["level"], 6)
+        self.assertEqual(parsed["chapter"], "84")
+
+        # Invalid HS codes (Unicode digits, letters, traversal, slash, odd length, empty)
+        for bad in ("٨٤٧١٣٠٢٠", "8471AB20", "84..71", "8471/30", "847", ""):
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = run_cli(
+                ["hs", "--normalize", bad],
+                env={},
+                stdout=out,
+                stderr=err,
+                transport=self._never_transport,
+            )
+            self.assertEqual(rc, 1, f"expected exit 1 for {bad!r}")
+            self.assertIn("invalid HS code", err.getvalue())
+
+            out_j = io.StringIO()
+            err_j = io.StringIO()
+            rc_j = run_cli(
+                ["hs", "--normalize", bad, "--json"],
+                env={},
+                stdout=out_j,
+                stderr=err_j,
+                transport=self._never_transport,
+            )
+            self.assertEqual(rc_j, 1)
+            jdata = json.loads(out_j.getvalue())
+            self.assertFalse(jdata["valid"])
+            self.assertIsNone(jdata["code"])
+
+    def test_hs_search_detail_calc_mock_and_validation(self) -> None:
+        # search --mock --json
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            [
+                "hs",
+                "search",
+                "laptop",
+                "--chapter",
+                "84",
+                "--level",
+                "8",
+                "--regime",
+                "EVFTA",
+                "--as-of",
+                "2026-12-21",
+                "--page",
+                "1",
+                "--limit",
+                "10",
+                "--mock",
+                "--json",
+            ],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        sdata = json.loads(out.getvalue())
+        self.assertEqual(sdata["total"], 1)
+        self.assertEqual(sdata["items"][0]["code"], "84713020")
+
+        # detail --mock --json
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "detail", "8471.30.20", "--regime", "EVFTA", "--as-of", "2026-12-21", "--mock", "--json"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        ddata = json.loads(out.getvalue())
+        self.assertEqual(ddata["code"], "84713020")
+        self.assertEqual(ddata["rates"][0]["regime"], "EVFTA")
+
+        # detail invalid code
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "detail", "84..71", "--mock"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("invalid HS code", err.getvalue())
+
+        # calc --mock --json (USD with exchange rate)
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            [
+                "hs",
+                "calc",
+                "8471.30.20",
+                "--cif",
+                "1000",
+                "--currency",
+                "USD",
+                "--exchange-rate",
+                "25400",
+                "--regime",
+                "EVFTA",
+                "--vat",
+                "10",
+                "--sct",
+                "0",
+                "--as-of",
+                "2026-12-21",
+                "--mock",
+                "--json",
+            ],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        cdata = json.loads(out.getvalue())
+        self.assertEqual(cdata["hs_code"], "84713020")
+        self.assertEqual(cdata["cif_value_vnd"], 25400000)
+        self.assertEqual(cdata["vat_vnd"], 2540000)
+        self.assertEqual(cdata["landed_cost_vnd"], 27940000)
+
+        # calc USD missing --exchange-rate must fail
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "calc", "8471.30.20", "--cif", "1000", "--currency", "USD", "--mock", "--json"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("--exchange-rate is required", err.getvalue())
+
+        # calc invalid HS code must fail
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "calc", "BADCODE", "--cif", "1000000", "--mock"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("invalid HS code", err.getvalue())
+
+    def test_hs_live_loopback_http_server(self) -> None:
+        api_key = "dos_sk_live_py_hs_cli_secret_123456"
+        seen: list[dict[str, Any]] = []
+
+        class _HsHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_GET(self) -> None:
+                parsed = urllib.parse.urlsplit(self.path)
+                seen.append(
+                    {
+                        "method": "GET",
+                        "path": parsed.path,
+                        "query": parsed.query,
+                        "auth": self.headers.get("Authorization"),
+                    }
+                )
+                if parsed.path == "/hs-codes":
+                    payload = {
+                        "items": [
+                            {
+                                "code": "84713020",
+                                "code_formatted": "8471.30.20",
+                                "parent_code": "847130",
+                                "level": 8,
+                                "chapter": "84",
+                                "description_vi": "Máy tính xách tay",
+                                "description_en": "Laptops",
+                                "unit_vi": "Chiếc",
+                                "unit_en": "Unit",
+                                "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                                "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+                                "valid_range": "[2023-07-15,)",
+                                "mfn_rate_pct": 0,
+                                "mfn_rate_text": "0%",
+                                "updated_at": "2026-12-20T00:00:00.000Z",
+                            }
+                        ],
+                        "total": 1,
+                        "page": 1,
+                        "limit": 5,
+                        "as_of": "2026-12-21",
+                    }
+                    body = json.dumps(payload).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
+                if parsed.path == "/hs-codes/84713020":
+                    payload = {
+                        "code": "84713020",
+                        "code_formatted": "8471.30.20",
+                        "parent_code": "847130",
+                        "level": 8,
+                        "chapter": "84",
+                        "description_vi": "Máy tính xách tay",
+                        "description_en": "Laptops",
+                        "unit_vi": "Chiếc",
+                        "unit_en": "Unit",
+                        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                        "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+                        "valid_range": "[2023-07-15,)",
+                        "updated_at": "2026-12-20T00:00:00.000Z",
+                        "as_of": "2026-12-21",
+                        "breadcrumb": [],
+                        "children": [],
+                        "rates": [],
+                    }
+                    body = json.dumps(payload).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
+                err_body = json.dumps(
+                    {"error": {"code": "NOT_FOUND", "message": f"Not found for {api_key}"}}
+                ).encode("utf-8")
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err_body)))
+                self.end_headers()
+                self.wfile.write(err_body)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                req_json = json.loads(raw.decode("utf-8"))
+                seen.append(
+                    {
+                        "method": "POST",
+                        "path": self.path,
+                        "auth": self.headers.get("Authorization"),
+                        "body": req_json,
+                    }
+                )
+                payload = {
+                    "hs_code": "84713020",
+                    "code_formatted": "8471.30.20",
+                    "description_vi": "Máy tính xách tay",
+                    "regime": "EVFTA",
+                    "co_form": "EUR.1 / REX",
+                    "as_of": "2026-12-21",
+                    "cif_value": 1000,
+                    "currency": "USD",
+                    "exchange_rate_vnd": 25400,
+                    "cif_value_vnd": 25400000,
+                    "import_duty_rate_pct": 0,
+                    "import_duty_rate_text": "0%",
+                    "import_duty_vnd": 0,
+                    "sct_rate_pct": 0,
+                    "sct_vnd": 0,
+                    "vat_rate_pct": 10,
+                    "vat_rate_text": "10%",
+                    "vat_vnd": 2540000,
+                    "total_tax_vnd": 2540000,
+                    "landed_cost_vnd": 27940000,
+                    "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+                    "notes": None,
+                }
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _HsHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+            # 1. Live search
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = run_cli(
+                ["hs", "search", "laptop", "--chapter", "84", "--limit", "5", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": api_key},
+                stdout=out,
+                stderr=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(json.loads(out.getvalue())["items"][0]["code"], "84713020")
+
+            # 2. Live detail
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = run_cli(
+                ["hs", "detail", "8471.30.20", "--regime", "EVFTA", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": api_key},
+                stdout=out,
+                stderr=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(json.loads(out.getvalue())["code"], "84713020")
+
+            # 3. Live calc
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = run_cli(
+                [
+                    "hs",
+                    "calc",
+                    "8471.30.20",
+                    "--cif",
+                    "1000",
+                    "--currency",
+                    "USD",
+                    "--exchange-rate",
+                    "25400",
+                    "--regime",
+                    "EVFTA",
+                    "--base-url",
+                    base_url,
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+                stdout=out,
+                stderr=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(json.loads(out.getvalue())["landed_cost_vnd"], 27940000)
+
+            # 4. Secret redaction on 404
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = run_cli(
+                ["hs", "detail", "99999999", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+                stdout=out,
+                stderr=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertNotIn(api_key, out.getvalue() + err.getvalue())
+
+            self.assertEqual(seen[0]["path"], "/hs-codes")
+            self.assertEqual(seen[0]["auth"], f"Bearer {api_key}")
+            self.assertEqual(seen[1]["path"], "/hs-codes/84713020")
+            self.assertEqual(seen[2]["method"], "POST")
+            self.assertEqual(seen[2]["path"], "/hs-codes/calculate")
+            self.assertEqual(seen[2]["body"]["hs_code"], "84713020")
+            self.assertEqual(seen[2]["body"]["exchange_rate_vnd"], 25400.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
