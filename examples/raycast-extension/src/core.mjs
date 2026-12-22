@@ -1687,6 +1687,37 @@ export function formatHsDetailMarkdown(detail) {
     }
   }
 
+  if (Array.isArray(detail?.children) && detail.children.length > 0) {
+    lines.push("", "## Child HS Subheadings", "");
+    for (const child of detail.children) {
+      const cCode = child.code_formatted ?? child.code ?? "";
+      const cDesc = escapeMarkdownText(child.description_vi ?? child.description_en ?? "");
+      const cMfn = formatHsRateText(child.mfn_rate_pct, child.mfn_rate_text);
+      const cFta = child.best_fta_regime
+        ? ` · Best FTA: \`${child.best_fta_regime} ${formatHsRateText(child.best_fta_rate_pct, child.best_fta_rate_text)}\``
+        : "";
+      lines.push(`- \`${cCode}\`: ${cDesc} (MFN: \`${cMfn}\`${cFta})`);
+    }
+  }
+
+  lines.push(...hsDisclaimerLines());
+  return lines.join("\n");
+}
+
+export function formatHsSearchMarkdown(items, total, asOf = null) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return ["# No matching HS codes found", ...hsDisclaimerLines()].join("\n");
+  }
+  const lines = [
+    `# Vietnam HS Code Search Results (Showing ${items.length} of ${total})`,
+    ...(asOf ? ["", `- **As Of:** \`${asOf}\``] : []),
+    "",
+  ];
+  for (const item of items) {
+    lines.push(
+      `- **\`${item.codeFormatted}\`** — ${escapeMarkdownText(item.subtitle || "N/A")} · MFN: \`${item.mfn}\` · Best FTA: \`${item.bestFta}\``
+    );
+  }
   lines.push(...hsDisclaimerLines());
   return lines.join("\n");
 }
@@ -1787,15 +1818,17 @@ export async function searchHsCodesCommand(prefs, input = {}) {
 
   const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
   const items = rawItems.map(formatHsSummaryItem);
+  const total = Number(res.data?.total ?? items.length);
+  const asOf = res.data?.as_of ?? null;
   return {
     ok: true,
     mode: "search",
     decision: "ALLOW",
-    total: Number(res.data?.total ?? items.length),
-    asOf: res.data?.as_of ?? null,
+    total,
+    asOf,
     items,
     disclaimers: HS_TARIFF_DISCLAIMERS,
-    markdown: items.length > 0 ? items[0].detailMarkdown : ["# No matching HS codes found", ...hsDisclaimerLines()].join("\n"),
+    markdown: formatHsSearchMarkdown(items, total, asOf),
   };
 }
 

@@ -559,7 +559,7 @@ export function LookupHsTariffCommand() {
         placeholder="e.g., 8471.30.20, 01012100, or laptop"
       />
       <Form.Dropdown id="regime" title="Tariff / FTA Regime (Optional)" defaultValue="">
-        <Form.Dropdown.Item title="All / Best FTA" value="" />
+        <Form.Dropdown.Item title="All (default MFN for calculation)" value="" />
         {HS_TARIFF_REGIMES.map((r) => (
           <Form.Dropdown.Item key={r} title={r} value={r} />
         ))}

@@ -1051,6 +1051,11 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(extracted[1].code, "84713020");
     assert.equal(extracted[1].line, 1);
 
+    // ReDoS regression: long whitespace after "hs" must finish quickly with zero matches
+    const t0 = Date.now();
+    assert.deepEqual(extractHsCodes(`hs${" ".repeat(10_000)}no-digits`), []);
+    assert.ok(Date.now() - t0 < 200, "extractHsCodes must not backtrack catastrophically on whitespace");
+
     const doc = createMockDocument("file:///customs.md", docText);
     const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
     await activate(host.context, host.vscodeApi);

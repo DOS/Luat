@@ -516,6 +516,16 @@ describe("Safe DOM Builder & XSS Immunity", () => {
               source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
             },
           ],
+          children: [
+            {
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              mfn_rate_pct: 0,
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+            },
+          ],
           source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
         },
       },

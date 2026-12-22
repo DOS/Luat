@@ -85,7 +85,7 @@ const HS_8_BARE_RE = /^\d{8}$/;
 const PREFIXED_HS_8_RE =
   /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i;
 const HS_8_INLINE_RE =
-  /(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)?(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{8})/gi;
+  /(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?hs|hs(?:\s{1,3}code)?)(?:\s{0,2}[:#-])?\s{1,3})?(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{8})/gi;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CASE_LAW_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

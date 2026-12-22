@@ -249,6 +249,15 @@ export function formatHsHoverMarkdown(hsInfo, detail = null) {
     }
   }
 
+  if (Array.isArray(detail.children) && detail.children.length > 0) {
+    lines.push("", "**Child HS Subheadings:**");
+    for (const child of detail.children.slice(0, 6)) {
+      const cCode = child.code_formatted ?? child.code ?? "";
+      const cDesc = child.description_vi ?? child.description_en ?? "";
+      lines.push(`- \`${cCode}\`: ${cDesc}`);
+    }
+  }
+
   lines.push("", `_${HS_TARIFF_DISCLAIMERS.en}_`, `_${HS_TARIFF_DISCLAIMERS.vi}_`);
   return lines.join("\n");
 }
@@ -846,7 +855,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         const asOf = arg?.asOf ?? arg?.as_of;
         const regime = arg?.regime;
 
-        if (typeof cifValue === "number" && Number.isFinite(cifValue)) {
+        if (cifValue !== undefined && cifValue !== null && cifValue !== "") {
           if (!normalizedCode) {
             api.window.showErrorMessage(
               `DOS Law: Valid HS code required for tariff calculation (got "${rawInput}").`

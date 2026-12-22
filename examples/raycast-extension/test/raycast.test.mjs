@@ -476,8 +476,20 @@ before(async () => {
             source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
             source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
           },
+          {
+            code: "84713090",
+            code_formatted: "8471.30.90",
+            level: 8,
+            chapter: "84",
+            description_vi: "Máy xử lý dữ liệu di động khác",
+            description_en: "Other portable ADP machines",
+            mfn_rate_pct: 0,
+            best_fta_regime: "CPTPP",
+            best_fta_rate_pct: 0,
+            best_fta_co_form: "CPTPP",
+          },
         ],
-        total: 1,
+        total: 2,
         page: 1,
         limit: 20,
         as_of: "2026-12-22",
@@ -906,9 +918,20 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
     );
     assert.equal(searchRes.ok, true);
     assert.equal(searchRes.mode, "search");
-    assert.equal(searchRes.items.length, 1);
+    assert.equal(searchRes.items.length, 2);
+    assert.ok(searchRes.markdown.includes("Showing 2 of 2"));
+    assert.ok(searchRes.markdown.includes("8471.30.20"));
+    assert.ok(searchRes.markdown.includes("8471.30.90"));
     assert.ok(searchRes.markdown.includes(HS_TARIFF_DISCLAIMERS.en));
     assert.ok(searchRes.markdown.includes(HS_TARIFF_DISCLAIMERS.vi));
+
+    // Empty-regime calculation defaults cleanly to API MFN behavior without sending empty regime
+    const defaultRegimeCalc = await lookupHsTariffCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "8471.30.20", cif_value: 50000000 }
+    );
+    assert.equal(defaultRegimeCalc.ok, true);
+    assert.equal(defaultRegimeCalc.mode, "calculate");
 
     const detailRes = await lookupHsTariffCommand(
       { dosApiKey: TEST_API_KEY, baseUrl },

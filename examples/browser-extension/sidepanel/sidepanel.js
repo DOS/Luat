@@ -109,7 +109,7 @@ export const I18N = Object.freeze({
     hsQueryLabel: "Mã HS 8 số hoặc tên hàng hóa",
     hsQueryPlaceholder: "Ví dụ: 8471.30.20, 01012100 hoặc máy tính xách tay",
     hsRegimeLabel: "Biểu thuế / FTA",
-    hsRegimeAll: "Tất cả / FTA tốt nhất",
+    hsRegimeAll: "Tất cả (tính thuế mặc định MFN)",
     hsCifLabel: "Trị giá CIF (tùy chọn)",
     hsCifPlaceholder: "VD: 100000000",
     hsCurrencyLabel: "Tiền tệ",
@@ -123,6 +123,7 @@ export const I18N = Object.freeze({
     hsCoFormPrefix: "Mẫu C/O: ",
     hsRatesHeading: "Biểu thuế suất áp dụng:",
     hsBreadcrumbHeading: "Cấu trúc phân nhóm HS:",
+    hsChildrenHeading: "Mã HS con trực thuộc:",
     hsCalcHeading: "Ước tính thuế nhập khẩu & tổng chi phí:",
     hsCifVndPrefix: "Trị giá CIF (VND): ",
     hsImportDutyPrefix: "Thuế nhập khẩu: ",
@@ -215,7 +216,7 @@ export const I18N = Object.freeze({
     hsQueryLabel: "8-digit HS Code or product description",
     hsQueryPlaceholder: "e.g. 8471.30.20, 01012100, or laptop",
     hsRegimeLabel: "Tariff / FTA Regime",
-    hsRegimeAll: "All / Best FTA",
+    hsRegimeAll: "All (default MFN for calculation)",
     hsCifLabel: "CIF value (optional)",
     hsCifPlaceholder: "e.g. 100000000",
     hsCurrencyLabel: "Currency",
@@ -229,6 +230,7 @@ export const I18N = Object.freeze({
     hsCoFormPrefix: "C/O Form: ",
     hsRatesHeading: "Applicable tariff rates:",
     hsBreadcrumbHeading: "HS hierarchy:",
+    hsChildrenHeading: "Child HS subheadings:",
     hsCalcHeading: "Estimated import duty & landed cost:",
     hsCifVndPrefix: "CIF Value (VND): ",
     hsImportDutyPrefix: "Import Duty: ",
@@ -1146,6 +1148,29 @@ function renderHsResults(doc, container, data, dict) {
         );
       }
       card.appendChild(rateList);
+    }
+
+    if (Array.isArray(data.children) && data.children.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.hsChildrenHeading));
+      const childList = createEl(doc, "ul", "meta-list");
+      for (const child of data.children) {
+        if (!child || typeof child !== "object") continue;
+        const childCode = String(child.code_formatted ?? child.code ?? "");
+        const childDesc = String(child.description_vi ?? child.description_en ?? "");
+        const childMfn = formatRateValue(child.mfn_rate_pct, child.mfn_rate_text);
+        const childFta = child.best_fta_regime
+          ? ` · ${child.best_fta_regime} ${formatRateValue(child.best_fta_rate_pct, child.best_fta_rate_text)}`
+          : "";
+        childList.appendChild(
+          createEl(
+            doc,
+            "li",
+            "",
+            redactDisplayText(`${childCode}: ${childDesc} (MFN ${childMfn}${childFta})`)
+          )
+        );
+      }
+      card.appendChild(childList);
     }
 
     const officialLink = createSafeExternalLink(doc, {
