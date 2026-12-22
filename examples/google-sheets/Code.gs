@@ -72,6 +72,7 @@ const NON_ADVICE_DISCLAIMER =
   'Not legal advice, not tax advice, and not professional advice.';
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
 const HS_CHAPTER_RE = /^[0-9]{2}$/;
 
 const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -611,6 +612,13 @@ function normalizeHsCodeInput(rawCode) {
       message: 'Lỗi mã HS: Chỉ chấp nhận chữ số, dấu chấm hoặc khoảng trắng (vd: "0901.21.10").',
     };
   }
+  if (!HS_CODE_GROUPED_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Lỗi mã HS: Định dạng nhóm chữ số không hợp lệ (vd: "09", "0901", "0901.21", "0901.21.10"). Lưu ý định dạng ô là Văn bản (Text) để tránh mất số 0 ở đầu hoặc chuyển thành số thập phân.',
+    };
+  }
   const digits = cleaned.replace(/[.\s]+/g, '');
   if (!HS_CODE_DIGITS_RE.test(digits)) {
     return {
@@ -882,42 +890,6 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
  * @return {Array<Array<string>>|string} Bảng bóc tách thuế nhập khẩu, SCT, VAT, tổng thuế và giá vốn VND.
  * @customfunction
  */
-function parseStrictSpreadsheetNumber_(rawValue, label) {
-  let unwrapped = rawValue;
-  if (Array.isArray(unwrapped)) {
-    unwrapped = unwrapped.length > 0 && Array.isArray(unwrapped[0]) ? unwrapped[0][0] : unwrapped[0];
-  }
-  if (typeof unwrapped === 'number') {
-    if (!Number.isFinite(unwrapped)) {
-      return { ok: false, message: 'Lỗi tham số ' + label + ': phải là số hữu hạn.' };
-    }
-    return { ok: true, value: unwrapped };
-  }
-  const text = unwrapped === null || unwrapped === undefined ? '' : String(unwrapped).trim();
-  if (!text) {
-    return { ok: false, message: 'Thiếu tham số ' + label + '.' };
-  }
-  if (text.indexOf(',') !== -1 || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
-    return {
-      ok: false,
-      message:
-        'Lỗi tham số ' +
-        label +
-        ': chứa dấu phân cách hàng nghìn mơ hồ ("' +
-        text +
-        '"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).',
-    };
-  }
-  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
-    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
-  }
-  const n = Number(text);
-  if (!Number.isFinite(n)) {
-    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
-  }
-  return { ok: true, value: n };
-}
-
 function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regime, asOfDate) {
   const hsCheck = normalizeHsCodeInput(hsCode);
   if (!hsCheck.ok) {
@@ -936,16 +908,21 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
     );
   }
 
-  const cleanCurrency = normalizeCellString_(currency).toUpperCase() || 'VND';
+  const rawCurrency = normalizeCellString_(currency).toUpperCase();
+  const hasRateArg =
+    typeof exchangeRateVnd === 'number' ||
+    (exchangeRateVnd !== undefined && exchangeRateVnd !== null && normalizeCellString_(exchangeRateVnd) !== '');
+  if (!rawCurrency && hasRateArg) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số currency: Thiếu tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".'
+    );
+  }
+  const cleanCurrency = rawCurrency || 'VND';
   if (HS_TARIFF_CURRENCIES.indexOf(cleanCurrency) === -1) {
     return escapeSpreadsheetFormula_(
       'Lỗi tham số currency: Chỉ chấp nhận "VND" hoặc "USD".'
     );
   }
-
-  const hasRateArg =
-    typeof exchangeRateVnd === 'number' ||
-    (exchangeRateVnd !== undefined && exchangeRateVnd !== null && normalizeCellString_(exchangeRateVnd) !== '');
   let parsedRate = null;
   if (cleanCurrency === 'USD') {
     if (!hasRateArg) {
@@ -1346,6 +1323,42 @@ function sanitizeSecrets_(text) {
 function escapeSpreadsheetFormula_(value) {
   const str = String(value === null || value === undefined ? '' : value);
   return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+}
+
+function parseStrictSpreadsheetNumber_(rawValue, label) {
+  let unwrapped = rawValue;
+  if (Array.isArray(unwrapped)) {
+    unwrapped = unwrapped.length > 0 && Array.isArray(unwrapped[0]) ? unwrapped[0][0] : unwrapped[0];
+  }
+  if (typeof unwrapped === 'number') {
+    if (!Number.isFinite(unwrapped)) {
+      return { ok: false, message: 'Lỗi tham số ' + label + ': phải là số hữu hạn.' };
+    }
+    return { ok: true, value: unwrapped };
+  }
+  const text = unwrapped === null || unwrapped === undefined ? '' : String(unwrapped).trim();
+  if (!text) {
+    return { ok: false, message: 'Thiếu tham số ' + label + '.' };
+  }
+  if (text.indexOf(',') !== -1 || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+    return {
+      ok: false,
+      message:
+        'Lỗi tham số ' +
+        label +
+        ': chứa dấu phân cách hàng nghìn mơ hồ ("' +
+        text +
+        '"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).',
+    };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n)) {
+    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
+  }
+  return { ok: true, value: n };
 }
 
 /**

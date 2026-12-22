@@ -72,6 +72,7 @@ const NON_ADVICE_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice.";
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
 const HS_CHAPTER_RE = /^[0-9]{2}$/;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -299,7 +300,7 @@ async function main(
         keyCheck.value,
         parts[0] || "",
         cifParsed.value,
-        parts[2] || "VND",
+        parts[2] ?? "",
         rateParsed.value,
         parts[4] || domains || "MFN",
         trimmedDate
@@ -1759,6 +1760,14 @@ async function lookupHsTariffBatch(
     "exchange rate",
   ]);
   const regimeCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["regime", "bieu thue", "fta"]);
+  const hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
+    "ngay tra cuu",
+    "moc ngay",
+    "as_of_date",
+    "as of date",
+    "as_of",
+    "ngay",
+  ]);
 
   const cifHeaderNorm = cifCol >= 0 ? normalizeHeader_(ctx.headers[cifCol]) : "";
   const headerCurrency: "" | "USD" | "VND" = /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(cifHeaderNorm)
@@ -1801,7 +1810,7 @@ async function lookupHsTariffBatch(
     const hasRate = rateText !== "" || (typeof rateRawVal === "number" && Number.isFinite(rateRawVal));
     const regimeRaw = regimeCol >= 0 ? String(row[regimeCol] ?? "").trim() : "";
     const rowDate =
-      (cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "") || defaultAsOfDate;
+      (hsDateCol >= 0 ? String(row[hsDateCol] ?? "").trim() : "") || defaultAsOfDate;
 
     if (!input && !hasCif) {
       for (let c = 0; c < outBuffers.length; c += 1) {
@@ -3006,6 +3015,13 @@ function normalizeHsCodeInput_(
         'Mã HS không hợp lệ: Chỉ chấp nhận chữ số, dấu chấm hoặc khoảng trắng (vd: "0901.21.10").',
     };
   }
+  if (!HS_CODE_GROUPED_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã HS không hợp lệ: Định dạng nhóm chữ số sai (vd: "09", "0901", "0901.21", "0901.21.10"). Lưu ý định dạng ô là Text để tránh mất số 0 ở đầu hoặc chuyển thành số thập phân.',
+    };
+  }
   const digits = cleaned.replace(/[.\s]+/g, "");
   if (!HS_CODE_DIGITS_RE.test(digits)) {
     return {
@@ -3020,7 +3036,7 @@ function normalizeHsCodeInput_(
 function buildHsTariffCalculatePayload_(
   hsCode: string,
   cifValue: number,
-  currency: string = "VND",
+  currency: string = "",
   exchangeRateVnd?: number,
   regime: string = "MFN",
   asOfDate: string = ""
@@ -3035,7 +3051,15 @@ function buildHsTariffCalculatePayload_(
       message: "Trị giá CIF (cif_value) không hợp lệ: Phải là số dương (> 0 và <= 1e15).",
     };
   }
-  const cleanCurrency = String(currency ?? "").trim().toUpperCase() || "VND";
+  const rawCurrency = String(currency ?? "").trim().toUpperCase();
+  if (!rawCurrency && exchangeRateVnd !== undefined && exchangeRateVnd !== null) {
+    return {
+      ok: false,
+      message:
+        'Thiếu tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".',
+    };
+  }
+  const cleanCurrency = rawCurrency || "VND";
   if (HS_TARIFF_CURRENCIES.indexOf(cleanCurrency) === -1) {
     return {
       ok: false,

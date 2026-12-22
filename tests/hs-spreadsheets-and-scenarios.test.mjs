@@ -289,7 +289,19 @@ describe("Google Sheets HS/FTA tariff formulas & guards (examples/google-sheets/
     assert.deepEqual({ ...sandbox.normalizeHsCodeInput("0901.21.10") }, { ok: true, value: "09012110" });
     assert.deepEqual({ ...sandbox.normalizeHsCodeInput(" 0901 21 10 ") }, { ok: true, value: "09012110" });
 
-    for (const bad of ["", "   ", "9012110", "090", "0901211099", "0901AB10", "../etc", "=09012110"]) {
+    for (const bad of [
+      "",
+      "   ",
+      "9012110",
+      "090",
+      "901.9",
+      "902.1",
+      901.9,
+      "0901211099",
+      "0901AB10",
+      "../etc",
+      "=09012110",
+    ]) {
       const res = sandbox.normalizeHsCodeInput(bad);
       assert.equal(res.ok, false, `Expected normalizeHsCodeInput(${JSON.stringify(bad)}) to fail`);
     }
@@ -430,6 +442,9 @@ describe("Google Sheets HS/FTA tariff formulas & guards (examples/google-sheets/
     const badRateText = sandbox.DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", "25.500", "EVFTA", "2026-01-01");
     assert.equal(typeof badRateText, "string");
     assert.ok(badRateText.includes("25.500"));
+    const blankCurrWithRate = sandbox.DOS_LAW_HS_CALCULATE("09012110", 10000, "", 25500, "EVFTA", "2026-01-01");
+    assert.equal(typeof blankCurrWithRate, "string");
+    assert.ok(blankCurrWithRate.includes("currency"));
     assert.equal(fetchCalls.length, callsBefore);
 
     // 4. Valid USD calculate call returns numeric landed cost breakdown (SUM-compatible) + disclaimer
@@ -469,7 +484,20 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
 
     assert.deepEqual(normalizeHsCodeInput("0901.21.10"), { ok: true, value: "09012110" });
     assert.equal(normalizeHsCodeInput("9012110").ok, false);
+    assert.equal(normalizeHsCodeInput("901.9").ok, false);
+    assert.equal(normalizeHsCodeInput("902.1").ok, false);
+    assert.equal(normalizeHsCodeInput(901.9).ok, false);
     assert.equal(normalizeHsCodeInput("../09012110").ok, false);
+
+    const blankCurrencyWithRate = buildHsTariffCalculatePayload({
+      hsCode: "09012110",
+      cifValue: 10000,
+      currency: "",
+      exchangeRateVnd: 25500,
+      regime: "EVFTA",
+    });
+    assert.equal(blankCurrencyWithRate.ok, false);
+    assert.ok(blankCurrencyWithRate.message.includes("currency"));
 
     const usdMissingRate = buildHsTariffCalculatePayload({
       hsCode: "09012110",
@@ -708,6 +736,7 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     }
 
     const jsCode = stripTypeScriptTypes(osts, { mode: "strip" });
+    const capturedBodies = [];
     const mockFetch = async (url, init) => {
       const method = String(init?.method || "GET").toUpperCase();
       if ((method === "GET" || method === "HEAD") && init?.body !== undefined) {
@@ -715,6 +744,7 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
       }
       if (url.endsWith("/hs-codes/calculate")) {
         const body = JSON.parse(init.body);
+        capturedBodies.push(body);
         return {
           status: 200,
           headers: new Map(),
@@ -879,6 +909,31 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     );
     assert.equal(calcSingleBad.ok, false);
     assert.ok(calcSingleBad.message.includes("10.000"));
+
+    const calcSingleBlankCurr = await sandbox.main(
+      wb.workbook,
+      "runtime-key-123",
+      "hs_calculate",
+      "09012110|10000||25500|EVFTA",
+      "2026-01-01"
+    );
+    assert.equal(calcSingleBlankCurr.ok, false);
+    assert.ok(calcSingleBlankCurr.message.includes("currency"));
+
+    // 2d. Date in column 0 (["Ngày tra cứu", "Mã HS", "CIF"]) is resolved and sent as as_of
+    const dateFirstWb = makeMockWorkbook(
+      ["Ngày tra cứu", "Mã HS", "CIF"],
+      [["2025-06-15", "09012110", 50000000]]
+    );
+    const dateFirstRes = await sandbox.main(
+      dateFirstWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      ""
+    );
+    assert.equal(dateFirstRes.ok, true);
+    assert.equal(capturedBodies[capturedBodies.length - 1].as_of, "2025-06-15");
 
     // 2c. CIF (USD) header infers USD (requiring exchange rate) and dropped leading-zero digits fail instead of searching
     const usdHeaderWb = makeMockWorkbook(

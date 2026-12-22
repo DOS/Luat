@@ -55,6 +55,7 @@ export const NON_ADVICE_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice.";
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
 const HS_CHAPTER_RE = /^[0-9]{2}$/;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -2049,6 +2050,13 @@ export function normalizeHsCodeInput(rawCode) {
         'Mã HS không hợp lệ: Chỉ chấp nhận chữ số, dấu chấm hoặc khoảng trắng (vd: "0901.21.10").',
     };
   }
+  if (!HS_CODE_GROUPED_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã HS không hợp lệ: Định dạng nhóm chữ số sai (vd: "09", "0901", "0901.21", "0901.21.10"). Lưu ý định dạng ô là Text để tránh mất số 0 ở đầu hoặc chuyển thành số thập phân.',
+    };
+  }
   const digits = cleaned.replace(/[.\s]+/g, "");
   if (!HS_CODE_DIGITS_RE.test(digits)) {
     return {
@@ -2094,7 +2102,7 @@ function parseStrictSpreadsheetNumber(rawValue, label) {
 export function buildHsTariffCalculatePayload({
   hsCode,
   cifValue,
-  currency = "VND",
+  currency = "",
   exchangeRateVnd = "",
   regime = "MFN",
   asOf = "",
@@ -2118,15 +2126,22 @@ export function buildHsTariffCalculatePayload({
     };
   }
 
-  const cleanCurrency = String(currency ?? "").trim().toUpperCase() || "VND";
+  const rawCurrency = String(currency ?? "").trim().toUpperCase();
+  const rawRate = typeof exchangeRateVnd === "number" ? exchangeRateVnd : String(exchangeRateVnd ?? "").trim();
+  if (!rawCurrency && rawRate !== "") {
+    return {
+      ok: false,
+      message:
+        'Thiếu tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".',
+    };
+  }
+  const cleanCurrency = rawCurrency || "VND";
   if (!HS_TARIFF_CURRENCIES.includes(cleanCurrency)) {
     return {
       ok: false,
       message: `Tiền tệ (currency) không hợp lệ ("${cleanCurrency}"). Chỉ chấp nhận: VND, USD.`,
     };
   }
-
-  const rawRate = typeof exchangeRateVnd === "number" ? exchangeRateVnd : String(exchangeRateVnd ?? "").trim();
   let parsedRate = null;
   if (cleanCurrency === "USD") {
     if (rawRate === "") {
