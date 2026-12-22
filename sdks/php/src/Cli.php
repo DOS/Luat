@@ -166,6 +166,7 @@ final class Cli
             'mcp-test' => self::runMcpTest($rest, $out, $err, $getEnv),
             'templates' => self::runTemplates($rest, $out, $err, $getEnv),
             'catalog' => self::runCatalog($rest, $out, $err, $getEnv),
+            'hs' => self::runHs($rest, $out, $err, $getEnv),
             default => self::handleUnknownCommand($command, $err, $getEnv),
         };
     }
@@ -186,6 +187,7 @@ Commands:
   mcp-test     Run Streamable HTTP MCP 2025-03-26 verification (initialize -> tools/list [20] -> 6 safe tools/call)
   templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
   catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
+  hs           Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
 
 Examples:
   dos-law-check doctor --mock --json
@@ -193,6 +195,9 @@ Examples:
   dos-law-check templates --validate-id curated:hd-dich-vu --json
   dos-law-check templates --check-url https://dichvucong.gov.vn/p/home/mau-01.docx
   dos-law-check catalog --q "hóa đơn điện tử" --limit 5
+  dos-law-check hs --normalize 8471.30.20 --json
+  dos-law-check hs search "máy tính xách tay" --mock --json
+  dos-law-check hs calc 0901.21.10 --cif 10000 --currency USD --exchange-rate 25400 --regime EVFTA --mock --json
 
 Run `dos-law-check <command> --help` for subcommand options.
 TEXT;
@@ -1990,6 +1995,1105 @@ TEXT;
     }
 
     // =========================================================================
+    // Subcommand: hs
+    // =========================================================================
+
+    private const HS_MOCK_AS_OF = '2026-12-21';
+    private const HS_MOCK_UPDATED_AT = '2026-12-20T00:00:00.000Z';
+
+    private static function hsHelpText(): string
+    {
+        $regimes = implode(', ', Constants::HS_TARIFF_REGIMES);
+        return <<<TEXT
+dos-law-check hs — Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+
+Usage:
+  dos-law-check hs --normalize <raw_code> [--json]
+  dos-law-check hs search [query] [--query <text>] [--chapter <01-97>] [--level <2|4|6|8>] [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check hs detail <code> [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check hs calc <code> --cif <amount> [--currency <VND|USD>] [--exchange-rate <vnd>] [--regime <MFN|EVFTA|...>] [--vat <pct>] [--sct <pct>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+
+Offline Modes (zero network, no API key required):
+  --normalize <raw_code>   Validate & normalize a raw HS code to canonical 2/4/6/8 ASCII digits (exit 0 valid, 1 invalid)
+  --mock                   Return deterministic offline fixtures for search, detail, or calc
+
+Regimes:
+  {$regimes}
+
+Security:
+  --base-url enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].
+  API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).
+TEXT;
+    }
+
+    public static function formatHsCodeDigits(string $code): string
+    {
+        $len = strlen($code);
+        if ($len === 4) {
+            return substr($code, 0, 2) . '.' . substr($code, 2, 2);
+        }
+        if ($len === 6) {
+            return substr($code, 0, 4) . '.' . substr($code, 4, 2);
+        }
+        if ($len === 8) {
+            return substr($code, 0, 4) . '.' . substr($code, 4, 2) . '.' . substr($code, 6, 2);
+        }
+        return $code;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runHs(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['json', 'mock'];
+        $parsed = self::parseArgs($args, $boolFlags);
+
+        if ($parsed['help']) {
+            self::writeRaw($out, self::hsHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        // Offline --normalize mode
+        $hasNormalize = array_key_exists('normalize', $parsed['flags'])
+            || in_array('normalize', $parsed['missing_values'], true);
+        if ($hasNormalize) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf(
+                    'Error: --normalize cannot be combined with subcommand "%s".',
+                    $parsed['positional'][0]
+                ));
+                return 2;
+            }
+            if (!self::validateParsedFlags('hs --normalize', $parsed, ['normalize', 'json'], $writeErr)) {
+                return 2;
+            }
+            $isJson = self::hasBoolFlag($parsed, 'json');
+            $rawCode = (string) self::getFlag($parsed, 'normalize');
+            $normalized = self::normalizeHsCodeStrict($rawCode);
+            if ($normalized === null) {
+                $reason = "HS code must contain 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators; no Unicode digits, letters, or '..').";
+                if ($isJson) {
+                    $writeOut(self::encodeJson([
+                        'valid' => false,
+                        'input' => $rawCode,
+                        'code' => null,
+                        'reason' => $reason,
+                    ]));
+                } else {
+                    $writeErr(sprintf('Error: invalid HS code "%s". %s', $rawCode, $reason));
+                }
+                return 1;
+            }
+
+            if ($isJson) {
+                $writeOut(self::encodeJson([
+                    'valid' => true,
+                    'input' => $rawCode,
+                    'code' => $normalized,
+                    'code_formatted' => self::formatHsCodeDigits($normalized),
+                    'level' => strlen($normalized),
+                    'chapter' => substr($normalized, 0, 2),
+                ]));
+            } else {
+                $writeOut($normalized);
+            }
+            return 0;
+        }
+
+        if ($parsed['positional'] === []) {
+            if (
+                $parsed['flags'] !== []
+                || $parsed['missing_values'] !== []
+                || $parsed['invalid_booleans'] !== []
+                || $parsed['unknown_short'] !== []
+            ) {
+                $writeErr('Error: hs requires a subcommand (search, detail, calc) or --normalize <raw_code>.');
+                return 2;
+            }
+            self::writeRaw($out, self::hsHelpText() . "\n");
+            return 0;
+        }
+
+        $subcommand = $parsed['positional'][0];
+
+        if ($subcommand === 'search') {
+            return self::runHsSearch($parsed, $writeOut, $writeErr, $getEnv);
+        }
+        if ($subcommand === 'detail') {
+            return self::runHsDetail($parsed, $writeOut, $writeErr, $getEnv);
+        }
+        if ($subcommand === 'calc') {
+            return self::runHsCalc($parsed, $writeOut, $writeErr, $getEnv);
+        }
+
+        $writeErr(sprintf(
+            'Error: unknown hs subcommand "%s". Expected search, detail, calc, or --normalize <raw_code>.',
+            $subcommand
+        ));
+        return 2;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): void $writeOut
+     * @param callable(string): void $writeErr
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runHsSearch(array $parsed, callable $writeOut, callable $writeErr, callable $getEnv): int
+    {
+        $allowedFlags = [
+            'q',
+            'query',
+            'chapter',
+            'level',
+            'regime',
+            'as-of',
+            'page',
+            'limit',
+            'mock',
+            'json',
+            'base-url',
+            'api-key',
+            'api-key-env',
+        ];
+        if (!self::validateParsedFlags('hs search', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+
+        if (count($parsed['positional']) > 2) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for hs search.', $parsed['positional'][2]));
+            return 2;
+        }
+
+        $posQuery = $parsed['positional'][1] ?? null;
+        $flagQuery = self::getFlag($parsed, 'query');
+        $flagQ = self::getFlag($parsed, 'q');
+        $suppliedCount = ($posQuery !== null ? 1 : 0) + ($flagQuery !== null ? 1 : 0) + ($flagQ !== null ? 1 : 0);
+        if ($suppliedCount > 1) {
+            $writeErr('Error: specify search query either positionally or with --query/--q, not both.');
+            return 2;
+        }
+
+        $params = [];
+        $rawQuery = $posQuery ?? $flagQuery ?? $flagQ;
+        if ($rawQuery !== null) {
+            $trimmed = trim($rawQuery);
+            $qLen = self::utf8Length($trimmed);
+            if ($qLen < 1 || $qLen > 200) {
+                $writeErr('Error: search query must be between 1 and 200 non-whitespace characters.');
+                return 2;
+            }
+            $params['q'] = $trimmed;
+        }
+
+        $rawChapter = self::getFlag($parsed, 'chapter');
+        if ($rawChapter !== null) {
+            $trimmedChapter = trim($rawChapter);
+            if (!Uri::isValidHsChapter($trimmedChapter)) {
+                $writeErr('Error: --chapter must be a 2-digit ASCII HS chapter (00..99).');
+                return 2;
+            }
+            $params['chapter'] = $trimmedChapter;
+        }
+
+        $rawLevel = self::getFlag($parsed, 'level');
+        if ($rawLevel !== null) {
+            $level = self::parseIntInRange($rawLevel, 2, 8);
+            if ($level === null || !in_array($level, Constants::HS_CODE_LEVELS, true)) {
+                $writeErr('Error: --level must be one of ' . implode(', ', Constants::HS_CODE_LEVELS) . '.');
+                return 2;
+            }
+            $params['level'] = $level;
+        }
+
+        $rawRegime = self::getFlag($parsed, 'regime');
+        if ($rawRegime !== null) {
+            if (!in_array($rawRegime, Constants::HS_TARIFF_REGIMES, true)) {
+                $writeErr(sprintf(
+                    'Error: invalid --regime "%s". Expected one of: %s.',
+                    $rawRegime,
+                    implode(', ', Constants::HS_TARIFF_REGIMES)
+                ));
+                return 2;
+            }
+            $params['regime'] = $rawRegime;
+        }
+
+        $rawAsOf = self::getFlag($parsed, 'as-of');
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr('Error: --as-of must be a valid ISO date (YYYY-MM-DD).');
+                return 2;
+            }
+            $params['as_of'] = $rawAsOf;
+        }
+
+        $rawPage = self::getFlag($parsed, 'page');
+        if ($rawPage !== null) {
+            $page = self::parseIntInRange($rawPage, 1, 200);
+            if ($page === null) {
+                $writeErr('Error: --page must be an integer between 1 and 200.');
+                return 2;
+            }
+            $params['page'] = $page;
+        }
+
+        $rawLimit = self::getFlag($parsed, 'limit');
+        if ($rawLimit !== null) {
+            $limit = self::parseIntInRange($rawLimit, 1, 50);
+            if ($limit === null) {
+                $writeErr('Error: --limit must be an integer between 1 and 50.');
+                return 2;
+            }
+            $params['limit'] = $limit;
+        }
+
+        if ($isMock) {
+            $mockResult = self::buildMockHsSearchResponse($params);
+            $writeOut($isJson ? self::encodeJson($mockResult) : self::formatHsSearchSummary($mockResult));
+            return 0;
+        }
+
+        $clientRes = self::createRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $result = $client->searchHsCodes($params);
+            $writeOut($isJson ? self::encodeJson($result) : self::formatHsSearchSummary($result));
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('hs search', $e));
+            return 1;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): void $writeOut
+     * @param callable(string): void $writeErr
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runHsDetail(array $parsed, callable $writeOut, callable $writeErr, callable $getEnv): int
+    {
+        $allowedFlags = [
+            'regime',
+            'as-of',
+            'mock',
+            'json',
+            'base-url',
+            'api-key',
+            'api-key-env',
+        ];
+        if (!self::validateParsedFlags('hs detail', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+
+        $rawCode = $parsed['positional'][1] ?? null;
+        if ($rawCode === null) {
+            $writeErr('Error: hs detail requires a <code> argument (e.g., 8471.30.20).');
+            return 2;
+        }
+        if (count($parsed['positional']) > 2) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for hs detail.', $parsed['positional'][2]));
+            return 2;
+        }
+
+        $normalizedCode = self::normalizeHsCodeStrict($rawCode);
+        if ($normalizedCode === null) {
+            $writeErr(sprintf(
+                'Error: invalid HS code "%s". Expected 2, 4, 6, or 8 ASCII digits (optional \'.\' or ASCII space separators).',
+                $rawCode
+            ));
+            return 2;
+        }
+
+        $options = [];
+        $rawRegime = self::getFlag($parsed, 'regime');
+        if ($rawRegime !== null) {
+            if (!in_array($rawRegime, Constants::HS_TARIFF_REGIMES, true)) {
+                $writeErr(sprintf(
+                    'Error: invalid --regime "%s". Expected one of: %s.',
+                    $rawRegime,
+                    implode(', ', Constants::HS_TARIFF_REGIMES)
+                ));
+                return 2;
+            }
+            $options['regime'] = $rawRegime;
+        }
+
+        $rawAsOf = self::getFlag($parsed, 'as-of');
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr('Error: --as-of must be a valid ISO date (YYYY-MM-DD).');
+                return 2;
+            }
+            $options['as_of'] = $rawAsOf;
+        }
+
+        if ($isMock) {
+            $mockDetail = self::buildMockHsDetailResponse($normalizedCode, $options);
+            $writeOut($isJson ? self::encodeJson($mockDetail) : self::formatHsDetailSummary($mockDetail));
+            return 0;
+        }
+
+        $clientRes = self::createRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $detail = $client->getHsCodeDetail($normalizedCode, $options);
+            $writeOut($isJson ? self::encodeJson($detail) : self::formatHsDetailSummary($detail));
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('hs detail', $e));
+            return 1;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): void $writeOut
+     * @param callable(string): void $writeErr
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runHsCalc(array $parsed, callable $writeOut, callable $writeErr, callable $getEnv): int
+    {
+        $allowedFlags = [
+            'cif',
+            'currency',
+            'exchange-rate',
+            'regime',
+            'vat',
+            'sct',
+            'as-of',
+            'mock',
+            'json',
+            'base-url',
+            'api-key',
+            'api-key-env',
+        ];
+        if (!self::validateParsedFlags('hs calc', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+
+        $rawCode = $parsed['positional'][1] ?? null;
+        if ($rawCode === null) {
+            $writeErr('Error: hs calc requires a <code> argument (e.g., 8471.30.20).');
+            return 2;
+        }
+        if (count($parsed['positional']) > 2) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for hs calc.', $parsed['positional'][2]));
+            return 2;
+        }
+
+        $normalizedCode = self::normalizeHsCodeStrict($rawCode);
+        if ($normalizedCode === null) {
+            $writeErr(sprintf(
+                'Error: invalid HS code "%s". Expected 2, 4, 6, or 8 ASCII digits (optional \'.\' or ASCII space separators).',
+                $rawCode
+            ));
+            return 2;
+        }
+
+        $rawCif = self::getFlag($parsed, 'cif');
+        if ($rawCif === null) {
+            $writeErr('Error: hs calc requires --cif <amount>.');
+            return 2;
+        }
+        $cifValue = self::parseFiniteNumber($rawCif);
+        if ($cifValue === null || $cifValue <= 0.0 || $cifValue > 1e15) {
+            $writeErr('Error: --cif must be a finite positive number less than or equal to 1e15.');
+            return 2;
+        }
+
+        $currency = 'VND';
+        $rawCurrency = self::getFlag($parsed, 'currency');
+        if ($rawCurrency !== null) {
+            if (!in_array($rawCurrency, Constants::HS_TARIFF_CURRENCIES, true)) {
+                $writeErr(sprintf(
+                    'Error: invalid --currency "%s". Expected one of: %s.',
+                    $rawCurrency,
+                    implode(', ', Constants::HS_TARIFF_CURRENCIES)
+                ));
+                return 2;
+            }
+            $currency = $rawCurrency;
+        }
+
+        $exchangeRateVnd = null;
+        $rawRate = self::getFlag($parsed, 'exchange-rate');
+        if ($rawRate !== null) {
+            $parsedRate = self::parseFiniteNumber($rawRate);
+            if ($parsedRate === null || $parsedRate <= 0.0 || $parsedRate > 1e9) {
+                $writeErr('Error: --exchange-rate must be a finite positive number less than or equal to 1e9.');
+                return 2;
+            }
+            $exchangeRateVnd = $parsedRate;
+        }
+
+        if ($currency === 'USD' && $exchangeRateVnd === null) {
+            $writeErr("Error: --exchange-rate is required when --currency is 'USD'.");
+            return 2;
+        }
+
+        $regime = 'MFN';
+        $rawRegime = self::getFlag($parsed, 'regime');
+        if ($rawRegime !== null) {
+            if (!in_array($rawRegime, Constants::HS_TARIFF_REGIMES, true)) {
+                $writeErr(sprintf(
+                    'Error: invalid --regime "%s". Expected one of: %s.',
+                    $rawRegime,
+                    implode(', ', Constants::HS_TARIFF_REGIMES)
+                ));
+                return 2;
+            }
+            $regime = $rawRegime;
+        }
+
+        $vatRatePct = null;
+        $rawVat = self::getFlag($parsed, 'vat');
+        if ($rawVat !== null) {
+            $parsedVat = self::parseFiniteNumber($rawVat);
+            if ($parsedVat === null || $parsedVat < 0.0 || $parsedVat > 100.0) {
+                $writeErr('Error: --vat must be a finite number between 0 and 100.');
+                return 2;
+            }
+            $vatRatePct = $parsedVat;
+        }
+
+        $sctRatePct = null;
+        $rawSct = self::getFlag($parsed, 'sct');
+        if ($rawSct !== null) {
+            $parsedSct = self::parseFiniteNumber($rawSct);
+            if ($parsedSct === null || $parsedSct < 0.0 || $parsedSct > 500.0) {
+                $writeErr('Error: --sct must be a finite number between 0 and 500.');
+                return 2;
+            }
+            $sctRatePct = $parsedSct;
+        }
+
+        $asOf = null;
+        $rawAsOf = self::getFlag($parsed, 'as-of');
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr('Error: --as-of must be a valid ISO date (YYYY-MM-DD).');
+                return 2;
+            }
+            $asOf = $rawAsOf;
+        }
+
+        $payload = [
+            'hs_code' => $normalizedCode,
+            'cif_value' => $cifValue,
+            'currency' => $currency,
+            'regime' => $regime,
+        ];
+        if ($exchangeRateVnd !== null) {
+            $payload['exchange_rate_vnd'] = $exchangeRateVnd;
+        }
+        if ($vatRatePct !== null) {
+            $payload['vat_rate_pct'] = $vatRatePct;
+        }
+        if ($sctRatePct !== null) {
+            $payload['sct_rate_pct'] = $sctRatePct;
+        }
+        if ($asOf !== null) {
+            $payload['as_of'] = $asOf;
+        }
+
+        if ($isMock) {
+            $mockCalc = self::buildMockHsCalcResponse($payload);
+            $writeOut($isJson ? self::encodeJson($mockCalc) : self::formatHsCalcSummary($mockCalc));
+            return 0;
+        }
+
+        $clientRes = self::createRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $response = $client->calculateHsTariff($payload);
+            $writeOut($isJson ? self::encodeJson($response) : self::formatHsCalcSummary($response));
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('hs calc', $e));
+            return 1;
+        }
+    }
+
+    private static function normalizeHsCodeStrict(string $raw): ?string
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $raw) === 1) {
+            return null;
+        }
+        return Uri::normalizeHsCodeInput($raw);
+    }
+
+    private static function utf8Lower(string $text): string
+    {
+        return function_exists('mb_strtolower')
+            ? mb_strtolower($text, 'UTF-8')
+            : strtolower($text);
+    }
+
+    private static function roundSafeNumber(float $value): int|float
+    {
+        $rounded = round($value);
+        if (is_finite($rounded) && $rounded >= -9007199254740992.0 && $rounded <= 9007199254740992.0) {
+            return (int) $rounded;
+        }
+        return $rounded;
+    }
+
+    private static function parseFiniteNumber(string $raw): ?float
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '' || preg_match('/\A[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?\z/', $trimmed) !== 1) {
+            return null;
+        }
+        $val = (float) $trimmed;
+        return is_finite($val) ? $val : null;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function mockHsCatalog(): array
+    {
+        return [
+            [
+                'code' => '84713020',
+                'code_formatted' => '8471.30.20',
+                'parent_code' => '847130',
+                'level' => 8,
+                'chapter' => '84',
+                'description_vi' => 'Máy tính xách tay kể cả notebook và subnotebook',
+                'description_en' => 'Laptops including notebooks and subnotebooks',
+                'unit_vi' => 'Cái/chiếc',
+                'unit_en' => 'Unit',
+                'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+                'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+                'valid_range' => ['2023-07-15', null],
+                'mfn_rate_pct' => 0,
+                'mfn_rate_text' => '0%',
+                'best_fta_regime' => 'ATIGA',
+                'best_fta_rate_pct' => 0,
+                'best_fta_rate_text' => '0%',
+                'best_fta_co_form' => 'Form D',
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+            [
+                'code' => '09012110',
+                'code_formatted' => '0901.21.10',
+                'parent_code' => '090121',
+                'level' => 8,
+                'chapter' => '09',
+                'description_vi' => 'Cà phê đã rang, chưa khử chất caffein, chưa xay',
+                'description_en' => 'Coffee, roasted, not decaffeinated, unground',
+                'unit_vi' => 'Kg',
+                'unit_en' => 'Kg',
+                'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+                'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+                'valid_range' => ['2023-07-15', null],
+                'mfn_rate_pct' => 30,
+                'mfn_rate_text' => '30%',
+                'best_fta_regime' => 'EVFTA',
+                'best_fta_rate_pct' => 0,
+                'best_fta_rate_text' => '0%',
+                'best_fta_co_form' => 'EUR.1 / REX',
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+            [
+                'code' => '87032351',
+                'code_formatted' => '8703.23.51',
+                'parent_code' => '870323',
+                'level' => 8,
+                'chapter' => '87',
+                'description_vi' => 'Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc',
+                'description_en' => 'Motor cars (sedan), cylinder capacity > 1,500 cc to 2,000 cc',
+                'unit_vi' => 'Chiếc',
+                'unit_en' => 'Unit',
+                'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+                'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+                'valid_range' => ['2023-07-15', null],
+                'mfn_rate_pct' => 45,
+                'mfn_rate_text' => '45%',
+                'best_fta_regime' => 'ATIGA',
+                'best_fta_rate_pct' => 0,
+                'best_fta_rate_text' => '0%',
+                'best_fta_co_form' => 'Form D',
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private static function buildMockHsSearchResponse(array $params): array
+    {
+        $qLower = isset($params['q']) ? self::utf8Lower((string) $params['q']) : null;
+        $qDigits = isset($params['q']) ? preg_replace('/[. ]+/', '', (string) $params['q']) : null;
+        $chapter = isset($params['chapter']) ? (string) $params['chapter'] : null;
+        $level = isset($params['level']) ? (int) $params['level'] : null;
+
+        $filtered = [];
+        foreach (self::mockHsCatalog() as $item) {
+            if ($chapter !== null && $item['chapter'] !== $chapter) {
+                continue;
+            }
+            if ($level !== null && $item['level'] !== $level) {
+                continue;
+            }
+            if ($qLower !== null) {
+                $hay = self::utf8Lower(
+                    $item['code'] . ' ' . $item['code_formatted'] . ' ' . $item['description_vi'] . ' ' . $item['description_en']
+                );
+                $matchesText = str_contains($hay, $qLower);
+                $matchesDigits = is_string($qDigits) && $qDigits !== '' && str_contains((string) $item['code'], $qDigits);
+                if (!$matchesText && !$matchesDigits) {
+                    continue;
+                }
+            }
+            $filtered[] = $item;
+        }
+
+        $page = isset($params['page']) ? (int) $params['page'] : 1;
+        $limit = isset($params['limit']) ? (int) $params['limit'] : 20;
+        $start = ($page - 1) * $limit;
+        $items = array_values(array_slice($filtered, $start, $limit));
+
+        return [
+            'items' => $items,
+            'total' => count($filtered),
+            'page' => $page,
+            'limit' => $limit,
+            'as_of' => isset($params['as_of']) ? (string) $params['as_of'] : self::HS_MOCK_AS_OF,
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function buildMockHsRates(string $code, float|int $mfnRatePct, ?string $regimeFilter): array
+    {
+        $allRates = [
+            [
+                'id' => "rate-{$code}-mfn",
+                'hs_code' => $code,
+                'regime' => 'MFN',
+                'rate_pct' => $mfnRatePct,
+                'rate_text' => "{$mfnRatePct}%",
+                'in_quota_rate_pct' => null,
+                'out_quota_rate_pct' => null,
+                'co_form' => null,
+                'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+                'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+                'notes' => 'Preferential import tariff (MFN).',
+                'effective_year' => 2026,
+                'is_overlay' => false,
+                'valid_range' => ['2023-07-15', null],
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+            [
+                'id' => "rate-{$code}-evfta",
+                'hs_code' => $code,
+                'regime' => 'EVFTA',
+                'rate_pct' => 0,
+                'rate_text' => '0%',
+                'in_quota_rate_pct' => null,
+                'out_quota_rate_pct' => null,
+                'co_form' => 'EUR.1 / REX',
+                'source_doc_uri' => 'vn/nd/2022/116-2022-nd-cp',
+                'source_url' => 'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612',
+                'notes' => 'Requires valid EUR.1 or REX self-certification.',
+                'effective_year' => 2026,
+                'is_overlay' => false,
+                'valid_range' => ['2026-01-01', '2026-12-31'],
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+            [
+                'id' => "rate-{$code}-atiga",
+                'hs_code' => $code,
+                'regime' => 'ATIGA',
+                'rate_pct' => 0,
+                'rate_text' => '0%',
+                'in_quota_rate_pct' => null,
+                'out_quota_rate_pct' => null,
+                'co_form' => 'Form D',
+                'source_doc_uri' => 'vn/nd/2022/126-2022-nd-cp',
+                'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+                'notes' => 'Requires valid ASEAN C/O Form D.',
+                'effective_year' => 2026,
+                'is_overlay' => false,
+                'valid_range' => ['2026-01-01', '2026-12-31'],
+                'updated_at' => self::HS_MOCK_UPDATED_AT,
+            ],
+        ];
+
+        if ($regimeFilter === null) {
+            return $allRates;
+        }
+        $matched = array_values(array_filter(
+            $allRates,
+            static fn (array $r): bool => $r['regime'] === $regimeFilter
+        ));
+        if ($matched !== []) {
+            return $matched;
+        }
+
+        $ratePct = $regimeFilter === 'VAT'
+            ? 10
+            : ($regimeFilter === 'NORMAL' ? (int) round($mfnRatePct * 1.5) : 0);
+
+        return [[
+            'id' => 'rate-' . $code . '-' . strtolower($regimeFilter),
+            'hs_code' => $code,
+            'regime' => $regimeFilter,
+            'rate_pct' => $ratePct,
+            'rate_text' => "{$ratePct}%",
+            'in_quota_rate_pct' => null,
+            'out_quota_rate_pct' => null,
+            'co_form' => Uri::isHsFtaRegime($regimeFilter) ? "C/O {$regimeFilter}" : null,
+            'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+            'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+            'notes' => null,
+            'effective_year' => 2026,
+            'is_overlay' => false,
+            'valid_range' => ['2026-01-01', '2026-12-31'],
+            'updated_at' => self::HS_MOCK_UPDATED_AT,
+        ]];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    private static function buildMockHsDetailResponse(string $normalizedCode, array $options): array
+    {
+        $existing = null;
+        foreach (self::mockHsCatalog() as $item) {
+            if ($item['code'] === $normalizedCode) {
+                $existing = $item;
+                break;
+            }
+        }
+
+        $level = strlen($normalizedCode);
+        $chapter = substr($normalizedCode, 0, 2);
+        $formatted = self::formatHsCodeDigits($normalizedCode);
+        $base = $existing ?? [
+            'code' => $normalizedCode,
+            'code_formatted' => $formatted,
+            'parent_code' => $level > 2 ? substr($normalizedCode, 0, $level - 2) : null,
+            'level' => $level,
+            'chapter' => $chapter,
+            'description_vi' => "Hàng hóa thuộc mã HS {$formatted} (mock fixture)",
+            'description_en' => "Goods classified under HS {$formatted} (mock fixture)",
+            'unit_vi' => 'Cái/chiếc',
+            'unit_en' => 'Unit',
+            'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+            'source_url' => 'https://customs.gov.vn/index.jsp?pageId=5281',
+            'valid_range' => ['2023-07-15', null],
+            'mfn_rate_pct' => 10,
+            'mfn_rate_text' => '10%',
+            'best_fta_regime' => 'EVFTA',
+            'best_fta_rate_pct' => 0,
+            'best_fta_rate_text' => '0%',
+            'best_fta_co_form' => 'EUR.1 / REX',
+            'updated_at' => self::HS_MOCK_UPDATED_AT,
+        ];
+
+        $mfnRatePct = is_numeric($base['mfn_rate_pct'] ?? null) ? (float) $base['mfn_rate_pct'] : 10;
+        $regimeFilter = isset($options['regime']) ? (string) $options['regime'] : null;
+        $rates = self::buildMockHsRates($normalizedCode, $mfnRatePct, $regimeFilter);
+
+        $bestPreferential = null;
+        foreach ($rates as $r) {
+            if (Uri::isHsFtaRegime((string) $r['regime'])) {
+                if ($r['regime'] === 'EVFTA') {
+                    $bestPreferential = $r;
+                    break;
+                }
+                $bestPreferential ??= $r;
+            }
+        }
+
+        $breadcrumb = [[
+            'code' => $chapter,
+            'code_formatted' => $chapter,
+            'level' => 2,
+            'description_vi' => "Chương {$chapter}",
+            'description_en' => "Chapter {$chapter}",
+        ]];
+        if ($level >= 4) {
+            $code4 = substr($normalizedCode, 0, 4);
+            $fmt4 = self::formatHsCodeDigits($code4);
+            $breadcrumb[] = [
+                'code' => $code4,
+                'code_formatted' => $fmt4,
+                'level' => 4,
+                'description_vi' => "Nhóm {$fmt4}",
+                'description_en' => "Heading {$fmt4}",
+            ];
+        }
+
+        $detail = $base;
+        $detail['as_of'] = isset($options['as_of']) ? (string) $options['as_of'] : self::HS_MOCK_AS_OF;
+        $detail['breadcrumb'] = $breadcrumb;
+        $detail['children'] = [];
+        $detail['rates'] = $rates;
+        $detail['best_preferential_rate'] = $bestPreferential;
+        return $detail;
+    }
+
+    /**
+     * @param array<string, mixed> $req
+     * @return array<string, mixed>
+     */
+    private static function buildMockHsCalcResponse(array $req): array
+    {
+        $code = (string) $req['hs_code'];
+        $existing = null;
+        foreach (self::mockHsCatalog() as $item) {
+            if ($item['code'] === $code) {
+                $existing = $item;
+                break;
+            }
+        }
+
+        $cifValue = (float) $req['cif_value'];
+        $currency = (string) ($req['currency'] ?? 'VND');
+        $regime = (string) ($req['regime'] ?? 'MFN');
+        $exchangeRateVnd = isset($req['exchange_rate_vnd']) ? (float) $req['exchange_rate_vnd'] : null;
+
+        $cifValueVnd = ($currency === 'USD' && $exchangeRateVnd !== null)
+            ? self::roundSafeNumber($cifValue * $exchangeRateVnd)
+            : self::roundSafeNumber($cifValue);
+
+        $baseMfnRate = ($existing !== null && is_numeric($existing['mfn_rate_pct'] ?? null))
+            ? (float) $existing['mfn_rate_pct']
+            : 10.0;
+        $importDutyRatePct = $regime === 'MFN'
+            ? $baseMfnRate
+            : ($regime === 'NORMAL' ? round($baseMfnRate * 1.5) : 0.0);
+        $importDutyVnd = self::roundSafeNumber(((float) $cifValueVnd * $importDutyRatePct) / 100.0);
+
+        $sctRatePct = isset($req['sct_rate_pct']) ? (float) $req['sct_rate_pct'] : 0.0;
+        $sctVnd = self::roundSafeNumber((((float) $cifValueVnd + (float) $importDutyVnd) * $sctRatePct) / 100.0);
+
+        $vatRatePct = isset($req['vat_rate_pct']) ? (float) $req['vat_rate_pct'] : 10.0;
+        $vatVnd = self::roundSafeNumber((((float) $cifValueVnd + (float) $importDutyVnd + (float) $sctVnd) * $vatRatePct) / 100.0);
+
+        $totalTaxVnd = self::roundSafeNumber((float) $importDutyVnd + (float) $sctVnd + (float) $vatVnd);
+        $landedCostVnd = self::roundSafeNumber((float) $cifValueVnd + (float) $totalTaxVnd);
+
+        $coForm = match ($regime) {
+            'EVFTA' => 'EUR.1 / REX',
+            'ATIGA' => 'Form D',
+            'MFN', 'NORMAL', 'EXPORT', 'VAT', 'SCT' => null,
+            default => "C/O {$regime}",
+        };
+
+        $formatted = self::formatHsCodeDigits($code);
+
+        return [
+            'hs_code' => $code,
+            'code_formatted' => $formatted,
+            'description_vi' => $existing['description_vi'] ?? "Hàng hóa thuộc mã HS {$formatted} (mock fixture)",
+            'regime' => $regime,
+            'co_form' => $coForm,
+            'as_of' => isset($req['as_of']) ? (string) $req['as_of'] : self::HS_MOCK_AS_OF,
+            'cif_value' => $cifValue,
+            'currency' => $currency,
+            'exchange_rate_vnd' => $exchangeRateVnd,
+            'cif_value_vnd' => $cifValueVnd,
+            'import_duty_rate_pct' => $importDutyRatePct,
+            'import_duty_rate_text' => "{$importDutyRatePct}%",
+            'import_duty_vnd' => $importDutyVnd,
+            'sct_rate_pct' => $sctRatePct,
+            'sct_vnd' => $sctVnd,
+            'vat_rate_pct' => $vatRatePct,
+            'vat_rate_text' => "{$vatRatePct}%",
+            'vat_vnd' => $vatVnd,
+            'total_tax_vnd' => $totalTaxVnd,
+            'landed_cost_vnd' => $landedCostVnd,
+            'source_doc_uri' => $regime === 'EVFTA' ? 'vn/nd/2022/116-2022-nd-cp' : 'vn/nd/2023/26-2023-nd-cp',
+            'notes' => $coForm !== null
+                ? "Offline mock calculation. Preferential rate requires valid {$coForm}."
+                : 'Offline mock calculation.',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $output
+     */
+    private static function formatHsSearchSummary(array $output): string
+    {
+        $items = is_array($output['items'] ?? null) ? $output['items'] : [];
+        $asOf = isset($output['as_of']) && is_string($output['as_of']) ? $output['as_of'] : 'latest';
+        $total = is_numeric($output['total'] ?? null) ? (int) $output['total'] : count($items);
+        $page = is_numeric($output['page'] ?? null) ? (int) $output['page'] : 1;
+        $limit = is_numeric($output['limit'] ?? null) ? (int) $output['limit'] : 20;
+
+        $lines = [
+            sprintf('Vietnam HS Codes (as of %s) — %d matching item(s) (page %d, limit %d)', $asOf, $total, $page, $limit),
+        ];
+        if ($items === []) {
+            $lines[] = '';
+            $lines[] = 'No matching HS codes found.';
+            return implode("\n", $lines);
+        }
+
+        $lines[] = '';
+        $lines[] = 'Items:';
+        foreach ($items as $idx => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $code = (string) ($item['code'] ?? '');
+            $fmt = (string) ($item['code_formatted'] ?? self::formatHsCodeDigits($code));
+            $level = (string) ($item['level'] ?? '');
+            $chapter = (string) ($item['chapter'] ?? '');
+            $desc = (string) ($item['description_vi'] ?? '');
+            $mfn = isset($item['mfn_rate_text']) && is_string($item['mfn_rate_text'])
+                ? $item['mfn_rate_text']
+                : (isset($item['mfn_rate_pct']) && $item['mfn_rate_pct'] !== null ? $item['mfn_rate_pct'] . '%' : 'n/a');
+            $bestRegime = $item['best_fta_regime'] ?? null;
+            if (is_string($bestRegime) && $bestRegime !== '') {
+                $ftaRate = isset($item['best_fta_rate_text']) && is_string($item['best_fta_rate_text'])
+                    ? $item['best_fta_rate_text']
+                    : (isset($item['best_fta_rate_pct']) && $item['best_fta_rate_pct'] !== null ? $item['best_fta_rate_pct'] . '%' : 'n/a');
+                $co = isset($item['best_fta_co_form']) && is_string($item['best_fta_co_form']) && $item['best_fta_co_form'] !== ''
+                    ? ' (' . $item['best_fta_co_form'] . ')'
+                    : '';
+                $fta = "{$bestRegime} {$ftaRate}{$co}";
+            } else {
+                $fta = 'none';
+            }
+            $lines[] = sprintf('  %d. %s (%s, level %s, ch.%s) — %s', $idx + 1, $fmt, $code, $level, $chapter, $desc);
+            $lines[] = sprintf('     MFN: %s | Best FTA: %s', $mfn, $fta);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     */
+    private static function formatHsDetailSummary(array $detail): string
+    {
+        $code = (string) ($detail['code'] ?? '');
+        $fmt = (string) ($detail['code_formatted'] ?? self::formatHsCodeDigits($code));
+        $level = (string) ($detail['level'] ?? '');
+        $chapter = (string) ($detail['chapter'] ?? '');
+        $lines = [
+            sprintf('HS Code: %s (%s) — Level %s, Chapter %s', $fmt, $code, $level, $chapter),
+            'Description (VI): ' . (string) ($detail['description_vi'] ?? ''),
+        ];
+        if (isset($detail['description_en']) && is_string($detail['description_en']) && $detail['description_en'] !== '') {
+            $lines[] = 'Description (EN): ' . $detail['description_en'];
+        }
+        if (isset($detail['as_of']) && is_string($detail['as_of']) && $detail['as_of'] !== '') {
+            $lines[] = 'As of: ' . $detail['as_of'];
+        }
+        if (isset($detail['source_doc_uri']) && is_string($detail['source_doc_uri']) && $detail['source_doc_uri'] !== '') {
+            $lines[] = 'Source URI: ' . $detail['source_doc_uri'];
+        }
+        if (is_array($detail['rates'] ?? null) && $detail['rates'] !== []) {
+            $lines[] = '';
+            $lines[] = 'Tariff Rates:';
+            foreach ($detail['rates'] as $rate) {
+                if (!is_array($rate)) {
+                    continue;
+                }
+                $rLabel = isset($rate['rate_text']) && is_string($rate['rate_text'])
+                    ? $rate['rate_text']
+                    : (isset($rate['rate_pct']) && $rate['rate_pct'] !== null ? $rate['rate_pct'] . '%' : 'n/a');
+                $co = isset($rate['co_form']) && is_string($rate['co_form']) && $rate['co_form'] !== ''
+                    ? ' | C/O: ' . $rate['co_form']
+                    : '';
+                $lines[] = sprintf('  - %s: %s%s', (string) ($rate['regime'] ?? ''), $rLabel, $co);
+            }
+        }
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     */
+    private static function formatHsCalcSummary(array $result): string
+    {
+        $code = (string) ($result['hs_code'] ?? '');
+        $fmt = (string) ($result['code_formatted'] ?? self::formatHsCodeDigits($code));
+        $dutyText = isset($result['import_duty_rate_text']) && is_string($result['import_duty_rate_text'])
+            ? $result['import_duty_rate_text']
+            : (($result['import_duty_rate_pct'] ?? 0) . '%');
+        $sctText = isset($result['sct_rate_pct']) && $result['sct_rate_pct'] !== null
+            ? ($result['sct_rate_pct'] . '%')
+            : 'n/a';
+        $vatText = isset($result['vat_rate_text']) && is_string($result['vat_rate_text'])
+            ? $result['vat_rate_text']
+            : (isset($result['vat_rate_pct']) && $result['vat_rate_pct'] !== null ? ($result['vat_rate_pct'] . '%') : 'n/a');
+
+        $lines = [
+            sprintf('HS Tariff Calculation: %s (%s) — Regime: %s', $fmt, $code, (string) ($result['regime'] ?? 'MFN')),
+            'Description: ' . (string) ($result['description_vi'] ?? ''),
+            sprintf('CIF: %s %s (%s VND)', (string) ($result['cif_value'] ?? 0), (string) ($result['currency'] ?? 'VND'), (string) ($result['cif_value_vnd'] ?? 0)),
+            sprintf('Import Duty (%s): %s VND', $dutyText, (string) ($result['import_duty_vnd'] ?? 0)),
+            sprintf('SCT (%s): %s VND', $sctText, (string) ($result['sct_vnd'] ?? 0)),
+            sprintf('VAT (%s): %s VND', $vatText, (string) ($result['vat_vnd'] ?? 0)),
+            sprintf('Total Tax: %s VND', (string) ($result['total_tax_vnd'] ?? 0)),
+            sprintf('Landed Cost: %s VND', (string) ($result['landed_cost_vnd'] ?? 0)),
+        ];
+        if (isset($result['co_form']) && is_string($result['co_form']) && $result['co_form'] !== '') {
+            $lines[] = 'C/O Form: ' . $result['co_form'];
+        }
+        if (isset($result['source_doc_uri']) && is_string($result['source_doc_uri']) && $result['source_doc_uri'] !== '') {
+            $lines[] = 'Legal Basis: ' . $result['source_doc_uri'];
+        }
+        if (isset($result['notes']) && is_string($result['notes']) && $result['notes'] !== '') {
+            $lines[] = 'Notes: ' . $result['notes'];
+        }
+        return implode("\n", $lines);
+    }
+
+    // =========================================================================
     // Ephemeral Loopback Mock Server (proc_open, zero ext-pcntl dependency)
     // =========================================================================
 
@@ -2740,7 +3844,7 @@ PHP;
     {
         return json_encode(
             $data,
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
         );
     }
 

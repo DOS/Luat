@@ -208,6 +208,12 @@ php sdks/php/bin/dos-law-check doctor --offline --json
 php sdks/php/bin/dos-law-check templates --validate-id curated:hop-dong-lao-dong --json
 php sdks/php/bin/dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
 DOS_API_KEY="dos_sk_..." php sdks/php/bin/dos-law-check catalog --q "hóa đơn điện tử" --limit 5
+
+# Vietnam HS Code & FTA Tariff CLI (offline --normalize & --mock + live REST):
+php sdks/php/bin/dos-law-check hs --normalize 8471.30.20 --json
+php sdks/php/bin/dos-law-check hs search "máy tính xách tay" --mock --json
+php sdks/php/bin/dos-law-check hs detail 0901.21.10 --regime EVFTA --mock --json
+php sdks/php/bin/dos-law-check hs calc 0901.21.10 --cif 10000 --currency USD --exchange-rate 25400 --regime EVFTA --mock --json
 ```
 
 - **Security:** Automatically redacts `dos_sk_...`, `Authorization: Bearer ...`, `X-API-Key: ...`, and `DOS_API_KEY` values across both stdout and stderr; enforces `https://` for all non-loopback URLs; rejects `catalog --q` > 160 characters pre-HTTP (exit code `2`) and emits a degraded-mode warning to stderr when `degraded === true`.
