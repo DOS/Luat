@@ -882,6 +882,42 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
  * @return {Array<Array<string>>|string} Bảng bóc tách thuế nhập khẩu, SCT, VAT, tổng thuế và giá vốn VND.
  * @customfunction
  */
+function parseStrictSpreadsheetNumber_(rawValue, label) {
+  let unwrapped = rawValue;
+  if (Array.isArray(unwrapped)) {
+    unwrapped = unwrapped.length > 0 && Array.isArray(unwrapped[0]) ? unwrapped[0][0] : unwrapped[0];
+  }
+  if (typeof unwrapped === 'number') {
+    if (!Number.isFinite(unwrapped)) {
+      return { ok: false, message: 'Lỗi tham số ' + label + ': phải là số hữu hạn.' };
+    }
+    return { ok: true, value: unwrapped };
+  }
+  const text = unwrapped === null || unwrapped === undefined ? '' : String(unwrapped).trim();
+  if (!text) {
+    return { ok: false, message: 'Thiếu tham số ' + label + '.' };
+  }
+  if (text.indexOf(',') !== -1 || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+    return {
+      ok: false,
+      message:
+        'Lỗi tham số ' +
+        label +
+        ': chứa dấu phân cách hàng nghìn mơ hồ ("' +
+        text +
+        '"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).',
+    };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n)) {
+    return { ok: false, message: 'Lỗi tham số ' + label + ': giá trị không hợp lệ ("' + text + '").' };
+  }
+  return { ok: true, value: n };
+}
+
 function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regime, asOfDate) {
   const hsCheck = normalizeHsCodeInput(hsCode);
   if (!hsCheck.ok) {
@@ -889,7 +925,11 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
   }
   const code = hsCheck.value;
 
-  const parsedCif = Number(normalizeCellString_(cifValue));
+  const cifParsed = parseStrictSpreadsheetNumber_(cifValue, 'cifValue');
+  if (!cifParsed.ok) {
+    return escapeSpreadsheetFormula_(cifParsed.message);
+  }
+  const parsedCif = cifParsed.value;
   if (!Number.isFinite(parsedCif) || parsedCif <= 0 || parsedCif > 1000000000000000) {
     return escapeSpreadsheetFormula_(
       'Lỗi tham số cifValue: Trị giá CIF phải là số dương (> 0 và <= 1e15).'
@@ -903,17 +943,32 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
     );
   }
 
-  const rawRate = normalizeCellString_(exchangeRateVnd);
+  const hasRateArg =
+    typeof exchangeRateVnd === 'number' ||
+    (exchangeRateVnd !== undefined && exchangeRateVnd !== null && normalizeCellString_(exchangeRateVnd) !== '');
   let parsedRate = null;
   if (cleanCurrency === 'USD') {
-    parsedRate = rawRate === '' ? NaN : Number(rawRate);
+    if (!hasRateArg) {
+      return escapeSpreadsheetFormula_(
+        'Lỗi tham số exchangeRateVnd: Khi currency="USD", bắt buộc truyền tỷ giá exchange_rate_vnd > 0 (vd: 25500).'
+      );
+    }
+    const rateParsed = parseStrictSpreadsheetNumber_(exchangeRateVnd, 'exchangeRateVnd');
+    if (!rateParsed.ok) {
+      return escapeSpreadsheetFormula_(rateParsed.message);
+    }
+    parsedRate = rateParsed.value;
     if (!Number.isFinite(parsedRate) || parsedRate <= 0 || parsedRate > 1000000000) {
       return escapeSpreadsheetFormula_(
         'Lỗi tham số exchangeRateVnd: Khi currency="USD", bắt buộc truyền tỷ giá exchange_rate_vnd > 0 (vd: 25500).'
       );
     }
-  } else if (rawRate !== '') {
-    parsedRate = Number(rawRate);
+  } else if (hasRateArg) {
+    const rateParsed = parseStrictSpreadsheetNumber_(exchangeRateVnd, 'exchangeRateVnd');
+    if (!rateParsed.ok) {
+      return escapeSpreadsheetFormula_(rateParsed.message);
+    }
+    parsedRate = rateParsed.value;
     if (!Number.isFinite(parsedRate) || parsedRate <= 0 || parsedRate > 1000000000) {
       return escapeSpreadsheetFormula_(
         'Lỗi tham số exchangeRateVnd: Tỷ giá quy đổi phải là số dương (> 0).'
@@ -1011,7 +1066,7 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
       'Thuế TTĐB / SCT (VND)',
       toNumericCell(calc.sct_vnd, 0),
       escapeSpreadsheetFormula_(
-        calc.sct_rate_pct !== null && calc.sct_rate_pct !== undefined ? String(calc.sct_rate_pct) + '%' : '0%'
+        calc.sct_rate_pct !== null && calc.sct_rate_pct !== undefined ? String(calc.sct_rate_pct) + '%' : 'N/A'
       ),
     ],
     [

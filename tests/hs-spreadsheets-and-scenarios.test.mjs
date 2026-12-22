@@ -423,6 +423,15 @@ describe("Google Sheets HS/FTA tariff formulas & guards (examples/google-sheets/
     assert.ok(missingRateErr.includes("exchange_rate_vnd"));
     assert.equal(fetchCalls.length, callsBefore, "Must not call HTTP when USD lacks exchange_rate_vnd");
 
+    // 3b. Reject locale-ambiguous text separators ("10.000", "25.500") before HTTP
+    const badCifText = sandbox.DOS_LAW_HS_CALCULATE("09012110", "10.000", "VND", "", "MFN", "2026-01-01");
+    assert.equal(typeof badCifText, "string");
+    assert.ok(badCifText.includes("10.000"));
+    const badRateText = sandbox.DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", "25.500", "EVFTA", "2026-01-01");
+    assert.equal(typeof badRateText, "string");
+    assert.ok(badRateText.includes("25.500"));
+    assert.equal(fetchCalls.length, callsBefore);
+
     // 4. Valid USD calculate call returns numeric landed cost breakdown (SUM-compatible) + disclaimer
     const calcRows = sandbox.DOS_LAW_HS_CALCULATE(
       "0901.21.10",
@@ -849,6 +858,47 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     );
     assert.equal(detailSingle.ok, true);
     assert.ok(detailSingle.message.includes("EVFTA"));
+
+    // 2b. Single-item hs_calculate validates strict numbers and succeeds on valid pipe-delimited input
+    const calcSingleOk = await sandbox.main(
+      wb.workbook,
+      "runtime-key-123",
+      "hs_calculate",
+      "09012110|10000|USD|25500|EVFTA",
+      "2026-01-01"
+    );
+    assert.equal(calcSingleOk.ok, true);
+    assert.ok(calcSingleOk.message.includes("280500000"));
+
+    const calcSingleBad = await sandbox.main(
+      wb.workbook,
+      "runtime-key-123",
+      "hs_calculate",
+      "09012110|10.000|USD|25.500|EVFTA",
+      "2026-01-01"
+    );
+    assert.equal(calcSingleBad.ok, false);
+    assert.ok(calcSingleBad.message.includes("10.000"));
+
+    // 2c. CIF (USD) header infers USD (requiring exchange rate) and dropped leading-zero digits fail instead of searching
+    const usdHeaderWb = makeMockWorkbook(
+      ["Mã HS", "CIF (USD)", "Tỷ giá", "Biểu thuế"],
+      [
+        ["09012110", 10000, "", "EVFTA"],
+        ["901", "", "", ""],
+      ]
+    );
+    const usdHeaderRes = await sandbox.main(
+      usdHeaderWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(usdHeaderRes.ok, false);
+    assert.equal(usdHeaderRes.errorRows, 2);
+    assert.ok(usdHeaderWb.grid[1][8].includes("exchange_rate_vnd"));
+    assert.equal(usdHeaderWb.grid[2][5], "Lỗi mã HS");
 
     // 3. Mid-batch HTTP 429 stops early and preserves pre-filled output cells on remaining rows
     let rlCalls = 0;

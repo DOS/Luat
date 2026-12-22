@@ -2687,7 +2687,8 @@ export async function lookupHsTariffBatch(
   for (const row of rowList) {
     const hsCodeRaw = String(row?.hsCode ?? row?.hs_code ?? "").trim();
     const queryRaw = String(row?.query ?? row?.input ?? "").trim();
-    const cifRaw = String(row?.cifValue ?? row?.cif_value ?? "").trim();
+    const cifVal = row?.cifValue ?? row?.cif_value;
+    const cifRaw = String(cifVal ?? "").trim();
     const regimeRaw = String(row?.regime ?? "").trim();
     const asOfRaw = String(row?.asOf ?? row?.as_of ?? row?.asOfDate ?? "").trim() || defaultAsOfDate;
 
@@ -2708,7 +2709,7 @@ export async function lookupHsTariffBatch(
     if (cifRaw !== "") {
       res = await tinhThueNhapKhauHs({
         hsCode: hsCodeRaw || queryRaw,
-        cifValue: cifRaw,
+        cifValue: cifVal,
         currency: row?.currency ?? "VND",
         exchangeRateVnd: row?.exchangeRateVnd ?? row?.exchange_rate_vnd ?? "",
         regime: regimeRaw || "MFN",
