@@ -950,6 +950,51 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     assert.equal(dateFirstRes.ok, true);
     assert.equal(capturedBodies[capturedBodies.length - 1].as_of, "2025-06-15");
 
+    // 2e. CIF ($) header and cell formatted as "$10,000.00" (raw value 10000) infer USD and require exchange rate
+    const dollarHeaderWb = makeMockWorkbook(
+      ["Mã HS", "CIF ($)"],
+      [["09012110", 10000]]
+    );
+    const dollarHeaderRes = await sandbox.main(
+      dollarHeaderWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(dollarHeaderRes.ok, false);
+    assert.ok(dollarHeaderWb.grid[1][6].includes("exchange_rate_vnd"));
+
+    // Simulate Excel formatted display text "$10,000.00" with raw numeric getValues() = 10000
+    const formattedCellWb = makeMockWorkbook(["Mã HS", "CIF"], [["09012110", 10000]]);
+    const origSheet = formattedCellWb.workbook.getActiveWorksheet();
+    const origGetRangeByIndexes = origSheet.getRangeByIndexes;
+    origSheet.getRangeByIndexes = (r0, c0, rc, cc) => {
+      const rng = origGetRangeByIndexes(r0, c0, rc, cc);
+      const origGetTexts = rng.getTexts;
+      rng.getTexts = () =>
+        origGetTexts().map((row, ri) =>
+          row.map((val, ci) => (r0 + ri === 1 && c0 + ci === 1 ? "$10,000.00" : val))
+        );
+      return rng;
+    };
+    const origTable = origSheet.getTables()[0];
+    const origDataRange = origTable.getRangeBetweenHeaderAndTotal;
+    origTable.getRangeBetweenHeaderAndTotal = () => {
+      const rng = origDataRange();
+      rng.getTexts = () => [["09012110", "$10,000.00"]];
+      return rng;
+    };
+    const formattedCellRes = await sandbox.main(
+      formattedCellWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(formattedCellRes.ok, false);
+    assert.ok(formattedCellWb.grid[1][6].includes("exchange_rate_vnd"));
+
     // 2c. CIF (USD) header infers USD (requiring exchange rate) and dropped leading-zero digits fail instead of searching
     const usdHeaderWb = makeMockWorkbook(
       ["Mã HS", "CIF (USD)", "Tỷ giá", "Biểu thuế"],

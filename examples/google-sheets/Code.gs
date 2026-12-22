@@ -1001,6 +1001,22 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
   }
 
   const calc = apiResult.data || {};
+  const requiredNumFields = [
+    'cif_value_vnd',
+    'import_duty_vnd',
+    'sct_vnd',
+    'vat_vnd',
+    'total_tax_vnd',
+    'landed_cost_vnd',
+  ];
+  for (let f = 0; f < requiredNumFields.length; f += 1) {
+    const k = requiredNumFields[f];
+    if (typeof calc[k] !== 'number' || !Number.isFinite(calc[k])) {
+      return escapeSpreadsheetFormula_(
+        'Lỗi phản hồi API: Thiếu hoặc sai trường số tiền bắt buộc (' + k + ') từ /hs-codes/calculate.'
+      );
+    }
+  }
   const toNumericCell = function (val, fallback) {
     const n = Number(val);
     return Number.isFinite(n) ? n : fallback;

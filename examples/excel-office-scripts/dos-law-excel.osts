@@ -1685,10 +1685,33 @@ async function tinhThueNhapKhauHs(
   }
 
   const calc = res.data || {};
+  const requiredNumFields = [
+    "cif_value_vnd",
+    "import_duty_vnd",
+    "sct_vnd",
+    "vat_vnd",
+    "total_tax_vnd",
+    "landed_cost_vnd",
+  ];
+  for (const field of requiredNumFields) {
+    if (typeof calc[field] !== "number" || !Number.isFinite(calc[field])) {
+      const errMsg = `Lỗi phản hồi API: Thiếu hoặc sai trường số tiền bắt buộc (${field}) từ /hs-codes/calculate.`;
+      return {
+        ok: false,
+        status: res.status,
+        canonicalUri: "",
+        statusVi: "Lỗi phản hồi API",
+        validRangeText: "",
+        officialUrl: "",
+        notes: escapeSpreadsheetFormula_(errMsg),
+        summary: escapeSpreadsheetFormula_(errMsg),
+      };
+    }
+  }
   const regimeOut = String(calc.regime ?? built.payload.regime);
   const coFormOut = String(calc.co_form ?? "");
-  const totalTaxVnd = Number(calc.total_tax_vnd ?? 0);
-  const landedCostVnd = Number(calc.landed_cost_vnd ?? 0);
+  const totalTaxVnd = calc.total_tax_vnd as number;
+  const landedCostVnd = calc.landed_cost_vnd as number;
   const summary =
     `${String(calc.code_formatted ?? calc.hs_code ?? built.payload.hs_code)} (${regimeOut}` +
     `${coFormOut ? `, C/O ${coFormOut}` : ""}) | CIF: ${Number(calc.cif_value_vnd ?? 0)} VND ` +
@@ -1726,6 +1749,54 @@ async function lookupHsTariffBatch(
   tableName: string = ""
 ): Promise<ScriptRunResult> {
   const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+
+  // Validate HS input column BEFORE calling resolveBatchColumns_() so a failed run
+  // never mutates the user's worksheet by adding output columns.
+  const reservedOutputSet = new Set([
+    "canonical uri",
+    "canonical uri (chuan hoa)",
+    "node_uri",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
+    "khoang hieu luc",
+    "valid_range",
+    "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
+    "nguon chinh thuc",
+    "official_url",
+    "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
+  ]);
+  const initialInputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!reservedOutputSet.has(normalizeHeader_(ctx.headers[i]))) {
+      initialInputPool.push(i);
+    }
+  }
+  let hsInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+    "ma hs",
+    "hs_code",
+    "hs code",
+    "hs",
+  ]);
+  if (hsInputCol < 0) {
+    hsInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+      "ma hang",
+      "mo ta hang hoa",
+      "tu khoa hs",
+      "trich dan / uri",
+      "truy van",
+      "query",
+    ]);
+  }
+  if (hsInputCol < 0) {
+    throw new Error(
+      `Không tìm thấy cột Mã HS / từ khóa (vd: "Mã HS", "HS Code", "hs_code") trong bảng ${ctx.targetName}.`
+    );
+  }
+
   const cols = resolveBatchColumns_(ctx);
 
   const nonOutputPool: number[] = [];
@@ -1733,23 +1804,6 @@ async function lookupHsTariffBatch(
     if (cols.outputColIndices.indexOf(i) === -1) {
       nonOutputPool.push(i);
     }
-  }
-  const hsInputCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, [
-    "ma hs",
-    "hs_code",
-    "hs code",
-    "hs",
-    "ma hang",
-    "mo ta hang hoa",
-    "tu khoa hs",
-    "trich dan / uri",
-    "truy van",
-    "query",
-  ]);
-  if (hsInputCol < 0) {
-    throw new Error(
-      `Không tìm thấy cột Mã HS / từ khóa (vd: "Mã HS", "HS Code", "hs_code") trong bảng ${ctx.targetName}.`
-    );
   }
   const paramPool = nonOutputPool.filter((i) => i !== hsInputCol);
   const cifCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["cif", "cif_value", "tri gia cif"]);
@@ -1770,23 +1824,7 @@ async function lookupHsTariffBatch(
   ]);
 
   const cifHeaderRaw = cifCol >= 0 ? String(ctx.headers[cifCol] ?? "") : "";
-  const cifHeaderNorm = cifCol >= 0 ? normalizeHeader_(cifHeaderRaw) : "";
-  const headerHasUsd = /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(cifHeaderNorm);
-  const headerHasVnd = /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(cifHeaderNorm);
-  const headerHasUnsupportedCurrency =
-    /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb)(?:$|[^a-z0-9])/.test(
-      cifHeaderNorm
-    ) || /[€£¥₩]/.test(cifHeaderRaw);
-  const headerCurrency: "" | "USD" | "VND" | "AMBIGUOUS" | "UNSUPPORTED" =
-    headerHasUnsupportedCurrency
-      ? "UNSUPPORTED"
-      : headerHasUsd && headerHasVnd
-        ? "AMBIGUOUS"
-        : headerHasUsd
-          ? "USD"
-          : headerHasVnd
-            ? "VND"
-            : "";
+  const headerCurrency = detectCurrencyHint_(cifHeaderRaw);
 
   // Read raw cell values via getValues() when available so formatted numeric cells (e.g. "10.000" or "25.500")
   // preserve their exact numeric values instead of locale-formatted strings.
@@ -1834,10 +1872,22 @@ async function lookupHsTariffBatch(
     processedRows += 1;
     let res: LawRowResult;
     if (hasCif) {
+      const cellCurrency = detectCurrencyHint_(cifText);
       let effectiveCurrency = currencyRaw;
       let currencyErr = "";
       if (!effectiveCurrency) {
-        if (headerCurrency === "USD" || headerCurrency === "VND") {
+        if (cellCurrency === "UNSUPPORTED" || cellCurrency === "AMBIGUOUS") {
+          currencyErr =
+            'Ô trị giá CIF chứa ký hiệu/mã tiền tệ không hỗ trợ hoặc mơ hồ (chỉ hỗ trợ "USD" hoặc "VND").';
+        } else if (
+          (cellCurrency === "USD" || cellCurrency === "VND") &&
+          (headerCurrency === "USD" || headerCurrency === "VND") &&
+          cellCurrency !== headerCurrency
+        ) {
+          currencyErr = `Xung đột tiền tệ giữa tiêu đề cột CIF (${headerCurrency}) và định dạng ô CIF (${cellCurrency}).`;
+        } else if (cellCurrency === "USD" || cellCurrency === "VND") {
+          effectiveCurrency = cellCurrency;
+        } else if (headerCurrency === "USD" || headerCurrency === "VND") {
           effectiveCurrency = headerCurrency;
         } else if (headerCurrency === "UNSUPPORTED" || headerCurrency === "AMBIGUOUS") {
           currencyErr =
@@ -1853,6 +1903,11 @@ async function lookupHsTariffBatch(
         effectiveCurrency !== headerCurrency
       ) {
         currencyErr = `Xung đột tiền tệ giữa tiêu đề cột CIF (${headerCurrency}) và cột tiền tệ (${effectiveCurrency}).`;
+      } else if (
+        (cellCurrency === "USD" || cellCurrency === "VND") &&
+        effectiveCurrency !== cellCurrency
+      ) {
+        currencyErr = `Xung đột tiền tệ giữa định dạng ô CIF (${cellCurrency}) và cột tiền tệ (${effectiveCurrency}).`;
       }
 
       const cifParsed = parseStrictSpreadsheetNumber_(cifRawVal, "Trị giá CIF (cif_value)");
@@ -2983,6 +3038,31 @@ function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
     out = out.split(extraSecret).join("[REDACTED]");
   }
   return out;
+}
+
+function detectCurrencyHint_(
+  rawText: string
+): "" | "USD" | "VND" | "AMBIGUOUS" | "UNSUPPORTED" {
+  const raw = String(rawText ?? "");
+  const norm = normalizeHeader_(raw);
+  const hasUnsupportedDollarPrefix = /(?:^|[^a-z])(?:au?|ca?|sg?|hk|nz|nt|tw|mx|r)\$/i.test(raw);
+  const hasUnsupportedSymbol = /[€£¥₩]/.test(raw);
+  const hasUnsupportedCode =
+    /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb)(?:$|[^a-z0-9])/.test(norm);
+  if (hasUnsupportedDollarPrefix || hasUnsupportedSymbol || hasUnsupportedCode) {
+    return "UNSUPPORTED";
+  }
+  const hasUsd =
+    /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(norm) ||
+    /(?:^|[^a-z])us\$/i.test(raw) ||
+    /(?:^|[^a-z$])\$(?!\$)/i.test(raw);
+  const hasVnd = /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(norm) || raw.indexOf("₫") !== -1;
+  if (hasUsd && hasVnd) {
+    return "AMBIGUOUS";
+  }
+  if (hasUsd) return "USD";
+  if (hasVnd) return "VND";
+  return "";
 }
 
 function parseStrictSpreadsheetNumber_(

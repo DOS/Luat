@@ -2635,14 +2635,35 @@ export async function tinhThueNhapKhauHs({
   }
 
   const calc = apiRes.data || {};
+  for (const field of [
+    "cif_value_vnd",
+    "import_duty_vnd",
+    "sct_vnd",
+    "vat_vnd",
+    "total_tax_vnd",
+    "landed_cost_vnd",
+  ]) {
+    if (typeof calc[field] !== "number" || !Number.isFinite(calc[field])) {
+      const errMsg = `Lỗi phản hồi API: Thiếu hoặc sai trường số tiền bắt buộc (${field}) từ /hs-codes/calculate.`;
+      return {
+        ok: false,
+        status: apiRes.status,
+        hsCode: built.payload.hs_code,
+        statusVi: "Lỗi phản hồi API",
+        notes: escapeSpreadsheetFormula(errMsg),
+        summary: escapeSpreadsheetFormula(errMsg),
+        disclaimer: NON_ADVICE_DISCLAIMER,
+      };
+    }
+  }
   const regimeOut = String(calc.regime ?? built.payload.regime);
   const coFormOut = String(calc.co_form ?? "");
-  const importDutyVnd = Number(calc.import_duty_vnd ?? 0);
-  const sctVnd = Number(calc.sct_vnd ?? 0);
-  const vatVnd = Number(calc.vat_vnd ?? 0);
-  const totalTaxVnd = Number(calc.total_tax_vnd ?? 0);
-  const landedCostVnd = Number(calc.landed_cost_vnd ?? 0);
-  const cifValueVnd = Number(calc.cif_value_vnd ?? 0);
+  const importDutyVnd = calc.import_duty_vnd;
+  const sctVnd = calc.sct_vnd;
+  const vatVnd = calc.vat_vnd;
+  const totalTaxVnd = calc.total_tax_vnd;
+  const landedCostVnd = calc.landed_cost_vnd;
+  const cifValueVnd = calc.cif_value_vnd;
 
   const summary =
     `${calc.code_formatted || calc.hs_code || built.payload.hs_code} (${regimeOut}` +
