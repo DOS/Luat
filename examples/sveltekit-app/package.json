@@ -1,6 +1,6 @@
 {
   "name": "sveltekit-dos-law-app",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "private": true,
   "description": "Zero-dependency SvelteKit 2 full-stack Vietnamese Legal AI starter powered by @dos.ai/law and https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",
@@ -14,7 +14,7 @@
     "start:preview": "node --experimental-strip-types src/preview-server.ts"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.34.0"
+    "@dos.ai/law": "^0.35.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

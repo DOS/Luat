@@ -2,21 +2,21 @@
 
 **Vietnamese Legal Intelligence Infrastructure for Humans, Enterprises & AI Agents.**
 
-Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.34.0`, `Apache-2.0`)**.
+Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.35.0`, `Apache-2.0`)**.
 
 - **For Humans — [Luat.app](https://luat.app):** Free Vietnamese legal search portal with structured articles, point-in-time effectiveness timelines, version diffs, official Supreme People's Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms (*Biểu mẫu pháp lý*), and Business & E-Invoice Vendor Risk verification.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp):** Unified DOS Gateway providing **REST API v1** (`https://api.dos.ai/v1/law`), **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`), and `HMAC-SHA256` signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1**.
 
 ---
 
-## Ecosystem at a Glance (`v0.34.0`)
+## Ecosystem at a Glance (`v0.35.0`)
 
 | Surface | Coverage | Start Here |
 |---|---|---|
 | **REST API v1** | **35 REST operations across 32 paths** (`OpenAPI 3.1.0`) | [REST API v1 Overview](ecosystem/rest-api-v1.md) |
 | **Remote MCP Server** | **20 structured MCP tools** (`MCP 2025-03-26`, Streamable HTTP + `DOS.Me` OAuth 2.1) | [MCP Server Tool Reference](mcp-tools.md) |
 | **Zero-Dependency SDKs** | **7 zero-dep SDKs** (TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust) + `dos-law-check` CLI across **all 7/7 SDKs** | [Zero-Dependency SDKs](ecosystem/sdks.md) |
-| **AI Connectors & Agent Skills** | **10 Agent Skills** (`npx skills add DOS/Luat`), 13 local MCP clients, Claude Code Plugin, AI Rule Packs, OpenAI Apps & Gemini Extensions | [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md) |
+| **AI Connectors & Agent Skills** | **11 Agent Skills** (`npx skills add DOS/Luat`), 13 local MCP clients, Claude Code Plugin, AI Rule Packs, OpenAI Apps & Gemini Extensions | [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md) |
 | **No-Code & CI/CD Automation** | **4 No-Code platforms** (n8n, Make.com, Zapier, Dify & Flowise AI builders) + **3 reusable GitHub Actions** + `pre-commit` hook | [Automation & Workflows](ecosystem/automation-workflows.md) |
 | **Full-Stack Web App Starters** | **5 Full-Stack Web Frameworks** (Next.js App Router, Nuxt 3/4 Nitro, SvelteKit 2, FastAPI, Django 5 — 6 canonical routes, server-only `DOS_API_KEY`, raw-body HMAC + replay cache, drop-in `adapters/*.example`) | [Full-Stack Web App Starters](ecosystem/web-starters.md) |
 | **Mobile & Edge Runtime Starters** | **4 Mobile & Edge Platforms** (React Native / Expo, Flutter / Dart 3, Cloudflare Workers, Deno Deploy — zero-3P-dep Mobile BFF `dos_sk_` guards & pure Web Crypto `crypto.subtle` edge BFFs/webhooks) | [Mobile & Edge Runtime Starters](ecosystem/mobile-and-edge.md) |

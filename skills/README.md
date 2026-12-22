@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.34.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.35.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnam HS Code & FTA Tariff lookup, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
 
 ## Included Skills
 
@@ -18,12 +18,13 @@ Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed arou
 | **`vn-regulatory-impact`** | [`vn-regulatory-impact/SKILL.md`](./vn-regulatory-impact/SKILL.md) | `assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness` | Deterministic before-vs-after regulatory impact assessment with `#11148` fail-closed `impact_basis` checks, strict `operative_amending_acts` vs `VBHN` (`consolidated_source_doc_*`) separation, immutable `version_id` citations, and `human_review_required: true` |
 | **`vn-precedent-research`** | [`vn-precedent-research/SKILL.md`](./vn-precedent-research/SKILL.md) | `search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, `verify_citation` | Official Vietnamese Supreme People's Court Precedents (*Án lệ TANDTC*) research enforcing `status` (`active`/`superseded`/`revoked`), official `https://anle.toaan.gov.vn/` `source_url`, and statutory `legal_bases` verification via `verify_citation` + `version_id` |
 | **`vn-legal-templates`** | [`vn-legal-templates/SKILL.md`](./vn-legal-templates/SKILL.md) | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation` | Official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) discovery and verification enforcing point-in-time `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn` URL checks, and statutory `legal_bases` verification via `verify_citation` + `version_id` |
+| **`vn-hs-tariff`** | [`vn-hs-tariff/SKILL.md`](./vn-hs-tariff/SKILL.md) | `search_hs_codes`, `get_hs_tariff`, `check_effectiveness`, `verify_citation` | Vietnam HS nomenclature (2/4/6/8-digit) & 21-regime FTA tariff lookup (MFN/VAT/SCT + 16 FTAs: ATIGA, EVFTA, CPTPP, RCEP, UKVFTA, ACFTA, AKFTA, etc.), C/O form reminders, `POST /hs-codes/calculate` landed-cost estimates, strict `as_of` date & Decree provenance verification |
 
 ---
 
 ## Quick Install (`npx skills`)
 
-Install all 10 skills directly from `DOS/Luat`:
+Install all 11 skills directly from `DOS/Luat`:
 
 ```bash
 # List available skills in DOS/Luat
@@ -31,7 +32,7 @@ npx skills add DOS/Luat --list
 
 # Install all skills interactively or specify individual skills
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff
 ```
 
 ---
@@ -48,7 +49,7 @@ These skills instruct your agent to call the **20 tools** exposed by `https://ap
 
 ## Install Manually by AI Coding Client
 
-Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Project scope:** `.claude/skills/<skill-name>/SKILL.md`

@@ -1627,6 +1627,7 @@ if (existsSync(skillsDir)) {
     "vn-regulatory-impact",
     "vn-precedent-research",
     "vn-legal-templates",
+    "vn-hs-tariff",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
@@ -1819,5 +1820,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 20-tool MCP manifest, 13 MCP client configs, 35-route OpenAPI v1, 10 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 20-tool MCP manifest, 13 MCP client configs, 35-route OpenAPI v1, 11 Agent Skills, and Closed-Core boundary checks PASSED."
 );

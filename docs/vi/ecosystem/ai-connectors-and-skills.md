@@ -1,6 +1,6 @@
-# AI Connectors & 10 Agent Skills
+# AI Connectors & 11 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 20 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **10 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 20 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **11 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ---
 
@@ -35,9 +35,9 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 
 ---
 
-## 2. 10 Agent Skills Pháp lý Việt Nam
+## 2. 11 Agent Skills Pháp lý Việt Nam
 
-Cài đặt trọn bộ **10 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
+Cài đặt trọn bộ **11 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
 
 ```bash
 npx skills add DOS/Luat
@@ -57,6 +57,7 @@ Mã nguồn đầy đủ nằm tại [`skills/`](https://github.com/DOS/Luat/tre
 | 8 | **`vn-regulatory-impact`** | `assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation` | Đánh giá tác động quy định trước-sau giữa `date_a` và `date_b`, tách biệt tuyệt đối văn bản sửa đổi thi hành với VBHN, bắt buộc `human_review_required: true` |
 | 9 | **`vn-precedent-research`** | `search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, `verify_citation` | Tra cứu Án lệ TANDTC chính thức (`https://anle.toaan.gov.vn/`), bắt buộc nêu rõ `status` (`active`/`superseded`/`revoked`) và kiểm chứng lại `legal_bases` |
 | 10 | **`vn-legal-templates`** | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation` | Tra cứu và xác minh Biểu mẫu pháp lý chính thức (`https://*.gov.vn`/`vbpl.vn`/`quochoi.vn`), bắt buộc kiểm tra `effectiveness_status` theo `as_of_date` và kiểm chứng `legal_bases` |
+| 11 | **`vn-hs-tariff`** | `search_hs_codes`, `get_hs_tariff`, `check_effectiveness`, `verify_citation` | Tra cứu Mã HS (2/4/6/8 chữ số) & 21 biểu thuế XNK – 16 FTA, nhắc mẫu C/O (`co_form`), tính thuế nhập khẩu qua `POST /hs-codes/calculate`, bắt buộc mốc ngày `as_of` & kiểm chứng Nghị định gốc |
 
 ---
 
