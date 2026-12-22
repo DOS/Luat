@@ -4,6 +4,8 @@
 
 **Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), đánh giá tác động pháp lý & kiểm tra rủi ro doanh nghiệp** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 công cụ chuẩn) và REST API v1 (`https://api.dos.ai/v1/law`).
 
+> **Tuyên bố miễn trừ trách nhiệm:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+
 Thành phần đi kèm:
 - Cấu hình **Streamable HTTP MCP server** sẵn sàng (`.mcp.json`) trỏ tới `https://api.dos.ai/mcp/law` dùng biến môi trường `${DOS_API_KEY}`
 - **3 lệnh slash command kiểm soát chặt (fail-closed):**

@@ -7,6 +7,10 @@ description: Perform point-in-time Vietnamese tax, VAT, e-invoice, and filing de
 
 Research Vietnamese tax, VAT (GTGT), CIT (TNDN), PIT (TNCN), and e-invoice regulations across transition dates and query deterministic compliance deadlines via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.8.0` with `DOS_API_KEY`).
 
+> **Disclaimer / Tuyên bố miễn trừ trách nhiệm:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
+>
+> Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+
 ## Execution Safety & Temporal Rules
 
 1. **Always pin `as_of_date` (`YYYY-MM-DD`) and `period_ym` (`YYYY-MM`):** Vietnamese tax and e-invoice rules shift sharply across effective dates (for example, `2025-12-31` vs `2026-01-01` vs `2026-07-01`). Never answer without anchoring the exact tax period or transaction date.

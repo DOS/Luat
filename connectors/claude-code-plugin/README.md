@@ -4,6 +4,8 @@
 
 Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence & Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 structured tools) and REST API v1 (`https://api.dos.ai/v1/law`).
 
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
+
 Includes:
 - Pre-configured **Streamable HTTP MCP server** (`.mcp.json`) targeting `https://api.dos.ai/mcp/law` using `${DOS_API_KEY}`
 - **3 fail-closed legal slash commands:**
