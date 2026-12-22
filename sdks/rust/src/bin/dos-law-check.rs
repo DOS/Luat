@@ -18,13 +18,15 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use dos_law::{
-    is_valid_curated_template_id, is_valid_template_id, sanitize_official_gov_download_url,
-    validate_endpoint_url, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
-    DosLawMcpClientConfig, HttpRequest, HttpTransport, JsonValue, StdHttpTransport,
-    BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS, CATALOG_DOC_TYPE_INPUTS, CATALOG_QUERY_MAX_LENGTH,
-    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES,
-    JURISDICTION_SCOPES, MCP_PROTOCOL_VERSION, SDK_VERSION, TEMPLATE_SOURCE_FILTERS,
-    TEMPLATE_STATUS_FILTERS,
+    is_hs_fta_regime, is_valid_curated_template_id, is_valid_hs_chapter, is_valid_template_id,
+    normalize_hs_code_input, sanitize_official_gov_download_url, validate_endpoint_url,
+    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
+    HsCodeDetailOptions, HsCodeSearchQuery, HsTariffCalculateRequest, HttpRequest, HttpTransport,
+    JsonValue, StdHttpTransport, BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS,
+    CATALOG_DOC_TYPE_INPUTS, CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES, HS_CODE_LEVELS, HS_TARIFF_CURRENCIES,
+    HS_TARIFF_REGIMES, JURISDICTION_SCOPES, MCP_PROTOCOL_VERSION, SDK_VERSION,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_STATUS_FILTERS,
 };
 
 const DEFAULT_API_KEY_ENV: &str = "DOS_API_KEY";
@@ -49,6 +51,7 @@ Commands:
   mcp-test    Run MCP 2025-03-26 handshake, tools/list (20 tools), and safe read-only tools/call
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates
   catalog     Browse & search the Vietnamese legal document catalog (/v1/law/catalog)
+  hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
 
 Run `dos-law-check <command> --help` for subcommand options.
 
@@ -114,6 +117,25 @@ Validation:
   Query text (positional, --q, or --query) is trimmed and must be <= 160 characters.
   Conflicting query arguments or > 160 characters fail before any HTTP call with exit code 2."#;
 
+const HS_HELP: &str = r#"dos-law-check hs — Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+
+Usage:
+  dos-law-check hs --normalize <raw_code> [--json]
+  dos-law-check hs search [query] [--query <text>] [--chapter <00-99>] [--level <2|4|6|8>] [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+  dos-law-check hs detail <code> [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+  dos-law-check hs calc <code> --cif <amount> [--currency <VND|USD>] [--exchange-rate <vnd>] [--regime <MFN|EVFTA|...>] [--vat <pct>] [--sct <pct>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+
+Offline Modes (zero network, no API key required):
+  --normalize <raw_code>   Validate & normalize a raw HS code to canonical 2/4/6/8 ASCII digits (exit 0 valid, 1 invalid)
+  --mock                   Return deterministic offline fixtures for search, detail, or calc
+
+Regimes:
+  MFN, NORMAL, EXPORT, VAT, SCT, ATIGA, ACFTA, AJCEP, VJEPA, AKFTA, AANZFTA, AIFTA, VKFTA, VCFTA, VN_EAEU, CPTPP, EVFTA, UKVFTA, RCEP, AHKFTA, VIFTA
+
+Security:
+  --base-url / --endpoint enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].
+  API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key)."#;
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = run_cli(&args);
@@ -139,6 +161,7 @@ fn run_cli(args: &[String]) -> i32 {
         "mcp-test" => run_mcp_test(&args[1..]),
         "templates" => run_templates(&args[1..]),
         "catalog" => run_catalog(&args[1..]),
+        "hs" => run_hs(&args[1..]),
         other => {
             build_redactor_from_raw_args(args).stderr(&format!(
                 "Error: unknown command {other:?}. Run `dos-law-check --help` for usage."
@@ -2818,5 +2841,1362 @@ fn format_catalog_summary(resp: &JsonValue) -> String {
         }
     }
 
+    lines.join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Subcommand: hs
+// ---------------------------------------------------------------------------
+
+const HS_MOCK_AS_OF: &str = "2026-12-21";
+const HS_MOCK_UPDATED_AT: &str = "2026-12-20T00:00:00.000Z";
+const HS_INVALID_CODE_REASON: &str = "HS code must contain 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators; no Unicode digits, letters, or '..').";
+
+fn format_hs_code_digits(code: &str) -> String {
+    match code.len() {
+        2 => code.to_string(),
+        4 => format!("{}.{}", &code[..2], &code[2..4]),
+        6 => format!("{}.{}", &code[..4], &code[4..6]),
+        8 => format!("{}.{}.{}", &code[..4], &code[4..6], &code[6..8]),
+        _ => code.to_string(),
+    }
+}
+
+fn normalize_hs_code_cli(raw: &str) -> Option<String> {
+    if raw.contains("..") {
+        return None;
+    }
+    normalize_hs_code_input(raw).ok()
+}
+
+fn format_hs_num(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+fn parse_finite_f64(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val = trimmed.parse::<f64>().ok()?;
+    if val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+fn has_normalize_flag(args: &[String]) -> bool {
+    for tok in args {
+        if tok == "--" {
+            break;
+        }
+        if tok == "--normalize" || tok.starts_with("--normalize=") {
+            return true;
+        }
+    }
+    false
+}
+
+fn resolve_hs_base_url(parsed: &ParsedArgs) -> Result<String, String> {
+    let base_flag = parsed.last_flag("base-url");
+    let endpoint_flag = parsed.last_flag("endpoint");
+    if let (Some(b), Some(e)) = (base_flag, endpoint_flag) {
+        if b.trim() != e.trim() {
+            return Err(
+                "Error: conflicting --base-url and --endpoint values supplied; pass only one."
+                    .to_string(),
+            );
+        }
+    }
+    let raw = base_flag.or(endpoint_flag).unwrap_or(DEFAULT_BASE_URL);
+    validate_endpoint_url(raw, "base_url").map_err(|e| format!("Error: {e}"))
+}
+
+fn run_hs(args: &[String]) -> i32 {
+    if args.is_empty() || wants_help(args) || args[0] == "help" {
+        println!("{HS_HELP}");
+        return EXIT_OK;
+    }
+
+    if has_normalize_flag(args) {
+        return run_hs_normalize(args);
+    }
+
+    let subcommand = args[0].as_str();
+    if subcommand.starts_with('-') {
+        build_redactor_from_raw_args(args).stderr(
+            "Error: hs requires a subcommand (search, detail, calc) or --normalize <raw_code>.",
+        );
+        return EXIT_USAGE;
+    }
+
+    match subcommand {
+        "search" => run_hs_search(&args[1..]),
+        "detail" => run_hs_detail(&args[1..]),
+        "calc" => run_hs_calc(&args[1..]),
+        other => {
+            build_redactor_from_raw_args(args).stderr(&format!(
+                "Error: unknown hs subcommand {other:?}. Expected search, detail, calc, or --normalize <raw_code>."
+            ));
+            EXIT_USAGE
+        }
+    }
+}
+
+fn run_hs_normalize(args: &[String]) -> i32 {
+    let parsed = match parse_args(args, "hs --normalize", &["normalize"], &["json"]) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_raw_args(args);
+    if !parsed.positional.is_empty() {
+        io.stderr(&format!(
+            "Error: --normalize cannot be combined with subcommand {:?}.",
+            parsed.positional[0]
+        ));
+        return EXIT_USAGE;
+    }
+    let raw_code = parsed.last_flag("normalize").unwrap_or("");
+    let as_json = parsed.has_bool("json");
+
+    match normalize_hs_code_cli(raw_code) {
+        Some(normalized) => {
+            if as_json {
+                let payload = json_obj(vec![
+                    ("valid", JsonValue::Bool(true)),
+                    ("input", JsonValue::from(raw_code)),
+                    ("code", JsonValue::from(normalized.as_str())),
+                    (
+                        "code_formatted",
+                        JsonValue::from(format_hs_code_digits(&normalized)),
+                    ),
+                    ("level", JsonValue::from(normalized.len() as i64)),
+                    ("chapter", JsonValue::from(&normalized[..2])),
+                ]);
+                io.stdout(&to_pretty_json(&payload));
+            } else {
+                io.stdout(&normalized);
+            }
+            EXIT_OK
+        }
+        None => {
+            if as_json {
+                let payload = json_obj(vec![
+                    ("valid", JsonValue::Bool(false)),
+                    ("input", JsonValue::from(raw_code)),
+                    ("code", JsonValue::Null),
+                    ("reason", JsonValue::from(HS_INVALID_CODE_REASON)),
+                ]);
+                io.stdout(&to_pretty_json(&payload));
+            } else {
+                io.stderr(&format!(
+                    "Error: invalid HS code {raw_code:?}. {HS_INVALID_CODE_REASON}"
+                ));
+            }
+            EXIT_FAILURE
+        }
+    }
+}
+
+fn run_hs_search(args: &[String]) -> i32 {
+    if wants_help(args) {
+        println!("{HS_HELP}");
+        return EXIT_OK;
+    }
+
+    let parsed = match parse_args(
+        args,
+        "hs search",
+        &[
+            "query",
+            "chapter",
+            "level",
+            "regime",
+            "as-of",
+            "page",
+            "limit",
+            "base-url",
+            "endpoint",
+            "api-key",
+            "api-key-env",
+        ],
+        &["json", "mock"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_parsed(&parsed);
+
+    if parsed.positional.len() > 1 {
+        io.stderr(&format!(
+            "Error: unexpected argument {:?} for hs search.",
+            parsed.positional[1]
+        ));
+        return EXIT_USAGE;
+    }
+
+    let pos_query = parsed.positional.first().map(String::as_str);
+    let flag_query = parsed.last_flag("query");
+    if pos_query.is_some() && flag_query.is_some() {
+        io.stderr("Error: specify search query either positionally or with --query, not both.");
+        return EXIT_USAGE;
+    }
+
+    let mut query = HsCodeSearchQuery::default();
+    if let Some(raw_q) = pos_query.or(flag_query) {
+        let trimmed = raw_q.trim();
+        let count = trimmed.chars().count();
+        if count == 0 || count > 200 {
+            io.stderr("Error: search query must be between 1 and 200 non-whitespace characters.");
+            return EXIT_USAGE;
+        }
+        query.q = Some(trimmed.to_string());
+    }
+
+    if let Some(raw_chapter) = parsed.last_flag("chapter") {
+        let trimmed = raw_chapter.trim();
+        if !is_valid_hs_chapter(trimmed) {
+            io.stderr("Error: --chapter must be a 2-digit ASCII HS chapter (00..99).");
+            return EXIT_USAGE;
+        }
+        query.chapter = Some(trimmed.to_string());
+    }
+
+    if let Some(raw_level) = parsed.last_flag("level") {
+        match parse_int_in_range(raw_level, 2, 8, "level") {
+            Ok(v) if HS_CODE_LEVELS.contains(&(v as u8)) => {
+                query.level = Some(v as u8);
+            }
+            _ => {
+                io.stderr("Error: --level must be one of 2, 4, 6, 8.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    if let Some(raw_regime) = parsed.last_flag("regime") {
+        if !HS_TARIFF_REGIMES.contains(&raw_regime) {
+            io.stderr(&format!(
+                "Error: invalid --regime {raw_regime:?}. Expected one of: {}.",
+                HS_TARIFF_REGIMES.join(", ")
+            ));
+            return EXIT_USAGE;
+        }
+        query.regime = Some(raw_regime.to_string());
+    }
+
+    if let Some(raw_as_of) = parsed.last_flag("as-of") {
+        match validate_iso_date(raw_as_of, "as-of") {
+            Ok(v) => query.as_of = Some(v),
+            Err(_) => {
+                io.stderr("Error: --as-of must be a valid ISO date (YYYY-MM-DD).");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    if let Some(raw_page) = parsed.last_flag("page") {
+        match parse_int_in_range(raw_page, 1, 200, "page") {
+            Ok(v) => query.page = Some(v as u32),
+            Err(_) => {
+                io.stderr("Error: --page must be an integer between 1 and 200.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    if let Some(raw_limit) = parsed.last_flag("limit") {
+        match parse_int_in_range(raw_limit, 1, 50, "limit") {
+            Ok(v) => query.limit = Some(v as u32),
+            Err(_) => {
+                io.stderr("Error: --limit must be an integer between 1 and 50.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let as_json = parsed.has_bool("json");
+    if parsed.has_bool("mock") {
+        let resp = build_mock_hs_search(&query);
+        if as_json {
+            io.stdout(&to_pretty_json(&resp));
+        } else {
+            io.stdout(&format_hs_search_summary(&resp));
+        }
+        return EXIT_OK;
+    }
+
+    let base_url = match resolve_hs_base_url(&parsed) {
+        Ok(u) => u,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let api_key = match require_api_key(&parsed) {
+        Ok(k) => k,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_FAILURE;
+        }
+    };
+
+    let client = match DosLawClient::with_config(
+        DosLawClientConfig::new(&api_key)
+            .with_base_url(&base_url)
+            .with_max_retries(0),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            io.stderr(&format!("Error: {e}"));
+            return EXIT_USAGE;
+        }
+    };
+
+    let resp = match client.search_hs_codes(&query.to_json_value()) {
+        Ok(r) => r,
+        Err(e) => {
+            io.stderr(&format_dos_error("hs search", &e));
+            return EXIT_FAILURE;
+        }
+    };
+
+    if as_json {
+        io.stdout(&to_pretty_json(&resp));
+    } else {
+        io.stdout(&format_hs_search_summary(&resp));
+    }
+    EXIT_OK
+}
+
+fn run_hs_detail(args: &[String]) -> i32 {
+    if wants_help(args) {
+        println!("{HS_HELP}");
+        return EXIT_OK;
+    }
+
+    let parsed = match parse_args(
+        args,
+        "hs detail",
+        &[
+            "regime",
+            "as-of",
+            "base-url",
+            "endpoint",
+            "api-key",
+            "api-key-env",
+        ],
+        &["json", "mock"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_parsed(&parsed);
+
+    let Some(raw_code) = parsed.positional.first() else {
+        io.stderr("Error: hs detail requires a <code> argument (e.g., 8471.30.20).");
+        return EXIT_USAGE;
+    };
+    if parsed.positional.len() > 1 {
+        io.stderr(&format!(
+            "Error: unexpected argument {:?} for hs detail.",
+            parsed.positional[1]
+        ));
+        return EXIT_USAGE;
+    }
+
+    let normalized_code = match normalize_hs_code_cli(raw_code) {
+        Some(c) => c,
+        None => {
+            io.stderr(&format!(
+                "Error: invalid HS code {raw_code:?}. Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators)."
+            ));
+            return EXIT_USAGE;
+        }
+    };
+
+    let mut opts = HsCodeDetailOptions::default();
+    if let Some(raw_regime) = parsed.last_flag("regime") {
+        if !HS_TARIFF_REGIMES.contains(&raw_regime) {
+            io.stderr(&format!(
+                "Error: invalid --regime {raw_regime:?}. Expected one of: {}.",
+                HS_TARIFF_REGIMES.join(", ")
+            ));
+            return EXIT_USAGE;
+        }
+        opts.regime = Some(raw_regime.to_string());
+    }
+
+    if let Some(raw_as_of) = parsed.last_flag("as-of") {
+        match validate_iso_date(raw_as_of, "as-of") {
+            Ok(v) => opts.as_of = Some(v),
+            Err(_) => {
+                io.stderr("Error: --as-of must be a valid ISO date (YYYY-MM-DD).");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let as_json = parsed.has_bool("json");
+    if parsed.has_bool("mock") {
+        let resp = build_mock_hs_detail(&normalized_code, &opts);
+        if as_json {
+            io.stdout(&to_pretty_json(&resp));
+        } else {
+            io.stdout(&format_hs_detail_summary(&resp));
+        }
+        return EXIT_OK;
+    }
+
+    let base_url = match resolve_hs_base_url(&parsed) {
+        Ok(u) => u,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let api_key = match require_api_key(&parsed) {
+        Ok(k) => k,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_FAILURE;
+        }
+    };
+
+    let client = match DosLawClient::with_config(
+        DosLawClientConfig::new(&api_key)
+            .with_base_url(&base_url)
+            .with_max_retries(0),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            io.stderr(&format!("Error: {e}"));
+            return EXIT_USAGE;
+        }
+    };
+
+    let resp = match client.get_hs_code_detail(&normalized_code, Some(&opts)) {
+        Ok(r) => r,
+        Err(e) => {
+            io.stderr(&format_dos_error("hs detail", &e));
+            return EXIT_FAILURE;
+        }
+    };
+
+    if as_json {
+        io.stdout(&to_pretty_json(&resp));
+    } else {
+        io.stdout(&format_hs_detail_summary(&resp));
+    }
+    EXIT_OK
+}
+
+fn run_hs_calc(args: &[String]) -> i32 {
+    if wants_help(args) {
+        println!("{HS_HELP}");
+        return EXIT_OK;
+    }
+
+    let parsed = match parse_args(
+        args,
+        "hs calc",
+        &[
+            "cif",
+            "currency",
+            "exchange-rate",
+            "regime",
+            "vat",
+            "sct",
+            "as-of",
+            "base-url",
+            "endpoint",
+            "api-key",
+            "api-key-env",
+        ],
+        &["json", "mock"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_parsed(&parsed);
+
+    let Some(raw_code) = parsed.positional.first() else {
+        io.stderr("Error: hs calc requires a <code> argument (e.g., 8471.30.20).");
+        return EXIT_USAGE;
+    };
+    if parsed.positional.len() > 1 {
+        io.stderr(&format!(
+            "Error: unexpected argument {:?} for hs calc.",
+            parsed.positional[1]
+        ));
+        return EXIT_USAGE;
+    }
+
+    let normalized_code = match normalize_hs_code_cli(raw_code) {
+        Some(c) => c,
+        None => {
+            io.stderr(&format!(
+                "Error: invalid HS code {raw_code:?}. Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators)."
+            ));
+            return EXIT_USAGE;
+        }
+    };
+
+    let Some(raw_cif) = parsed.last_flag("cif") else {
+        io.stderr("Error: hs calc requires --cif <amount>.");
+        return EXIT_USAGE;
+    };
+    let cif_value = match parse_finite_f64(raw_cif) {
+        Some(v) if v > 0.0 && v <= 1e15 => v,
+        _ => {
+            io.stderr("Error: --cif must be a finite positive number less than or equal to 1e15.");
+            return EXIT_USAGE;
+        }
+    };
+
+    let mut currency = "VND".to_string();
+    if let Some(raw_cur) = parsed.last_flag("currency") {
+        if !HS_TARIFF_CURRENCIES.contains(&raw_cur) {
+            io.stderr(&format!(
+                "Error: invalid --currency {raw_cur:?}. Expected one of: {}.",
+                HS_TARIFF_CURRENCIES.join(", ")
+            ));
+            return EXIT_USAGE;
+        }
+        currency = raw_cur.to_string();
+    }
+
+    let mut exchange_rate_vnd: Option<f64> = None;
+    if let Some(raw_rate) = parsed.last_flag("exchange-rate") {
+        match parse_finite_f64(raw_rate) {
+            Some(v) if v > 0.0 && v <= 1e9 => exchange_rate_vnd = Some(v),
+            _ => {
+                io.stderr("Error: --exchange-rate must be a finite positive number less than or equal to 1e9.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+    if currency == "USD" && exchange_rate_vnd.is_none() {
+        io.stderr("Error: --exchange-rate is required when --currency is 'USD'.");
+        return EXIT_USAGE;
+    }
+
+    let mut regime = "MFN".to_string();
+    if let Some(raw_regime) = parsed.last_flag("regime") {
+        if !HS_TARIFF_REGIMES.contains(&raw_regime) {
+            io.stderr(&format!(
+                "Error: invalid --regime {raw_regime:?}. Expected one of: {}.",
+                HS_TARIFF_REGIMES.join(", ")
+            ));
+            return EXIT_USAGE;
+        }
+        regime = raw_regime.to_string();
+    }
+
+    let mut vat_rate_pct: Option<f64> = None;
+    if let Some(raw_vat) = parsed.last_flag("vat") {
+        match parse_finite_f64(raw_vat) {
+            Some(v) if (0.0..=100.0).contains(&v) => vat_rate_pct = Some(v),
+            _ => {
+                io.stderr("Error: --vat must be a finite number between 0 and 100.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let mut sct_rate_pct: Option<f64> = None;
+    if let Some(raw_sct) = parsed.last_flag("sct") {
+        match parse_finite_f64(raw_sct) {
+            Some(v) if (0.0..=500.0).contains(&v) => sct_rate_pct = Some(v),
+            _ => {
+                io.stderr("Error: --sct must be a finite number between 0 and 500.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let mut as_of: Option<String> = None;
+    if let Some(raw_as_of) = parsed.last_flag("as-of") {
+        match validate_iso_date(raw_as_of, "as-of") {
+            Ok(v) => as_of = Some(v),
+            Err(_) => {
+                io.stderr("Error: --as-of must be a valid ISO date (YYYY-MM-DD).");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let mut req = HsTariffCalculateRequest::new(normalized_code, cif_value);
+    req.currency = Some(currency);
+    req.exchange_rate_vnd = exchange_rate_vnd;
+    req.regime = Some(regime);
+    req.vat_rate_pct = vat_rate_pct;
+    req.sct_rate_pct = sct_rate_pct;
+    req.as_of = as_of;
+
+    let as_json = parsed.has_bool("json");
+    if parsed.has_bool("mock") {
+        let resp = build_mock_hs_calc(&req);
+        if as_json {
+            io.stdout(&to_pretty_json(&resp));
+        } else {
+            io.stdout(&format_hs_calc_summary(&resp));
+        }
+        return EXIT_OK;
+    }
+
+    let base_url = match resolve_hs_base_url(&parsed) {
+        Ok(u) => u,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let api_key = match require_api_key(&parsed) {
+        Ok(k) => k,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_FAILURE;
+        }
+    };
+
+    let client = match DosLawClient::with_config(
+        DosLawClientConfig::new(&api_key)
+            .with_base_url(&base_url)
+            .with_max_retries(0),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            io.stderr(&format!("Error: {e}"));
+            return EXIT_USAGE;
+        }
+    };
+
+    let resp = match client.calculate_hs_tariff(&req.to_json_value()) {
+        Ok(r) => r,
+        Err(e) => {
+            io.stderr(&format_dos_error("hs calc", &e));
+            return EXIT_FAILURE;
+        }
+    };
+
+    if as_json {
+        io.stdout(&to_pretty_json(&resp));
+    } else {
+        io.stdout(&format_hs_calc_summary(&resp));
+    }
+    EXIT_OK
+}
+
+struct MockHsItem {
+    code: &'static str,
+    code_formatted: &'static str,
+    parent_code: &'static str,
+    level: u8,
+    chapter: &'static str,
+    description_vi: &'static str,
+    description_en: &'static str,
+    unit_vi: &'static str,
+    unit_en: &'static str,
+    mfn_rate_pct: f64,
+    best_fta_regime: &'static str,
+    best_fta_co_form: &'static str,
+}
+
+const MOCK_HS_CATALOG: &[MockHsItem] = &[
+    MockHsItem {
+        code: "84713020",
+        code_formatted: "8471.30.20",
+        parent_code: "847130",
+        level: 8,
+        chapter: "84",
+        description_vi: "Máy tính xách tay kể cả notebook và subnotebook",
+        description_en: "Laptops including notebooks and subnotebooks",
+        unit_vi: "Cái/chiếc",
+        unit_en: "Unit",
+        mfn_rate_pct: 0.0,
+        best_fta_regime: "ATIGA",
+        best_fta_co_form: "Form D",
+    },
+    MockHsItem {
+        code: "09012110",
+        code_formatted: "0901.21.10",
+        parent_code: "090121",
+        level: 8,
+        chapter: "09",
+        description_vi: "Cà phê đã rang, chưa khử chất caffein, chưa xay",
+        description_en: "Coffee, roasted, not decaffeinated, unground",
+        unit_vi: "Kg",
+        unit_en: "Kg",
+        mfn_rate_pct: 30.0,
+        best_fta_regime: "EVFTA",
+        best_fta_co_form: "EUR.1 / REX",
+    },
+    MockHsItem {
+        code: "87032351",
+        code_formatted: "8703.23.51",
+        parent_code: "870323",
+        level: 8,
+        chapter: "87",
+        description_vi:
+            "Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc",
+        description_en: "Motor cars (sedan), cylinder capacity > 1,500 cc to 2,000 cc",
+        unit_vi: "Chiếc",
+        unit_en: "Unit",
+        mfn_rate_pct: 45.0,
+        best_fta_regime: "ATIGA",
+        best_fta_co_form: "Form D",
+    },
+];
+
+fn mock_hs_item_to_json(item: &MockHsItem) -> JsonValue {
+    json_obj(vec![
+        ("code", JsonValue::from(item.code)),
+        ("code_formatted", JsonValue::from(item.code_formatted)),
+        ("parent_code", JsonValue::from(item.parent_code)),
+        ("level", JsonValue::from(i64::from(item.level))),
+        ("chapter", JsonValue::from(item.chapter)),
+        ("description_vi", JsonValue::from(item.description_vi)),
+        ("description_en", JsonValue::from(item.description_en)),
+        ("unit_vi", JsonValue::from(item.unit_vi)),
+        ("unit_en", JsonValue::from(item.unit_en)),
+        (
+            "source_doc_uri",
+            JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+        ),
+        (
+            "source_url",
+            JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+        ),
+        (
+            "valid_range",
+            JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null]),
+        ),
+        ("mfn_rate_pct", JsonValue::Number(item.mfn_rate_pct)),
+        (
+            "mfn_rate_text",
+            JsonValue::from(format!("{}%", format_hs_num(item.mfn_rate_pct))),
+        ),
+        ("best_fta_regime", JsonValue::from(item.best_fta_regime)),
+        ("best_fta_rate_pct", JsonValue::Number(0.0)),
+        ("best_fta_rate_text", JsonValue::from("0%")),
+        ("best_fta_co_form", JsonValue::from(item.best_fta_co_form)),
+        ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+    ])
+}
+
+fn build_mock_hs_search(query: &HsCodeSearchQuery) -> JsonValue {
+    let q_lower = query.q.as_deref().map(str::to_lowercase);
+    let q_digits = query.q.as_deref().map(|s| s.replace(['.', ' '], ""));
+
+    let filtered: Vec<&MockHsItem> = MOCK_HS_CATALOG
+        .iter()
+        .filter(|item| {
+            if let Some(ref ch) = query.chapter {
+                if item.chapter != ch {
+                    return false;
+                }
+            }
+            if let Some(lvl) = query.level {
+                if item.level != lvl {
+                    return false;
+                }
+            }
+            if let Some(ref ql) = q_lower {
+                let hay = format!(
+                    "{} {} {} {}",
+                    item.code, item.code_formatted, item.description_vi, item.description_en
+                )
+                .to_lowercase();
+                let digits_match = q_digits
+                    .as_deref()
+                    .map(|d| !d.is_empty() && item.code.contains(d))
+                    .unwrap_or(false);
+                if !hay.contains(ql.as_str()) && !digits_match {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    let page = query.page.unwrap_or(1) as usize;
+    let limit = query.limit.unwrap_or(20) as usize;
+    let start = page.saturating_sub(1).saturating_mul(limit);
+    let items: Vec<JsonValue> = if start >= filtered.len() {
+        Vec::new()
+    } else {
+        filtered[start..(start + limit).min(filtered.len())]
+            .iter()
+            .map(|i| mock_hs_item_to_json(i))
+            .collect()
+    };
+
+    json_obj(vec![
+        ("items", JsonValue::Array(items)),
+        ("total", JsonValue::from(filtered.len() as i64)),
+        ("page", JsonValue::from(page as i64)),
+        ("limit", JsonValue::from(limit as i64)),
+        (
+            "as_of",
+            JsonValue::from(query.as_of.as_deref().unwrap_or(HS_MOCK_AS_OF)),
+        ),
+    ])
+}
+
+fn build_mock_hs_rates(
+    code: &str,
+    mfn_rate_pct: f64,
+    regime_filter: Option<&str>,
+) -> Vec<JsonValue> {
+    let all = vec![
+        json_obj(vec![
+            ("id", JsonValue::from(format!("rate-{code}-mfn"))),
+            ("hs_code", JsonValue::from(code)),
+            ("regime", JsonValue::from("MFN")),
+            ("rate_pct", JsonValue::Number(mfn_rate_pct)),
+            (
+                "rate_text",
+                JsonValue::from(format!("{}%", format_hs_num(mfn_rate_pct))),
+            ),
+            ("in_quota_rate_pct", JsonValue::Null),
+            ("out_quota_rate_pct", JsonValue::Null),
+            ("co_form", JsonValue::Null),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
+            (
+                "notes",
+                JsonValue::from("Preferential import tariff (MFN)."),
+            ),
+            ("effective_year", JsonValue::from(2026_i64)),
+            ("is_overlay", JsonValue::Bool(false)),
+            (
+                "valid_range",
+                JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null]),
+            ),
+            ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+        ]),
+        json_obj(vec![
+            ("id", JsonValue::from(format!("rate-{code}-evfta"))),
+            ("hs_code", JsonValue::from(code)),
+            ("regime", JsonValue::from("EVFTA")),
+            ("rate_pct", JsonValue::Number(0.0)),
+            ("rate_text", JsonValue::from("0%")),
+            ("in_quota_rate_pct", JsonValue::Null),
+            ("out_quota_rate_pct", JsonValue::Null),
+            ("co_form", JsonValue::from("EUR.1 / REX")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2022/116-2022-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612"),
+            ),
+            (
+                "notes",
+                JsonValue::from("Requires valid EUR.1 or REX self-certification."),
+            ),
+            ("effective_year", JsonValue::from(2026_i64)),
+            ("is_overlay", JsonValue::Bool(false)),
+            (
+                "valid_range",
+                JsonValue::Array(vec![
+                    JsonValue::from("2026-01-01"),
+                    JsonValue::from("2026-12-31"),
+                ]),
+            ),
+            ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+        ]),
+        json_obj(vec![
+            ("id", JsonValue::from(format!("rate-{code}-atiga"))),
+            ("hs_code", JsonValue::from(code)),
+            ("regime", JsonValue::from("ATIGA")),
+            ("rate_pct", JsonValue::Number(0.0)),
+            ("rate_text", JsonValue::from("0%")),
+            ("in_quota_rate_pct", JsonValue::Null),
+            ("out_quota_rate_pct", JsonValue::Null),
+            ("co_form", JsonValue::from("Form D")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2022/126-2022-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
+            ("notes", JsonValue::from("Requires valid ASEAN C/O Form D.")),
+            ("effective_year", JsonValue::from(2026_i64)),
+            ("is_overlay", JsonValue::Bool(false)),
+            (
+                "valid_range",
+                JsonValue::Array(vec![
+                    JsonValue::from("2026-01-01"),
+                    JsonValue::from("2026-12-31"),
+                ]),
+            ),
+            ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+        ]),
+    ];
+
+    let Some(rf) = regime_filter else {
+        return all;
+    };
+    let matched: Vec<JsonValue> = all
+        .into_iter()
+        .filter(|r| r.get_str("regime") == Some(rf))
+        .collect();
+    if !matched.is_empty() {
+        return matched;
+    }
+
+    let rate_pct = match rf {
+        "VAT" => 10.0,
+        "NORMAL" => (mfn_rate_pct * 1.5).round(),
+        _ => 0.0,
+    };
+    let co_form = if is_hs_fta_regime(rf) {
+        JsonValue::from(format!("C/O {rf}"))
+    } else {
+        JsonValue::Null
+    };
+    vec![json_obj(vec![
+        (
+            "id",
+            JsonValue::from(format!("rate-{code}-{}", rf.to_lowercase())),
+        ),
+        ("hs_code", JsonValue::from(code)),
+        ("regime", JsonValue::from(rf)),
+        ("rate_pct", JsonValue::Number(rate_pct)),
+        (
+            "rate_text",
+            JsonValue::from(format!("{}%", format_hs_num(rate_pct))),
+        ),
+        ("in_quota_rate_pct", JsonValue::Null),
+        ("out_quota_rate_pct", JsonValue::Null),
+        ("co_form", co_form),
+        (
+            "source_doc_uri",
+            JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+        ),
+        (
+            "source_url",
+            JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+        ),
+        ("notes", JsonValue::Null),
+        ("effective_year", JsonValue::from(2026_i64)),
+        ("is_overlay", JsonValue::Bool(false)),
+        (
+            "valid_range",
+            JsonValue::Array(vec![
+                JsonValue::from("2026-01-01"),
+                JsonValue::from("2026-12-31"),
+            ]),
+        ),
+        ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+    ])]
+}
+
+fn build_mock_hs_detail(code: &str, opts: &HsCodeDetailOptions) -> JsonValue {
+    let existing = MOCK_HS_CATALOG.iter().find(|i| i.code == code);
+    let level = code.len();
+    let chapter = &code[..2];
+    let formatted = format_hs_code_digits(code);
+    let mfn_rate_pct = existing.map(|e| e.mfn_rate_pct).unwrap_or(10.0);
+
+    let mut base_map = if let Some(item) = existing {
+        match mock_hs_item_to_json(item) {
+            JsonValue::Object(m) => m,
+            _ => BTreeMap::new(),
+        }
+    } else {
+        let parent = if level > 2 {
+            JsonValue::from(&code[..level - 2])
+        } else {
+            JsonValue::Null
+        };
+        match json_obj(vec![
+            ("code", JsonValue::from(code)),
+            ("code_formatted", JsonValue::from(formatted.as_str())),
+            ("parent_code", parent),
+            ("level", JsonValue::from(level as i64)),
+            ("chapter", JsonValue::from(chapter)),
+            (
+                "description_vi",
+                JsonValue::from(format!("Hàng hóa thuộc mã HS {formatted} (mock fixture)")),
+            ),
+            (
+                "description_en",
+                JsonValue::from(format!(
+                    "Goods classified under HS {formatted} (mock fixture)"
+                )),
+            ),
+            ("unit_vi", JsonValue::from("Cái/chiếc")),
+            ("unit_en", JsonValue::from("Unit")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
+            (
+                "valid_range",
+                JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null]),
+            ),
+            ("mfn_rate_pct", JsonValue::Number(10.0)),
+            ("mfn_rate_text", JsonValue::from("10%")),
+            ("best_fta_regime", JsonValue::from("EVFTA")),
+            ("best_fta_rate_pct", JsonValue::Number(0.0)),
+            ("best_fta_rate_text", JsonValue::from("0%")),
+            ("best_fta_co_form", JsonValue::from("EUR.1 / REX")),
+            ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
+        ]) {
+            JsonValue::Object(m) => m,
+            _ => BTreeMap::new(),
+        }
+    };
+
+    let rates = build_mock_hs_rates(code, mfn_rate_pct, opts.regime.as_deref());
+    let best_pref = rates
+        .iter()
+        .find(|r| r.get_str("regime") == Some("EVFTA"))
+        .or_else(|| {
+            rates
+                .iter()
+                .find(|r| r.get_str("regime").map(is_hs_fta_regime).unwrap_or(false))
+        })
+        .cloned()
+        .unwrap_or(JsonValue::Null);
+
+    let mut breadcrumb = vec![json_obj(vec![
+        ("code", JsonValue::from(chapter)),
+        ("code_formatted", JsonValue::from(chapter)),
+        ("level", JsonValue::from(2_i64)),
+        (
+            "description_vi",
+            JsonValue::from(format!("Chương {chapter}")),
+        ),
+        (
+            "description_en",
+            JsonValue::from(format!("Chapter {chapter}")),
+        ),
+    ])];
+    if level >= 4 {
+        let code4 = &code[..4];
+        let fmt4 = format_hs_code_digits(code4);
+        breadcrumb.push(json_obj(vec![
+            ("code", JsonValue::from(code4)),
+            ("code_formatted", JsonValue::from(fmt4.as_str())),
+            ("level", JsonValue::from(4_i64)),
+            ("description_vi", JsonValue::from(format!("Nhóm {fmt4}"))),
+            ("description_en", JsonValue::from(format!("Heading {fmt4}"))),
+        ]));
+    }
+
+    base_map.insert(
+        "as_of".to_string(),
+        JsonValue::from(opts.as_of.as_deref().unwrap_or(HS_MOCK_AS_OF)),
+    );
+    base_map.insert("breadcrumb".to_string(), JsonValue::Array(breadcrumb));
+    base_map.insert("children".to_string(), JsonValue::Array(Vec::new()));
+    base_map.insert("rates".to_string(), JsonValue::Array(rates));
+    base_map.insert("best_preferential_rate".to_string(), best_pref);
+    JsonValue::Object(base_map)
+}
+
+fn build_mock_hs_calc(req: &HsTariffCalculateRequest) -> JsonValue {
+    let existing = MOCK_HS_CATALOG.iter().find(|i| i.code == req.hs_code);
+    let currency = req.currency.as_deref().unwrap_or("VND");
+    let regime = req.regime.as_deref().unwrap_or("MFN");
+    let cif_value_vnd = if currency == "USD" {
+        if let Some(er) = req.exchange_rate_vnd {
+            (req.cif_value * er).round()
+        } else {
+            req.cif_value.round()
+        }
+    } else {
+        req.cif_value.round()
+    };
+
+    let base_mfn = existing.map(|e| e.mfn_rate_pct).unwrap_or(10.0);
+    let import_duty_rate_pct = match regime {
+        "MFN" => base_mfn,
+        "NORMAL" => (base_mfn * 1.5).round(),
+        _ => 0.0,
+    };
+    let import_duty_vnd = ((cif_value_vnd * import_duty_rate_pct) / 100.0).round();
+    let sct_rate_pct = req.sct_rate_pct.unwrap_or(0.0);
+    let sct_vnd = (((cif_value_vnd + import_duty_vnd) * sct_rate_pct) / 100.0).round();
+    let vat_rate_pct = req.vat_rate_pct.unwrap_or(10.0);
+    let vat_vnd = (((cif_value_vnd + import_duty_vnd + sct_vnd) * vat_rate_pct) / 100.0).round();
+    let total_tax_vnd = import_duty_vnd + sct_vnd + vat_vnd;
+    let landed_cost_vnd = cif_value_vnd + total_tax_vnd;
+
+    let co_form: Option<String> = match regime {
+        "EVFTA" => Some("EUR.1 / REX".to_string()),
+        "ATIGA" => Some("Form D".to_string()),
+        "MFN" | "NORMAL" | "EXPORT" | "VAT" | "SCT" => None,
+        other => Some(format!("C/O {other}")),
+    };
+
+    let formatted = format_hs_code_digits(&req.hs_code);
+    let desc_vi = existing
+        .map(|e| e.description_vi.to_string())
+        .unwrap_or_else(|| format!("Hàng hóa thuộc mã HS {formatted} (mock fixture)"));
+    let source_doc_uri = if regime == "EVFTA" {
+        "vn/nd/2022/116-2022-nd-cp"
+    } else {
+        "vn/nd/2023/26-2023-nd-cp"
+    };
+    let notes = match &co_form {
+        Some(co) => format!("Offline mock calculation. Preferential rate requires valid {co}."),
+        None => "Offline mock calculation.".to_string(),
+    };
+
+    json_obj(vec![
+        ("hs_code", JsonValue::from(req.hs_code.as_str())),
+        ("code_formatted", JsonValue::from(formatted.as_str())),
+        ("description_vi", JsonValue::from(desc_vi.as_str())),
+        ("regime", JsonValue::from(regime)),
+        (
+            "co_form",
+            co_form
+                .as_deref()
+                .map(JsonValue::from)
+                .unwrap_or(JsonValue::Null),
+        ),
+        (
+            "as_of",
+            JsonValue::from(req.as_of.as_deref().unwrap_or(HS_MOCK_AS_OF)),
+        ),
+        ("cif_value", JsonValue::Number(req.cif_value)),
+        ("currency", JsonValue::from(currency)),
+        (
+            "exchange_rate_vnd",
+            req.exchange_rate_vnd
+                .map(JsonValue::Number)
+                .unwrap_or(JsonValue::Null),
+        ),
+        ("cif_value_vnd", JsonValue::Number(cif_value_vnd)),
+        (
+            "import_duty_rate_pct",
+            JsonValue::Number(import_duty_rate_pct),
+        ),
+        (
+            "import_duty_rate_text",
+            JsonValue::from(format!("{}%", format_hs_num(import_duty_rate_pct))),
+        ),
+        ("import_duty_vnd", JsonValue::Number(import_duty_vnd)),
+        ("sct_rate_pct", JsonValue::Number(sct_rate_pct)),
+        ("sct_vnd", JsonValue::Number(sct_vnd)),
+        ("vat_rate_pct", JsonValue::Number(vat_rate_pct)),
+        (
+            "vat_rate_text",
+            JsonValue::from(format!("{}%", format_hs_num(vat_rate_pct))),
+        ),
+        ("vat_vnd", JsonValue::Number(vat_vnd)),
+        ("total_tax_vnd", JsonValue::Number(total_tax_vnd)),
+        ("landed_cost_vnd", JsonValue::Number(landed_cost_vnd)),
+        ("source_doc_uri", JsonValue::from(source_doc_uri)),
+        ("notes", JsonValue::from(notes.as_str())),
+    ])
+}
+
+fn json_num_display(obj: &JsonValue, key: &str) -> String {
+    match obj.get(key) {
+        Some(JsonValue::Number(n)) => format_hs_num(*n),
+        _ => "0".to_string(),
+    }
+}
+
+fn format_hs_search_summary(resp: &JsonValue) -> String {
+    let as_of = resp.get_str("as_of").unwrap_or("latest");
+    let total = resp.get_i64("total").unwrap_or(0);
+    let page = resp.get_i64("page").unwrap_or(1);
+    let limit = resp.get_i64("limit").unwrap_or(20);
+    let items = resp.get_array("items").unwrap_or(&[]);
+
+    let mut lines = vec![format!(
+        "Vietnam HS Codes (as of {as_of}) — {total} matching item(s) (page {page}, limit {limit})"
+    )];
+    if items.is_empty() {
+        lines.push(String::new());
+        lines.push("No matching HS codes found.".to_string());
+        return lines.join("\n");
+    }
+    lines.push(String::new());
+    lines.push("Items:".to_string());
+    for (idx, item) in items.iter().enumerate() {
+        let code = item.get_str("code").unwrap_or("");
+        let code_fmt = item.get_str("code_formatted").unwrap_or(code);
+        let level = item.get_i64("level").unwrap_or(0);
+        let chapter = item.get_str("chapter").unwrap_or("");
+        let desc = item.get_str("description_vi").unwrap_or("");
+        let mfn = item
+            .get_str("mfn_rate_text")
+            .map(ToString::to_string)
+            .or_else(|| match item.get("mfn_rate_pct") {
+                Some(JsonValue::Number(n)) => Some(format!("{}%", format_hs_num(*n))),
+                _ => None,
+            })
+            .unwrap_or_else(|| "n/a".to_string());
+        let fta = if let Some(reg) = item.get_str("best_fta_regime") {
+            let rate = item
+                .get_str("best_fta_rate_text")
+                .map(ToString::to_string)
+                .or_else(|| match item.get("best_fta_rate_pct") {
+                    Some(JsonValue::Number(n)) => Some(format!("{}%", format_hs_num(*n))),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "n/a".to_string());
+            let co = item
+                .get_str("best_fta_co_form")
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default();
+            format!("{reg} {rate}{co}")
+        } else {
+            "none".to_string()
+        };
+        lines.push(format!(
+            "  {}. {code_fmt} ({code}, level {level}, ch.{chapter}) — {desc}",
+            idx + 1
+        ));
+        lines.push(format!("     MFN: {mfn} | Best FTA: {fta}"));
+    }
+    lines.join("\n")
+}
+
+fn format_hs_detail_summary(detail: &JsonValue) -> String {
+    let code = detail.get_str("code").unwrap_or("");
+    let code_fmt = detail.get_str("code_formatted").unwrap_or(code);
+    let level = detail.get_i64("level").unwrap_or(0);
+    let chapter = detail.get_str("chapter").unwrap_or("");
+    let desc_vi = detail.get_str("description_vi").unwrap_or("");
+
+    let mut lines = vec![
+        format!("HS Code: {code_fmt} ({code}) — Level {level}, Chapter {chapter}"),
+        format!("Description (VI): {desc_vi}"),
+    ];
+    if let Some(desc_en) = detail.get_str("description_en") {
+        lines.push(format!("Description (EN): {desc_en}"));
+    }
+    if let Some(as_of) = detail.get_str("as_of") {
+        lines.push(format!("As of: {as_of}"));
+    }
+    if let Some(uri) = detail.get_str("source_doc_uri") {
+        lines.push(format!("Source URI: {uri}"));
+    }
+    if let Some(rates) = detail.get_array("rates") {
+        if !rates.is_empty() {
+            lines.push(String::new());
+            lines.push("Tariff Rates:".to_string());
+            for rate in rates {
+                let reg = rate.get_str("regime").unwrap_or("");
+                let label = rate
+                    .get_str("rate_text")
+                    .map(ToString::to_string)
+                    .or_else(|| match rate.get("rate_pct") {
+                        Some(JsonValue::Number(n)) => Some(format!("{}%", format_hs_num(*n))),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| "n/a".to_string());
+                let co = rate
+                    .get_str("co_form")
+                    .map(|c| format!(" | C/O: {c}"))
+                    .unwrap_or_default();
+                lines.push(format!("  - {reg}: {label}{co}"));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+fn format_hs_calc_summary(res: &JsonValue) -> String {
+    let code = res.get_str("hs_code").unwrap_or("");
+    let code_fmt = res.get_str("code_formatted").unwrap_or(code);
+    let regime = res.get_str("regime").unwrap_or("");
+    let desc = res.get_str("description_vi").unwrap_or("");
+    let currency = res.get_str("currency").unwrap_or("VND");
+    let duty_label = res
+        .get_str("import_duty_rate_text")
+        .map(ToString::to_string)
+        .or_else(|| match res.get("import_duty_rate_pct") {
+            Some(JsonValue::Number(n)) => Some(format!("{}%", format_hs_num(*n))),
+            _ => None,
+        })
+        .unwrap_or_else(|| "0%".to_string());
+    let sct_label = match res.get("sct_rate_pct") {
+        Some(JsonValue::Number(n)) => format!("{}%", format_hs_num(*n)),
+        _ => "n/a".to_string(),
+    };
+    let vat_label = res
+        .get_str("vat_rate_text")
+        .map(ToString::to_string)
+        .or_else(|| match res.get("vat_rate_pct") {
+            Some(JsonValue::Number(n)) => Some(format!("{}%", format_hs_num(*n))),
+            _ => None,
+        })
+        .unwrap_or_else(|| "n/a".to_string());
+
+    let mut lines = vec![
+        format!("HS Tariff Calculation: {code_fmt} ({code}) — Regime: {regime}"),
+        format!("Description: {desc}"),
+        format!(
+            "CIF: {} {currency} ({} VND)",
+            json_num_display(res, "cif_value"),
+            json_num_display(res, "cif_value_vnd")
+        ),
+        format!(
+            "Import Duty ({duty_label}): {} VND",
+            json_num_display(res, "import_duty_vnd")
+        ),
+        format!(
+            "SCT ({sct_label}): {} VND",
+            json_num_display(res, "sct_vnd")
+        ),
+        format!(
+            "VAT ({vat_label}): {} VND",
+            json_num_display(res, "vat_vnd")
+        ),
+        format!("Total Tax: {} VND", json_num_display(res, "total_tax_vnd")),
+        format!(
+            "Landed Cost: {} VND",
+            json_num_display(res, "landed_cost_vnd")
+        ),
+    ];
+    if let Some(co) = res.get_str("co_form") {
+        lines.push(format!("C/O Form: {co}"));
+    }
+    if let Some(uri) = res.get_str("source_doc_uri") {
+        lines.push(format!("Legal Basis: {uri}"));
+    }
+    if let Some(notes) = res.get_str("notes") {
+        lines.push(format!("Notes: {notes}"));
+    }
     lines.join("\n")
 }

@@ -19,6 +19,7 @@ public static class CliApp
           mcp-test     Run Streamable HTTP MCP 2025-03-26 verification (initialize -> tools/list [20] -> 6 safe tools/call)
           templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
           catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
+          hs           Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
 
         Examples:
           dos-law-check doctor --mock --json
@@ -57,6 +58,7 @@ public static class CliApp
             "mcp-test" => await McpTestCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             "templates" => await TemplatesCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             "catalog" => await CatalogCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
+            "hs" => await HsCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             _ => HandleUnknownCommand(command, io),
         };
     }
