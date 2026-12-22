@@ -68,6 +68,12 @@ func TestHSNormalizeOffline(t *testing.T) {
 		t.Fatalf("normalize invalid text: code=%d err=%q", code, errOut)
 	}
 
+	// Tab character rejected (exit 1, parity with TS/Rust/.NET)
+	code, _, errOut = runTestCLI(t, nil, "hs", "--normalize", "8471\t30")
+	if code != 1 || !strings.Contains(errOut, "invalid HS code") {
+		t.Fatalf("normalize tab rejected: code=%d err=%q", code, errOut)
+	}
+
 	// Cannot combine with subcommand
 	code, _, errOut = runTestCLI(t, nil, "hs", "search", "--normalize", "84713020")
 	if code != 2 || !strings.Contains(errOut, "cannot be combined") {

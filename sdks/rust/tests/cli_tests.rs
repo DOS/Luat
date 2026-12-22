@@ -665,14 +665,7 @@ fn hs_normalize_and_mock_modes_work_offline() {
     for regime in dos_law::HS_TARIFF_REGIMES {
         let res = run_cmd(
             &[
-                "hs",
-                "calc",
-                "84713020",
-                "--cif",
-                "1000000",
-                "--regime",
-                regime,
-                "--mock",
+                "hs", "calc", "84713020", "--cif", "1000000", "--regime", regime, "--mock",
                 "--json",
             ],
             &[],
@@ -807,11 +800,36 @@ fn hs_pre_http_validation_loopback_and_secret_redaction() {
 
     // Pre-HTTP failures must NOT hit server
     let pre_http_cases: &[&[&str]] = &[
-        &["hs", "search", "--regime", "INVALID_REGIME", "--endpoint", &base_url],
+        &[
+            "hs",
+            "search",
+            "--regime",
+            "INVALID_REGIME",
+            "--endpoint",
+            &base_url,
+        ],
         &["hs", "search", "--chapter", "8", "--endpoint", &base_url],
         &["hs", "detail", "84..30", "--endpoint", &base_url],
-        &["hs", "calc", "84713020", "--cif", "-5", "--endpoint", &base_url],
-        &["hs", "calc", "84713020", "--cif", "100", "--currency", "USD", "--endpoint", &base_url],
+        &[
+            "hs",
+            "calc",
+            "84713020",
+            "--cif",
+            "-5",
+            "--endpoint",
+            &base_url,
+        ],
+        &[
+            "hs",
+            "calc",
+            "84713020",
+            "--cif",
+            "100",
+            "--currency",
+            "USD",
+            "--endpoint",
+            &base_url,
+        ],
         &["hs", "search", "--endpoint", "http://example.com/v1/law"],
     ];
     for tc in pre_http_cases {
@@ -836,7 +854,12 @@ fn hs_pre_http_validation_loopback_and_secret_redaction() {
         ],
         &[("DOS_API_KEY", secret)],
     );
-    assert_eq!(search_out.status.code(), Some(0), "stderr: {}", stderr_str(&search_out));
+    assert_eq!(
+        search_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&search_out)
+    );
     assert!(stdout_str(&search_out).contains("84713020"));
 
     // Loopback detail
@@ -852,7 +875,12 @@ fn hs_pre_http_validation_loopback_and_secret_redaction() {
         ],
         &[("DOS_API_KEY", secret)],
     );
-    assert_eq!(detail_out.status.code(), Some(0), "stderr: {}", stderr_str(&detail_out));
+    assert_eq!(
+        detail_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&detail_out)
+    );
     assert!(stdout_str(&detail_out).contains("Form D"));
 
     // Loopback calc
@@ -870,7 +898,12 @@ fn hs_pre_http_validation_loopback_and_secret_redaction() {
         ],
         &[("DOS_API_KEY", secret)],
     );
-    assert_eq!(calc_out.status.code(), Some(0), "stderr: {}", stderr_str(&calc_out));
+    assert_eq!(
+        calc_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&calc_out)
+    );
     assert!(stdout_str(&calc_out).contains("Landed Cost: 797500000 VND"));
 
     // Secret redaction on 401 error

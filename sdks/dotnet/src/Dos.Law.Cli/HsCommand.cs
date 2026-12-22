@@ -688,7 +688,7 @@ public static class HsCommand
     private static string FormatNum(double v) =>
         Math.Truncate(v) == v && Math.Abs(v) < 1e15
             ? ((long)v).ToString(CultureInfo.InvariantCulture)
-            : v.ToString(CultureInfo.InvariantCulture);
+            : v.ToString("0.####################", CultureInfo.InvariantCulture);
 
     private static bool TryParseFiniteDouble(string raw, out double value)
     {

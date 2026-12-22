@@ -95,6 +95,13 @@ func formatHSCodeDigits(code string) string {
 	}
 }
 
+func normalizeHSCodeCLI(raw string) (string, error) {
+	if strings.ContainsRune(raw, '\t') {
+		return "", fmt.Errorf("invalid HS code %q (tabs not allowed)", raw)
+	}
+	return doslaw.NormalizeHsCodeInput(raw)
+}
+
 func strPtr(s string) *string    { return &s }
 func floatPtr(v float64) *float64 { return &v }
 func intPtr(v int) *int          { return &v }
@@ -294,7 +301,7 @@ func runHSNormalize(args []string, ioCtx cliIO) int {
 	rawCode := p.flags["normalize"]
 	asJson := p.boolFlags["json"]
 
-	normalized, normErr := doslaw.NormalizeHsCodeInput(rawCode)
+	normalized, normErr := normalizeHSCodeCLI(rawCode)
 	if normErr != nil {
 		if asJson {
 			if err := rio.OutJSON(hsNormalizeInvalidOutput{
@@ -517,7 +524,7 @@ func runHSDetail(ctx context.Context, args []string, ioCtx cliIO) int {
 	}
 
 	rawCode := p.positional[0]
-	normalizedCode, normErr := doslaw.NormalizeHsCodeInput(rawCode)
+	normalizedCode, normErr := normalizeHSCodeCLI(rawCode)
 	if normErr != nil {
 		rio.Err(fmt.Sprintf("Error: invalid HS code %q. Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators).", rawCode))
 		return 2
@@ -618,7 +625,7 @@ func runHSCalc(ctx context.Context, args []string, ioCtx cliIO) int {
 	}
 
 	rawCode := p.positional[0]
-	normalizedCode, normErr := doslaw.NormalizeHsCodeInput(rawCode)
+	normalizedCode, normErr := normalizeHSCodeCLI(rawCode)
 	if normErr != nil {
 		rio.Err(fmt.Sprintf("Error: invalid HS code %q. Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators).", rawCode))
 		return 2

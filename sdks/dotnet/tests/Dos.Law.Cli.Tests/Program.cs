@@ -488,6 +488,14 @@ static async Task TestHsNormalizeAndMockModesAsync()
         Assert.Equal(27500000, doc.RootElement.GetProperty("landed_cost_vnd").GetDouble(), "mock calc landed_cost_vnd");
     }
 
+    // 1e15 boundary prints full decimal (no scientific notation)
+    var (bigCode, bigOut, bigErr) = await RunCliAsync([
+        "hs", "calc", "84713020", "--cif", "1000000000000000", "--mock"
+    ]);
+    Assert.Equal(0, bigCode, $"hs calc 1e15 failed: {bigErr}");
+    Assert.True(bigOut.Contains("1000000000000000 VND", StringComparison.Ordinal), "1e15 formatted without scientific notation");
+    Assert.False(bigOut.Contains("E+", StringComparison.OrdinalIgnoreCase), "no scientific notation in 1e15 output");
+
     // All 21 canonical regimes pass pre-HTTP validation in mock mode
     Assert.Equal(21, LawConstants.HsTariffRegimes.Count, "21 canonical regimes");
     foreach (var regime in LawConstants.HsTariffRegimes)

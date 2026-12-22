@@ -3555,7 +3555,8 @@ const MOCK_HS_CATALOG: &[MockHsItem] = &[
         parent_code: "870323",
         level: 8,
         chapter: "87",
-        description_vi: "Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc",
+        description_vi:
+            "Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc",
         description_en: "Motor cars (sedan), cylinder capacity > 1,500 cc to 2,000 cc",
         unit_vi: "Chiếc",
         unit_en: "Unit",
@@ -3576,7 +3577,10 @@ fn mock_hs_item_to_json(item: &MockHsItem) -> JsonValue {
         ("description_en", JsonValue::from(item.description_en)),
         ("unit_vi", JsonValue::from(item.unit_vi)),
         ("unit_en", JsonValue::from(item.unit_en)),
-        ("source_doc_uri", JsonValue::from("vn/nd/2023/26-2023-nd-cp")),
+        (
+            "source_doc_uri",
+            JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+        ),
         (
             "source_url",
             JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
@@ -3600,10 +3604,7 @@ fn mock_hs_item_to_json(item: &MockHsItem) -> JsonValue {
 
 fn build_mock_hs_search(query: &HsCodeSearchQuery) -> JsonValue {
     let q_lower = query.q.as_deref().map(str::to_lowercase);
-    let q_digits = query
-        .q
-        .as_deref()
-        .map(|s| s.replace(['.', ' '], ""));
+    let q_digits = query.q.as_deref().map(|s| s.replace(['.', ' '], ""));
 
     let filtered: Vec<&MockHsItem> = MOCK_HS_CATALOG
         .iter()
@@ -3660,23 +3661,42 @@ fn build_mock_hs_search(query: &HsCodeSearchQuery) -> JsonValue {
     ])
 }
 
-fn build_mock_hs_rates(code: &str, mfn_rate_pct: f64, regime_filter: Option<&str>) -> Vec<JsonValue> {
+fn build_mock_hs_rates(
+    code: &str,
+    mfn_rate_pct: f64,
+    regime_filter: Option<&str>,
+) -> Vec<JsonValue> {
     let all = vec![
         json_obj(vec![
             ("id", JsonValue::from(format!("rate-{code}-mfn"))),
             ("hs_code", JsonValue::from(code)),
             ("regime", JsonValue::from("MFN")),
             ("rate_pct", JsonValue::Number(mfn_rate_pct)),
-            ("rate_text", JsonValue::from(format!("{}%", format_hs_num(mfn_rate_pct)))),
+            (
+                "rate_text",
+                JsonValue::from(format!("{}%", format_hs_num(mfn_rate_pct))),
+            ),
             ("in_quota_rate_pct", JsonValue::Null),
             ("out_quota_rate_pct", JsonValue::Null),
             ("co_form", JsonValue::Null),
-            ("source_doc_uri", JsonValue::from("vn/nd/2023/26-2023-nd-cp")),
-            ("source_url", JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281")),
-            ("notes", JsonValue::from("Preferential import tariff (MFN).")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
+            (
+                "notes",
+                JsonValue::from("Preferential import tariff (MFN)."),
+            ),
             ("effective_year", JsonValue::from(2026_i64)),
             ("is_overlay", JsonValue::Bool(false)),
-            ("valid_range", JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null])),
+            (
+                "valid_range",
+                JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null]),
+            ),
             ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
         ]),
         json_obj(vec![
@@ -3688,12 +3708,27 @@ fn build_mock_hs_rates(code: &str, mfn_rate_pct: f64, regime_filter: Option<&str
             ("in_quota_rate_pct", JsonValue::Null),
             ("out_quota_rate_pct", JsonValue::Null),
             ("co_form", JsonValue::from("EUR.1 / REX")),
-            ("source_doc_uri", JsonValue::from("vn/nd/2022/116-2022-nd-cp")),
-            ("source_url", JsonValue::from("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612")),
-            ("notes", JsonValue::from("Requires valid EUR.1 or REX self-certification.")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2022/116-2022-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612"),
+            ),
+            (
+                "notes",
+                JsonValue::from("Requires valid EUR.1 or REX self-certification."),
+            ),
             ("effective_year", JsonValue::from(2026_i64)),
             ("is_overlay", JsonValue::Bool(false)),
-            ("valid_range", JsonValue::Array(vec![JsonValue::from("2026-01-01"), JsonValue::from("2026-12-31")])),
+            (
+                "valid_range",
+                JsonValue::Array(vec![
+                    JsonValue::from("2026-01-01"),
+                    JsonValue::from("2026-12-31"),
+                ]),
+            ),
             ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
         ]),
         json_obj(vec![
@@ -3705,12 +3740,24 @@ fn build_mock_hs_rates(code: &str, mfn_rate_pct: f64, regime_filter: Option<&str
             ("in_quota_rate_pct", JsonValue::Null),
             ("out_quota_rate_pct", JsonValue::Null),
             ("co_form", JsonValue::from("Form D")),
-            ("source_doc_uri", JsonValue::from("vn/nd/2022/126-2022-nd-cp")),
-            ("source_url", JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281")),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2022/126-2022-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
             ("notes", JsonValue::from("Requires valid ASEAN C/O Form D.")),
             ("effective_year", JsonValue::from(2026_i64)),
             ("is_overlay", JsonValue::Bool(false)),
-            ("valid_range", JsonValue::Array(vec![JsonValue::from("2026-01-01"), JsonValue::from("2026-12-31")])),
+            (
+                "valid_range",
+                JsonValue::Array(vec![
+                    JsonValue::from("2026-01-01"),
+                    JsonValue::from("2026-12-31"),
+                ]),
+            ),
             ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
         ]),
     ];
@@ -3737,20 +3784,38 @@ fn build_mock_hs_rates(code: &str, mfn_rate_pct: f64, regime_filter: Option<&str
         JsonValue::Null
     };
     vec![json_obj(vec![
-        ("id", JsonValue::from(format!("rate-{code}-{}", rf.to_lowercase()))),
+        (
+            "id",
+            JsonValue::from(format!("rate-{code}-{}", rf.to_lowercase())),
+        ),
         ("hs_code", JsonValue::from(code)),
         ("regime", JsonValue::from(rf)),
         ("rate_pct", JsonValue::Number(rate_pct)),
-        ("rate_text", JsonValue::from(format!("{}%", format_hs_num(rate_pct)))),
+        (
+            "rate_text",
+            JsonValue::from(format!("{}%", format_hs_num(rate_pct))),
+        ),
         ("in_quota_rate_pct", JsonValue::Null),
         ("out_quota_rate_pct", JsonValue::Null),
         ("co_form", co_form),
-        ("source_doc_uri", JsonValue::from("vn/nd/2023/26-2023-nd-cp")),
-        ("source_url", JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281")),
+        (
+            "source_doc_uri",
+            JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+        ),
+        (
+            "source_url",
+            JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+        ),
         ("notes", JsonValue::Null),
         ("effective_year", JsonValue::from(2026_i64)),
         ("is_overlay", JsonValue::Bool(false)),
-        ("valid_range", JsonValue::Array(vec![JsonValue::from("2026-01-01"), JsonValue::from("2026-12-31")])),
+        (
+            "valid_range",
+            JsonValue::Array(vec![
+                JsonValue::from("2026-01-01"),
+                JsonValue::from("2026-12-31"),
+            ]),
+        ),
         ("updated_at", JsonValue::from(HS_MOCK_UPDATED_AT)),
     ])]
 }
@@ -3779,13 +3844,30 @@ fn build_mock_hs_detail(code: &str, opts: &HsCodeDetailOptions) -> JsonValue {
             ("parent_code", parent),
             ("level", JsonValue::from(level as i64)),
             ("chapter", JsonValue::from(chapter)),
-            ("description_vi", JsonValue::from(format!("Hàng hóa thuộc mã HS {formatted} (mock fixture)"))),
-            ("description_en", JsonValue::from(format!("Goods classified under HS {formatted} (mock fixture)"))),
+            (
+                "description_vi",
+                JsonValue::from(format!("Hàng hóa thuộc mã HS {formatted} (mock fixture)")),
+            ),
+            (
+                "description_en",
+                JsonValue::from(format!(
+                    "Goods classified under HS {formatted} (mock fixture)"
+                )),
+            ),
             ("unit_vi", JsonValue::from("Cái/chiếc")),
             ("unit_en", JsonValue::from("Unit")),
-            ("source_doc_uri", JsonValue::from("vn/nd/2023/26-2023-nd-cp")),
-            ("source_url", JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281")),
-            ("valid_range", JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null])),
+            (
+                "source_doc_uri",
+                JsonValue::from("vn/nd/2023/26-2023-nd-cp"),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://customs.gov.vn/index.jsp?pageId=5281"),
+            ),
+            (
+                "valid_range",
+                JsonValue::Array(vec![JsonValue::from("2023-07-15"), JsonValue::Null]),
+            ),
             ("mfn_rate_pct", JsonValue::Number(10.0)),
             ("mfn_rate_text", JsonValue::from("10%")),
             ("best_fta_regime", JsonValue::from("EVFTA")),
@@ -3815,8 +3897,14 @@ fn build_mock_hs_detail(code: &str, opts: &HsCodeDetailOptions) -> JsonValue {
         ("code", JsonValue::from(chapter)),
         ("code_formatted", JsonValue::from(chapter)),
         ("level", JsonValue::from(2_i64)),
-        ("description_vi", JsonValue::from(format!("Chương {chapter}"))),
-        ("description_en", JsonValue::from(format!("Chapter {chapter}"))),
+        (
+            "description_vi",
+            JsonValue::from(format!("Chương {chapter}")),
+        ),
+        (
+            "description_en",
+            JsonValue::from(format!("Chapter {chapter}")),
+        ),
     ])];
     if level >= 4 {
         let code4 = &code[..4];
@@ -3915,7 +4003,10 @@ fn build_mock_hs_calc(req: &HsTariffCalculateRequest) -> JsonValue {
                 .unwrap_or(JsonValue::Null),
         ),
         ("cif_value_vnd", JsonValue::Number(cif_value_vnd)),
-        ("import_duty_rate_pct", JsonValue::Number(import_duty_rate_pct)),
+        (
+            "import_duty_rate_pct",
+            JsonValue::Number(import_duty_rate_pct),
+        ),
         (
             "import_duty_rate_text",
             JsonValue::from(format!("{}%", format_hs_num(import_duty_rate_pct))),
@@ -4084,8 +4175,14 @@ fn format_hs_calc_summary(res: &JsonValue) -> String {
             "Import Duty ({duty_label}): {} VND",
             json_num_display(res, "import_duty_vnd")
         ),
-        format!("SCT ({sct_label}): {} VND", json_num_display(res, "sct_vnd")),
-        format!("VAT ({vat_label}): {} VND", json_num_display(res, "vat_vnd")),
+        format!(
+            "SCT ({sct_label}): {} VND",
+            json_num_display(res, "sct_vnd")
+        ),
+        format!(
+            "VAT ({vat_label}): {} VND",
+            json_num_display(res, "vat_vnd")
+        ),
         format!("Total Tax: {} VND", json_num_display(res, "total_tax_vnd")),
         format!(
             "Landed Cost: {} VND",
