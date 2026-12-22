@@ -18,6 +18,12 @@ import type {
   EffectivenessStatus,
   EvidenceItem,
   EvidencePack,
+  HsCodeDetail,
+  HsCodeSearchResponse,
+  HsCodeSummary,
+  HsTariffCalculateResponse,
+  HsTariffRate,
+  HsTariffRegime,
   InvoiceTemporalVerdict,
   QualityTier,
   RiskEvidenceSignal,
@@ -34,6 +40,7 @@ import type {
 export const ZALO_MAX_MESSAGE_LENGTH = 2000;
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+export const LUAT_HS_CODE_URL = "https://luat.app/hs-code";
 export const ANLE_OFFICIAL_URL_PREFIX = "https://anle.toaan.gov.vn/";
 export const DEFAULT_TEMPLATE_BASE_URL = "https://api.dos.ai/v1/law";
 
@@ -57,6 +64,10 @@ const TRUNCATION_NOTICE =
 export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. ` +
   `Xem đầy đủ tại ${LUAT_APP_URL}`;
+
+export const HS_TARIFF_DISCLAIMER_TEXT =
+  `⚖️ Lưu ý: Chỉ mang tính tham khảo, không phải tư vấn pháp lý hay tư vấn thuế chuyên nghiệp / Not legal or tax advice. ` +
+  `Tra cứu đầy đủ tại ${LUAT_HS_CODE_URL}`;
 
 export const CASE_LAW_HIERARCHY_DISCLAIMER =
   `⚖️ Thứ bậc nguồn luật: Án lệ TANDTC chỉ có giá trị tham khảo áp dụng tương tự khi pháp luật thành văn chưa quy định trực tiếp, không thay thế văn bản quy phạm pháp luật (Luật, Nghị định, Thông tư). ` +
@@ -396,6 +407,61 @@ export function sanitizeHttpUrl(
 }
 
 /**
+ * Sanitizes an HS tariff source URL (HTTPS-only, non-empty hostname, no credentials,
+ * default port, no ASCII control chars or whitespace, length <= 2048).
+ */
+export function sanitizeHsSourceUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.length === 0 ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Builds a verified `https://luat.app/hs-code` link (optionally pre-filled with a code or keyword).
+ */
+export function buildLuatHsCodeUrl(codeOrQuery?: string): string {
+  const cleaned = codeOrQuery?.trim();
+  if (!cleaned) {
+    return LUAT_HS_CODE_URL;
+  }
+  return `${LUAT_HS_CODE_URL}?q=${encodeURIComponent(cleaned.slice(0, 120))}`;
+}
+
+/**
  * Builds a `https://luat.app` link for a query, document number, or canonical URI.
  */
 export function buildLuatAppUrl(queryOrDocNumber?: string): string {
@@ -613,8 +679,9 @@ export function formatHelpMessage(): string {
         `• /anle <từ khóa | slug> — Tra cứu Án lệ TANDTC hoặc xem chi tiết theo slug`,
         `• /mst <mã số thuế> — Kiểm tra rủi ro pháp lý doanh nghiệp / MST (10, 10-3, 12 số)`,
         `• /hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền] — Kiểm tra rủi ro hóa đơn theo mốc thời điểm`,
-        `• /bieumau <từ khóa | proc:... | app:...> — Tra cứu & xem biểu mẫu pháp lý chính thức (.gov.vn)`,
-        `• /hopdong <từ khóa | curated:slug> — Tra cứu hợp đồng mẫu chuẩn hóa & tải .docx`,
+        `• /bieumau <từ khóa | proc:... | app:...> — Tra cứu biểu mẫu pháp lý (.gov.vn)`,
+        `• /hopdong <từ khóa | curated:slug> — Tra cứu hợp đồng mẫu & tải .docx`,
+        `• /hs <từ khóa | mã HS | mã HS CIF FTA> — Tra cứu mã HS, thuế FTA & tính thuế`,
         `• /help — Xem hướng dẫn sử dụng`,
       ].join("\n"),
       [
@@ -624,10 +691,9 @@ export function formatHelpMessage(): string {
         `• /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`,
         `• /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`,
         `• /anle hợp đồng tín dụng | /anle an-le-so-01-2016-al`,
-        `• /mst 0101234567`,
-        `• /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
-        `• /bieumau đăng ký doanh nghiệp | /bieumau proc:1.001526`,
-        `• /hopdong lao động | /hopdong curated:hop-dong-lao-dong`,
+        `• /mst 0101234567 | /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
+        `• /bieumau proc:1.001526 | /hopdong curated:hop-dong-lao-dong`,
+        `• /hs laptop | /hs 8471.30.20 | /hs 84713020 10000 EVFTA`,
       ].join("\n"),
       LEGAL_DISCLAIMER_TEXT,
     ].join("\n\n")
@@ -1753,4 +1819,187 @@ export function formatLawApiErrorVi(
 
   const redacted = redactSecrets(message, secrets);
   return ensureZaloMaxLength(`${redacted}\n\n${LEGAL_DISCLAIMER_TEXT}`);
+}
+
+function formatHsRateValue(
+  ratePct: number | null | undefined,
+  rateText: string | null | undefined
+): string {
+  if (typeof rateText === "string" && rateText.trim().length > 0) {
+    return truncatePlainText(rateText, 40);
+  }
+  if (typeof ratePct === "number" && Number.isFinite(ratePct)) {
+    return `${ratePct}%`;
+  }
+  return "Chưa công bố";
+}
+
+function formatVndInteger(amount: number): string {
+  if (!Number.isFinite(amount)) {
+    return String(amount);
+  }
+  return Math.round(amount).toLocaleString("vi-VN");
+}
+
+function formatHsSummaryItemText(item: HsCodeSummary, index: number): string {
+  const codeDisplay = item.code_formatted || item.code;
+  const descVi = truncatePlainText(item.description_vi, 120);
+  const rateParts: string[] = [];
+  if (item.mfn_rate_pct !== undefined || item.mfn_rate_text) {
+    rateParts.push(`MFN: ${formatHsRateValue(item.mfn_rate_pct, item.mfn_rate_text)}`);
+  }
+  if (item.best_fta_regime) {
+    const ftaRate = formatHsRateValue(
+      item.best_fta_rate_pct,
+      item.best_fta_rate_text
+    );
+    const coNote = item.best_fta_co_form ? ` (C/O ${item.best_fta_co_form})` : "";
+    rateParts.push(`FTA tốt nhất: ${item.best_fta_regime} ${ftaRate}${coNote}`);
+  }
+  const safeSourceUrl = sanitizeHsSourceUrl(item.source_url);
+  const linkParts = [`Luat.app: ${buildLuatHsCodeUrl(item.code)}`];
+  if (safeSourceUrl) {
+    linkParts.push(`Nguồn: ${safeSourceUrl}`);
+  }
+  const lines = [
+    `${index + 1}. ${codeDisplay} (Chương ${item.chapter}) — ${descVi}`,
+    ...(rateParts.length > 0 ? [`   ${rateParts.join(" · ")}`] : []),
+    `   🔗 ${linkParts.join(" | ")}`,
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/hs <keyword>` search output (`HsCodeSearchResponse`) for Zalo OA plain text.
+ */
+export function formatHsSearchResult(
+  query: string,
+  result: HsCodeSearchResponse
+): string {
+  const header = [
+    `📦 Tra cứu mã HS & biểu thuế: “${truncatePlainText(query, 120)}”`,
+    `Tìm thấy ${result.total} mã HS (hiển thị ${result.items.length})${result.as_of ? ` · Mốc: ${result.as_of}` : ""}`,
+  ].join("\n");
+
+  if (result.items.length === 0) {
+    return ensureZaloMaxLength(
+      [
+        header,
+        `Không tìm thấy mã HS phù hợp với từ khóa này. Bạn có thể thử từ khóa tiếng Việt/tiếng Anh khác hoặc tra cứu tại ${buildLuatHsCodeUrl(query)}`,
+        HS_TARIFF_DISCLAIMER_TEXT,
+      ].join("\n\n")
+    );
+  }
+
+  const itemBlocks = result.items.map((item, idx) =>
+    formatHsSummaryItemText(item, idx)
+  );
+  return assembleWithBudget(header, itemBlocks, [HS_TARIFF_DISCLAIMER_TEXT]);
+}
+
+function formatHsRateLine(rate: HsTariffRate): string {
+  const value = formatHsRateValue(rate.rate_pct, rate.rate_text);
+  const extras: string[] = [];
+  if (rate.co_form) {
+    extras.push(`C/O ${rate.co_form}`);
+  }
+  if (rate.effective_year) {
+    extras.push(`năm ${rate.effective_year}`);
+  }
+  const suffix = extras.length > 0 ? ` (${extras.join(", ")})` : "";
+  return `• ${rate.regime}: ${value}${suffix}`;
+}
+
+/**
+ * Formats `/hs <8-digit code> [regime]` detail output (`HsCodeDetail`) for Zalo OA plain text.
+ */
+export function formatHsDetailResult(
+  detail: HsCodeDetail,
+  requestedRegime?: HsTariffRegime
+): string {
+  const codeDisplay = detail.code_formatted || detail.code;
+  const headerLines = [
+    `📦 Chi tiết mã HS ${codeDisplay} (Chương ${detail.chapter} · Cấp ${detail.level} số)`,
+    `Mô tả (VI): ${truncatePlainText(detail.description_vi, 240)}`,
+    ...(detail.description_en
+      ? [`Mô tả (EN): ${truncatePlainText(detail.description_en, 180)}`]
+      : []),
+    ...(detail.unit_vi ? [`Đơn vị tính: ${truncatePlainText(detail.unit_vi, 60)}`] : []),
+    ...(detail.as_of ? [`Mốc áp dụng: ${detail.as_of}`] : []),
+  ];
+
+  const sections: string[] = [headerLines.join("\n")];
+
+  if (detail.best_preferential_rate) {
+    const best = detail.best_preferential_rate;
+    const bestVal = formatHsRateValue(best.rate_pct, best.rate_text);
+    sections.push(
+      `⭐ Ưu đãi FTA tốt nhất: ${best.regime} — ${bestVal}${best.co_form ? ` (C/O ${best.co_form})` : ""}`
+    );
+  }
+
+  const ratesToShow = requestedRegime
+    ? detail.rates.filter((r) => r.regime === requestedRegime)
+    : detail.rates.slice(0, 8);
+  const displayRates = ratesToShow.length > 0 ? ratesToShow : detail.rates.slice(0, 8);
+  if (displayRates.length > 0) {
+    const rateHeader = requestedRegime
+      ? `Biểu thuế (${requestedRegime}):`
+      : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):`;
+    sections.push(
+      [rateHeader, ...displayRates.map(formatHsRateLine)].join("\n")
+    );
+  }
+
+  const safeSourceUrl = sanitizeHsSourceUrl(detail.source_url);
+  const linkParts = [`Luat.app: ${buildLuatHsCodeUrl(detail.code)}`];
+  if (safeSourceUrl) {
+    linkParts.push(`Nguồn: ${safeSourceUrl}`);
+  }
+  sections.push(`🔗 ${linkParts.join(" | ")}`);
+  sections.push(HS_TARIFF_DISCLAIMER_TEXT);
+
+  return ensureZaloMaxLength(sections.join("\n\n"));
+}
+
+/**
+ * Formats `/hs <code > <cif> <regime>` or `/hs calc ...` output (`HsTariffCalculateResponse`) for Zalo OA plain text.
+ */
+export function formatHsCalculateResult(
+  result: HsTariffCalculateResponse
+): string {
+  const codeDisplay = result.code_formatted || result.hs_code;
+  const cifDisplay =
+    result.currency === "USD"
+      ? `${result.cif_value.toLocaleString("en-US")} USD (= ${formatVndInteger(result.cif_value_vnd)} VND${result.exchange_rate_vnd ? ` @ ${formatVndInteger(result.exchange_rate_vnd)}` : ""})`
+      : `${formatVndInteger(result.cif_value_vnd)} VND`;
+  const importDutyRate = formatHsRateValue(
+    result.import_duty_rate_pct,
+    result.import_duty_rate_text
+  );
+  const vatRate = formatHsRateValue(result.vat_rate_pct, result.vat_rate_text);
+
+  const lines = [
+    `🧮 Ước tính thuế nhập khẩu — Mã HS ${codeDisplay}`,
+    truncatePlainText(result.description_vi, 200),
+    `• Biểu thuế: ${result.regime}${result.co_form ? ` (C/O ${result.co_form})` : ""} · Mốc: ${result.as_of}`,
+    `• Trị giá CIF: ${cifDisplay}`,
+    `• Thuế nhập khẩu (${importDutyRate}): ${formatVndInteger(result.import_duty_vnd)} VND`,
+    ...(result.sct_rate_pct !== null && result.sct_rate_pct !== undefined
+      ? [
+          `• Thuế TTĐB (${result.sct_rate_pct}%): ${formatVndInteger(result.sct_vnd)} VND`,
+        ]
+      : []),
+    `• Thuế GTGT (${vatRate}): ${formatVndInteger(result.vat_vnd)} VND`,
+    `• Tổng thuế ước tính: ${formatVndInteger(result.total_tax_vnd)} VND`,
+    `• Tổng giá trị sau thuế (Landed cost): ${formatVndInteger(result.landed_cost_vnd)} VND`,
+    ...(result.notes
+      ? [`• Ghi chú: ${truncatePlainText(result.notes, 180)}`]
+      : []),
+    `🔗 Tra cứu đầy đủ: ${buildLuatHsCodeUrl(result.hs_code)}`,
+  ];
+
+  return ensureZaloMaxLength(
+    [lines.join("\n"), HS_TARIFF_DISCLAIMER_TEXT].join("\n\n")
+  );
 }

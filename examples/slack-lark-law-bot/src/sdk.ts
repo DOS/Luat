@@ -15,6 +15,12 @@ import type {
   DosLawClientOptions,
   EvidencePack,
   GetTemplateOptions,
+  HsCodeDetail,
+  HsCodeSearchQuery,
+  HsCodeSearchResponse,
+  HsTariffCalculateRequest,
+  HsTariffCalculateResponse,
+  HsTariffRegime,
   ListTemplatesParams,
   SearchLawsParams,
   TemplateDetail,
@@ -44,6 +50,14 @@ export interface LawApiClient {
   listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
   getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
   browseCatalog(params?: BrowseCatalogInput): Promise<BrowseCatalogOutput>;
+  searchHsCodes(query?: HsCodeSearchQuery): Promise<HsCodeSearchResponse>;
+  getHsCodeDetail(
+    code: string,
+    options?: { regime?: HsTariffRegime; as_of?: string }
+  ): Promise<HsCodeDetail>;
+  calculateHsTariff(
+    request: HsTariffCalculateRequest
+  ): Promise<HsTariffCalculateResponse>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";

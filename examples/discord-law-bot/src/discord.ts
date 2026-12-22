@@ -162,6 +162,31 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
       ],
     },
     {
+      name: "hs",
+      description: "Tra cứu mã HS Việt Nam, thuế FTA (21 biểu thuế) & ước tính thuế nhập khẩu",
+      type: 1,
+      options: [
+        {
+          name: "query",
+          description: "Từ khóa (laptop), mã HS (8471.30.20) hoặc tính thuế (84713020 10000 EVFTA)",
+          type: 3,
+          required: true,
+        },
+        {
+          name: "cif_value",
+          description: "Trị giá CIF để ước tính thuế (VND hoặc USD)",
+          type: 10,
+          required: false,
+        },
+        {
+          name: "regime",
+          description: "Biểu thuế áp dụng (vd: MFN, EVFTA, ATIGA, CPTPP, RCEP, ACFTA)",
+          type: 3,
+          required: false,
+        },
+      ],
+    },
+    {
       name: "help",
       description: "Xem hướng dẫn các lệnh /luat",
       type: 1,
@@ -665,6 +690,24 @@ export function extractDiscordCommandInput(
         "";
       return {
         parsed: { command: "hopdong", args: query, recognized: true },
+      };
+    }
+
+    case "hs": {
+      const query =
+        getStringOption(leafOptions, ["query", "code", "hs_code", "q", "text"]) ??
+        "";
+      const cifOpt = leafOptions.find(
+        (o) => (o.name ?? "").toLowerCase() === "cif_value"
+      );
+      const cifStr =
+        typeof cifOpt?.value === "number" || typeof cifOpt?.value === "string"
+          ? String(cifOpt.value).trim()
+          : "";
+      const regimeStr = getStringOption(leafOptions, ["regime", "fta"]) ?? "";
+      const parts = [query.trim(), cifStr, regimeStr.trim()].filter(Boolean);
+      return {
+        parsed: { command: "hs", args: parts.join(" "), recognized: true },
       };
     }
 

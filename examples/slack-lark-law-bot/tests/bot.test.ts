@@ -12,6 +12,9 @@ import type {
   CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
+  HsCodeDetail,
+  HsCodeSearchResponse,
+  HsTariffCalculateResponse,
   TemplateDetail,
   TemplatesListResponse,
   VerifyCitationResponse,
@@ -20,11 +23,14 @@ import type {
 import {
   CATALOG_QUERY_MAX_LENGTH,
   executeLawCommand,
+  HS_TARIFF_REGIMES,
   isCaseLawSlugInput,
   isCuratedTemplateIdInput,
   isTemplateIdInput,
+  normalizeHsCodeInput,
   parseCatalogCommandArgs,
   parseCitationInput,
+  parseHsCommandArgs,
   parseInvoiceCommandArgs,
   parseLawCommand,
   redactSecrets,
@@ -39,11 +45,14 @@ import {
   evaluateInvoiceRiskGate,
   formatLarkLegalWatchCard,
   formatSlackLegalWatchPayload,
+  HS_TARIFF_DISCLAIMER_TEXT,
   isCatalogVbhnItem,
+  LUAT_HS_CODE_URL,
   renderLarkCommandCard,
   renderSlackCommandPayload,
   resolveSafeDocxDownloadUrl,
   sanitizeAnleSourceUrl,
+  sanitizeHsSourceUrl,
   sanitizeHttpUrl,
   sanitizeOfficialGovDownloadUrl,
   type LarkInteractiveCardPayload,
@@ -489,6 +498,131 @@ function makeCatalogResponse(
   };
 }
 
+function makeHsSearchResponse(
+  overrides?: Partial<HsCodeSearchResponse>
+): HsCodeSearchResponse {
+  return {
+    items: [
+      {
+        code: "84713020",
+        code_formatted: "8471.30.20",
+        parent_code: "847130",
+        level: 8,
+        chapter: "84",
+        description_vi: "Máy tính xách tay kể cả notebook và subnotebook",
+        description_en: "Laptops including notebooks and subnotebooks",
+        unit_vi: "Chiếc",
+        unit_en: "Unit",
+        source_doc_uri: "vn/nd/2023/26-nd-cp",
+        source_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=208000",
+        valid_range: ["2023-07-15", null],
+        mfn_rate_pct: 0,
+        mfn_rate_text: "0%",
+        best_fta_regime: "EVFTA",
+        best_fta_rate_pct: 0,
+        best_fta_rate_text: "0%",
+        best_fta_co_form: "EUR.1",
+        updated_at: "2026-03-01T00:00:00Z",
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 5,
+    as_of: "2026-03-20",
+    ...overrides,
+  };
+}
+
+function makeHsCodeDetail(overrides?: Partial<HsCodeDetail>): HsCodeDetail {
+  return {
+    ...makeHsSearchResponse().items[0]!,
+    as_of: "2026-03-20",
+    breadcrumb: [],
+    children: [],
+    rates: [
+      {
+        id: "rate-mfn-1",
+        hs_code: "84713020",
+        regime: "MFN",
+        rate_pct: 0,
+        rate_text: "0%",
+        in_quota_rate_pct: null,
+        out_quota_rate_pct: null,
+        co_form: null,
+        source_doc_uri: "vn/nd/2023/26-nd-cp",
+        source_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=208000",
+        notes: null,
+        effective_year: 2026,
+        valid_range: ["2023-07-15", null],
+        updated_at: "2026-03-01T00:00:00Z",
+      },
+      {
+        id: "rate-evfta-1",
+        hs_code: "84713020",
+        regime: "EVFTA",
+        rate_pct: 0,
+        rate_text: "0%",
+        in_quota_rate_pct: null,
+        out_quota_rate_pct: null,
+        co_form: "EUR.1",
+        source_doc_uri: "vn/nd/2022/116-nd-cp",
+        source_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=207116",
+        notes: null,
+        effective_year: 2026,
+        valid_range: ["2022-12-30", null],
+        updated_at: "2026-03-01T00:00:00Z",
+      },
+    ],
+    best_preferential_rate: {
+      id: "rate-evfta-1",
+      hs_code: "84713020",
+      regime: "EVFTA",
+      rate_pct: 0,
+      rate_text: "0%",
+      in_quota_rate_pct: null,
+      out_quota_rate_pct: null,
+      co_form: "EUR.1",
+      source_doc_uri: "vn/nd/2022/116-nd-cp",
+      source_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=207116",
+      notes: null,
+      effective_year: 2026,
+      valid_range: ["2022-12-30", null],
+      updated_at: "2026-03-01T00:00:00Z",
+    },
+    ...overrides,
+  };
+}
+
+function makeHsCalculateResponse(
+  overrides?: Partial<HsTariffCalculateResponse>
+): HsTariffCalculateResponse {
+  return {
+    hs_code: "84713020",
+    code_formatted: "8471.30.20",
+    description_vi: "Máy tính xách tay kể cả notebook và subnotebook",
+    regime: "EVFTA",
+    co_form: "EUR.1",
+    as_of: "2026-03-20",
+    cif_value: 10_000,
+    currency: "VND",
+    exchange_rate_vnd: null,
+    cif_value_vnd: 10_000,
+    import_duty_rate_pct: 0,
+    import_duty_rate_text: "0%",
+    import_duty_vnd: 0,
+    sct_rate_pct: null,
+    sct_vnd: 0,
+    vat_rate_pct: 10,
+    vat_rate_text: "10%",
+    vat_vnd: 1_000,
+    total_tax_vnd: 1_000,
+    landed_cost_vnd: 11_000,
+    source_doc_uri: "vn/nd/2022/116-nd-cp",
+    notes: "Áp dụng ưu đãi EVFTA với C/O EUR.1.",
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -527,6 +661,12 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
           : makeTemplateDetail({ id })),
     browseCatalog:
       partial?.browseCatalog ?? (async () => makeCatalogResponse()),
+    searchHsCodes:
+      partial?.searchHsCodes ?? (async () => makeHsSearchResponse()),
+    getHsCodeDetail:
+      partial?.getHsCodeDetail ?? (async () => makeHsCodeDetail()),
+    calculateHsTariff:
+      partial?.calculateHsTariff ?? (async () => makeHsCalculateResponse()),
   };
 }
 
@@ -2865,5 +3005,130 @@ test("HTTP server routes /luat danhmuc, /danhmuc, and updated /luat help on both
     assert.equal(larkReplies[2]!.card.card.header.template, "orange");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("/luat hs validates 21 regimes & HS codes pre-HTTP and renders Slack Block Kit & Lark Cards via offline loopback mock", async () => {
+  assert.equal(HS_TARIFF_REGIMES.length, 21);
+  assert.equal(normalizeHsCodeInput("8471.30.20"), "84713020");
+  assert.equal(normalizeHsCodeInput("8471302"), null);
+  assert.equal(normalizeHsCodeInput("../84713020"), null);
+  assert.equal(sanitizeHsSourceUrl("https://vanban.chinhphu.vn/?docid=1"), "https://vanban.chinhphu.vn/?docid=1");
+  assert.equal(sanitizeHsSourceUrl("http://vanban.chinhphu.vn/?docid=1"), null);
+  assert.equal(parseHsCommandArgs("84713020 10000 INVALID").ok, false);
+  assert.equal(parseHsCommandArgs("84713020 -50 EVFTA").ok, false);
+  assert.equal(parseLawCommand("/luat hs laptop").command, "hs");
+  assert.equal(parseLawCommand("/hs 8471.30.20", { requireSlash: true }).command, "hs");
+
+  const seenRequests: Array<{ method: string; url: string }> = [];
+  const mockApi = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const bodyText = Buffer.concat(chunks).toString("utf8");
+    const url = req.url ?? "/";
+    seenRequests.push({ method: req.method ?? "GET", url });
+
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    if (req.method === "GET" && url.startsWith("/v1/law/hs-codes?")) {
+      res.end(JSON.stringify(makeHsSearchResponse()));
+      return;
+    }
+    if (req.method === "GET" && url.startsWith("/v1/law/hs-codes/84713020")) {
+      res.end(JSON.stringify(makeHsCodeDetail()));
+      return;
+    }
+    if (req.method === "POST" && url === "/v1/law/hs-codes/calculate") {
+      const payload = JSON.parse(bodyText) as { hs_code: string; cif_value: number; regime?: string };
+      res.end(
+        JSON.stringify(
+          makeHsCalculateResponse({
+            hs_code: payload.hs_code,
+            cif_value: payload.cif_value,
+            cif_value_vnd: payload.cif_value,
+            regime: (payload.regime as "EVFTA") ?? "MFN",
+          })
+        )
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: "not_found" }));
+  });
+
+  await new Promise<void>((resolve) => mockApi.listen(0, "127.0.0.1", resolve));
+  const address = mockApi.address() as AddressInfo;
+  const lawClient = await createDosLawClient({
+    apiKey: FAKE_DOS_API_KEY,
+    baseUrl: `http://127.0.0.1:${address.port}/v1/law`,
+  });
+
+  try {
+    // 1. Search
+    const searchOutcome = await executeLawCommand(
+      parseLawCommand("/luat hs laptop"),
+      {
+        lawClient,
+        secrets: [FAKE_DOS_API_KEY],
+      }
+    );
+    assert.equal(searchOutcome.kind, "hs_search");
+    const slackSearch = JSON.stringify(renderSlackCommandPayload(searchOutcome, [FAKE_DOS_API_KEY]));
+    const larkSearch = JSON.stringify(renderLarkCommandCard(searchOutcome, [FAKE_DOS_API_KEY]));
+    for (const rendered of [slackSearch, larkSearch]) {
+      assert.ok(rendered.includes("8471.30.20"));
+      assert.ok(rendered.includes(LUAT_HS_CODE_URL));
+      assert.ok(rendered.includes(HS_TARIFF_DISCLAIMER_TEXT));
+    }
+
+    // 2. 8-digit detail
+    const detailOutcome = await executeLawCommand(
+      parseLawCommand("/luat hs 8471.30.20"),
+      {
+        lawClient,
+        secrets: [FAKE_DOS_API_KEY],
+      }
+    );
+    assert.equal(detailOutcome.kind, "hs_detail");
+    const slackDetail = JSON.stringify(renderSlackCommandPayload(detailOutcome, [FAKE_DOS_API_KEY]));
+    const larkDetail = JSON.stringify(renderLarkCommandCard(detailOutcome, [FAKE_DOS_API_KEY]));
+    for (const rendered of [slackDetail, larkDetail]) {
+      assert.ok(rendered.includes("8471.30.20"));
+      assert.ok(rendered.includes("EVFTA"));
+      assert.ok(rendered.includes(LUAT_HS_CODE_URL));
+      assert.ok(rendered.includes(HS_TARIFF_DISCLAIMER_TEXT));
+    }
+
+    // 3. Duty calculation
+    const calcOutcome = await executeLawCommand(
+      parseLawCommand("/luat hs 84713020 10000 EVFTA"),
+      {
+        lawClient,
+        secrets: [FAKE_DOS_API_KEY],
+      }
+    );
+    assert.equal(calcOutcome.kind, "hs_calculate");
+    const slackCalc = JSON.stringify(renderSlackCommandPayload(calcOutcome, [FAKE_DOS_API_KEY]));
+    const larkCalc = JSON.stringify(renderLarkCommandCard(calcOutcome, [FAKE_DOS_API_KEY]));
+    for (const rendered of [slackCalc, larkCalc]) {
+      assert.ok(rendered.includes("Ước tính thuế nhập khẩu"));
+      assert.ok(rendered.includes("EVFTA"));
+      assert.ok(rendered.includes(LUAT_HS_CODE_URL));
+      assert.ok(rendered.includes(HS_TARIFF_DISCLAIMER_TEXT));
+    }
+    assert.equal(seenRequests.length, 3);
+
+    // 4. Invalid input rejected pre-HTTP
+    const badOutcome = await executeLawCommand(
+      parseLawCommand("/luat hs 84713020 10000 NO_SUCH_FTA"),
+      {
+        lawClient,
+      }
+    );
+    assert.equal(badOutcome.kind, "error");
+    assert.equal(seenRequests.length, 3);
+  } finally {
+    await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }
 });
