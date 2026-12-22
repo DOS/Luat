@@ -42,8 +42,10 @@ Vietnam HS Code & FTA Tariff Lookup is available on the **Free-read tier (`Acces
 - **MCP 2025-03-26 Tools (`https://api.dos.ai/mcp/law`):**
   - `search_hs_codes` — Free-tier, read-only HS nomenclature & FTA highlight search.
   - `get_hs_tariff` — Free-tier, read-only full HS code hierarchy and point-in-time tariff schedule lookup.
-- **7 Official Zero-Dependency SDKs:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.35.0`).
-- **CLI (`dos-law-check hs`):** Run `dos-law-check hs search`, `dos-law-check hs detail`, and `dos-law-check hs calc` directly from the TypeScript (`@dos.ai/law`) or Python (`dos-law`) CLI.
+- **7 Official Zero-Dependency SDKs:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.36.0`).
+- **7/7 Official CLI Parity (`dos-law-check hs`):** Run `dos-law-check hs --normalize`, `dos-law-check hs search`, `dos-law-check hs detail`, and `dos-law-check hs calc` across all **7 Official CLIs** (TypeScript, Python, Go, Rust, .NET, PHP, and Java/Kotlin).
+- **5 Chat Bots, 3 Extensions, 2 ERPs & 3 No-Code Workflow Suites:** Built-in HS Code & FTA Tariff lookup (`/hs` / `/luat hs`) with explicit non-legal/non-tax/non-professional-advice disclaimers across Zalo OA, Slack/Lark, Telegram, Discord, Microsoft Teams, Chrome/Edge, VS Code, Raycast, MISA/Bravo ERP, Odoo 17/18 VN, n8n, Make.com, and Zapier.
+- **Docs Portal Offline HS/FTA Inspector (`site/#hs-fta-inspector`):** 100% client-side, zero-network HS Code normalizer (`8471.30.20` -> `84713020`), 21-regime FTA landed-cost calculator, and 1-click REST/CLI snippet generator.
 - **Agent Skill (`vn-hs-tariff`):** Install `npx skills add DOS/Luat --skill vn-hs-tariff` to enforce strict `as_of` evaluation, C/O form reminders, 21 tariff regimes, and official Decree provenance checks.
 - **Spreadsheets & End-to-End Pack:** Use Google Sheets custom functions (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`), Excel Office Scripts HS helpers, and Postman/Insomnia/Bruno **Scenario 6** (`HS Code & FTA Tariff Lookup`).
 

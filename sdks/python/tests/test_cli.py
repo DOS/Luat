@@ -340,8 +340,8 @@ class CliEntrypointTests(unittest.TestCase):
     def test_pyproject_script_metadata_and_module_help(self) -> None:
         sdk_root = Path(__file__).resolve().parents[1]
         pyproject = tomllib.loads((sdk_root / "pyproject.toml").read_text("utf-8"))
-        self.assertEqual(pyproject["project"]["version"], "0.35.0")
-        self.assertEqual(dos_law.__version__, "0.35.0")
+        self.assertEqual(pyproject["project"]["version"], "0.36.0")
+        self.assertEqual(dos_law.__version__, "0.36.0")
         self.assertEqual(pyproject["project"]["dependencies"], [])
         self.assertEqual(
             pyproject["project"]["scripts"]["dos-law-check"],

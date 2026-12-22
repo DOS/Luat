@@ -306,6 +306,61 @@
       govUrlErrPort: (port) => `Không cho phép cổng không mặc định (:${port}); chỉ chấp nhận cổng trống hoặc 443.`,
       govUrlErrHost: (host) => `Tên miền "${host}" không thuộc danh sách nguồn chính thức (*.gov.vn, vbpl.vn, quochoi.vn).`,
       govUrlHintHost: "Chỉ chấp nhận URL HTTPS thuộc *.gov.vn (như dichvucong.gov.vn, anle.toaan.gov.vn), vbpl.vn hoặc quochoi.vn.",
+      hsToolTitle: "Trình chuẩn hóa Mã HS & Công cụ Tính thuế FTA Offline (21 Biểu thuế)",
+      hsToolDesc:
+        "Chuẩn hóa offline Mã HS 2/4/6/8 chữ số (8471.30.20 → 84713020), chọn một trong 21 chế độ thuế XNK & FTA (MFN, NORMAL, EXPORT, VAT, SCT và 16 FTA), ước tính chi phí nhập khẩu (VND) cục bộ và tạo lệnh gọi thật REST / CLI dos-law-check hs / MCP.",
+      hsDisclaimerTitle: "Miễn trừ trách nhiệm:",
+      hsDisclaimerBody:
+        "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+      hsNormHeading: "1. Chuẩn hóa & Kiểm tra Mã HS (2/4/6/8 chữ số)",
+      hsPresetsLabel: "Mẫu nhanh:",
+      hsPresetsAria: "Mẫu Mã HS nhanh",
+      hsPresetLaptop: "8471.30.20 (Laptop)",
+      hsPresetCoffee: "0901.21.10 (Cà phê)",
+      hsPresetSubheading: "847130 (6 số)",
+      hsPresetChapter: "09 (Chương 2 số)",
+      hsPresetInvalid: "Lỗi 7 chữ số",
+      hsCodeInputLabel: "Nhập Mã HS (2, 4, 6 hoặc 8 chữ số; hỗ trợ dấu chấm)",
+      hsCodeInputPlaceholder: "8471.30.20",
+      hsValidTitle: "Hợp lệ — Mã HS chuẩn Việt Nam",
+      hsInvalidTitle: "Mã HS không hợp lệ",
+      hsFieldNormalized: "Mã HS chuẩn hóa (digits)",
+      hsFieldFormatted: "Định dạng phân nhóm",
+      hsFieldLevel: "Cấp độ phân cấp",
+      hsFieldChapter: "Chương HS (2 số)",
+      hsLevel2: "Cấp 2 · Chương (Chapter)",
+      hsLevel4: "Cấp 4 · Nhóm (Heading)",
+      hsLevel6: "Cấp 6 · Phân nhóm (Subheading)",
+      hsLevel8: "Cấp 8 · Dòng thuế quốc gia (National Tariff Line)",
+      hsSnippetsTitle: "Lệnh tra cứu nhanh (REST, CLI & MCP)",
+      hsErrEmpty: "Vui lòng nhập Mã HS (ví dụ: 8471.30.20, 09012110, 847130 hoặc 09).",
+      hsErrFormat: "Mã HS phải gồm đúng 2, 4, 6 hoặc 8 chữ số (có thể phân tách từng cặp 2 số bằng dấu chấm hoặc khoảng trắng).",
+      hsHintFormat: "Ví dụ hợp lệ: 09, 0901, 0901.21, 8471.30.20 hoặc 84713020.",
+      hsCalcHeading: "2. Tính thuế XNK & FTA Offline (21 Chế độ Thuế)",
+      hsRegimeLabel: "Chế độ thuế (21 biểu thuế chuẩn)",
+      hsAsOfLabel: "Ngày hiệu lực (as_of, YYYY-MM-DD)",
+      hsCifLabel: "Trị giá CIF",
+      hsCurrencyLabel: "Tiền tệ (Currency)",
+      hsFxLabel: "Tỷ giá VND/USD (bắt buộc khi USD)",
+      hsDutyRateLabel: "Thuế NK minh họa (%)",
+      hsSctRateLabel: "Thuế TTĐB minh họa (%)",
+      hsVatRateLabel: "Thuế GTGT minh họa (%)",
+      hsCalcValidTitle: "Ước tính chi phí nhập khẩu cục bộ (minh họa offline)",
+      hsCalcInvalidTitle: "Không thể tính thuế — kiểm tra lại tham số đầu vào",
+      hsCalcFieldCifVnd: "Trị giá CIF (VND)",
+      hsCalcFieldDutyVnd: "Thuế nhập khẩu (VND)",
+      hsCalcFieldSctVnd: "Thuế TTĐB (VND)",
+      hsCalcFieldVatVnd: "Thuế GTGT (VND)",
+      hsCalcFieldTotalTax: "Tổng tiền thuế (VND)",
+      hsCalcFieldLandedCost: "Tổng chi phí nhập khẩu (Landed Cost)",
+      hsCalcFieldCoForm: "Mẫu C/O tham khảo",
+      hsCalcSnippetTitle: "Lệnh tính thuế chính thức (POST /hs-codes/calculate & CLI)",
+      hsCalcNoteOffline: "Lưu ý: Kết quả trên dùng thuế suất bạn nhập để mô phỏng offline. Gọi POST /v1/law/hs-codes/calculate hoặc dos-law-check hs calc để lấy thuế suất chính thức theo Nghị định tại ngày as_of.",
+      hsCalcErrHs: "Cần nhập Mã HS hợp lệ (2/4/6/8 chữ số) ở cột bên trái trước khi tính thuế.",
+      hsCalcErrCif: "Trị giá CIF phải là số dương lớn hơn 0.",
+      hsCalcErrFx: "Khi chọn tiền tệ USD, bắt buộc nhập tỷ giá exchange_rate_vnd > 0.",
+      hsCalcErrRate: "Thuế suất minh họa phải là số không âm hợp lệ.",
+      hsCalcErrAsOf: "Ngày hiệu lực as_of phải theo định dạng ISO YYYY-MM-DD hợp lệ.",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -707,6 +762,61 @@
       govUrlErrPort: (port) => `Non-default port (:${port}) is forbidden; only empty or 443 is allowed.`,
       govUrlErrHost: (host) => `Hostname "${host}" does not match *.gov.vn, vbpl.vn, or quochoi.vn.`,
       govUrlHintHost: "Only HTTPS URLs hosted on *.gov.vn (e.g., dichvucong.gov.vn, anle.toaan.gov.vn), vbpl.vn, or quochoi.vn are permitted.",
+      hsToolTitle: "Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator",
+      hsToolDesc:
+        "100% client-side, zero-network Vietnam HS Code normalizer (8471.30.20 → 84713020, 2/4/6/8-digit check), 21-regime import/export & FTA tariff calculator (MFN, NORMAL, EXPORT, VAT, SCT + 16 FTAs), and 1-click REST / dos-law-check hs CLI / MCP snippet generator.",
+      hsDisclaimerTitle: "Disclaimer:",
+      hsDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+      hsNormHeading: "1. HS Code Normalizer & Level Validator (2/4/6/8-digit)",
+      hsPresetsLabel: "Quick presets:",
+      hsPresetsAria: "HS code quick presets",
+      hsPresetLaptop: "8471.30.20 (Laptop)",
+      hsPresetCoffee: "0901.21.10 (Coffee)",
+      hsPresetSubheading: "847130 (6-digit)",
+      hsPresetChapter: "09 (2-digit Chapter)",
+      hsPresetInvalid: "Invalid 7-digit",
+      hsCodeInputLabel: "Enter HS Code (2, 4, 6, or 8 digits; dots/spaces allowed)",
+      hsCodeInputPlaceholder: "8471.30.20",
+      hsValidTitle: "Valid — Canonical Vietnam HS Code",
+      hsInvalidTitle: "Invalid HS Code",
+      hsFieldNormalized: "Normalized HS Code (digits)",
+      hsFieldFormatted: "Formatted Notation",
+      hsFieldLevel: "Hierarchy Level",
+      hsFieldChapter: "HS Chapter (2-digit)",
+      hsLevel2: "Level 2 · Chapter",
+      hsLevel4: "Level 4 · Heading",
+      hsLevel6: "Level 6 · Subheading",
+      hsLevel8: "Level 8 · National Tariff Line",
+      hsSnippetsTitle: "Copyable Lookup Snippets (REST, CLI & MCP)",
+      hsErrEmpty: "Enter an HS code (e.g., 8471.30.20, 09012110, 847130, or 09).",
+      hsErrFormat: "HS code must contain exactly 2, 4, 6, or 8 digits (optionally grouped in 2-digit pairs with dots or spaces).",
+      hsHintFormat: "Valid examples: 09, 0901, 0901.21, 8471.30.20, or 84713020.",
+      hsCalcHeading: "2. 21-Regime FTA Tariff Calculator (Offline Sandbox)",
+      hsRegimeLabel: "Tariff Regime (21 canonical regimes)",
+      hsAsOfLabel: "Effective Date (as_of, YYYY-MM-DD)",
+      hsCifLabel: "CIF Value",
+      hsCurrencyLabel: "Currency",
+      hsFxLabel: "VND/USD Exchange Rate (required for USD)",
+      hsDutyRateLabel: "Illustrative Import Duty (%)",
+      hsSctRateLabel: "Illustrative SCT (%)",
+      hsVatRateLabel: "Illustrative VAT (%)",
+      hsCalcValidTitle: "Offline Landed Cost Estimate (Illustrative)",
+      hsCalcInvalidTitle: "Cannot calculate — fix input validation errors",
+      hsCalcFieldCifVnd: "CIF Value (VND)",
+      hsCalcFieldDutyVnd: "Import Duty (VND)",
+      hsCalcFieldSctVnd: "Special Consumption Tax (VND)",
+      hsCalcFieldVatVnd: "VAT (VND)",
+      hsCalcFieldTotalTax: "Total Tax (VND)",
+      hsCalcFieldLandedCost: "Landed Cost (VND)",
+      hsCalcFieldCoForm: "Typical C/O Form",
+      hsCalcSnippetTitle: "Authoritative Calculation Snippets (POST /hs-codes/calculate & CLI)",
+      hsCalcNoteOffline: "Note: Offline calculation uses your entered illustrative rates. Call POST /v1/law/hs-codes/calculate or dos-law-check hs calc for authoritative point-in-time statutory rates.",
+      hsCalcErrHs: "Enter a valid 2/4/6/8-digit HS code on the left panel first.",
+      hsCalcErrCif: "CIF value must be a positive number greater than 0.",
+      hsCalcErrFx: "exchange_rate_vnd > 0 is required when currency is USD.",
+      hsCalcErrRate: "Illustrative tax rates must be valid non-negative numbers.",
+      hsCalcErrAsOf: "as_of must be a valid ISO YYYY-MM-DD calendar date.",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -2665,6 +2775,338 @@
   function renderTemplateGovInspector() {
     renderTemplateIdInspector();
     renderGovUrlInspector();
+  }
+
+  // --- Interactive Playground 1c: Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator ---
+  const HS_TARIFF_REGIMES = Object.freeze([
+    "MFN",
+    "NORMAL",
+    "EXPORT",
+    "VAT",
+    "SCT",
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+  ]);
+
+  const HS_REGIME_CO_FORMS = Object.freeze({
+    MFN: "None (MFN general)",
+    NORMAL: "None (Ordinary)",
+    EXPORT: "None (Export)",
+    VAT: "None (Domestic VAT)",
+    SCT: "None (Domestic SCT)",
+    ATIGA: "Form D / e-Form D",
+    ACFTA: "Form E",
+    AJCEP: "Form AJ",
+    VJEPA: "Form VJ",
+    AKFTA: "Form AK",
+    AANZFTA: "Form AANZ",
+    AIFTA: "Form AI",
+    VKFTA: "Form VK",
+    VCFTA: "Form VC",
+    VN_EAEU: "Form EAV",
+    CPTPP: "Self-certification / CPTPP",
+    EVFTA: "EUR.1 / REX",
+    UKVFTA: "EUR.1 / Origin Declaration",
+    RCEP: "Form RCEP",
+    AHKFTA: "Form AHK",
+    VIFTA: "Form VIFTA",
+  });
+
+  const HS_CODE_GROUPED_RE = /^\d{2}(?:[.\s]?\d{2}){0,3}$/;
+
+  function formatHsCodeDotted(digits) {
+    if (digits.length === 8) return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+    if (digits.length === 6) return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+    return digits;
+  }
+
+  function normalizeHsCode(raw) {
+    if (typeof raw !== "string") {
+      return { valid: false, reasonCode: "EMPTY", reason: t("hsErrEmpty"), hint: t("hsHintFormat") };
+    }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return { valid: false, reasonCode: "FORMAT", reason: t("hsErrFormat"), hint: t("hsHintFormat") };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { valid: false, reasonCode: "EMPTY", reason: t("hsErrEmpty"), hint: t("hsHintFormat") };
+    }
+    if (!HS_CODE_GROUPED_RE.test(trimmed)) {
+      return { valid: false, reasonCode: "FORMAT", reason: t("hsErrFormat"), hint: t("hsHintFormat") };
+    }
+    const normalized = trimmed.replace(/[.\s]/g, "");
+    const level = normalized.length;
+    if (level !== 2 && level !== 4 && level !== 6 && level !== 8) {
+      return { valid: false, reasonCode: "FORMAT", reason: t("hsErrFormat"), hint: t("hsHintFormat") };
+    }
+    return {
+      valid: true,
+      normalized,
+      formatted: formatHsCodeDotted(normalized),
+      level,
+      chapter: normalized.slice(0, 2),
+    };
+  }
+
+  function calculateOfflineHsTariff(opts) {
+    const hsRes = normalizeHsCode(String(opts?.hsCode ?? ""));
+    if (!hsRes.valid) {
+      return { valid: false, reasonCode: "INVALID_HS", reason: t("hsCalcErrHs") };
+    }
+    const regime = String(opts?.regime ?? "EVFTA").trim().toUpperCase();
+    if (!HS_TARIFF_REGIMES.includes(regime)) {
+      return { valid: false, reasonCode: "INVALID_REGIME", reason: `Unsupported regime: ${regime}` };
+    }
+    const currency = String(opts?.currency ?? "USD").trim().toUpperCase();
+    if (currency !== "USD" && currency !== "VND") {
+      return { valid: false, reasonCode: "INVALID_CURRENCY", reason: `Unsupported currency: ${currency}` };
+    }
+    const cifValue = Number(opts?.cifValue);
+    if (!Number.isFinite(cifValue) || cifValue <= 0) {
+      return { valid: false, reasonCode: "INVALID_CIF", reason: t("hsCalcErrCif") };
+    }
+    const exchangeRateVnd = currency === "USD" ? Number(opts?.exchangeRateVnd) : null;
+    if (currency === "USD" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
+      return { valid: false, reasonCode: "INVALID_FX", reason: t("hsCalcErrFx") };
+    }
+    const dutyRatePct = Number(opts?.dutyRatePct ?? 0);
+    const sctRatePct = Number(opts?.sctRatePct ?? 0);
+    const vatRatePct = Number(opts?.vatRatePct ?? 10);
+    if (
+      !Number.isFinite(dutyRatePct) || dutyRatePct < 0 || dutyRatePct > 150 ||
+      !Number.isFinite(sctRatePct) || sctRatePct < 0 || sctRatePct > 150 ||
+      !Number.isFinite(vatRatePct) || vatRatePct < 0 || vatRatePct > 50
+    ) {
+      return { valid: false, reasonCode: "INVALID_RATE", reason: t("hsCalcErrRate") };
+    }
+    const asOf = String(opts?.asOf ?? "2026-12-22").trim();
+    const dateCheck = validateIsoDate(asOf);
+    if (!dateCheck.valid) {
+      return { valid: false, reasonCode: "INVALID_AS_OF", reason: t("hsCalcErrAsOf") };
+    }
+
+    const cifVnd = currency === "USD" ? Math.round(cifValue * exchangeRateVnd) : Math.round(cifValue);
+    const importDutyVnd = Math.round((cifVnd * dutyRatePct) / 100);
+    const sctVnd = Math.round(((cifVnd + importDutyVnd) * sctRatePct) / 100);
+    const vatVnd = Math.round(((cifVnd + importDutyVnd + sctVnd) * vatRatePct) / 100);
+    const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
+    const landedCostVnd = cifVnd + totalTaxVnd;
+
+    return {
+      valid: true,
+      hsCode: hsRes.normalized,
+      formatted: hsRes.formatted,
+      regime,
+      coForm: HS_REGIME_CO_FORMS[regime] || "Check Decree",
+      asOf,
+      cifValue,
+      currency,
+      exchangeRateVnd,
+      cifVnd,
+      dutyRatePct,
+      importDutyVnd,
+      sctRatePct,
+      sctVnd,
+      vatRatePct,
+      vatVnd,
+      totalTaxVnd,
+      landedCostVnd,
+    };
+  }
+
+  function formatVnd(amount) {
+    return `${Math.round(amount).toLocaleString("en-US")} VND`;
+  }
+
+  function populateHsRegimeSelect() {
+    const selectEl = document.getElementById("hs-regime-select");
+    if (!selectEl || selectEl.children.length > 0) return;
+    for (const regime of HS_TARIFF_REGIMES) {
+      const opt = el("option", { value: regime }, `${regime} (${HS_REGIME_CO_FORMS[regime]})`);
+      selectEl.append(opt);
+    }
+    selectEl.value = "EVFTA";
+  }
+
+  function renderHsCodeNormalizer() {
+    const inputEl = document.getElementById("hs-code-input");
+    const outEl = document.getElementById("hs-code-output");
+    if (!inputEl || !outEl) return;
+    outEl.replaceChildren();
+
+    const res = normalizeHsCode(inputEl.value);
+    inputEl.setAttribute("aria-invalid", res.valid ? "false" : "true");
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("hsInvalidTitle")}`),
+          el("div", { className: "status-banner-detail" }, res.reason),
+          res.hint
+            ? el("div", { className: "status-banner-detail" }, `${t("uriHintPrefix")} ${res.hint}`)
+            : null
+        )
+      );
+      return;
+    }
+
+    const levelLabel = t(`hsLevel${res.level}`);
+    const lookupSnippet = [
+      `# REST v1: GET /v1/law/hs-codes/${res.normalized}`,
+      `curl -sS "https://api.dos.ai/v1/law/hs-codes/${res.normalized}?regime=EVFTA&as_of=2026-12-22" \\`,
+      '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+      "",
+      "# CLI (7/7 Official CLIs): dos-law-check hs",
+      `dos-law-check hs --normalize ${JSON.stringify(inputEl.value.trim())}`,
+      `DOS_API_KEY="$DOS_API_KEY" dos-law-check hs detail ${res.normalized} --regime EVFTA --as-of 2026-12-22`,
+    ].join("\n");
+
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("hsValidTitle")}`),
+        el("span", { className: "badge badge-free" }, `${res.level}-digit`)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("hsFieldNormalized")),
+          el("code", {}, res.normalized)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("hsFieldFormatted")),
+          el("code", {}, res.formatted)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("hsFieldLevel")),
+          el("span", {}, levelLabel)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("hsFieldChapter")),
+          el("code", {}, res.chapter)
+        )
+      ),
+      el("h4", { className: "gpt-subheading" }, t("hsSnippetsTitle")),
+      makeCopyableCode("hs-norm-snippet-code", lookupSnippet, `${t("copyBtn")} ${t("hsSnippetsTitle")}`)
+    );
+  }
+
+  function renderHsTariffCalculator() {
+    const outEl = document.getElementById("hs-calc-output");
+    if (!outEl) return;
+    outEl.replaceChildren();
+
+    const hsCode = document.getElementById("hs-code-input")?.value ?? "";
+    const regime = document.getElementById("hs-regime-select")?.value || "EVFTA";
+    const asOf = document.getElementById("hs-as-of-input")?.value || "2026-12-22";
+    const cifValue = document.getElementById("hs-cif-input")?.value ?? "10000";
+    const currency = document.getElementById("hs-currency-select")?.value || "USD";
+    const fxEl = document.getElementById("hs-fx-input");
+    const exchangeRateVnd = fxEl?.value ?? "25500";
+    const dutyRatePct = document.getElementById("hs-duty-rate-input")?.value ?? "0";
+    const sctRatePct = document.getElementById("hs-sct-rate-input")?.value ?? "0";
+    const vatRatePct = document.getElementById("hs-vat-rate-input")?.value ?? "10";
+
+    const res = calculateOfflineHsTariff({
+      hsCode,
+      regime,
+      asOf,
+      cifValue,
+      currency,
+      exchangeRateVnd,
+      dutyRatePct,
+      sctRatePct,
+      vatRatePct,
+    });
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("hsCalcInvalidTitle")}`),
+          el("span", { className: "badge" }, res.reasonCode),
+          el("div", { className: "status-banner-detail" }, res.reason)
+        )
+      );
+      return;
+    }
+
+    const payload = {
+      hs_code: res.hsCode,
+      cif_value: res.cifValue,
+      currency: res.currency,
+      ...(res.currency === "USD" ? { exchange_rate_vnd: res.exchangeRateVnd } : {}),
+      regime: res.regime,
+      as_of: res.asOf,
+    };
+
+    const fxFlag = res.currency === "USD" ? ` --exchange-rate ${res.exchangeRateVnd}` : "";
+    const calcSnippet = [
+      "# REST v1: POST /v1/law/hs-codes/calculate",
+      'curl -sS -X POST "https://api.dos.ai/v1/law/hs-codes/calculate" \\',
+      '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+      '  -H "Content-Type: application/json" \\',
+      `  -d '${JSON.stringify(payload)}'`,
+      "",
+      "# CLI (7/7 Official CLIs): dos-law-check hs calc",
+      `DOS_API_KEY="$DOS_API_KEY" dos-law-check hs calc ${res.hsCode} --cif ${res.cifValue} --currency ${res.currency}${fxFlag} --regime ${res.regime} --as-of ${res.asOf}`,
+    ].join("\n");
+
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("hsCalcValidTitle")}`),
+        el("span", { className: "badge badge-free" }, `${res.regime} · ${res.formatted}`)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("hsCalcFieldCifVnd")), el("code", {}, formatVnd(res.cifVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, `${t("hsCalcFieldDutyVnd")} (${res.dutyRatePct}%)`), el("code", {}, formatVnd(res.importDutyVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, `${t("hsCalcFieldSctVnd")} (${res.sctRatePct}%)`), el("code", {}, formatVnd(res.sctVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, `${t("hsCalcFieldVatVnd")} (${res.vatRatePct}%)`), el("code", {}, formatVnd(res.vatVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("hsCalcFieldTotalTax")), el("code", {}, formatVnd(res.totalTaxVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("hsCalcFieldLandedCost")), el("strong", {}, formatVnd(res.landedCostVnd))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("hsCalcFieldCoForm")), el("span", {}, res.coForm))
+      ),
+      el("p", { className: "snippet-note" }, t("hsCalcNoteOffline")),
+      el("h4", { className: "gpt-subheading" }, t("hsCalcSnippetTitle")),
+      makeCopyableCode("hs-calc-snippet-code", calcSnippet, `${t("copyBtn")} ${t("hsCalcSnippetTitle")}`)
+    );
+  }
+
+  function renderHsFtaInspector() {
+    populateHsRegimeSelect();
+    renderHsCodeNormalizer();
+    renderHsTariffCalculator();
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -7804,6 +8246,7 @@
     populateUriComposerTypes();
     renderUriInspector();
     renderTemplateGovInspector();
+    renderHsFtaInspector();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -7952,6 +8395,47 @@
     });
   }
 
+  const hsCodeInputEl = document.getElementById("hs-code-input");
+  const hsCodeClearBtn = document.getElementById("hs-code-clear-btn");
+  if (hsCodeInputEl) {
+    hsCodeInputEl.addEventListener("input", () => {
+      renderHsFtaInspector();
+    });
+  }
+  if (hsCodeClearBtn && hsCodeInputEl) {
+    hsCodeClearBtn.addEventListener("click", () => {
+      hsCodeInputEl.value = "";
+      hsCodeInputEl.focus();
+      renderHsFtaInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".hs-code-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (hsCodeInputEl && btn.dataset.hsPreset) {
+        hsCodeInputEl.value = btn.dataset.hsPreset;
+        renderHsFtaInspector();
+      }
+    });
+  }
+  for (const calcInputId of [
+    "hs-regime-select",
+    "hs-as-of-input",
+    "hs-cif-input",
+    "hs-currency-select",
+    "hs-fx-input",
+    "hs-duty-rate-input",
+    "hs-sct-rate-input",
+    "hs-vat-rate-input",
+  ]) {
+    const calcInputEl = document.getElementById(calcInputId);
+    if (calcInputEl) {
+      const evt = calcInputEl.tagName === "SELECT" ? "change" : "input";
+      calcInputEl.addEventListener(evt, () => {
+        renderHsTariffCalculator();
+      });
+    }
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -8046,6 +8530,10 @@
     sanitizeOfficialGovDownloadUrl,
     inspectOfficialGovDownloadUrl,
     renderTemplateGovInspector,
+    HS_TARIFF_REGIMES,
+    normalizeHsCode,
+    calculateOfflineHsTariff,
+    renderHsFtaInspector,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

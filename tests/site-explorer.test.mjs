@@ -1329,4 +1329,77 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Offline HS/FTA Inspector (#hs-fta-inspector) with 21 regimes, normalizer, calculator, bilingual disclaimer & zero innerHTML", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-hs-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+      assert.equal(portal.HS_TARIFF_REGIMES.length, 21);
+
+      // Normalizer checks
+      assert.deepEqual(
+        { ...portal.normalizeHsCode("8471.30.20") },
+        { valid: true, normalized: "84713020", formatted: "8471.30.20", level: 8, chapter: "84" }
+      );
+      assert.deepEqual(
+        { ...portal.normalizeHsCode("0901 21") },
+        { valid: true, normalized: "090121", formatted: "0901.21", level: 6, chapter: "09" }
+      );
+      assert.equal(portal.normalizeHsCode("8471.30.2").valid, false);
+      assert.equal(portal.normalizeHsCode("901.9").valid, false);
+      assert.equal(portal.normalizeHsCode("../etc").valid, false);
+
+      // Offline calculator checks (USD + VND)
+      const calcUsd = portal.calculateOfflineHsTariff({
+        hsCode: "8471.30.20",
+        regime: "EVFTA",
+        asOf: "2026-12-22",
+        cifValue: 10000,
+        currency: "USD",
+        exchangeRateVnd: 25500,
+        dutyRatePct: 0,
+        sctRatePct: 0,
+        vatRatePct: 10,
+      });
+      assert.equal(calcUsd.valid, true);
+      assert.equal(calcUsd.cifVnd, 255000000);
+      assert.equal(calcUsd.vatVnd, 25500000);
+      assert.equal(calcUsd.landedCostVnd, 280500000);
+
+      const calcBadUsd = portal.calculateOfflineHsTariff({
+        hsCode: "8471.30.20",
+        regime: "EVFTA",
+        asOf: "2026-12-22",
+        cifValue: 10000,
+        currency: "USD",
+        exchangeRateVnd: 0,
+      });
+      assert.equal(calcBadUsd.valid, false);
+      assert.equal(calcBadUsd.reasonCode, "INVALID_FX");
+
+      // DOM elements & bilingual disclaimer toggle
+      const regimeSelect = document.getElementById("hs-regime-select");
+      assert.ok(regimeSelect);
+      assert.equal(regimeSelect.children.length, 21);
+
+      const disclaimerEl = document.getElementById("hs-fta-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
+      const hsOut = document.getElementById("hs-code-output");
+      assert.ok(hsOut.textContent.includes("84713020"));
+      const calcOut = document.getElementById("hs-calc-output");
+      assert.ok(calcOut.textContent.includes("280,500,000 VND"));
+      assert.ok(calcOut.textContent.includes("dos-law-check hs calc"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });

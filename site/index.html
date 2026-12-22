@@ -747,6 +747,99 @@
               </div>
             </article>
 
+            <article id="hs-fta-inspector" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="hsToolTitle">Trình chuẩn hóa Mã HS &amp; Công cụ Tính thuế FTA Offline (21 Biểu thuế)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="hsToolDesc">
+                Chuẩn hóa offline Mã HS 2/4/6/8 chữ số (<code>8471.30.20</code> → <code>84713020</code>), chọn một trong 21 chế độ thuế XNK &amp; FTA (MFN, NORMAL, EXPORT, VAT, SCT và 16 FTA như EVFTA, ATIGA, CPTPP, RCEP, UKVFTA…), ước tính chi phí nhập khẩu (VND) cục bộ và tạo lệnh gọi thật REST / CLI <code>dos-law-check hs</code> / MCP.
+              </p>
+
+              <div id="hs-fta-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="hsDisclaimerTitle">Miễn trừ trách nhiệm:</strong>
+                <span data-i18n="hsDisclaimerBody">
+                  Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+                </span>
+              </div>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="hsNormHeading">1. Chuẩn hóa &amp; Kiểm tra Mã HS (2/4/6/8 chữ số)</h4>
+                  <div class="playground-presets">
+                    <span class="preset-label" data-i18n="hsPresetsLabel">Mẫu nhanh:</span>
+                    <div class="filter-pills" role="group" aria-label="Mẫu Mã HS nhanh" data-i18n-aria="hsPresetsAria">
+                      <button type="button" class="pill-btn hs-code-preset-btn" data-hs-preset="8471.30.20" data-i18n="hsPresetLaptop">8471.30.20 (Laptop)</button>
+                      <button type="button" class="pill-btn hs-code-preset-btn" data-hs-preset="0901.21.10" data-i18n="hsPresetCoffee">0901.21.10 (Cà phê)</button>
+                      <button type="button" class="pill-btn hs-code-preset-btn" data-hs-preset="847130" data-i18n="hsPresetSubheading">847130 (6 số)</button>
+                      <button type="button" class="pill-btn hs-code-preset-btn" data-hs-preset="09" data-i18n="hsPresetChapter">09 (Chương 2 số)</button>
+                      <button type="button" class="pill-btn hs-code-preset-btn" data-hs-preset="8471.30.2" data-i18n="hsPresetInvalid">Lỗi 7 chữ số</button>
+                    </div>
+                  </div>
+                  <div class="playground-field">
+                    <label for="hs-code-input" data-i18n="hsCodeInputLabel">Nhập Mã HS (2, 4, 6 hoặc 8 chữ số; hỗ trợ dấu chấm)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="hs-code-input"
+                        class="search-input mono-input"
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid="false"
+                        value="8471.30.20"
+                        placeholder="8471.30.20"
+                        data-i18n-placeholder="hsCodeInputPlaceholder"
+                      />
+                      <button type="button" id="hs-code-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                    </div>
+                  </div>
+                  <div id="hs-code-output" class="playground-output" aria-live="polite"></div>
+                </div>
+
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="hsCalcHeading">2. Tính thuế XNK &amp; FTA Offline (21 Chế độ Thuế)</h4>
+                  <div class="composer-grid">
+                    <div class="playground-field">
+                      <label for="hs-regime-select" data-i18n="hsRegimeLabel">Chế độ thuế (21 biểu thuế chuẩn)</label>
+                      <select id="hs-regime-select" class="search-input mono-input"></select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-as-of-input" data-i18n="hsAsOfLabel">Ngày hiệu lực (as_of, YYYY-MM-DD)</label>
+                      <input id="hs-as-of-input" class="search-input mono-input" type="text" spellcheck="false" autocomplete="off" value="2026-12-22" placeholder="2026-12-22" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-cif-input" data-i18n="hsCifLabel">Trị giá CIF</label>
+                      <input id="hs-cif-input" class="search-input mono-input" type="number" min="0" step="any" value="10000" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-currency-select" data-i18n="hsCurrencyLabel">Tiền tệ (Currency)</label>
+                      <select id="hs-currency-select" class="search-input mono-input">
+                        <option value="USD">USD</option>
+                        <option value="VND">VND</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-fx-input" data-i18n="hsFxLabel">Tỷ giá VND/USD (bắt buộc khi USD)</label>
+                      <input id="hs-fx-input" class="search-input mono-input" type="number" min="0" step="any" value="25500" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-duty-rate-input" data-i18n="hsDutyRateLabel">Thuế NK minh họa (%)</label>
+                      <input id="hs-duty-rate-input" class="search-input mono-input" type="number" min="0" max="150" step="0.1" value="0" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-sct-rate-input" data-i18n="hsSctRateLabel">Thuế TTĐB minh họa (%)</label>
+                      <input id="hs-sct-rate-input" class="search-input mono-input" type="number" min="0" max="150" step="0.1" value="0" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="hs-vat-rate-input" data-i18n="hsVatRateLabel">Thuế GTGT minh họa (%)</label>
+                      <input id="hs-vat-rate-input" class="search-input mono-input" type="number" min="0" max="50" step="0.1" value="10" />
+                    </div>
+                  </div>
+                  <div id="hs-calc-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

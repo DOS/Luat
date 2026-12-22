@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.35.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.36.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -406,6 +406,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **CLI Tra cứu Mã HS & Tính thuế (`dos-law-check hs`)** | [`#450`](https://github.com/DOS/Luat/issues/450) (PR `#456`) | **Shipped:** Bổ sung lệnh con `dos-law-check hs search`, `hs detail`, `hs calc` cho CLI TypeScript (`@dos.ai/law`) và Python (`dos-law`) kèm kiểm thử ngoại tuyến/loopback. |
 | **Kịch bản 6 HS/FTA & Hàm Google Sheets / Excel Office Scripts HS** | [`#451`](https://github.com/DOS/Luat/issues/451) (PR `#457`) | **Shipped:** Bổ sung Kịch bản 6 Postman/Insomnia/Bruno (`Tra cứu Mã HS & Biểu thuế FTA`), hàm Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`) & Excel Office Scripts HS, và `tests/hs-spreadsheets-and-scenarios.test.mjs`. |
 | **Kỹ năng thứ 11 (`vn-hs-tariff`), Đồng bộ Ruleset, Gắn CI & Chuẩn bị `0.35.0`** | [`#453`](https://github.com/DOS/Luat/issues/453), [`#458`](https://github.com/DOS/Luat/issues/458) | **Shipped:** Đồng bộ required checks với Ruleset `#30191680` (PR `#454`), bổ sung `skills/vn-hs-tariff/SKILL.md`, nâng hệ sinh thái `10 -> 11 Agent Skills`, gắn kiểm thử mới vào `.github/workflows/ci.yml`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.35.0`. |
+
+### `v0.36.0` (2026-12-22) — Đồng bộ 7/7 CLI `dos-law-check hs`, 5 Bot, 3 Extension, 2 ERP, 3 Workflow & Docs Portal HS/FTA Inspector
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **CLI `dos-law-check hs` cho Go, Rust & .NET** | [`#461`](https://github.com/DOS/Luat/issues/461) (PR `#467`) | **Shipped:** Bổ sung `dos-law-check hs` (`search`, `detail`, `calc`, `--normalize`) cho CLI Go, Rust và .NET kèm kiểm thử đầy đủ. |
+| **CLI `dos-law-check hs` cho PHP & Java/Kotlin (Đủ 7/7 CLI)** | [`#462`](https://github.com/DOS/Luat/issues/462) (PR `#466`) | **Shipped:** Bổ sung `dos-law-check hs` (`search`, `detail`, `calc`, `--normalize`) cho CLI PHP và Java/Kotlin, hoàn tất đồng bộ 7/7 CLI chính thức. |
+| **Nhận diện Mã HS & Biểu thuế FTA trên 3 Extension** | [`#460`](https://github.com/DOS/Luat/issues/460) (PR `#468`) | **Shipped:** Bổ sung chuẩn hóa Mã HS, tra cứu 21 biểu thuế FTA và khuyến cáo miễn trừ song ngữ trên Chrome/Edge, VS Code và Raycast. |
+| **Lệnh `/hs` (`/luat hs`) trên 5 Chat Bot** | [`#463`](https://github.com/DOS/Luat/issues/463) (PR `#470`) | **Shipped:** Bổ sung tra cứu Mã HS & Biểu thuế FTA cùng khuyến cáo miễn trừ trên Zalo OA, Slack/Lark, Telegram, Discord và Microsoft Teams. |
+| **Tra cứu Mã HS & Thuế Hải quan trên 2 ERP & 3 Bộ Workflow No-Code** | [`#464`](https://github.com/DOS/Luat/issues/464) (PR `#469`) | **Shipped:** Bổ sung tra cứu Mã HS & thuế XNK/FTA trên MISA/Bravo ERP, Odoo 17/18 VN, n8n, Make.com và Zapier kèm khuyến cáo miễn trừ song ngữ. |
+| **Docs Portal HS/FTA Inspector Ngoại tuyến, Kiểm thử chéo, Gắn CI & `0.36.0`** | [`#465`](https://github.com/DOS/Luat/issues/465) | **Shipped:** Bổ sung `#hs-fta-inspector` chạy 100% cục bộ trên `site/`, thêm `tests/hs-ecosystem-parity.test.mjs`, nâng `verify-sdk-contract-matrix.mjs` lên 5/5 lệnh CLI, gắn CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.36.0`. |
 
 ---
 
