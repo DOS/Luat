@@ -1126,6 +1126,9 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     assert.equal(normalizeHsCodeInput("09012"), null);
     assert.equal(normalizeHsSearchQuery({ regime: "BOGUS_FTA" }).valid, false);
     assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: -100 }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1.500,50" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, vat_rate_pct: "8,5" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1,000" }).valid, false);
 
     const beforeBad = recordedRequests.length;
     const badDetail = await getHsCodeDetail(adapter, "../etc/passwd");
@@ -1233,6 +1236,17 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
       assert.equal(badJson.ok, false);
       assert.equal(badJson.error.code, "INVALID_HS_CODE");
       assert.equal(recordedRequests.length, beforeInvalid);
+
+      // Oversized body (> 64 KiB) returns clean HTTP 413 PAYLOAD_TOO_LARGE
+      const bigResp = await fetch(`${erpBase}/v1/erp/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hs_code: "09012110", cif_value: 100, pad: "x".repeat(70 * 1024) }),
+      });
+      assert.equal(bigResp.status, 413);
+      const bigJson = await bigResp.json();
+      assert.equal(bigJson.ok, false);
+      assert.equal(bigJson.error.code, "PAYLOAD_TOO_LARGE");
     } finally {
       await new Promise((resolve) => erpServer.close(resolve));
     }

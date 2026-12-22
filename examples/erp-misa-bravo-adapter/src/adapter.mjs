@@ -1424,6 +1424,8 @@ export function normalizeHsCodeInput(raw) {
   return digits;
 }
 
+const STRICT_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
 function parseOptionalFiniteNumber(raw, { name, min, max, exclusiveMin = false }) {
   if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
     return { valid: true, value: undefined };
@@ -1435,9 +1437,16 @@ function parseOptionalFiniteNumber(raw, { name, min, max, exclusiveMin = false }
   if (typeof raw === "number") {
     num = raw;
   } else if (typeof raw === "string") {
-    const cleaned = raw.trim().replace(/,/g, "");
-    if (!cleaned) return { valid: true, value: undefined };
-    num = Number(cleaned);
+    const trimmed = raw.trim();
+    if (!trimmed) return { valid: true, value: undefined };
+    // Reject ambiguous locale separators (e.g. "1.500,50", "8,5", "25.400" thousands grouping)
+    if (!STRICT_DECIMAL_RE.test(trimmed)) {
+      return {
+        valid: false,
+        message: `${name} must be an unambiguous non-negative decimal number (no commas or thousands separators).`,
+      };
+    }
+    num = Number(trimmed);
   } else {
     return { valid: false, message: `${name} must be a finite number.` };
   }
@@ -2203,20 +2212,26 @@ export class ErpLegalAdapter {
   async #readBoundedJsonBody(req) {
     const chunks = [];
     let total = 0;
-    for await (const chunk of req) {
+    let oversized = false;
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
       if (total > MAX_HS_HTTP_BODY_BYTES) {
-        return {
-          ok: false,
-          status: 413,
-          error: {
-            code: "PAYLOAD_TOO_LARGE",
-            message: `Request body exceeds ${MAX_HS_HTTP_BODY_BYTES} bytes.`,
-          },
-        };
+        oversized = true;
+        break;
       }
       chunks.push(buf);
+    }
+    if (oversized) {
+      return {
+        ok: false,
+        status: 413,
+        closeConnection: true,
+        error: {
+          code: "PAYLOAD_TOO_LARGE",
+          message: `Request body exceeds ${MAX_HS_HTTP_BODY_BYTES} bytes.`,
+        },
+      };
     }
     const raw = Buffer.concat(chunks).toString("utf8").trim();
     if (!raw) {
@@ -2303,6 +2318,7 @@ export class ErpLegalAdapter {
         res.writeHead(bodyRes.status, {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "no-store",
+          ...(bodyRes.closeConnection ? { Connection: "close" } : {}),
         });
         res.end(JSON.stringify({ ok: false, error: bodyRes.error, disclaimer: HS_NON_ADVICE_DISCLAIMER }));
         return;

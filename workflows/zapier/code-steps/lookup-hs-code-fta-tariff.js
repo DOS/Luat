@@ -35,11 +35,16 @@ const HS_TARIFF_REGIMES = new Set([
   'ATIGA', 'ACFTA', 'AJCEP', 'VJEPA', 'AKFTA', 'AANZFTA', 'AIFTA',
   'VKFTA', 'VCFTA', 'VN_EAEU', 'CPTPP', 'EVFTA', 'UKVFTA', 'RCEP', 'AHKFTA', 'VIFTA',
 ]);
+const HS_FTA_REGIMES = new Set([
+  'ATIGA', 'ACFTA', 'AJCEP', 'VJEPA', 'AKFTA', 'AANZFTA', 'AIFTA',
+  'VKFTA', 'VCFTA', 'VN_EAEU', 'CPTPP', 'EVFTA', 'UKVFTA', 'RCEP', 'AHKFTA', 'VIFTA',
+]);
 const HS_CODE_LEVELS = new Set([2, 4, 6, 8]);
 const HS_CURRENCIES = new Set(['VND', 'USD']);
 const HS_RAW_ALLOWED_RE = /^[0-9. ]+$/;
 const HS_DIGITS_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
 const HS_CHAPTER_RE = /^\d{2}$/;
+const STRICT_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
 
@@ -115,10 +120,15 @@ function normalizeHsCode(raw) {
 }
 
 function parseNumberStrict(value) {
-  if (value === undefined || value === null || String(value).trim() === '') return null;
-  const cleaned = String(value).trim().replace(/,/g, '');
-  const num = Number(cleaned);
-  return Number.isFinite(num) ? num : NaN;
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!STRICT_DECIMAL_RE.test(trimmed)) return NaN;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : NaN;
+  }
+  return NaN;
 }
 
 function makeErrorResult(code, reason, extra) {
@@ -313,7 +323,11 @@ output = (async function main() {
     }
 
     const d = resp.json;
-    const rateCount = Array.isArray(d.rates) ? d.rates.length : 0;
+    const rates = Array.isArray(d.rates) ? d.rates : [];
+    const rateCount = rates.length;
+    const matchedRate = regime ? rates.find((r) => r && r.regime === regime) : d.best_preferential_rate;
+    const resolvedRegime = regime || matchedRate?.regime || 'MFN';
+    const resolvedCoForm = HS_FTA_REGIMES.has(resolvedRegime) ? (matchedRate?.co_form || '') : '';
     return {
       ok: true,
       code: 'OK',
@@ -323,8 +337,8 @@ output = (async function main() {
       hs_code: d.code || hsCode,
       code_formatted: d.code_formatted || hsCode,
       description_vi: d.description_vi || '',
-      regime: regime || 'MFN',
-      co_form: d.best_preferential_rate?.co_form || '',
+      regime: resolvedRegime,
+      co_form: resolvedCoForm,
       cif_value_vnd: 0,
       import_duty_vnd: 0,
       sct_vnd: 0,
@@ -381,6 +395,11 @@ output = (async function main() {
 
   const items = Array.isArray(resp.json.items) ? resp.json.items : [];
   const top = items[0] || {};
+  const resolvedSearchRegime = regime || top.best_fta_regime || 'MFN';
+  const resolvedSearchCoForm =
+    HS_FTA_REGIMES.has(resolvedSearchRegime) && (!regime || regime === top.best_fta_regime)
+      ? (top.best_fta_co_form || '')
+      : '';
   return {
     ok: true,
     code: 'OK',
@@ -390,8 +409,8 @@ output = (async function main() {
     hs_code: top.code || '',
     code_formatted: top.code_formatted || '',
     description_vi: top.description_vi || '',
-    regime: regime || top.best_fta_regime || 'MFN',
-    co_form: top.best_fta_co_form || '',
+    regime: resolvedSearchRegime,
+    co_form: resolvedSearchCoForm,
     cif_value_vnd: 0,
     import_duty_vnd: 0,
     sct_vnd: 0,

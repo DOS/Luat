@@ -415,10 +415,23 @@ class DosLegalWatchWebhookController(http.Controller):
                 headers=[("Cache-Control", "no-store")],
                 status=400,
             )
-        except (SsrfGuardError, DosLawApiError) as exc:
+        except DosLawApiError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            code_err = "HS_CODE_NOT_FOUND" if status == 404 else "UPSTREAM_UNAVAILABLE"
             return request.make_json_response(
                 {
-                    "error": "UPSTREAM_UNAVAILABLE",
+                    "error": code_err,
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=status,
+            )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
                     "message": str(exc),
                     "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
                 },
@@ -474,10 +487,23 @@ class DosLegalWatchWebhookController(http.Controller):
                 headers=[("Cache-Control", "no-store")],
                 status=400,
             )
-        except (SsrfGuardError, DosLawApiError) as exc:
+        except DosLawApiError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            code_err = "HS_CODE_NOT_FOUND" if status == 404 else "UPSTREAM_UNAVAILABLE"
             return request.make_json_response(
                 {
-                    "error": "UPSTREAM_UNAVAILABLE",
+                    "error": code_err,
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=status,
+            )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
                     "message": str(exc),
                     "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
                 },

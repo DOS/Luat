@@ -902,14 +902,16 @@ def format_hs_duty_chatter_html(result: Mapping[str, Any]) -> str:
     as_of = str(result.get("as_of") or "N/A")
 
     heading = f"[DOS Legal] HS {code} — {regime} Customs Duty Estimate (as of {as_of})"
+    sct_rate_val = result.get("sct_rate_pct")
+    sct_rate_label = "N/A" if sct_rate_val is None else f"{sct_rate_val}%"
     lines = [
         f"HS Code: {code}" + (f" — {desc}" if desc else ""),
         f"Regime: {regime}" + (f" (C/O Form: {co_form})" if co_form else ""),
-        f"CIF Value (VND): {result.get('cif_value_vnd', 0):,.0f}",
-        f"Import Duty ({result.get('import_duty_rate_text') or 'N/A'}): {result.get('import_duty_vnd', 0):,.0f} VND",
-        f"SCT ({result.get('sct_rate_pct', 0)}%): {result.get('sct_vnd', 0):,.0f} VND",
-        f"VAT ({result.get('vat_rate_text') or 'N/A'}): {result.get('vat_vnd', 0):,.0f} VND",
-        f"Total Tax: {result.get('total_tax_vnd', 0):,.0f} VND | Landed Cost: {result.get('landed_cost_vnd', 0):,.0f} VND",
+        f"CIF Value (VND): {(result.get('cif_value_vnd') or 0):,.0f}",
+        f"Import Duty ({result.get('import_duty_rate_text') or 'N/A'}): {(result.get('import_duty_vnd') or 0):,.0f} VND",
+        f"SCT ({sct_rate_label}): {(result.get('sct_vnd') or 0):,.0f} VND",
+        f"VAT ({result.get('vat_rate_text') or 'N/A'}): {(result.get('vat_vnd') or 0):,.0f} VND",
+        f"Total Tax: {(result.get('total_tax_vnd') or 0):,.0f} VND | Landed Cost: {(result.get('landed_cost_vnd') or 0):,.0f} VND",
     ]
     if result.get("source_doc_uri"):
         lines.append(f"Legal Basis: {result['source_doc_uri']}")

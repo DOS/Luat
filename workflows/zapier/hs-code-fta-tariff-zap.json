@@ -91,6 +91,11 @@
                 {
                   "field": "{{2__ok}}",
                   "operator": "boolean_is_true"
+                },
+                {
+                  "field": "{{2__mode}}",
+                  "operator": "text_exact_match",
+                  "value": "calculate"
                 }
               ]
             ]

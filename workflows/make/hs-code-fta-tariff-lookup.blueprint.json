@@ -46,6 +46,10 @@
       "mapper": {
         "variables": [
           {
+            "name": "hs_code_present",
+            "value": "{{if(length(trim(toString(ifempty(1.hs_code; 1.code)))) > 0; \"true\"; \"false\")}}"
+          },
+          {
             "name": "hs_code_clean",
             "value": "{{replace(trim(toString(ifempty(1.hs_code; 1.code))); \"/[. ]+/g\"; emptystring)}}"
           },
@@ -59,7 +63,7 @@
           },
           {
             "name": "cif_valid",
-            "value": "{{if(and(length(trim(toString(1.cif_value))) > 0; length(replace(trim(toString(1.cif_value)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.cif_value))) > 0); \"true\"; \"false\")}}"
+            "value": "{{if(and(length(trim(toString(1.cif_value))) > 0; length(replace(trim(toString(1.cif_value)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.cif_value))) > 0; parseNumber(trim(toString(1.cif_value))) <= 1000000000000000); \"true\"; \"false\")}}"
           },
           {
             "name": "currency",
@@ -75,11 +79,47 @@
           },
           {
             "name": "fx_ok",
-            "value": "{{if(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"; if(and(length(trim(toString(1.exchange_rate_vnd))) > 0; length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.exchange_rate_vnd))) > 0); \"true\"; \"false\"); \"true\")}}"
+            "value": "{{if(length(trim(toString(1.exchange_rate_vnd))) > 0; if(and(length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.exchange_rate_vnd))) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) <= 1000000000); \"true\"; \"false\"); if(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"; \"false\"; \"true\"))}}"
           },
           {
             "name": "fx_clause",
             "value": ", \"exchange_rate_vnd\": {{parseNumber(trim(toString(1.exchange_rate_vnd)))}}"
+          },
+          {
+            "name": "vat_present",
+            "value": "{{if(length(trim(toString(1.vat_rate_pct))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "vat_ok",
+            "value": "{{if(length(trim(toString(1.vat_rate_pct))) = 0; \"true\"; if(and(length(replace(trim(toString(1.vat_rate_pct)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.vat_rate_pct))) >= 0; parseNumber(trim(toString(1.vat_rate_pct))) <= 100); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "vat_clause",
+            "value": ", \"vat_rate_pct\": {{parseNumber(trim(toString(1.vat_rate_pct)))}}"
+          },
+          {
+            "name": "sct_present",
+            "value": "{{if(length(trim(toString(1.sct_rate_pct))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "sct_ok",
+            "value": "{{if(length(trim(toString(1.sct_rate_pct))) = 0; \"true\"; if(and(length(replace(trim(toString(1.sct_rate_pct)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.sct_rate_pct))) >= 0; parseNumber(trim(toString(1.sct_rate_pct))) <= 500); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "sct_clause",
+            "value": ", \"sct_rate_pct\": {{parseNumber(trim(toString(1.sct_rate_pct)))}}"
+          },
+          {
+            "name": "as_of_present",
+            "value": "{{if(length(trim(toString(1.as_of))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "as_of_ok",
+            "value": "{{if(length(trim(toString(1.as_of))) = 0; \"true\"; if(and(length(trim(toString(1.as_of))) = 10; length(replace(trim(toString(1.as_of)); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(1.as_of)); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(1.as_of))); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "as_of_clause",
+            "value": ", \"as_of\": \"{{escapeJSON(trim(toString(1.as_of)))}}\""
           },
           {
             "name": "regime",
@@ -108,7 +148,7 @@
         "designer": {
           "x": 300,
           "y": 0,
-          "name": "Validate HS Code, Regime, CIF & Currency"
+          "name": "Validate HS Code, Regime, CIF, Currency, VAT/SCT & as_of"
         }
       }
     },
@@ -133,7 +173,7 @@
               "module": "http:ActionSendData",
               "version": 3,
               "filter": {
-                "name": "Valid HS Code + Positive CIF + Regime + Currency/FX (Calculate Mode)",
+                "name": "Valid HS Code + Positive CIF + Regime + Currency/FX + VAT/SCT/as_of (Calculate Mode)",
                 "conditions": [
                   [
                     {
@@ -153,6 +193,21 @@
                     },
                     {
                       "a": "{{2.fx_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.vat_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.sct_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_ok}}",
                       "o": "text:equal",
                       "b": "true"
                     },
@@ -189,7 +244,7 @@
                 "qs": [],
                 "bodyType": "raw",
                 "contentType": "application/json",
-                "data": "{\"hs_code\": \"{{escapeJSON(2.hs_code_clean)}}\", \"cif_value\": {{parseNumber(trim(toString(1.cif_value)))}}, \"currency\": \"{{escapeJSON(2.currency)}}\", \"regime\": \"{{escapeJSON(2.regime)}}\"{{if(2.fx_present = \"true\"; 2.fx_clause; emptystring)}}}",
+                "data": "{\"hs_code\": \"{{escapeJSON(2.hs_code_clean)}}\", \"cif_value\": {{parseNumber(trim(toString(1.cif_value)))}}, \"currency\": \"{{escapeJSON(2.currency)}}\", \"regime\": \"{{escapeJSON(2.regime)}}\"{{if(2.fx_present = \"true\"; 2.fx_clause; emptystring)}}{{if(2.vat_present = \"true\"; 2.vat_clause; emptystring)}}{{if(2.sct_present = \"true\"; 2.sct_clause; emptystring)}}{{if(2.as_of_present = \"true\"; 2.as_of_clause; emptystring)}}}",
                 "parseResponse": true,
                 "shareCookies": false,
                 "timeout": 30
@@ -243,7 +298,7 @@
                             "value": "application/json; charset=utf-8"
                           }
                         ],
-                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
                       },
                       "metadata": {
                         "designer": {
@@ -302,9 +357,19 @@
               "module": "http:ActionSendData",
               "version": 3,
               "filter": {
-                "name": "Search Mode (q provided, valid regime)",
+                "name": "Search Mode (no hs_code/cif_value, q provided, valid regime & as_of)",
                 "conditions": [
                   [
+                    {
+                      "a": "{{2.hs_code_present}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
+                    {
+                      "a": "{{2.cif_present}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
                     {
                       "a": "{{length(2.search_q)}}",
                       "o": "number:greater",
@@ -312,6 +377,11 @@
                     },
                     {
                       "a": "{{2.regime_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_ok}}",
                       "o": "text:equal",
                       "b": "true"
                     }
@@ -365,6 +435,22 @@
             },
             {
               "id": 9,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(8.data.items; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1240,
+                  "y": 60,
+                  "name": "Serialize Matching HS Items to JSON"
+                }
+              }
+            },
+            {
+              "id": 10,
               "module": "gateway:WebhookRespond",
               "version": 1,
               "parameters": {},
@@ -376,13 +462,13 @@
                     "value": "application/json; charset=utf-8"
                   }
                 ],
-                "body": "{\"ok\": {{if(8.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total\": {{ifempty(8.data.total; 0)}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                "body": "{\"ok\": {{if(8.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total\": {{ifempty(8.data.total; 0)}}, \"items\": {{ifempty(9.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
               },
               "metadata": {
                 "designer": {
-                  "x": 1240,
+                  "x": 1560,
                   "y": 60,
-                  "name": "Respond HS Search Summary"
+                  "name": "Respond HS Search Results"
                 }
               }
             }
@@ -391,11 +477,11 @@
         {
           "flow": [
             {
-              "id": 10,
+              "id": 11,
               "module": "gateway:WebhookRespond",
               "version": 1,
               "filter": {
-                "name": "Invalid HS Code, Regime, CIF, or Missing USD Exchange Rate (400)",
+                "name": "Invalid HS Code, Regime, CIF, VAT/SCT, as_of, or Missing USD Exchange Rate (400)",
                 "fallback": true,
                 "conditions": []
               },
@@ -412,7 +498,7 @@
                     "value": "no-store"
                   }
                 ],
-                "body": "{\"ok\": false, \"error\": \"INVALID_HS_INPUT\", \"message_vi\": \"Yêu cầu không hợp lệ (HTTP 400). Kiểm tra mã HS (2/4/6/8 chữ số), biểu thuế/FTA hợp lệ, trị giá CIF dương và tỷ giá VND khi dùng USD, hoặc cung cấp từ khóa q để tìm kiếm.\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                "body": "{\"ok\": false, \"error\": \"INVALID_HS_INPUT\", \"message_vi\": \"Yêu cầu không hợp lệ (HTTP 400). Kiểm tra mã HS (2/4/6/8 chữ số), biểu thuế/FTA hợp lệ, trị giá CIF dương (<= 1e15), tỷ giá VND (<= 1e9, bắt buộc khi USD), thuế suất VAT/TTĐB và ngày as_of (YYYY-MM-DD), hoặc cung cấp từ khóa q để tìm kiếm.\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
               },
               "metadata": {
                 "designer": {
