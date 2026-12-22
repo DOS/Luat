@@ -1408,6 +1408,9 @@ describe("DOS/Luat 11 Vietnamese Legal Agent Skills & index tables", () => {
       "AKFTA",
       "co_form",
       "as_of",
+      "as_of_date",
+      "doc_uri_or_node_uri",
+      "hs calc <8-digit> --cif",
       "source_doc_uri",
       "Not legal advice, not tax advice, and not professional advice",
     ]) {
@@ -1416,6 +1419,8 @@ describe("DOS/Luat 11 Vietnamese Legal Agent Skills & index tables", () => {
         `vn-hs-tariff missing ${marker}`
       );
     }
+    assert.equal(hsSkill.includes("hs calculate"), false, "vn-hs-tariff must use 'hs calc', not 'hs calculate'");
+    assert.equal(hsSkill.includes("--code"), false, "vn-hs-tariff must pass HS code positionally, not '--code'");
   });
 
   it("updates skills/README.md and skills/README.vi.md index tables with all 11 skills, 20 tools, and valid MCP tools", () => {

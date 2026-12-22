@@ -12,7 +12,7 @@
 **Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
 
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
-- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 32 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 18 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
+- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 35 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 20 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
 > **Contract Sync Status:** Public specs, 35 OpenAPI v1 REST routes (32 paths), `MCP 2025-03-26` 20-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.35.0`, [Multi-Registry Publishing Guide](./docs/PUBLISHING.md)) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
@@ -30,7 +30,7 @@
 |---|---|---|
 | 7 Zero-Dependency SDKs: TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`) (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Official MCP Registry (`server.json`, [guide](./docs/mcp-registry.md)), Glama/Smithery/PulseMCP Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`), OpenAI Apps & Gemini Extensions (`connectors/{openai-apps,gemini-extensions}/`), Agent Skills (`skills/`), CLI/IDE MCP Configs (`mcp/`, `connectors/`) & No-Code Workflows (`workflows/`) | `DOS/Luat` (`server.json`, `glama.json`, `smithery.yaml`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
-| Public OpenAPI v1 (32 ops), 18-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
+| Public OpenAPI v1 (35 ops), 20-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `api.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |

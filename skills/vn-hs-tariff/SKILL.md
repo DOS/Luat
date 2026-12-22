@@ -26,7 +26,7 @@ Search Vietnam's official Harmonized System (HS) nomenclature (2/4/6/8-digit cod
 4. **Verify statutory Decree provenance (`source_doc_uri`, `source_url`) via `check_effectiveness` & `verify_citation`:**
    - Vietnam HS nomenclature and tariff schedules are grounded in Circular 31/2022/TT-BTC, Decree 26/2023/NĐ-CP, and Vietnam's FTA tariff Decrees.
    - Only present `source_url` values using `https://` on official Vietnamese government hosts (`*.gov.vn`, `vbpl.vn`, or `quochoi.vn`).
-   - When a user asks for statutory authority or legal compliance confirmation behind a tariff schedule, call `check_effectiveness(source_doc_uri, as_of)` and `verify_citation` to anchor the Decree/Circular to an immutable `version_id` UUID.
+   - When a user asks for statutory authority or legal compliance confirmation behind a tariff schedule, call `check_effectiveness(doc_uri_or_node_uri: source_doc_uri, as_of_date: <as_of>)` and `verify_citation` to anchor the Decree/Circular to an immutable `version_id` UUID.
 5. **Fail closed on missing evidence or missing FX rates:**
    - If `search_hs_codes` returns `total: 0` or `get_hs_tariff` returns no active rate for the requested `regime` on `as_of`, report clearly that no matching verified tariff entry exists rather than guessing.
    - For `POST /hs-codes/calculate` with `currency: "USD"`, require an explicit `exchange_rate_vnd` from the user or Customs weekly FX table — never fabricate an exchange rate.
@@ -58,9 +58,9 @@ Review:
 - `breadcrumb[]` (parent 2/4/6-digit hierarchy) and `children[]` (narrower subheadings if `level < 8`).
 - `rates[]`: each entry's `regime`, `rate_pct`, `rate_text`, `in_quota_rate_pct`, `out_quota_rate_pct`, `co_form`, `source_doc_uri`, `source_url`, `notes`, `effective_year`, and `valid_range`.
 
-### 3. Deterministic Import Duty & Landed Cost — `POST /hs-codes/calculate` (or `dos-law-check hs calculate`)
+### 3. Deterministic Import Duty & Landed Cost — `POST /hs-codes/calculate` (or `dos-law-check hs calc`)
 
-When the user needs a VND duty and landed-cost estimate, call REST v1 `POST https://api.dos.ai/v1/law/hs-codes/calculate` (or CLI `dos-law-check hs calculate --code <8-digit> --cif <amount> --currency VND|USD --exchange-rate <vnd> --regime <REGIME> --as-of <YYYY-MM-DD>`):
+When the user needs a VND duty and landed-cost estimate, call REST v1 `POST https://api.dos.ai/v1/law/hs-codes/calculate` (or CLI `dos-law-check hs calc <8-digit> --cif <amount> [--currency VND|USD] [--exchange-rate <vnd>] [--regime <REGIME>] [--as-of <YYYY-MM-DD>]`):
 
 - Report `cif_value_vnd`, `import_duty_rate_pct` / `import_duty_vnd`, `sct_rate_pct` / `sct_vnd`, `vat_rate_pct` / `vat_vnd`, `total_tax_vnd`, `landed_cost_vnd`, `co_form`, and `source_doc_uri`.
 - Clearly note any special customs rules (`in_quota_rate_pct` / `out_quota_rate_pct`, anti-dumping duties, or specialized inspection permits not covered by base statutory schedules).
@@ -69,8 +69,8 @@ When the user needs a VND duty and landed-cost estimate, call REST v1 `POST http
 
 For the `source_doc_uri` attached to the HS nomenclature or tariff rate:
 
-1. Call `check_effectiveness(source_doc_uri, as_of)` to confirm the promulgating Decree or Circular is `"effective"` on `as_of`.
-2. Call `verify_citation(claim_text, cited_doc_number, cited_article, as_of)` when making statutory claims about tariff schedules or exemptions, and record the immutable `version_id` UUID.
+1. Call `check_effectiveness(doc_uri_or_node_uri: source_doc_uri, as_of_date: <as_of>)` to confirm the promulgating Decree or Circular is `"effective"` on `as_of`.
+2. Call `verify_citation(claim_text, cited_doc_number, cited_article, as_of_date: <as_of>)` when making statutory claims about tariff schedules or exemptions, and record the immutable `version_id` UUID.
 
 ## Output Discipline
 

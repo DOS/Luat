@@ -43,9 +43,9 @@ Tra cứu Mã HS & Biểu thuế FTA thuộc **nhóm đọc miễn phí (`Access
   - `search_hs_codes` — Tìm kiếm mã HS và mức thuế MFN / FTA tốt nhất (miễn phí, chỉ đọc).
   - `get_hs_tariff` — Lấy chi tiết phân cấp mã HS và đầy đủ biểu thuế theo thời điểm (miễn phí, chỉ đọc).
 - **7 SDK Chính thức (Zero-Dependency):** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java và Rust (`v0.35.0`).
-- **CLI (`dos-law-check hs`):** Chạy `dos-law-check hs search`, `dos-law-check hs detail` và `dos-law-check hs calculate` trực tiếp trên CLI TypeScript (`@dos.ai/law`) hoặc Python (`dos-law`).
+- **CLI (`dos-law-check hs`):** Chạy `dos-law-check hs search`, `dos-law-check hs detail` và `dos-law-check hs calc` trực tiếp trên CLI TypeScript (`@dos.ai/law`) hoặc Python (`dos-law`).
 - **Agent Skill (`vn-hs-tariff`):** Cài đặt `npx skills add DOS/Luat --skill vn-hs-tariff` để bắt buộc kiểm tra mốc ngày `as_of`, nhắc mẫu C/O (`co_form`), 21 biểu thuế và kiểm chứng Nghị định gốc.
-- **Bảng tính & Bộ Kịch bản mẫu:** Sử dụng hàm Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_TARIFF`), hàm Excel Office Scripts HS và **Kịch bản 6** trên Postman/Insomnia/Bruno (`Tra cứu Mã HS & Biểu thuế FTA`).
+- **Bảng tính & Bộ Kịch bản mẫu:** Sử dụng hàm Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`), hàm Excel Office Scripts HS và **Kịch bản 6** trên Postman/Insomnia/Bruno (`Tra cứu Mã HS & Biểu thuế FTA`).
 
 ## Tài liệu liên quan
 
