@@ -1474,7 +1474,20 @@ async function traCuuMaHs(
   }
 
   const data = res.data || {};
-  const items = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
+  if (!Array.isArray(data.items)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /hs-codes không hợp lệ (thiếu mảng items).";
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+  const items = data.items as Record<string, unknown>[];
   if (items.length === 0) {
     const msg = "Không tìm thấy mã HS phù hợp.";
     return {
@@ -1600,7 +1613,20 @@ async function chiTietMaHs(
   }
 
   const detail = res.data || {};
-  const rates = Array.isArray(detail.rates) ? detail.rates : [];
+  if (typeof detail.code !== "string" || !detail.code.trim() || !Array.isArray(detail.rates)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /hs-codes/{code} không hợp lệ (thiếu trường code hoặc mảng rates).";
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+  const rates = detail.rates;
   const mfnText = String(
     detail.mfn_rate_text ??
       (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined
@@ -1797,6 +1823,34 @@ async function lookupHsTariffBatch(
     );
   }
 
+  // Resolve CIF column BEFORE calling resolveBatchColumns_() so ambiguous CIF tables
+  // fail closed without mutating the worksheet. Exclude unit-price and exchange-rate headers.
+  const initialParamPool = initialInputPool.filter((i) => i !== hsInputCol);
+  const cifEligiblePool = initialParamPool.filter((i) => {
+    const norm = normalizeHeader_(ctx.headers[i]);
+    return (
+      !/(?:^|[^a-z0-9])(?:don gia|unit price|ty gia|exchange rate)(?:$|[^a-z0-9])/.test(norm)
+    );
+  });
+  let cifCol = findColumnIndexFromPool_(ctx.headers, cifEligiblePool, [
+    "tri gia cif",
+    "cif_value",
+    "cif value",
+  ]);
+  if (cifCol < 0) {
+    const genericCifMatches = cifEligiblePool.filter((i) =>
+      /(?:^|[^a-z0-9])cif(?:$|[^a-z0-9])/.test(normalizeHeader_(ctx.headers[i]))
+    );
+    if (genericCifMatches.length > 1) {
+      throw new Error(
+        `Phát hiện nhiều cột CIF mơ hồ (${genericCifMatches
+          .map((i) => `"${ctx.headers[i]}"`)
+          .join(", ")}). Vui lòng đặt tên rõ cột tổng trị giá là "Trị giá CIF" hoặc "cif_value".`
+      );
+    }
+    cifCol = genericCifMatches.length === 1 ? genericCifMatches[0] : -1;
+  }
+
   const cols = resolveBatchColumns_(ctx);
 
   const nonOutputPool: number[] = [];
@@ -1806,7 +1860,6 @@ async function lookupHsTariffBatch(
     }
   }
   const paramPool = nonOutputPool.filter((i) => i !== hsInputCol);
-  const cifCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["cif", "cif_value", "tri gia cif"]);
   const currencyCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["currency", "tien te"]);
   const rateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
     "exchange_rate_vnd",
@@ -1824,7 +1877,7 @@ async function lookupHsTariffBatch(
   ]);
 
   const cifHeaderRaw = cifCol >= 0 ? String(ctx.headers[cifCol] ?? "") : "";
-  const headerCurrency = detectCurrencyHint_(cifHeaderRaw);
+  const headerCurrency = detectCurrencyHint_(cifHeaderRaw, true);
 
   // Read raw cell values via getValues() when available so formatted numeric cells (e.g. "10.000" or "25.500")
   // preserve their exact numeric values instead of locale-formatted strings.
@@ -1872,13 +1925,19 @@ async function lookupHsTariffBatch(
     processedRows += 1;
     let res: LawRowResult;
     if (hasCif) {
-      const cellCurrency = detectCurrencyHint_(cifText);
+      const cellCurrency = detectCurrencyHint_(cifText, false);
       let effectiveCurrency = currencyRaw;
       let currencyErr = "";
-      if (!effectiveCurrency) {
-        if (cellCurrency === "UNSUPPORTED" || cellCurrency === "AMBIGUOUS") {
+      if (cellCurrency === "UNSUPPORTED") {
+        currencyErr =
+          'Ô trị giá CIF chứa ký hiệu/mã tiền tệ không hỗ trợ (chỉ hỗ trợ "USD" hoặc "VND").';
+      } else if (headerCurrency === "UNSUPPORTED") {
+        currencyErr =
+          'Tiêu đề cột CIF chứa tiền tệ không hỗ trợ (chỉ hỗ trợ "USD" hoặc "VND").';
+      } else if (!effectiveCurrency) {
+        if (cellCurrency === "AMBIGUOUS") {
           currencyErr =
-            'Ô trị giá CIF chứa ký hiệu/mã tiền tệ không hỗ trợ hoặc mơ hồ (chỉ hỗ trợ "USD" hoặc "VND").';
+            'Ô trị giá CIF chứa tiền tệ mơ hồ. Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
         } else if (
           (cellCurrency === "USD" || cellCurrency === "VND") &&
           (headerCurrency === "USD" || headerCurrency === "VND") &&
@@ -1889,9 +1948,9 @@ async function lookupHsTariffBatch(
           effectiveCurrency = cellCurrency;
         } else if (headerCurrency === "USD" || headerCurrency === "VND") {
           effectiveCurrency = headerCurrency;
-        } else if (headerCurrency === "UNSUPPORTED" || headerCurrency === "AMBIGUOUS") {
+        } else if (headerCurrency === "AMBIGUOUS") {
           currencyErr =
-            'Tiêu đề cột CIF chứa tiền tệ không hỗ trợ hoặc mơ hồ (vd: EUR, USD/VND). Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
+            'Tiêu đề cột CIF chứa tiền tệ mơ hồ (vd: USD/VND). Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
         } else if (hasRate) {
           currencyErr =
             'Thiếu cột/giá trị tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".';
@@ -3041,17 +3100,43 @@ function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
 }
 
 function detectCurrencyHint_(
-  rawText: string
+  rawText: string,
+  isHeader: boolean = false
 ): "" | "USD" | "VND" | "AMBIGUOUS" | "UNSUPPORTED" {
   const raw = String(rawText ?? "");
   const norm = normalizeHeader_(raw);
   const hasUnsupportedDollarPrefix = /(?:^|[^a-z])(?:au?|ca?|sg?|hk|nz|nt|tw|mx|r)\$/i.test(raw);
-  const hasUnsupportedSymbol = /[€£¥₩]/.test(raw);
-  const hasUnsupportedCode =
-    /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb)(?:$|[^a-z0-9])/.test(norm);
-  if (hasUnsupportedDollarPrefix || hasUnsupportedSymbol || hasUnsupportedCode) {
+  const hasUnsupportedSymbol = /[€£¥₩₹₱฿₽₪₴₦]/.test(raw);
+  if (hasUnsupportedDollarPrefix || hasUnsupportedSymbol) {
     return "UNSUPPORTED";
   }
+
+  // Fail-closed on parenthesized 3-letter currency qualifiers in headers (e.g. "CIF (TWD)", "CIF (INR)")
+  // and on any alphabetic currency code in numeric CIF cell text other than USD/VND.
+  if (isHeader) {
+    const parenMatches = raw.match(/\(([A-Za-z]{3})\)/g) || [];
+    for (const m of parenMatches) {
+      const code = m.slice(1, -1).toUpperCase();
+      if (code !== "USD" && code !== "VND") {
+        return "UNSUPPORTED";
+      }
+    }
+    const knownUnsupportedCode =
+      /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb|twd|inr|myr|nzd|idr|php)(?:$|[^a-z0-9])/.test(
+        norm
+      );
+    if (knownUnsupportedCode) {
+      return "UNSUPPORTED";
+    }
+  } else {
+    const alphaTokens = norm.match(/[a-z]+/g) || [];
+    for (const tok of alphaTokens) {
+      if (tok !== "usd" && tok !== "vnd" && tok !== "us" && tok !== "d" && tok !== "e") {
+        return "UNSUPPORTED";
+      }
+    }
+  }
+
   const hasUsd =
     /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(norm) ||
     /(?:^|[^a-z])us\$/i.test(raw) ||

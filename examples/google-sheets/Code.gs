@@ -698,7 +698,12 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
   }
 
   const data = apiResult.data || {};
-  const items = Array.isArray(data.items) ? data.items : [];
+  if (!Array.isArray(data.items)) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi phản hồi API: Phản hồi /hs-codes không hợp lệ (thiếu mảng items).'
+    );
+  }
+  const items = data.items;
   const header = [
     'Mã HS',
     'Mã định dạng',
@@ -807,6 +812,11 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
   }
 
   const detail = apiResult.data || {};
+  if (typeof detail.code !== 'string' || !detail.code.trim() || !Array.isArray(detail.rates)) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi phản hồi API: Phản hồi /hs-codes/{code} không hợp lệ (thiếu trường code hoặc mảng rates).'
+    );
+  }
   const mfnText =
     detail.mfn_rate_text ||
     (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined

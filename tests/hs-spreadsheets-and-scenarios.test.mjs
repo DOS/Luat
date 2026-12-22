@@ -995,6 +995,40 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     assert.equal(formattedCellRes.ok, false);
     assert.ok(formattedCellWb.grid[1][6].includes("exchange_rate_vnd"));
 
+    // 2f. Unlisted currency in CIF header ("CIF (TWD)"), explicit currency with EUR header, and unit-price vs total CIF
+    const twdWb = makeMockWorkbook(["Mã HS", "CIF (TWD)"], [["09012110", 10000]]);
+    const twdRes = await sandbox.main(twdWb.workbook, "runtime-key-123", "hs_tariff_batch", "", "2026-01-01");
+    assert.equal(twdRes.ok, false);
+    assert.ok(twdWb.grid[1][6].includes("không hỗ trợ"));
+
+    const eurConflictWb = makeMockWorkbook(
+      ["Mã HS", "CIF (EUR)", "Tiền tệ", "Tỷ giá"],
+      [["09012110", 10000, "USD", 25500]]
+    );
+    const eurConflictRes = await sandbox.main(
+      eurConflictWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(eurConflictRes.ok, false);
+    assert.ok(eurConflictWb.grid[1][8].includes("không hỗ trợ"));
+
+    const twoCifWb = makeMockWorkbook(
+      ["Mã HS", "Đơn giá CIF (USD)", "Trị giá CIF (USD)", "Tỷ giá"],
+      [["09012110", 5, 10000, 25500]]
+    );
+    const twoCifRes = await sandbox.main(
+      twoCifWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(twoCifRes.ok, true);
+    assert.equal(capturedBodies[capturedBodies.length - 1].cif_value, 10000);
+
     // 2c. CIF (USD) header infers USD (requiring exchange rate) and dropped leading-zero digits fail instead of searching
     const usdHeaderWb = makeMockWorkbook(
       ["Mã HS", "CIF (USD)", "Tỷ giá", "Biểu thuế"],
