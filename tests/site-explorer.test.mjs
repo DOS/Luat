@@ -1350,9 +1350,39 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         { ...portal.normalizeHsCode("0901 21") },
         { valid: true, normalized: "090121", formatted: "0901.21", level: 6, chapter: "09" }
       );
+      assert.deepEqual(
+        { ...portal.normalizeHsCode("0901") },
+        { valid: true, normalized: "0901", formatted: "09.01", level: 4, chapter: "09" }
+      );
+      assert.equal(portal.normalizeHsCode("8471\u00a030").valid, false);
       assert.equal(portal.normalizeHsCode("8471.30.2").valid, false);
       assert.equal(portal.normalizeHsCode("901.9").valid, false);
       assert.equal(portal.normalizeHsCode("../etc").valid, false);
+
+      // Reject blank rates & blank as_of
+      assert.equal(
+        portal.calculateOfflineHsTariff({
+          hsCode: "8471.30.20",
+          regime: "EVFTA",
+          asOf: "2026-12-22",
+          cifValue: 10000,
+          currency: "USD",
+          exchangeRateVnd: 25500,
+          vatRatePct: "",
+        }).reasonCode,
+        "INVALID_RATE"
+      );
+      assert.equal(
+        portal.calculateOfflineHsTariff({
+          hsCode: "8471.30.20",
+          regime: "EVFTA",
+          asOf: "   ",
+          cifValue: 10000,
+          currency: "USD",
+          exchangeRateVnd: 25500,
+        }).reasonCode,
+        "INVALID_AS_OF"
+      );
 
       // Offline calculator checks (USD + VND)
       const calcUsd = portal.calculateOfflineHsTariff({

@@ -2826,11 +2826,12 @@
     VIFTA: "Form VIFTA",
   });
 
-  const HS_CODE_GROUPED_RE = /^\d{2}(?:[.\s]?\d{2}){0,3}$/;
+  const HS_CODE_GROUPED_RE = /^\d{2}(?:[. ]?\d{2}){0,3}$/;
 
   function formatHsCodeDotted(digits) {
     if (digits.length === 8) return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
     if (digits.length === 6) return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+    if (digits.length === 4) return `${digits.slice(0, 2)}.${digits.slice(2, 4)}`;
     return digits;
   }
 
@@ -2848,7 +2849,7 @@
     if (!HS_CODE_GROUPED_RE.test(trimmed)) {
       return { valid: false, reasonCode: "FORMAT", reason: t("hsErrFormat"), hint: t("hsHintFormat") };
     }
-    const normalized = trimmed.replace(/[.\s]/g, "");
+    const normalized = trimmed.replace(/[. ]/g, "");
     const level = normalized.length;
     if (level !== 2 && level !== 4 && level !== 6 && level !== 8) {
       return { valid: false, reasonCode: "FORMAT", reason: t("hsErrFormat"), hint: t("hsHintFormat") };
@@ -2875,26 +2876,31 @@
     if (currency !== "USD" && currency !== "VND") {
       return { valid: false, reasonCode: "INVALID_CURRENCY", reason: `Unsupported currency: ${currency}` };
     }
-    const cifValue = Number(opts?.cifValue);
-    if (!Number.isFinite(cifValue) || cifValue <= 0) {
+    const parseRequiredNum = (rawVal) => {
+      if (rawVal === undefined || rawVal === null) return Number.NaN;
+      if (typeof rawVal === "string" && rawVal.trim() === "") return Number.NaN;
+      return Number(rawVal);
+    };
+    const cifValue = parseRequiredNum(opts?.cifValue);
+    if (!Number.isFinite(cifValue) || cifValue <= 0 || cifValue > 1e15) {
       return { valid: false, reasonCode: "INVALID_CIF", reason: t("hsCalcErrCif") };
     }
-    const exchangeRateVnd = currency === "USD" ? Number(opts?.exchangeRateVnd) : null;
-    if (currency === "USD" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
+    const exchangeRateVnd = currency === "USD" ? parseRequiredNum(opts?.exchangeRateVnd) : null;
+    if (currency === "USD" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0 || exchangeRateVnd > 1e9)) {
       return { valid: false, reasonCode: "INVALID_FX", reason: t("hsCalcErrFx") };
     }
-    const dutyRatePct = Number(opts?.dutyRatePct ?? 0);
-    const sctRatePct = Number(opts?.sctRatePct ?? 0);
-    const vatRatePct = Number(opts?.vatRatePct ?? 10);
+    const dutyRatePct = parseRequiredNum(opts?.dutyRatePct ?? 0);
+    const sctRatePct = parseRequiredNum(opts?.sctRatePct ?? 0);
+    const vatRatePct = parseRequiredNum(opts?.vatRatePct ?? 10);
     if (
       !Number.isFinite(dutyRatePct) || dutyRatePct < 0 || dutyRatePct > 150 ||
-      !Number.isFinite(sctRatePct) || sctRatePct < 0 || sctRatePct > 150 ||
-      !Number.isFinite(vatRatePct) || vatRatePct < 0 || vatRatePct > 50
+      !Number.isFinite(sctRatePct) || sctRatePct < 0 || sctRatePct > 500 ||
+      !Number.isFinite(vatRatePct) || vatRatePct < 0 || vatRatePct > 100
     ) {
       return { valid: false, reasonCode: "INVALID_RATE", reason: t("hsCalcErrRate") };
     }
-    const asOf = String(opts?.asOf ?? "2026-12-22").trim();
-    const dateCheck = validateIsoDate(asOf);
+    const asOf = String(opts?.asOf ?? "").trim();
+    const dateCheck = validateIsoDate(asOf, true);
     if (!dateCheck.valid) {
       return { valid: false, reasonCode: "INVALID_AS_OF", reason: t("hsCalcErrAsOf") };
     }
@@ -3024,7 +3030,7 @@
 
     const hsCode = document.getElementById("hs-code-input")?.value ?? "";
     const regime = document.getElementById("hs-regime-select")?.value || "EVFTA";
-    const asOf = document.getElementById("hs-as-of-input")?.value || "2026-12-22";
+    const asOf = document.getElementById("hs-as-of-input")?.value ?? "";
     const cifValue = document.getElementById("hs-cif-input")?.value ?? "10000";
     const currency = document.getElementById("hs-currency-select")?.value || "USD";
     const fxEl = document.getElementById("hs-fx-input");
