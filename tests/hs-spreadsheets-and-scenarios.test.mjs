@@ -147,6 +147,18 @@ function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 
       }
       return out;
     },
+    getValues: () => {
+      const out = [];
+      for (let r = 0; r < rCount; r += 1) {
+        const row = [];
+        for (let c = 0; c < cCount; c += 1) {
+          const v = grid[r0 + r]?.[c0 + c];
+          row.push(v === undefined ? "" : v);
+        }
+        out.push(row);
+      }
+      return out;
+    },
     setValues: (vals2D) => {
       for (let r = 0; r < vals2D.length; r += 1) {
         for (let c = 0; c < vals2D[r].length; c += 1) {
@@ -411,7 +423,7 @@ describe("Google Sheets HS/FTA tariff formulas & guards (examples/google-sheets/
     assert.ok(missingRateErr.includes("exchange_rate_vnd"));
     assert.equal(fetchCalls.length, callsBefore, "Must not call HTTP when USD lacks exchange_rate_vnd");
 
-    // 4. Valid USD calculate call returns landed cost breakdown + disclaimer
+    // 4. Valid USD calculate call returns numeric landed cost breakdown (SUM-compatible) + disclaimer
     const calcRows = sandbox.DOS_LAW_HS_CALCULATE(
       "0901.21.10",
       10000,
@@ -421,7 +433,7 @@ describe("Google Sheets HS/FTA tariff formulas & guards (examples/google-sheets/
       "2026-01-01"
     );
     assert.ok(Array.isArray(calcRows));
-    assert.ok(calcRows.some((r) => r[0].includes("Landed Cost") && r[1] === "280500000"));
+    assert.ok(calcRows.some((r) => r[0].includes("Landed Cost") && r[1] === 280500000));
     assert.ok(calcRows.some((r) => String(r[1]).includes(DISCLAIMER_TEXT)));
     const lastCall = fetchCalls[fetchCalls.length - 1];
     assert.equal(lastCall.method, "POST");
@@ -485,6 +497,25 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     });
     assert.equal(vndValid.ok, true);
     assert.equal("exchange_rate_vnd" in vndValid.payload, false);
+
+    // Reject locale-ambiguous text separators ("10.000", "10,000", "25.500") to prevent 1000x silent miscalculation
+    for (const badCif of ["10.000", "10,000"]) {
+      const res = buildHsTariffCalculatePayload({
+        hsCode: "09012110",
+        cifValue: badCif,
+        currency: "VND",
+        regime: "MFN",
+      });
+      assert.equal(res.ok, false, `Expected ambiguous cifValue=${badCif} to be rejected`);
+    }
+    const badRate = buildHsTariffCalculatePayload({
+      hsCode: "09012110",
+      cifValue: 10000,
+      currency: "USD",
+      exchangeRateVnd: "25.500",
+      regime: "EVFTA",
+    });
+    assert.equal(badRate.ok, false);
   });
 
   it("executes traCuuMaHs, chiTietMaHs, tinhThueNhapKhauHs, and lookupHsTariffBatch over loopback HTTP", async () => {
@@ -669,6 +700,10 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
 
     const jsCode = stripTypeScriptTypes(osts, { mode: "strip" });
     const mockFetch = async (url, init) => {
+      const method = String(init?.method || "GET").toUpperCase();
+      if ((method === "GET" || method === "HEAD") && init?.body !== undefined) {
+        throw new TypeError("Request with GET/HEAD method cannot have body");
+      }
       if (url.endsWith("/hs-codes/calculate")) {
         const body = JSON.parse(init.body);
         return {
@@ -762,12 +797,17 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     });
     vm.runInContext(jsCode, sandbox);
 
+    // 1. Table where Mã HS is NOT column 0 ("STT" is col 0), numeric cells via getValues(),
+    //    locale-ambiguous text separators ("10.000", "10,000", "25.500") rejected, and USD missing rate rejected.
     const wb = makeMockWorkbook(
-      ["Trích dẫn / URI", "CIF", "Tiền tệ", "Tỷ giá", "Biểu thuế"],
+      ["STT", "Mã HS", "CIF", "Tiền tệ", "Tỷ giá", "Biểu thuế"],
       [
-        ["0901.21.10", "10000", "USD", "25500", "EVFTA"],
-        ["09012110", "", "", "", ""],
-        ["09012110", "10000", "USD", "", "EVFTA"],
+        [10, "0901.21.10", 10000, "USD", 25500, "EVFTA"],
+        [11, "09012110", "", "", "", ""],
+        [12, "09012110", 10000, "USD", "", "EVFTA"],
+        [13, "09012110", "10.000", "VND", "", "MFN"],
+        [14, "09012110", "10,000", "VND", "", "MFN"],
+        [15, "09012110", 10000, "USD", "25.500", "EVFTA"],
       ]
     );
     const batchRes = await sandbox.main(
@@ -778,12 +818,120 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
       "2026-01-01"
     );
     assert.equal(batchRes.action, "hs_tariff_batch");
-    assert.equal(batchRes.processedRows, 3);
+    assert.equal(batchRes.processedRows, 6);
     assert.equal(batchRes.succeededRows, 2);
-    assert.equal(batchRes.errorRows, 1);
+    assert.equal(batchRes.errorRows, 4);
     assert.ok(batchRes.message.includes(DISCLAIMER_TEXT));
-    assert.ok(wb.grid[1][6].includes("EVFTA"));
-    assert.ok(wb.grid[2][6].includes("MFN 30%"));
-    assert.ok(wb.grid[3][9].includes("exchange_rate_vnd"));
+    assert.ok(wb.grid[1][7].includes("EVFTA"));
+    assert.ok(wb.grid[2][7].includes("MFN 30%"));
+    assert.ok(wb.grid[3][10].includes("exchange_rate_vnd"));
+    assert.ok(wb.grid[4][10].includes("10.000"));
+    assert.ok(wb.grid[5][10].includes("10,000"));
+    assert.ok(wb.grid[6][10].includes("25.500"));
+
+    // 2. Single-item hs_search and hs_detail succeed against strict GET-no-body mockFetch
+    const searchSingle = await sandbox.main(
+      wb.workbook,
+      "runtime-key-123",
+      "hs_search",
+      "cà phê",
+      "2026-01-01"
+    );
+    assert.equal(searchSingle.ok, true);
+    assert.ok(searchSingle.message.includes("0901.21.10"));
+
+    const detailSingle = await sandbox.main(
+      wb.workbook,
+      "runtime-key-123",
+      "hs_detail",
+      "0901.21.10",
+      "2026-01-01"
+    );
+    assert.equal(detailSingle.ok, true);
+    assert.ok(detailSingle.message.includes("EVFTA"));
+
+    // 3. Mid-batch HTTP 429 stops early and preserves pre-filled output cells on remaining rows
+    let rlCalls = 0;
+    const rlSandbox = vm.createContext({
+      fetch: async (url, init) => {
+        const method = String(init?.method || "GET").toUpperCase();
+        if ((method === "GET" || method === "HEAD") && init?.body !== undefined) {
+          throw new TypeError("Request with GET/HEAD method cannot have body");
+        }
+        rlCalls += 1;
+        if (rlCalls === 1) {
+          return {
+            status: 200,
+            headers: new Map(),
+            text: async () =>
+              JSON.stringify({
+                code: "09012110",
+                code_formatted: "0901.21.10",
+                description_vi: "Cà phê rang",
+                mfn_rate_text: "30%",
+                best_fta_regime: "EVFTA",
+                best_fta_rate_text: "0%",
+                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                valid_range: ["2023-07-15", null],
+                rates: [],
+              }),
+          };
+        }
+        return {
+          status: 429,
+          headers: new Map([["retry-after", "15"]]),
+          text: async () => JSON.stringify({ error: { code: "RATE_LIMITED", message: "Too fast" } }),
+        };
+      },
+      URL,
+      Intl,
+      RegExp,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      JSON,
+      Promise,
+      Math,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(jsCode, rlSandbox);
+
+    const rlWb = makeMockWorkbook(
+      [
+        "Mã HS",
+        "Canonical URI",
+        "Trạng thái hiệu lực",
+        "Khoảng hiệu lực (valid_range)",
+        "Nguồn chính thức (official_url)",
+        "Ghi chú / Cảnh báo",
+      ],
+      [
+        ["09012110", "old-1", "old-status-1", "", "", "old-note-1"],
+        ["09012120", "old-2", "old-status-2", "", "", "old-note-2"],
+        ["09012130", "preserved-uri-3", "preserved-status-3", "", "", "preserved-note-3"],
+      ]
+    );
+    const rlRes = await rlSandbox.main(
+      rlWb.workbook,
+      "runtime-key-123",
+      "hs_tariff_batch",
+      "",
+      "2026-01-01"
+    );
+    assert.equal(rlRes.ok, false);
+    assert.equal(rlRes.processedRows, 2);
+    assert.equal(rlRes.succeededRows, 1);
+    assert.equal(rlRes.errorRows, 1);
+    assert.ok(rlWb.grid[1][2].includes("MFN 30%"));
+    assert.equal(rlWb.grid[2][2], "Lỗi HTTP 429");
+    assert.equal(rlWb.grid[3][1], "preserved-uri-3");
+    assert.equal(rlWb.grid[3][2], "preserved-status-3");
+    assert.equal(rlWb.grid[3][5], "preserved-note-3");
   });
 });

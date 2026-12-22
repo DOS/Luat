@@ -2060,6 +2060,33 @@ export function normalizeHsCodeInput(rawCode) {
   return { ok: true, value: digits };
 }
 
+function parseStrictSpreadsheetNumber(rawValue, label) {
+  if (typeof rawValue === "number") {
+    if (!Number.isFinite(rawValue)) {
+      return { ok: false, message: `${label} không hợp lệ: phải là số hữu hạn.` };
+    }
+    return { ok: true, value: rawValue };
+  }
+  const text = String(rawValue ?? "").trim();
+  if (!text) {
+    return { ok: false, message: `Thiếu ${label}.` };
+  }
+  if (text.includes(",") || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+    return {
+      ok: false,
+      message: `${label} chứa dấu phân cách hàng nghìn mơ hồ ("${text}"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).`,
+    };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  return { ok: true, value: n };
+}
+
 /**
  * Validates and builds a POST /v1/law/hs-codes/calculate request payload.
  * Strictly requires exchange_rate_vnd > 0 whenever currency is "USD".
@@ -2079,7 +2106,11 @@ export function buildHsTariffCalculatePayload({
     return hsCheck;
   }
 
-  const parsedCif = Number(String(cifValue ?? "").trim());
+  const cifParsed = parseStrictSpreadsheetNumber(cifValue, "Trị giá CIF (cif_value)");
+  if (!cifParsed.ok) {
+    return cifParsed;
+  }
+  const parsedCif = cifParsed.value;
   if (!Number.isFinite(parsedCif) || parsedCif <= 0 || parsedCif > 1_000_000_000_000_000) {
     return {
       ok: false,
@@ -2095,10 +2126,21 @@ export function buildHsTariffCalculatePayload({
     };
   }
 
-  const rawRate = String(exchangeRateVnd ?? "").trim();
+  const rawRate = typeof exchangeRateVnd === "number" ? exchangeRateVnd : String(exchangeRateVnd ?? "").trim();
   let parsedRate = null;
   if (cleanCurrency === "USD") {
-    parsedRate = rawRate === "" ? NaN : Number(rawRate);
+    if (rawRate === "") {
+      return {
+        ok: false,
+        message:
+          'Thiếu hoặc sai tỷ giá quy đổi (exchange_rate_vnd): Khi currency="USD", bắt buộc truyền exchange_rate_vnd > 0 (vd: 25500).',
+      };
+    }
+    const rateParsed = parseStrictSpreadsheetNumber(rawRate, "Tỷ giá quy đổi (exchange_rate_vnd)");
+    if (!rateParsed.ok) {
+      return rateParsed;
+    }
+    parsedRate = rateParsed.value;
     if (!Number.isFinite(parsedRate) || parsedRate <= 0 || parsedRate > 1_000_000_000) {
       return {
         ok: false,
@@ -2107,7 +2149,11 @@ export function buildHsTariffCalculatePayload({
       };
     }
   } else if (rawRate !== "") {
-    parsedRate = Number(rawRate);
+    const rateParsed = parseStrictSpreadsheetNumber(rawRate, "Tỷ giá quy đổi (exchange_rate_vnd)");
+    if (!rateParsed.ok) {
+      return rateParsed;
+    }
+    parsedRate = rateParsed.value;
     if (!Number.isFinite(parsedRate) || parsedRate <= 0 || parsedRate > 1_000_000_000) {
       return {
         ok: false,

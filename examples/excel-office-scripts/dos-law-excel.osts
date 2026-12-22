@@ -1423,15 +1423,15 @@ async function traCuuMaHs(
     };
   }
 
-  const queryParams: Record<string, string | number> = {
-    limit: normalizeLimit_(limit, 10),
+  const queryParams: Record<string, string | undefined> = {
+    limit: String(normalizeLimit_(limit, 10)),
   };
   if (cleanQuery) queryParams.q = cleanQuery;
   if (cleanChapter) queryParams.chapter = cleanChapter;
   if (cleanRegime) queryParams.regime = cleanRegime;
   if (dateCheck.value) queryParams.as_of = dateCheck.value;
 
-  const res = await callDosLawApi_(apiKey, "GET", "/hs-codes", null, queryParams);
+  const res = await callDosLawApi_(apiKey, "GET", "/hs-codes", undefined, queryParams);
   if (!res.ok) {
     return {
       ok: false,
@@ -1547,7 +1547,7 @@ async function chiTietMaHs(
     };
   }
 
-  const queryParams: Record<string, string> = {};
+  const queryParams: Record<string, string | undefined> = {};
   if (cleanRegime) queryParams.regime = cleanRegime;
   if (dateCheck.value) queryParams.as_of = dateCheck.value;
 
@@ -1555,8 +1555,8 @@ async function chiTietMaHs(
     apiKey,
     "GET",
     `/hs-codes/${encodeURIComponent(hsCheck.value)}`,
-    null,
-    Object.keys(queryParams).length > 0 ? queryParams : null
+    undefined,
+    Object.keys(queryParams).length > 0 ? queryParams : undefined
   );
   if (!res.ok) {
     return {
@@ -1706,14 +1706,47 @@ async function lookupHsTariffBatch(
       nonOutputPool.push(i);
     }
   }
-  const cifCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, ["cif", "cif_value", "tri gia cif"]);
-  const currencyCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, ["currency", "tien te"]);
-  const rateCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, [
+  const hsInputCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, [
+    "ma hs",
+    "hs_code",
+    "hs code",
+    "hs",
+    "ma hang",
+    "mo ta hang hoa",
+    "tu khoa hs",
+    "trich dan / uri",
+    "truy van",
+    "query",
+  ]);
+  if (hsInputCol < 0) {
+    throw new Error(
+      `Không tìm thấy cột Mã HS / từ khóa (vd: "Mã HS", "HS Code", "hs_code") trong bảng ${ctx.targetName}.`
+    );
+  }
+  const paramPool = nonOutputPool.filter((i) => i !== hsInputCol);
+  const cifCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["cif", "cif_value", "tri gia cif"]);
+  const currencyCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["currency", "tien te"]);
+  const rateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
     "exchange_rate_vnd",
     "ty gia",
     "exchange rate",
   ]);
-  const regimeCol = findColumnIndexFromPool_(ctx.headers, nonOutputPool, ["regime", "bieu thue", "fta"]);
+  const regimeCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["regime", "bieu thue", "fta"]);
+
+  // Read raw cell values via getValues() when available so formatted numeric cells (e.g. "10.000" or "25.500")
+  // preserve their exact numeric values instead of locale-formatted strings.
+  let rawValues: (string | number | boolean)[][] | null = null;
+  if (ctx.rows.length > 0) {
+    const dataRange = ctx.sheet.getRangeByIndexes(
+      ctx.startRowIndex,
+      ctx.startColIndex,
+      ctx.rows.length,
+      ctx.headers.length
+    );
+    if (typeof (dataRange as { getValues?: () => (string | number | boolean)[][] }).getValues === "function") {
+      rawValues = (dataRange as { getValues: () => (string | number | boolean)[][] }).getValues();
+    }
+  }
 
   const outBuffers: string[][] = cols.outputColIndices.map(() => []);
   let processedRows = 0;
@@ -1723,22 +1756,20 @@ async function lookupHsTariffBatch(
 
   for (let r = 0; r < ctx.rows.length; r += 1) {
     const row = ctx.rows[r];
-    const input = String(row[cols.effectiveInputCol] ?? "").trim();
-    const cifRaw = cifCol >= 0 ? String(row[cifCol] ?? "").trim() : "";
+    const rawRow = rawValues && rawValues[r] ? rawValues[r] : null;
+    const input = String(row[hsInputCol] ?? "").trim();
+    const cifText = cifCol >= 0 ? String(row[cifCol] ?? "").trim() : "";
+    const cifRawVal: unknown = cifCol >= 0 ? (rawRow ? rawRow[cifCol] : cifText) : "";
+    const hasCif = cifText !== "" || (typeof cifRawVal === "number" && Number.isFinite(cifRawVal));
     const currencyRaw = currencyCol >= 0 ? String(row[currencyCol] ?? "").trim() : "VND";
-    const rateRaw = rateCol >= 0 ? String(row[rateCol] ?? "").trim() : "";
+    const rateText = rateCol >= 0 ? String(row[rateCol] ?? "").trim() : "";
+    const rateRawVal: unknown = rateCol >= 0 ? (rawRow ? rawRow[rateCol] : rateText) : "";
+    const hasRate = rateText !== "" || (typeof rateRawVal === "number" && Number.isFinite(rateRawVal));
     const regimeRaw = regimeCol >= 0 ? String(row[regimeCol] ?? "").trim() : "";
     const rowDate =
       (cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "") || defaultAsOfDate;
 
-    if (!input && !cifRaw) {
-      for (let c = 0; c < outBuffers.length; c += 1) {
-        outBuffers[c].push("");
-      }
-      continue;
-    }
-
-    if (stopReason) {
+    if (!input && !hasCif) {
       for (let c = 0; c < outBuffers.length; c += 1) {
         outBuffers[c].push("");
       }
@@ -1747,16 +1778,42 @@ async function lookupHsTariffBatch(
 
     processedRows += 1;
     let res: LawRowResult;
-    if (cifRaw !== "") {
-      res = await tinhThueNhapKhauHs(
-        apiKey,
-        input,
-        Number(cifRaw),
-        currencyRaw || "VND",
-        rateRaw !== "" ? Number(rateRaw) : undefined,
-        regimeRaw || "MFN",
-        rowDate
-      );
+    if (hasCif) {
+      const cifParsed = parseStrictSpreadsheetNumber_(cifRawVal, "Trị giá CIF (cif_value)");
+      const rateParsed = hasRate
+        ? parseStrictSpreadsheetNumber_(rateRawVal, "Tỷ giá quy đổi (exchange_rate_vnd)")
+        : { ok: true as const, value: undefined };
+      if (!cifParsed.ok) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi đầu vào",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(cifParsed.message),
+          summary: escapeSpreadsheetFormula_(cifParsed.message),
+        };
+      } else if (!rateParsed.ok) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi đầu vào",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(rateParsed.message),
+          summary: escapeSpreadsheetFormula_(rateParsed.message),
+        };
+      } else {
+        res = await tinhThueNhapKhauHs(
+          apiKey,
+          input,
+          cifParsed.value,
+          currencyRaw || "VND",
+          rateParsed.value,
+          regimeRaw || "MFN",
+          rowDate
+        );
+      }
     } else if (normalizeHsCodeInput_(input).ok) {
       res = await chiTietMaHs(apiKey, input, regimeRaw, rowDate);
     } else {
@@ -1775,11 +1832,12 @@ async function lookupHsTariffBatch(
       errorRows += 1;
       if (res.status === 401 || res.status === 402 || res.status === 429) {
         stopReason = `Dừng sớm do lỗi HTTP ${res.status}: ${res.notes}`;
+        break;
       }
     }
   }
 
-  writeBatchBuffers_(ctx, cols, outBuffers);
+  writeBatchBuffers_(ctx, cols, outBuffers, outBuffers[0].length);
 
   const message = stopReason
     ? `${stopReason} (Đã xử lý ${processedRows} dòng: ${succeededRows} thành công, ${errorRows} lỗi.)`
@@ -2418,7 +2476,7 @@ async function callDosLawApi_(
     headers,
     redirect: "error",
   };
-  if (body !== undefined) {
+  if (body !== undefined && body !== null) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
@@ -2826,6 +2884,36 @@ function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
     out = out.split(extraSecret).join("[REDACTED]");
   }
   return out;
+}
+
+function parseStrictSpreadsheetNumber_(
+  rawValue: unknown,
+  label: string
+): { ok: true; value: number } | { ok: false; message: string } {
+  if (typeof rawValue === "number") {
+    if (!Number.isFinite(rawValue)) {
+      return { ok: false, message: `${label} không hợp lệ: phải là số hữu hạn.` };
+    }
+    return { ok: true, value: rawValue };
+  }
+  const text = String(rawValue ?? "").trim();
+  if (!text) {
+    return { ok: false, message: `Thiếu ${label}.` };
+  }
+  if (text.indexOf(",") !== -1 || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+    return {
+      ok: false,
+      message: `${label} chứa dấu phân cách hàng nghìn mơ hồ ("${text}"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).`,
+    };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  return { ok: true, value: n };
 }
 
 function normalizeHsCodeInput_(

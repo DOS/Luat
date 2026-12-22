@@ -969,6 +969,10 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
   }
 
   const calc = apiResult.data || {};
+  const toNumericCell = function (val, fallback) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  };
   const rows = [
     ['Khoản mục', 'Giá trị', 'Ghi chú'],
     [
@@ -990,7 +994,7 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
     ],
     [
       'Trị giá CIF (VND)',
-      escapeSpreadsheetFormula_(String(calc.cif_value_vnd !== undefined ? calc.cif_value_vnd : '')),
+      toNumericCell(calc.cif_value_vnd, ''),
       escapeSpreadsheetFormula_(
         String(calc.cif_value !== undefined ? calc.cif_value : parsedCif) +
           ' ' +
@@ -1000,29 +1004,29 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
     ],
     [
       'Thuế nhập khẩu (VND)',
-      escapeSpreadsheetFormula_(String(calc.import_duty_vnd !== undefined ? calc.import_duty_vnd : 0)),
+      toNumericCell(calc.import_duty_vnd, 0),
       escapeSpreadsheetFormula_(calc.import_duty_rate_text ? String(calc.import_duty_rate_text) : ''),
     ],
     [
       'Thuế TTĐB / SCT (VND)',
-      escapeSpreadsheetFormula_(String(calc.sct_vnd !== undefined ? calc.sct_vnd : 0)),
+      toNumericCell(calc.sct_vnd, 0),
       escapeSpreadsheetFormula_(
         calc.sct_rate_pct !== null && calc.sct_rate_pct !== undefined ? String(calc.sct_rate_pct) + '%' : '0%'
       ),
     ],
     [
       'Thuế GTGT / VAT (VND)',
-      escapeSpreadsheetFormula_(String(calc.vat_vnd !== undefined ? calc.vat_vnd : 0)),
+      toNumericCell(calc.vat_vnd, 0),
       escapeSpreadsheetFormula_(calc.vat_rate_text ? String(calc.vat_rate_text) : ''),
     ],
     [
       'Tổng thuế phải nộp (VND)',
-      escapeSpreadsheetFormula_(String(calc.total_tax_vnd !== undefined ? calc.total_tax_vnd : 0)),
+      toNumericCell(calc.total_tax_vnd, 0),
       '',
     ],
     [
       'Tổng giá vốn nhập khẩu (Landed Cost VND)',
-      escapeSpreadsheetFormula_(String(calc.landed_cost_vnd !== undefined ? calc.landed_cost_vnd : 0)),
+      toNumericCell(calc.landed_cost_vnd, 0),
       '',
     ],
     [
