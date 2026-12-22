@@ -4,9 +4,11 @@ import {
   executeLawCommand,
   isValidIsoDate,
   parseCatalogArgs,
+  parseHsCommandArgs,
   parseLawCommand,
   redactSecrets,
   type CatalogFilterOptions,
+  type HsExplicitOptions,
   type ParsedLawCommand,
 } from "./commands.ts";
 import {
@@ -158,6 +160,31 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
           description: "Từ khóa hợp đồng hoặc mã curated:<slug>",
           type: 3,
           required: true,
+        },
+      ],
+    },
+    {
+      name: "hs",
+      description: "Tra cứu mã HS Việt Nam, thuế FTA (21 biểu thuế) & ước tính thuế nhập khẩu",
+      type: 1,
+      options: [
+        {
+          name: "query",
+          description: "Từ khóa (laptop), mã HS (8471.30.20) hoặc tính thuế (84713020 10000 EVFTA)",
+          type: 3,
+          required: true,
+        },
+        {
+          name: "cif_value",
+          description: "Trị giá CIF (VND); với USD dùng query:calc <mã_HS> <CIF> <FTA> USD <tỷ_giá>",
+          type: 10,
+          required: false,
+        },
+        {
+          name: "regime",
+          description: "Biểu thuế áp dụng (vd: MFN, EVFTA, ATIGA, CPTPP, RCEP, ACFTA)",
+          type: 3,
+          required: false,
         },
       ],
     },
@@ -505,6 +532,7 @@ export function extractDiscordCommandInput(
   parsed: ParsedLawCommand;
   explicitAsOfDate?: string;
   explicitCatalogFilters?: CatalogFilterOptions;
+  explicitHsOptions?: HsExplicitOptions;
 } {
   const rootName = (interaction.data?.name ?? "").trim().toLowerCase();
   const rootOptions = Array.isArray(interaction.data?.options)
@@ -668,6 +696,29 @@ export function extractDiscordCommandInput(
       };
     }
 
+    case "hs": {
+      const query =
+        getStringOption(leafOptions, ["query", "code", "hs_code", "q", "text"]) ??
+        "";
+      const cifOpt = leafOptions.find(
+        (o) => (o.name ?? "").toLowerCase() === "cif_value"
+      );
+      const cifValue =
+        typeof cifOpt?.value === "number" ? cifOpt.value : undefined;
+      const regime = getStringOption(leafOptions, ["regime", "fta"]);
+      const explicitHsOptions: HsExplicitOptions | undefined =
+        cifValue !== undefined || regime !== undefined
+          ? {
+              ...(cifValue !== undefined ? { cifValue } : {}),
+              ...(regime !== undefined ? { regime } : {}),
+            }
+          : undefined;
+      return {
+        parsed: { command: "hs", args: query.trim(), recognized: true },
+        ...(explicitHsOptions ? { explicitHsOptions } : {}),
+      };
+    }
+
     default:
       return {
         parsed: {
@@ -693,13 +744,14 @@ export async function handleDiscordSlashInteraction(
     onError?: (redactedMessage: string) => void;
   }
 ): Promise<DiscordInteractionResponse> {
-  const { parsed, explicitAsOfDate, explicitCatalogFilters } =
+  const { parsed, explicitAsOfDate, explicitCatalogFilters, explicitHsOptions } =
     extractDiscordCommandInput(interaction);
   const outcome = await executeLawCommand(parsed, {
     lawClient: options.lawClient,
     getTodayIsoDate: options.getTodayIsoDate,
     explicitAsOfDate,
     explicitCatalogFilters,
+    explicitHsOptions,
     secrets: options.secrets,
     onError: options.onError,
     logPrefix: "[discord-law-bot]",
@@ -810,13 +862,16 @@ export function createDiscordInteractionHandler(
       parsed: cmdPreview,
       explicitAsOfDate,
       explicitCatalogFilters,
+      explicitHsOptions,
     } = extractDiscordCommandInput(interaction);
     const needsApiCall =
       cmdPreview.recognized &&
       cmdPreview.command !== "help" &&
       (cmdPreview.command === "danhmuc"
         ? parseCatalogArgs(cmdPreview.args, explicitCatalogFilters).ok
-        : Boolean(cmdPreview.args)) &&
+        : cmdPreview.command === "hs"
+          ? parseHsCommandArgs(cmdPreview.args, explicitHsOptions).ok
+          : Boolean(cmdPreview.args)) &&
       (explicitAsOfDate === undefined || isValidIsoDate(explicitAsOfDate));
 
     const followupEndpoints =

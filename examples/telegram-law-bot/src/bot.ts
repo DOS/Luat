@@ -14,6 +14,13 @@ import type {
   DosLawApiError,
   EvidencePack,
   GetTemplateOptions,
+  HsCodeDetail,
+  HsCodeSearchQuery,
+  HsCodeSearchResponse,
+  HsTariffCalculateRequest,
+  HsTariffCalculateResponse,
+  HsTariffCurrency,
+  HsTariffRegime,
   InvoiceType,
   ListTemplatesParams,
   SearchLawsParams,
@@ -35,11 +42,15 @@ import {
   formatContractTemplatesSearchResult,
   formatEffectivenessResult,
   formatHelpMessage,
+  formatHsCalculateResult,
+  formatHsDetailResult,
+  formatHsSearchResult,
   formatInvoiceVendorRiskResult,
   formatSearchResult,
   formatTemplateDetailResult,
   formatTemplatesSearchResult,
   formatVerificationResult,
+  HS_TARIFF_DISCLAIMER_HTML,
   LEGAL_DISCLAIMER_HTML,
   LUAT_APP_URL,
   redactSecrets,
@@ -101,6 +112,14 @@ export interface LawApiClient {
   listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
   getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
   browseCatalog(params?: BrowseCatalogInput): Promise<BrowseCatalogOutput>;
+  searchHsCodes(query?: HsCodeSearchQuery): Promise<HsCodeSearchResponse>;
+  getHsCodeDetail(
+    code: string,
+    options?: { regime?: HsTariffRegime; as_of?: string }
+  ): Promise<HsCodeDetail>;
+  calculateHsTariff(
+    request: HsTariffCalculateRequest
+  ): Promise<HsTariffCalculateResponse>;
 }
 
 export interface HandleUpdateOptions {
@@ -139,6 +158,37 @@ const VALID_INVOICE_TYPES: ReadonlySet<InvoiceType> = new Set([
   "pos_cash_register",
 ]);
 export const CATALOG_QUERY_MAX_LENGTH = 160;
+export const HS_QUERY_MAX_LENGTH = 200;
+export const HS_TARIFF_REGIMES: readonly HsTariffRegime[] = [
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+] as const;
+const HS_TARIFF_REGIME_SET: ReadonlySet<string> = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CODE_LIKE_TOKEN_RE = /^(?:[0-9][0-9./-]*|\.\.[0-9./-]*)$/;
+const MAX_HS_CODE_RAW_LENGTH = 32;
+const MAX_HS_CIF_VALUE = 1e15;
+const MAX_HS_EXCHANGE_RATE_VND = 1e9;
 const CATALOG_MIN_YEAR = 1945;
 const CATALOG_MAX_YEAR = 2100;
 const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -276,6 +326,331 @@ export type ParsedInvoiceArgsResult =
 export type ParsedCatalogArgsResult =
   | { ok: true; params: BrowseCatalogInput }
   | { ok: false; errorHtml: string };
+
+export type ParsedHsArgsResult =
+  | { ok: true; mode: "search"; query: string }
+  | { ok: true; mode: "detail"; code: string; regime?: HsTariffRegime }
+  | { ok: true; mode: "calculate"; request: HsTariffCalculateRequest }
+  | { ok: false; errorHtml: string };
+
+/**
+ * Normalizes a raw HS code input (`8471.30.20` -> `84713020`), rejecting control chars,
+ * path traversal (`..`), letters, or digit counts other than 2, 4, 6, or 8.
+ */
+export function normalizeHsCodeInput(raw: string): string | null {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+function parsePositiveHsNumber(raw: string, maxValue: number): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || ASCII_CONTROL_RE.test(trimmed)) {
+    return null;
+  }
+  let normalized: string;
+  if (/^[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?$/.test(trimmed)) {
+    normalized = trimmed.replaceAll(".", "").replace(",", ".");
+  } else if (/^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
+    normalized = trimmed.replaceAll(",", "");
+  } else if (/^[0-9]+(?:_[0-9]+)*(?:\.[0-9]+)?$/.test(trimmed)) {
+    normalized = trimmed.replaceAll("_", "");
+  } else if (/^[0-9]+(?:\.[0-9]+)?$/.test(trimmed)) {
+    normalized = trimmed;
+  } else {
+    return null;
+  }
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value <= 0 || value > maxValue) {
+    return null;
+  }
+  return value;
+}
+
+function makeHsErrorHtml(title: string, detail: string): string {
+  return ensureTelegramMaxLength(
+    [
+      `⚠️ <b>${title}</b>`,
+      detail,
+      `Ví dụ: <code>/hs laptop</code> | <code>/hs 8471.30.20</code> | <code>/hs 84713020 10000 EVFTA</code>`,
+      HS_TARIFF_DISCLAIMER_HTML,
+    ].join("\n\n")
+  );
+}
+
+function parseHsCalculateTokens(
+  rawCode: string,
+  rawCif: string | undefined,
+  rawRegime: string | undefined,
+  rawCurrency: string | undefined,
+  rawExchangeRate: string | undefined
+): ParsedHsArgsResult {
+  const hsCode = normalizeHsCodeInput(rawCode);
+  if (!hsCode) {
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        "Mã HS không hợp lệ",
+        `Giá trị <code>${escapeHtml(truncatePlainText(rawCode, 40))}</code> không hợp lệ (cần đúng 2, 4, 6 hoặc 8 chữ số ASCII, ví dụ: <code>84713020</code> hoặc <code>8471.30.20</code>).`
+      ),
+    };
+  }
+  if (!rawCif) {
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        "Thiếu trị giá CIF",
+        `Cú pháp: <code>/hs &lt;mã_HS&gt; &lt;trị_giá_CIF&gt; [biểu_thuế] [USD &lt;tỷ_giá&gt;]</code>.`
+      ),
+    };
+  }
+  const cifValue = parsePositiveHsNumber(rawCif, MAX_HS_CIF_VALUE);
+  if (cifValue === null) {
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        "Trị giá CIF không hợp lệ",
+        `Giá trị <code>${escapeHtml(truncatePlainText(rawCif, 40))}</code> phải là số dương hữu hạn ≤ 10^15.`
+      ),
+    };
+  }
+
+  let regime: HsTariffRegime | undefined;
+  let effectiveCurrency = rawCurrency;
+  let effectiveExchangeRate = rawExchangeRate;
+  if (rawRegime !== undefined) {
+    const upperRegime = rawRegime.trim().toUpperCase();
+    if (
+      (upperRegime === "VND" || upperRegime === "USD") &&
+      rawExchangeRate === undefined
+    ) {
+      effectiveCurrency = upperRegime;
+      effectiveExchangeRate = rawCurrency;
+    } else if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Biểu thuế không hợp lệ",
+          `Biểu thuế <code>${escapeHtml(truncatePlainText(rawRegime, 32))}</code> không nằm trong 21 biểu thuế chuẩn: <code>${HS_TARIFF_REGIMES.join(", ")}</code>.`
+        ),
+      };
+    } else {
+      regime = upperRegime as HsTariffRegime;
+    }
+  }
+
+  let currency: HsTariffCurrency | undefined;
+  let exchangeRateVnd: number | undefined;
+  if (effectiveCurrency !== undefined) {
+    const upperCurrency = effectiveCurrency.trim().toUpperCase();
+    if (upperCurrency !== "VND" && upperCurrency !== "USD") {
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Đơn vị tiền tệ không hợp lệ",
+          `Chỉ hỗ trợ <code>VND</code> hoặc <code>USD</code>.`
+        ),
+      };
+    }
+    currency = upperCurrency;
+    if (currency === "USD") {
+      if (!effectiveExchangeRate) {
+        return {
+          ok: false,
+          errorHtml: makeHsErrorHtml(
+            "Thiếu tỷ giá quy đổi VND",
+            `Khi dùng <code>USD</code> cần nhập tỷ giá VND (vd: <code>/hs 84713020 10000 EVFTA USD 25500</code>).`
+          ),
+        };
+      }
+      const parsedRate = parsePositiveHsNumber(
+        effectiveExchangeRate,
+        MAX_HS_EXCHANGE_RATE_VND
+      );
+      if (parsedRate === null) {
+        return {
+          ok: false,
+          errorHtml: makeHsErrorHtml(
+            "Tỷ giá VND không hợp lệ",
+            `Tỷ giá <code>${escapeHtml(truncatePlainText(effectiveExchangeRate, 32))}</code> phải là số dương ≤ 10^9.`
+          ),
+        };
+      }
+      exchangeRateVnd = parsedRate;
+    } else if (effectiveExchangeRate !== undefined) {
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Tham số thừa",
+          `Không cần nhập tỷ giá khi tiền tệ là <code>VND</code>.`
+        ),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: hsCode,
+      cif_value: cifValue,
+      ...(regime !== undefined ? { regime } : {}),
+      ...(currency !== undefined ? { currency } : {}),
+      ...(exchangeRateVnd !== undefined
+        ? { exchange_rate_vnd: exchangeRateVnd }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Parses `/hs` arguments pre-HTTP for search, HS detail, and duty calculation.
+ */
+export function parseHsCommandArgs(rawArgs: string): ParsedHsArgsResult {
+  if (typeof rawArgs !== "string" || ASCII_CONTROL_RE.test(rawArgs)) {
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        "Tham số /hs không hợp lệ",
+        "Đầu vào chứa ký tự điều khiển không hợp lệ."
+      ),
+    };
+  }
+  const trimmed = rawArgs.trim();
+  if (!trimmed) {
+    return { ok: false, errorHtml: buildUsageHint("hs") };
+  }
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const firstToken = tokens[0]!;
+  const firstLower = firstToken.toLowerCase();
+
+  if (
+    firstLower === "calc" ||
+    (firstLower === "tinh" &&
+      tokens.length >= 2 &&
+      HS_CODE_LIKE_TOKEN_RE.test(tokens[1]!))
+  ) {
+    if (tokens.length < 3 || tokens.length > 6) {
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Cú pháp tính thuế chưa đúng",
+          `Định dạng: <code>/hs calc &lt;mã_HS&gt; &lt;trị_giá_CIF&gt; [biểu_thuế] [VND|USD &lt;tỷ_giá&gt;]</code>.`
+        ),
+      };
+    }
+    return parseHsCalculateTokens(
+      tokens[1]!,
+      tokens[2],
+      tokens[3],
+      tokens[4],
+      tokens[5]
+    );
+  }
+
+  if (/^[0-9]{4} [0-9]{2}(?: [0-9]{2})?$/.test(trimmed)) {
+    const spacedHs = normalizeHsCodeInput(trimmed);
+    if (spacedHs) {
+      return { ok: true, mode: "detail", code: spacedHs };
+    }
+  }
+
+  const looksLikeLeadingNumberKeywordSearch =
+    tokens.length >= 2 &&
+    ((/^[0-9]+$/.test(firstToken) &&
+      firstToken.length < 6 &&
+      (tokens.length >= 3 || firstToken.length < 4)) ||
+      /^[0-9]{1,3}\.[0-9]{1,2}$/.test(firstToken)) &&
+    !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
+    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase());
+
+  if (HS_CODE_LIKE_TOKEN_RE.test(firstToken) && !looksLikeLeadingNumberKeywordSearch) {
+    const normalized = normalizeHsCodeInput(firstToken);
+    if (!normalized) {
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Mã HS không hợp lệ",
+          `Giá trị <code>${escapeHtml(truncatePlainText(firstToken, 40))}</code> không hợp lệ (cần đúng 2, 4, 6 hoặc 8 chữ số ASCII, ví dụ: <code>84713020</code> hoặc <code>8471.30.20</code>).`
+        ),
+      };
+    }
+
+    if (tokens.length === 1) {
+      return { ok: true, mode: "detail", code: normalized };
+    }
+    if (tokens.length === 2) {
+      const secondToken = tokens[1]!;
+      const upperSecond = secondToken.toUpperCase();
+      if (HS_TARIFF_REGIME_SET.has(upperSecond)) {
+        return {
+          ok: true,
+          mode: "detail",
+          code: normalized,
+          regime: upperSecond as HsTariffRegime,
+        };
+      }
+      const cifMaybe = parsePositiveHsNumber(secondToken, MAX_HS_CIF_VALUE);
+      if (cifMaybe !== null) {
+        return {
+          ok: true,
+          mode: "calculate",
+          request: { hs_code: normalized, cif_value: cifMaybe },
+        };
+      }
+      return {
+        ok: false,
+        errorHtml: makeHsErrorHtml(
+          "Biểu thuế hoặc trị giá CIF không hợp lệ",
+          `Giá trị <code>${escapeHtml(truncatePlainText(secondToken, 32))}</code> không phải biểu thuế hợp lệ (<code>${HS_TARIFF_REGIMES.join(", ")}</code>) hoặc trị giá CIF hợp lệ.`
+        ),
+      };
+    }
+    if (tokens.length >= 3 && tokens.length <= 5) {
+      return parseHsCalculateTokens(
+        firstToken,
+        tokens[1],
+        tokens[2],
+        tokens[3],
+        tokens[4]
+      );
+    }
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        "Quá nhiều tham số cho /hs",
+        `Cú pháp: <code>/hs &lt;mã_HS&gt; &lt;trị_giá_CIF&gt; [biểu_thuế] [VND|USD &lt;tỷ_giá&gt;]</code>.`
+      ),
+    };
+  }
+
+  if (trimmed.length > HS_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      errorHtml: makeHsErrorHtml(
+        `Từ khóa quá dài (${trimmed.length}/${HS_QUERY_MAX_LENGTH} ký tự)`,
+        `Vui lòng rút gọn từ khóa tìm mã HS xuống tối đa ${HS_QUERY_MAX_LENGTH} ký tự.`
+      ),
+    };
+  }
+
+  return { ok: true, mode: "search", query: trimmed };
+}
 
 /**
  * Parses `/danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` arguments.
@@ -710,6 +1085,7 @@ function buildUsageHint(
     | "hoadon"
     | "bieumau"
     | "hopdong"
+    | "hs"
 ): string {
   switch (command) {
     case "tra":
@@ -827,6 +1203,21 @@ function buildUsageHint(
             `• <code>/hopdong curated:hdld-khong-xac-dinh-thoi-han</code>`,
           ].join("\n"),
           LEGAL_DISCLAIMER_HTML,
+        ].join("\n\n")
+      );
+    case "hs":
+      return ensureTelegramMaxLength(
+        [
+          `ℹ️ <b>Cách dùng <code>/hs</code>:</b>`,
+          `Tra cứu mã HS Việt Nam, thuế suất ưu đãi FTA (21 biểu thuế) và ước tính thuế nhập khẩu.`,
+          [
+            `Ví dụ:`,
+            `• <code>/hs laptop</code> — Tìm mã HS theo từ khóa`,
+            `• <code>/hs 8471.30.20</code> — Xem chi tiết mã HS &amp; biểu thuế`,
+            `• <code>/hs 84713020 10000 EVFTA</code> — Ước tính thuế nhập khẩu`,
+            `• <code>/hs calc 84713020 10000 EVFTA USD 25500</code>`,
+          ].join("\n"),
+          HS_TARIFF_DISCLAIMER_HTML,
         ].join("\n\n")
       );
   }
@@ -1041,11 +1432,39 @@ async function resolveReplyForCommand(
       });
     }
 
+    case "hs": {
+      if (!parsed.args) {
+        return buildUsageHint("hs");
+      }
+      const parsedHs = parseHsCommandArgs(parsed.args);
+      if (!parsedHs.ok) {
+        return parsedHs.errorHtml;
+      }
+      if (parsedHs.mode === "search") {
+        const result = await options.lawClient.searchHsCodes({
+          q: parsedHs.query,
+          limit: 5,
+        });
+        return formatHsSearchResult(parsedHs.query, result);
+      }
+      if (parsedHs.mode === "detail") {
+        const detail = await options.lawClient.getHsCodeDetail(
+          parsedHs.code,
+          parsedHs.regime ? { regime: parsedHs.regime } : undefined
+        );
+        return formatHsDetailResult(detail, parsedHs.regime);
+      }
+      const calcResult = await options.lawClient.calculateHsTariff(
+        parsedHs.request
+      );
+      return formatHsCalculateResult(calcResult);
+    }
+
     default:
       return ensureTelegramMaxLength(
         [
           `❓ <b>Lệnh không được hỗ trợ:</b> <code>/${escapeHtml(parsed.command)}</code>`,
-          `Vui lòng sử dụng <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code> hoặc xem <code>/help</code>.`,
+          `Vui lòng sử dụng <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code>, <code>/hs</code> hoặc xem <code>/help</code>.`,
           LEGAL_DISCLAIMER_HTML,
         ].join("\n\n")
       );
@@ -1073,7 +1492,7 @@ export async function handleTelegramUpdate(
     }
     const guideText = ensureTelegramMaxLength(
       [
-        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code> hoặc <code>/hopdong</code>. Nhấn <code>/help</code> để xem ví dụ.`,
+        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code> hoặc <code>/hs</code>. Nhấn <code>/help</code> để xem ví dụ.`,
         LEGAL_DISCLAIMER_HTML,
       ].join("\n\n")
     );

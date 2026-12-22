@@ -4,6 +4,8 @@ import type {
   ConfidenceLevel,
   EffectivenessStatus,
   EvidenceItem,
+  HsCodeSummary,
+  HsTariffRate,
   QualityTier,
   TemplateDetail,
   TemplateEffectivenessStatus,
@@ -21,9 +23,12 @@ import { DEFAULT_LAW_BASE_URL } from "./sdk.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+export const LUAT_HS_CODE_URL = "https://luat.app/hs-code";
 export const DISCORD_EPHEMERAL_FLAG = 64;
 export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý · ${LUAT_APP_URL}`;
+export const HS_TARIFF_DISCLAIMER_TEXT =
+  `⚖️ Lưu ý: Chỉ mang tính tham khảo, không phải tư vấn pháp lý hay tư vấn thuế chuyên nghiệp / Not legal or tax advice · ${LUAT_HS_CODE_URL}`;
 
 export const DISCORD_COLORS = {
   emerald: 0x0aa06e,
@@ -872,6 +877,7 @@ export function renderDiscordCommandResponse(
                 "• `/luat xacminh citation:<trích dẫn> [claim:<nhận định>]` — Xác minh trích dẫn điều khoản, chống suy diễn",
                 "• `/luat bieumau query:<từ_khóa_hoặc_mã>` — Tra cứu & xem biểu mẫu pháp lý chính thức",
                 "• `/luat hopdong query:<từ_khóa_hoặc_curated:slug>` — Tra cứu hợp đồng mẫu chuẩn hóa & tải `.docx`",
+                "• `/luat hs query:<từ_khóa | mã_HS | mã_HS CIF FTA>` — Tra cứu mã HS Việt Nam, thuế FTA (21 biểu thuế) & ước tính thuế nhập khẩu",
                 "• `/luat help` — Xem hướng dẫn sử dụng",
               ].join("\n"),
               fields: [
@@ -884,6 +890,7 @@ export function renderDiscordCommandResponse(
                     "• `/luat xacminh citation:Điều 10 123/2020/NĐ-CP claim:Hóa đơn điện tử phải có chữ ký số`",
                     "• `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123-mau-01`",
                     "• `/luat hopdong query:lao động` hoặc `/luat hopdong query:curated:hop-dong-lao-dong`",
+                    "• `/luat hs query:laptop`, `/luat hs query:8471.30.20` hoặc `/luat hs query:84713020 10000 EVFTA`",
                     `• Tài liệu API & MCP: ${formatDiscordLink(LUAT_API_MCP_URL, "luat.app/api-mcp")}`,
                   ].join("\n")
                 ),
@@ -908,6 +915,7 @@ export function renderDiscordCommandResponse(
           "Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`) vào `query`.\nVí dụ: `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123-mau-01`",
         hopdong:
           "Nhập từ khóa hợp đồng hoặc mã `curated:<slug>` vào `query`.\nVí dụ: `/luat hopdong query:lao động` hoặc `/luat hopdong query:curated:hop-dong-lao-dong`",
+        hs: "Nhập từ khóa (vd: `laptop`), mã HS (`8471.30.20`), hoặc tính thuế (`84713020 10000 EVFTA`).\nVí dụ: `/luat hs query:84713020 10000 EVFTA` hoặc `/luat hs query:calc 84713020 10000 EVFTA USD 25500`",
       };
       response = {
         type: 4,
@@ -918,7 +926,12 @@ export function renderDiscordCommandResponse(
               title: `ℹ️ Cách dùng /luat ${outcome.command}`,
               color: DISCORD_COLORS.blue,
               description: hintByCmd[outcome.command],
-              footer: { text: LEGAL_DISCLAIMER_TEXT },
+              footer: {
+                text:
+                  outcome.command === "hs"
+                    ? HS_TARIFF_DISCLAIMER_TEXT
+                    : LEGAL_DISCLAIMER_TEXT,
+              },
             },
           ]),
         },
@@ -1388,6 +1401,203 @@ export function renderDiscordCommandResponse(
       break;
     }
 
+    case "hs_search": {
+      const { query, result } = outcome;
+      const fields: DiscordEmbedField[] = result.items.map((item, idx) =>
+        formatHsSummaryFieldDiscord(item, idx)
+      );
+      response = {
+        type: 4,
+        data: {
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: truncatePlainText(`📦 Tra cứu mã HS: “${query}”`, 240),
+              url: buildLuatHsCodeUrl(query),
+              color: DISCORD_COLORS.emerald,
+              description:
+                result.items.length === 0
+                  ? `Không tìm thấy mã HS phù hợp. Tra cứu thêm tại ${formatDiscordLink(buildLuatHsCodeUrl(query), "luat.app/hs-code")}.`
+                  : `Tìm thấy **${result.total}** mã HS (hiển thị ${result.items.length})${result.as_of ? ` · Mốc: \`${result.as_of}\`` : ""}`,
+              ...(fields.length > 0 ? { fields } : {}),
+              footer: { text: HS_TARIFF_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
+    case "hs_detail": {
+      const { detail, regime } = outcome;
+      const codeDisplay = detail.code_formatted || detail.code;
+      const fields: DiscordEmbedField[] = [];
+      if (detail.best_preferential_rate) {
+        const best = detail.best_preferential_rate;
+        fields.push(
+          makeField(
+            "⭐ Ưu đãi FTA tốt nhất",
+            `\`${best.regime}\` — **${formatHsRateText(best.rate_pct, best.rate_text)}**${best.co_form ? ` (C/O ${escapeDiscordMarkdown(best.co_form)})` : ""}`,
+            true
+          )
+        );
+      }
+      const matchedRates = regime
+        ? detail.rates.filter((r) => r.regime === regime)
+        : detail.rates.slice(0, 12);
+      if (regime && matchedRates.length === 0) {
+        fields.push(
+          makeField(
+            `Biểu thuế (${regime})`,
+            `ℹ️ Không có dữ liệu biểu thuế \`${regime}\` cho mã HS này.`
+          )
+        );
+        if (detail.rates.length > 0) {
+          const shown = detail.rates.slice(0, 12);
+          const omitted = detail.rates.length - shown.length;
+          fields.push(
+            makeField(
+              `Biểu thuế hiện có (${detail.rates.length} biểu thuế)`,
+              [
+                ...shown.map(formatHsRateDiscordLine),
+                ...(omitted > 0
+                  ? [`… và ${omitted} biểu thuế khác — ${formatDiscordLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}`]
+                  : []),
+              ].join("\n")
+            )
+          );
+        }
+      } else if (matchedRates.length > 0) {
+        const omitted = !regime ? detail.rates.length - matchedRates.length : 0;
+        fields.push(
+          makeField(
+            regime
+              ? `Biểu thuế (${regime})`
+              : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế)`,
+            [
+              ...matchedRates.map(formatHsRateDiscordLine),
+              ...(omitted > 0
+                ? [`… và ${omitted} biểu thuế khác — ${formatDiscordLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}`]
+                : []),
+            ].join("\n")
+          )
+        );
+      } else {
+        fields.push(
+          makeField("Biểu thuế", "ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.")
+        );
+      }
+      const linkParts = [
+        formatDiscordLink(buildLuatHsCodeUrl(detail.code), "Luat.app/hs-code"),
+      ];
+      const safeSourceUrl = sanitizeHsSourceUrl(detail.source_url);
+      if (safeSourceUrl) {
+        linkParts.push(formatDiscordLink(safeSourceUrl, "Nguồn biểu thuế"));
+      }
+      fields.push(makeField("🔗 Liên kết", linkParts.join(" · ")));
+
+      response = {
+        type: 4,
+        data: {
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: truncatePlainText(`📦 Chi tiết mã HS ${codeDisplay}`, 240),
+              url: buildLuatHsCodeUrl(detail.code),
+              color: DISCORD_COLORS.blue,
+              description: [
+                `**Mô tả (VI):** ${escapeDiscordMarkdown(truncatePlainText(detail.description_vi, 300))}`,
+                ...(detail.description_en
+                  ? [
+                      `**Mô tả (EN):** ${escapeDiscordMarkdown(truncatePlainText(detail.description_en, 240))}`,
+                    ]
+                  : []),
+                `Chương \`${detail.chapter}\` · Cấp \`${detail.level} số\`${detail.unit_vi ? ` · ĐVT: **${escapeDiscordMarkdown(detail.unit_vi)}**` : ""}${detail.as_of ? ` · Mốc: \`${detail.as_of}\`` : ""}`,
+              ].join("\n"),
+              fields,
+              footer: { text: HS_TARIFF_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
+    case "hs_calculate": {
+      const { result } = outcome;
+      const codeDisplay = result.code_formatted || result.hs_code;
+      const cifDisplay =
+        result.currency === "USD"
+          ? `${result.cif_value.toLocaleString("en-US")} USD (= ${formatHsVndAmount(result.cif_value_vnd)} VND)`
+          : `${formatHsVndAmount(result.cif_value_vnd)} VND`;
+      const fields: DiscordEmbedField[] = [
+        makeField(
+          "Biểu thuế",
+          `\`${result.regime}\`${result.co_form ? ` (C/O ${escapeDiscordMarkdown(result.co_form)})` : ""}`,
+          true
+        ),
+        makeField("Trị giá CIF", cifDisplay, true),
+        makeField(
+          `Thuế nhập khẩu (${formatHsRateText(result.import_duty_rate_pct, result.import_duty_rate_text)})`,
+          `${formatHsVndAmount(result.import_duty_vnd)} VND`,
+          true
+        ),
+        ...(result.sct_rate_pct !== null && result.sct_rate_pct !== undefined
+          ? [
+              makeField(
+                `Thuế TTĐB (${result.sct_rate_pct}%)`,
+                `${formatHsVndAmount(result.sct_vnd)} VND`,
+                true
+              ),
+            ]
+          : []),
+        makeField(
+          `Thuế GTGT (${formatHsRateText(result.vat_rate_pct, result.vat_rate_text)})`,
+          `${formatHsVndAmount(result.vat_vnd)} VND`,
+          true
+        ),
+        makeField(
+          "Tổng thuế ước tính",
+          `**${formatHsVndAmount(result.total_tax_vnd)} VND**`,
+          true
+        ),
+        makeField(
+          "Tổng chi phí hạ cánh (Landed cost)",
+          `**${formatHsVndAmount(result.landed_cost_vnd)} VND**`,
+          true
+        ),
+      ];
+      if (result.notes) {
+        fields.push(
+          makeField("Ghi chú", escapeDiscordMarkdown(truncatePlainText(result.notes, 240)))
+        );
+      }
+      fields.push(
+        makeField(
+          "🔗 Tra cứu đầy đủ",
+          formatDiscordLink(buildLuatHsCodeUrl(result.hs_code), "luat.app/hs-code")
+        )
+      );
+
+      response = {
+        type: 4,
+        data: {
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: truncatePlainText(
+                `🧮 Ước tính thuế nhập khẩu — HS ${codeDisplay}`,
+                240
+              ),
+              url: buildLuatHsCodeUrl(result.hs_code),
+              color: DISCORD_COLORS.emerald,
+              description: `${escapeDiscordMarkdown(truncatePlainText(result.description_vi, 240))}\nMốc áp dụng: \`${result.as_of}\``,
+              fields,
+              footer: { text: HS_TARIFF_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
     case "error": {
       const safeSummary = redactSecrets(outcome.summaryVi, secrets);
       const safeDetail = redactSecrets(outcome.detailVi, secrets);
@@ -1410,6 +1620,122 @@ export function renderDiscordCommandResponse(
   }
 
   return redactPayloadStrings(response, secrets);
+}
+
+const HS_ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const HS_WHITESPACE_RE = /\s/;
+const MAX_HS_SOURCE_URL_LENGTH = 2048;
+
+export function sanitizeHsSourceUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || HS_ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_SOURCE_URL_LENGTH ||
+    HS_WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.length === 0 ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_HS_SOURCE_URL_LENGTH ||
+    HS_ASCII_CONTROL_RE.test(normalized) ||
+    HS_WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+export function buildLuatHsCodeUrl(codeOrQuery?: string): string {
+  const cleaned = codeOrQuery?.trim();
+  if (!cleaned) {
+    return LUAT_HS_CODE_URL;
+  }
+  return `${LUAT_HS_CODE_URL}?q=${encodeURIComponent(cleaned.slice(0, 120))}`;
+}
+
+function formatHsRateText(
+  ratePct: number | null | undefined,
+  rateText: string | null | undefined
+): string {
+  if (typeof rateText === "string" && rateText.trim().length > 0) {
+    return truncatePlainText(rateText, 40);
+  }
+  if (typeof ratePct === "number" && Number.isFinite(ratePct)) {
+    return `${ratePct}%`;
+  }
+  return "Chưa công bố";
+}
+
+function formatHsVndAmount(amount: number): string {
+  if (!Number.isFinite(amount)) {
+    return String(amount);
+  }
+  return Math.round(amount).toLocaleString("vi-VN");
+}
+
+function formatHsSummaryFieldDiscord(
+  item: HsCodeSummary,
+  index: number
+): DiscordEmbedField {
+  const codeDisplay = item.code_formatted || item.code;
+  const rateParts: string[] = [];
+  if (item.mfn_rate_pct !== undefined || item.mfn_rate_text) {
+    rateParts.push(`MFN: **${formatHsRateText(item.mfn_rate_pct, item.mfn_rate_text)}**`);
+  }
+  if (item.best_fta_regime) {
+    const ftaRate = formatHsRateText(item.best_fta_rate_pct, item.best_fta_rate_text);
+    const co = item.best_fta_co_form ? ` (C/O ${escapeDiscordMarkdown(item.best_fta_co_form)})` : "";
+    rateParts.push(`FTA tốt nhất: **${item.best_fta_regime} ${ftaRate}**${co}`);
+  }
+  const linkParts = [
+    formatDiscordLink(buildLuatHsCodeUrl(item.code), "Luat.app/hs-code"),
+  ];
+  const safeSourceUrl = sanitizeHsSourceUrl(item.source_url);
+  if (safeSourceUrl) {
+    linkParts.push(formatDiscordLink(safeSourceUrl, "Nguồn"));
+  }
+  return makeField(
+    `${index + 1}. ${codeDisplay} (Chương ${item.chapter})`,
+    [
+      escapeDiscordMarkdown(truncatePlainText(item.description_vi, 160)),
+      ...(rateParts.length > 0 ? [rateParts.join(" · ")] : []),
+      `🔗 ${linkParts.join(" · ")}`,
+    ].join("\n")
+  );
+}
+
+function formatHsRateDiscordLine(rate: HsTariffRate): string {
+  const value = formatHsRateText(rate.rate_pct, rate.rate_text);
+  const extras: string[] = [];
+  if (rate.co_form) {
+    extras.push(`C/O ${escapeDiscordMarkdown(rate.co_form)}`);
+  }
+  if (rate.effective_year) {
+    extras.push(`năm ${rate.effective_year}`);
+  }
+  const suffix = extras.length > 0 ? ` (${extras.join(", ")})` : "";
+  return `• \`${rate.regime}\`: **${value}**${suffix}`;
 }
 
 /**

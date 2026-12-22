@@ -345,7 +345,8 @@ export async function handleSlackSlashCommand(
     cmdLower === "/hoadon" ||
     cmdLower === "/bieumau" ||
     cmdLower === "/hopdong" ||
-    cmdLower === "/danhmuc"
+    cmdLower === "/danhmuc" ||
+    cmdLower === "/hs"
       ? `${cmdLower} ${slashPayload.text}`.trim()
       : slashPayload.text;
 
