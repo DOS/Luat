@@ -2,7 +2,7 @@
  * Zero-dependency REST v1 API client for the DOS Legal Chrome/Edge Manifest V3
  * Browser Extension Starter (`examples/browser-extension/`).
  *
- * Covers all 10 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
+ * Covers all 13 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
  * - POST /v1/law/search
  * - POST /v1/law/citations/verify
  * - POST /v1/law/effectiveness
@@ -13,6 +13,9 @@
  * - GET  /v1/law/templates/{id}/docx
  * - POST /v1/law/risk/lookup
  * - POST /v1/law/risk/invoice-check
+ * - GET  /v1/law/hs-codes
+ * - GET  /v1/law/hs-codes/{code}
+ * - POST /v1/law/hs-codes/calculate
  *
  * @license Apache-2.0
  */
@@ -26,9 +29,14 @@ import {
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
   isValidDocxDownloadPath,
+  isValidHsChapter,
+  isValidHsCodeLevel,
+  isValidHsTariffCurrency,
+  isValidHsTariffRegime,
   isValidIsoDate,
   isValidTaxCode,
   isValidTemplateId,
+  normalizeHsCodeInput,
   redactSecrets,
   sanitizeOfficialGovDownloadUrl,
 } from "./core.mjs";
@@ -766,6 +774,227 @@ export function createDosLawExtensionClient({
       }
 
       return requestJson("POST", "/risk/invoice-check", { body: payload });
+    },
+
+    /**
+     * 11. GET /v1/law/hs-codes
+     */
+    async searchHsCodes(params = {}) {
+      const query = {};
+      if (params.q !== undefined && params.q !== null && params.q !== "") {
+        if (typeof params.q !== "string") {
+          throw new Error("q must be a non-empty string (1..200 chars).");
+        }
+        const trimmedQ = params.q.trim();
+        if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+          throw new Error("q must be between 1 and 200 non-whitespace characters.");
+        }
+        query.q = trimmedQ;
+      }
+
+      if (params.chapter !== undefined && params.chapter !== null && params.chapter !== "") {
+        if (!isValidHsChapter(params.chapter)) {
+          throw new Error(`Invalid chapter "${params.chapter}": expected 2-digit HS chapter (00..99).`);
+        }
+        query.chapter = params.chapter.trim();
+      }
+
+      if (params.level !== undefined && params.level !== null && params.level !== "") {
+        const numericLevel = typeof params.level === "number" ? params.level : Number(params.level);
+        if (!isValidHsCodeLevel(numericLevel)) {
+          throw new Error(`Invalid level "${params.level}": expected 2, 4, 6, or 8.`);
+        }
+        query.level = numericLevel;
+      }
+
+      if (params.regime !== undefined && params.regime !== null && params.regime !== "") {
+        const regime = String(params.regime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid regime "${params.regime}".`);
+        }
+        query.regime = regime;
+      }
+
+      const asOf = params.asOf ?? params.as_of ?? params.asOfDate ?? params.as_of_date;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of = asOf;
+      }
+
+      if (params.page !== undefined && params.page !== null) {
+        if (!Number.isInteger(params.page) || params.page < 1 || params.page > 200) {
+          throw new Error("page must be an integer between 1 and 200.");
+        }
+        query.page = params.page;
+      }
+
+      if (params.limit !== undefined && params.limit !== null) {
+        if (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 50) {
+          throw new Error("limit must be an integer between 1 and 50.");
+        }
+        query.limit = params.limit;
+      }
+
+      const data = await requestJson("GET", "/hs-codes", { query });
+      if (Array.isArray(data.items)) {
+        return {
+          ...data,
+          items: data.items.map((item) => ({
+            ...item,
+            sanitized_source_url: sanitizeOfficialGovDownloadUrl(item?.source_url),
+          })),
+        };
+      }
+      return data;
+    },
+
+    /**
+     * 12. GET /v1/law/hs-codes/{code}
+     */
+    async getHsCodeDetail(code, params = {}) {
+      const normalizedCode = normalizeHsCodeInput(code);
+      if (!normalizedCode) {
+        throw new Error(
+          `Invalid hs_code "${String(code ?? "")}": expected 2, 4, 6, or 8 ASCII digits (optional '.' or space separators).`
+        );
+      }
+
+      const query = {};
+      if (params.regime !== undefined && params.regime !== null && params.regime !== "") {
+        const regime = String(params.regime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid regime "${params.regime}".`);
+        }
+        query.regime = regime;
+      }
+
+      const asOf = params.asOf ?? params.as_of ?? params.asOfDate ?? params.as_of_date;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of = asOf;
+      }
+
+      const data = await requestJson(
+        "GET",
+        `/hs-codes/${encodeURIComponent(normalizedCode)}`,
+        { query }
+      );
+      return {
+        ...data,
+        sanitized_source_url: sanitizeOfficialGovDownloadUrl(data?.source_url),
+        rates: Array.isArray(data?.rates)
+          ? data.rates.map((r) => ({
+              ...r,
+              sanitized_source_url: sanitizeOfficialGovDownloadUrl(r?.source_url),
+            }))
+          : data?.rates,
+      };
+    },
+
+    /**
+     * 13. POST /v1/law/hs-codes/calculate
+     */
+    async calculateHsTariff(params) {
+      const rawCode = params?.hsCode ?? params?.hs_code ?? params?.code;
+      const hsCode = normalizeHsCodeInput(rawCode);
+      if (!hsCode) {
+        throw new Error(
+          `Invalid hs_code "${String(rawCode ?? "")}": expected 2, 4, 6, or 8 ASCII digits.`
+        );
+      }
+
+      const cifValue = params?.cifValue ?? params?.cif_value;
+      if (
+        typeof cifValue !== "number" ||
+        !Number.isFinite(cifValue) ||
+        cifValue <= 0 ||
+        cifValue > 1e15
+      ) {
+        throw new Error(
+          "cif_value must be a finite positive number less than or equal to 1e15."
+        );
+      }
+
+      const payload = {
+        hs_code: hsCode,
+        cif_value: cifValue,
+      };
+
+      const rawCurrency = params?.currency;
+      if (rawCurrency !== undefined && rawCurrency !== null && rawCurrency !== "") {
+        const currency = String(rawCurrency).trim().toUpperCase();
+        if (!isValidHsTariffCurrency(currency)) {
+          throw new Error(`Invalid currency "${rawCurrency}": expected VND or USD.`);
+        }
+        payload.currency = currency;
+      }
+
+      const exchangeRateVnd = params?.exchangeRateVnd ?? params?.exchange_rate_vnd;
+      if (exchangeRateVnd !== undefined && exchangeRateVnd !== null && exchangeRateVnd !== "") {
+        if (
+          typeof exchangeRateVnd !== "number" ||
+          !Number.isFinite(exchangeRateVnd) ||
+          exchangeRateVnd <= 0 ||
+          exchangeRateVnd > 1e9
+        ) {
+          throw new Error(
+            "exchange_rate_vnd must be a finite positive number less than or equal to 1e9."
+          );
+        }
+        payload.exchange_rate_vnd = exchangeRateVnd;
+      }
+      if (payload.currency === "USD" && payload.exchange_rate_vnd === undefined) {
+        throw new Error("exchange_rate_vnd is required when currency is 'USD'.");
+      }
+
+      const rawRegime = params?.regime;
+      if (rawRegime !== undefined && rawRegime !== null && rawRegime !== "") {
+        const regime = String(rawRegime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid regime "${rawRegime}".`);
+        }
+        payload.regime = regime;
+      }
+
+      const vatRatePct = params?.vatRatePct ?? params?.vat_rate_pct;
+      if (vatRatePct !== undefined && vatRatePct !== null && vatRatePct !== "") {
+        if (
+          typeof vatRatePct !== "number" ||
+          !Number.isFinite(vatRatePct) ||
+          vatRatePct < 0 ||
+          vatRatePct > 100
+        ) {
+          throw new Error("vat_rate_pct must be a finite number between 0 and 100.");
+        }
+        payload.vat_rate_pct = vatRatePct;
+      }
+
+      const sctRatePct = params?.sctRatePct ?? params?.sct_rate_pct;
+      if (sctRatePct !== undefined && sctRatePct !== null && sctRatePct !== "") {
+        if (
+          typeof sctRatePct !== "number" ||
+          !Number.isFinite(sctRatePct) ||
+          sctRatePct < 0 ||
+          sctRatePct > 100
+        ) {
+          throw new Error("sct_rate_pct must be a finite number between 0 and 100.");
+        }
+        payload.sct_rate_pct = sctRatePct;
+      }
+
+      const asOf = params?.asOf ?? params?.as_of ?? params?.asOfDate ?? params?.as_of_date;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        payload.as_of = asOf;
+      }
+
+      return requestJson("POST", "/hs-codes/calculate", { body: payload });
     },
   };
 }

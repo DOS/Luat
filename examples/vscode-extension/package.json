@@ -48,6 +48,10 @@
       {
         "command": "dosLaw.checkEffectiveness",
         "title": "DOS Law: Check Point-in-Time Legal Effectiveness"
+      },
+      {
+        "command": "dosLaw.lookupHsTariff",
+        "title": "DOS Law: Lookup Vietnam HS Code & FTA Tariff"
       }
     ],
     "configuration": {

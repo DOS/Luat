@@ -43,6 +43,13 @@
       "subtitle": "DOS Legal",
       "description": "Anti-hallucination legal citation verification against Vietnamese statutory text (POST /v1/law/citations/verify).",
       "mode": "view"
+    },
+    {
+      "name": "lookup-hs-tariff",
+      "title": "Lookup HS Code & FTA Tariff",
+      "subtitle": "DOS Legal",
+      "description": "Detect 8-digit Vietnam HS codes, inspect MFN/FTA/VAT/SCT tariff schedules, and estimate landed import duties (GET /v1/law/hs-codes & POST /hs-codes/calculate).",
+      "mode": "view"
     }
   ],
   "preferences": [

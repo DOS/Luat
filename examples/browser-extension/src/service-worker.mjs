@@ -11,11 +11,13 @@
 
 import {
   classifyRiskGate,
+  detectHsCode8,
   detectSelectionIntent,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
   isValidTaxCode,
   isValidTemplateId,
+  normalizeHsCodeInput,
 } from "./core.mjs";
 import { createDosLawExtensionClient } from "./api-client.mjs";
 
@@ -56,6 +58,11 @@ export const CONTEXT_MENU_ITEMS = Object.freeze([
   Object.freeze({
     id: "dos-law-risk",
     title: "Luat.app: Kiểm tra MST & Rủi ro Hóa đơn",
+    contexts: Object.freeze(["selection"]),
+  }),
+  Object.freeze({
+    id: "dos-law-hs",
+    title: "Luat.app: Tra cứu Mã HS & Thuế FTA",
     contexts: Object.freeze(["selection"]),
   }),
 ]);
@@ -230,10 +237,17 @@ async function performDefaultLookup({
   tab,
   taxCode,
   asOfDate,
+  asOf,
   invoiceDate,
   citedDocNumber,
   citedArticle,
   docUriOrNodeUri,
+  regime,
+  cifValue,
+  currency,
+  exchangeRateVnd,
+  vatRatePct,
+  sctRatePct,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
@@ -282,6 +296,58 @@ async function performDefaultLookup({
       decision: gate.decision,
       risk_gate: gate,
     };
+  }
+
+  const isHs =
+    mode === "dos-law-hs" ||
+    effectiveTab === "hs" ||
+    effectiveAction === "hs" ||
+    effectiveAction === "hs_search" ||
+    effectiveAction === "hs_detail" ||
+    effectiveAction === "hs_calculate" ||
+    (mode === "dos-law-auto" && !effectiveTab && !effectiveAction && detected.intent === "hs_code");
+
+  if (isHs) {
+    const effectiveAsOf = asOf ?? asOfDate;
+    const detectedHs8 = detectHsCode8(query);
+    const normalizedHs = detectedHs8 ?? normalizeHsCodeInput(detected.normalized);
+    const hasCif = typeof cifValue === "number" && Number.isFinite(cifValue);
+
+    if (effectiveAction === "hs_calculate" || hasCif) {
+      if (!normalizedHs) {
+        throw new Error(
+          `Invalid hs_code "${query}": expected 2, 4, 6, or 8 ASCII digits for tariff calculation.`,
+        );
+      }
+      return await client.calculateHsTariff({
+        hsCode: normalizedHs,
+        cifValue,
+        currency,
+        exchangeRateVnd,
+        regime,
+        vatRatePct,
+        sctRatePct,
+        asOf: effectiveAsOf,
+      });
+    }
+
+    if (effectiveAction === "hs_detail" || (effectiveAction !== "hs_search" && normalizedHs)) {
+      if (!normalizedHs) {
+        throw new Error(
+          `Invalid hs_code "${query}": expected 2, 4, 6, or 8 ASCII digits.`,
+        );
+      }
+      return await client.getHsCodeDetail(normalizedHs, {
+        regime,
+        asOf: effectiveAsOf,
+      });
+    }
+
+    return await client.searchHsCodes({
+      q: query,
+      regime,
+      asOf: effectiveAsOf,
+    });
   }
 
   const isTemplate =
@@ -613,7 +679,39 @@ export function registerServiceWorker(chromeApi, deps = {}) {
           tab: typeof message.tab === "string" ? message.tab : undefined,
           taxCode: typeof message.taxCode === "string" ? message.taxCode : undefined,
           asOfDate: typeof message.asOfDate === "string" ? message.asOfDate : undefined,
+          asOf:
+            typeof message.asOf === "string"
+              ? message.asOf
+              : typeof message.as_of === "string"
+                ? message.as_of
+                : undefined,
           invoiceDate: typeof message.invoiceDate === "string" ? message.invoiceDate : undefined,
+          regime: typeof message.regime === "string" ? message.regime : undefined,
+          cifValue:
+            typeof message.cifValue === "number"
+              ? message.cifValue
+              : typeof message.cif_value === "number"
+                ? message.cif_value
+                : undefined,
+          currency: typeof message.currency === "string" ? message.currency : undefined,
+          exchangeRateVnd:
+            typeof message.exchangeRateVnd === "number"
+              ? message.exchangeRateVnd
+              : typeof message.exchange_rate_vnd === "number"
+                ? message.exchange_rate_vnd
+                : undefined,
+          vatRatePct:
+            typeof message.vatRatePct === "number"
+              ? message.vatRatePct
+              : typeof message.vat_rate_pct === "number"
+                ? message.vat_rate_pct
+                : undefined,
+          sctRatePct:
+            typeof message.sctRatePct === "number"
+              ? message.sctRatePct
+              : typeof message.sct_rate_pct === "number"
+                ? message.sct_rate_pct
+                : undefined,
           citedDocNumber:
             typeof message.citedDocNumber === "string"
               ? message.citedDocNumber

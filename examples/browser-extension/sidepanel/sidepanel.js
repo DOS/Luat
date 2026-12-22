@@ -14,7 +14,7 @@
 export const STORAGE_LOCALE_KEY = "dosLawLocale";
 export const PENDING_LOOKUP_KEY = "dosLawPendingLookup";
 
-export const TABS = Object.freeze(["citation", "precedent", "template", "risk"]);
+export const TABS = Object.freeze(["citation", "precedent", "template", "risk", "hs"]);
 
 const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
 const OFFICIAL_GOV_EXACT_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
@@ -40,6 +40,7 @@ export const I18N = Object.freeze({
     tabPrecedent: "Án lệ TANDTC",
     tabTemplate: "Biểu mẫu .gov.vn",
     tabRisk: "Rủi ro MST & Hóa đơn",
+    tabHs: "Mã HS & Thuế FTA",
     citationQueryLabel: "Trích dẫn, Canonical URI hoặc từ khóa",
     citationQueryPlaceholder: "Ví dụ: Điều 10 Luật Doanh nghiệp 2020 hoặc vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Chế độ",
@@ -105,6 +106,32 @@ export const I18N = Object.freeze({
     riskTaxStatusPrefix: "Tình trạng thuế: ",
     riskInvoiceVerdictPrefix: "Kiểm tra hóa đơn: ",
     riskNoticesHeading: "Cảnh báo ghi nhận:",
+    hsQueryLabel: "Mã HS 8 số hoặc tên hàng hóa",
+    hsQueryPlaceholder: "Ví dụ: 8471.30.20, 01012100 hoặc máy tính xách tay",
+    hsRegimeLabel: "Biểu thuế / FTA",
+    hsRegimeAll: "Tất cả / FTA tốt nhất",
+    hsCifLabel: "Trị giá CIF (tùy chọn)",
+    hsCifPlaceholder: "VD: 100000000",
+    hsCurrencyLabel: "Tiền tệ",
+    hsExchangeRateLabel: "Tỷ giá USD/VND (khi chọn USD)",
+    hsExchangeRatePlaceholder: "VD: 25400",
+    submitHs: "Tra cứu Mã HS & Thuế FTA",
+    hsDisclaimerTitle: "Tuyên bố miễn trừ trách nhiệm (Không phải tư vấn thuế/hải quan)",
+    hsDisclaimerBody: "Thông tin mã HS và ước tính thuế xuất nhập khẩu/FTA chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý, tư vấn thuế, tư vấn hải quan hay dịch vụ chuyên môn. Luôn đối chiếu biểu thuế hiện hành của Bộ Tài chính, quy tắc xuất xứ C/O và quyết định phân loại của Cơ quan Hải quan.",
+    hsMfnPrefix: "MFN: ",
+    hsBestFtaPrefix: "FTA tốt nhất: ",
+    hsCoFormPrefix: "Mẫu C/O: ",
+    hsRatesHeading: "Biểu thuế suất áp dụng:",
+    hsBreadcrumbHeading: "Cấu trúc phân nhóm HS:",
+    hsCalcHeading: "Ước tính thuế nhập khẩu & tổng chi phí:",
+    hsCifVndPrefix: "Trị giá CIF (VND): ",
+    hsImportDutyPrefix: "Thuế nhập khẩu: ",
+    hsSctPrefix: "Thuế TTĐB (SCT): ",
+    hsVatPrefix: "Thuế GTGT (VAT): ",
+    hsTotalTaxPrefix: "Tổng thuế ước tính: ",
+    hsLandedCostPrefix: "Tổng chi phí sau thuế: ",
+    hsOfficialSourceLink: "Nguồn Nghị định chính thức (.gov.vn)",
+    hsUsdFxRequired: "Vui lòng nhập tỷ giá USD/VND hợp lệ khi chọn tiền tệ USD.",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -118,6 +145,7 @@ export const I18N = Object.freeze({
     tabPrecedent: "Supreme Court Precedents",
     tabTemplate: ".gov.vn Forms",
     tabRisk: "Tax ID & Invoice Risk",
+    tabHs: "HS Code & FTA Tariff",
     citationQueryLabel: "Citation, Canonical URI, or keyword",
     citationQueryPlaceholder: "e.g. Article 10 Law on Enterprises 2020 or vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Mode",
@@ -183,6 +211,32 @@ export const I18N = Object.freeze({
     riskTaxStatusPrefix: "Tax status: ",
     riskInvoiceVerdictPrefix: "Invoice check: ",
     riskNoticesHeading: "Recorded notices:",
+    hsQueryLabel: "8-digit HS Code or product description",
+    hsQueryPlaceholder: "e.g. 8471.30.20, 01012100, or laptop",
+    hsRegimeLabel: "Tariff / FTA Regime",
+    hsRegimeAll: "All / Best FTA",
+    hsCifLabel: "CIF value (optional)",
+    hsCifPlaceholder: "e.g. 100000000",
+    hsCurrencyLabel: "Currency",
+    hsExchangeRateLabel: "USD/VND exchange rate (when USD selected)",
+    hsExchangeRatePlaceholder: "e.g. 25400",
+    submitHs: "Lookup HS Code & FTA Tariff",
+    hsDisclaimerTitle: "Non-Legal / Non-Tax Advice Disclaimer",
+    hsDisclaimerBody: "HS code and FTA tariff/duty estimates are for informational reference only and do NOT constitute legal, tax, customs, or professional advice. Always verify against current Ministry of Finance tariff decrees, C/O rules of origin, and official Vietnam Customs rulings.",
+    hsMfnPrefix: "MFN: ",
+    hsBestFtaPrefix: "Best FTA: ",
+    hsCoFormPrefix: "C/O Form: ",
+    hsRatesHeading: "Applicable tariff rates:",
+    hsBreadcrumbHeading: "HS hierarchy:",
+    hsCalcHeading: "Estimated import duty & landed cost:",
+    hsCifVndPrefix: "CIF Value (VND): ",
+    hsImportDutyPrefix: "Import Duty: ",
+    hsSctPrefix: "Special Consumption Tax (SCT): ",
+    hsVatPrefix: "VAT: ",
+    hsTotalTaxPrefix: "Estimated Total Tax: ",
+    hsLandedCostPrefix: "Estimated Landed Cost: ",
+    hsOfficialSourceLink: "Official Decree Source (.gov.vn)",
+    hsUsdFxRequired: "Please enter a valid positive USD/VND exchange rate when currency is USD.",
   }),
 });
 
@@ -471,12 +525,28 @@ export function mapPendingLookupToTab(pending) {
   ) {
     return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
   }
+  if (
+    rawTab === "dos-law-hs" ||
+    rawTab === "hs" ||
+    rawTab === "hs_code" ||
+    rawTab === "hs_tariff" ||
+    rawTab === "tariff"
+  ) {
+    return { tab: "hs", mode: "hs", query, invoiceDate: "" };
+  }
   if (rawTab === "dos-law-auto" && query) {
     if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(query) || isValidCuratedTemplateId(query)) {
       return { tab: "template", mode: "template", query, invoiceDate: "" };
     }
     if (/^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd)\s*[:#-]?\s*)?(?:\d{10}(?:-\d{3})?|\d{12})$/i.test(query)) {
       return { tab: "risk", mode: "risk", query, invoiceDate };
+    }
+    if (
+      /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)?(?:\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i.test(
+        query
+      )
+    ) {
+      return { tab: "hs", mode: "hs", query, invoiceDate: "" };
     }
     if (/\d{1,3}\/\d{4}\/AL$/i.test(query) || /^an-le-[a-z0-9-]+$/i.test(query)) {
       return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
@@ -884,8 +954,266 @@ function renderRiskResults(doc, container, data, error, dict) {
   }
 }
 
+function formatVndAmount(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  return `${Math.round(value).toLocaleString("en-US")} VND`;
+}
+
+function formatRateValue(ratePct, rateText) {
+  if (typeof ratePct === "number" && Number.isFinite(ratePct)) {
+    return `${ratePct}%`;
+  }
+  if (typeof rateText === "string" && rateText.trim()) {
+    return rateText.trim();
+  }
+  return "N/A";
+}
+
+function renderHsDisclaimer(doc, dict) {
+  const box = createEl(doc, "div", "notice-box");
+  box.setAttribute("role", "note");
+  box.appendChild(createEl(doc, "p", "notice-title", dict.hsDisclaimerTitle));
+  box.appendChild(createEl(doc, "p", "notice-body", dict.hsDisclaimerBody));
+  return box;
+}
+
+function renderHsResults(doc, container, data, dict) {
+  container.appendChild(renderHsDisclaimer(doc, dict));
+
+  if (!data || typeof data !== "object") {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.noResults));
+    return;
+  }
+
+  // Case 1: Landed duty calculation response (POST /v1/law/hs-codes/calculate)
+  if (typeof data.landed_cost_vnd === "number" || typeof data.total_tax_vnd === "number") {
+    const card = createEl(doc, "article", "result-card");
+    const codeLabel = String(data.code_formatted ?? data.hs_code ?? "HS");
+    const desc = String(data.description_vi ?? "").trim();
+    card.appendChild(
+      createEl(doc, "h2", "card-title", redactDisplayText(desc ? `${codeLabel} — ${desc}` : codeLabel))
+    );
+
+    const badges = createEl(doc, "div", "badge-row");
+    if (data.regime) {
+      badges.appendChild(createEl(doc, "span", "pill pill-ok", String(data.regime)));
+    }
+    if (data.co_form) {
+      badges.appendChild(
+        createEl(doc, "span", "pill pill-mono", `${dict.hsCoFormPrefix}${String(data.co_form)}`)
+      );
+    }
+    if (data.as_of) {
+      badges.appendChild(createEl(doc, "span", "pill", String(data.as_of)));
+    }
+    if (badges.childNodes.length > 0) {
+      card.appendChild(badges);
+    }
+
+    card.appendChild(createEl(doc, "p", "notice-title", dict.hsCalcHeading));
+    const list = createEl(doc, "ul", "meta-list");
+    list.appendChild(
+      createEl(doc, "li", "", `${dict.hsCifVndPrefix}${formatVndAmount(data.cif_value_vnd)}`)
+    );
+    list.appendChild(
+      createEl(
+        doc,
+        "li",
+        "",
+        `${dict.hsImportDutyPrefix}${formatVndAmount(data.import_duty_vnd)} (${formatRateValue(data.import_duty_rate_pct, data.import_duty_rate_text)})`
+      )
+    );
+    if (typeof data.sct_vnd === "number" && data.sct_vnd > 0) {
+      list.appendChild(
+        createEl(
+          doc,
+          "li",
+          "",
+          `${dict.hsSctPrefix}${formatVndAmount(data.sct_vnd)} (${formatRateValue(data.sct_rate_pct, null)})`
+        )
+      );
+    }
+    list.appendChild(
+      createEl(
+        doc,
+        "li",
+        "",
+        `${dict.hsVatPrefix}${formatVndAmount(data.vat_vnd)} (${formatRateValue(data.vat_rate_pct, data.vat_rate_text)})`
+      )
+    );
+    list.appendChild(
+      createEl(doc, "li", "", `${dict.hsTotalTaxPrefix}${formatVndAmount(data.total_tax_vnd)}`)
+    );
+    list.appendChild(
+      createEl(doc, "li", "", `${dict.hsLandedCostPrefix}${formatVndAmount(data.landed_cost_vnd)}`)
+    );
+    card.appendChild(list);
+
+    if (typeof data.source_doc_uri === "string" && data.source_doc_uri.trim()) {
+      card.appendChild(
+        createEl(doc, "p", "card-summary", `${dict.canonicalUriPrefix}${data.source_doc_uri.trim()}`)
+      );
+    }
+    if (typeof data.notes === "string" && data.notes.trim()) {
+      card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(data.notes.trim())));
+    }
+    container.appendChild(card);
+    return;
+  }
+
+  // Case 2: Single HS detail response (GET /v1/law/hs-codes/{code})
+  if (Array.isArray(data.rates)) {
+    const card = createEl(doc, "article", "result-card");
+    const codeLabel = String(data.code_formatted ?? data.code ?? "HS");
+    const title = data.description_vi ? `${codeLabel} — ${String(data.description_vi)}` : codeLabel;
+    card.appendChild(createEl(doc, "h2", "card-title", redactDisplayText(title)));
+
+    if (typeof data.description_en === "string" && data.description_en.trim()) {
+      card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(data.description_en.trim())));
+    }
+
+    const badges = createEl(doc, "div", "badge-row");
+    const mfnText = formatRateValue(data.mfn_rate_pct, data.mfn_rate_text);
+    if (mfnText !== "N/A") {
+      badges.appendChild(createEl(doc, "span", "pill pill-mono", `${dict.hsMfnPrefix}${mfnText}`));
+    }
+    if (data.best_preferential_rate?.regime) {
+      const bestRate = formatRateValue(
+        data.best_preferential_rate.rate_pct,
+        data.best_preferential_rate.rate_text
+      );
+      badges.appendChild(
+        createEl(
+          doc,
+          "span",
+          "pill pill-ok",
+          `${dict.hsBestFtaPrefix}${data.best_preferential_rate.regime} ${bestRate}`
+        )
+      );
+      if (data.best_preferential_rate.co_form) {
+        badges.appendChild(
+          createEl(
+            doc,
+            "span",
+            "pill",
+            `${dict.hsCoFormPrefix}${String(data.best_preferential_rate.co_form)}`
+          )
+        );
+      }
+    } else if (data.best_fta_regime) {
+      const bestRate = formatRateValue(data.best_fta_rate_pct, data.best_fta_rate_text);
+      badges.appendChild(
+        createEl(doc, "span", "pill pill-ok", `${dict.hsBestFtaPrefix}${data.best_fta_regime} ${bestRate}`)
+      );
+    }
+    if (badges.childNodes.length > 0) {
+      card.appendChild(badges);
+    }
+
+    if (Array.isArray(data.breadcrumb) && data.breadcrumb.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.hsBreadcrumbHeading));
+      const crumbList = createEl(doc, "ul", "meta-list");
+      for (const crumb of data.breadcrumb) {
+        if (!crumb || typeof crumb !== "object") continue;
+        const crumbCode = String(crumb.code_formatted ?? crumb.code ?? "");
+        const crumbDesc = String(crumb.description_vi ?? crumb.description_en ?? "");
+        crumbList.appendChild(
+          createEl(doc, "li", "", redactDisplayText(`${crumbCode}: ${crumbDesc}`))
+        );
+      }
+      card.appendChild(crumbList);
+    }
+
+    if (data.rates.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.hsRatesHeading));
+      const rateList = createEl(doc, "ul", "meta-list");
+      for (const rate of data.rates) {
+        if (!rate || typeof rate !== "object") continue;
+        const rateStr = formatRateValue(rate.rate_pct, rate.rate_text);
+        const coPart = rate.co_form ? ` (${dict.hsCoFormPrefix}${rate.co_form})` : "";
+        const uriPart = rate.source_doc_uri ? ` · ${rate.source_doc_uri}` : "";
+        rateList.appendChild(
+          createEl(
+            doc,
+            "li",
+            "",
+            redactDisplayText(`${String(rate.regime ?? "RATE")}: ${rateStr}${coPart}${uriPart}`)
+          )
+        );
+      }
+      card.appendChild(rateList);
+    }
+
+    const officialLink = createSafeExternalLink(doc, {
+      url: data.source_url,
+      label: dict.hsOfficialSourceLink,
+      validator: sanitizeOfficialGovDownloadUrl,
+    });
+    if (officialLink) {
+      card.appendChild(officialLink);
+    }
+
+    container.appendChild(card);
+    return;
+  }
+
+  // Case 3: Search results list (GET /v1/law/hs-codes)
+  const items = extractItems(data);
+  if (items.length === 0) {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.noResults));
+    return;
+  }
+
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const card = createEl(doc, "article", "result-card");
+    const codeLabel = String(item.code_formatted ?? item.code ?? "HS");
+    const desc = String(item.description_vi ?? item.description_en ?? "").trim();
+    card.appendChild(
+      createEl(doc, "h2", "card-title", redactDisplayText(desc ? `${codeLabel} — ${desc}` : codeLabel))
+    );
+
+    const badges = createEl(doc, "div", "badge-row");
+    const mfnText = formatRateValue(item.mfn_rate_pct, item.mfn_rate_text);
+    if (mfnText !== "N/A") {
+      badges.appendChild(createEl(doc, "span", "pill pill-mono", `${dict.hsMfnPrefix}${mfnText}`));
+    }
+    if (item.best_fta_regime) {
+      const ftaText = formatRateValue(item.best_fta_rate_pct, item.best_fta_rate_text);
+      badges.appendChild(
+        createEl(doc, "span", "pill pill-ok", `${dict.hsBestFtaPrefix}${item.best_fta_regime} ${ftaText}`)
+      );
+      if (item.best_fta_co_form) {
+        badges.appendChild(
+          createEl(doc, "span", "pill", `${dict.hsCoFormPrefix}${String(item.best_fta_co_form)}`)
+        );
+      }
+    }
+    if (badges.childNodes.length > 0) {
+      card.appendChild(badges);
+    }
+
+    if (typeof item.description_en === "string" && item.description_en.trim() && item.description_vi) {
+      card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(item.description_en.trim())));
+    }
+
+    const officialLink = createSafeExternalLink(doc, {
+      url: item.source_url,
+      label: dict.hsOfficialSourceLink,
+      validator: sanitizeOfficialGovDownloadUrl,
+    });
+    if (officialLink) {
+      card.appendChild(officialLink);
+    }
+
+    container.appendChild(card);
+  }
+}
+
 /**
- * Pure DOM renderer for all 4 tabs (safe against XSS; testable in Node 22 with a mock Document).
+ * Pure DOM renderer for all 5 tabs (safe against XSS; testable in Node 22 with a mock Document).
  */
 export function renderResultsToContainer(doc, container, tab, response, locale = "vi") {
   const dict = getDict(locale);
@@ -908,6 +1236,10 @@ export function renderResultsToContainer(doc, container, tab, response, locale =
     return;
   }
 
+  if (tab === "hs") {
+    renderHsResults(doc, container, data, dict);
+    return;
+  }
   if (tab === "precedent") {
     renderPrecedentResults(doc, container, data, dict);
     return;
@@ -1050,6 +1382,13 @@ async function initSidePanel() {
         query: mapped.query,
         invoiceDate: mapped.invoiceDate || undefined,
       });
+    } else if (mapped.tab === "hs") {
+      const input = document.getElementById("input-hs-query");
+      if (input) input.value = mapped.query;
+      await runLookup("hs", {
+        action: "hs",
+        query: mapped.query,
+      });
     }
   }
 
@@ -1151,6 +1490,38 @@ async function initSidePanel() {
         taxCode,
         query: taxCode,
         invoiceDate: invoiceDate || undefined,
+      });
+    });
+  }
+
+  const formHs = document.getElementById("form-hs");
+  if (formHs) {
+    formHs.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const query = document.getElementById("input-hs-query")?.value.trim() ?? "";
+      const regime = document.getElementById("select-hs-regime")?.value.trim() ?? "";
+      const asOf = document.getElementById("input-hs-date")?.value.trim() ?? "";
+      const rawCif = document.getElementById("input-hs-cif")?.value.trim() ?? "";
+      const currency = document.getElementById("select-hs-currency")?.value.trim() ?? "VND";
+      const rawFx = document.getElementById("input-hs-fx")?.value.trim() ?? "";
+      if (!query) {
+        setStatus(getDict(currentLocale).queryRequired, "error");
+        return;
+      }
+      const cifValue = rawCif ? Number(rawCif) : undefined;
+      const exchangeRateVnd = rawFx ? Number(rawFx) : undefined;
+      if (cifValue !== undefined && currency === "USD" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
+        setStatus(getDict(currentLocale).hsUsdFxRequired, "error");
+        return;
+      }
+      await runLookup("hs", {
+        action: cifValue !== undefined ? "hs_calculate" : "hs",
+        query,
+        regime: regime || undefined,
+        asOf: asOf || undefined,
+        cifValue: Number.isFinite(cifValue) ? cifValue : undefined,
+        currency: cifValue !== undefined ? currency : undefined,
+        exchangeRateVnd: Number.isFinite(exchangeRateVnd) ? exchangeRateVnd : undefined,
       });
     });
   }
