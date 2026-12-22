@@ -23,7 +23,7 @@
     localConfigsTotal: DATA.meta?.counts?.localConfigsTotal ?? (DATA.localConfigs?.length || 13),
     customGptOpsTotal: DATA.meta?.counts?.customGptOpsTotal ?? (DATA.customGpt?.operations?.length || 10),
     errorCodesTotal: DATA.meta?.counts?.errorCodesTotal ?? (DATA.errorCodes?.length || 13),
-    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 10,
+    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 11,
   };
   const MCP_VER = DATA.meta?.mcpProtocolVersion ?? "2025-03-26";
 

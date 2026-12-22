@@ -43,6 +43,7 @@ const EXPECTED_SKILLS = [
   "vn-citation-verify",
   "vn-compliance-check",
   "vn-contract-review",
+  "vn-hs-tariff",
   "vn-invoice-vendor-risk-check",
   "vn-labor-hr-check",
   "vn-law-research",
@@ -1195,11 +1196,11 @@ describe("Excel Office Scripts bilingual READMEs", () => {
   });
 });
 
-describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
+describe("DOS/Luat 11 Vietnamese Legal Agent Skills & index tables", () => {
   const mcpToolsJson = JSON.parse(readFileSync(MCP_TOOLS_PATH, "utf8"));
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
-  it("includes all 10 skill directories with valid YAML frontmatter and exact tool names", () => {
+  it("includes all 11 skill directories with valid YAML frontmatter and exact tool names", () => {
     assert.equal(validToolNames.size, 20);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -1385,9 +1386,44 @@ describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
         `vn-legal-templates missing ${marker}`
       );
     }
+
+    const hsSkill = readFileSync(
+      join(SKILLS_DIR, "vn-hs-tariff/SKILL.md"),
+      "utf8"
+    );
+    for (const marker of [
+      "search_hs_codes",
+      "get_hs_tariff",
+      "GET /hs-codes",
+      "GET /hs-codes/{code}",
+      "POST /hs-codes/calculate",
+      "check_effectiveness",
+      "verify_citation",
+      "ATIGA",
+      "EVFTA",
+      "CPTPP",
+      "RCEP",
+      "UKVFTA",
+      "ACFTA",
+      "AKFTA",
+      "co_form",
+      "as_of",
+      "as_of_date",
+      "doc_uri_or_node_uri",
+      "hs calc <8-digit> --cif",
+      "source_doc_uri",
+      "Not legal advice, not tax advice, and not professional advice",
+    ]) {
+      assert.ok(
+        hsSkill.includes(marker),
+        `vn-hs-tariff missing ${marker}`
+      );
+    }
+    assert.equal(hsSkill.includes("hs calculate"), false, "vn-hs-tariff must use 'hs calc', not 'hs calculate'");
+    assert.equal(hsSkill.includes("--code"), false, "vn-hs-tariff must pass HS code positionally, not '--code'");
   });
 
-  it("updates skills/README.md and skills/README.vi.md index tables with all 10 skills, 20 tools, and valid MCP tools", () => {
+  it("updates skills/README.md and skills/README.vi.md index tables with all 11 skills, 20 tools, and valid MCP tools", () => {
     const readmeEn = readFileSync(join(SKILLS_DIR, "README.md"), "utf8");
     const readmeVi = readFileSync(join(SKILLS_DIR, "README.vi.md"), "utf8");
 
@@ -1408,7 +1444,7 @@ describe("DOS/Luat 10 Vietnamese Legal Agent Skills & index tables", () => {
       const tableRows = md
         .split(/\r?\n/)
         .filter((line) => line.startsWith("| **`vn-"));
-      assert.equal(tableRows.length, 10, `${label} expected 10 skill table rows`);
+      assert.equal(tableRows.length, 11, `${label} expected 11 skill table rows`);
       assert.equal(
         /\b16 (?:tools|công cụ)\b/.test(md),
         false,

@@ -20,7 +20,7 @@
 
 * [REST API v1 & OpenAPI 3.1.0](ecosystem/rest-api-v1.md)
 * [7 SDK chính thức & CLI `dos-law-check`](ecosystem/sdks.md)
-* [AI Connectors & 10 Agent Skills](ecosystem/ai-connectors-and-skills.md)
+* [AI Connectors & 11 Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Tự động hóa No-Code, Bảng tính & GitHub Actions](ecosystem/automation-workflows.md)
 * [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](ecosystem/web-starters.md)
 * [4 Bộ khởi tạo Di động & Edge (React Native/Expo, Flutter, Cloudflare Workers, Deno Deploy)](ecosystem/mobile-and-edge.md)

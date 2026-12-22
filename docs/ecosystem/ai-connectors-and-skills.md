@@ -1,12 +1,12 @@
 # AI Connectors, MCP Directories & Agent Skills
 
-DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **18 structured tools**).
+DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **20 structured tools**).
 
 ---
 
-## 1. 10 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
+## 1. 11 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
 
-Install all **10 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
+Install all **11 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
 
 ```bash
 npx skills add DOS/Luat
@@ -24,6 +24,7 @@ npx skills add DOS/Luat
 | 8 | **`vn-regulatory-impact`** | Deterministic before-vs-after regulatory impact assessment with `impact_basis` checks, strict `VBHN` vs operative act separation, and `human_review_required: true` |
 | 9 | **`vn-precedent-research`** | Official Supreme People's Court Precedents (*Án lệ TANDTC*) research enforcing `status`, `https://anle.toaan.gov.vn/` provenance, and statutory `verify_citation` checks |
 | 10 | **`vn-legal-templates`** | Official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) discovery enforcing `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn`/`vbpl.vn`/`quochoi.vn` URL checks, and statutory `verify_citation` checks |
+| 11 | **`vn-hs-tariff`** | Vietnam HS nomenclature (2/4/6/8-digit) & 21-regime FTA tariff lookup (`search_hs_codes`, `get_hs_tariff`, `POST /hs-codes/calculate`), C/O form reminders, strict `as_of` date & official Decree provenance verification |
 
 ---
 
@@ -40,5 +41,5 @@ npx skills add DOS/Luat
 ## 3. 13 Local MCP Clients, Agent Framework MCP Packs & 11 AI Agent Frameworks
 
 - **13 Local MCP Clients:** Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio, Antigravity, and OpenClaw / DOSClaw — see [13 Local MCP Clients](../integrations/mcp-clients.md).
-- **18-Tool Agent Framework MCP Configs:** Drop-in Streamable HTTP MCP manifests (`https://api.dos.ai/mcp/law`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** in [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
+- **20-Tool Agent Framework MCP Configs:** Drop-in Streamable HTTP MCP manifests (`https://api.dos.ai/mcp/law`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** in [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **11 AI Agent Frameworks:** Vercel AI SDK v6+, LangGraph, Microsoft AutoGen v0.4+, deepset Haystack 2.x, OpenAI Agents SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK — see [AI Agent & Framework Integrations](../integrations/README.md).

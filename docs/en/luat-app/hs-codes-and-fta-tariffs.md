@@ -42,10 +42,14 @@ Vietnam HS Code & FTA Tariff Lookup is available on the **Free-read tier (`Acces
 - **MCP 2025-03-26 Tools (`https://api.dos.ai/mcp/law`):**
   - `search_hs_codes` — Free-tier, read-only HS nomenclature & FTA highlight search.
   - `get_hs_tariff` — Free-tier, read-only full HS code hierarchy and point-in-time tariff schedule lookup.
-- **7 Official Zero-Dependency SDKs:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.34.0`).
+- **7 Official Zero-Dependency SDKs:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.35.0`).
+- **CLI (`dos-law-check hs`):** Run `dos-law-check hs search`, `dos-law-check hs detail`, and `dos-law-check hs calc` directly from the TypeScript (`@dos.ai/law`) or Python (`dos-law`) CLI.
+- **Agent Skill (`vn-hs-tariff`):** Install `npx skills add DOS/Luat --skill vn-hs-tariff` to enforce strict `as_of` evaluation, C/O form reminders, 21 tariff regimes, and official Decree provenance checks.
+- **Spreadsheets & End-to-End Pack:** Use Google Sheets custom functions (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`), Excel Office Scripts HS helpers, and Postman/Insomnia/Bruno **Scenario 6** (`HS Code & FTA Tariff Lookup`).
 
 ## Related Documentation
 
 - [REST API v1 (35 Operations)](../ecosystem/rest-api-v1.md)
 - [MCP Server Tool Reference (20 Tools)](../mcp-tools.md)
 - [Zero-Dependency SDKs (7 Languages)](../ecosystem/sdks.md)
+- [AI Connectors & 11 Agent Skills (`vn-hs-tariff`)](../ecosystem/ai-connectors-and-skills.md)

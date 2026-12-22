@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 20 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (35 tuyến trên 32 đường dẫn) & cổng tài liệu song ngữ (`docs/`, `site/`); 10 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 20 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (35 tuyến trên 32 đường dẫn) & cổng tài liệu song ngữ (`docs/`, `site/`); 11 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.34.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.35.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -391,6 +391,21 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Kịch bản Demo Playwright & Trình chạy Kiểm chứng Ngoại tuyến (`examples/playwright-demos/`)** | [`#429`](https://github.com/DOS/Luat/issues/429) (PR `#432`) | **Shipped:** Máy chủ demo loopback không phụ thuộc ngoài (`src/demo-server.mjs`), trình chạy xác định `src/walkthrough-runner.mjs` (`--markdown`/`--json`), 4 kịch bản `scenarios/01..04-*.spec.mjs.example` quay video/trace Playwright và `tests/playwright-demos.test.mjs`. |
 | **Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox trên Docs Portal (`site/`)** | [`#430`](https://github.com/DOS/Luat/issues/430) (PR `#434`) | **Shipped:** Mục song ngữ VI/EN `#interactive-walkthroughs` trong `site/index.html` & `site/app.js` với 4 kịch bản từng bước, mô phỏng dry-run ngoại tuyến và liên kết 1-chạm tới StackBlitz, CodeSandbox & Playwright. |
 | **Wave `v0.33.0` Kiểm thử Toàn vẹn Liên kết, CI Wiring, Hướng dẫn GitBook song ngữ & chuẩn bị `0.33.0`** | [`#431`](https://github.com/DOS/Luat/issues/431) | **Shipped:** Bổ sung `tests/walkthroughs-and-sandboxes.test.mjs`, gắn cả 3 bộ kiểm thử vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/interactive-walkthroughs.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.33.0`. |
+
+### `v0.34.0` (2026-12-21) — Tra cứu Mã HS & Biểu thuế FTA Việt Nam (35 REST / 32 Đường dẫn / 20 Công cụ MCP & 7 SDK)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **OpenAPI v1 (`35 thao tác / 32 đường dẫn`), MCP (`20 công cụ`) & Đồng bộ 7 SDK Mã HS/FTA** | [`#441`](https://github.com/DOS/Luat/issues/441) (PR `#447`) | **Shipped:** Bổ sung `GET /hs-codes`, `GET /hs-codes/{code}`, `POST /hs-codes/calculate`, `search_hs_codes` và `get_hs_tariff` phủ 21 biểu thuế chuẩn (MFN/NORMAL/EXPORT/VAT/SCT + 16 FTA), hoàn thiện đủ 7 SDK (`#442`–`#446`), xuất bản `docs/{,vi/}luat-app/ma-hs-va-bieu-thue-fta.md` và phát hành `v0.34.0`. |
+
+### `v0.35.0` (2026-12-22) — Kỹ năng thứ 11 (`vn-hs-tariff`), CLI `dos-law-check hs`, Kịch bản 6 & Miễn trừ Tư vấn Chuyên môn
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Khuyến cáo Miễn trừ Tư vấn Pháp lý/Thuế Song ngữ cho Store & Danh bạ MCP** | [`#449`](https://github.com/DOS/Luat/issues/449) (PR `#455`) | **Shipped:** Bổ sung khuyến cáo miễn trừ chuẩn EN/VI trên các connector, danh bạ MCP và kỹ năng thuế/hóa đơn/HS, bảo vệ bởi `tests/store-disclaimers.test.mjs`. |
+| **CLI Tra cứu Mã HS & Tính thuế (`dos-law-check hs`)** | [`#450`](https://github.com/DOS/Luat/issues/450) (PR `#456`) | **Shipped:** Bổ sung lệnh con `dos-law-check hs search`, `hs detail`, `hs calc` cho CLI TypeScript (`@dos.ai/law`) và Python (`dos-law`) kèm kiểm thử ngoại tuyến/loopback. |
+| **Kịch bản 6 HS/FTA & Hàm Google Sheets / Excel Office Scripts HS** | [`#451`](https://github.com/DOS/Luat/issues/451) (PR `#457`) | **Shipped:** Bổ sung Kịch bản 6 Postman/Insomnia/Bruno (`Tra cứu Mã HS & Biểu thuế FTA`), hàm Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`) & Excel Office Scripts HS, và `tests/hs-spreadsheets-and-scenarios.test.mjs`. |
+| **Kỹ năng thứ 11 (`vn-hs-tariff`), Đồng bộ Ruleset, Gắn CI & Chuẩn bị `0.35.0`** | [`#453`](https://github.com/DOS/Luat/issues/453), [`#458`](https://github.com/DOS/Luat/issues/458) | **Shipped:** Đồng bộ required checks với Ruleset `#30191680` (PR `#454`), bổ sung `skills/vn-hs-tariff/SKILL.md`, nâng hệ sinh thái `10 -> 11 Agent Skills`, gắn kiểm thử mới vào `.github/workflows/ci.yml`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.35.0`. |
 
 ---
 

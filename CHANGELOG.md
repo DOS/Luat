@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-22
+
+### Added
+- **11th Vietnamese Legal Agent Skill (`skills/vn-hs-tariff/SKILL.md`):** Added `vn-hs-tariff` covering Vietnam HS nomenclature (2/4/6/8-digit) and 21 tariff regimes / 16 FTAs (`ATIGA`, `EVFTA`, `CPTPP`, `RCEP`, `UKVFTA`, `ACFTA`, `AKFTA`, etc.), `search_hs_codes`, `get_hs_tariff`, `GET /hs-codes`, `GET /hs-codes/{code}`, `POST /hs-codes/calculate`, C/O form reminders (`co_form`), strict `as_of` date & official Decree provenance verification (`verify_citation`, `check_effectiveness`), and canonical bilingual non-professional-advice disclaimers (`#458`).
+- **HS Code & FTA Tariff CLI (`dos-law-check hs`):** Added `dos-law-check hs search`, `dos-law-check hs detail`, and `dos-law-check hs calc` subcommands to both TypeScript (`@dos.ai/law`) and Python (`dos-law`) SDKs with full unit tests (`#450`, PR `#456`).
+- **Scenario 6 HS/FTA Pack & Google Sheets / Excel Office Scripts HS Helpers:** Added Postman/Insomnia/Bruno Scenario 6 (`HS Code & FTA Tariff Lookup`), Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`) & Excel Office Scripts HS helpers, and `tests/hs-spreadsheets-and-scenarios.test.mjs` (`#451`, PR `#457`).
+- **Store & Directory Bilingual Non-Professional-Advice Disclaimers:** Added canonical EN/VI non-legal/non-tax/non-professional-advice disclaimers across Claude Code plugin, OpenAI Apps, MCP directories, and high-sensitivity tax/invoice/HS skills (`vn-tax-deadline-check`, `vn-invoice-vendor-risk-check`, `vn-hs-tariff`), guarded by `tests/store-disclaimers.test.mjs` (`#449`, PR `#455`).
+
+### Changed
+- **Required CI Checks & Ruleset Sync:** Synchronized PO config & docs with active GitHub Ruleset `#30191680` (`#453`, PR `#454`), wired `tests/store-disclaimers.test.mjs` and `tests/hs-spreadsheets-and-scenarios.test.mjs` into `Validate Specs, MCP & Boundary Hygiene` in `.github/workflows/ci.yml` while preserving all 10 canonical CI job names (`#458`).
+- **Atomic `10 -> 11 Agent Skills` Flip, Bilingual GitBook Sync, Docs Portal Rebuild & `0.35.0` Prep:** Updated validators, tests, connectors (`pulsemcp-listing.json`), bilingual docs (`docs/`, `docs/vi/`), synced `docs/en/**`, rebuilt `site/**` (`index.html`, `app.js`, `llms.txt`, `llms-full.txt`), and bumped all 18 SDK/`server.json` version anchors plus starters/connectors/workflows to `0.35.0` (`#458`).
+
 ## [0.34.0] - 2026-12-21
 
 ### Added

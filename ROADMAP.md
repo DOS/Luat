@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 20-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (35 ops across 32 paths) & bilingual developer docs (`docs/`, `site/`); 10 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 20-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (35 ops across 32 paths) & bilingual developer docs (`docs/`, `site/`); 11 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.34.0`)
+## Shipped Milestones (`v0.1.0` – `v0.35.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -391,6 +391,21 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Playwright Demo Scripts & Deterministic Walkthrough Runner (`examples/playwright-demos/`)** | [`#429`](https://github.com/DOS/Luat/issues/429) (PR `#432`) | **Shipped:** Zero-dependency loopback `src/demo-server.mjs`, offline `src/walkthrough-runner.mjs` (`--markdown`/`--json`), 4 drop-in `scenarios/01..04-*.spec.mjs.example` Playwright E2E/video recording scripts, and `tests/playwright-demos.test.mjs`. |
 | **Docs Portal Interactive Walkthroughs & Cloud Sandbox Launcher (`site/`)** | [`#430`](https://github.com/DOS/Luat/issues/430) (PR `#434`) | **Shipped:** Bilingual VI/EN `#interactive-walkthroughs` section in `site/index.html` & `site/app.js` with 4 step-by-step scenarios, deterministic offline dry-run simulation, and 1-click StackBlitz, CodeSandbox & Playwright deep links. |
 | **Wave `v0.33.0` Cross-Artifact Parity Test, CI Wiring, Bilingual GitBook Guide & `0.33.0` Prep** | [`#431`](https://github.com/DOS/Luat/issues/431) | **Shipped:** Added `tests/walkthroughs-and-sandboxes.test.mjs`, wired all 3 walkthrough/sandbox/Playwright suites into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/interactive-walkthroughs.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.33.0`. |
+
+### `v0.34.0` (2026-12-21) — Vietnam HS Code & FTA Tariff Lookup (35 REST / 32 Paths / 20 MCP Tools & 7-SDK Parity)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **OpenAPI v1 (`35 ops / 32 paths`), MCP (`20 tools`) & All 7 SDKs HS/FTA Parity** | [`#441`](https://github.com/DOS/Luat/issues/441) (PR `#447`) | **Shipped:** Added `GET /hs-codes`, `GET /hs-codes/{code}`, `POST /hs-codes/calculate`, `search_hs_codes`, and `get_hs_tariff` across 21 canonical tariff regimes (MFN/NORMAL/EXPORT/VAT/SCT + 16 FTAs), implemented HS REST/MCP methods across all 7 SDKs (`#442`–`#446`), published bilingual `docs/{,vi/}luat-app/hs-codes-and-fta-tariffs.md`, and shipped `v0.34.0`. |
+
+### `v0.35.0` (2026-12-22) — 11th Agent Skill (`vn-hs-tariff`), `dos-law-check hs` CLI, Scenario 6 & Store Disclaimers
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Store & Directory Bilingual Non-Professional-Advice Disclaimers** | [`#449`](https://github.com/DOS/Luat/issues/449) (PR `#455`) | **Shipped:** Added canonical EN/VI non-legal/non-tax/non-professional-advice disclaimers across connectors, MCP directories, and high-sensitivity tax/invoice/HS skills, guarded by `tests/store-disclaimers.test.mjs`. |
+| **HS Code & FTA Tariff CLI (`dos-law-check hs`)** | [`#450`](https://github.com/DOS/Luat/issues/450) (PR `#456`) | **Shipped:** Added `dos-law-check hs search`, `hs detail`, and `hs calc` subcommands to TypeScript (`@dos.ai/law`) and Python (`dos-law`) CLIs with offline/mock and loopback tests. |
+| **Scenario 6 HS/FTA Pack & Google Sheets / Excel HS Helpers** | [`#451`](https://github.com/DOS/Luat/issues/451) (PR `#457`) | **Shipped:** Added Postman/Insomnia/Bruno Scenario 6 (`HS Code & FTA Tariff Lookup`), Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`) & Excel Office Scripts HS helpers, and `tests/hs-spreadsheets-and-scenarios.test.mjs`. |
+| **11th Agent Skill (`vn-hs-tariff`), Ruleset Sync, CI Wiring & Atomic `0.35.0` Prep** | [`#453`](https://github.com/DOS/Luat/issues/453), [`#458`](https://github.com/DOS/Luat/issues/458) | **Shipped:** Synced required checks with Ruleset `#30191680` (PR `#454`), shipped `skills/vn-hs-tariff/SKILL.md`, flipped ecosystem `10 -> 11 Agent Skills`, wired new tests into `.github/workflows/ci.yml`, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.35.0`. |
 
 ---
 

@@ -995,7 +995,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(data.meta.counts.restOpsTotal, 35);
       assert.equal(data.meta.counts.restPathsTotal, 32);
       assert.equal(data.meta.counts.mcpToolsTotal, 20);
-      assert.equal(data.meta.counts.skillsTotal, 10);
+      assert.equal(data.meta.counts.skillsTotal, 11);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
@@ -1038,7 +1038,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(viBodyText.includes("20 công cụ MCP"));
       assert.ok(viBodyText.includes("35 thao tác REST v1"));
       assert.ok(viBodyText.includes("32 đường dẫn"));
-      assert.ok(viBodyText.includes("10 Agent Skills"));
+      assert.ok(viBodyText.includes("11 Agent Skills"));
       assert.ok(viBodyText.includes("Tất cả (20)"));
       assert.ok(viBodyText.includes("Tất cả (35)"));
       assert.ok(viBodyText.includes("15 Miễn phí · 5 Trả phí"));
@@ -1074,7 +1074,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(enBodyText.includes("20 MCP Tools"));
       assert.ok(enBodyText.includes("35 REST v1"));
       assert.ok(enBodyText.includes("32 paths"));
-      assert.ok(enBodyText.includes("10 Agent Skills"));
+      assert.ok(enBodyText.includes("11 Agent Skills"));
       assert.ok(enBodyText.includes("All (20)"));
       assert.ok(enBodyText.includes("All (35)"));
       assert.ok(enBodyText.includes("15 Free · 5 Paid"));

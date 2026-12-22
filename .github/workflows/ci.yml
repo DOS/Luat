@@ -29,6 +29,8 @@ jobs:
       - run: node --test tests/mcp-registry.test.mjs
       - run: node --test tests/collections-scenarios.test.mjs
       - run: node --test tests/excel-office-scripts-and-skills.test.mjs
+      - run: node --test tests/store-disclaimers.test.mjs
+      - run: node --test tests/hs-spreadsheets-and-scenarios.test.mjs
       - run: node --test examples/excel-office-scripts/templates.test.mjs
       - run: node --experimental-strip-types --test tests/bots-and-spreadsheets-templates.test.mjs
       - run: node --test tests/workflows-make-flowise.test.mjs

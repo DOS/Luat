@@ -27,6 +27,7 @@ const VI_MARKDOWN_TARGETS = [
 const BILINGUAL_SKILL_TARGETS = [
   "skills/vn-tax-deadline-check/SKILL.md",
   "skills/vn-invoice-vendor-risk-check/SKILL.md",
+  "skills/vn-hs-tariff/SKILL.md",
 ];
 
 const JSON_MANIFEST_TARGETS = [
