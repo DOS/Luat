@@ -47,6 +47,7 @@ from .types import (
     SearchInScope,
 )
 from .uri import (
+    is_hs_fta_regime,
     is_valid_case_law_slug,
     is_valid_curated_template_id,
     is_valid_document_uri,
@@ -2840,7 +2841,7 @@ _HS_MOCK_CATALOG: tuple[dict[str, Any], ...] = (
         "unit_en": "Unit",
         "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
         "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-        "valid_range": "[2023-07-15,)",
+        "valid_range": ["2023-07-15", None],
         "mfn_rate_pct": 0,
         "mfn_rate_text": "0%",
         "best_fta_regime": "ATIGA",
@@ -2861,7 +2862,7 @@ _HS_MOCK_CATALOG: tuple[dict[str, Any], ...] = (
         "unit_en": "Kg",
         "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
         "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-        "valid_range": "[2023-07-15,)",
+        "valid_range": ["2023-07-15", None],
         "mfn_rate_pct": 30,
         "mfn_rate_text": "30%",
         "best_fta_regime": "EVFTA",
@@ -2882,7 +2883,7 @@ _HS_MOCK_CATALOG: tuple[dict[str, Any], ...] = (
         "unit_en": "Unit",
         "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
         "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-        "valid_range": "[2023-07-15,)",
+        "valid_range": ["2023-07-15", None],
         "mfn_rate_pct": 45,
         "mfn_rate_text": "45%",
         "best_fta_regime": "ATIGA",
@@ -2969,7 +2970,7 @@ def _build_mock_hs_rates(
             "notes": "Preferential import tariff (MFN).",
             "effective_year": 2026,
             "is_overlay": False,
-            "valid_range": "[2023-07-15,)",
+            "valid_range": ["2023-07-15", None],
             "updated_at": _HS_MOCK_UPDATED_AT,
         },
         {
@@ -2986,7 +2987,7 @@ def _build_mock_hs_rates(
             "notes": "Requires valid EUR.1 or REX self-certification.",
             "effective_year": 2026,
             "is_overlay": False,
-            "valid_range": "[2026-01-01,2026-12-31]",
+            "valid_range": ["2026-01-01", "2026-12-31"],
             "updated_at": _HS_MOCK_UPDATED_AT,
         },
         {
@@ -3003,7 +3004,7 @@ def _build_mock_hs_rates(
             "notes": "Requires valid ASEAN C/O Form D.",
             "effective_year": 2026,
             "is_overlay": False,
-            "valid_range": "[2026-01-01,2026-12-31]",
+            "valid_range": ["2026-01-01", "2026-12-31"],
             "updated_at": _HS_MOCK_UPDATED_AT,
         },
     ]
@@ -3012,12 +3013,13 @@ def _build_mock_hs_rates(
     matched = [r for r in all_rates if r["regime"] == regime_filter]
     if matched:
         return matched
-    rate_pct = 10 if regime_filter == "VAT" else 0
-    co_form = (
-        None
-        if regime_filter in ("VAT", "SCT", "NORMAL", "EXPORT", "MFN")
-        else f"C/O {regime_filter}"
-    )
+    if regime_filter == "VAT":
+        rate_pct = 10
+    elif regime_filter == "NORMAL":
+        rate_pct = _round_half_up_int(mfn_rate_pct * 1.5)
+    else:
+        rate_pct = 0
+    co_form = f"C/O {regime_filter}" if is_hs_fta_regime(regime_filter) else None
     return [
         {
             "id": f"rate-{code}-{regime_filter.lower()}",
@@ -3033,7 +3035,7 @@ def _build_mock_hs_rates(
             "notes": None,
             "effective_year": 2026,
             "is_overlay": False,
-            "valid_range": "[2026-01-01,2026-12-31]",
+            "valid_range": ["2026-01-01", "2026-12-31"],
             "updated_at": _HS_MOCK_UPDATED_AT,
         }
     ]
@@ -3064,7 +3066,7 @@ def _build_mock_hs_detail(
             "unit_en": "Unit",
             "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
             "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-            "valid_range": "[2023-07-15,)",
+            "valid_range": ["2023-07-15", None],
             "mfn_rate_pct": 10,
             "mfn_rate_text": "10%",
             "best_fta_regime": "EVFTA",
@@ -3076,7 +3078,11 @@ def _build_mock_hs_detail(
     )
     mfn_rate_pct = int(base.get("mfn_rate_pct") if base.get("mfn_rate_pct") is not None else 10)
     rates = _build_mock_hs_rates(normalized_code, mfn_rate_pct, regime)
-    best_pref = next((r for r in rates if r["regime"] == "EVFTA"), rates[0] if rates else None)
+    fta_rates = [r for r in rates if is_hs_fta_regime(str(r.get("regime", "")))]
+    best_pref = next(
+        (r for r in fta_rates if r["regime"] == "EVFTA"),
+        fta_rates[0] if fta_rates else None,
+    )
     breadcrumb: list[dict[str, Any]] = [
         {
             "code": chapter,

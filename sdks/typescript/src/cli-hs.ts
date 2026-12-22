@@ -21,7 +21,7 @@ import {
   type HsTariffRate,
   type HsTariffRegime,
 } from "./types.js";
-import { isValidHsChapter, normalizeHsCodeInput } from "./uri.js";
+import { isHsFtaRegime, isValidHsChapter, normalizeHsCodeInput } from "./uri.js";
 
 const VALID_HS_REGIMES = new Set<HsTariffRegime>(HS_TARIFF_REGIMES);
 const VALID_HS_LEVELS = new Set<HsCodeLevel>(HS_CODE_LEVELS);
@@ -283,7 +283,7 @@ const MOCK_HS_CATALOG: readonly HsCodeSummary[] = [
     unit_en: "Unit",
     source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
     source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-    valid_range: "[2023-07-15,)",
+    valid_range: ["2023-07-15", null],
     mfn_rate_pct: 0,
     mfn_rate_text: "0%",
     best_fta_regime: "ATIGA",
@@ -304,7 +304,7 @@ const MOCK_HS_CATALOG: readonly HsCodeSummary[] = [
     unit_en: "Kg",
     source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
     source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-    valid_range: "[2023-07-15,)",
+    valid_range: ["2023-07-15", null],
     mfn_rate_pct: 30,
     mfn_rate_text: "30%",
     best_fta_regime: "EVFTA",
@@ -325,7 +325,7 @@ const MOCK_HS_CATALOG: readonly HsCodeSummary[] = [
     unit_en: "Unit",
     source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
     source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-    valid_range: "[2023-07-15,)",
+    valid_range: ["2023-07-15", null],
     mfn_rate_pct: 45,
     mfn_rate_text: "45%",
     best_fta_regime: "ATIGA",
@@ -398,7 +398,7 @@ function buildMockRatesForCode(
       notes: "Preferential import tariff (MFN).",
       effective_year: 2026,
       is_overlay: false,
-      valid_range: "[2023-07-15,)",
+      valid_range: ["2023-07-15", null],
       updated_at: MOCK_UPDATED_AT,
     },
     {
@@ -415,7 +415,7 @@ function buildMockRatesForCode(
       notes: "Requires valid EUR.1 or REX self-certification.",
       effective_year: 2026,
       is_overlay: false,
-      valid_range: "[2026-01-01,2026-12-31]",
+      valid_range: ["2026-01-01", "2026-12-31"],
       updated_at: MOCK_UPDATED_AT,
     },
     {
@@ -432,7 +432,7 @@ function buildMockRatesForCode(
       notes: "Requires valid ASEAN C/O Form D.",
       effective_year: 2026,
       is_overlay: false,
-      valid_range: "[2026-01-01,2026-12-31]",
+      valid_range: ["2026-01-01", "2026-12-31"],
       updated_at: MOCK_UPDATED_AT,
     },
   ];
@@ -444,22 +444,28 @@ function buildMockRatesForCode(
   if (matched.length > 0) {
     return matched;
   }
+  const ratePct =
+    regimeFilter === "VAT"
+      ? 10
+      : regimeFilter === "NORMAL"
+        ? Math.round(mfnRatePct * 1.5)
+        : 0;
   return [
     {
       id: `rate-${code}-${regimeFilter.toLowerCase()}`,
       hs_code: code,
       regime: regimeFilter,
-      rate_pct: regimeFilter === "VAT" ? 10 : regimeFilter === "SCT" ? 0 : 0,
-      rate_text: regimeFilter === "VAT" ? "10%" : "0%",
+      rate_pct: ratePct,
+      rate_text: `${ratePct}%`,
       in_quota_rate_pct: null,
       out_quota_rate_pct: null,
-      co_form: regimeFilter === "VAT" || regimeFilter === "SCT" || regimeFilter === "NORMAL" || regimeFilter === "EXPORT" ? null : `C/O ${regimeFilter}`,
+      co_form: isHsFtaRegime(regimeFilter) ? `C/O ${regimeFilter}` : null,
       source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
       source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
       notes: null,
       effective_year: 2026,
       is_overlay: false,
-      valid_range: "[2026-01-01,2026-12-31]",
+      valid_range: ["2026-01-01", "2026-12-31"],
       updated_at: MOCK_UPDATED_AT,
     },
   ];
@@ -484,7 +490,7 @@ function buildMockDetailResponse(
     unit_en: "Unit",
     source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
     source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-    valid_range: "[2023-07-15,)",
+    valid_range: ["2023-07-15", null],
     mfn_rate_pct: 10,
     mfn_rate_text: "10%",
     best_fta_regime: "EVFTA",
@@ -496,8 +502,9 @@ function buildMockDetailResponse(
 
   const mfnRatePct = base.mfn_rate_pct ?? 10;
   const rates = buildMockRatesForCode(normalizedCode, mfnRatePct, options.regime);
+  const ftaRates = rates.filter((r) => isHsFtaRegime(r.regime));
   const bestPreferential =
-    rates.find((r) => r.regime === "EVFTA") ?? rates[0] ?? null;
+    ftaRates.find((r) => r.regime === "EVFTA") ?? ftaRates[0] ?? null;
 
   const breadcrumb: HsCodeDetail["breadcrumb"] = [
     {

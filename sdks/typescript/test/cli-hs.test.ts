@@ -159,6 +159,7 @@ describe("dos-law-check hs CLI subcommand", () => {
     assert.equal(data.limit, 10);
     assert.equal(data.as_of, "2026-12-21");
     assert.equal(data.items[0]?.code, "84713020");
+    assert.deepEqual(data.items[0]?.valid_range, ["2023-07-15", null]);
 
     const textCap = createCaptureIo({}, { fetch: NEVER_FETCH });
     const textCode = await runCli(["hs", "search", "coffee", "--mock"], textCap.io);
@@ -176,8 +177,28 @@ describe("dos-law-check hs CLI subcommand", () => {
     const detail = JSON.parse(cap.out.join("\n")) as HsCodeDetail;
     assert.equal(detail.code, "84713020");
     assert.equal(detail.code_formatted, "8471.30.20");
+    assert.deepEqual(detail.valid_range, ["2023-07-15", null]);
     assert.equal(detail.rates.length, 1);
     assert.equal(detail.rates[0]?.regime, "EVFTA");
+    assert.deepEqual(detail.rates[0]?.valid_range, ["2026-01-01", "2026-12-31"]);
+
+    // Non-FTA regime returns null best_preferential_rate and consistent NORMAL rate
+    const normCap = createCaptureIo({}, { fetch: NEVER_FETCH });
+    const normCode = await runCli(
+      ["hs", "detail", "87032351", "--regime", "NORMAL", "--mock", "--json"],
+      normCap.io
+    );
+    assert.equal(normCode, 0);
+    const normDetail = JSON.parse(normCap.out.join("\n")) as HsCodeDetail;
+    assert.equal(normDetail.rates[0]?.rate_pct, 68);
+    assert.equal(normDetail.best_preferential_rate, null);
+
+    // Text-mode detail output
+    const detailTextCap = createCaptureIo({}, { fetch: NEVER_FETCH });
+    const detailTextCode = await runCli(["hs", "detail", "8471.30.20", "--mock"], detailTextCap.io);
+    assert.equal(detailTextCode, 0);
+    assert.match(detailTextCap.out.join("\n"), /Tariff Rates:/);
+    assert.match(detailTextCap.out.join("\n"), /EVFTA: 0%/);
 
     const badCap = createCaptureIo({}, { fetch: NEVER_FETCH });
     const badCode = await runCli(["hs", "detail", "84..71", "--mock", "--json"], badCap.io);
@@ -218,9 +239,20 @@ describe("dos-law-check hs CLI subcommand", () => {
     assert.equal(calc.exchange_rate_vnd, 25400);
     assert.equal(calc.cif_value_vnd, 25400000);
     assert.equal(calc.import_duty_vnd, 0);
+    assert.equal(calc.vat_rate_text, "10%");
     assert.equal(calc.vat_vnd, 2540000);
     assert.equal(calc.total_tax_vnd, 2540000);
     assert.equal(calc.landed_cost_vnd, 27940000);
+
+    // Text-mode calc output includes Landed Cost and Notes
+    const calcTextCap = createCaptureIo({}, { fetch: NEVER_FETCH });
+    const calcTextCode = await runCli(
+      ["hs", "calc", "8471.30.20", "--cif", "10000000", "--mock"],
+      calcTextCap.io
+    );
+    assert.equal(calcTextCode, 0);
+    assert.match(calcTextCap.out.join("\n"), /Landed Cost: 11000000 VND/);
+    assert.match(calcTextCap.out.join("\n"), /Notes: Offline mock calculation/);
 
     // USD without --exchange-rate must fail with clear error
     const missingRateCap = createCaptureIo({}, { fetch: NEVER_FETCH });
@@ -280,7 +312,7 @@ describe("dos-law-check hs CLI subcommand", () => {
                 unit_en: "Unit",
                 source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
                 source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-                valid_range: "[2023-07-15,)",
+                valid_range: ["2023-07-15", null],
                 mfn_rate_pct: 0,
                 mfn_rate_text: "0%",
                 best_fta_regime: "EVFTA",
@@ -313,7 +345,7 @@ describe("dos-law-check hs CLI subcommand", () => {
             unit_en: "Unit",
             source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
             source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-            valid_range: "[2023-07-15,)",
+            valid_range: ["2023-07-15", null],
             updated_at: "2026-12-20T00:00:00.000Z",
             as_of: "2026-12-21",
             breadcrumb: [],

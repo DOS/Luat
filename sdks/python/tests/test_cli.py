@@ -1674,6 +1674,20 @@ class TestHsCli(unittest.TestCase):
         sdata = json.loads(out.getvalue())
         self.assertEqual(sdata["total"], 1)
         self.assertEqual(sdata["items"][0]["code"], "84713020")
+        self.assertEqual(sdata["items"][0]["valid_range"], ["2023-07-15", None])
+
+        # search --mock plain text
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "search", "coffee", "--mock"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("0901.21.10", out.getvalue())
 
         # detail --mock --json
         out = io.StringIO()
@@ -1688,7 +1702,38 @@ class TestHsCli(unittest.TestCase):
         self.assertEqual(rc, 0, err.getvalue())
         ddata = json.loads(out.getvalue())
         self.assertEqual(ddata["code"], "84713020")
+        self.assertEqual(ddata["valid_range"], ["2023-07-15", None])
         self.assertEqual(ddata["rates"][0]["regime"], "EVFTA")
+        self.assertEqual(ddata["rates"][0]["valid_range"], ["2026-01-01", "2026-12-31"])
+
+        # detail --regime NORMAL consistency & null best_preferential_rate
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "detail", "87032351", "--regime", "NORMAL", "--mock", "--json"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        ndata = json.loads(out.getvalue())
+        self.assertEqual(ndata["rates"][0]["rate_pct"], 68)
+        self.assertIsNone(ndata["best_preferential_rate"])
+
+        # detail --mock plain text
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "detail", "8471.30.20", "--mock"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("Tariff Rates:", out.getvalue())
+        self.assertIn("EVFTA: 0%", out.getvalue())
 
         # detail invalid code
         out = io.StringIO()
@@ -1737,8 +1782,23 @@ class TestHsCli(unittest.TestCase):
         cdata = json.loads(out.getvalue())
         self.assertEqual(cdata["hs_code"], "84713020")
         self.assertEqual(cdata["cif_value_vnd"], 25400000)
+        self.assertEqual(cdata["vat_rate_text"], "10%")
         self.assertEqual(cdata["vat_vnd"], 2540000)
         self.assertEqual(cdata["landed_cost_vnd"], 27940000)
+
+        # calc --mock plain text
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = run_cli(
+            ["hs", "calc", "8471.30.20", "--cif", "10000000", "--mock"],
+            env={},
+            stdout=out,
+            stderr=err,
+            transport=self._never_transport,
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("Landed Cost: 11000000 VND", out.getvalue())
+        self.assertIn("Notes: Offline mock calculation", out.getvalue())
 
         # calc USD missing --exchange-rate must fail
         out = io.StringIO()
@@ -1799,7 +1859,7 @@ class TestHsCli(unittest.TestCase):
                                 "unit_en": "Unit",
                                 "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
                                 "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-                                "valid_range": "[2023-07-15,)",
+                                "valid_range": ["2023-07-15", None],
                                 "mfn_rate_pct": 0,
                                 "mfn_rate_text": "0%",
                                 "updated_at": "2026-12-20T00:00:00.000Z",
@@ -1831,7 +1891,7 @@ class TestHsCli(unittest.TestCase):
                         "unit_en": "Unit",
                         "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
                         "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
-                        "valid_range": "[2023-07-15,)",
+                        "valid_range": ["2023-07-15", None],
                         "updated_at": "2026-12-20T00:00:00.000Z",
                         "as_of": "2026-12-21",
                         "breadcrumb": [],

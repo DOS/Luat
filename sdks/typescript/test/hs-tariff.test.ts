@@ -33,7 +33,7 @@ const SAMPLE_HS_SUMMARY = {
   unit_en: "Unit",
   source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
   source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
-  valid_range: "[2023-07-15,)",
+  valid_range: ["2023-07-15", null] as [string, string | null],
   mfn_rate_pct: 0,
   mfn_rate_text: "0%",
   best_fta_regime: "ATIGA" as const,
@@ -65,7 +65,7 @@ const SAMPLE_RATE = {
   notes: null,
   effective_year: 2026,
   is_overlay: false,
-  valid_range: "[2026-01-01,2026-12-31]",
+  valid_range: ["2026-01-01", "2026-12-31"] as [string, string | null],
   updated_at: "2026-12-20T00:00:00.000Z",
 };
 

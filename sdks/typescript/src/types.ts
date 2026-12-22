@@ -1554,7 +1554,7 @@ export interface HsCodeSummary {
   unit_en: string | null;
   source_doc_uri: string | null;
   source_url: string | null;
-  valid_range: string | null;
+  valid_range: [string, string | null] | null;
   mfn_rate_pct?: number | null;
   mfn_rate_text?: string | null;
   best_fta_regime?: HsFtaRegime | null;
@@ -1578,7 +1578,7 @@ export interface HsTariffRate {
   notes: string | null;
   effective_year: number | null;
   is_overlay?: boolean;
-  valid_range: string | null;
+  valid_range: [string, string | null] | null;
   updated_at: string;
 }
 
