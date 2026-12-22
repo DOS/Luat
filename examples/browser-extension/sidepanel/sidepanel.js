@@ -132,6 +132,7 @@ export const I18N = Object.freeze({
     hsLandedCostPrefix: "Tổng chi phí sau thuế: ",
     hsOfficialSourceLink: "Nguồn Nghị định chính thức (.gov.vn)",
     hsUsdFxRequired: "Vui lòng nhập tỷ giá USD/VND hợp lệ khi chọn tiền tệ USD.",
+    hsInvalidNumber: "Trị giá CIF hoặc tỷ giá USD/VND không hợp lệ (chỉ nhập số dương, không dùng dấu phẩy/chấm phân cách hàng nghìn).",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -237,6 +238,7 @@ export const I18N = Object.freeze({
     hsLandedCostPrefix: "Estimated Landed Cost: ",
     hsOfficialSourceLink: "Official Decree Source (.gov.vn)",
     hsUsdFxRequired: "Please enter a valid positive USD/VND exchange rate when currency is USD.",
+    hsInvalidNumber: "Invalid CIF value or USD/VND exchange rate (enter a plain positive number without thousand separators).",
   }),
 });
 
@@ -1501,17 +1503,32 @@ async function initSidePanel() {
       const query = document.getElementById("input-hs-query")?.value.trim() ?? "";
       const regime = document.getElementById("select-hs-regime")?.value.trim() ?? "";
       const asOf = document.getElementById("input-hs-date")?.value.trim() ?? "";
-      const rawCif = document.getElementById("input-hs-cif")?.value.trim() ?? "";
+      const cifInput = document.getElementById("input-hs-cif");
+      const fxInput = document.getElementById("input-hs-fx");
       const currency = document.getElementById("select-hs-currency")?.value.trim() ?? "VND";
-      const rawFx = document.getElementById("input-hs-fx")?.value.trim() ?? "";
+      const dict = getDict(currentLocale);
       if (!query) {
-        setStatus(getDict(currentLocale).queryRequired, "error");
+        setStatus(dict.queryRequired, "error");
         return;
       }
-      const cifValue = rawCif ? Number(rawCif) : undefined;
-      const exchangeRateVnd = rawFx ? Number(rawFx) : undefined;
-      if (cifValue !== undefined && currency === "USD" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
-        setStatus(getDict(currentLocale).hsUsdFxRequired, "error");
+      if (cifInput?.validity?.badInput || fxInput?.validity?.badInput) {
+        setStatus(dict.hsInvalidNumber, "error");
+        return;
+      }
+      const rawCif = cifInput?.value.trim() ?? "";
+      const rawFx = fxInput?.value.trim() ?? "";
+      const cifValue = rawCif !== "" ? Number(rawCif) : undefined;
+      const exchangeRateVnd = rawFx !== "" ? Number(rawFx) : undefined;
+      if (cifValue !== undefined && (!Number.isFinite(cifValue) || cifValue <= 0)) {
+        setStatus(dict.hsInvalidNumber, "error");
+        return;
+      }
+      if (exchangeRateVnd !== undefined && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
+        setStatus(dict.hsInvalidNumber, "error");
+        return;
+      }
+      if (cifValue !== undefined && currency === "USD" && exchangeRateVnd === undefined) {
+        setStatus(dict.hsUsdFxRequired, "error");
         return;
       }
       await runLookup("hs", {
@@ -1519,9 +1536,9 @@ async function initSidePanel() {
         query,
         regime: regime || undefined,
         asOf: asOf || undefined,
-        cifValue: Number.isFinite(cifValue) ? cifValue : undefined,
+        cifValue,
         currency: cifValue !== undefined ? currency : undefined,
-        exchangeRateVnd: Number.isFinite(exchangeRateVnd) ? exchangeRateVnd : undefined,
+        exchangeRateVnd,
       });
     });
   }

@@ -928,6 +928,7 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
         currency: "USD",
         exchange_rate_vnd: 25400,
         regime: "EVFTA",
+        sct_rate_pct: 150,
       }
     );
     assert.equal(calcRes.ok, true);
@@ -935,7 +936,7 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
     assert.equal(calcRes.calculation.landed_cost_vnd, 27940000);
     assert.ok(calcRes.markdown.includes(HS_TARIFF_DISCLAIMERS.vi));
 
-    // Validates USD exchange_rate_vnd locally
+    // Validates USD exchange_rate_vnd, sct_rate_pct bounds (0..500), and NaN cif_value locally
     await assert.rejects(
       () =>
         calculateHsTariffCommand(
@@ -943,6 +944,22 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
           { hs_code: "84713020", cif_value: 1000, currency: "USD" }
         ),
       /exchange_rate_vnd is required/
+    );
+    await assert.rejects(
+      () =>
+        calculateHsTariffCommand(
+          { dosApiKey: TEST_API_KEY, baseUrl },
+          { hs_code: "84713020", cif_value: 1000, sct_rate_pct: 500.1 }
+        ),
+      /sct_rate_pct must be between 0 and 500/
+    );
+    await assert.rejects(
+      () =>
+        lookupHsTariffCommand(
+          { dosApiKey: TEST_API_KEY, baseUrl },
+          { query: "8471.30.20", cif_value: Number.NaN }
+        ),
+      /cif_value must be a finite positive number/
     );
   });
 

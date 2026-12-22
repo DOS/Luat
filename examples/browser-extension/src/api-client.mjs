@@ -979,9 +979,9 @@ export function createDosLawExtensionClient({
           typeof sctRatePct !== "number" ||
           !Number.isFinite(sctRatePct) ||
           sctRatePct < 0 ||
-          sctRatePct > 100
+          sctRatePct > 500
         ) {
-          throw new Error("sct_rate_pct must be a finite number between 0 and 100.");
+          throw new Error("sct_rate_pct must be a finite number between 0 and 500.");
         }
         payload.sct_rate_pct = sctRatePct;
       }

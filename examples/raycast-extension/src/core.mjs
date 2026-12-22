@@ -1649,6 +1649,15 @@ export function formatHsSummaryItem(item) {
 
 export function formatHsDetailMarkdown(detail) {
   const summary = formatHsSummaryItem(detail);
+  let bestFtaLabel = summary.bestFta;
+  if (detail?.best_preferential_rate?.regime) {
+    const r = detail.best_preferential_rate;
+    const rateVal = formatHsRateText(r.rate_pct, r.rate_text);
+    const coPart = r.co_form ? ` (C/O: \`${r.co_form}\`)` : "";
+    bestFtaLabel = `${r.regime} ${rateVal}${coPart}`;
+  } else if (detail?.best_fta_regime && detail?.best_fta_co_form) {
+    bestFtaLabel = `${summary.bestFta} (C/O: \`${detail.best_fta_co_form}\`)`;
+  }
   const lines = [
     `# HS ${escapeMarkdownText(summary.codeFormatted)} — ${escapeMarkdownText(detail?.description_vi ?? "")}`,
     "",
@@ -1656,7 +1665,7 @@ export function formatHsDetailMarkdown(detail) {
       ? [`- **Description (EN):** ${escapeMarkdownText(detail.description_en)}`]
       : []),
     `- **MFN Rate:** \`${summary.mfn}\``,
-    `- **Best FTA:** \`${summary.bestFta}\``,
+    `- **Best FTA:** ${bestFtaLabel.includes("`") ? bestFtaLabel : `\`${bestFtaLabel}\``}`,
   ];
 
   if (Array.isArray(detail?.breadcrumb) && detail.breadcrumb.length > 0) {
@@ -1914,9 +1923,9 @@ export async function calculateHsTariffCommand(prefs, input) {
       typeof input.sct_rate_pct !== "number" ||
       !Number.isFinite(input.sct_rate_pct) ||
       input.sct_rate_pct < 0 ||
-      input.sct_rate_pct > 100
+      input.sct_rate_pct > 500
     ) {
-      throw new Error("sct_rate_pct must be between 0 and 100.");
+      throw new Error("sct_rate_pct must be between 0 and 500.");
     }
     payload.sct_rate_pct = input.sct_rate_pct;
   }
@@ -1974,7 +1983,11 @@ export async function lookupHsTariffCommand(prefs, input = {}) {
     throw new Error("lookupHsTariffCommand requires a non-empty hs_code or query.");
   }
 
-  if (typeof input?.cif_value === "number" && Number.isFinite(input.cif_value)) {
+  if (
+    input?.cif_value !== undefined &&
+    input?.cif_value !== null &&
+    input?.cif_value !== ""
+  ) {
     return calculateHsTariffCommand(prefs, {
       ...input,
       hs_code: rawQuery,

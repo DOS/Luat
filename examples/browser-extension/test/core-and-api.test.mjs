@@ -1015,15 +1015,20 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
         currency: "USD",
         exchangeRateVnd: 25400,
         regime: "EVFTA",
+        sctRatePct: 150,
         asOf: "2026-12-22",
       });
       assert.equal(calcRes.total_tax_vnd, 2540000);
       assert.equal(calcRes.landed_cost_vnd, 27940000);
 
-      // Local validation rejects USD without exchange_rate_vnd and invalid HS code
+      // Local validation rejects USD without exchange_rate_vnd, sct_rate_pct > 500, and invalid HS code
       await assert.rejects(
         () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, currency: "USD" }),
         /exchange_rate_vnd is required/
+      );
+      await assert.rejects(
+        () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, sctRatePct: 500.1 }),
+        /sct_rate_pct must be a finite number between 0 and 500/
       );
       await assert.rejects(() => client.getHsCodeDetail("0101234567"), /Invalid hs_code/);
     } finally {

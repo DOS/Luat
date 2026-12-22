@@ -1040,13 +1040,16 @@ describe("End-to-end offline extension integration against loopback mock server"
 
     const docText = [
       "Import laptop HS 8471.30.20 under EVFTA.",
+      "End of sentence: Mã HS 8471.30.20.",
       "Seller MST 0101234567 and branch 0101234567-001 and CCCD 001090012345.",
-      "URI vn/luat/2020/59-2020-qh14.",
+      "Compact date 20261222 and URI vn/luat/2020/59-2020-qh14.",
     ].join("\n");
     const extracted = extractHsCodes(docText);
-    assert.equal(extracted.length, 1);
+    assert.equal(extracted.length, 2);
     assert.equal(extracted[0].code, "84713020");
     assert.equal(extracted[0].formatted, "8471.30.20");
+    assert.equal(extracted[1].code, "84713020");
+    assert.equal(extracted[1].line, 1);
 
     const doc = createMockDocument("file:///customs.md", docText);
     const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
@@ -1083,9 +1086,16 @@ describe("End-to-end offline extension integration against loopback mock server"
       cifValue: 100000000,
       currency: "VND",
       regime: "EVFTA",
+      sctRatePct: 150,
     });
     assert.equal(calcRes.mode, "calculate");
     assert.equal(calcRes.calculation.landed_cost_vnd, 110000000);
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+
+    const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    await assert.rejects(
+      () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, sctRatePct: 500.1 }),
+      /sct_rate_pct must be between 0 and 500/
+    );
   });
 });

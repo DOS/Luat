@@ -451,13 +451,22 @@ export function detectHsCode8(rawText) {
 
 function isHsBoundaryChar(ch) {
   if (!ch) return false;
-  if (ch === "/" || ch === "-" || ch === "_" || ch === ".") return true;
+  if (ch === "/" || ch === "-" || ch === "_") return true;
   return /[\p{L}\p{N}\p{M}]/u.test(ch);
+}
+
+function isCompactIsoCalendarDate(digits8) {
+  if (!/^(?:19|20|21)\d{6}$/.test(digits8)) {
+    return false;
+  }
+  const iso = `${digits8.slice(0, 4)}-${digits8.slice(4, 6)}-${digits8.slice(6, 8)}`;
+  return isValidIsoDate(iso);
 }
 
 /**
  * Extracts 8-digit Vietnam HS code occurrences from Markdown/plaintext with 0-based line/character offsets.
- * Enforces strict boundaries so 10-digit MST, 10-3 branch MST, 12-digit CCCD, and Canonical URIs never false-positive.
+ * Enforces strict boundaries so 10-digit MST, 10-3 branch MST, 12-digit CCCD, compact YYYYMMDD dates,
+ * and Canonical URIs never false-positive, while allowing end-of-sentence punctuation (e.g. `8471.30.20.`).
  */
 export function extractHsCodes(text) {
   if (typeof text !== "string" || text.length === 0) {
@@ -492,8 +501,19 @@ export function extractHsCodes(text) {
     if (isHsBoundaryChar(prevChar) || isHsBoundaryChar(nextChar)) {
       continue;
     }
+    if (prevChar === "." && /\d/.test(text[start - 2] ?? "")) {
+      continue;
+    }
+    if (nextChar === "." && /\d/.test(text[end + 1] ?? "")) {
+      continue;
+    }
     const digits = match[1].replace(/[. ]+/g, "");
     if (!HS_8_BARE_RE.test(digits)) {
+      continue;
+    }
+    // Exclude bare unprefixed compact YYYYMMDD dates (e.g. 20261222) in prose
+    const isBareUnprefixed = raw === digits;
+    if (isBareUnprefixed && isCompactIsoCalendarDate(digits)) {
       continue;
     }
     const startPos = getLineCol(start);
@@ -995,8 +1015,8 @@ export function createDosLawClient({
       }
       const sctPct = params?.sctRatePct ?? params?.sct_rate_pct;
       if (sctPct !== undefined && sctPct !== null && sctPct !== "") {
-        if (typeof sctPct !== "number" || !Number.isFinite(sctPct) || sctPct < 0 || sctPct > 100) {
-          throw new Error("sct_rate_pct must be between 0 and 100.");
+        if (typeof sctPct !== "number" || !Number.isFinite(sctPct) || sctPct < 0 || sctPct > 500) {
+          throw new Error("sct_rate_pct must be between 0 and 500.");
         }
         payload.sct_rate_pct = sctPct;
       }
