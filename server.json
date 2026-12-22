@@ -83,7 +83,8 @@
         "vn-invoice-vendor-risk-check",
         "vn-regulatory-impact",
         "vn-precedent-research",
-        "vn-legal-templates"
+        "vn-legal-templates",
+        "vn-hs-tariff"
       ]
     }
   }

@@ -48,7 +48,7 @@
 ├── smithery.yaml          # Smithery MCP directory stdio-bridge configuration
 ├── skills/                # 11 open Vietnamese Legal Agent Skills (npx skills add DOS/Luat)
 ├── workflows/             # Importable n8n, Make.com, Zapier, GitHub Actions, Dify & Flowise legal automation templates
-├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
+├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 6 real-world scenario packs
 ├── connectors/            # Glama/Smithery/PulseMCP playbook, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Claude Code plugin, AI rules, OAuth 2.1 & Custom GPT Action
 ├── docs/                  # Quickstart, auth & tiers, 20-tool MCP docs, 35-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TS/Python, 5 Full-Stack Web Starters (Next.js/Nuxt/SvelteKit/FastAPI/Django), 4 Mobile & Edge Starters (React Native/Flutter/Cloudflare Workers/Deno Deploy), 4 Cloud Sandbox Templates (StackBlitz/CodeSandbox), 4 Playwright Demos, 5 Enterprise Starters, Vietnam ERP Adapters, VS Code/Raycast/Browser Ext, OTel, Sheets/Excel & 5 Legal Bots

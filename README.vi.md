@@ -48,7 +48,7 @@
 ├── smithery.yaml          # Cấu hình cầu nối stdio cho thư mục Smithery MCP
 ├── skills/                # 11 Agent Skills Pháp lý Việt Nam mở (npx skills add DOS/Luat)
 ├── workflows/             # Mẫu tự động hóa pháp lý cho n8n, Make.com, Zapier, GitHub Actions, Dify & Flowise
-├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno + 5 bộ kịch bản thực tế đồng bộ OpenAPI v1
+├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno + 6 bộ kịch bản thực tế đồng bộ OpenAPI v1
 ├── connectors/            # Playbook Glama/Smithery/PulseMCP, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Plugin Claude Code, AI rules, OAuth 2.1 & Custom GPT Action
 ├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 20 công cụ MCP, 35 tuyến OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry (docs/vi/)
 ├── examples/              # Ví dụ TS/Python, 5 Bộ khởi tạo Web Full-Stack (Next.js/Nuxt/SvelteKit/FastAPI/Django), 4 Bộ khởi tạo Di động & Edge (React Native/Flutter/Cloudflare Workers/Deno Deploy), 4 Mẫu Cloud Sandbox (StackBlitz/CodeSandbox), 4 Kịch bản Demo Playwright, 5 Enterprise Starters, ERP Việt Nam, VS Code/Raycast/Browser Ext, 3 mẫu OTel, Sheets/Excel & 5 Bot pháp lý
