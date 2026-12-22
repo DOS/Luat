@@ -1425,6 +1425,7 @@ export function normalizeHsCodeInput(raw) {
 }
 
 const STRICT_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+const VN_DOT_THOUSANDS_RE = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 
 function parseOptionalFiniteNumber(raw, { name, min, max, exclusiveMin = false }) {
   if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
@@ -1439,11 +1440,11 @@ function parseOptionalFiniteNumber(raw, { name, min, max, exclusiveMin = false }
   } else if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (!trimmed) return { valid: true, value: undefined };
-    // Reject ambiguous locale separators (e.g. "1.500,50", "8,5", "25.400" thousands grouping)
-    if (!STRICT_DECIMAL_RE.test(trimmed)) {
+    // Reject ambiguous locale separators (e.g. "1.500,50", "8,5", "25.400", "150.000")
+    if (!STRICT_DECIMAL_RE.test(trimmed) || VN_DOT_THOUSANDS_RE.test(trimmed)) {
       return {
         valid: false,
-        message: `${name} must be an unambiguous non-negative decimal number (no commas or thousands separators).`,
+        message: `${name} must be an unambiguous non-negative decimal number (no commas or dot thousands separators).`,
       };
     }
     num = Number(trimmed);

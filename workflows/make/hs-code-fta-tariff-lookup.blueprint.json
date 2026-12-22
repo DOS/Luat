@@ -63,7 +63,7 @@
           },
           {
             "name": "cif_valid",
-            "value": "{{if(and(length(trim(toString(1.cif_value))) > 0; length(replace(trim(toString(1.cif_value)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.cif_value))) > 0; parseNumber(trim(toString(1.cif_value))) <= 1000000000000000); \"true\"; \"false\")}}"
+            "value": "{{if(and(length(trim(toString(1.cif_value))) > 0; length(replace(trim(toString(1.cif_value)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; length(replace(trim(toString(1.cif_value)); \"/^[1-9][0-9]{0,2}(\\.[0-9]{3})+$/\"; emptystring)) > 0; parseNumber(trim(toString(1.cif_value))) > 0; parseNumber(trim(toString(1.cif_value))) <= 1000000000000000); \"true\"; \"false\")}}"
           },
           {
             "name": "currency",
@@ -79,7 +79,7 @@
           },
           {
             "name": "fx_ok",
-            "value": "{{if(length(trim(toString(1.exchange_rate_vnd))) > 0; if(and(length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.exchange_rate_vnd))) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) <= 1000000000); \"true\"; \"false\"); if(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"; \"false\"; \"true\"))}}"
+            "value": "{{if(length(trim(toString(1.exchange_rate_vnd))) > 0; if(and(length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[1-9][0-9]{0,2}(\\.[0-9]{3})+$/\"; emptystring)) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) <= 1000000000); \"true\"; \"false\"); if(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"; \"false\"; \"true\"))}}"
           },
           {
             "name": "fx_clause",
@@ -120,6 +120,10 @@
           {
             "name": "as_of_clause",
             "value": ", \"as_of\": \"{{escapeJSON(trim(toString(1.as_of)))}}\""
+          },
+          {
+            "name": "regime_present",
+            "value": "{{if(length(trim(toString(1.regime))) > 0; \"true\"; \"false\")}}"
           },
           {
             "name": "regime",
@@ -413,7 +417,11 @@
                   },
                   {
                     "name": "regime",
-                    "value": "{{2.regime}}"
+                    "value": "{{if(2.regime_present = \"true\"; 2.regime; emptystring)}}"
+                  },
+                  {
+                    "name": "as_of",
+                    "value": "{{if(2.as_of_present = \"true\"; trim(toString(1.as_of)); emptystring)}}"
                   },
                   {
                     "name": "limit",
@@ -462,7 +470,7 @@
                     "value": "application/json; charset=utf-8"
                   }
                 ],
-                "body": "{\"ok\": {{if(8.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total\": {{ifempty(8.data.total; 0)}}, \"items\": {{ifempty(9.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                "body": "{\"ok\": {{if(8.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total\": {{ifempty(8.data.total; 0)}}, \"as_of\": \"{{escapeJSON(ifempty(8.data.as_of; \"\"))}}\", \"items\": {{ifempty(9.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
               },
               "metadata": {
                 "designer": {

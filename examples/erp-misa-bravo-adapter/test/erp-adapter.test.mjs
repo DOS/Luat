@@ -1129,6 +1129,8 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1.500,50" }).valid, false);
     assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, vat_rate_pct: "8,5" }).valid, false);
     assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1,000" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "150.000" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, currency: "USD", exchange_rate_vnd: "25.400" }).valid, false);
 
     const beforeBad = recordedRequests.length;
     const badDetail = await getHsCodeDetail(adapter, "../etc/passwd");

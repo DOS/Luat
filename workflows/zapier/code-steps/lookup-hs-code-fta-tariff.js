@@ -45,6 +45,7 @@ const HS_RAW_ALLOWED_RE = /^[0-9. ]+$/;
 const HS_DIGITS_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
 const HS_CHAPTER_RE = /^\d{2}$/;
 const STRICT_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+const VN_DOT_THOUSANDS_RE = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
 
@@ -124,7 +125,7 @@ function parseNumberStrict(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    if (!STRICT_DECIMAL_RE.test(trimmed)) return NaN;
+    if (!STRICT_DECIMAL_RE.test(trimmed) || VN_DOT_THOUSANDS_RE.test(trimmed)) return NaN;
     const num = Number(trimmed);
     return Number.isFinite(num) ? num : NaN;
   }

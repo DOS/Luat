@@ -354,6 +354,16 @@ class DosLegalWatchWebhookController(http.Controller):
                 page=1 if page_val is None else page_val,
                 limit=20 if limit_val is None else limit_val,
             )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
+                    "message": str(exc),
+                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
         except ValueError as exc:
             return request.make_json_response(
                 {
@@ -364,10 +374,11 @@ class DosLegalWatchWebhookController(http.Controller):
                 headers=[("Cache-Control", "no-store")],
                 status=400,
             )
-        except (SsrfGuardError, DosLawApiError) as exc:
+        except DosLawApiError as exc:
             return request.make_json_response(
                 {
                     "error": "UPSTREAM_UNAVAILABLE",
+                    "upstream_status": exc.status_code,
                     "message": str(exc),
                     "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
                 },
@@ -405,6 +416,16 @@ class DosLegalWatchWebhookController(http.Controller):
                 regime=kwargs.get("regime"),
                 as_of=kwargs.get("as_of"),
             )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
+                    "message": str(exc),
+                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
         except ValueError as exc:
             return request.make_json_response(
                 {
@@ -427,16 +448,6 @@ class DosLegalWatchWebhookController(http.Controller):
                 },
                 headers=[("Cache-Control", "no-store")],
                 status=status,
-            )
-        except SsrfGuardError as exc:
-            return request.make_json_response(
-                {
-                    "error": "UPSTREAM_BLOCKED",
-                    "message": str(exc),
-                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
-                },
-                headers=[("Cache-Control", "no-store")],
-                status=502,
             )
 
         return request.make_json_response(result, status=200)
@@ -477,6 +488,16 @@ class DosLegalWatchWebhookController(http.Controller):
                 sct_rate_pct=payload.get("sct_rate_pct"),
                 as_of=payload.get("as_of"),
             )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
+                    "message": str(exc),
+                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
         except ValueError as exc:
             return request.make_json_response(
                 {
@@ -499,16 +520,6 @@ class DosLegalWatchWebhookController(http.Controller):
                 },
                 headers=[("Cache-Control", "no-store")],
                 status=status,
-            )
-        except SsrfGuardError as exc:
-            return request.make_json_response(
-                {
-                    "error": "UPSTREAM_BLOCKED",
-                    "message": str(exc),
-                    "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
-                },
-                headers=[("Cache-Control", "no-store")],
-                status=502,
             )
 
         return request.make_json_response(result, status=200)

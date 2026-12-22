@@ -876,3 +876,308 @@ describe("GitHub Actions reusable workflow templates (workflows/github-actions/)
     assert.ok(gateRaw.includes("https://api.dos.ai/v1/law"));
   });
 });
+
+describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", () => {
+  it("validates and executes n8n hs-code-fta-tariff-lookup.workflow.json via Node vm", async () => {
+    const hsWfPath = join(N8N_DIR, "hs-code-fta-tariff-lookup.workflow.json");
+    assert.ok(existsSync(hsWfPath), "Missing workflows/n8n/hs-code-fta-tariff-lookup.workflow.json");
+    const raw = readFileSync(hsWfPath, "utf8");
+    assert.equal(RETIRED_HOST_RE.test(raw), false);
+    assert.equal(REAL_KEY_RE.test(raw), false);
+    assert.equal(TENANT_ORG_RE.test(raw), false);
+
+    const wf = JSON.parse(raw);
+    const valNode = wf.nodes.find((n) => n.name === "Validate HS Input & Route Mode");
+    const fmtNode = wf.nodes.find((n) => n.name === "Format HS & FTA Customs Summary");
+    const respNode = wf.nodes.find((n) => n.name === "Respond HS & FTA Result");
+    assert.ok(valNode?.parameters?.jsCode);
+    assert.ok(fmtNode?.parameters?.jsCode);
+    assert.ok(String(respNode?.parameters?.options?.responseCode).includes("$json.ok"));
+
+    // 1. Valid calculate mode
+    const [calcRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            hs_code: "0901.21.10",
+            cif_value: 10000,
+            currency: "USD",
+            exchange_rate_vnd: 25400,
+            regime: "evfta",
+            as_of: "2026-12-20",
+          },
+        },
+      },
+    });
+    assert.equal(calcRes.json.valid_input, true);
+    assert.equal(calcRes.json.mode, "calculate");
+    assert.equal(calcRes.json.hs_code, "09012110");
+
+    // 2. Reject ambiguous Vietnamese thousands dot-grouping ("150.000", "25.400") & USD missing FX
+    const [badCif] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { hs_code: "09012110", cif_value: "150.000" } } },
+    });
+    assert.equal(badCif.json.valid_input, false);
+    assert.equal(badCif.json.error_code, "INVALID_CIF_VALUE");
+
+    const [badFx] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { hs_code: "09012110", cif_value: 1000, currency: "USD", exchange_rate_vnd: "25.400" } } },
+    });
+    assert.equal(badFx.json.valid_input, false);
+    assert.equal(badFx.json.error_code, "INVALID_EXCHANGE_RATE");
+
+    const [missingFx] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { hs_code: "09012110", cif_value: 1000, currency: "USD" } } },
+    });
+    assert.equal(missingFx.json.valid_input, false);
+    assert.equal(missingFx.json.error_code, "MISSING_EXCHANGE_RATE");
+
+    // 3. Detail & search modes
+    const [detRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { hs_code: "0901.21.10", regime: "MFN" } } },
+    });
+    assert.equal(detRes.json.valid_input, true);
+    assert.equal(detRes.json.mode, "detail");
+
+    const [searchRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { q: "cà phê rang", chapter: "09" } } },
+    });
+    assert.equal(searchRes.json.valid_input, true);
+    assert.equal(searchRes.json.mode, "search");
+
+    // 4. Format summary handles null sct_rate_pct as N/A and includes bilingual disclaimers
+    const [fmtOk] = await runN8nCodeNode(fmtNode.parameters.jsCode, {
+      nodes: { "Validate HS Input & Route Mode": calcRes.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            hs_code: "09012110",
+            code_formatted: "0901.21.10",
+            regime: "EVFTA",
+            cif_value_vnd: 254000000,
+            import_duty_vnd: 0,
+            sct_rate_pct: null,
+            sct_vnd: 0,
+            vat_vnd: 25400000,
+            total_tax_vnd: 25400000,
+            landed_cost_vnd: 279400000,
+          },
+        },
+      },
+    });
+    assert.equal(fmtOk.json.ok, true);
+    assert.ok(fmtOk.json.summary_vi.includes("Thuế TTĐB (N/A)"));
+    assert.ok(fmtOk.json.disclaimer.en.includes("Not legal advice"));
+    assert.ok(fmtOk.json.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
+
+    // 5. Upstream 503 fails closed
+    const [fmtErr] = await runN8nCodeNode(fmtNode.parameters.jsCode, {
+      nodes: { "Validate HS Input & Route Mode": calcRes.json },
+      inputItem: { json: { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } } },
+    });
+    assert.equal(fmtErr.json.ok, false);
+    assert.equal(fmtErr.json.upstream_status, 503);
+  });
+
+  it("validates Make hs-code-fta-tariff-lookup.blueprint.json structure, filters, qs, body, and hygiene", () => {
+    const bpPath = join(MAKE_DIR, "hs-code-fta-tariff-lookup.blueprint.json");
+    assert.ok(existsSync(bpPath), "Missing workflows/make/hs-code-fta-tariff-lookup.blueprint.json");
+    const raw = readFileSync(bpPath, "utf8");
+    assert.equal(RETIRED_HOST_RE.test(raw), false);
+    assert.equal(REAL_KEY_RE.test(raw), false);
+    assert.equal(TENANT_ORG_RE.test(raw), false);
+
+    const bp = JSON.parse(raw);
+    assert.equal(bp.metadata?.version, 1);
+    const modules = flattenMakeModules(bp.flow);
+    assert.ok(modules.length >= 10);
+    const ids = modules.map((m) => m.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const s of collectStrings(bp.flow)) {
+      for (const expr of extractMakeExpressions(s)) {
+        assert.equal(/["']\s*\+|\+\s*["']/.test(expr), false, `IML must not use '+' concat: {{${expr}}}`);
+      }
+    }
+    const httpMods = modules.filter((m) => m.module === "http:ActionSendData");
+    assert.equal(httpMods.length, 2);
+    for (const hm of httpMods) assert.equal(hm.parameters?.handleErrors, false);
+    assert.ok(raw.includes("escapeJSON("));
+    assert.ok(modules.some((m) => m.module === "json:TransformToJSON"));
+    assert.ok(modules.filter((m) => m.filter?.fallback === true).length >= 2);
+
+    const calcMod = httpMods.find((m) => m.mapper?.url === "https://api.dos.ai/v1/law/hs-codes/calculate");
+    const searchMod = httpMods.find((m) => m.mapper?.url === "https://api.dos.ai/v1/law/hs-codes");
+    assert.ok(calcMod && searchMod);
+    assert.ok(calcMod.mapper.data.includes("vat_clause"));
+    assert.ok(calcMod.mapper.data.includes("sct_clause"));
+    assert.ok(calcMod.mapper.data.includes("as_of_clause"));
+    const searchQsNames = searchMod.mapper.qs.map((q) => q.name);
+    assert.ok(searchQsNames.includes("as_of") && searchQsNames.includes("regime"));
+    const searchCondLefts = searchMod.filter.conditions[0].map((c) => c.a);
+    assert.ok(searchCondLefts.includes("{{2.hs_code_present}}"));
+    assert.ok(searchCondLefts.includes("{{2.cif_present}}"));
+  });
+
+  it("validates Zapier hs-code-fta-tariff-zap.json, CLI schema, and executes lookup-hs-code-fta-tariff.js via Node vm", async () => {
+    const zapPath = join(ZAPIER_DIR, "hs-code-fta-tariff-zap.json");
+    const codePath = join(ZAPIER_DIR, "code-steps/lookup-hs-code-fta-tariff.js");
+    const schemaPath = join(ZAPIER_DIR, "dos-law-zapier-cli-schema.json");
+    for (const p of [zapPath, codePath, schemaPath]) {
+      assert.ok(existsSync(p));
+      const raw = readFileSync(p, "utf8");
+      assert.equal(RETIRED_HOST_RE.test(raw), false);
+      assert.equal(REAL_KEY_RE.test(raw), false);
+      assert.equal(TENANT_ORG_RE.test(raw), false);
+    }
+
+    const zap = JSON.parse(readFileSync(zapPath, "utf8"));
+    const pathAConditions = zap.steps[2].branches[0].filter.conditions[0];
+    assert.ok(pathAConditions.some((c) => c.field === "{{2__mode}}" && c.value === "calculate"));
+
+    const cliSchema = JSON.parse(readFileSync(schemaPath, "utf8"));
+    assert.equal(cliSchema.creates?.search_hs_codes?.operation?.method, "GET");
+    assert.equal(cliSchema.creates?.get_hs_code_detail?.operation?.method, "GET");
+    assert.equal(cliSchema.creates?.calculate_hs_tariff?.operation?.method, "POST");
+
+    const code = readFileSync(codePath, "utf8");
+    const apiKey = "dos_sk_test_mock_hs_0003";
+
+    await withLoopbackServer(
+      async (req, res) => {
+        const url = new URL(req.url, "http://127.0.0.1");
+        assert.equal(req.headers.authorization, `Bearer ${apiKey}`);
+        if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+          const body = JSON.parse(await readRequestBody(req));
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              hs_code: body.hs_code,
+              code_formatted: "0901.21.10",
+              description_vi: "Cà phê rang",
+              regime: body.regime ?? "MFN",
+              co_form: body.regime === "EVFTA" ? "EUR.1 / REX" : null,
+              cif_value_vnd: 254000000,
+              import_duty_vnd: 0,
+              sct_vnd: 0,
+              vat_vnd: 25400000,
+              total_tax_vnd: 25400000,
+              landed_cost_vnd: 279400000,
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/09012110") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              code: "09012110",
+              code_formatted: "0901.21.10",
+              description_vi: "Cà phê rang",
+              rates: [
+                { regime: "MFN", co_form: null },
+                { regime: "EVFTA", co_form: "EUR.1 / REX" },
+              ],
+              best_preferential_rate: { regime: "EVFTA", co_form: "EUR.1 / REX" },
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/hs-codes") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              total: 1,
+              items: [
+                {
+                  code: "09012110",
+                  code_formatted: "0901.21.10",
+                  description_vi: "Cà phê rang",
+                  best_fta_regime: "EVFTA",
+                  best_fta_co_form: "EUR.1 / REX",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      },
+      async (origin) => {
+        // 1. Calculate mode (USD + EVFTA)
+        const calc = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          hs_code: "0901.21.10",
+          cif_value: 10000,
+          currency: "USD",
+          exchange_rate_vnd: 25400,
+          regime: "EVFTA",
+        });
+        assert.equal(calc.ok, true);
+        assert.equal(calc.mode, "calculate");
+        assert.equal(calc.landed_cost_vnd, 279400000);
+        assert.equal(calc.co_form, "EUR.1 / REX");
+        assert.ok(calc.disclaimer_en.includes("Not legal advice"));
+
+        // 2. Detail mode (MFN -> empty co_form)
+        const det = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          hs_code: "0901.21.10",
+          regime: "MFN",
+        });
+        assert.equal(det.ok, true);
+        assert.equal(det.mode, "detail");
+        assert.equal(det.regime, "MFN");
+        assert.equal(det.co_form, "");
+
+        // 3. Search mode (MFN -> empty co_form)
+        const srch = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          q: "cà phê",
+          regime: "MFN",
+        });
+        assert.equal(srch.ok, true);
+        assert.equal(srch.mode, "search");
+        assert.equal(srch.co_form, "");
+
+        // 4. Rejects SSRF, missing USD FX, and Vietnamese thousands dot-grouping ("150.000", "25.400")
+        const ssrf = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: "https://evil.example.com/v1/law",
+          hs_code: "09012110",
+        });
+        assert.equal(ssrf.ok, false);
+        assert.equal(ssrf.code, "SSRF_GUARD_BLOCKED");
+
+        const badDot = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          hs_code: "09012110",
+          cif_value: "150.000",
+        });
+        assert.equal(badDot.ok, false);
+        assert.equal(badDot.code, "INVALID_CIF_VALUE");
+
+        const badFx = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          hs_code: "09012110",
+          cif_value: 1000,
+          currency: "USD",
+          exchange_rate_vnd: "25.400",
+        });
+        assert.equal(badFx.ok, false);
+        assert.equal(badFx.code, "INVALID_EXCHANGE_RATE");
+      }
+    );
+  });
+});
