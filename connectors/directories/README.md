@@ -4,6 +4,8 @@
 
 This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted directly at `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **20 MCP tools**, **35 OpenAPI v1 REST routes**, `Apache-2.0` thin edge at `v0.34.0`) — is indexed, claimed, and verified across public MCP and AI directories while strictly preserving our **Closed Core direct-gateway architecture**.
 
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
+
 ---
 
 ## Architecture & Security Guardrails (Non-Negotiable)

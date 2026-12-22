@@ -7,6 +7,10 @@ description: Perform point-in-time Vietnamese e-invoice and vendor MST legal ris
 
 Verify Vietnamese taxpayer registration status (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD HKD), public adverse tax/regulatory bulletins, and point-in-time e-invoice vendor risk via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.19.0` with `DOS_API_KEY`).
 
+> **Disclaimer / Tuyên bố miễn trừ trách nhiệm:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
+>
+> Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+
 ## Execution Safety, Privacy & Fail-Closed Rules
 
 1. **Strict POST JSON body only (never GET query strings):** When calling REST directly (`POST /v1/law/risk/lookup`, `POST /v1/law/risk/invoice-check`), always send `tax_code` in the JSON request body—never in URL path or query parameters—so enterprise MSTs and 12-digit CCCD HKD identifiers never leak into proxy or access logs.
