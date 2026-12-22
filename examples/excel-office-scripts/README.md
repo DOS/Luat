@@ -10,7 +10,7 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 
 | File / Workflow | Endpoint | What It Does |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, and `traCuuHopDongMau`. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, `traCuuHopDongMau`, `traCuuMaHs`, `chiTietMaHs`, `tinhThueNhapKhauHs`, and `lookupHsTariffBatch`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Zero-dependency Node.js mirror used for offline unit & loopback HTTP verification (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Actions in `dos-law-excel.osts`
@@ -26,6 +26,12 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 | `curated_contract_batch` *(Excel interactive)* | `lookupCuratedContractBatch` | `GET /v1/law/templates/{id}` | Batch-fetches curated contract metadata (`curated:<slug>`, 9..128 chars), returning title, language, placeholders summary, compliance notes, and strictly validated `.docx` download URLs pinned to `https://api.dos.ai`. |
 | `tra_cuu_bieu_mau` *(Excel interactive)* | `traCuuBieuMau` | `GET /v1/law/templates` | Single-item template lookup from `inputText` or the active cell. |
 | `hop_dong_mau` *(Excel interactive)* | `traCuuHopDongMau` | `GET /v1/law/templates/{id}` | Single-item curated contract `.docx` lookup from `inputText` or the active cell (`curated:<slug>`). |
+| `hs_search` *(Excel interactive)* | `traCuuMaHs` | `GET /v1/law/hs-codes` | Searches Vietnam 2/4/6/8-digit HS nomenclature codes with MFN and best preferential FTA tariff highlights. |
+| `hs_detail` *(Excel interactive)* | `chiTietMaHs` | `GET /v1/law/hs-codes/{code}` | Fetches full HS code detail and active MFN/FTA/VAT/SCT tariff rates with C/O form metadata (strictly validated via `normalizeHsCodeInput`). |
+| `hs_calculate` *(Excel interactive)* | `tinhThueNhapKhauHs` | `POST /v1/law/hs-codes/calculate` | Deterministic import duty, SCT, VAT, total tax, and VND landed-cost estimator (strictly requires `exchange_rate_vnd > 0` when `currency="USD"`). |
+| `hs_tariff_batch` *(Excel interactive)* | `lookupHsTariffBatch` | `/hs-codes`, `/hs-codes/{code}`, or `/hs-codes/calculate` per row | Batch HS lookup & landed-cost calculator over the active Excel Table (auto-detects `CIF`, `Currency`, `Exchange Rate`, `Regime` columns). |
+
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Always verify HS classification, C/O eligibility, and customs declarations with a licensed customs broker or Vietnamese customs authorities.
 
 ---
 

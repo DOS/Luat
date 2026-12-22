@@ -1,0 +1,38 @@
+meta {
+  name: 04. Verify Statutory Tariff Decree Citation (26/2023/ND-CP)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi, Danh mục hàng hóa và mức thuế tuyệt đối, thuế hỗn hợp, thuế nhập khẩu ngoài hạn ngạch thuế quan được ban hành kèm theo Nghị định 26/2023/NĐ-CP.",
+    "cited_doc_number": "26/2023/NĐ-CP",
+    "cited_article": "Điều 1",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 4/4 (Mã HS & Thuế quan FTA): Anti-hallucination citation verification for Vietnam's Preferential Import Tariff Schedule under Decree 26/2023/NĐ-CP as of 2026-01-01.
+
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}

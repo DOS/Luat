@@ -182,8 +182,8 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const result = verifyCollections({ repoRoot: REPO_ROOT });
     assert.equal(result.ok, true, `verifyCollections failed: ${result.errors.join("; ")}`);
     assert.equal(result.operationCount, 36);
-    assert.equal(result.scenarioCount, 5);
-    assert.equal(result.scenarioRequestCount, 20);
+    assert.equal(result.scenarioCount, 6);
+    assert.equal(result.scenarioRequestCount, 24);
   });
 
   it("preserves all 6 domain folders and 36 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
@@ -247,11 +247,11 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.ok(brunoDocx.includes(`Accept: ${expectedDocxAccept}`));
   });
 
-  it("includes all 5 ordered scenario folders and 20 equivalent requests across Postman, Insomnia, and Bruno", () => {
+  it("includes all 6 ordered scenario folders and 24 equivalent requests across Postman, Insomnia, and Bruno", () => {
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const postmanScenariosRoot = postman.item.find((f) => f.name === SCENARIOS_GROUP.name);
     assert.ok(postmanScenariosRoot, "Postman collection missing Scenarios folder");
-    assert.equal(postmanScenariosRoot.item.length, 5);
+    assert.equal(postmanScenariosRoot.item.length, 6);
 
     const insomnia = JSON.parse(readFileSync(INSOMNIA_PATH, "utf8"));
     const workspace = insomnia.resources.find((r) => r._type === "workspace");
@@ -265,7 +265,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const insomniaScenarioGroups = insomnia.resources
       .filter((r) => r._type === "request_group" && r.parentId === insomniaScenariosRoot._id)
       .sort((a, b) => a.metaSortKey - b.metaSortKey);
-    assert.equal(insomniaScenarioGroups.length, 5);
+    assert.equal(insomniaScenarioGroups.length, 6);
 
     const brunoScenariosRoot = join(BRUNO_ROOT, SCENARIOS_GROUP.key);
     assert.ok(
@@ -317,6 +317,15 @@ describe("collections scenario packs & OpenAPI parity", () => {
           ["POST", "/risk/lookup"],
           ["POST", "/risk/invoice-check"],
           ["POST", "/risk/watchlist"],
+        ],
+      },
+      {
+        label: "Mã HS & Thuế quan FTA",
+        steps: [
+          ["GET", "/hs-codes"],
+          ["GET", "/hs-codes/:code"],
+          ["POST", "/hs-codes/calculate"],
+          ["POST", "/citations/verify"],
         ],
       },
     ];
@@ -388,7 +397,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     });
 
     // Domain-specific workflow assertions (using Postman parsed payloads; cross-client parity already proven)
-    const [s1, s2, s3, s4] = postmanScenariosRoot.item.map((folder) =>
+    const [s1, s2, s3, s4, _s5, s6] = postmanScenariosRoot.item.map((folder) =>
       folder.item.map(normalizePostmanRequest)
     );
 
@@ -431,6 +440,22 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.equal(s4[2].method, "GET");
     assert.equal(s4[2].path, "/watch/subscriptions");
     assert.equal(s4[3].pathParams.id, "{{watch_subscription_id}}");
+
+    // Scenario 6: Import/Export HS Code & FTA Tariff Comparison
+    assert.equal(s6[0].enabledQuery.q, "cà phê");
+    assert.equal(s6[0].enabledQuery.chapter, "09");
+    assert.equal(s6[0].enabledQuery.level, "8");
+    assert.equal(s6[0].enabledQuery.as_of, "2026-01-01");
+    assert.equal(s6[1].pathParams.code, "09012110");
+    assert.equal(s6[1].enabledQuery.as_of, "2026-01-01");
+    assert.equal(s6[2].body.hs_code, "09012110");
+    assert.equal(s6[2].body.cif_value, 10000);
+    assert.equal(s6[2].body.currency, "USD");
+    assert.equal(s6[2].body.exchange_rate_vnd, 25500);
+    assert.equal(s6[2].body.regime, "EVFTA");
+    assert.equal(s6[2].body.as_of, "2026-01-01");
+    assert.equal(s6[3].body.cited_doc_number, "26/2023/NĐ-CP");
+    assert.equal(s6[3].body.as_of_date, "2026-01-01");
 
     // Verify Scenario 4 subscription_id variable chaining & default UUID across all 3 clients
     const pmVars = Object.fromEntries(postman.variable.map((v) => [v.key, v.value]));

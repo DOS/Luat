@@ -15,6 +15,11 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside Google Shee
 | `=LUAT_XAC_MINH(citation, asOfDate)` | `citation` (required, e.g. `"Điều 10 Nghị định 123/2020/NĐ-CP"` or Canonical URI), `asOfDate` (optional `YYYY-MM-DD`) | Anti-hallucination check via `POST /v1/law/citations/verify` returning verification verdict, existence, point-in-time validity, Canonical URI, and official source URL. |
 | `=DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate)` | `query` (optional keyword/form code), `sourceType` (optional: `"all"`, `"curated_contract"`, `"procedure"`, `"appendix"`), `domain` (optional legal domain), `asOfDate` (optional `YYYY-MM-DD`) | Searches Vietnamese official `.gov.vn` templates and curated `.docx` contracts via `GET /v1/law/templates`, returning a formula-safe table (`id`, `title`, `form_code`, `source_type`, `effectiveness_status`, and strictly verified `.gov.vn`/`vbpl.vn`/`quochoi.vn` or pinned `api.dos.ai` `.docx` URL). |
 | `=DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate)` | `curatedId` (required `curated:<slug>`, 9..128 chars, e.g. `"curated:hdld-xac-dinh-thoi-han"`), `asOfDate` (optional `YYYY-MM-DD`) | Fetches curated contract metadata via `GET /v1/law/templates/{id}`, returning title, language (`vi`/`vi-en`), placeholders summary, compliance notes, and strictly validated `.docx` download URL pinned to `https://api.dos.ai`. |
+| `=DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit)` | `query` (optional product description or HS prefix), `chapter` (optional 2-digit chapter e.g. `"09"`), `regime` (optional 21 canonical regimes e.g. `"EVFTA"`), `asOfDate` (optional `YYYY-MM-DD`), `limit` (optional `1..50`, default `10`) | Searches Vietnam HS nomenclature via `GET /v1/law/hs-codes` and returns a formula-safe table with HS code, formatted code, description, unit, MFN rate, best FTA regime/rate, C/O form, and statutory provenance. |
+| `=DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate)` | `hsCode` (required 2/4/6/8-digit HS code, e.g. `"09012110"` or `"0901.21.10"`, validated via `normalizeHsCodeInput`), `regime` (optional filter), `asOfDate` (optional `YYYY-MM-DD`) | Fetches full HS code detail and active MFN/FTA/VAT/SCT tariff schedules via `GET /v1/law/hs-codes/{code}` with C/O form metadata and statutory Decree provenance. |
+| `=DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regime, asOfDate)` | `hsCode` (required 2/4/6/8-digit HS code), `cifValue` (required `> 0`), `currency` (`"VND"` default or `"USD"`), `exchangeRateVnd` (**required `> 0` when `currency="USD"`**), `regime` (default `"MFN"`, e.g. `"EVFTA"`, `"ATIGA"`), `asOfDate` (optional `YYYY-MM-DD`) | Deterministic Vietnam import duty, SCT, VAT, total tax, and VND landed-cost breakdown via `POST /v1/law/hs-codes/calculate`. |
+
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Always verify HS classification, C/O eligibility, and customs declarations with a licensed customs broker or Vietnamese customs authorities.
 
 ---
 
@@ -42,6 +47,9 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside Google Shee
    - Cell `D2`: `=LUAT_XAC_MINH("Điều 10 Nghị định 123/2020/NĐ-CP")`
    - Cell `A5`: `=DOS_LAW_TEMPLATES("hợp đồng lao động", "curated_contract", "labor", "2026-07-01")`
    - Cell `A15`: `=DOS_LAW_CONTRACT_DOCX("curated:hdld-xac-dinh-thoi-han", "2026-07-01")`
+   - Cell `A25`: `=DOS_LAW_HS_SEARCH("cà phê", "09", "EVFTA", "2026-01-01", 10)`
+   - Cell `A38`: `=DOS_LAW_HS_DETAIL("0901.21.10", "", "2026-01-01")`
+   - Cell `A52`: `=DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", 25500, "EVFTA", "2026-01-01")`
 
 ---
 

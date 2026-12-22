@@ -17,6 +17,12 @@
  *   7. curated_contract_batch  — lookupCuratedContractBatch(): GET /v1/law/templates/{id} for curated:<slug> rows
  *   8. tra_cuu_bieu_mau        — traCuuBieuMau(): single-item GET /v1/law/templates lookup
  *   9. hop_dong_mau            — traCuuHopDongMau(): single-item GET /v1/law/templates/{id} curated .docx lookup
+ *  10. hs_search               — traCuuMaHs(): GET /v1/law/hs-codes
+ *  11. hs_detail               — chiTietMaHs(): GET /v1/law/hs-codes/{code}
+ *  12. hs_calculate            — tinhThueNhapKhauHs(): POST /v1/law/hs-codes/calculate
+ *  13. hs_tariff_batch         — lookupHsTariffBatch(): batch HS/FTA lookup & landed-cost calculator over active table
+ *
+ * Disclaimer: Not legal advice, not tax advice, and not professional advice.
  *
  * @license Apache-2.0
  */
@@ -35,6 +41,39 @@ const TEMPLATE_SOURCE_FILTERS: string[] = [
   "procedure",
   "appendix",
 ];
+
+const HS_TARIFF_REGIMES: string[] = [
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+];
+
+const HS_TARIFF_CURRENCIES: string[] = ["VND", "USD"];
+
+const NON_ADVICE_DISCLAIMER =
+  "Not legal advice, not tax advice, and not professional advice.";
+
+const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
+const HS_CHAPTER_RE = /^[0-9]{2}$/;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CANONICAL_URI_RE =
@@ -79,7 +118,11 @@ type OfficeAction =
   | "templates_batch"
   | "curated_contract_batch"
   | "tra_cuu_bieu_mau"
-  | "hop_dong_mau";
+  | "hop_dong_mau"
+  | "hs_search"
+  | "hs_detail"
+  | "hs_calculate"
+  | "hs_tariff_batch";
 
 interface ApiCallResult {
   ok: boolean;
@@ -155,6 +198,10 @@ async function main(
     "curated_contract_batch",
     "tra_cuu_bieu_mau",
     "hop_dong_mau",
+    "hs_search",
+    "hs_detail",
+    "hs_calculate",
+    "hs_tariff_batch",
   ];
   if (validActions.indexOf(action) === -1) {
     throw new Error(
@@ -194,6 +241,9 @@ async function main(
       tableName
     );
   }
+  if (action === "hs_tariff_batch") {
+    return lookupHsTariffBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
+  }
 
   const activeCell = workbook.getActiveCell();
   const effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
@@ -214,6 +264,48 @@ async function main(
     result = await traCuuBieuMau(keyCheck.value, effectiveInput, "all", domains, trimmedDate, limit);
   } else if (action === "hop_dong_mau") {
     result = await traCuuHopDongMau(keyCheck.value, effectiveInput, trimmedDate);
+  } else if (action === "hs_search") {
+    result = await traCuuMaHs(keyCheck.value, effectiveInput, "", "", trimmedDate, limit);
+  } else if (action === "hs_detail") {
+    result = await chiTietMaHs(keyCheck.value, effectiveInput, domains, trimmedDate);
+  } else if (action === "hs_calculate") {
+    const parts = effectiveInput.split("|").map((p) => p.trim());
+    const cifParsed = parseStrictSpreadsheetNumber_(parts[1] ?? "", "Trị giá CIF (cif_value)");
+    const rateParsed =
+      parts[3] !== undefined && parts[3] !== ""
+        ? parseStrictSpreadsheetNumber_(parts[3], "Tỷ giá quy đổi (exchange_rate_vnd)")
+        : { ok: true as const, value: undefined };
+    if (!cifParsed.ok) {
+      result = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi đầu vào",
+        validRangeText: "",
+        officialUrl: "",
+        notes: escapeSpreadsheetFormula_(cifParsed.message),
+        summary: escapeSpreadsheetFormula_(cifParsed.message),
+      };
+    } else if (!rateParsed.ok) {
+      result = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi đầu vào",
+        validRangeText: "",
+        officialUrl: "",
+        notes: escapeSpreadsheetFormula_(rateParsed.message),
+        summary: escapeSpreadsheetFormula_(rateParsed.message),
+      };
+    } else {
+      result = await tinhThueNhapKhauHs(
+        keyCheck.value,
+        parts[0] || "",
+        cifParsed.value,
+        parts[2] ?? "",
+        rateParsed.value,
+        parts[4] || domains || "MFN",
+        trimmedDate
+      );
+    }
   } else {
     throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
   }
@@ -1293,6 +1385,694 @@ async function lookupCuratedContractBatch(
   };
 }
 
+/**
+ * Tra cứu danh mục mã HS Việt Nam qua GET /v1/law/hs-codes.
+ * Not legal advice, not tax advice, and not professional advice.
+ */
+async function traCuuMaHs(
+  apiKey: string,
+  query: string,
+  chapter: string = "",
+  regime: string = "",
+  asOfDate: string = "",
+  limit: number = 10
+): Promise<LawRowResult> {
+  const cleanQuery = String(query ?? "").trim().slice(0, 200);
+  const cleanChapter = String(chapter ?? "").trim();
+  const cleanRegime = String(regime ?? "").trim().toUpperCase();
+
+  if (!cleanQuery && !cleanChapter && !cleanRegime) {
+    const msg = "Thiếu điều kiện tra cứu mã HS (cần nhập query, chapter hoặc regime).";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+  if (cleanChapter && !HS_CHAPTER_RE.test(cleanChapter)) {
+    const msg = 'Chương HS (chapter) phải gồm đúng 2 chữ số (00..99, vd: "09").';
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+  if (cleanRegime && HS_TARIFF_REGIMES.indexOf(cleanRegime) === -1) {
+    const msg = `Biểu thuế (regime) không hợp lệ ("${cleanRegime}").`;
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(msg),
+      summary: escapeSpreadsheetFormula_(msg),
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const queryParams: Record<string, string | undefined> = {
+    limit: String(normalizeLimit_(limit, 10)),
+  };
+  if (cleanQuery) queryParams.q = cleanQuery;
+  if (cleanChapter) queryParams.chapter = cleanChapter;
+  if (cleanRegime) queryParams.regime = cleanRegime;
+  if (dateCheck.value) queryParams.as_of = dateCheck.value;
+
+  const res = await callDosLawApi_(apiKey, "GET", "/hs-codes", undefined, queryParams);
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "",
+      summary: res.message || "",
+    };
+  }
+
+  const data = res.data || {};
+  if (!Array.isArray(data.items)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /hs-codes không hợp lệ (thiếu mảng items).";
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+  const items = data.items as Record<string, unknown>[];
+  if (items.length === 0) {
+    const msg = "Không tìm thấy mã HS phù hợp.";
+    return {
+      ok: true,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: "Không tìm thấy",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const top = items[0] || {};
+  const topCode = String(top.code_formatted ?? top.code ?? "");
+  const topDesc = String(top.description_vi ?? "");
+  const mfnText = String(
+    top.mfn_rate_text ??
+      (top.mfn_rate_pct !== null && top.mfn_rate_pct !== undefined ? `${top.mfn_rate_pct}%` : "")
+  );
+  const bestFta = top.best_fta_regime
+    ? `${String(top.best_fta_regime)} ${String(
+        top.best_fta_rate_text ??
+          (top.best_fta_rate_pct !== null && top.best_fta_rate_pct !== undefined
+            ? `${top.best_fta_rate_pct}%`
+            : "")
+      )}`
+    : "";
+  const sourceUri = String(top.source_doc_uri ?? "");
+  const summary =
+    `${topCode} — ${topDesc}` +
+    (mfnText ? ` | MFN: ${mfnText}` : "") +
+    (bestFta ? ` | Best FTA: ${bestFta}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: true,
+    status: res.status,
+    canonicalUri: escapeSpreadsheetFormula_(sourceUri),
+    statusVi: escapeSpreadsheetFormula_(`Tìm thấy ${items.length} mã HS`),
+    validRangeText: escapeSpreadsheetFormula_(dateCheck.value || ""),
+    officialUrl: "",
+    notes: escapeSpreadsheetFormula_(
+      `${topCode}: ${topDesc}${mfnText ? ` | MFN ${mfnText}` : ""}${bestFta ? ` | ${bestFta}` : ""}`
+    ),
+    summary: escapeSpreadsheetFormula_(summary),
+  };
+}
+
+/**
+ * Tra cứu chi tiết mã HS và biểu thuế MFN/FTA/VAT/SCT qua GET /v1/law/hs-codes/{code}.
+ * Not legal advice, not tax advice, and not professional advice.
+ */
+async function chiTietMaHs(
+  apiKey: string,
+  hsCode: string,
+  regime: string = "",
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const hsCheck = normalizeHsCodeInput_(hsCode);
+  if (!hsCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi mã HS",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(hsCheck.message),
+      summary: escapeSpreadsheetFormula_(hsCheck.message),
+    };
+  }
+
+  const cleanRegime = String(regime ?? "").trim().toUpperCase();
+  if (cleanRegime && HS_TARIFF_REGIMES.indexOf(cleanRegime) === -1) {
+    const msg = `Biểu thuế (regime) không hợp lệ ("${cleanRegime}").`;
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(msg),
+      summary: escapeSpreadsheetFormula_(msg),
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const queryParams: Record<string, string | undefined> = {};
+  if (cleanRegime) queryParams.regime = cleanRegime;
+  if (dateCheck.value) queryParams.as_of = dateCheck.value;
+
+  const res = await callDosLawApi_(
+    apiKey,
+    "GET",
+    `/hs-codes/${encodeURIComponent(hsCheck.value)}`,
+    undefined,
+    Object.keys(queryParams).length > 0 ? queryParams : undefined
+  );
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "",
+      summary: res.message || "",
+    };
+  }
+
+  const detail = res.data || {};
+  if (typeof detail.code !== "string" || !detail.code.trim() || !Array.isArray(detail.rates)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /hs-codes/{code} không hợp lệ (thiếu trường code hoặc mảng rates).";
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+  const rates = detail.rates;
+  const mfnText = String(
+    detail.mfn_rate_text ??
+      (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined
+        ? `${detail.mfn_rate_pct}%`
+        : "N/A")
+  );
+  const bestFta = detail.best_fta_regime
+    ? `${String(detail.best_fta_regime)}: ${String(
+        detail.best_fta_rate_text ??
+          (detail.best_fta_rate_pct !== null && detail.best_fta_rate_pct !== undefined
+            ? `${detail.best_fta_rate_pct}%`
+            : "N/A")
+      )}${detail.best_fta_co_form ? ` (C/O ${String(detail.best_fta_co_form)})` : ""}`
+    : "Không có FTA";
+  const summary =
+    `${String(detail.code_formatted ?? detail.code ?? hsCheck.value)} — ${String(
+      detail.description_vi ?? ""
+    )} | MFN: ${mfnText} | Best FTA: ${bestFta} | ${rates.length} biểu thuế | ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: true,
+    status: res.status,
+    canonicalUri: escapeSpreadsheetFormula_(String(detail.source_doc_uri ?? "")),
+    statusVi: escapeSpreadsheetFormula_(`MFN ${mfnText} | ${bestFta}`),
+    validRangeText: escapeSpreadsheetFormula_(formatValidRange_(detail.valid_range)),
+    officialUrl: escapeSpreadsheetFormula_(
+      sanitizeOfficialGovDownloadUrl_(String(detail.source_url ?? "")) || ""
+    ),
+    notes: escapeSpreadsheetFormula_(
+      `${String(detail.description_vi ?? "")} | ${rates.length} biểu thuế`
+    ),
+    summary: escapeSpreadsheetFormula_(summary),
+  };
+}
+
+/**
+ * Ước tính tất định thuế nhập khẩu, SCT, VAT và giá vốn nhập khẩu (Landed Cost VND)
+ * qua POST /v1/law/hs-codes/calculate.
+ * Not legal advice, not tax advice, and not professional advice.
+ */
+async function tinhThueNhapKhauHs(
+  apiKey: string,
+  hsCode: string,
+  cifValue: number,
+  currency: string = "",
+  exchangeRateVnd?: number,
+  regime: string = "MFN",
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const built = buildHsTariffCalculatePayload_(
+    hsCode,
+    cifValue,
+    currency,
+    exchangeRateVnd,
+    regime,
+    asOfDate
+  );
+  if (!built.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(built.message),
+      summary: escapeSpreadsheetFormula_(built.message),
+    };
+  }
+
+  const res = await callDosLawApi_(apiKey, "POST", "/hs-codes/calculate", built.payload);
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "",
+      summary: res.message || "",
+    };
+  }
+
+  const calc = res.data || {};
+  const requiredNumFields = [
+    "cif_value_vnd",
+    "import_duty_vnd",
+    "sct_vnd",
+    "vat_vnd",
+    "total_tax_vnd",
+    "landed_cost_vnd",
+  ];
+  for (const field of requiredNumFields) {
+    if (typeof calc[field] !== "number" || !Number.isFinite(calc[field])) {
+      const errMsg = `Lỗi phản hồi API: Thiếu hoặc sai trường số tiền bắt buộc (${field}) từ /hs-codes/calculate.`;
+      return {
+        ok: false,
+        status: res.status,
+        canonicalUri: "",
+        statusVi: "Lỗi phản hồi API",
+        validRangeText: "",
+        officialUrl: "",
+        notes: escapeSpreadsheetFormula_(errMsg),
+        summary: escapeSpreadsheetFormula_(errMsg),
+      };
+    }
+  }
+  const regimeOut = String(calc.regime ?? built.payload.regime);
+  const coFormOut = String(calc.co_form ?? "");
+  const totalTaxVnd = calc.total_tax_vnd as number;
+  const landedCostVnd = calc.landed_cost_vnd as number;
+  const summary =
+    `${String(calc.code_formatted ?? calc.hs_code ?? built.payload.hs_code)} (${regimeOut}` +
+    `${coFormOut ? `, C/O ${coFormOut}` : ""}) | CIF: ${Number(calc.cif_value_vnd ?? 0)} VND ` +
+    `| Thuế NK: ${Number(calc.import_duty_vnd ?? 0)} VND (${String(calc.import_duty_rate_text ?? "")}) ` +
+    `| TTĐB: ${Number(calc.sct_vnd ?? 0)} VND | VAT: ${Number(calc.vat_vnd ?? 0)} VND (${String(
+      calc.vat_rate_text ?? ""
+    )}) | Tổng thuế: ${totalTaxVnd} VND | Landed Cost: ${landedCostVnd} VND | ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: true,
+    status: res.status,
+    canonicalUri: escapeSpreadsheetFormula_(String(calc.source_doc_uri ?? "")),
+    statusVi: escapeSpreadsheetFormula_(`${regimeOut} | Tổng thuế: ${totalTaxVnd} VND`),
+    validRangeText: escapeSpreadsheetFormula_(String(calc.as_of ?? "")),
+    officialUrl: "",
+    notes: escapeSpreadsheetFormula_(
+      `Landed Cost: ${landedCostVnd} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}${
+        calc.notes ? ` | ${String(calc.notes)}` : ""
+      }`
+    ),
+    summary: escapeSpreadsheetFormula_(summary),
+  };
+}
+
+/**
+ * Tra cứu hàng loạt mã HS & ước tính thuế nhập khẩu FTA trên Excel Table đang mở.
+ * Nếu dòng có cột CIF -> gọi POST /v1/law/hs-codes/calculate; nếu có mã HS hợp lệ -> GET /v1/law/hs-codes/{code};
+ * ngược lại -> GET /v1/law/hs-codes.
+ */
+async function lookupHsTariffBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = "",
+  tableName: string = ""
+): Promise<ScriptRunResult> {
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+
+  // Validate HS input column BEFORE calling resolveBatchColumns_() so a failed run
+  // never mutates the user's worksheet by adding output columns.
+  const reservedOutputSet = new Set([
+    "canonical uri",
+    "canonical uri (chuan hoa)",
+    "node_uri",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
+    "khoang hieu luc",
+    "valid_range",
+    "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
+    "nguon chinh thuc",
+    "official_url",
+    "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
+  ]);
+  const initialInputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!reservedOutputSet.has(normalizeHeader_(ctx.headers[i]))) {
+      initialInputPool.push(i);
+    }
+  }
+  let hsInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+    "ma hs",
+    "hs_code",
+    "hs code",
+    "hs",
+  ]);
+  if (hsInputCol < 0) {
+    hsInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+      "ma hang",
+      "mo ta hang hoa",
+      "tu khoa hs",
+      "trich dan / uri",
+      "truy van",
+      "query",
+    ]);
+  }
+  if (hsInputCol < 0) {
+    throw new Error(
+      `Không tìm thấy cột Mã HS / từ khóa (vd: "Mã HS", "HS Code", "hs_code") trong bảng ${ctx.targetName}.`
+    );
+  }
+
+  // Resolve CIF column BEFORE calling resolveBatchColumns_() so ambiguous CIF tables
+  // fail closed without mutating the worksheet. Exclude unit-price and exchange-rate headers.
+  const initialParamPool = initialInputPool.filter((i) => i !== hsInputCol);
+  const cifEligiblePool = initialParamPool.filter((i) => {
+    const norm = normalizeHeader_(ctx.headers[i]);
+    return (
+      !/(?:^|[^a-z0-9])(?:don gia|unit price|ty gia|exchange rate)(?:$|[^a-z0-9])/.test(norm)
+    );
+  });
+  let cifCol = findColumnIndexFromPool_(ctx.headers, cifEligiblePool, [
+    "tri gia cif",
+    "cif_value",
+    "cif value",
+  ]);
+  if (cifCol < 0) {
+    const genericCifMatches = cifEligiblePool.filter((i) =>
+      /(?:^|[^a-z0-9])cif(?:$|[^a-z0-9])/.test(normalizeHeader_(ctx.headers[i]))
+    );
+    if (genericCifMatches.length > 1) {
+      throw new Error(
+        `Phát hiện nhiều cột CIF mơ hồ (${genericCifMatches
+          .map((i) => `"${ctx.headers[i]}"`)
+          .join(", ")}). Vui lòng đặt tên rõ cột tổng trị giá là "Trị giá CIF" hoặc "cif_value".`
+      );
+    }
+    cifCol = genericCifMatches.length === 1 ? genericCifMatches[0] : -1;
+  }
+
+  const cols = resolveBatchColumns_(ctx);
+
+  const nonOutputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (cols.outputColIndices.indexOf(i) === -1) {
+      nonOutputPool.push(i);
+    }
+  }
+  const paramPool = nonOutputPool.filter((i) => i !== hsInputCol);
+  const currencyCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["currency", "tien te"]);
+  const rateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
+    "exchange_rate_vnd",
+    "ty gia",
+    "exchange rate",
+  ]);
+  const regimeCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["regime", "bieu thue", "fta"]);
+  let hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
+    "ngay tra cuu",
+    "moc ngay",
+    "as_of_date",
+    "as of date",
+    "as_of",
+  ]);
+  if (hsDateCol < 0) {
+    hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["ngay"], true);
+  }
+
+  const cifHeaderRaw = cifCol >= 0 ? String(ctx.headers[cifCol] ?? "") : "";
+  const headerCurrency = detectCurrencyHint_(cifHeaderRaw, true);
+
+  // Read raw cell values via getValues() when available so formatted numeric cells (e.g. "10.000" or "25.500")
+  // preserve their exact numeric values instead of locale-formatted strings.
+  let rawValues: (string | number | boolean)[][] | null = null;
+  if (ctx.rows.length > 0) {
+    const dataRange = ctx.sheet.getRangeByIndexes(
+      ctx.startRowIndex,
+      ctx.startColIndex,
+      ctx.rows.length,
+      ctx.headers.length
+    );
+    if (typeof (dataRange as { getValues?: () => (string | number | boolean)[][] }).getValues === "function") {
+      rawValues = (dataRange as { getValues: () => (string | number | boolean)[][] }).getValues();
+    }
+  }
+
+  const outBuffers: string[][] = cols.outputColIndices.map(() => []);
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+  let stopReason = "";
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const row = ctx.rows[r];
+    const rawRow = rawValues && rawValues[r] ? rawValues[r] : null;
+    const input = String(row[hsInputCol] ?? "").trim();
+    const cifText = cifCol >= 0 ? String(row[cifCol] ?? "").trim() : "";
+    const cifRawVal: unknown = cifCol >= 0 ? (rawRow ? rawRow[cifCol] : cifText) : "";
+    const hasCif = cifText !== "" || (typeof cifRawVal === "number" && Number.isFinite(cifRawVal));
+    const currencyRaw = currencyCol >= 0 ? String(row[currencyCol] ?? "").trim().toUpperCase() : "";
+    const rateText = rateCol >= 0 ? String(row[rateCol] ?? "").trim() : "";
+    const rateRawVal: unknown = rateCol >= 0 ? (rawRow ? rawRow[rateCol] : rateText) : "";
+    const hasRate = rateText !== "" || (typeof rateRawVal === "number" && Number.isFinite(rateRawVal));
+    const regimeRaw = regimeCol >= 0 ? String(row[regimeCol] ?? "").trim() : "";
+    const rowDate =
+      (hsDateCol >= 0 ? String(row[hsDateCol] ?? "").trim() : "") || defaultAsOfDate;
+
+    if (!input && !hasCif) {
+      for (let c = 0; c < outBuffers.length; c += 1) {
+        outBuffers[c].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    let res: LawRowResult;
+    if (hasCif) {
+      const cellCurrency = detectCurrencyHint_(cifText, false);
+      let effectiveCurrency = currencyRaw;
+      let currencyErr = "";
+      if (cellCurrency === "UNSUPPORTED") {
+        currencyErr =
+          'Ô trị giá CIF chứa ký hiệu/mã tiền tệ không hỗ trợ (chỉ hỗ trợ "USD" hoặc "VND").';
+      } else if (headerCurrency === "UNSUPPORTED") {
+        currencyErr =
+          'Tiêu đề cột CIF chứa tiền tệ không hỗ trợ (chỉ hỗ trợ "USD" hoặc "VND").';
+      } else if (!effectiveCurrency) {
+        if (cellCurrency === "AMBIGUOUS") {
+          currencyErr =
+            'Ô trị giá CIF chứa tiền tệ mơ hồ. Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
+        } else if (
+          (cellCurrency === "USD" || cellCurrency === "VND") &&
+          (headerCurrency === "USD" || headerCurrency === "VND") &&
+          cellCurrency !== headerCurrency
+        ) {
+          currencyErr = `Xung đột tiền tệ giữa tiêu đề cột CIF (${headerCurrency}) và định dạng ô CIF (${cellCurrency}).`;
+        } else if (cellCurrency === "USD" || cellCurrency === "VND") {
+          effectiveCurrency = cellCurrency;
+        } else if (headerCurrency === "USD" || headerCurrency === "VND") {
+          effectiveCurrency = headerCurrency;
+        } else if (headerCurrency === "AMBIGUOUS") {
+          currencyErr =
+            'Tiêu đề cột CIF chứa tiền tệ mơ hồ (vd: USD/VND). Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
+        } else if (hasRate) {
+          currencyErr =
+            'Thiếu cột/giá trị tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".';
+        } else {
+          effectiveCurrency = "VND";
+        }
+      } else if (
+        (headerCurrency === "USD" || headerCurrency === "VND") &&
+        effectiveCurrency !== headerCurrency
+      ) {
+        currencyErr = `Xung đột tiền tệ giữa tiêu đề cột CIF (${headerCurrency}) và cột tiền tệ (${effectiveCurrency}).`;
+      } else if (
+        (cellCurrency === "USD" || cellCurrency === "VND") &&
+        effectiveCurrency !== cellCurrency
+      ) {
+        currencyErr = `Xung đột tiền tệ giữa định dạng ô CIF (${cellCurrency}) và cột tiền tệ (${effectiveCurrency}).`;
+      }
+
+      const cifParsed = parseStrictSpreadsheetNumber_(cifRawVal, "Trị giá CIF (cif_value)");
+      const rateParsed = hasRate
+        ? parseStrictSpreadsheetNumber_(rateRawVal, "Tỷ giá quy đổi (exchange_rate_vnd)")
+        : { ok: true as const, value: undefined };
+      if (currencyErr) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi đầu vào",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(currencyErr),
+          summary: escapeSpreadsheetFormula_(currencyErr),
+        };
+      } else if (!cifParsed.ok) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi đầu vào",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(cifParsed.message),
+          summary: escapeSpreadsheetFormula_(cifParsed.message),
+        };
+      } else if (!rateParsed.ok) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi đầu vào",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(rateParsed.message),
+          summary: escapeSpreadsheetFormula_(rateParsed.message),
+        };
+      } else {
+        res = await tinhThueNhapKhauHs(
+          apiKey,
+          input,
+          cifParsed.value,
+          effectiveCurrency,
+          rateParsed.value,
+          regimeRaw || "MFN",
+          rowDate
+        );
+      }
+    } else if (/^[0-9.\s]+$/.test(input)) {
+      const hsCheck = normalizeHsCodeInput_(input);
+      if (!hsCheck.ok) {
+        res = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi mã HS",
+          validRangeText: "",
+          officialUrl: "",
+          notes: escapeSpreadsheetFormula_(hsCheck.message),
+          summary: escapeSpreadsheetFormula_(hsCheck.message),
+        };
+      } else {
+        res = await chiTietMaHs(apiKey, hsCheck.value, regimeRaw, rowDate);
+      }
+    } else {
+      res = await traCuuMaHs(apiKey, input, "", regimeRaw, rowDate, 10);
+    }
+
+    outBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    outBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    outBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    outBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    outBuffers[4].push(escapeSpreadsheetFormula_(res.notes));
+
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+      if (res.status === 401 || res.status === 402 || res.status === 429) {
+        stopReason = `Dừng sớm do lỗi HTTP ${res.status}: ${res.notes}`;
+        break;
+      }
+    }
+  }
+
+  writeBatchBuffers_(ctx, cols, outBuffers, outBuffers[0].length);
+
+  const message = stopReason
+    ? `${stopReason} (Đã xử lý ${processedRows} dòng: ${succeededRows} thành công, ${errorRows} lỗi.)`
+    : `Hoàn tất tra cứu HS/FTA ${processedRows} dòng trên ${ctx.targetName}: ${succeededRows} thành công, ${errorRows} lỗi. ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: errorRows === 0,
+    action: "hs_tariff_batch",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: errorRows === 0 ? "Hoàn tất" : "Có lỗi một phần",
+    validRangeText: "",
+    officialUrl: "",
+    message,
+  };
+}
+
 // ============================================================================
 // Table resolution & formatting helpers (zero external dependencies)
 // ============================================================================
@@ -1911,7 +2691,7 @@ async function callDosLawApi_(
     headers,
     redirect: "error",
   };
-  if (body !== undefined) {
+  if (body !== undefined && body !== null) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
@@ -2319,4 +3099,219 @@ function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
     out = out.split(extraSecret).join("[REDACTED]");
   }
   return out;
+}
+
+function detectCurrencyHint_(
+  rawText: string,
+  isHeader: boolean = false
+): "" | "USD" | "VND" | "AMBIGUOUS" | "UNSUPPORTED" {
+  const raw = String(rawText ?? "");
+  const norm = normalizeHeader_(raw);
+  const hasUnsupportedDollarPrefix = /(?:^|[^a-z])(?:au?|ca?|sg?|hk|nz|nt|tw|mx|r)\$/i.test(raw);
+  const hasUnsupportedSymbol = /[€£¥₩₹₱฿₽₪₴₦]/.test(raw);
+  if (hasUnsupportedDollarPrefix || hasUnsupportedSymbol) {
+    return "UNSUPPORTED";
+  }
+
+  const hasUsd =
+    /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(norm) ||
+    /(?:^|[^a-z])us\$/i.test(raw) ||
+    /(?:^|[^a-z$])\$(?!\$)/i.test(raw);
+  const hasVnd =
+    /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(norm) ||
+    /(?:^|[^a-z0-9])d(?:$|[^a-z0-9])/.test(norm) ||
+    raw.indexOf("₫") !== -1;
+
+  if (isHeader) {
+    // Reject per-unit markers (e.g. "/kg", "/unit", "/cai") except currency slash pairs like "USD/VND".
+    if (/\/(?!(?:\s*(?:usd|vnd)\b))[a-z0-9]+/i.test(norm)) {
+      return "UNSUPPORTED";
+    }
+    // Fail-closed strict allowlist: every word in the CIF header must be a known CIF/USD/VND token.
+    // Rejects unknown currencies ("Euro", "TWD"), scale multipliers ("triệu", "nghìn", "million"), and unit qualifiers.
+    const allowedHeaderTokens = new Set([
+      "tri",
+      "gia",
+      "cif",
+      "value",
+      "total",
+      "tong",
+      "usd",
+      "us",
+      "vnd",
+      "d",
+    ]);
+    const headerTokens = norm.match(/[a-z0-9]+/g) || [];
+    for (const tok of headerTokens) {
+      if (!allowedHeaderTokens.has(tok)) {
+        return "UNSUPPORTED";
+      }
+    }
+  } else {
+    const alphaTokens = norm.match(/[a-z]+/g) || [];
+    for (const tok of alphaTokens) {
+      if (tok !== "usd" && tok !== "vnd" && tok !== "us" && tok !== "d" && tok !== "e") {
+        return "UNSUPPORTED";
+      }
+    }
+  }
+
+  if (hasUsd && hasVnd) {
+    return "AMBIGUOUS";
+  }
+  if (hasUsd) return "USD";
+  if (hasVnd) return "VND";
+  return "";
+}
+
+function parseStrictSpreadsheetNumber_(
+  rawValue: unknown,
+  label: string
+): { ok: true; value: number } | { ok: false; message: string } {
+  if (typeof rawValue === "number") {
+    if (!Number.isFinite(rawValue)) {
+      return { ok: false, message: `${label} không hợp lệ: phải là số hữu hạn.` };
+    }
+    return { ok: true, value: rawValue };
+  }
+  const text = String(rawValue ?? "").trim();
+  if (!text) {
+    return { ok: false, message: `Thiếu ${label}.` };
+  }
+  if (text.indexOf(",") !== -1 || /^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+    return {
+      ok: false,
+      message: `${label} chứa dấu phân cách hàng nghìn mơ hồ ("${text}"). Vui lòng định dạng ô là Number hoặc nhập số không có dấu phân cách (vd: 10000 hoặc 25500).`,
+    };
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  const n = Number(text);
+  if (!Number.isFinite(n)) {
+    return { ok: false, message: `${label} không hợp lệ ("${text}").` };
+  }
+  return { ok: true, value: n };
+}
+
+function normalizeHsCodeInput_(
+  rawCode: string
+): { ok: true; value: string } | { ok: false; message: string } {
+  const cleaned = String(rawCode ?? "").trim();
+  if (!cleaned) {
+    return {
+      ok: false,
+      message:
+        'Thiếu mã HS: Vui lòng nhập mã HS gồm 2, 4, 6 hoặc 8 chữ số (vd: "09012110" hoặc "0901.21.10").',
+    };
+  }
+  if (!/^[0-9.\s]+$/.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã HS không hợp lệ: Chỉ chấp nhận chữ số, dấu chấm hoặc khoảng trắng (vd: "0901.21.10").',
+    };
+  }
+  if (!HS_CODE_GROUPED_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã HS không hợp lệ: Định dạng nhóm chữ số sai (vd: "09", "0901", "0901.21", "0901.21.10"). Lưu ý định dạng ô là Text để tránh mất số 0 ở đầu hoặc chuyển thành số thập phân.',
+    };
+  }
+  const digits = cleaned.replace(/[.\s]+/g, "");
+  if (!HS_CODE_DIGITS_RE.test(digits)) {
+    return {
+      ok: false,
+      message:
+        'Mã HS không hợp lệ: Phải gồm đúng 2, 4, 6 hoặc 8 chữ số (vd: "09012110"). Lưu ý định dạng ô là Text để giữ số 0 ở đầu.',
+    };
+  }
+  return { ok: true, value: digits };
+}
+
+function buildHsTariffCalculatePayload_(
+  hsCode: string,
+  cifValue: number,
+  currency: string = "",
+  exchangeRateVnd?: number,
+  regime: string = "MFN",
+  asOfDate: string = ""
+): { ok: true; payload: Record<string, unknown> } | { ok: false; message: string } {
+  const hsCheck = normalizeHsCodeInput_(hsCode);
+  if (!hsCheck.ok) {
+    return hsCheck;
+  }
+  if (!Number.isFinite(cifValue) || cifValue <= 0 || cifValue > 1_000_000_000_000_000) {
+    return {
+      ok: false,
+      message: "Trị giá CIF (cif_value) không hợp lệ: Phải là số dương (> 0 và <= 1e15).",
+    };
+  }
+  const rawCurrency = String(currency ?? "").trim().toUpperCase();
+  if (!rawCurrency && exchangeRateVnd !== undefined && exchangeRateVnd !== null) {
+    return {
+      ok: false,
+      message:
+        'Thiếu tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".',
+    };
+  }
+  const cleanCurrency = rawCurrency || "VND";
+  if (HS_TARIFF_CURRENCIES.indexOf(cleanCurrency) === -1) {
+    return {
+      ok: false,
+      message: `Tiền tệ (currency) không hợp lệ ("${cleanCurrency}"). Chỉ chấp nhận: VND, USD.`,
+    };
+  }
+  if (cleanCurrency === "USD") {
+    if (
+      exchangeRateVnd === undefined ||
+      exchangeRateVnd === null ||
+      !Number.isFinite(exchangeRateVnd) ||
+      exchangeRateVnd <= 0 ||
+      exchangeRateVnd > 1_000_000_000
+    ) {
+      return {
+        ok: false,
+        message:
+          'Thiếu hoặc sai tỷ giá quy đổi (exchange_rate_vnd): Khi currency="USD", bắt buộc truyền exchange_rate_vnd > 0 (vd: 25500).',
+      };
+    }
+  } else if (
+    exchangeRateVnd !== undefined &&
+    exchangeRateVnd !== null &&
+    (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0 || exchangeRateVnd > 1_000_000_000)
+  ) {
+    return {
+      ok: false,
+      message: "Tỷ giá quy đổi (exchange_rate_vnd) phải là số dương (> 0).",
+    };
+  }
+
+  const cleanRegime = String(regime ?? "").trim().toUpperCase() || "MFN";
+  if (HS_TARIFF_REGIMES.indexOf(cleanRegime) === -1) {
+    return {
+      ok: false,
+      message: `Biểu thuế (regime) không hợp lệ ("${cleanRegime}").`,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return dateCheck;
+  }
+
+  const payload: Record<string, unknown> = {
+    hs_code: hsCheck.value,
+    cif_value: cifValue,
+    currency: cleanCurrency,
+    regime: cleanRegime,
+  };
+  if (exchangeRateVnd !== undefined && exchangeRateVnd !== null) {
+    payload.exchange_rate_vnd = exchangeRateVnd;
+  }
+  if (dateCheck.value) {
+    payload.as_of = dateCheck.value;
+  }
+  return { ok: true, payload };
 }
