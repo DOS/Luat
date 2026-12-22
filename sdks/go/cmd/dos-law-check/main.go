@@ -501,6 +501,7 @@ Subcommands:
   mcp-test    Run MCP 2025-03-26 initialize, tools/list (20 tools), and safe read-only tools/call (--mock supported)
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates (--validate-id, --check-url)
   catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings
+  hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
 
 Security:
   API keys (dos_sk_...) and Bearer tokens are never printed. Prefer DOS_API_KEY / --api-key-env over --api-key.
@@ -2341,6 +2342,8 @@ func run(ctx context.Context, args []string, ioCtx cliIO) int {
 		return runTemplates(ctx, rest, ioCtx)
 	case "catalog":
 		return runCatalog(ctx, rest, ioCtx)
+	case "hs":
+		return runHS(ctx, rest, ioCtx)
 	default:
 		rio := makeRedactingIO(ioCtx, nil)
 		rio.Err(fmt.Sprintf("Error: unknown subcommand %q. Run '%s --help' for usage.", cmd, cliName))

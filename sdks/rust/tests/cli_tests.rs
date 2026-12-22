@@ -583,3 +583,303 @@ fn catalog_pre_http_validation_q_forwarding_and_degraded_warning() {
     let parsed = JsonValue::parse(&raw_json).expect("catalog --json must be pure JSON");
     assert_eq!(parsed.get_bool("degraded"), Some(true));
 }
+
+#[test]
+fn hs_normalize_and_mock_modes_work_offline() {
+    // hs --help
+    let help = run_cmd(&["hs", "--help"], &[]);
+    assert_eq!(help.status.code(), Some(0));
+    assert!(stdout_str(&help).contains("--normalize"));
+    assert!(stdout_str(&help).contains("EVFTA"));
+
+    // --normalize valid text
+    let norm_text = run_cmd(&["hs", "--normalize", "8471.30.20"], &[]);
+    assert_eq!(norm_text.status.code(), Some(0));
+    assert_eq!(stdout_str(&norm_text).trim(), "84713020");
+
+    // --normalize valid JSON
+    let norm_json = run_cmd(&["hs", "--normalize", " 0901 21 10 ", "--json"], &[]);
+    assert_eq!(norm_json.status.code(), Some(0));
+    let parsed = JsonValue::parse(&stdout_str(&norm_json)).expect("valid normalize JSON");
+    assert_eq!(parsed.get_bool("valid"), Some(true));
+    assert_eq!(parsed.get_str("code"), Some("09012110"));
+    assert_eq!(parsed.get_str("code_formatted"), Some("0901.21.10"));
+    assert_eq!(parsed.get_str("chapter"), Some("09"));
+
+    // --normalize invalid JSON (exit 1, code: null)
+    let norm_bad = run_cmd(&["hs", "--normalize", "8471..20", "--json"], &[]);
+    assert_eq!(norm_bad.status.code(), Some(1));
+    let bad_parsed = JsonValue::parse(&stdout_str(&norm_bad)).expect("invalid normalize JSON");
+    assert_eq!(bad_parsed.get_bool("valid"), Some(false));
+    assert_eq!(bad_parsed.get("code"), Some(&JsonValue::Null));
+
+    // hs search --mock --json
+    let mock_search = run_cmd(&["hs", "search", "laptop", "--mock", "--json"], &[]);
+    assert_eq!(mock_search.status.code(), Some(0));
+    let s_json = JsonValue::parse(&stdout_str(&mock_search)).expect("mock search JSON");
+    assert_eq!(s_json.get_i64("total"), Some(1));
+
+    // hs detail --mock --json
+    let mock_detail = run_cmd(
+        &[
+            "hs",
+            "detail",
+            "0901.21.10",
+            "--regime",
+            "EVFTA",
+            "--mock",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(mock_detail.status.code(), Some(0));
+    let d_json = JsonValue::parse(&stdout_str(&mock_detail)).expect("mock detail JSON");
+    assert_eq!(d_json.get_str("code"), Some("09012110"));
+
+    // hs calc --mock --json (USD + EVFTA)
+    let mock_calc = run_cmd(
+        &[
+            "hs",
+            "calc",
+            "0901.21.10",
+            "--cif",
+            "1000",
+            "--currency",
+            "USD",
+            "--exchange-rate",
+            "25000",
+            "--regime",
+            "EVFTA",
+            "--mock",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(mock_calc.status.code(), Some(0));
+    let c_json = JsonValue::parse(&stdout_str(&mock_calc)).expect("mock calc JSON");
+    assert_eq!(c_json.get_str("hs_code"), Some("09012110"));
+    assert_eq!(c_json.get_i64("landed_cost_vnd"), Some(27500000));
+
+    // All 21 canonical tariff regimes pass pre-HTTP validation in mock mode
+    assert_eq!(dos_law::HS_TARIFF_REGIMES.len(), 21);
+    for regime in dos_law::HS_TARIFF_REGIMES {
+        let res = run_cmd(
+            &[
+                "hs",
+                "calc",
+                "84713020",
+                "--cif",
+                "1000000",
+                "--regime",
+                regime,
+                "--mock",
+                "--json",
+            ],
+            &[],
+        );
+        assert_eq!(
+            res.status.code(),
+            Some(0),
+            "regime {regime} failed: {}",
+            stderr_str(&res)
+        );
+    }
+}
+
+#[test]
+fn hs_pre_http_validation_loopback_and_secret_redaction() {
+    let secret = "dos_sk_rust_hs_secret_998877";
+    let secret_for_srv = secret.to_string();
+
+    let server = StubHttpServer::start(move |method, target| {
+        if method == "GET" && target.starts_with("/v1/law/hs-codes?") {
+            let body = r#"{
+              "items": [{
+                "code": "84713020",
+                "code_formatted": "8471.30.20",
+                "parent_code": "847130",
+                "level": 8,
+                "chapter": "84",
+                "description_vi": "Máy tính xách tay",
+                "description_en": "Laptops",
+                "unit_vi": "Chiếc",
+                "unit_en": "Unit",
+                "mfn_rate_pct": 0,
+                "mfn_rate_text": "0%",
+                "best_fta_regime": "ATIGA",
+                "best_fta_rate_pct": 0,
+                "best_fta_rate_text": "0%",
+                "best_fta_co_form": "Form D",
+                "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+                "valid_range": ["2023-07-15", null],
+                "updated_at": "2026-12-20T00:00:00.000Z"
+              }],
+              "total": 1,
+              "page": 1,
+              "limit": 5,
+              "as_of": "2026-12-21"
+            }"#;
+            return (
+                200,
+                "OK",
+                vec![("Content-Type", "application/json".to_string())],
+                body.as_bytes().to_vec(),
+            );
+        }
+        if method == "GET" && target.starts_with("/v1/law/hs-codes/84713020") {
+            let body = r#"{
+              "code": "84713020",
+              "code_formatted": "8471.30.20",
+              "parent_code": "847130",
+              "level": 8,
+              "chapter": "84",
+              "description_vi": "Máy tính xách tay",
+              "description_en": "Laptops",
+              "as_of": "2026-12-21",
+              "breadcrumb": [],
+              "children": [],
+              "rates": [{
+                "id": "rate-84713020-atiga",
+                "hs_code": "84713020",
+                "regime": "ATIGA",
+                "rate_pct": 0,
+                "rate_text": "0%",
+                "co_form": "Form D",
+                "valid_range": ["2026-01-01", "2026-12-31"],
+                "updated_at": "2026-12-20T00:00:00.000Z"
+              }]
+            }"#;
+            return (
+                200,
+                "OK",
+                vec![("Content-Type", "application/json".to_string())],
+                body.as_bytes().to_vec(),
+            );
+        }
+        if method == "POST" && target == "/v1/law/hs-codes/calculate" {
+            let body = r#"{
+              "hs_code": "87032351",
+              "code_formatted": "8703.23.51",
+              "description_vi": "Xe ô tô sedan",
+              "regime": "MFN",
+              "co_form": null,
+              "as_of": "2026-12-21",
+              "cif_value": 500000000,
+              "currency": "VND",
+              "exchange_rate_vnd": null,
+              "cif_value_vnd": 500000000,
+              "import_duty_rate_pct": 45,
+              "import_duty_rate_text": "45%",
+              "import_duty_vnd": 225000000,
+              "sct_rate_pct": 0,
+              "sct_vnd": 0,
+              "vat_rate_pct": 10,
+              "vat_rate_text": "10%",
+              "vat_vnd": 72500000,
+              "total_tax_vnd": 297500000,
+              "landed_cost_vnd": 797500000,
+              "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+              "notes": "Loopback test"
+            }"#;
+            return (
+                200,
+                "OK",
+                vec![("Content-Type", "application/json".to_string())],
+                body.as_bytes().to_vec(),
+            );
+        }
+        if method == "GET" && target.starts_with("/v1/law/hs-codes/99999999") {
+            let body = format!(
+                r#"{{"error":{{"code":"unauthorized","message":"Bad Bearer {secret_for_srv} ({secret_for_srv})"}}}}"#
+            );
+            return (
+                401,
+                "Unauthorized",
+                vec![("Content-Type", "application/json".to_string())],
+                body.into_bytes(),
+            );
+        }
+        (404, "Not Found", vec![], b"{}".to_vec())
+    });
+
+    let base_url = server.base_url();
+
+    // Pre-HTTP failures must NOT hit server
+    let pre_http_cases: &[&[&str]] = &[
+        &["hs", "search", "--regime", "INVALID_REGIME", "--endpoint", &base_url],
+        &["hs", "search", "--chapter", "8", "--endpoint", &base_url],
+        &["hs", "detail", "84..30", "--endpoint", &base_url],
+        &["hs", "calc", "84713020", "--cif", "-5", "--endpoint", &base_url],
+        &["hs", "calc", "84713020", "--cif", "100", "--currency", "USD", "--endpoint", &base_url],
+        &["hs", "search", "--endpoint", "http://example.com/v1/law"],
+    ];
+    for tc in pre_http_cases {
+        let out = run_cmd(tc, &[("DOS_API_KEY", secret)]);
+        assert_eq!(out.status.code(), Some(2), "expected exit 2 for {tc:?}");
+    }
+    assert_eq!(server.hits(), 0, "pre-HTTP errors must not send requests");
+
+    // Loopback search with --endpoint
+    let search_out = run_cmd(
+        &[
+            "hs",
+            "search",
+            "laptop",
+            "--regime",
+            "EVFTA",
+            "--limit",
+            "5",
+            "--endpoint",
+            &base_url,
+            "--json",
+        ],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(search_out.status.code(), Some(0), "stderr: {}", stderr_str(&search_out));
+    assert!(stdout_str(&search_out).contains("84713020"));
+
+    // Loopback detail
+    let detail_out = run_cmd(
+        &[
+            "hs",
+            "detail",
+            "8471.30.20",
+            "--regime",
+            "ATIGA",
+            "--base-url",
+            &base_url,
+        ],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(detail_out.status.code(), Some(0), "stderr: {}", stderr_str(&detail_out));
+    assert!(stdout_str(&detail_out).contains("Form D"));
+
+    // Loopback calc
+    let calc_out = run_cmd(
+        &[
+            "hs",
+            "calc",
+            "8703.23.51",
+            "--cif",
+            "500000000",
+            "--regime",
+            "MFN",
+            "--base-url",
+            &base_url,
+        ],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(calc_out.status.code(), Some(0), "stderr: {}", stderr_str(&calc_out));
+    assert!(stdout_str(&calc_out).contains("Landed Cost: 797500000 VND"));
+
+    // Secret redaction on 401 error
+    let err_out = run_cmd(
+        &["hs", "detail", "99999999", "--base-url", &base_url],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(err_out.status.code(), Some(1));
+    assert!(!stdout_str(&err_out).contains(secret));
+    assert!(!stderr_str(&err_out).contains(secret));
+    assert!(stderr_str(&err_out).contains("[REDACTED]"));
+}

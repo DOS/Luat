@@ -16,6 +16,8 @@ runner.RunAsync("TestMcpTestMockAndAll6SafeToolsAsync", TestMcpTestMockAndAll6Sa
 runner.RunAsync("TestTemplatesOfflineValidatorsAsync", TestTemplatesOfflineValidatorsAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestTemplatesRestAndDocxLoopbackAsync", TestTemplatesRestAndDocxLoopbackAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCatalogPreHttpValidationAndDegradedWarningAsync", TestCatalogPreHttpValidationAndDegradedWarningAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestHsNormalizeAndMockModesAsync", TestHsNormalizeAndMockModesAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestHsPreHttpValidationLoopbackAndRedactionAsync", TestHsPreHttpValidationLoopbackAndRedactionAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -45,7 +47,7 @@ static async Task TestVersionHelpAndUnknownCommandAsync()
     Assert.True(hOut.Contains("templates", StringComparison.Ordinal), "--help lists templates");
     Assert.True(hOut.Contains("catalog", StringComparison.Ordinal), "--help lists catalog");
 
-    foreach (var sub in new[] { "doctor", "mcp-test", "templates", "catalog" })
+    foreach (var sub in new[] { "doctor", "mcp-test", "templates", "catalog", "hs" })
     {
         var (subCode, subOut, _) = await RunCliAsync([sub, "--help"]);
         Assert.Equal(0, subCode, $"{sub} --help exit code");
@@ -429,6 +431,227 @@ static async Task TestCatalogPreHttpValidationAndDegradedWarningAsync()
     Assert.False(degJsonOut.Contains(CatalogCommand.DegradedWarningLine, StringComparison.Ordinal), "no warning text in --json stdout");
     using var degDoc = JsonDocument.Parse(degJsonOut);
     Assert.True(degDoc.RootElement.GetProperty("degraded").GetBoolean(), "json contains degraded=true");
+}
+
+static async Task TestHsNormalizeAndMockModesAsync()
+{
+    var (helpCode, helpOut, _) = await RunCliAsync(["hs", "--help"]);
+    Assert.Equal(0, helpCode, "hs --help exit code");
+    Assert.True(helpOut.Contains("--normalize", StringComparison.Ordinal), "hs --help lists --normalize");
+    Assert.True(helpOut.Contains("EVFTA", StringComparison.Ordinal), "hs --help lists EVFTA");
+
+    var (normCode, normOut, normErr) = await RunCliAsync(["hs", "--normalize", "8471.30.20"]);
+    Assert.Equal(0, normCode, "hs --normalize valid text");
+    Assert.Equal("84713020", normOut.Trim(), "hs --normalize output");
+    Assert.Equal(string.Empty, normErr, "hs --normalize stderr empty");
+
+    var (normJsonCode, normJsonOut, _) = await RunCliAsync(["hs", "--normalize", " 0901 21 10 ", "--json"]);
+    Assert.Equal(0, normJsonCode, "hs --normalize valid json");
+    using (var doc = JsonDocument.Parse(normJsonOut))
+    {
+        Assert.True(doc.RootElement.GetProperty("valid").GetBoolean(), "valid=true");
+        Assert.Equal("09012110", doc.RootElement.GetProperty("code").GetString(), "code");
+        Assert.Equal("0901.21.10", doc.RootElement.GetProperty("code_formatted").GetString(), "code_formatted");
+        Assert.Equal("09", doc.RootElement.GetProperty("chapter").GetString(), "chapter");
+    }
+
+    var (badCode, badOut, _) = await RunCliAsync(["hs", "--normalize", "8471..20", "--json"]);
+    Assert.Equal(1, badCode, "hs --normalize invalid json exit 1");
+    using (var doc = JsonDocument.Parse(badOut))
+    {
+        Assert.False(doc.RootElement.GetProperty("valid").GetBoolean(), "valid=false");
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("code").ValueKind, "code=null");
+    }
+
+    var (sCode, sOut, _) = await RunCliAsync(["hs", "search", "laptop", "--mock", "--json"]);
+    Assert.Equal(0, sCode, "hs search --mock");
+    using (var doc = JsonDocument.Parse(sOut))
+    {
+        Assert.Equal(1, doc.RootElement.GetProperty("total").GetInt32(), "mock search total");
+    }
+
+    var (dCode, dOut, _) = await RunCliAsync(["hs", "detail", "0901.21.10", "--regime", "EVFTA", "--mock", "--json"]);
+    Assert.Equal(0, dCode, "hs detail --mock");
+    using (var doc = JsonDocument.Parse(dOut))
+    {
+        Assert.Equal("09012110", doc.RootElement.GetProperty("code").GetString(), "mock detail code");
+    }
+
+    var (cCode, cOut, _) = await RunCliAsync([
+        "hs", "calc", "0901.21.10", "--cif", "1000", "--currency", "USD",
+        "--exchange-rate", "25000", "--regime", "EVFTA", "--mock", "--json"
+    ]);
+    Assert.Equal(0, cCode, "hs calc --mock");
+    using (var doc = JsonDocument.Parse(cOut))
+    {
+        Assert.Equal("09012110", doc.RootElement.GetProperty("hs_code").GetString(), "mock calc hs_code");
+        Assert.Equal(27500000, doc.RootElement.GetProperty("landed_cost_vnd").GetDouble(), "mock calc landed_cost_vnd");
+    }
+
+    // All 21 canonical regimes pass pre-HTTP validation in mock mode
+    Assert.Equal(21, LawConstants.HsTariffRegimes.Count, "21 canonical regimes");
+    foreach (var regime in LawConstants.HsTariffRegimes)
+    {
+        var (rCode, _, rErr) = await RunCliAsync([
+            "hs", "calc", "84713020", "--cif", "1000000", "--regime", regime, "--mock", "--json"
+        ]);
+        Assert.Equal(0, rCode, $"regime {regime} failed: {rErr}");
+    }
+}
+
+static async Task TestHsPreHttpValidationLoopbackAndRedactionAsync()
+{
+    const string secret = "dos_sk_dotnet_hs_secret_776655";
+    var hits = 0;
+
+    await using var server = CustomLoopbackServer.Start((method, path) =>
+    {
+        Interlocked.Increment(ref hits);
+        if (method == "GET" && path.StartsWith("/v1/law/hs-codes?", StringComparison.Ordinal))
+        {
+            const string body = """
+                {
+                  "items": [{
+                    "code": "84713020",
+                    "code_formatted": "8471.30.20",
+                    "parent_code": "847130",
+                    "level": 8,
+                    "chapter": "84",
+                    "description_vi": "Máy tính xách tay",
+                    "description_en": "Laptops",
+                    "mfn_rate_pct": 0,
+                    "mfn_rate_text": "0%",
+                    "best_fta_regime": "ATIGA",
+                    "best_fta_rate_pct": 0,
+                    "best_fta_rate_text": "0%",
+                    "best_fta_co_form": "Form D",
+                    "valid_range": ["2023-07-15", null],
+                    "updated_at": "2026-12-20T00:00:00.000Z"
+                  }],
+                  "total": 1,
+                  "page": 1,
+                  "limit": 5,
+                  "as_of": "2026-12-21"
+                }
+                """;
+            return (200, "application/json", new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body));
+        }
+
+        if (method == "GET" && path.StartsWith("/v1/law/hs-codes/84713020", StringComparison.Ordinal))
+        {
+            const string body = """
+                {
+                  "code": "84713020",
+                  "code_formatted": "8471.30.20",
+                  "parent_code": "847130",
+                  "level": 8,
+                  "chapter": "84",
+                  "description_vi": "Máy tính xách tay",
+                  "as_of": "2026-12-21",
+                  "breadcrumb": [],
+                  "children": [],
+                  "rates": [{
+                    "id": "rate-84713020-atiga",
+                    "hs_code": "84713020",
+                    "regime": "ATIGA",
+                    "rate_pct": 0,
+                    "rate_text": "0%",
+                    "co_form": "Form D",
+                    "valid_range": ["2026-01-01", "2026-12-31"],
+                    "updated_at": "2026-12-20T00:00:00.000Z"
+                  }]
+                }
+                """;
+            return (200, "application/json", new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body));
+        }
+
+        if (method == "POST" && path == "/v1/law/hs-codes/calculate")
+        {
+            const string body = """
+                {
+                  "hs_code": "87032351",
+                  "code_formatted": "8703.23.51",
+                  "description_vi": "Xe ô tô sedan",
+                  "regime": "MFN",
+                  "as_of": "2026-12-21",
+                  "cif_value": 500000000,
+                  "currency": "VND",
+                  "cif_value_vnd": 500000000,
+                  "import_duty_rate_pct": 45,
+                  "import_duty_rate_text": "45%",
+                  "import_duty_vnd": 225000000,
+                  "sct_rate_pct": 0,
+                  "sct_vnd": 0,
+                  "vat_rate_pct": 10,
+                  "vat_rate_text": "10%",
+                  "vat_vnd": 72500000,
+                  "total_tax_vnd": 297500000,
+                  "landed_cost_vnd": 797500000,
+                  "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                  "notes": "Loopback test"
+                }
+                """;
+            return (200, "application/json", new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body));
+        }
+
+        if (method == "GET" && path.StartsWith("/v1/law/hs-codes/99999999", StringComparison.Ordinal))
+        {
+            var errBody = "{\"error\":{\"code\":\"unauthorized\",\"message\":\"Bad Bearer " + secret + " (" + secret + ")\"}}";
+            return (401, "application/json", new Dictionary<string, string>(), Encoding.UTF8.GetBytes(errBody));
+        }
+
+        return (404, "application/json", new Dictionary<string, string>(), Encoding.UTF8.GetBytes("{}"));
+    });
+
+    var env = new Dictionary<string, string?>(StringComparer.Ordinal) { ["DOS_API_KEY"] = secret };
+
+    // Pre-HTTP validation failures must NOT hit server
+    string[][] preHttpCases =
+    [
+        ["hs", "search", "--regime", "INVALID_REGIME", "--endpoint", server.BaseUrl],
+        ["hs", "search", "--chapter", "8", "--endpoint", server.BaseUrl],
+        ["hs", "detail", "84..30", "--endpoint", server.BaseUrl],
+        ["hs", "calc", "84713020", "--cif", "-5", "--endpoint", server.BaseUrl],
+        ["hs", "calc", "84713020", "--cif", "100", "--currency", "USD", "--endpoint", server.BaseUrl],
+        ["hs", "search", "--endpoint", "http://example.com/v1/law"],
+    ];
+    foreach (var tc in preHttpCases)
+    {
+        var (code, _, _) = await RunCliAsync(tc, env);
+        Assert.Equal(2, code, $"expected exit 2 for {string.Join(' ', tc)}");
+    }
+
+    Assert.Equal(0, Volatile.Read(ref hits), "0 HTTP calls on pre-HTTP validation errors");
+
+    // Loopback search with --endpoint
+    var (sCode, sOut, sErr) = await RunCliAsync(
+        ["hs", "search", "laptop", "--regime", "EVFTA", "--limit", "5", "--endpoint", server.BaseUrl, "--json"],
+        env);
+    Assert.Equal(0, sCode, $"loopback hs search failed: {sErr}");
+    Assert.True(sOut.Contains("84713020", StringComparison.Ordinal), "loopback search contains 84713020");
+
+    // Loopback detail
+    var (dCode, dOut, dErr) = await RunCliAsync(
+        ["hs", "detail", "8471.30.20", "--regime", "ATIGA", "--base-url", server.BaseUrl],
+        env);
+    Assert.Equal(0, dCode, $"loopback hs detail failed: {dErr}");
+    Assert.True(dOut.Contains("Form D", StringComparison.Ordinal), "loopback detail contains Form D");
+
+    // Loopback calc
+    var (cCode, cOut, cErr) = await RunCliAsync(
+        ["hs", "calc", "8703.23.51", "--cif", "500000000", "--regime", "MFN", "--base-url", server.BaseUrl],
+        env);
+    Assert.Equal(0, cCode, $"loopback hs calc failed: {cErr}");
+    Assert.True(cOut.Contains("Landed Cost: 797500000 VND", StringComparison.Ordinal), "loopback calc landed cost");
+
+    // Secret redaction on 401 error
+    var (eCode, eOut, eErr) = await RunCliAsync(
+        ["hs", "detail", "99999999", "--base-url", server.BaseUrl],
+        env);
+    Assert.Equal(1, eCode, "401 returns exit 1");
+    Assert.False(eOut.Contains(secret, StringComparison.Ordinal), "no secret in stdout");
+    Assert.False(eErr.Contains(secret, StringComparison.Ordinal), "no secret in stderr");
+    Assert.True(eErr.Contains("[REDACTED]", StringComparison.Ordinal), "[REDACTED] present in stderr");
 }
 
 sealed class CustomLoopbackServer : IAsyncDisposable
