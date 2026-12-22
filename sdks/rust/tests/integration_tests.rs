@@ -522,7 +522,7 @@ fn e2e_all_20_mcp_tools_with_sse_and_session_id() {
         }
         if method == "initialize" {
             let body = format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.35.0"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.36.0"}}}}}}"#
             );
             return (
                 200,

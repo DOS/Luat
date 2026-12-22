@@ -16,7 +16,7 @@ Mẫu **Cloudflare Workers** Edge BFF (Backend-for-Frontend) và cổng nhận w
 
 | Phương thức & Đường dẫn | Mô tả |
 | --- | --- |
-| `GET /health` | Kiểm tra trạng thái Worker, phiên bản hoạt động (`0.35.0`) và trạng thái kho chống replay (`kv` hoặc `memory`). |
+| `GET /health` | Kiểm tra trạng thái Worker, phiên bản hoạt động (`0.36.0`) và trạng thái kho chống replay (`kv` hoặc `memory`). |
 | `GET /api/law/search?q=&domain=&as_of=` | Tra cứu pháp luật Việt Nam, trả về trích dẫn `EvidencePack` kèm nhãn cảnh báo **VBHN** (`isConsolidatedLegalDocRef`). |
 | `GET /api/law/catalog?q=&domain=&limit=&offset=` | Duyệt danh mục văn bản, kiểm tra độ dài `q.trim().length <= 160` trước khi gọi upstream (`400`) và xử lý chế độ `degraded: true` (`Cache-Control: no-store` + cảnh báo). |
 | `GET /api/law/effectiveness?uri=&as_of=` | Xác thực URI chuẩn ELI/AKN và kiểm tra hiệu lực tại thời điểm, gắn nhãn hợp nhất **VBHN**. |

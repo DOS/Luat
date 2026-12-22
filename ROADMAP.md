@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.35.0`)
+## Shipped Milestones (`v0.1.0` – `v0.36.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -406,6 +406,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **HS Code & FTA Tariff CLI (`dos-law-check hs`)** | [`#450`](https://github.com/DOS/Luat/issues/450) (PR `#456`) | **Shipped:** Added `dos-law-check hs search`, `hs detail`, and `hs calc` subcommands to TypeScript (`@dos.ai/law`) and Python (`dos-law`) CLIs with offline/mock and loopback tests. |
 | **Scenario 6 HS/FTA Pack & Google Sheets / Excel HS Helpers** | [`#451`](https://github.com/DOS/Luat/issues/451) (PR `#457`) | **Shipped:** Added Postman/Insomnia/Bruno Scenario 6 (`HS Code & FTA Tariff Lookup`), Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`) & Excel Office Scripts HS helpers, and `tests/hs-spreadsheets-and-scenarios.test.mjs`. |
 | **11th Agent Skill (`vn-hs-tariff`), Ruleset Sync, CI Wiring & Atomic `0.35.0` Prep** | [`#453`](https://github.com/DOS/Luat/issues/453), [`#458`](https://github.com/DOS/Luat/issues/458) | **Shipped:** Synced required checks with Ruleset `#30191680` (PR `#454`), shipped `skills/vn-hs-tariff/SKILL.md`, flipped ecosystem `10 -> 11 Agent Skills`, wired new tests into `.github/workflows/ci.yml`, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.35.0`. |
+
+### `v0.36.0` (2026-12-22) — 7/7 CLI `dos-law-check hs` Parity, 5 Bots, 3 Extensions, 2 ERPs, 3 Workflows & Docs Portal HS/FTA Inspector
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Go, Rust & .NET `dos-law-check hs` CLI Parity** | [`#461`](https://github.com/DOS/Luat/issues/461) (PR `#467`) | **Shipped:** Added `dos-law-check hs` (`search`, `detail`, `calc`, `--normalize`) to Go, Rust, and .NET CLIs with full unit/CLI tests. |
+| **PHP & Java/Kotlin `dos-law-check hs` CLI Parity (7/7 Official CLIs)** | [`#462`](https://github.com/DOS/Luat/issues/462) (PR `#466`) | **Shipped:** Added `dos-law-check hs` (`search`, `detail`, `calc`, `--normalize`) to PHP and Java/Kotlin CLIs, completing 7/7 cross-CLI parity. |
+| **3 Extensions HS Code Detection & FTA Tariff Lookup** | [`#460`](https://github.com/DOS/Luat/issues/460) (PR `#468`) | **Shipped:** Added HS Code detection, normalization, 21-regime FTA lookup, and bilingual non-advice disclaimers to Chrome/Edge, VS Code, and Raycast starters. |
+| **5 Chat Bots `/hs` (`/luat hs`) HS Code & FTA Tariff Lookup** | [`#463`](https://github.com/DOS/Luat/issues/463) (PR `#470`) | **Shipped:** Added `/hs` HS Code & FTA Tariff lookup + explicit non-legal/non-tax disclaimers across Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters. |
+| **2 ERPs & 3 No-Code Workflow Suites HS/FTA Customs Duty Lookup** | [`#464`](https://github.com/DOS/Luat/issues/464) (PR `#469`) | **Shipped:** Added HS Code & FTA customs duty lookup to MISA/Bravo ERP, Odoo 17/18 VN localization, n8n, Make.com, and Zapier templates with bilingual disclaimers. |
+| **Docs Portal Offline HS/FTA Inspector, Cross-Ecosystem Parity Tests, CI Wiring & `0.36.0` Prep** | [`#465`](https://github.com/DOS/Luat/issues/465) | **Shipped:** Added client-side `#hs-fta-inspector` (normalizer + 21-regime calculator) to `site/`, added `tests/hs-ecosystem-parity.test.mjs`, upgraded `verify-sdk-contract-matrix.mjs` to 5/5 CLI subcommands, wired CI, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.36.0`. |
 
 ---
 

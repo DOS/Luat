@@ -55,7 +55,7 @@ from dos_law import (  # noqa: E402
     verify_webhook_signature,
 )
 
-STARTER_VERSION = "0.35.0"
+STARTER_VERSION = "0.36.0"
 USER_AGENT = f"dos-law-fastapi-starter/{STARTER_VERSION}"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 DEFAULT_MAX_WEBHOOK_BYTES = 1024 * 1024  # 1 MiB

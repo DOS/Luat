@@ -48,6 +48,7 @@ export const CLI_SUBCOMMANDS = Object.freeze([
   "mcp-test",
   "templates",
   "catalog",
+  "hs",
 ]);
 
 export const SDK_SPECS = Object.freeze([
@@ -59,6 +60,7 @@ export const SDK_SPECS = Object.freeze([
     cliEntrypoints: ["sdks/typescript/src/cli.ts"],
     cliScanPaths: [
       "sdks/typescript/src/cli.ts",
+      "sdks/typescript/src/cli-hs.ts",
       "sdks/typescript/src/cli-query.ts",
       "sdks/typescript/src/cli-templates.ts",
       "sdks/typescript/src/doctor.ts",

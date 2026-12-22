@@ -1667,7 +1667,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.35.0",
+    version: versionMatch?.[1] ?? "0.36.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1680,7 +1680,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.35.0",
+    version: versionMatch?.[1] ?? "0.36.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1695,7 +1695,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.35.0",
+    version: versionMatch?.[1] ?? "0.36.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1708,7 +1708,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.35.0",
+    version: versionMatch?.[1] ?? "0.36.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1720,7 +1720,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.35.0",
+    version: versionMatch?.[1] ?? "0.36.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -2062,7 +2062,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [API Collections & 4 Scenario Packs (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections (20 endpoint requests + 4 end-to-end Vietnamese legal workflow scenario packs) synced with OpenAPI v1`,
     `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
     `- [Public Roadmap (ROADMAP.md)](${githubBlobBase}/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](${githubBlobBase}/ROADMAP.vi.md))`,
-    `- [Interactive Developer Portal, Offline Sandbox Explorer & Walkthroughs](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (${data.meta.counts.restOpsTotal} REST v1 routes, ${data.meta.counts.mcpToolsTotal} MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), 4 Interactive Walkthroughs & Cloud Sandbox Launcher (\`#interactive-walkthroughs\`: \`legal-search-ts\`, \`webhook-verifier-ts\`, \`mcp-agent-inspector\`, \`templates-and-vbhn\` with StackBlitz/CodeSandbox/Playwright deep links), Snippet Generator, Canonical URI Inspector, Template ID & Official .gov.vn URL Inspector, and Web Crypto HMAC tester`,
+    `- [Interactive Developer Portal, Offline Sandbox Explorer & Walkthroughs](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (${data.meta.counts.restOpsTotal} REST v1 routes, ${data.meta.counts.mcpToolsTotal} MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), 4 Interactive Walkthroughs & Cloud Sandbox Launcher (\`#interactive-walkthroughs\`: \`legal-search-ts\`, \`webhook-verifier-ts\`, \`mcp-agent-inspector\`, \`templates-and-vbhn\` with StackBlitz/CodeSandbox/Playwright deep links), Snippet Generator, Canonical URI Inspector, Template ID & Official .gov.vn URL Inspector, Offline HS Code & 21-Regime FTA Tariff Inspector (\`#hs-fta-inspector\`), and Web Crypto HMAC tester`,
     `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
     "",
   ];
@@ -2255,7 +2255,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
     "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).",
-    "- **Offline Sandbox Explorer & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 35 REST v1 routes and 20 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.",
+    "- **Offline Sandbox Explorer, HS/FTA Inspector & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 35 REST v1 routes and 20 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator (`#hs-fta-inspector`), plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
     "",
@@ -2872,6 +2872,12 @@ export function verifyBuiltDocsSite({
     "tpl-id-output",
     "gov-url-input",
     "gov-url-output",
+    "hs-fta-inspector",
+    "hs-fta-disclaimer",
+    "hs-code-input",
+    "hs-code-output",
+    "hs-regime-select",
+    "hs-calc-output",
     "webhook-playground",
     "wh-secret",
     "wh-timestamp",
@@ -2907,6 +2913,9 @@ export function verifyBuiltDocsSite({
       js.includes("parseAndValidateCanonicalUri") &&
       js.includes("inspectTemplateId") &&
       js.includes("inspectOfficialGovDownloadUrl") &&
+      js.includes("normalizeHsCode") &&
+      js.includes("calculateOfflineHsTariff") &&
+      js.includes("renderHsFtaInspector") &&
       js.includes("computeBrowserHmacSha256") &&
       js.includes("constantTimeEqual") &&
       js.includes("crypto?.subtle") &&

@@ -42,8 +42,10 @@ Tra cứu Mã HS & Biểu thuế FTA thuộc **nhóm đọc miễn phí (`Access
 - **Công cụ MCP 2025-03-26 (`https://api.dos.ai/mcp/law`):**
   - `search_hs_codes` — Tìm kiếm mã HS và mức thuế MFN / FTA tốt nhất (miễn phí, chỉ đọc).
   - `get_hs_tariff` — Lấy chi tiết phân cấp mã HS và đầy đủ biểu thuế theo thời điểm (miễn phí, chỉ đọc).
-- **7 SDK Chính thức (Zero-Dependency):** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java và Rust (`v0.35.0`).
-- **CLI (`dos-law-check hs`):** Chạy `dos-law-check hs search`, `dos-law-check hs detail` và `dos-law-check hs calc` trực tiếp trên CLI TypeScript (`@dos.ai/law`) hoặc Python (`dos-law`).
+- **7 SDK Chính thức (Zero-Dependency):** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java và Rust (`v0.36.0`).
+- **Đồng bộ 7/7 CLI Chính thức (`dos-law-check hs`):** Chạy `dos-law-check hs --normalize`, `dos-law-check hs search`, `dos-law-check hs detail` và `dos-law-check hs calc` trên đủ **7 CLI chính thức** (TypeScript, Python, Go, Rust, .NET, PHP và Java/Kotlin).
+- **5 Chat Bot, 3 Extension, 2 ERP & 3 Bộ Workflow No-Code:** Hỗ trợ tra cứu Mã HS & Biểu thuế FTA (`/hs` / `/luat hs`) kèm khuyến cáo miễn trừ tư vấn pháp lý/thuế/chuyên môn trên Zalo OA, Slack/Lark, Telegram, Discord, Microsoft Teams, Chrome/Edge, VS Code, Raycast, MISA/Bravo ERP, Odoo 17/18 VN, n8n, Make.com và Zapier.
+- **Docs Portal HS/FTA Inspector Ngoại tuyến (`site/#hs-fta-inspector`):** Trình chuẩn hóa Mã HS (`8471.30.20` -> `84713020`), tính thuế 21 biểu thuế FTA và tạo lệnh REST/CLI chạy 100% cục bộ trên trình duyệt (0 kết nối mạng).
 - **Agent Skill (`vn-hs-tariff`):** Cài đặt `npx skills add DOS/Luat --skill vn-hs-tariff` để bắt buộc kiểm tra mốc ngày `as_of`, nhắc mẫu C/O (`co_form`), 21 biểu thuế và kiểm chứng Nghị định gốc.
 - **Bảng tính & Bộ Kịch bản mẫu:** Sử dụng hàm Google Sheets (`=DOS_LAW_HS_SEARCH`, `=DOS_LAW_HS_DETAIL`, `=DOS_LAW_HS_CALCULATE`), hàm Excel Office Scripts HS và **Kịch bản 6** trên Postman/Insomnia/Bruno (`Tra cứu Mã HS & Biểu thuế FTA`).
 

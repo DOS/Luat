@@ -173,7 +173,7 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
       assert.equal(sdk.checks.baseUrl.ok, true);
       assert.equal(sdk.checks.retiredHost.ok, true);
       assert.equal(sdk.checks.cli.ok, true);
-      assert.equal(sdk.checks.cli.subcommandsCovered, 4);
+      assert.equal(sdk.checks.cli.subcommandsCovered, 5);
       assert.equal(sdk.checks.cli.hasDegradedWarning, true);
     }
   });

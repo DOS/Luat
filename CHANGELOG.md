@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-22
+
+### Added
+- **7/7 Official CLI `dos-law-check hs` Parity (`TS`, `Python`, `Go`, `Rust`, `.NET`, `PHP`, `Java/Kotlin`):** Added `dos-law-check hs` (`--normalize`, `search`, `detail`, `calc`) across Go, Rust & .NET CLIs (`#461`, PR `#467`) and PHP & Java/Kotlin CLIs (`#462`, PR `#466`), completing 7/7 cross-CLI parity alongside TypeScript and Python.
+- **5 Chat Bots `/hs` (`/luat hs`) HS Code & FTA Tariff Lookup:** Added `/hs` HS code lookup, 21-regime FTA tariff calculation, and explicit non-legal/non-tax disclaimers across Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters (`#463`, PR `#470`).
+- **3 Extensions HS Code Detection & FTA Tariff Lookup:** Added HS code detection, offline normalization, 21-regime FTA tariff lookup, and bilingual non-legal/non-tax/non-professional disclaimers across Chrome/Edge browser extension, VS Code extension, and Raycast extension starters (`#460`, PR `#468`).
+- **2 ERPs & 3 No-Code Workflow Suites HS/FTA Customs Duty Lookup:** Added HS Code & FTA customs duty lookup adapters and importable templates with bilingual non-advice disclaimers for MISA/Bravo ERP, Odoo 17/18 VN localization, n8n, Make.com, and Zapier (`#464`, PR `#469`).
+- **Docs Portal Offline HS/FTA Inspector (`site/`) & Cross-Ecosystem Parity Test Suite (`tests/hs-ecosystem-parity.test.mjs`):** Added 100% client-side, zero-network `#hs-fta-inspector` card (2/4/6/8-digit HS normalizer, 21-regime FTA landed-cost calculator, 1-click REST/CLI snippets, bilingual VI/EN non-advice disclaimer, zero `innerHTML`) and automated 7-CLI + 13-starter/workflow HS parity test suite wired into `.github/workflows/ci.yml` (`#465`).
+
+### Changed
+- **7-SDK/7-CLI Contract Matrix, Bilingual Docs, GitBook Sync, Docs Portal Rebuild & Atomic `0.36.0` Prep:** Added `"hs"` to `CLI_SUBCOMMANDS` in `scripts/verify-sdk-contract-matrix.mjs` (5/5 CLI subcommands across 7/7 CLIs), updated `README*.md`, `ROADMAP*.md`, `docs/{,vi/}luat-app/*hs*`, `docs/{,vi/}PUBLISHING.md`, synced `docs/en/**`, rebuilt `site/**`, and atomically bumped all 18 SDK/`server.json` version anchors plus starters/extensions/connectors/workflows to `0.36.0` (`#465`).
+
 ## [0.35.0] - 2026-12-22
 
 ### Added
