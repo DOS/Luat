@@ -2718,12 +2718,27 @@ export function renderSlackCommandPayload(
           )
         );
       }
-      const filteredRates = regime
+      const matchedRates = regime
         ? detail.rates.filter((r) => r.regime === regime)
         : detail.rates.slice(0, 12);
-      const displayRates =
-        filteredRates.length > 0 ? filteredRates : detail.rates.slice(0, 12);
-      if (displayRates.length > 0) {
+      if (regime && matchedRates.length === 0) {
+        blocks.push({ type: "divider" });
+        blocks.push(
+          slackSection(
+            `ℹ️ Không có dữ liệu biểu thuế \`${escapeSlackMrkdwn(regime)}\` cho mã HS này.`
+          )
+        );
+        if (detail.rates.length > 0) {
+          blocks.push(
+            slackSection(
+              [
+                `*Biểu thuế hiện có (${detail.rates.length} biểu thuế):*`,
+                ...detail.rates.slice(0, 12).map(formatHsRateSlackLine),
+              ].join("\n")
+            )
+          );
+        }
+      } else if (matchedRates.length > 0) {
         blocks.push({ type: "divider" });
         blocks.push(
           slackSection(
@@ -2731,10 +2746,13 @@ export function renderSlackCommandPayload(
               regime
                 ? `*Biểu thuế (${escapeSlackMrkdwn(regime)}):*`
                 : `*Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):*`,
-              ...displayRates.map(formatHsRateSlackLine),
+              ...matchedRates.map(formatHsRateSlackLine),
             ].join("\n")
           )
         );
+      } else {
+        blocks.push({ type: "divider" });
+        blocks.push(slackSection(`ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`));
       }
       const safeSourceUrl = sanitizeHsSourceUrl(detail.source_url);
       const actionButtons: Array<{
@@ -4329,12 +4347,31 @@ export function renderLarkCommandCard(
           },
         });
       }
-      const filteredRates = regime
+      const matchedRates = regime
         ? detail.rates.filter((r) => r.regime === regime)
         : detail.rates.slice(0, 12);
-      const displayRates =
-        filteredRates.length > 0 ? filteredRates : detail.rates.slice(0, 12);
-      if (displayRates.length > 0) {
+      if (regime && matchedRates.length === 0) {
+        elements.push({ tag: "hr" });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `ℹ️ Không có dữ liệu biểu thuế \`${escapeLarkCode(regime)}\` cho mã HS này.`,
+          },
+        });
+        if (detail.rates.length > 0) {
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: [
+                `**Biểu thuế hiện có (${detail.rates.length} biểu thuế):**`,
+                ...detail.rates.slice(0, 12).map(formatHsRateLarkLine),
+              ].join("\n"),
+            },
+          });
+        }
+      } else if (matchedRates.length > 0) {
         elements.push({ tag: "hr" });
         elements.push({
           tag: "div",
@@ -4344,8 +4381,17 @@ export function renderLarkCommandCard(
               regime
                 ? `**Biểu thuế (${escapeLarkMarkdown(regime)}):**`
                 : `**Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):**`,
-              ...displayRates.map(formatHsRateLarkLine),
+              ...matchedRates.map(formatHsRateLarkLine),
             ].join("\n"),
+          },
+        });
+      } else {
+        elements.push({ tag: "hr" });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`,
           },
         });
       }

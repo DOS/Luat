@@ -2564,6 +2564,43 @@ test("/hs parser & URL sanitizer validate 21 regimes, HS normalization, CIF boun
       exchange_rate_vnd: 25500,
     },
   });
+  // vi-VN thousands separators, decimals, spaced HS codes, and leading-number keyword searches
+  assert.deepEqual(parseHsCommandArgs("84713020 10.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 10000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("84713020 250.000.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 250_000_000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("calc 84713020 10000.5 EVFTA USD 25.500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000.5,
+      regime: "EVFTA",
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 30 20"), {
+    ok: true,
+    mode: "detail",
+    code: "84713020",
+  });
+  assert.deepEqual(parseHsCommandArgs("3 pha motor"), {
+    ok: true,
+    mode: "search",
+    query: "3 pha motor",
+  });
+  assert.deepEqual(parseHsCommandArgs("12 volt battery"), {
+    ok: true,
+    mode: "search",
+    query: "12 volt battery",
+  });
 
   // Invalid inputs fail pre-HTTP
   assert.equal(parseHsCommandArgs("").ok, false);
@@ -2697,6 +2734,17 @@ test("/hs offline loopback mock server handles keyword search, 8-digit detail, d
     assert.equal(seenRequests.length, requestsBeforeInvalid);
     assert.ok(invalidSpy.sent[0]!.text.includes("không hợp lệ"));
     assert.ok(invalidSpy.sent[0]!.text.includes(HS_TARIFF_DISCLAIMER_TEXT));
+
+    // 5. Missing requested regime shows explicit notice and generic heading for remaining rates
+    const missingRegimeSpy = createSpyZaloSender();
+    await handleZaloWebhookEvent(makeZaloTextEvent("/hs 84713020 CPTPP"), {
+      lawClient,
+      zalo: missingRegimeSpy.sender,
+    });
+    const missingText = missingRegimeSpy.sent[0]!.text;
+    assert.ok(missingText.includes("Không có dữ liệu biểu thuế CPTPP"));
+    assert.ok(missingText.includes("Biểu thuế hiện có"));
+    assert.ok(!missingText.includes("Biểu thuế (CPTPP):"));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

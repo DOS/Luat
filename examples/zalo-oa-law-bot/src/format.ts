@@ -1938,17 +1938,28 @@ export function formatHsDetailResult(
     );
   }
 
-  const ratesToShow = requestedRegime
+  const matchedRates = requestedRegime
     ? detail.rates.filter((r) => r.regime === requestedRegime)
     : detail.rates.slice(0, 8);
-  const displayRates = ratesToShow.length > 0 ? ratesToShow : detail.rates.slice(0, 8);
-  if (displayRates.length > 0) {
+  if (requestedRegime && matchedRates.length === 0) {
+    sections.push(`ℹ️ Không có dữ liệu biểu thuế ${requestedRegime} cho mã HS này.`);
+    if (detail.rates.length > 0) {
+      sections.push(
+        [
+          `Biểu thuế hiện có (${detail.rates.length} biểu thuế):`,
+          ...detail.rates.slice(0, 8).map(formatHsRateLine),
+        ].join("\n")
+      );
+    }
+  } else if (matchedRates.length > 0) {
     const rateHeader = requestedRegime
       ? `Biểu thuế (${requestedRegime}):`
       : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):`;
     sections.push(
-      [rateHeader, ...displayRates.map(formatHsRateLine)].join("\n")
+      [rateHeader, ...matchedRates.map(formatHsRateLine)].join("\n")
     );
+  } else {
+    sections.push(`ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`);
   }
 
   const safeSourceUrl = sanitizeHsSourceUrl(detail.source_url);

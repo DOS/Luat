@@ -2026,15 +2026,28 @@ export function formatHsDetailResult(
     );
   }
 
-  const ratesToShow = requestedRegime
+  const matchedRates = requestedRegime
     ? detail.rates.filter((r) => r.regime === requestedRegime)
     : detail.rates.slice(0, 12);
-  const displayRates = ratesToShow.length > 0 ? ratesToShow : detail.rates.slice(0, 12);
-  if (displayRates.length > 0) {
+  if (requestedRegime && matchedRates.length === 0) {
+    blocks.push(
+      `ℹ️ Không có dữ liệu biểu thuế <code>${escapeHtml(requestedRegime)}</code> cho mã HS này.`
+    );
+    if (detail.rates.length > 0) {
+      blocks.push(
+        [
+          `<b>Biểu thuế hiện có (${detail.rates.length} biểu thuế):</b>`,
+          ...detail.rates.slice(0, 12).map(formatHsRateLineHtml),
+        ].join("\n")
+      );
+    }
+  } else if (matchedRates.length > 0) {
     const title = requestedRegime
       ? `<b>Biểu thuế (${escapeHtml(requestedRegime)}):</b>`
       : `<b>Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):</b>`;
-    blocks.push([title, ...displayRates.map(formatHsRateLineHtml)].join("\n"));
+    blocks.push([title, ...matchedRates.map(formatHsRateLineHtml)].join("\n"));
+  } else {
+    blocks.push(`ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`);
   }
 
   const linkParts = [

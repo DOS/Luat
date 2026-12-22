@@ -2008,6 +2008,42 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
   assert.equal(sanitizeHsSourceUrl("http://vanban.chinhphu.vn/?docid=1"), null);
   assert.equal(parseHsCommandArgs("84713020 10000 INVALID").ok, false);
   assert.equal(parseHsCommandArgs("84713020 -50 EVFTA").ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 10000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("84713020 250.000.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 250_000_000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("calc 84713020 10000.5 EVFTA USD 25.500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000.5,
+      regime: "EVFTA",
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 30 20"), {
+    ok: true,
+    mode: "detail",
+    code: "84713020",
+  });
+  assert.deepEqual(parseHsCommandArgs("3 pha motor"), {
+    ok: true,
+    mode: "search",
+    query: "3 pha motor",
+  });
+  assert.deepEqual(parseHsCommandArgs("12 volt battery"), {
+    ok: true,
+    mode: "search",
+    query: "12 volt battery",
+  });
   assert.ok(DISCORD_LUAT_COMMAND_DEFINITION.options.some((o) => o.name === "hs"));
 
   const extractedCalc = extractDiscordCommandInput({
@@ -2119,6 +2155,16 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
     });
     assert.equal(badOutcome.kind, "error");
     assert.equal(seenRequests.length, 3);
+
+    // 5. Missing requested regime shows explicit notice and generic heading
+    const missingOutcome = await executeLawCommand(
+      parseLawCommand("/luat hs 84713020 CPTPP"),
+      { lawClient }
+    );
+    assert.equal(missingOutcome.kind, "hs_detail");
+    const missingEmbed = JSON.stringify(renderDiscordCommandResponse(missingOutcome));
+    assert.ok(missingEmbed.includes("Không có dữ liệu biểu thuế `CPTPP`"));
+    assert.ok(missingEmbed.includes("Biểu thuế hiện có"));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

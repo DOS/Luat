@@ -2280,6 +2280,42 @@ test("/hs validates 21 regimes & HS codes pre-HTTP, escapes HTML, and works agai
   assert.equal(parseHsCommandArgs("84713020 10000 INVALID").ok, false);
   assert.equal(parseHsCommandArgs("84713020 -100 EVFTA").ok, false);
   assert.equal(parseHsCommandArgs("calc 84713020 10000 EVFTA USD").ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 10000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("84713020 250.000.000 EVFTA"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 250_000_000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("calc 84713020 10000.5 EVFTA USD 25.500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000.5,
+      regime: "EVFTA",
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 30 20"), {
+    ok: true,
+    mode: "detail",
+    code: "84713020",
+  });
+  assert.deepEqual(parseHsCommandArgs("3 pha motor"), {
+    ok: true,
+    mode: "search",
+    query: "3 pha motor",
+  });
+  assert.deepEqual(parseHsCommandArgs("12 volt battery"), {
+    ok: true,
+    mode: "search",
+    query: "12 volt battery",
+  });
 
   const seenRequests: Array<{ method: string; url: string }> = [];
   const mockApi = createServer(async (req, res) => {
@@ -2376,6 +2412,17 @@ test("/hs validates 21 regimes & HS codes pre-HTTP, escapes HTML, and works agai
     assert.equal(seenRequests.length, 3);
     assert.ok(badSpy.sent[0]!.text.includes("Mã HS không hợp lệ"));
     assert.ok(badSpy.sent[0]!.text.includes(HS_TARIFF_DISCLAIMER_HTML));
+
+    // 5. Missing requested regime shows explicit notice and generic heading
+    const missingRegimeSpy = createSpyTelegram();
+    await handleTelegramUpdate(makeTelegramUpdate("/hs 84713020 CPTPP"), {
+      lawClient,
+      telegram: missingRegimeSpy.sender,
+    });
+    const missingText = missingRegimeSpy.sent[0]!.text;
+    assert.ok(missingText.includes("Không có dữ liệu biểu thuế <code>CPTPP</code>"));
+    assert.ok(missingText.includes("Biểu thuế hiện có"));
+    assert.ok(!missingText.includes("Biểu thuế (CPTPP):"));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

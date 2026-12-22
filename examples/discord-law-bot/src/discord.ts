@@ -174,7 +174,7 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
         },
         {
           name: "cif_value",
-          description: "Trị giá CIF để ước tính thuế (VND hoặc USD)",
+          description: "Trị giá CIF (VND); với USD dùng query:calc <mã_HS> <CIF> <FTA> USD <tỷ_giá>",
           type: 10,
           required: false,
         },

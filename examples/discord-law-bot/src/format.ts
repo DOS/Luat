@@ -1441,19 +1441,36 @@ export function renderDiscordCommandResponse(
           )
         );
       }
-      const filteredRates = regime
+      const matchedRates = regime
         ? detail.rates.filter((r) => r.regime === regime)
         : detail.rates.slice(0, 12);
-      const displayRates =
-        filteredRates.length > 0 ? filteredRates : detail.rates.slice(0, 12);
-      if (displayRates.length > 0) {
+      if (regime && matchedRates.length === 0) {
+        fields.push(
+          makeField(
+            `Biểu thuế (${regime})`,
+            `ℹ️ Không có dữ liệu biểu thuế \`${regime}\` cho mã HS này.`
+          )
+        );
+        if (detail.rates.length > 0) {
+          fields.push(
+            makeField(
+              `Biểu thuế hiện có (${detail.rates.length} biểu thuế)`,
+              detail.rates.slice(0, 12).map(formatHsRateDiscordLine).join("\n")
+            )
+          );
+        }
+      } else if (matchedRates.length > 0) {
         fields.push(
           makeField(
             regime
               ? `Biểu thuế (${regime})`
               : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế)`,
-            displayRates.map(formatHsRateDiscordLine).join("\n")
+            matchedRates.map(formatHsRateDiscordLine).join("\n")
           )
+        );
+      } else {
+        fields.push(
+          makeField("Biểu thuế", "ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.")
         );
       }
       const linkParts = [

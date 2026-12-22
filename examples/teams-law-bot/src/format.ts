@@ -1716,20 +1716,42 @@ export function renderTeamsCommandCard(
           ],
         });
       }
-      const filteredRates = regime
+      const matchedRates = regime
         ? detail.rates.filter((r) => r.regime === regime)
         : detail.rates.slice(0, 12);
-      const displayRates =
-        filteredRates.length > 0 ? filteredRates : detail.rates.slice(0, 12);
-      if (displayRates.length > 0) {
+      if (regime && matchedRates.length === 0) {
+        body.push({
+          type: "TextBlock",
+          text: `ℹ️ Không có dữ liệu biểu thuế \`${regime}\` cho mã HS này.`,
+          wrap: true,
+          separator: true,
+        });
+        if (detail.rates.length > 0) {
+          body.push({
+            type: "TextBlock",
+            text: [
+              `**Biểu thuế hiện có (${detail.rates.length} biểu thuế):**`,
+              ...detail.rates.slice(0, 12).map(formatHsRateTeamsLine),
+            ].join("\n\n"),
+            wrap: true,
+          });
+        }
+      } else if (matchedRates.length > 0) {
         body.push({
           type: "TextBlock",
           text: [
             regime
               ? `**Biểu thuế (${regime}):**`
               : `**Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):**`,
-            ...displayRates.map(formatHsRateTeamsLine),
+            ...matchedRates.map(formatHsRateTeamsLine),
           ].join("\n\n"),
+          wrap: true,
+          separator: true,
+        });
+      } else {
+        body.push({
+          type: "TextBlock",
+          text: `ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`,
           wrap: true,
           separator: true,
         });

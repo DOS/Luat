@@ -893,7 +893,9 @@ function parsePositiveHsNumber(raw: string, maxValue: number): number | null {
     return null;
   }
   let normalized: string;
-  if (/^[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
+  if (/^[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?$/.test(trimmed)) {
+    normalized = trimmed.replaceAll(".", "").replace(",", ".");
+  } else if (/^[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll(",", "");
   } else if (/^[0-9]+(?:_[0-9]+)*(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll("_", "");
@@ -1077,7 +1079,24 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
     );
   }
 
-  if (HS_CODE_LIKE_TOKEN_RE.test(firstToken)) {
+  if (
+    tokens.length >= 2 &&
+    tokens.every((t) => /^[0-9]{2,4}$/.test(t))
+  ) {
+    const spacedHs = normalizeHsCodeInput(trimmed);
+    if (spacedHs) {
+      return { ok: true, mode: "detail", code: spacedHs };
+    }
+  }
+
+  const looksLikeLeadingNumberKeywordSearch =
+    tokens.length >= 2 &&
+    /^[0-9]+$/.test(firstToken) &&
+    !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
+    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase()) &&
+    (tokens.length >= 3 || firstToken.length < 4);
+
+  if (HS_CODE_LIKE_TOKEN_RE.test(firstToken) && !looksLikeLeadingNumberKeywordSearch) {
     const normalized = normalizeHsCodeInput(firstToken);
     if (!normalized) {
       return {
