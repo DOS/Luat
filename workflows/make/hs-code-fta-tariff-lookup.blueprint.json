@@ -138,6 +138,14 @@
             "value": "{{substring(trim(toString(1.q)); 0; 200)}}"
           },
           {
+            "name": "search_regime_qs",
+            "value": "&regime={{encodeURL(upper(trim(toString(1.regime))))}}"
+          },
+          {
+            "name": "search_as_of_qs",
+            "value": "&as_of={{encodeURL(trim(toString(1.as_of)))}}"
+          },
+          {
             "name": "disclaimer_en",
             "value": "Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing."
           },
@@ -302,7 +310,7 @@
                             "value": "application/json; charset=utf-8"
                           }
                         ],
-                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_rate_pct\": {{ifempty(4.data.import_duty_rate_pct; null)}}, \"import_duty_rate_text\": \"{{escapeJSON(ifempty(4.data.import_duty_rate_text; \"\"))}}\", \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"notes\": \"{{escapeJSON(ifempty(4.data.notes; \"\"))}}\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
                       },
                       "metadata": {
                         "designer": {
@@ -397,7 +405,7 @@
                 "useNewZLibDeCompress": true
               },
               "mapper": {
-                "url": "https://api.dos.ai/v1/law/hs-codes",
+                "url": "https://api.dos.ai/v1/law/hs-codes?q={{encodeURL(2.search_q)}}&limit=10{{if(2.regime_present = \"true\"; 2.search_regime_qs; emptystring)}}{{if(2.as_of_present = \"true\"; 2.search_as_of_qs; emptystring)}}",
                 "serializeUrl": false,
                 "method": "get",
                 "headers": [
@@ -410,24 +418,7 @@
                     "value": "application/json"
                   }
                 ],
-                "qs": [
-                  {
-                    "name": "q",
-                    "value": "{{2.search_q}}"
-                  },
-                  {
-                    "name": "regime",
-                    "value": "{{if(2.regime_present = \"true\"; 2.regime; emptystring)}}"
-                  },
-                  {
-                    "name": "as_of",
-                    "value": "{{if(2.as_of_present = \"true\"; trim(toString(1.as_of)); emptystring)}}"
-                  },
-                  {
-                    "name": "limit",
-                    "value": "10"
-                  }
-                ],
+                "qs": [],
                 "bodyType": "",
                 "parseResponse": true,
                 "shareCookies": false,

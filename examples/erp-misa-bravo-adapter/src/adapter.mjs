@@ -1401,14 +1401,13 @@ export function annotateCatalogItems(items) {
  * letters, slashes, and invalid digit lengths. Returns `null` if invalid.
  */
 export function normalizeHsCodeInput(raw) {
-  if (typeof raw !== "string" && typeof raw !== "number") {
+  if (typeof raw !== "string") {
     return null;
   }
-  const str = String(raw);
-  if (ASCII_CONTROL_RE.test(str)) {
+  if (ASCII_CONTROL_RE.test(raw)) {
     return null;
   }
-  const trimmed = str.trim();
+  const trimmed = raw.trim();
   if (
     trimmed.length === 0 ||
     trimmed.length > 20 ||

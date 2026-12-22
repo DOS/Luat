@@ -342,15 +342,22 @@ class DosLegalWatchWebhookController(http.Controller):
             except ValueError as exc:
                 raise ValueError(f"{name} must be an integer.") from exc
 
+        def _optional_str(name: str) -> str | None:
+            raw = kwargs.get(name)
+            if raw is None:
+                return None
+            trimmed = str(raw).strip()
+            return trimmed if trimmed else None
+
         try:
             page_val = _optional_int("page", 1)
             limit_val = _optional_int("limit", 20)
             result = bridge.search_hs_codes(
-                q=kwargs.get("q"),
-                chapter=kwargs.get("chapter"),
+                q=_optional_str("q"),
+                chapter=_optional_str("chapter"),
                 level=_optional_int("level"),
-                regime=kwargs.get("regime"),
-                as_of=kwargs.get("as_of"),
+                regime=_optional_str("regime"),
+                as_of=_optional_str("as_of"),
                 page=1 if page_val is None else page_val,
                 limit=20 if limit_val is None else limit_val,
             )
@@ -410,11 +417,18 @@ class DosLegalWatchWebhookController(http.Controller):
                 status=500,
             )
 
+        def _optional_str(name: str) -> str | None:
+            raw = kwargs.get(name)
+            if raw is None:
+                return None
+            trimmed = str(raw).strip()
+            return trimmed if trimmed else None
+
         try:
             result = bridge.get_hs_code_detail(
                 code,
-                regime=kwargs.get("regime"),
-                as_of=kwargs.get("as_of"),
+                regime=_optional_str("regime"),
+                as_of=_optional_str("as_of"),
             )
         except SsrfGuardError as exc:
             return request.make_json_response(

@@ -1951,20 +1951,39 @@ class OdooDosLawBridge:
         """
         normalized_code = normalize_hs_code(hs_code)
 
-        if (
-            isinstance(cif_value, bool)
-            or not isinstance(cif_value, (int, float))
-            or not math.isfinite(float(cif_value))
-            or float(cif_value) <= 0
-            or float(cif_value) > HS_MAX_CIF_VALUE
-        ):
-            raise ValueError(
-                "cif_value must be a finite positive number less than or equal to 1e15."
-            )
+        def _parse_bounded_float(
+            raw: Any,
+            *,
+            name: str,
+            min_val: float,
+            max_val: float,
+            exclusive_min: bool = False,
+        ) -> float:
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"{name} must be a finite number.")
+            try:
+                val = float(raw)
+            except OverflowError as exc:
+                raise ValueError(f"{name} exceeds supported numeric range.") from exc
+            if not math.isfinite(val):
+                raise ValueError(f"{name} must be a finite number.")
+            if (val <= min_val) if exclusive_min else (val < min_val):
+                raise ValueError(f"{name} must be {'greater than' if exclusive_min else 'at least'} {min_val}.")
+            if val > max_val:
+                raise ValueError(f"{name} must be at most {max_val}.")
+            return val
+
+        cif_float = _parse_bounded_float(
+            cif_value,
+            name="cif_value",
+            min_val=0.0,
+            max_val=HS_MAX_CIF_VALUE,
+            exclusive_min=True,
+        )
 
         body: dict[str, Any] = {
             "hs_code": normalized_code,
-            "cif_value": float(cif_value),
+            "cif_value": cif_float,
         }
 
         normalized_currency: str | None = None
@@ -1979,17 +1998,13 @@ class OdooDosLawBridge:
             body["currency"] = normalized_currency
 
         if exchange_rate_vnd is not None:
-            if (
-                isinstance(exchange_rate_vnd, bool)
-                or not isinstance(exchange_rate_vnd, (int, float))
-                or not math.isfinite(float(exchange_rate_vnd))
-                or float(exchange_rate_vnd) <= 0
-                or float(exchange_rate_vnd) > HS_MAX_EXCHANGE_RATE_VND
-            ):
-                raise ValueError(
-                    "exchange_rate_vnd must be a finite positive number less than or equal to 1e9."
-                )
-            body["exchange_rate_vnd"] = float(exchange_rate_vnd)
+            body["exchange_rate_vnd"] = _parse_bounded_float(
+                exchange_rate_vnd,
+                name="exchange_rate_vnd",
+                min_val=0.0,
+                max_val=HS_MAX_EXCHANGE_RATE_VND,
+                exclusive_min=True,
+            )
 
         if normalized_currency == "USD" and exchange_rate_vnd is None:
             raise ValueError("exchange_rate_vnd is required when currency is 'USD'.")
@@ -1998,26 +2013,20 @@ class OdooDosLawBridge:
             body["regime"] = validate_hs_regime(regime)
 
         if vat_rate_pct is not None:
-            if (
-                isinstance(vat_rate_pct, bool)
-                or not isinstance(vat_rate_pct, (int, float))
-                or not math.isfinite(float(vat_rate_pct))
-                or float(vat_rate_pct) < 0
-                or float(vat_rate_pct) > 100
-            ):
-                raise ValueError("vat_rate_pct must be a finite number between 0 and 100.")
-            body["vat_rate_pct"] = float(vat_rate_pct)
+            body["vat_rate_pct"] = _parse_bounded_float(
+                vat_rate_pct,
+                name="vat_rate_pct",
+                min_val=0.0,
+                max_val=100.0,
+            )
 
         if sct_rate_pct is not None:
-            if (
-                isinstance(sct_rate_pct, bool)
-                or not isinstance(sct_rate_pct, (int, float))
-                or not math.isfinite(float(sct_rate_pct))
-                or float(sct_rate_pct) < 0
-                or float(sct_rate_pct) > 500
-            ):
-                raise ValueError("sct_rate_pct must be a finite number between 0 and 500.")
-            body["sct_rate_pct"] = float(sct_rate_pct)
+            body["sct_rate_pct"] = _parse_bounded_float(
+                sct_rate_pct,
+                name="sct_rate_pct",
+                min_val=0.0,
+                max_val=500.0,
+            )
 
         if as_of is not None:
             body["as_of"] = _parse_iso_date(as_of, field_name="as_of").isoformat()

@@ -932,6 +932,12 @@ describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", ()
     assert.equal(missingFx.json.valid_input, false);
     assert.equal(missingFx.json.error_code, "MISSING_EXCHANGE_RATE");
 
+    const [badDate] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { hs_code: "09012110", as_of: "2026-02-31" } } },
+    });
+    assert.equal(badDate.json.valid_input, false);
+    assert.equal(badDate.json.error_code, "INVALID_AS_OF_DATE");
+
     // 3. Detail & search modes
     const [detRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: { json: { body: { hs_code: "0901.21.10", regime: "MFN" } } },
@@ -1007,13 +1013,13 @@ describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", ()
     assert.ok(modules.filter((m) => m.filter?.fallback === true).length >= 2);
 
     const calcMod = httpMods.find((m) => m.mapper?.url === "https://api.dos.ai/v1/law/hs-codes/calculate");
-    const searchMod = httpMods.find((m) => m.mapper?.url === "https://api.dos.ai/v1/law/hs-codes");
+    const searchMod = httpMods.find((m) => typeof m.mapper?.url === "string" && m.mapper.url.startsWith("https://api.dos.ai/v1/law/hs-codes?"));
     assert.ok(calcMod && searchMod);
     assert.ok(calcMod.mapper.data.includes("vat_clause"));
     assert.ok(calcMod.mapper.data.includes("sct_clause"));
     assert.ok(calcMod.mapper.data.includes("as_of_clause"));
-    const searchQsNames = searchMod.mapper.qs.map((q) => q.name);
-    assert.ok(searchQsNames.includes("as_of") && searchQsNames.includes("regime"));
+    assert.equal(searchMod.mapper.qs.length, 0, "Make search must not send blank regime/as_of in qs");
+    assert.ok(searchMod.mapper.url.includes("2.search_regime_qs") && searchMod.mapper.url.includes("2.search_as_of_qs"));
     const searchCondLefts = searchMod.filter.conditions[0].map((c) => c.a);
     assert.ok(searchCondLefts.includes("{{2.hs_code_present}}"));
     assert.ok(searchCondLefts.includes("{{2.cif_present}}"));
