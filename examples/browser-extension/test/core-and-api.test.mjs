@@ -6,21 +6,27 @@ import {
   BETA_API_BASE_URL,
   CURATED_CONTRACT_CATEGORIES,
   DEFAULT_API_BASE_URL,
+  HS_TARIFF_DISCLAIMERS,
+  HS_TARIFF_REGIMES,
   TEMPLATE_LANGUAGES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_SOURCE_TYPES,
   assertAllowedApiBaseUrl,
   classifyRiskGate,
+  detectHsCode8,
   detectSelectionIntent,
+  formatHsCodeDisplay,
   isAllowedApiBaseUrl,
   isConsolidatedVbhn,
   isOfficialPrecedentUrl,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
   isValidDocxDownloadPath,
+  isValidHsCode,
   isValidIsoDate,
   isValidTaxCode,
   isValidTemplateId,
+  normalizeHsCodeInput,
   partitionOperativeAndVbhn,
   redactSecrets,
   sanitizeOfficialGovDownloadUrl,
@@ -865,5 +871,168 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     );
     assert.equal(result.filename, "hop-dong-lao-dong.docx");
     assert.equal(result.requestId, "req-ext-docx-1");
+  });
+
+  test("HS Code 8-digit detection, zero MST/CCCD false positives, and HS & FTA Tariff REST v1 routes", async () => {
+    assert.ok(HS_TARIFF_REGIMES.includes("EVFTA"));
+    assert.ok(HS_TARIFF_REGIMES.includes("CPTPP"));
+    assert.ok(HS_TARIFF_DISCLAIMERS.en.includes("do NOT constitute legal, tax, customs, or professional advice"));
+    assert.ok(HS_TARIFF_DISCLAIMERS.vi.includes("KHÔNG phải tư vấn pháp lý, tư vấn thuế"));
+
+    // 8-digit HS detection (dotted, spaced, bare, prefixed)
+    assert.equal(detectHsCode8("0101.21.00"), "01012100");
+    assert.equal(detectHsCode8("8471.30.20"), "84713020");
+    assert.equal(detectHsCode8("84713020"), "84713020");
+    assert.equal(detectHsCode8("8471 30 20"), "84713020");
+    assert.equal(detectHsCode8("HS Code: 8471.30.20"), "84713020");
+    assert.equal(detectHsCode8("Mã HS: 0101.21.00"), "01012100");
+    assert.equal(formatHsCodeDisplay("84713020"), "8471.30.20");
+    assert.equal(normalizeHsCodeInput("8471.30"), "847130");
+    assert.equal(isValidHsCode("84"), true);
+    assert.equal(isValidHsCode("847130201"), false);
+
+    // Zero false positives against 10-digit MST, 10-3 branch MST, and 12-digit CCCD
+    assert.equal(detectHsCode8("0101234567"), null);
+    assert.equal(detectHsCode8("0101234567-001"), null);
+    assert.equal(detectHsCode8("001090012345"), null);
+    assert.equal(detectHsCode8("MST: 0101234567"), null);
+    assert.equal(detectSelectionIntent("0101234567").intent, "mst");
+    assert.equal(detectSelectionIntent("0101234567-001").intent, "mst");
+    assert.equal(detectSelectionIntent("001090012345").intent, "mst");
+    assert.deepEqual(detectSelectionIntent("  8471.30.20  "), {
+      intent: "hs_code",
+      normalized: "84713020",
+      raw: "  8471.30.20  ",
+    });
+    assert.equal(detectSelectionIntent("0101.21.00").intent, "hs_code");
+    assert.equal(detectSelectionIntent("84713020").intent, "hs_code");
+
+    // Loopback mock server for GET /hs-codes, GET /hs-codes/{code}, POST /hs-codes/calculate
+    const requests = [];
+    const srv = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+      });
+      req.on("end", () => {
+        const u = new URL(req.url, "http://127.0.0.1");
+        requests.push({ method: req.method, pathname: u.pathname, query: u.search, body: body ? JSON.parse(body) : null });
+        res.writeHead(200, { "Content-Type": "application/json", "X-Request-Id": "req-hs-1" });
+        if (req.method === "GET" && u.pathname === "/v1/law/hs-codes") {
+          return res.end(
+            JSON.stringify({
+              items: [
+                {
+                  code: "84713020",
+                  code_formatted: "8471.30.20",
+                  level: 8,
+                  chapter: "84",
+                  description_vi: "Máy tính xách tay",
+                  mfn_rate_pct: 0,
+                  best_fta_regime: "EVFTA",
+                  best_fta_rate_pct: 0,
+                  best_fta_co_form: "EUR.1",
+                  source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+                },
+              ],
+              total: 1,
+              page: 1,
+              limit: 20,
+              as_of: "2026-12-22",
+            })
+          );
+        }
+        if (req.method === "GET" && u.pathname === "/v1/law/hs-codes/84713020") {
+          return res.end(
+            JSON.stringify({
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              mfn_rate_pct: 0,
+              breadcrumb: [{ code: "84", code_formatted: "84", level: 2, description_vi: "Chương 84" }],
+              children: [],
+              rates: [
+                {
+                  id: "r1",
+                  hs_code: "84713020",
+                  regime: "EVFTA",
+                  rate_pct: 0,
+                  co_form: "EUR.1",
+                  source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+                  source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+                },
+              ],
+            })
+          );
+        }
+        if (req.method === "POST" && u.pathname === "/v1/law/hs-codes/calculate") {
+          return res.end(
+            JSON.stringify({
+              hs_code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              regime: "EVFTA",
+              co_form: "EUR.1",
+              as_of: "2026-12-22",
+              cif_value: 1000,
+              currency: "USD",
+              exchange_rate_vnd: 25400,
+              cif_value_vnd: 25400000,
+              import_duty_rate_pct: 0,
+              import_duty_vnd: 0,
+              sct_vnd: 0,
+              vat_rate_pct: 10,
+              vat_vnd: 2540000,
+              total_tax_vnd: 2540000,
+              landed_cost_vnd: 27940000,
+              source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+            })
+          );
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Not found" } }));
+      });
+    });
+
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const client = createDosLawExtensionClient({
+        baseUrl: `http://127.0.0.1:${srv.address().port}/v1/law`,
+        apiKey: "dos_sk_hs_ext_test_key",
+      });
+
+      const searchRes = await client.searchHsCodes({ q: "laptop", regime: "EVFTA", level: 8, asOf: "2026-12-22" });
+      assert.equal(searchRes.items.length, 1);
+      assert.equal(searchRes.items[0].sanitized_source_url, "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx");
+
+      const detailRes = await client.getHsCodeDetail("8471.30.20", { regime: "EVFTA" });
+      assert.equal(detailRes.code, "84713020");
+      assert.equal(detailRes.rates[0].regime, "EVFTA");
+
+      const calcRes = await client.calculateHsTariff({
+        hsCode: "8471.30.20",
+        cifValue: 1000,
+        currency: "USD",
+        exchangeRateVnd: 25400,
+        regime: "EVFTA",
+        sctRatePct: 150,
+        asOf: "2026-12-22",
+      });
+      assert.equal(calcRes.total_tax_vnd, 2540000);
+      assert.equal(calcRes.landed_cost_vnd, 27940000);
+
+      // Local validation rejects USD without exchange_rate_vnd, sct_rate_pct > 500, and invalid HS code
+      await assert.rejects(
+        () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, currency: "USD" }),
+        /exchange_rate_vnd is required/
+      );
+      await assert.rejects(
+        () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, sctRatePct: 500.1 }),
+        /sct_rate_pct must be a finite number between 0 and 500/
+      );
+      await assert.rejects(() => client.getHsCodeDetail("0101234567"), /Invalid hs_code/);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
   });
 });

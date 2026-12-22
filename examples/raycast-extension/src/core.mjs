@@ -1,12 +1,13 @@
 /**
  * Zero-dependency Node 22 ESM core for the DOS Legal Raycast Desktop Extension.
  *
- * Implements all 4 Raycast command backends against the canonical DOS Legal REST v1
+ * Implements all 5 Raycast command backends against the canonical DOS Legal REST v1
  * OpenAPI contract (`https://api.dos.ai/v1/law`):
  *   - `search-laws`       -> POST /search
  *   - `search-precedents` -> GET /case-law & GET /case-law/{slug}
  *   - `check-vendor-risk` -> POST /risk/lookup & POST /risk/invoice-check
  *   - `verify-citation`   -> POST /citations/verify
+ *   - `lookup-hs-tariff`  -> GET /hs-codes, GET /hs-codes/{code} & POST /hs-codes/calculate
  *
  * Security & Compliance Guarantees:
  *   - Strict HTTPS / loopback-only SSRF guard (`redirect: "error"`, blocks private/metadata IPs)
@@ -52,6 +53,73 @@ export const CASE_LAW_STATUSES = Object.freeze([
   "superseded",
   "revoked",
 ]);
+
+export const HS_TARIFF_REGIMES = Object.freeze([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_FTA_REGIMES = Object.freeze([
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_CODE_LEVELS = Object.freeze([2, 4, 6, 8]);
+export const HS_TARIFF_CURRENCIES = Object.freeze(["VND", "USD"]);
+
+export const HS_TARIFF_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin mã HS và ước tính thuế xuất nhập khẩu/FTA chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý, tư vấn thuế, tư vấn hải quan hay dịch vụ chuyên môn. Luôn đối chiếu biểu thuế Bộ Tài chính, quy tắc xuất xứ C/O và quyết định phân loại của Cơ quan Hải quan Việt Nam.",
+  en: "HS code and FTA tariff/duty estimates are for informational reference only and do NOT constitute legal, tax, customs, or professional advice. Always verify against current Ministry of Finance tariff decrees, C/O rules of origin, and official Vietnam Customs rulings.",
+});
+
+const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_LEVEL_SET = new Set(HS_CODE_LEVELS);
+const HS_TARIFF_CURRENCY_SET = new Set(HS_TARIFF_CURRENCIES);
+const MAX_HS_CODE_RAW_LENGTH = 16;
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
+const HS_CHAPTER_RE = /^\d{2}$/;
+const PREFIXED_TAX_CODE_RE =
+  /^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id))\s*[:#-]?\s*)(\d{10}(?:-\d{3})?|\d{12})$/i;
+const HS_8_DOTTED_RE = /^\d{4}\.\d{2}\.\d{2}$/;
+const HS_8_DOTTED_4_4_RE = /^\d{4}\.\d{4}$/;
+const HS_8_SPACED_RE = /^\d{4}\s\d{2}\s\d{2}$/;
+const HS_8_BARE_RE = /^\d{8}$/;
+const PREFIXED_HS_8_RE =
+  /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i;
 
 export const EFFECTIVENESS_LABELS = Object.freeze({
   effective: "Còn hiệu lực (Effective)",
@@ -1438,4 +1506,579 @@ export async function verifyCitationCommand(prefs, input) {
     items,
     markdown: lines.join("\n"),
   };
+}
+
+/* ============================================================================
+ * Command 5: Vietnam HS Code & FTA Tariff Lookup
+ * (`GET /hs-codes`, `GET /hs-codes/{code}`, `POST /hs-codes/calculate`)
+ * ============================================================================ */
+
+/**
+ * Normalizes a 2-, 4-, 6-, or 8-digit Vietnam HS code (accepting optional `.` or ASCII spaces).
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  return HS_CODE_NORMALIZED_RE.test(digits) ? digits : null;
+}
+
+export function isValidHsCode(raw) {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+export function isValidHsChapter(raw) {
+  return typeof raw === "string" && HS_CHAPTER_RE.test(raw.trim());
+}
+
+export function formatHsCodeDisplay(raw) {
+  const digits = normalizeHsCodeInput(raw);
+  if (!digits) {
+    return typeof raw === "string" ? raw.trim() : "";
+  }
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+  }
+  return digits;
+}
+
+/**
+ * Detects an 8-digit Vietnam HS code (e.g. `0101.21.00`, `8471.30.20`, `84713020`, `Mã HS: ...`).
+ * Strictly rejects 10-digit MST, 10-3 branch MST, and 12-digit CCCD values.
+ */
+export function detectHsCode8(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (
+    !normalized ||
+    MST_10_RE.test(normalized) ||
+    MST_10_3_RE.test(normalized) ||
+    CCCD_12_RE.test(normalized) ||
+    PREFIXED_TAX_CODE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  if (
+    HS_8_DOTTED_RE.test(normalized) ||
+    HS_8_DOTTED_4_4_RE.test(normalized) ||
+    HS_8_SPACED_RE.test(normalized) ||
+    HS_8_BARE_RE.test(normalized)
+  ) {
+    return normalized.replace(/[. ]+/g, "");
+  }
+  const prefixed = PREFIXED_HS_8_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].replace(/[. ]+/g, "");
+  }
+  return null;
+}
+
+function formatHsRateText(ratePct, rateText) {
+  if (typeof ratePct === "number" && Number.isFinite(ratePct)) {
+    return `${ratePct}%`;
+  }
+  if (typeof rateText === "string" && rateText.trim()) {
+    return rateText.trim();
+  }
+  return "N/A";
+}
+
+const VIETNAMESE_DOT_GROUPED_RE = /^\d{1,3}(?:\.\d{3})+$/;
+
+/**
+ * Parses a plain positive number string, rejecting thousand-separator grouping
+ * (including Vietnamese dot-grouped values such as `25.400`, `100.000`, `100.000.000`).
+ */
+export function parsePlainPositiveNumber(raw, fieldName = "number") {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (VIETNAMESE_DOT_GROUPED_RE.test(trimmed) || !/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${fieldName}: enter a plain positive number without thousand separators (e.g. 25400 instead of 25.400).`
+    );
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid ${fieldName}: must be a positive finite number.`);
+  }
+  return num;
+}
+
+function hsDisclaimerLines() {
+  return [
+    "",
+    "---",
+    `> **Disclaimer (EN):** ${HS_TARIFF_DISCLAIMERS.en}`,
+    `> **Miễn trừ trách nhiệm (VI):** ${HS_TARIFF_DISCLAIMERS.vi}`,
+  ];
+}
+
+export function formatHsSummaryItem(item) {
+  const code = String(item?.code ?? "");
+  const codeFormatted = String(item?.code_formatted ?? formatHsCodeDisplay(code));
+  const descVi = String(item?.description_vi ?? "");
+  const descEn = item?.description_en ? String(item.description_en) : "";
+  const mfn = formatHsRateText(item?.mfn_rate_pct, item?.mfn_rate_text);
+  const bestFta = item?.best_fta_regime
+    ? `${item.best_fta_regime} ${formatHsRateText(item.best_fta_rate_pct, item.best_fta_rate_text)}`
+    : "N/A";
+  const officialUrl = sanitizeExternalHttpsUrl(item?.source_url);
+
+  const lines = [
+    `# HS ${escapeMarkdownText(codeFormatted)}`,
+    "",
+    `- **Description (VI):** ${escapeMarkdownText(descVi || "N/A")}`,
+    ...(descEn ? [`- **Description (EN):** ${escapeMarkdownText(descEn)}`] : []),
+    `- **MFN Rate:** \`${mfn}\``,
+    `- **Best FTA:** \`${bestFta}\`${item?.best_fta_co_form ? ` (C/O: \`${item.best_fta_co_form}\`)` : ""}`,
+    ...(item?.source_doc_uri ? [`- **Decree Provenance:** \`${item.source_doc_uri}\``] : []),
+    ...(officialUrl ? [`- **Official Source:** [Open decree](${officialUrl})`] : []),
+    ...hsDisclaimerLines(),
+  ];
+
+  return {
+    id: code || codeFormatted,
+    code,
+    codeFormatted,
+    title: codeFormatted,
+    subtitle: descVi || descEn,
+    mfn,
+    bestFta,
+    officialUrl,
+    accessories: [
+      { text: `MFN ${mfn}` },
+      ...(item?.best_fta_regime ? [{ tag: bestFta }] : []),
+    ],
+    detailMarkdown: lines.join("\n"),
+  };
+}
+
+export function formatHsDetailMarkdown(detail) {
+  const summary = formatHsSummaryItem(detail);
+  let bestFtaLabel = summary.bestFta;
+  if (detail?.best_preferential_rate?.regime) {
+    const r = detail.best_preferential_rate;
+    const rateVal = formatHsRateText(r.rate_pct, r.rate_text);
+    const coPart = r.co_form ? ` (C/O: \`${r.co_form}\`)` : "";
+    bestFtaLabel = `${r.regime} ${rateVal}${coPart}`;
+  } else if (detail?.best_fta_regime && detail?.best_fta_co_form) {
+    bestFtaLabel = `${summary.bestFta} (C/O: \`${detail.best_fta_co_form}\`)`;
+  }
+  const lines = [
+    `# HS ${escapeMarkdownText(summary.codeFormatted)} — ${escapeMarkdownText(detail?.description_vi ?? "")}`,
+    "",
+    ...(detail?.description_en
+      ? [`- **Description (EN):** ${escapeMarkdownText(detail.description_en)}`]
+      : []),
+    `- **MFN Rate:** \`${summary.mfn}\``,
+    `- **Best FTA:** ${bestFtaLabel.includes("`") ? bestFtaLabel : `\`${bestFtaLabel}\``}`,
+    ...(detail?.source_doc_uri ? [`- **Decree Provenance:** \`${detail.source_doc_uri}\``] : []),
+    ...(summary.officialUrl ? [`- **Official Source:** [Open decree](${summary.officialUrl})`] : []),
+  ];
+
+  if (Array.isArray(detail?.breadcrumb) && detail.breadcrumb.length > 0) {
+    lines.push("", "## HS Hierarchy", "");
+    for (const crumb of detail.breadcrumb) {
+      lines.push(
+        `- \`${crumb.code_formatted ?? crumb.code}\`: ${escapeMarkdownText(crumb.description_vi ?? crumb.description_en ?? "")}`
+      );
+    }
+  }
+
+  if (Array.isArray(detail?.rates) && detail.rates.length > 0) {
+    lines.push("", "## Applicable Tariff Rates (MFN / FTA / VAT / SCT)", "");
+    for (const r of detail.rates) {
+      const rateStr = formatHsRateText(r.rate_pct, r.rate_text);
+      const quotaParts = [];
+      if (typeof r.in_quota_rate_pct === "number" && Number.isFinite(r.in_quota_rate_pct)) {
+        quotaParts.push(`in-quota \`${r.in_quota_rate_pct}%\``);
+      }
+      if (typeof r.out_quota_rate_pct === "number" && Number.isFinite(r.out_quota_rate_pct)) {
+        quotaParts.push(`out-quota \`${r.out_quota_rate_pct}%\``);
+      }
+      const quotaPart = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
+      const coPart = r.co_form ? ` · C/O: \`${r.co_form}\`` : "";
+      const docPart = r.source_doc_uri ? ` · \`${r.source_doc_uri}\`` : "";
+      const notesPart = typeof r.notes === "string" && r.notes.trim() ? ` — ${escapeMarkdownText(r.notes.trim())}` : "";
+      lines.push(`- **${r.regime}:** \`${rateStr}\`${quotaPart}${coPart}${docPart}${notesPart}`);
+    }
+  }
+
+  if (Array.isArray(detail?.children) && detail.children.length > 0) {
+    lines.push("", "## Child HS Subheadings", "");
+    for (const child of detail.children) {
+      const cCode = child.code_formatted ?? child.code ?? "";
+      const cDesc = escapeMarkdownText(child.description_vi ?? child.description_en ?? "");
+      const cMfn = formatHsRateText(child.mfn_rate_pct, child.mfn_rate_text);
+      const cFta = child.best_fta_regime
+        ? ` · Best FTA: \`${child.best_fta_regime} ${formatHsRateText(child.best_fta_rate_pct, child.best_fta_rate_text)}\``
+        : "";
+      lines.push(`- \`${cCode}\`: ${cDesc} (MFN: \`${cMfn}\`${cFta})`);
+    }
+  }
+
+  lines.push(...hsDisclaimerLines());
+  return lines.join("\n");
+}
+
+export function formatHsSearchMarkdown(items, total, asOf = null) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return ["# No matching HS codes found", ...hsDisclaimerLines()].join("\n");
+  }
+  const lines = [
+    `# Vietnam HS Code Search Results (Showing ${items.length} of ${total})`,
+    ...(asOf ? ["", `- **As Of:** \`${asOf}\``] : []),
+    "",
+  ];
+  for (const item of items) {
+    lines.push(
+      `- **\`${item.codeFormatted}\`** — ${escapeMarkdownText(item.subtitle || "N/A")} · MFN: \`${item.mfn}\` · Best FTA: \`${item.bestFta}\``
+    );
+  }
+  lines.push(...hsDisclaimerLines());
+  return lines.join("\n");
+}
+
+export function formatHsCalculateMarkdown(calc) {
+  const codeLabel = calc?.code_formatted ?? formatHsCodeDisplay(calc?.hs_code ?? "");
+  const lines = [
+    `# HS ${escapeMarkdownText(codeLabel)} Duty Estimate (${calc?.regime ?? "MFN"})`,
+    "",
+    ...(calc?.description_vi ? [`- **Goods:** ${escapeMarkdownText(calc.description_vi)}`] : []),
+    `- **Regime:** \`${calc?.regime ?? "N/A"}\`${calc?.co_form ? ` (C/O: \`${calc.co_form}\`)` : ""}`,
+    `- **As Of:** \`${calc?.as_of ?? "N/A"}\``,
+    `- **CIF Value (VND):** ${formatVnd(calc?.cif_value_vnd)}`,
+    `- **Import Duty:** ${formatVnd(calc?.import_duty_vnd)} (\`${formatHsRateText(calc?.import_duty_rate_pct, calc?.import_duty_rate_text)}\`)`,
+    ...(typeof calc?.sct_vnd === "number" && calc.sct_vnd > 0
+      ? [`- **SCT:** ${formatVnd(calc.sct_vnd)} (\`${formatHsRateText(calc.sct_rate_pct, null)}\`)`]
+      : []),
+    `- **VAT:** ${formatVnd(calc?.vat_vnd)} (\`${formatHsRateText(calc?.vat_rate_pct, calc?.vat_rate_text)}\`)`,
+    `- **Estimated Total Tax:** **${formatVnd(calc?.total_tax_vnd)}**`,
+    `- **Estimated Landed Cost:** **${formatVnd(calc?.landed_cost_vnd)}**`,
+    ...(calc?.source_doc_uri ? [`- **Decree Provenance:** \`${calc.source_doc_uri}\``] : []),
+    ...(calc?.notes ? ["", `> ${escapeMarkdownText(calc.notes)}`] : []),
+    ...hsDisclaimerLines(),
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Searches Vietnam HS codes (`GET /v1/law/hs-codes`).
+ */
+export async function searchHsCodesCommand(prefs, input = {}) {
+  const params = new URLSearchParams();
+  if (input?.q !== undefined && input.q !== "") {
+    const trimmedQ = String(input.q).trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+      throw new Error("HS search query q must be between 1 and 200 characters.");
+    }
+    params.set("q", trimmedQ);
+  }
+  if (input?.chapter !== undefined && input.chapter !== "") {
+    if (!isValidHsChapter(input.chapter)) {
+      throw new Error(`Invalid HS chapter "${input.chapter}": expected 2 digits (00..99).`);
+    }
+    params.set("chapter", String(input.chapter).trim());
+  }
+  if (input?.level !== undefined && input.level !== "") {
+    const lvl = Number(input.level);
+    if (!HS_CODE_LEVEL_SET.has(lvl)) {
+      throw new Error(`Invalid HS level "${input.level}": expected 2, 4, 6, or 8.`);
+    }
+    params.set("level", String(lvl));
+  }
+  if (input?.regime !== undefined && input.regime !== "") {
+    const regime = String(input.regime).trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(regime)) {
+      throw new Error(`Invalid HS tariff regime "${input.regime}".`);
+    }
+    params.set("regime", regime);
+  }
+  if (input?.as_of) {
+    params.set("as_of", assertIsoDate(input.as_of, "as_of"));
+  }
+  if (typeof input?.page === "number" && Number.isInteger(input.page)) {
+    params.set("page", String(Math.max(1, Math.min(200, input.page))));
+  }
+  if (typeof input?.limit === "number" && Number.isInteger(input.limit)) {
+    params.set("limit", String(Math.max(1, Math.min(50, input.limit))));
+  }
+
+  const qs = params.toString();
+  const res = await requestCanonicalJson({
+    baseUrl: prefs?.baseUrl,
+    apiKey: prefs?.dosApiKey,
+    method: "GET",
+    path: qs ? `/hs-codes?${qs}` : "/hs-codes",
+    timeoutMs: prefs?.timeoutMs,
+    fetchImpl: prefs?.fetchImpl,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: "search",
+      decision: "HOLD",
+      errorCode: res.errorCode,
+      errorMessage: res.errorMessage,
+      items: [],
+      total: 0,
+      disclaimers: HS_TARIFF_DISCLAIMERS,
+      markdown: [
+        "# HS Code Search Unavailable (Fail-Closed)",
+        "",
+        `> **Error (\`${res.errorCode}\`):** ${res.errorMessage}`,
+        ...hsDisclaimerLines(),
+      ].join("\n"),
+    };
+  }
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const items = rawItems.map(formatHsSummaryItem);
+  const total = Number(res.data?.total ?? items.length);
+  const asOf = res.data?.as_of ?? null;
+  return {
+    ok: true,
+    mode: "search",
+    decision: "ALLOW",
+    total,
+    asOf,
+    items,
+    disclaimers: HS_TARIFF_DISCLAIMERS,
+    markdown: formatHsSearchMarkdown(items, total, asOf),
+  };
+}
+
+/**
+ * Fetches full Vietnam HS code detail & MFN/FTA/VAT/SCT rates (`GET /v1/law/hs-codes/{code}`).
+ */
+export async function getHsCodeDetailCommand(prefs, rawCode, options = {}) {
+  const normalizedCode = detectHsCode8(rawCode) ?? normalizeHsCodeInput(rawCode);
+  if (!normalizedCode) {
+    throw new Error(
+      `Invalid HS code "${String(rawCode ?? "")}": expected 2, 4, 6, or 8 ASCII digits (e.g., 8471.30.20).`
+    );
+  }
+  const params = new URLSearchParams();
+  if (options?.regime) {
+    const regime = String(options.regime).trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(regime)) {
+      throw new Error(`Invalid HS tariff regime "${options.regime}".`);
+    }
+    params.set("regime", regime);
+  }
+  if (options?.as_of) {
+    params.set("as_of", assertIsoDate(options.as_of, "as_of"));
+  }
+  const qs = params.toString();
+  const res = await requestCanonicalJson({
+    baseUrl: prefs?.baseUrl,
+    apiKey: prefs?.dosApiKey,
+    method: "GET",
+    path: qs
+      ? `/hs-codes/${encodeURIComponent(normalizedCode)}?${qs}`
+      : `/hs-codes/${encodeURIComponent(normalizedCode)}`,
+    timeoutMs: prefs?.timeoutMs,
+    fetchImpl: prefs?.fetchImpl,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: "detail",
+      decision: "HOLD",
+      errorCode: res.errorCode,
+      errorMessage: res.errorMessage,
+      detail: null,
+      disclaimers: HS_TARIFF_DISCLAIMERS,
+      markdown: [
+        "# HS Code Detail Unavailable (Fail-Closed)",
+        "",
+        `> **Error (\`${res.errorCode}\`):** ${res.errorMessage}`,
+        ...hsDisclaimerLines(),
+      ].join("\n"),
+    };
+  }
+
+  return {
+    ok: true,
+    mode: "detail",
+    decision: "ALLOW",
+    detail: res.data,
+    disclaimers: HS_TARIFF_DISCLAIMERS,
+    markdown: formatHsDetailMarkdown(res.data),
+  };
+}
+
+/**
+ * Calculates Vietnam import duty, SCT, VAT, and landed cost (`POST /v1/law/hs-codes/calculate`).
+ */
+export async function calculateHsTariffCommand(prefs, input) {
+  const hsCode = detectHsCode8(input?.hs_code) ?? normalizeHsCodeInput(input?.hs_code);
+  if (!hsCode) {
+    throw new Error("calculateHsTariffCommand requires a valid 2-, 4-, 6-, or 8-digit hs_code.");
+  }
+  const cifValue = input?.cif_value;
+  if (
+    typeof cifValue !== "number" ||
+    !Number.isFinite(cifValue) ||
+    cifValue <= 0 ||
+    cifValue > 1e15
+  ) {
+    throw new Error("cif_value must be a finite positive number (<= 1e15).");
+  }
+
+  const payload = { hs_code: hsCode, cif_value: cifValue };
+  if (input?.currency !== undefined && input.currency !== "") {
+    const currency = String(input.currency).trim().toUpperCase();
+    if (!HS_TARIFF_CURRENCY_SET.has(currency)) {
+      throw new Error(`Invalid currency "${input.currency}": expected VND or USD.`);
+    }
+    payload.currency = currency;
+  }
+  if (input?.exchange_rate_vnd !== undefined && input.exchange_rate_vnd !== "") {
+    if (
+      typeof input.exchange_rate_vnd !== "number" ||
+      !Number.isFinite(input.exchange_rate_vnd) ||
+      input.exchange_rate_vnd <= 0 ||
+      input.exchange_rate_vnd > 1e9
+    ) {
+      throw new Error("exchange_rate_vnd must be a finite positive number (<= 1e9).");
+    }
+    payload.exchange_rate_vnd = input.exchange_rate_vnd;
+  }
+  if (payload.currency === "USD" && payload.exchange_rate_vnd === undefined) {
+    throw new Error("exchange_rate_vnd is required when currency is 'USD'.");
+  }
+  if (input?.regime !== undefined && input.regime !== "") {
+    const regime = String(input.regime).trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(regime)) {
+      throw new Error(`Invalid HS tariff regime "${input.regime}".`);
+    }
+    payload.regime = regime;
+  }
+  if (input?.vat_rate_pct !== undefined && input.vat_rate_pct !== "") {
+    if (
+      typeof input.vat_rate_pct !== "number" ||
+      !Number.isFinite(input.vat_rate_pct) ||
+      input.vat_rate_pct < 0 ||
+      input.vat_rate_pct > 100
+    ) {
+      throw new Error("vat_rate_pct must be between 0 and 100.");
+    }
+    payload.vat_rate_pct = input.vat_rate_pct;
+  }
+  if (input?.sct_rate_pct !== undefined && input.sct_rate_pct !== "") {
+    if (
+      typeof input.sct_rate_pct !== "number" ||
+      !Number.isFinite(input.sct_rate_pct) ||
+      input.sct_rate_pct < 0 ||
+      input.sct_rate_pct > 500
+    ) {
+      throw new Error("sct_rate_pct must be between 0 and 500.");
+    }
+    payload.sct_rate_pct = input.sct_rate_pct;
+  }
+  if (input?.as_of) {
+    payload.as_of = assertIsoDate(input.as_of, "as_of");
+  }
+
+  const res = await requestCanonicalJson({
+    baseUrl: prefs?.baseUrl,
+    apiKey: prefs?.dosApiKey,
+    method: "POST",
+    path: "/hs-codes/calculate",
+    body: payload,
+    timeoutMs: prefs?.timeoutMs,
+    fetchImpl: prefs?.fetchImpl,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: "calculate",
+      decision: "HOLD",
+      errorCode: res.errorCode,
+      errorMessage: res.errorMessage,
+      calculation: null,
+      disclaimers: HS_TARIFF_DISCLAIMERS,
+      markdown: [
+        "# HS Tariff Calculation Unavailable (Fail-Closed)",
+        "",
+        `> **Error (\`${res.errorCode}\`):** ${res.errorMessage}`,
+        ...hsDisclaimerLines(),
+      ].join("\n"),
+    };
+  }
+
+  return {
+    ok: true,
+    mode: "calculate",
+    decision: "ALLOW",
+    calculation: res.data,
+    disclaimers: HS_TARIFF_DISCLAIMERS,
+    markdown: formatHsCalculateMarkdown(res.data),
+  };
+}
+
+/**
+ * Unified `lookup-hs-tariff` command:
+ * - Routes to `POST /hs-codes/calculate` when `cif_value` is provided.
+ * - Routes to `GET /hs-codes/{code}` when `query` / `hs_code` is a valid HS code (including 8-digit detection).
+ * - Routes to `GET /hs-codes` for product keyword searches.
+ */
+export async function lookupHsTariffCommand(prefs, input = {}) {
+  const rawQuery = String(input?.hs_code ?? input?.query ?? "").trim();
+  if (!rawQuery) {
+    throw new Error("lookupHsTariffCommand requires a non-empty hs_code or query.");
+  }
+
+  if (
+    input?.cif_value !== undefined &&
+    input?.cif_value !== null &&
+    input?.cif_value !== ""
+  ) {
+    return calculateHsTariffCommand(prefs, {
+      ...input,
+      hs_code: rawQuery,
+    });
+  }
+
+  const detectedCode = detectHsCode8(rawQuery) ?? normalizeHsCodeInput(rawQuery);
+  if (detectedCode) {
+    return getHsCodeDetailCommand(prefs, detectedCode, {
+      regime: input?.regime,
+      as_of: input?.as_of,
+    });
+  }
+
+  return searchHsCodesCommand(prefs, {
+    q: rawQuery,
+    chapter: input?.chapter,
+    level: input?.level,
+    regime: input?.regime,
+    as_of: input?.as_of,
+    page: input?.page,
+    limit: input?.limit,
+  });
 }

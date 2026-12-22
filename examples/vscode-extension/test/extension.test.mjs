@@ -7,8 +7,11 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_BASE_URL,
+  HS_TARIFF_DISCLAIMERS,
   createDosLawClient,
+  detectHsCode8,
   extractCanonicalUris,
+  extractHsCodes,
   isAllowedEndpointUrl,
   isConsolidatedLegalDocRef,
   isValidPrecedentSourceUrl,
@@ -271,7 +274,7 @@ function createMockDocument(uri, text, languageId = "markdown") {
 }
 
 describe("VS Code Extension manifest & static hygiene", () => {
-  it("validates package.json manifest, 4 commands, baseUrl default, and zero runtime deps", () => {
+  it("validates package.json manifest, 5 commands, baseUrl default, and zero runtime deps", () => {
     const pkg = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.version, "0.35.0");
     assert.ok(pkg.engines?.vscode, "engines.vscode must be set");
@@ -284,6 +287,7 @@ describe("VS Code Extension manifest & static hygiene", () => {
       "dosLaw.searchPrecedents",
       "dosLaw.verifySelection",
       "dosLaw.checkEffectiveness",
+      "dosLaw.lookupHsTariff",
     ]);
 
     const props = pkg.contributes.configuration.properties;
@@ -722,6 +726,73 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes") {
+        sendJson(200, {
+          items: [
+            {
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              level: 8,
+              chapter: "84",
+              description_vi: "Máy tính xách tay",
+              description_en: "Laptops",
+              mfn_rate_pct: 0,
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+              best_fta_co_form: "EUR.1",
+            },
+          ],
+          total: 1,
+          page: 1,
+          limit: 10,
+          as_of: "2026-12-22",
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/84713020") {
+        sendJson(200, {
+          code: "84713020",
+          code_formatted: "8471.30.20",
+          level: 8,
+          chapter: "84",
+          description_vi: "Máy tính xách tay",
+          description_en: "Laptops",
+          mfn_rate_pct: 0,
+          best_preferential_rate: { regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+          breadcrumb: [{ code: "84", code_formatted: "84", level: 2, description_vi: "Chương 84" }],
+          children: [],
+          rates: [
+            { id: "r1", hs_code: "84713020", regime: "MFN", rate_pct: 0, co_form: null },
+            { id: "r2", hs_code: "84713020", regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+          ],
+        });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+        sendJson(200, {
+          hs_code: body.hs_code,
+          code_formatted: "8471.30.20",
+          description_vi: "Máy tính xách tay",
+          regime: body.regime || "EVFTA",
+          co_form: "EUR.1",
+          as_of: body.as_of || "2026-12-22",
+          cif_value: body.cif_value,
+          currency: body.currency || "VND",
+          exchange_rate_vnd: body.exchange_rate_vnd ?? null,
+          cif_value_vnd: body.currency === "USD" ? body.cif_value * body.exchange_rate_vnd : body.cif_value,
+          import_duty_rate_pct: 0,
+          import_duty_vnd: 0,
+          sct_vnd: 0,
+          vat_rate_pct: 10,
+          vat_vnd: 10000000,
+          total_tax_vnd: 10000000,
+          landed_cost_vnd: 110000000,
+        });
+        return;
+      }
+
       sendJson(404, { error: { code: "NOT_FOUND", message: "Route not found" } });
     });
 
@@ -958,5 +1029,82 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined, "401 must clear invalid key");
     assert.ok(host.notifications.error.some((m) => m.includes("HTTP 401")));
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+
+  it("detects 8-digit HS codes without MST/CCCD false positives and runs dosLaw.lookupHsTariff + HS HoverProvider", async () => {
+    assert.equal(detectHsCode8("0101.21.00"), "01012100");
+    assert.equal(detectHsCode8("84713020"), "84713020");
+    assert.equal(detectHsCode8("0101234567"), null);
+    assert.equal(detectHsCode8("0101234567-001"), null);
+    assert.equal(detectHsCode8("001090012345"), null);
+
+    const docText = [
+      "Import laptop HS 8471.30.20 under EVFTA.",
+      "End of sentence: Mã HS 8471.30.20.",
+      "Seller MST 0101234567 and branch 0101234567-001 and CCCD 001090012345.",
+      "Compact date 20261222 and URI vn/luat/2020/59-2020-qh14.",
+    ].join("\n");
+    const extracted = extractHsCodes(docText);
+    assert.equal(extracted.length, 2);
+    assert.equal(extracted[0].code, "84713020");
+    assert.equal(extracted[0].formatted, "8471.30.20");
+    assert.equal(extracted[1].code, "84713020");
+    assert.equal(extracted[1].line, 1);
+
+    // ReDoS regression: long whitespace after "hs" must finish quickly with zero matches
+    const t0 = Date.now();
+    assert.deepEqual(extractHsCodes(`hs${" ".repeat(10_000)}no-digits`), []);
+    assert.ok(Date.now() - t0 < 200, "extractHsCodes must not backtrack catastrophically on whitespace");
+
+    const doc = createMockDocument("file:///customs.md", docText);
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    await activate(host.context, host.vscodeApi);
+
+    // Offline hover before API key
+    const hoverProvider = host.hoverProviders[0].provider;
+    const offlineHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 18));
+    assert.ok(offlineHover.contents.value.includes("8471.30.20"));
+    assert.ok(offlineHover.contents.value.includes(HS_TARIFF_DISCLAIMERS.en));
+    assert.ok(offlineHover.contents.value.includes(HS_TARIFF_DISCLAIMERS.vi));
+
+    // Store API key and verify live hover + all 3 command modes
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const liveHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 18));
+    assert.ok(liveHover.contents.value.includes("EVFTA"));
+    assert.ok(liveHover.contents.value.includes("EUR.1"));
+
+    const detailRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupHsTariff", {
+      hsCode: "8471.30.20",
+      regime: "EVFTA",
+    });
+    assert.equal(detailRes.mode, "detail");
+    assert.equal(detailRes.detail.code, "84713020");
+    assert.ok(host.outputLines.some((l) => l.includes("MFN=0%") && l.includes("EVFTA 0%")));
+    assert.ok(host.outputLines.some((l) => l.includes("[EVFTA]") && l.includes("EUR.1")));
+    assert.ok(host.notifications.info.some((m) => m.includes("MFN: 0%") && m.includes("EVFTA 0%")));
+
+    const searchRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupHsTariff", {
+      query: "laptop",
+    });
+    assert.equal(searchRes.mode, "search");
+    assert.equal(searchRes.searchResult.items.length, 1);
+    assert.ok(host.outputLines.some((l) => l.includes("8471.30.20") && l.includes("MFN: 0%")));
+
+    const calcRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupHsTariff", {
+      hsCode: "8471.30.20",
+      cifValue: 100000000,
+      currency: "VND",
+      regime: "EVFTA",
+      sctRatePct: 150,
+    });
+    assert.equal(calcRes.mode, "calculate");
+    assert.equal(calcRes.calculation.landed_cost_vnd, 110000000);
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+
+    const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    await assert.rejects(
+      () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, sctRatePct: 500.1 }),
+      /sct_rate_pct must be between 0 and 500/
+    );
   });
 });

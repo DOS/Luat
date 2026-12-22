@@ -252,7 +252,7 @@ describe("service-worker.mjs — static MV3 hygiene", () => {
 });
 
 describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
-  it("onInstalled sets openPanelOnActionClick: true and registers 5 selection context menus", async () => {
+  it("onInstalled sets openPanelOnActionClick: true and registers 6 selection context menus", async () => {
     const { chromeApi, listeners, calls } = createMockChrome();
     registerServiceWorker(chromeApi);
 
@@ -261,7 +261,7 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
 
     assert.deepEqual(calls.setPanelBehavior, [{ openPanelOnActionClick: true }]);
     assert.equal(calls.contextMenusRemoveAll, 1);
-    assert.equal(calls.contextMenusCreate.length, 5);
+    assert.equal(calls.contextMenusCreate.length, 6);
     assert.deepEqual(
       calls.contextMenusCreate.map((m) => m.id),
       CONTEXT_MENU_ITEMS.map((m) => m.id),
@@ -658,5 +658,78 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(badRes.response.ok, false);
     assert.match(badRes.response.error, /Invalid curated template id/);
+  });
+
+  it("auto-routes 8-digit HS code lookups and tariff calculations over MV3 messaging", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        if (url.endsWith("/hs-codes/calculate")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-hs-calc" }),
+            async text() {
+              return JSON.stringify({
+                hs_code: "84713020",
+                code_formatted: "8471.30.20",
+                regime: "EVFTA",
+                cif_value_vnd: 100000000,
+                import_duty_vnd: 0,
+                vat_vnd: 10000000,
+                total_tax_vnd: 10000000,
+                landed_cost_vnd: 110000000,
+              });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-hs-detail" }),
+          async text() {
+            return JSON.stringify({
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              rates: [{ regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" }],
+            });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_hs_key",
+    });
+
+    const autoHs = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      query: "8471.30.20",
+      mode: "dos-law-auto",
+    });
+    assert.equal(autoHs.response.ok, true);
+    assert.equal(autoHs.response.data.code, "84713020");
+    assert.equal(fetchCalls[0].url, "https://api.dos.ai/v1/law/hs-codes/84713020");
+    assert.equal(fetchCalls[0].init.redirect, "error");
+
+    const calcHs = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      tab: "hs",
+      action: "hs_calculate",
+      query: "8471.30.20",
+      regime: "EVFTA",
+      cifValue: 100000000,
+      currency: "VND",
+    });
+    assert.equal(calcHs.response.ok, true);
+    assert.equal(calcHs.response.data.landed_cost_vnd, 110000000);
+    assert.equal(fetchCalls[1].url, "https://api.dos.ai/v1/law/hs-codes/calculate");
+    assert.equal(fetchCalls[1].init.method, "POST");
   });
 });

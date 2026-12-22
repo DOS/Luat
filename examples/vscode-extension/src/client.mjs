@@ -7,12 +7,85 @@
  * - GET  /v1/law/case-law/{slug}
  * - POST /v1/law/citations/verify
  * - POST /v1/law/effectiveness
+ * - GET  /v1/law/hs-codes
+ * - GET  /v1/law/hs-codes/{code}
+ * - POST /v1/law/hs-codes/calculate
  */
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 export const ALLOWED_HTTPS_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
 export const PRECEDENT_URL_PREFIX = "https://anle.toaan.gov.vn/";
 export const DEFAULT_TIMEOUT_MS = 15_000;
+
+export const HS_TARIFF_REGIMES = Object.freeze([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_FTA_REGIMES = Object.freeze([
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_CODE_LEVELS = Object.freeze([2, 4, 6, 8]);
+export const HS_TARIFF_CURRENCIES = Object.freeze(["VND", "USD"]);
+
+export const HS_TARIFF_DISCLAIMERS = Object.freeze({
+  vi: "Lưu ý miễn trừ trách nhiệm: Thông tin mã HS và ước tính thuế xuất nhập khẩu/FTA chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý, tư vấn thuế, tư vấn hải quan hay dịch vụ chuyên môn. Luôn đối chiếu biểu thuế Bộ Tài chính và quyết định phân loại của Cơ quan Hải quan.",
+  en: "Disclaimer: HS code and FTA tariff/duty estimates are for informational reference only and do NOT constitute legal, tax, customs, or professional advice. Always verify against current Ministry of Finance decrees and official Vietnam Customs rulings.",
+});
+
+const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_LEVEL_SET = new Set(HS_CODE_LEVELS);
+const HS_TARIFF_CURRENCY_SET = new Set(HS_TARIFF_CURRENCIES);
+const MAX_HS_CODE_RAW_LENGTH = 16;
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
+const HS_CHAPTER_RE = /^\d{2}$/;
+const TAX_CODE_RE = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
+const PREFIXED_TAX_CODE_RE =
+  /^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id))\s*[:#-]?\s*)(\d{10}(?:-\d{3})?|\d{12})$/i;
+const HS_8_DOTTED_RE = /^\d{4}\.\d{2}\.\d{2}$/;
+const HS_8_DOTTED_4_4_RE = /^\d{4}\.\d{4}$/;
+const HS_8_SPACED_RE = /^\d{4}\s\d{2}\s\d{2}$/;
+const HS_8_BARE_RE = /^\d{8}$/;
+const PREFIXED_HS_8_RE =
+  /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i;
+const HS_8_INLINE_RE =
+  /(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?hs|hs(?:\s{1,3}code)?)(?:\s{0,2}[:#-])?\s{1,3})?(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{8})/gi;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CASE_LAW_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -294,6 +367,167 @@ export function extractCanonicalUris(text) {
       valid: validation.valid,
       docType: validation.docType ?? null,
       error: validation.error,
+    });
+  }
+  return results;
+}
+
+/**
+ * Normalizes a 2-, 4-, 6-, or 8-digit Vietnam HS code (accepting optional `.` or ASCII spaces).
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  return HS_CODE_NORMALIZED_RE.test(digits) ? digits : null;
+}
+
+export function isValidHsCode(raw) {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+export function isValidHsChapter(raw) {
+  return typeof raw === "string" && HS_CHAPTER_RE.test(raw.trim());
+}
+
+export function isValidHsTariffRegime(raw) {
+  return typeof raw === "string" && HS_TARIFF_REGIME_SET.has(raw);
+}
+
+export function isValidHsTariffCurrency(raw) {
+  return typeof raw === "string" && HS_TARIFF_CURRENCY_SET.has(raw);
+}
+
+export function formatHsCodeDisplay(raw) {
+  const digits = normalizeHsCodeInput(raw);
+  if (!digits) {
+    return typeof raw === "string" ? raw.trim() : "";
+  }
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+  }
+  return digits;
+}
+
+/**
+ * Detects an 8-digit Vietnam HS code from standalone text, strictly rejecting
+ * 10-digit MST, 10-3 branch MST, and 12-digit CCCD values.
+ */
+export function detectHsCode8(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (!normalized || TAX_CODE_RE.test(normalized) || PREFIXED_TAX_CODE_RE.test(normalized)) {
+    return null;
+  }
+  if (
+    HS_8_DOTTED_RE.test(normalized) ||
+    HS_8_DOTTED_4_4_RE.test(normalized) ||
+    HS_8_SPACED_RE.test(normalized) ||
+    HS_8_BARE_RE.test(normalized)
+  ) {
+    return normalized.replace(/[. ]+/g, "");
+  }
+  const prefixed = PREFIXED_HS_8_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].replace(/[. ]+/g, "");
+  }
+  return null;
+}
+
+function isHsBoundaryChar(ch) {
+  if (!ch) return false;
+  if (ch === "/" || ch === "-" || ch === "_") return true;
+  return /[\p{L}\p{N}\p{M}]/u.test(ch);
+}
+
+function isCompactIsoCalendarDate(digits8) {
+  if (!/^(?:19|20|21)\d{6}$/.test(digits8)) {
+    return false;
+  }
+  const iso = `${digits8.slice(0, 4)}-${digits8.slice(4, 6)}-${digits8.slice(6, 8)}`;
+  return isValidIsoDate(iso);
+}
+
+/**
+ * Extracts 8-digit Vietnam HS code occurrences from Markdown/plaintext with 0-based line/character offsets.
+ * Enforces strict boundaries so 10-digit MST, 10-3 branch MST, 12-digit CCCD, compact YYYYMMDD dates,
+ * and Canonical URIs never false-positive, while allowing end-of-sentence punctuation (e.g. `8471.30.20.`).
+ */
+export function extractHsCodes(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return [];
+  }
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      lineStarts.push(i + 1);
+    }
+  }
+  const getLineCol = (offset) => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= offset) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return { line: hi, character: offset - lineStarts[hi] };
+  };
+
+  const results = [];
+  HS_8_INLINE_RE.lastIndex = 0;
+  let match;
+  while ((match = HS_8_INLINE_RE.exec(text)) !== null) {
+    const start = match.index;
+    const raw = match[0];
+    const end = start + raw.length;
+    const prevChar = text[start - 1];
+    const nextChar = text[end];
+    if (isHsBoundaryChar(prevChar) || isHsBoundaryChar(nextChar)) {
+      continue;
+    }
+    if (prevChar === "." && /\d/.test(text[start - 2] ?? "")) {
+      continue;
+    }
+    if (nextChar === "." && /\d/.test(text[end + 1] ?? "")) {
+      continue;
+    }
+    const digits = match[1].replace(/[. ]+/g, "");
+    if (!HS_8_BARE_RE.test(digits)) {
+      continue;
+    }
+    // Exclude unprefixed compact/dotted YYYYMMDD calendar dates (e.g. 20261222, 2026.12.22) in prose
+    const isUnprefixed = raw === match[1];
+    if (isUnprefixed && isCompactIsoCalendarDate(digits)) {
+      continue;
+    }
+    const startPos = getLineCol(start);
+    const endPos = getLineCol(end);
+    results.push({
+      raw,
+      code: digits,
+      formatted: formatHsCodeDisplay(digits),
+      start,
+      end,
+      line: startPos.line,
+      character: startPos.character,
+      endLine: endPos.line,
+      endCharacter: endPos.character,
     });
   }
   return results;
@@ -650,6 +884,150 @@ export function createDosLawClient({
           as_of_date: asOfDate,
         },
       });
+    },
+
+    /**
+     * GET /v1/law/hs-codes
+     */
+    async searchHsCodes(params = {}) {
+      const query = {};
+      if (params.q !== undefined && params.q !== null && params.q !== "") {
+        const trimmedQ = typeof params.q === "string" ? params.q.trim() : "";
+        if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+          throw new Error("searchHsCodes q must be between 1 and 200 characters.");
+        }
+        query.q = trimmedQ;
+      }
+      if (params.chapter !== undefined && params.chapter !== null && params.chapter !== "") {
+        if (!isValidHsChapter(params.chapter)) {
+          throw new Error(`Invalid HS chapter "${params.chapter}": expected 2 digits (00..99).`);
+        }
+        query.chapter = params.chapter.trim();
+      }
+      if (params.level !== undefined && params.level !== null && params.level !== "") {
+        const lvl = Number(params.level);
+        if (!HS_CODE_LEVEL_SET.has(lvl)) {
+          throw new Error(`Invalid HS level "${params.level}": expected 2, 4, 6, or 8.`);
+        }
+        query.level = lvl;
+      }
+      if (params.regime !== undefined && params.regime !== null && params.regime !== "") {
+        const regime = String(params.regime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid HS tariff regime "${params.regime}".`);
+        }
+        query.regime = regime;
+      }
+      const asOf = params.asOf ?? params.as_of;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of = asOf;
+      }
+      if (Number.isInteger(params.page) && params.page >= 1 && params.page <= 200) {
+        query.page = params.page;
+      }
+      if (Number.isInteger(params.limit) && params.limit >= 1 && params.limit <= 50) {
+        query.limit = params.limit;
+      }
+      return requestJson("GET", "/hs-codes", { query });
+    },
+
+    /**
+     * GET /v1/law/hs-codes/{code}
+     */
+    async getHsCodeDetail(code, params = {}) {
+      const normalizedCode = normalizeHsCodeInput(code);
+      if (!normalizedCode) {
+        throw new Error(
+          `Invalid HS code "${String(code ?? "")}": expected 2, 4, 6, or 8 ASCII digits.`
+        );
+      }
+      const query = {};
+      if (params.regime !== undefined && params.regime !== null && params.regime !== "") {
+        const regime = String(params.regime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid HS tariff regime "${params.regime}".`);
+        }
+        query.regime = regime;
+      }
+      const asOf = params.asOf ?? params.as_of;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of = asOf;
+      }
+      return requestJson("GET", `/hs-codes/${encodeURIComponent(normalizedCode)}`, { query });
+    },
+
+    /**
+     * POST /v1/law/hs-codes/calculate
+     */
+    async calculateHsTariff(params) {
+      const hsCode = normalizeHsCodeInput(params?.hsCode ?? params?.hs_code ?? params?.code);
+      if (!hsCode) {
+        throw new Error("calculateHsTariff requires a valid 2-, 4-, 6-, or 8-digit HS code.");
+      }
+      const cifValue = params?.cifValue ?? params?.cif_value;
+      if (
+        typeof cifValue !== "number" ||
+        !Number.isFinite(cifValue) ||
+        cifValue <= 0 ||
+        cifValue > 1e15
+      ) {
+        throw new Error("cif_value must be a finite positive number (<= 1e15).");
+      }
+      const payload = { hs_code: hsCode, cif_value: cifValue };
+      const rawCurrency = params?.currency;
+      if (rawCurrency !== undefined && rawCurrency !== null && rawCurrency !== "") {
+        const currency = String(rawCurrency).trim().toUpperCase();
+        if (!isValidHsTariffCurrency(currency)) {
+          throw new Error(`Invalid currency "${rawCurrency}": expected VND or USD.`);
+        }
+        payload.currency = currency;
+      }
+      const fx = params?.exchangeRateVnd ?? params?.exchange_rate_vnd;
+      if (fx !== undefined && fx !== null && fx !== "") {
+        if (typeof fx !== "number" || !Number.isFinite(fx) || fx <= 0 || fx > 1e9) {
+          throw new Error("exchange_rate_vnd must be a finite positive number (<= 1e9).");
+        }
+        payload.exchange_rate_vnd = fx;
+      }
+      if (payload.currency === "USD" && payload.exchange_rate_vnd === undefined) {
+        throw new Error("exchange_rate_vnd is required when currency is 'USD'.");
+      }
+      const rawRegime = params?.regime;
+      if (rawRegime !== undefined && rawRegime !== null && rawRegime !== "") {
+        const regime = String(rawRegime).trim().toUpperCase();
+        if (!isValidHsTariffRegime(regime)) {
+          throw new Error(`Invalid HS tariff regime "${rawRegime}".`);
+        }
+        payload.regime = regime;
+      }
+      const vatPct = params?.vatRatePct ?? params?.vat_rate_pct;
+      if (vatPct !== undefined && vatPct !== null && vatPct !== "") {
+        if (typeof vatPct !== "number" || !Number.isFinite(vatPct) || vatPct < 0 || vatPct > 100) {
+          throw new Error("vat_rate_pct must be between 0 and 100.");
+        }
+        payload.vat_rate_pct = vatPct;
+      }
+      const sctPct = params?.sctRatePct ?? params?.sct_rate_pct;
+      if (sctPct !== undefined && sctPct !== null && sctPct !== "") {
+        if (typeof sctPct !== "number" || !Number.isFinite(sctPct) || sctPct < 0 || sctPct > 500) {
+          throw new Error("sct_rate_pct must be between 0 and 500.");
+        }
+        payload.sct_rate_pct = sctPct;
+      }
+      const asOf = params?.asOf ?? params?.as_of;
+      if (asOf !== undefined && asOf !== null && asOf !== "") {
+        if (!isValidIsoDate(asOf)) {
+          throw new Error(`Invalid as_of "${asOf}" (expected YYYY-MM-DD).`);
+        }
+        payload.as_of = asOf;
+      }
+      return requestJson("POST", "/hs-codes/calculate", { body: payload });
     },
   };
 }

@@ -33,6 +33,72 @@ export const CURATED_CONTRACT_CATEGORIES = Object.freeze([
   "dan-su",
 ]);
 
+export const HS_TARIFF_REGIMES = Object.freeze([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_FTA_REGIMES = Object.freeze([
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const HS_CODE_LEVELS = Object.freeze([2, 4, 6, 8]);
+export const HS_TARIFF_CURRENCIES = Object.freeze(["VND", "USD"]);
+
+export const HS_TARIFF_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin mã HS và ước tính thuế xuất nhập khẩu/FTA chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý, tư vấn thuế, tư vấn hải quan hay dịch vụ chuyên môn. Luôn đối chiếu biểu thuế hiện hành của Bộ Tài chính, quy tắc xuất xứ C/O và quyết định phân loại của Cơ quan Hải quan Việt Nam.",
+  en: "HS code and FTA tariff/duty estimates are for informational reference only and do NOT constitute legal, tax, customs, or professional advice. Always verify against current Ministry of Finance tariff decrees, C/O rules of origin, and official Vietnam Customs rulings.",
+});
+
+const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_LEVEL_SET = new Set(HS_CODE_LEVELS);
+const HS_TARIFF_CURRENCY_SET = new Set(HS_TARIFF_CURRENCIES);
+
+const MAX_HS_CODE_RAW_LENGTH = 16;
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
+const HS_CHAPTER_RE = /^\d{2}$/;
+const HS_8_DOTTED_RE = /^\d{4}\.\d{2}\.\d{2}$/;
+const HS_8_DOTTED_4_4_RE = /^\d{4}\.\d{4}$/;
+const HS_8_SPACED_RE = /^\d{4}\s\d{2}\s\d{2}$/;
+const HS_8_BARE_RE = /^\d{8}$/;
+const PREFIXED_HS_8_RE =
+  /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i;
+
 const ALLOWED_HTTPS_API_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
 const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
@@ -172,6 +238,148 @@ export function isValidTaxCode(value) {
   }
   const trimmed = value.trim();
   return TAX_CODE_RE.test(trimmed);
+}
+
+/**
+ * Normalizes a 2-, 4-, 6-, or 8-digit Vietnam HS code (accepting optional `.` or ASCII space separators).
+ * Returns the digit-only string or `null` if invalid.
+ *
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+/**
+ * Returns `true` when `value` is a valid 2-, 4-, 6-, or 8-digit Vietnam HS code.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidHsCode(value) {
+  return normalizeHsCodeInput(value) !== null;
+}
+
+/**
+ * Returns `true` when `value` is a valid 2-digit HS chapter (`00`..`99`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidHsChapter(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return HS_CHAPTER_RE.test(value.trim());
+}
+
+/**
+ * Returns `true` when `value` is a supported Vietnam customs tariff/tax regime.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidHsTariffRegime(value) {
+  return typeof value === "string" && HS_TARIFF_REGIME_SET.has(value);
+}
+
+/**
+ * Returns `true` when `value` is a supported HS nomenclature level (2, 4, 6, or 8).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidHsCodeLevel(value) {
+  return typeof value === "number" && HS_CODE_LEVEL_SET.has(value);
+}
+
+/**
+ * Returns `true` when `value` is a supported CIF valuation currency (`VND` or `USD`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidHsTariffCurrency(value) {
+  return typeof value === "string" && HS_TARIFF_CURRENCY_SET.has(value);
+}
+
+/**
+ * Formats a normalized 2/4/6/8-digit HS code for display (e.g. `84713020` -> `8471.30.20`).
+ *
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function formatHsCodeDisplay(raw) {
+  const digits = normalizeHsCodeInput(raw);
+  if (!digits) {
+    return typeof raw === "string" ? raw.trim() : "";
+  }
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+  }
+  return digits;
+}
+
+function isCompactIsoCalendarDate(digits8) {
+  if (!/^(?:19|20|21)\d{6}$/.test(digits8)) {
+    return false;
+  }
+  return isValidIsoDate(`${digits8.slice(0, 4)}-${digits8.slice(4, 6)}-${digits8.slice(6, 8)}`);
+}
+
+/**
+ * Detects an 8-digit Vietnam HS code from highlighted text (e.g. `0101.21.00`,
+ * `8471.30.20`, `84713020`, `HS 8471.30.20`, `Mã HS: 01012100`).
+ * Strictly rejects 10-digit MST, 10-3 branch MST, 12-digit CCCD, and unprefixed YYYYMMDD dates.
+ *
+ * @param {unknown} rawText
+ * @returns {string | null} Normalized 8-digit HS code or `null`.
+ */
+export function detectHsCode8(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (!normalized || isValidTaxCode(normalized) || PREFIXED_TAX_CODE_RE.test(normalized)) {
+    return null;
+  }
+  const prefixed = PREFIXED_HS_8_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].replace(/[. ]+/g, "");
+  }
+  if (
+    HS_8_DOTTED_RE.test(normalized) ||
+    HS_8_DOTTED_4_4_RE.test(normalized) ||
+    HS_8_SPACED_RE.test(normalized) ||
+    HS_8_BARE_RE.test(normalized)
+  ) {
+    const digits = normalized.replace(/[. ]+/g, "");
+    if (isCompactIsoCalendarDate(digits)) {
+      return null;
+    }
+    return digits;
+  }
+  return null;
 }
 
 /**
@@ -754,12 +962,13 @@ export function partitionOperativeAndVbhn(items) {
  * 1. `"template_id"`   - `proc:...`, `app:...`, or `curated:<slug>` canonical template ID
  * 2. `"canonical_uri"` - `vn/{doc_type}/{year}/{slug}(/...)` ELI/AKN URI
  * 3. `"mst"`           - 10-digit MST, 10-3 branch MST, or 12-digit CCCD
- * 4. `"precedent"`     - Supreme People's Court precedent (`Án lệ số 01/2016/AL` or `an-le-...`)
- * 5. `"citation"`      - Vietnamese statutory citation (`Nghị định 123/2020/NĐ-CP`, `Điều 10 Bộ luật Lao động 2019`, etc.)
- * 6. `"keyword"`       - General legal keyword fallback
+ * 4. `"hs_code"`       - 8-digit Vietnam HS code (`0101.21.00`, `8471.30.20`, `84713020`, `Mã HS: ...`)
+ * 5. `"precedent"`     - Supreme People's Court precedent (`Án lệ số 01/2016/AL` or `an-le-...`)
+ * 6. `"citation"`      - Vietnamese statutory citation (`Nghị định 123/2020/NĐ-CP`, `Điều 10 Bộ luật Lao động 2019`, etc.)
+ * 7. `"keyword"`       - General legal keyword fallback
  *
  * @param {unknown} rawText
- * @returns {{ intent: "template_id" | "canonical_uri" | "mst" | "precedent" | "citation" | "keyword", normalized: string, raw: string }}
+ * @returns {{ intent: "template_id" | "canonical_uri" | "mst" | "hs_code" | "precedent" | "citation" | "keyword", normalized: string, raw: string }}
  */
 export function detectSelectionIntent(rawText) {
   const raw = typeof rawText === "string" ? rawText : "";
@@ -793,7 +1002,13 @@ export function detectSelectionIntent(rawText) {
     return { intent: "mst", normalized: prefixedMst[1], raw };
   }
 
-  // 4. Supreme People's Court Precedent (Án lệ TANDTC)
+  // 4. 8-digit Vietnam HS Code (strictly non-overlapping with 10-digit MST / 12-digit CCCD)
+  const hsCode8 = detectHsCode8(normalized);
+  if (hsCode8) {
+    return { intent: "hs_code", normalized: hsCode8, raw };
+  }
+
+  // 5. Supreme People's Court Precedent (Án lệ TANDTC)
   if (
     PRECEDENT_TEXT_RE.test(normalized) ||
     (PRECEDENT_PREFIX_RE.test(normalized) &&

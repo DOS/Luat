@@ -22,6 +22,7 @@ import {
   detectVbhnConsolidation,
   classifyRiskBanner,
   mapPendingLookupToTab,
+  parsePlainPositiveNumber,
   redactDisplayText,
   createSafeExternalLink,
   renderResultsToContainer,
@@ -279,9 +280,10 @@ describe("Domain Helpers: VBHN, Fail-Closed Risk Banner, Pending Lookup & Option
     assert.equal(classifyRiskBanner({ decision: "ALLOW", risk_level: "LOW", notices: [] }).decision, "ALLOW");
   });
 
-  it("mapPendingLookupToTab routes all 4 legal intents accurately", () => {
-    assert.equal(TABS.length, 4);
+  it("mapPendingLookupToTab routes all 5 legal intents accurately", () => {
+    assert.equal(TABS.length, 5);
     assert.equal(mapPendingLookupToTab({ intent: "mst", text: "0101234567" }).tab, "risk");
+    assert.equal(mapPendingLookupToTab({ intent: "hs_code", text: "8471.30.20" }).tab, "hs");
     assert.equal(mapPendingLookupToTab({ intent: "template_id", text: "proc:01" }).tab, "template");
     assert.equal(mapPendingLookupToTab({ intent: "precedent", text: "08/2016/AL" }).tab, "precedent");
     assert.equal(mapPendingLookupToTab({ intent: "canonical_uri", text: "vn/luat/2020/59-2020-qh14" }).tab, "citation");
@@ -470,5 +472,104 @@ describe("Safe DOM Builder & XSS Immunity", () => {
       selectionText: "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
     });
     assert.equal(autoMapped.tab, "template");
+  });
+
+  it("renders HS Code & FTA Tariff results safely with bilingual non-tax disclaimers and routes 8-digit HS without MST/CCCD collisions", () => {
+    assert.equal(TABS.includes("hs"), true);
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "8471.30.20" }).tab,
+      "hs"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "01012100" }).tab,
+      "hs"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "0101234567" }).tab,
+      "risk"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "001090012345" }).tab,
+      "risk"
+    );
+
+    const doc = createMockDocument();
+    const container = doc.createElement("section");
+    const xssPayload = '<img src=x onerror="alert(1)">';
+
+    renderResultsToContainer(
+      doc,
+      container,
+      "hs",
+      {
+        ok: true,
+        data: {
+          code: "84713020",
+          code_formatted: "8471.30.20",
+          description_vi: `Máy tính xách tay ${xssPayload}`,
+          mfn_rate_pct: 0,
+          best_preferential_rate: { regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+          rates: [
+            {
+              regime: "EVFTA",
+              rate_pct: 0,
+              co_form: "EUR.1",
+              source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+            },
+          ],
+          children: [
+            {
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              mfn_rate_pct: 0,
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+            },
+          ],
+          source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+        },
+      },
+      "en"
+    );
+
+    assert.equal(container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.hsDisclaimerBody));
+    assert.ok(container.textContent.includes("8471.30.20"));
+    assert.ok(container.textContent.includes("EVFTA"));
+
+    renderResultsToContainer(
+      doc,
+      container,
+      "hs",
+      {
+        ok: true,
+        data: {
+          hs_code: "84713020",
+          code_formatted: "8471.30.20",
+          regime: "EVFTA",
+          co_form: "EUR.1",
+          cif_value_vnd: 100000000,
+          import_duty_rate_pct: 0,
+          import_duty_vnd: 0,
+          vat_rate_pct: 10,
+          vat_vnd: 10000000,
+          total_tax_vnd: 10000000,
+          landed_cost_vnd: 110000000,
+        },
+      },
+      "vi"
+    );
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.hsDisclaimerBody));
+    assert.ok(container.textContent.includes("110,000,000 VND"));
+
+    // Rejects Vietnamese dot-grouped thousand-separator numbers (prevents 1000x miscalculation)
+    assert.deepEqual(parsePlainPositiveNumber(""), { ok: true, value: undefined });
+    assert.deepEqual(parsePlainPositiveNumber("25400"), { ok: true, value: 25400 });
+    assert.deepEqual(parsePlainPositiveNumber("25400.5"), { ok: true, value: 25400.5 });
+    assert.equal(parsePlainPositiveNumber("25.400").ok, false);
+    assert.equal(parsePlainPositiveNumber("100.000").ok, false);
+    assert.equal(parsePlainPositiveNumber("100.000.000").ok, false);
+    assert.equal(parsePlainPositiveNumber("100,000,000").ok, false);
   });
 });

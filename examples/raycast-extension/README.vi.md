@@ -4,7 +4,7 @@
 
 Tiện ích tra cứu nhanh trên macOS & Windows dành cho Raycast, hỗ trợ tra cứu văn bản pháp luật Việt Nam theo mốc thời gian, Án lệ Tòa án nhân dân tối cao (*Án lệ TANDTC*), kiểm chứng trích dẫn chống ảo giác và kiểm tra rủi ro mã số thuế (MST/CCCD) nhà cung cấp & hóa đơn điện tử qua DOS Legal REST v1 API (`https://api.dos.ai/v1/law`).
 
-## 4 Lệnh Tích Hợp Sẵn
+## 5 Lệnh Tích Hợp Sẵn
 
 | Lệnh Raycast | Endpoint REST v1 chuẩn | Chức năng |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ Tiện ích tra cứu nhanh trên macOS & Windows dành cho Raycast, hỗ trợ 
 | `search-precedents` | `GET /v1/law/case-law`, `GET /v1/law/case-law/{slug}` | Tìm kiếm & đọc toàn văn Án lệ TANDTC kèm kiểm tra liên kết chính thức `https://anle.toaan.gov.vn/` |
 | `check-vendor-risk` | `POST /v1/law/risk/lookup`, `POST /v1/law/risk/invoice-check` | Kiểm tra rủi ro MST (`10`, `10-3`) hoặc CCCD `12` số và kiểm tra hóa đơn điện tử theo mốc ngày; trả về `decision: "HOLD"` khi rủi ro `HIGH`/`CRITICAL` hoặc lỗi mạng/HTTP |
 | `verify-citation` | `POST /v1/law/citations/verify` | Kiểm chứng trích dẫn pháp lý chống ảo giác đối chiếu văn bản gốc và trạng thái hiệu lực |
+| `lookup-hs-tariff` | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Nhận diện mã HS 8 số Việt Nam, tra cứu biểu thuế MFN/FTA/VAT/SCT và ước tính thuế nhập khẩu kèm tuyên bố miễn trừ trách nhiệm song ngữ |
 
 ## Bảo Mật & Cơ Chế Fail-Closed
 
@@ -31,7 +32,7 @@ Tiện ích tra cứu nhanh trên macOS & Windows dành cho Raycast, hỗ trợ 
 node --test examples/raycast-extension/test/raycast.test.mjs
 ```
 
-Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm thử đầy đủ cả 4 lệnh, kiểm tra định dạng MST/CCCD, cơ chế fail-closed `HOLD` & từ chối `insufficient_evidence`, bảo vệ SSRF/redirect, lọc URL `anle.toaan.gov.vn` và ẩn bí mật.
+Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm thử đầy đủ cả 5 lệnh, kiểm tra định dạng MST/CCCD & mã HS 8 số, cơ chế fail-closed `HOLD` & từ chối `insufficient_evidence`, bảo vệ SSRF/redirect, lọc URL `anle.toaan.gov.vn` và ẩn bí mật.
 
 ## Chạy Trực Tiếp Trong Raycast (`ray develop`)
 
@@ -41,11 +42,12 @@ Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm th�
    npm install @raycast/api
    ```
 3. Thêm tệp biểu tượng PNG 512×512 tại `assets/command-icon.png` (bắt buộc bởi trường `"icon": "command-icon.png"` trong manifest Raycast).
-4. Đổi tên `src/commands.tsx.example` thành `src/commands.tsx` và tạo 4 tệp entrypoint 1 dòng tương ứng với `package.json`:
+4. Đổi tên `src/commands.tsx.example` thành `src/commands.tsx` và tạo 5 tệp entrypoint 1 dòng tương ứng với `package.json`:
    - `src/search-laws.tsx` → `export { SearchLawsCommand as default } from "./commands";`
    - `src/search-precedents.tsx` → `export { SearchPrecedentsCommand as default } from "./commands";`
    - `src/check-vendor-risk.tsx` → `export { CheckVendorRiskCommand as default } from "./commands";`
    - `src/verify-citation.tsx` → `export { VerifyCitationCommand as default } from "./commands";`
+   - `src/lookup-hs-tariff.tsx` → `export { LookupHsTariffCommand as default } from "./commands";`
 4. Khởi chạy chế độ phát triển Raycast:
    ```bash
    npx ray develop

@@ -7,6 +7,7 @@
  *   - `src/search-precedents.tsx` -> `export { SearchPrecedentsCommand as default } from "./commands";`
  *   - `src/check-vendor-risk.tsx` -> `export { CheckVendorRiskCommand as default } from "./commands";`
  *   - `src/verify-citation.tsx`   -> `export { VerifyCitationCommand as default } from "./commands";`
+ *   - `src/lookup-hs-tariff.tsx`  -> `export { LookupHsTariffCommand as default } from "./commands";`
  *
  * All API calls, SSRF guards, MST validation, secret redaction, and fail-closed
  * decision logic live in the zero-dependency `./core.mjs` module.
@@ -28,8 +29,11 @@ import {
 import {
   CASE_LAW_DOMAINS,
   DEFAULT_BASE_URL,
+  HS_TARIFF_REGIMES,
   checkVendorRiskCommand,
   getPrecedentDetailCommand,
+  lookupHsTariffCommand,
+  parsePlainPositiveNumber,
   redactSecrets,
   searchLawsCommand,
   searchPrecedentsCommand,
@@ -476,6 +480,105 @@ export function VerifyCitationCommand() {
         title="As-Of Date (Optional)"
         placeholder="YYYY-MM-DD"
       />
+    </Form>
+  );
+}
+
+/* ============================================================================
+ * 5. Lookup Vietnam HS Code & FTA Tariff (`lookup-hs-tariff`)
+ * ============================================================================ */
+
+export function LookupHsTariffCommand() {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  async function handleSubmit(values: {
+    query: string;
+    regime?: string;
+    cifValue?: string;
+    currency?: string;
+    exchangeRateVnd?: string;
+    asOf?: string;
+  }) {
+    setIsLoading(true);
+    const prefs = readPrefs();
+    try {
+      const cifValue = parsePlainPositiveNumber(values.cifValue, "cifValue");
+      const exchangeRateVnd = parsePlainPositiveNumber(
+        values.exchangeRateVnd,
+        "exchangeRateVnd"
+      );
+      const result = await lookupHsTariffCommand(prefs, {
+        query: values.query,
+        regime: values.regime?.trim() || undefined,
+        cif_value: cifValue,
+        currency: values.currency?.trim() || undefined,
+        exchange_rate_vnd: exchangeRateVnd,
+        as_of: values.asOf?.trim() || undefined,
+      });
+      setMarkdown(result.markdown);
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "HS tariff lookup failed",
+        message: redactSecrets(err instanceof Error ? err.message : String(err), [
+          prefs.dosApiKey,
+        ]),
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  if (markdown) {
+    return (
+      <Detail
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            <Action.CopyToClipboard title="Copy HS Tariff Report" content={markdown} />
+            <Action title="Lookup Another HS Code" onAction={() => setMarkdown(null)} />
+          </ActionPanel>
+        }
+      />
+    );
+  }
+
+  return (
+    <Form
+      isLoading={isLoading}
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Lookup HS Code & FTA Tariff" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField
+        id="query"
+        title="8-Digit HS Code or Product Keyword"
+        placeholder="e.g., 8471.30.20, 01012100, or laptop"
+      />
+      <Form.Dropdown id="regime" title="Tariff / FTA Regime (Optional)" defaultValue="">
+        <Form.Dropdown.Item title="All (default MFN for calculation)" value="" />
+        {HS_TARIFF_REGIMES.map((r) => (
+          <Form.Dropdown.Item key={r} title={r} value={r} />
+        ))}
+      </Form.Dropdown>
+      <Form.TextField
+        id="cifValue"
+        title="CIF Value (Optional — calculates import duty & VAT)"
+        placeholder="e.g., 100000000"
+      />
+      <Form.Dropdown id="currency" title="Currency" defaultValue="VND">
+        <Form.Dropdown.Item title="VND" value="VND" />
+        <Form.Dropdown.Item title="USD" value="USD" />
+      </Form.Dropdown>
+      <Form.TextField
+        id="exchangeRateVnd"
+        title="USD/VND Exchange Rate (Required for USD)"
+        placeholder="e.g., 25400"
+      />
+      <Form.TextField id="asOf" title="As-Of Date (Optional)" placeholder="YYYY-MM-DD" />
     </Form>
   );
 }

@@ -76,6 +76,16 @@
         data-tab="risk"
         data-i18n="tabRisk"
       >Rủi ro MST &amp; Hóa đơn</button>
+      <button
+        id="tab-hs"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-hs"
+        data-tab="hs"
+        data-i18n="tabHs"
+      >Mã HS &amp; Thuế FTA</button>
     </nav>
 
     <main class="main-content">
@@ -194,6 +204,93 @@
             <input id="input-risk-invoice-date" name="invoiceDate" type="date">
           </div>
           <button type="submit" class="primary-btn" data-i18n="submitRisk">Kiểm tra rủi ro MST</button>
+        </form>
+      </section>
+
+      <!-- Tab 5: Vietnam HS Code & FTA Tariff -->
+      <section
+        id="panel-hs"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-hs"
+        data-panel="hs"
+        hidden
+      >
+        <form id="form-hs" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-hs-query" data-i18n="hsQueryLabel">Mã HS 8 số hoặc tên hàng hóa</label>
+            <input
+              id="input-hs-query"
+              name="query"
+              type="search"
+              required
+              data-i18n-placeholder="hsQueryPlaceholder"
+              placeholder="Ví dụ: 8471.30.20, 01012100 hoặc máy tính xách tay"
+            >
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="select-hs-regime" data-i18n="hsRegimeLabel">Biểu thuế / FTA</label>
+              <select id="select-hs-regime" name="regime">
+                <option value="" data-i18n="hsRegimeAll">Tất cả (tính thuế mặc định MFN)</option>
+                <option value="MFN">MFN</option>
+                <option value="EVFTA">EVFTA</option>
+                <option value="CPTPP">CPTPP</option>
+                <option value="ATIGA">ATIGA</option>
+                <option value="RCEP">RCEP</option>
+                <option value="UKVFTA">UKVFTA</option>
+                <option value="ACFTA">ACFTA</option>
+                <option value="AKFTA">AKFTA</option>
+                <option value="AJCEP">AJCEP</option>
+                <option value="VJEPA">VJEPA</option>
+                <option value="VKFTA">VKFTA</option>
+                <option value="AANZFTA">AANZFTA</option>
+                <option value="AIFTA">AIFTA</option>
+                <option value="VCFTA">VCFTA</option>
+                <option value="VN_EAEU">VN_EAEU</option>
+                <option value="AHKFTA">AHKFTA</option>
+                <option value="VIFTA">VIFTA</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="input-hs-date" data-i18n="asOfDateLabel">Ngày hiệu lực</label>
+              <input id="input-hs-date" name="asOf" type="date">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="input-hs-cif" data-i18n="hsCifLabel">Trị giá CIF (tùy chọn)</label>
+              <input
+                id="input-hs-cif"
+                name="cifValue"
+                type="number"
+                min="0"
+                step="any"
+                data-i18n-placeholder="hsCifPlaceholder"
+                placeholder="VD: 100000000"
+              >
+            </div>
+            <div class="field-group">
+              <label for="select-hs-currency" data-i18n="hsCurrencyLabel">Tiền tệ</label>
+              <select id="select-hs-currency" name="currency">
+                <option value="VND">VND</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="input-hs-fx" data-i18n="hsExchangeRateLabel">Tỷ giá USD/VND (khi chọn USD)</label>
+            <input
+              id="input-hs-fx"
+              name="exchangeRateVnd"
+              type="number"
+              min="0"
+              step="any"
+              data-i18n-placeholder="hsExchangeRatePlaceholder"
+              placeholder="VD: 25400"
+            >
+          </div>
+          <button type="submit" class="primary-btn" data-i18n="submitHs">Tra cứu Mã HS &amp; Thuế FTA</button>
         </form>
       </section>
 

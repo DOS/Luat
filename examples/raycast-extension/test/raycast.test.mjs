@@ -7,13 +7,20 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_BASE_URL,
+  HS_TARIFF_DISCLAIMERS,
   assertAllowedBaseUrl,
+  calculateHsTariffCommand,
   checkVendorRiskCommand,
   classifyVendorRisk,
+  detectHsCode8,
+  getHsCodeDetailCommand,
   getPrecedentDetailCommand,
   isAllowedBaseUrl,
   isOfficialAnLeUrl,
+  lookupHsTariffCommand,
+  parsePlainPositiveNumber,
   redactSecrets,
+  searchHsCodesCommand,
   searchLawsCommand,
   searchPrecedentsCommand,
   validateVietnameseTaxCode,
@@ -446,6 +453,98 @@ before(async () => {
       });
     }
 
+    // 5. GET /v1/law/hs-codes
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/hs-codes") {
+      if (reqUrl.searchParams.get("q") === "trigger-500") {
+        return json(500, {
+          code: "UPSTREAM_ERROR",
+          message: `HS lookup failed for Bearer ${TEST_API_KEY}`,
+        });
+      }
+      return json(200, {
+        items: [
+          {
+            code: "84713020",
+            code_formatted: "8471.30.20",
+            level: 8,
+            chapter: "84",
+            description_vi: "Máy tính xách tay",
+            description_en: "Laptops",
+            mfn_rate_pct: 0,
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+            best_fta_co_form: "EUR.1",
+            source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+          },
+          {
+            code: "84713090",
+            code_formatted: "8471.30.90",
+            level: 8,
+            chapter: "84",
+            description_vi: "Máy xử lý dữ liệu di động khác",
+            description_en: "Other portable ADP machines",
+            mfn_rate_pct: 0,
+            best_fta_regime: "CPTPP",
+            best_fta_rate_pct: 0,
+            best_fta_co_form: "CPTPP",
+          },
+        ],
+        total: 2,
+        page: 1,
+        limit: 20,
+        as_of: "2026-12-22",
+      });
+    }
+
+    // 6. GET /v1/law/hs-codes/{code}
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/hs-codes/84713020") {
+      return json(200, {
+        code: "84713020",
+        code_formatted: "8471.30.20",
+        level: 8,
+        chapter: "84",
+        description_vi: "Máy tính xách tay",
+        description_en: "Laptops",
+        mfn_rate_pct: 0,
+        best_fta_regime: "EVFTA",
+        best_fta_rate_pct: 0,
+        best_fta_co_form: "EUR.1",
+        breadcrumb: [{ code: "84", code_formatted: "84", level: 2, description_vi: "Chương 84" }],
+        children: [],
+        rates: [
+          { id: "r1", hs_code: "84713020", regime: "MFN", rate_pct: 0, co_form: null },
+          { id: "r2", hs_code: "84713020", regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+        ],
+      });
+    }
+
+    // 7. POST /v1/law/hs-codes/calculate
+    if (req.method === "POST" && reqUrl.pathname === "/v1/law/hs-codes/calculate") {
+      const cifVnd =
+        body.currency === "USD" ? body.cif_value * body.exchange_rate_vnd : body.cif_value;
+      return json(200, {
+        hs_code: body.hs_code,
+        code_formatted: "8471.30.20",
+        description_vi: "Máy tính xách tay",
+        regime: body.regime || "EVFTA",
+        co_form: "EUR.1",
+        as_of: body.as_of || "2026-12-22",
+        cif_value: body.cif_value,
+        currency: body.currency || "VND",
+        exchange_rate_vnd: body.exchange_rate_vnd ?? null,
+        cif_value_vnd: cifVnd,
+        import_duty_rate_pct: 0,
+        import_duty_vnd: 0,
+        sct_vnd: 0,
+        vat_rate_pct: 10,
+        vat_vnd: Math.round(cifVnd * 0.1),
+        total_tax_vnd: Math.round(cifVnd * 0.1),
+        landed_cost_vnd: Math.round(cifVnd * 1.1),
+        source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+      });
+    }
+
     return json(404, { code: "NOT_FOUND", message: "Route not mocked" });
   });
 
@@ -459,11 +558,11 @@ after(async () => {
 });
 
 describe("Raycast Extension Manifest (package.json)", () => {
-  it("declares all 4 canonical commands, password preference, default baseUrl, and zero runtime deps", () => {
+  it("declares all 5 canonical commands, password preference, default baseUrl, and zero runtime deps", () => {
     const manifest = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
     assert.deepEqual(
       manifest.commands.map((c) => c.name),
-      ["search-laws", "search-precedents", "check-vendor-risk", "verify-citation"]
+      ["search-laws", "search-precedents", "check-vendor-risk", "verify-citation", "lookup-hs-tariff"]
     );
     const apiKeyPref = manifest.preferences.find((p) => p.name === "dosApiKey");
     assert.equal(apiKeyPref.type, "password");
@@ -799,5 +898,118 @@ describe("Command 4: verify-citation (POST /v1/law/citations/verify)", () => {
     assert.equal(res.decision, "REFUSE");
     assert.equal(res.refused, true);
     assert.equal(res.confidence, "insufficient_evidence");
+  });
+});
+
+describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST /hs-codes/calculate)", () => {
+  it("detects 8-digit HS codes without false positives on 10-digit MST or 12-digit CCCD", () => {
+    assert.equal(detectHsCode8("0101.21.00"), "01012100");
+    assert.equal(detectHsCode8("8471.30.20"), "84713020");
+    assert.equal(detectHsCode8("84713020"), "84713020");
+    assert.equal(detectHsCode8("Mã HS: 8471.30.20"), "84713020");
+    assert.equal(detectHsCode8("0101234567"), null);
+    assert.equal(detectHsCode8("0101234567-001"), null);
+    assert.equal(detectHsCode8("001090012345"), null);
+
+    // Rejects Vietnamese dot-grouped thousand-separator numbers (prevents 1000x miscalculation)
+    assert.equal(parsePlainPositiveNumber(""), undefined);
+    assert.equal(parsePlainPositiveNumber("25400"), 25400);
+    assert.equal(parsePlainPositiveNumber("25400.5"), 25400.5);
+    assert.throws(() => parsePlainPositiveNumber("25.400", "exchangeRateVnd"), /thousand separators/);
+    assert.throws(() => parsePlainPositiveNumber("100.000", "cifValue"), /thousand separators/);
+    assert.throws(() => parsePlainPositiveNumber("100.000.000", "cifValue"), /thousand separators/);
+  });
+
+  it("auto-routes search, detail, and USD landed-cost calculation with bilingual disclaimers", async () => {
+    const searchRes = await lookupHsTariffCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "laptop", regime: "EVFTA" }
+    );
+    assert.equal(searchRes.ok, true);
+    assert.equal(searchRes.mode, "search");
+    assert.equal(searchRes.items.length, 2);
+    assert.ok(searchRes.markdown.includes("Showing 2 of 2"));
+    assert.ok(searchRes.markdown.includes("8471.30.20"));
+    assert.ok(searchRes.markdown.includes("8471.30.90"));
+    assert.ok(searchRes.markdown.includes(HS_TARIFF_DISCLAIMERS.en));
+    assert.ok(searchRes.markdown.includes(HS_TARIFF_DISCLAIMERS.vi));
+
+    // Empty-regime calculation defaults cleanly to API MFN behavior without sending empty regime
+    const defaultRegimeCalc = await lookupHsTariffCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "8471.30.20", cif_value: 50000000 }
+    );
+    assert.equal(defaultRegimeCalc.ok, true);
+    assert.equal(defaultRegimeCalc.mode, "calculate");
+
+    const detailRes = await lookupHsTariffCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "8471.30.20", regime: "EVFTA" }
+    );
+    assert.equal(detailRes.ok, true);
+    assert.equal(detailRes.mode, "detail");
+    assert.equal(detailRes.detail.code, "84713020");
+    assert.ok(detailRes.markdown.includes("EVFTA"));
+    assert.ok(detailRes.markdown.includes(HS_TARIFF_DISCLAIMERS.en));
+
+    const calcRes = await lookupHsTariffCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      {
+        query: "8471.30.20",
+        cif_value: 1000,
+        currency: "USD",
+        exchange_rate_vnd: 25400,
+        regime: "EVFTA",
+        sct_rate_pct: 150,
+      }
+    );
+    assert.equal(calcRes.ok, true);
+    assert.equal(calcRes.mode, "calculate");
+    assert.equal(calcRes.calculation.landed_cost_vnd, 27940000);
+    assert.ok(calcRes.markdown.includes(HS_TARIFF_DISCLAIMERS.vi));
+
+    // Validates USD exchange_rate_vnd, sct_rate_pct bounds (0..500), and NaN cif_value locally
+    await assert.rejects(
+      () =>
+        calculateHsTariffCommand(
+          { dosApiKey: TEST_API_KEY, baseUrl },
+          { hs_code: "84713020", cif_value: 1000, currency: "USD" }
+        ),
+      /exchange_rate_vnd is required/
+    );
+    await assert.rejects(
+      () =>
+        calculateHsTariffCommand(
+          { dosApiKey: TEST_API_KEY, baseUrl },
+          { hs_code: "84713020", cif_value: 1000, sct_rate_pct: 500.1 }
+        ),
+      /sct_rate_pct must be between 0 and 500/
+    );
+    await assert.rejects(
+      () =>
+        lookupHsTariffCommand(
+          { dosApiKey: TEST_API_KEY, baseUrl },
+          { query: "8471.30.20", cif_value: Number.NaN }
+        ),
+      /cif_value must be a finite positive number/
+    );
+  });
+
+  it("fails closed with secret redaction on non-2xx /hs-codes error", async () => {
+    const errRes = await searchHsCodesCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { q: "trigger-500" }
+    );
+    assert.equal(errRes.ok, false);
+    assert.equal(errRes.decision, "HOLD");
+    assert.equal(errRes.errorMessage.includes(TEST_API_KEY), false);
+    assert.equal(errRes.markdown.includes(TEST_API_KEY), false);
+    assert.ok(errRes.markdown.includes(HS_TARIFF_DISCLAIMERS.en));
+
+    const detailDirect = await getHsCodeDetailCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      "84713020"
+    );
+    assert.equal(detailDirect.ok, true);
   });
 });

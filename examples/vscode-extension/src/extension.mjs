@@ -7,10 +7,15 @@
 
 import {
   DEFAULT_BASE_URL,
+  HS_TARIFF_DISCLAIMERS,
   createDosLawClient,
+  detectHsCode8,
   extractCanonicalUris,
+  extractHsCodes,
+  formatHsCodeDisplay,
   isConsolidatedLegalDocRef,
   isValidPrecedentSourceUrl,
+  normalizeHsCodeInput,
   partitionEvidencePack,
   redactSecrets,
   todayIsoDate,
@@ -184,6 +189,85 @@ export function formatHoverMarkdown(uriInfo, effectiveness = null) {
       lines.push(`- ${w}`);
     }
   }
+  return lines.join("\n");
+}
+
+/**
+ * Formats an 8-digit Vietnam HS Code & FTA Tariff hover card as Markdown,
+ * including explicit bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers.
+ */
+export function formatHsHoverMarkdown(hsInfo, detail = null) {
+  const formatted = hsInfo.formatted || formatHsCodeDisplay(hsInfo.code);
+  const lines = [`**DOS.AI Vietnam HS Code**: \`${formatted}\` (\`${hsInfo.code}\`)`];
+
+  if (!detail) {
+    lines.push(
+      "",
+      `Chapter: \`${hsInfo.code.slice(0, 2)}\` · Heading: \`${hsInfo.code.slice(0, 4)}\``,
+      "",
+      "_Run any DOS Law command to store your API key in VS Code SecretStorage for live MFN/FTA tariff rates._",
+      "",
+      `_${HS_TARIFF_DISCLAIMERS.en}_`,
+      `_${HS_TARIFF_DISCLAIMERS.vi}_`
+    );
+    return lines.join("\n");
+  }
+
+  if (detail.description_vi) {
+    lines.push("", `**Description (VI):** ${detail.description_vi}`);
+  }
+  if (detail.description_en) {
+    lines.push(`**Description (EN):** ${detail.description_en}`);
+  }
+  const mfn =
+    typeof detail.mfn_rate_pct === "number"
+      ? `${detail.mfn_rate_pct}%`
+      : detail.mfn_rate_text ?? "N/A";
+  lines.push("", `- **MFN Rate:** \`${mfn}\``);
+
+  if (detail.best_preferential_rate?.regime) {
+    const r = detail.best_preferential_rate;
+    const rateVal = typeof r.rate_pct === "number" ? `${r.rate_pct}%` : r.rate_text ?? "N/A";
+    const co = r.co_form ? ` (C/O: \`${r.co_form}\`)` : "";
+    lines.push(`- **Best FTA:** \`${r.regime}\` — \`${rateVal}\`${co}`);
+  } else if (detail.best_fta_regime) {
+    const rateVal =
+      typeof detail.best_fta_rate_pct === "number"
+        ? `${detail.best_fta_rate_pct}%`
+        : detail.best_fta_rate_text ?? "N/A";
+    const co = detail.best_fta_co_form ? ` (C/O: \`${detail.best_fta_co_form}\`)` : "";
+    lines.push(`- **Best FTA:** \`${detail.best_fta_regime}\` — \`${rateVal}\`${co}`);
+  }
+
+  if (Array.isArray(detail.rates) && detail.rates.length > 0) {
+    lines.push("", "**Tariff Schedule Highlights:**");
+    for (const rate of detail.rates.slice(0, 6)) {
+      const val =
+        typeof rate.rate_pct === "number" ? `${rate.rate_pct}%` : rate.rate_text ?? "N/A";
+      const quotaParts = [];
+      if (typeof rate.in_quota_rate_pct === "number" && Number.isFinite(rate.in_quota_rate_pct)) {
+        quotaParts.push(`in-quota \`${rate.in_quota_rate_pct}%\``);
+      }
+      if (typeof rate.out_quota_rate_pct === "number" && Number.isFinite(rate.out_quota_rate_pct)) {
+        quotaParts.push(`out-quota \`${rate.out_quota_rate_pct}%\``);
+      }
+      const quota = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
+      const co = rate.co_form ? ` (C/O: \`${rate.co_form}\`)` : "";
+      const notes = typeof rate.notes === "string" && rate.notes.trim() ? ` — ${rate.notes.trim()}` : "";
+      lines.push(`- \`${rate.regime}\`: \`${val}\`${quota}${co}${notes}`);
+    }
+  }
+
+  if (Array.isArray(detail.children) && detail.children.length > 0) {
+    lines.push("", "**Child HS Subheadings:**");
+    for (const child of detail.children.slice(0, 6)) {
+      const cCode = child.code_formatted ?? child.code ?? "";
+      const cDesc = child.description_vi ?? child.description_en ?? "";
+      lines.push(`- \`${cCode}\`: ${cDesc}`);
+    }
+  }
+
+  lines.push("", `_${HS_TARIFF_DISCLAIMERS.en}_`, `_${HS_TARIFF_DISCLAIMERS.vi}_`);
   return lines.join("\n");
 }
 
@@ -732,14 +816,178 @@ export async function activate(context, vscodeApi = null, options = {}) {
     }
   );
 
+  // Command 5: dosLaw.lookupHsTariff
+  const lookupHsTariffCmd = api.commands.registerCommand(
+    "dosLaw.lookupHsTariff",
+    async (arg = {}) => {
+      let apiKey = "";
+      try {
+        const editor = api.window.activeTextEditor;
+        let rawInput =
+          (typeof arg?.hsCode === "string" && arg.hsCode.trim()) ||
+          (typeof arg?.query === "string" && arg.query.trim()) ||
+          "";
+
+        if (!rawInput && editor) {
+          const selText = editor.document.getText(editor.selection).trim();
+          const detected8 = detectHsCode8(selText);
+          if (detected8) {
+            rawInput = detected8;
+          } else {
+            const inlineCodes = extractHsCodes(selText);
+            if (inlineCodes.length > 0) {
+              rawInput = inlineCodes[0].code;
+            } else if (selText.length <= 200) {
+              rawInput = selText;
+            }
+          }
+        }
+
+        if (!rawInput) {
+          rawInput =
+            (
+              await api.window.showInputBox({
+                prompt: "Enter 8-digit Vietnam HS Code (e.g. 8471.30.20) or product keyword",
+                placeHolder: "8471.30.20 or laptop",
+              })
+            )?.trim() ?? "";
+        }
+        if (!rawInput) return null;
+
+        apiKey = await resolveApiKey(context, api, { promptIfMissing: true });
+        if (!apiKey) {
+          api.window.showWarningMessage(
+            "DOS Law: API key is required (stored in VS Code SecretStorage)."
+          );
+          return null;
+        }
+
+        const client = buildClient(apiKey);
+        const normalizedCode = detectHsCode8(rawInput) ?? normalizeHsCodeInput(rawInput);
+        const cifValue = arg?.cifValue ?? arg?.cif_value;
+        const asOf = arg?.asOf ?? arg?.as_of;
+        const regime = arg?.regime;
+
+        if (cifValue !== undefined && cifValue !== null && cifValue !== "") {
+          if (!normalizedCode) {
+            api.window.showErrorMessage(
+              `DOS Law: Valid HS code required for tariff calculation (got "${rawInput}").`
+            );
+            return null;
+          }
+          const calculation = await client.calculateHsTariff({
+            hsCode: normalizedCode,
+            cifValue,
+            currency: arg?.currency,
+            exchangeRateVnd: arg?.exchangeRateVnd ?? arg?.exchange_rate_vnd,
+            regime,
+            vatRatePct: arg?.vatRatePct ?? arg?.vat_rate_pct,
+            sctRatePct: arg?.sctRatePct ?? arg?.sct_rate_pct,
+            asOf,
+          });
+          logSafe(
+            `[lookupHsTariff:calculate] hs=${calculation.code_formatted ?? calculation.hs_code} regime=${calculation.regime} total_tax_vnd=${calculation.total_tax_vnd} landed_cost_vnd=${calculation.landed_cost_vnd}`,
+            apiKey
+          );
+          logSafe(`  ${HS_TARIFF_DISCLAIMERS.en}`, apiKey);
+          logSafe(`  ${HS_TARIFF_DISCLAIMERS.vi}`, apiKey);
+          api.window.showInformationMessage(
+            `DOS Law HS ${calculation.code_formatted ?? calculation.hs_code} (${calculation.regime}): Total tax ${calculation.total_tax_vnd} VND`
+          );
+          return { mode: "calculate", calculation, disclaimers: HS_TARIFF_DISCLAIMERS };
+        }
+
+        if (normalizedCode) {
+          const detail = await client.getHsCodeDetail(normalizedCode, { regime, asOf });
+          const mfnText =
+            typeof detail.mfn_rate_pct === "number"
+              ? `${detail.mfn_rate_pct}%`
+              : detail.mfn_rate_text ?? "N/A";
+          let bestFtaText = "N/A";
+          if (detail.best_preferential_rate?.regime) {
+            const r = detail.best_preferential_rate;
+            const rVal = typeof r.rate_pct === "number" ? `${r.rate_pct}%` : r.rate_text ?? "N/A";
+            bestFtaText = `${r.regime} ${rVal}${r.co_form ? ` (C/O: ${r.co_form})` : ""}`;
+          } else if (detail.best_fta_regime) {
+            const rVal =
+              typeof detail.best_fta_rate_pct === "number"
+                ? `${detail.best_fta_rate_pct}%`
+                : detail.best_fta_rate_text ?? "N/A";
+            bestFtaText = `${detail.best_fta_regime} ${rVal}${detail.best_fta_co_form ? ` (C/O: ${detail.best_fta_co_form})` : ""}`;
+          }
+          const rates = Array.isArray(detail.rates) ? detail.rates : [];
+          logSafe(
+            `[lookupHsTariff:detail] hs=${detail.code_formatted ?? detail.code} desc="${detail.description_vi ?? ""}" MFN=${mfnText} BestFTA=${bestFtaText} rates=${rates.length}`,
+            apiKey
+          );
+          for (const rate of rates) {
+            const val =
+              typeof rate.rate_pct === "number" ? `${rate.rate_pct}%` : rate.rate_text ?? "N/A";
+            const quotaParts = [];
+            if (typeof rate.in_quota_rate_pct === "number") {
+              quotaParts.push(`in-quota ${rate.in_quota_rate_pct}%`);
+            }
+            if (typeof rate.out_quota_rate_pct === "number") {
+              quotaParts.push(`out-quota ${rate.out_quota_rate_pct}%`);
+            }
+            const quota = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
+            const co = rate.co_form ? ` (C/O: ${rate.co_form})` : "";
+            const notes = typeof rate.notes === "string" && rate.notes.trim() ? ` — ${rate.notes.trim()}` : "";
+            logSafe(`  [${rate.regime}] ${val}${quota}${co}${notes}`, apiKey);
+          }
+          logSafe(`  ${HS_TARIFF_DISCLAIMERS.en}`, apiKey);
+          logSafe(`  ${HS_TARIFF_DISCLAIMERS.vi}`, apiKey);
+          api.window.showInformationMessage(
+            `DOS Law HS ${detail.code_formatted ?? detail.code}: ${detail.description_vi ?? "Loaded"} | MFN: ${mfnText} | Best FTA: ${bestFtaText}`
+          );
+          return { mode: "detail", detail, disclaimers: HS_TARIFF_DISCLAIMERS };
+        }
+
+        const searchResult = await client.searchHsCodes({
+          q: rawInput,
+          chapter: arg?.chapter,
+          level: arg?.level,
+          regime,
+          asOf,
+          limit: arg?.limit ?? 10,
+        });
+        const items = Array.isArray(searchResult?.items) ? searchResult.items : [];
+        logSafe(`[lookupHsTariff:search] q="${rawInput}" matches=${items.length}`, apiKey);
+        for (const item of items) {
+          const itemMfn =
+            typeof item.mfn_rate_pct === "number"
+              ? `${item.mfn_rate_pct}%`
+              : item.mfn_rate_text ?? "N/A";
+          const itemFta = item.best_fta_regime
+            ? `${item.best_fta_regime} ${typeof item.best_fta_rate_pct === "number" ? `${item.best_fta_rate_pct}%` : item.best_fta_rate_text ?? "N/A"}`
+            : "N/A";
+          logSafe(
+            `  ${item.code_formatted ?? item.code} — ${item.description_vi ?? item.description_en ?? ""} (MFN: ${itemMfn}, Best FTA: ${itemFta})`,
+            apiKey
+          );
+        }
+        logSafe(`  ${HS_TARIFF_DISCLAIMERS.en}`, apiKey);
+        logSafe(`  ${HS_TARIFF_DISCLAIMERS.vi}`, apiKey);
+        api.window.showInformationMessage(
+          `DOS Law HS Search: Found ${items.length} matching HS code(s).`
+        );
+        return { mode: "search", searchResult, disclaimers: HS_TARIFF_DISCLAIMERS };
+      } catch (err) {
+        await handleCommandError("lookupHsTariff", err, apiKey);
+        return null;
+      }
+    }
+  );
+
   context.subscriptions.push(
     searchLawsCmd,
     searchPrecedentsCmd,
     verifySelectionCmd,
-    checkEffectivenessCmd
+    checkEffectivenessCmd,
+    lookupHsTariffCmd
   );
 
-  // Canonical ELI/AKN URI HoverProvider
+  // Canonical ELI/AKN URI & 8-digit Vietnam HS Code HoverProvider
   const hoverProvider = {
     async provideHover(document, position) {
       if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
@@ -750,8 +998,63 @@ export async function activate(context, vscodeApi = null, options = {}) {
       const hit = occurrences.find(
         (occ) => position.character >= occ.character && position.character <= occ.endCharacter
       );
+
       if (!hit) {
-        return null;
+        // Fallback: check for 8-digit Vietnam HS Code at cursor position
+        const hsMatches = extractHsCodes(lineText);
+        const hsHit = hsMatches.find(
+          (occ) => position.character >= occ.character && position.character <= occ.endCharacter
+        );
+        if (!hsHit) {
+          return null;
+        }
+        const hsRange = makeRange(
+          api,
+          position.line,
+          hsHit.character,
+          position.line,
+          hsHit.endCharacter
+        );
+        const apiKey = await resolveApiKey(context, api, { promptIfMissing: false });
+        if (!apiKey) {
+          const md = new api.MarkdownString(formatHsHoverMarkdown(hsHit, null));
+          return new api.Hover(md, hsRange);
+        }
+        let client;
+        try {
+          client = buildClient(apiKey);
+        } catch (err) {
+          const safe = redactSecrets(err?.message || String(err), [apiKey]);
+          const md = new api.MarkdownString(
+            `${formatHsHoverMarkdown(hsHit, null)}\n\n⚠️ Live HS lookup unavailable: ${safe}`
+          );
+          return new api.Hover(md, hsRange);
+        }
+        const asOf = todayIsoDate();
+        const cacheKey = `hs|${client.baseUrl}|${hsHit.code}@${asOf}`;
+        let detail = hoverCache.get(cacheKey);
+        if (!detail) {
+          try {
+            detail = await client.getHsCodeDetail(hsHit.code, { asOf });
+            if (hoverCache.size >= MAX_HOVER_CACHE_ENTRIES) {
+              const firstKey = hoverCache.keys().next().value;
+              hoverCache.delete(firstKey);
+            }
+            hoverCache.set(cacheKey, detail);
+          } catch (err) {
+            if (err?.status === 401) {
+              hoverCache.clear();
+              await clearStoredApiKey(context);
+            }
+            const safe = redactSecrets(err?.message || String(err), [apiKey]);
+            const md = new api.MarkdownString(
+              `${formatHsHoverMarkdown(hsHit, null)}\n\n⚠️ Live HS lookup failed: ${safe}`
+            );
+            return new api.Hover(md, hsRange);
+          }
+        }
+        const md = new api.MarkdownString(formatHsHoverMarkdown(hsHit, detail));
+        return new api.Hover(md, hsRange);
       }
 
       const range = makeRange(api, position.line, hit.character, position.line, hit.endCharacter);
