@@ -1452,20 +1452,33 @@ export function renderDiscordCommandResponse(
           )
         );
         if (detail.rates.length > 0) {
+          const shown = detail.rates.slice(0, 12);
+          const omitted = detail.rates.length - shown.length;
           fields.push(
             makeField(
               `Biểu thuế hiện có (${detail.rates.length} biểu thuế)`,
-              detail.rates.slice(0, 12).map(formatHsRateDiscordLine).join("\n")
+              [
+                ...shown.map(formatHsRateDiscordLine),
+                ...(omitted > 0
+                  ? [`… và ${omitted} biểu thuế khác — ${formatDiscordLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}`]
+                  : []),
+              ].join("\n")
             )
           );
         }
       } else if (matchedRates.length > 0) {
+        const omitted = !regime ? detail.rates.length - matchedRates.length : 0;
         fields.push(
           makeField(
             regime
               ? `Biểu thuế (${regime})`
               : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế)`,
-            matchedRates.map(formatHsRateDiscordLine).join("\n")
+            [
+              ...matchedRates.map(formatHsRateDiscordLine),
+              ...(omitted > 0
+                ? [`… và ${omitted} biểu thuế khác — ${formatDiscordLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}`]
+                : []),
+            ].join("\n")
           )
         );
       } else {

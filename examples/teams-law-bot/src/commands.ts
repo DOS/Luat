@@ -895,7 +895,7 @@ function parsePositiveHsNumber(raw: string, maxValue: number): number | null {
   let normalized: string;
   if (/^[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll(".", "").replace(",", ".");
-  } else if (/^[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
+  } else if (/^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll(",", "");
   } else if (/^[0-9]+(?:_[0-9]+)*(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll("_", "");
@@ -1060,7 +1060,12 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
   const firstToken = tokens[0]!;
   const firstLower = firstToken.toLowerCase();
 
-  if (firstLower === "calc" || firstLower === "tinh") {
+  if (
+    firstLower === "calc" ||
+    (firstLower === "tinh" &&
+      tokens.length >= 2 &&
+      HS_CODE_LIKE_TOKEN_RE.test(tokens[1]!))
+  ) {
     if (tokens.length < 3 || tokens.length > 6) {
       return {
         ok: false,
@@ -1079,10 +1084,7 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
     );
   }
 
-  if (
-    tokens.length >= 2 &&
-    tokens.every((t) => /^[0-9]{2,4}$/.test(t))
-  ) {
+  if (/^[0-9]{4} [0-9]{2}(?: [0-9]{2})?$/.test(trimmed)) {
     const spacedHs = normalizeHsCodeInput(trimmed);
     if (spacedHs) {
       return { ok: true, mode: "detail", code: spacedHs };
@@ -1092,6 +1094,7 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
   const looksLikeLeadingNumberKeywordSearch =
     tokens.length >= 2 &&
     /^[0-9]+$/.test(firstToken) &&
+    firstToken.length < 6 &&
     !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
     !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase()) &&
     (tokens.length >= 3 || firstToken.length < 4);

@@ -2034,10 +2034,15 @@ export function formatHsDetailResult(
       `ℹ️ Không có dữ liệu biểu thuế <code>${escapeHtml(requestedRegime)}</code> cho mã HS này.`
     );
     if (detail.rates.length > 0) {
+      const shown = detail.rates.slice(0, 12);
+      const omitted = detail.rates.length - shown.length;
       blocks.push(
         [
           `<b>Biểu thuế hiện có (${detail.rates.length} biểu thuế):</b>`,
-          ...detail.rates.slice(0, 12).map(formatHsRateLineHtml),
+          ...shown.map(formatHsRateLineHtml),
+          ...(omitted > 0
+            ? [`<i>… và ${omitted} biểu thuế khác — xem tại <a href="${escapeHtml(buildLuatHsCodeUrl(detail.code))}">luat.app/hs-code</a></i>`]
+            : []),
         ].join("\n")
       );
     }
@@ -2045,7 +2050,16 @@ export function formatHsDetailResult(
     const title = requestedRegime
       ? `<b>Biểu thuế (${escapeHtml(requestedRegime)}):</b>`
       : `<b>Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):</b>`;
-    blocks.push([title, ...matchedRates.map(formatHsRateLineHtml)].join("\n"));
+    const omitted = !requestedRegime ? detail.rates.length - matchedRates.length : 0;
+    blocks.push(
+      [
+        title,
+        ...matchedRates.map(formatHsRateLineHtml),
+        ...(omitted > 0
+          ? [`<i>… và ${omitted} biểu thuế khác — xem tại <a href="${escapeHtml(buildLuatHsCodeUrl(detail.code))}">luat.app/hs-code</a></i>`]
+          : []),
+      ].join("\n")
+    );
   } else {
     blocks.push(`ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`);
   }

@@ -2729,16 +2729,22 @@ export function renderSlackCommandPayload(
           )
         );
         if (detail.rates.length > 0) {
+          const shown = detail.rates.slice(0, 12);
+          const omitted = detail.rates.length - shown.length;
           blocks.push(
             slackSection(
               [
                 `*Biểu thuế hiện có (${detail.rates.length} biểu thuế):*`,
-                ...detail.rates.slice(0, 12).map(formatHsRateSlackLine),
+                ...shown.map(formatHsRateSlackLine),
+                ...(omitted > 0
+                  ? [`_… và ${omitted} biểu thuế khác — xem tại ${formatSlackLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}_`]
+                  : []),
               ].join("\n")
             )
           );
         }
       } else if (matchedRates.length > 0) {
+        const omitted = !regime ? detail.rates.length - matchedRates.length : 0;
         blocks.push({ type: "divider" });
         blocks.push(
           slackSection(
@@ -2747,6 +2753,9 @@ export function renderSlackCommandPayload(
                 ? `*Biểu thuế (${escapeSlackMrkdwn(regime)}):*`
                 : `*Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):*`,
               ...matchedRates.map(formatHsRateSlackLine),
+              ...(omitted > 0
+                ? [`_… và ${omitted} biểu thuế khác — xem tại ${formatSlackLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}_`]
+                : []),
             ].join("\n")
           )
         );
@@ -4360,18 +4369,24 @@ export function renderLarkCommandCard(
           },
         });
         if (detail.rates.length > 0) {
+          const shown = detail.rates.slice(0, 12);
+          const omitted = detail.rates.length - shown.length;
           elements.push({
             tag: "div",
             text: {
               tag: "lark_md",
               content: [
                 `**Biểu thuế hiện có (${detail.rates.length} biểu thuế):**`,
-                ...detail.rates.slice(0, 12).map(formatHsRateLarkLine),
+                ...shown.map(formatHsRateLarkLine),
+                ...(omitted > 0
+                  ? [`*… và ${omitted} biểu thuế khác — xem tại ${formatLarkLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}*`]
+                  : []),
               ].join("\n"),
             },
           });
         }
       } else if (matchedRates.length > 0) {
+        const omitted = !regime ? detail.rates.length - matchedRates.length : 0;
         elements.push({ tag: "hr" });
         elements.push({
           tag: "div",
@@ -4382,6 +4397,9 @@ export function renderLarkCommandCard(
                 ? `**Biểu thuế (${escapeLarkMarkdown(regime)}):**`
                 : `**Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):**`,
               ...matchedRates.map(formatHsRateLarkLine),
+              ...(omitted > 0
+                ? [`*… và ${omitted} biểu thuế khác — xem tại ${formatLarkLink(buildLuatHsCodeUrl(detail.code), "luat.app/hs-code")}*`]
+                : []),
             ].join("\n"),
           },
         });

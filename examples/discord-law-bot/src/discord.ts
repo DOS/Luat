@@ -4,9 +4,11 @@ import {
   executeLawCommand,
   isValidIsoDate,
   parseCatalogArgs,
+  parseHsCommandArgs,
   parseLawCommand,
   redactSecrets,
   type CatalogFilterOptions,
+  type HsExplicitOptions,
   type ParsedLawCommand,
 } from "./commands.ts";
 import {
@@ -530,6 +532,7 @@ export function extractDiscordCommandInput(
   parsed: ParsedLawCommand;
   explicitAsOfDate?: string;
   explicitCatalogFilters?: CatalogFilterOptions;
+  explicitHsOptions?: HsExplicitOptions;
 } {
   const rootName = (interaction.data?.name ?? "").trim().toLowerCase();
   const rootOptions = Array.isArray(interaction.data?.options)
@@ -700,14 +703,19 @@ export function extractDiscordCommandInput(
       const cifOpt = leafOptions.find(
         (o) => (o.name ?? "").toLowerCase() === "cif_value"
       );
-      const cifStr =
-        typeof cifOpt?.value === "number" || typeof cifOpt?.value === "string"
-          ? String(cifOpt.value).trim()
-          : "";
-      const regimeStr = getStringOption(leafOptions, ["regime", "fta"]) ?? "";
-      const parts = [query.trim(), cifStr, regimeStr.trim()].filter(Boolean);
+      const cifValue =
+        typeof cifOpt?.value === "number" ? cifOpt.value : undefined;
+      const regime = getStringOption(leafOptions, ["regime", "fta"]);
+      const explicitHsOptions: HsExplicitOptions | undefined =
+        cifValue !== undefined || regime !== undefined
+          ? {
+              ...(cifValue !== undefined ? { cifValue } : {}),
+              ...(regime !== undefined ? { regime } : {}),
+            }
+          : undefined;
       return {
-        parsed: { command: "hs", args: parts.join(" "), recognized: true },
+        parsed: { command: "hs", args: query.trim(), recognized: true },
+        ...(explicitHsOptions ? { explicitHsOptions } : {}),
       };
     }
 
@@ -736,13 +744,14 @@ export async function handleDiscordSlashInteraction(
     onError?: (redactedMessage: string) => void;
   }
 ): Promise<DiscordInteractionResponse> {
-  const { parsed, explicitAsOfDate, explicitCatalogFilters } =
+  const { parsed, explicitAsOfDate, explicitCatalogFilters, explicitHsOptions } =
     extractDiscordCommandInput(interaction);
   const outcome = await executeLawCommand(parsed, {
     lawClient: options.lawClient,
     getTodayIsoDate: options.getTodayIsoDate,
     explicitAsOfDate,
     explicitCatalogFilters,
+    explicitHsOptions,
     secrets: options.secrets,
     onError: options.onError,
     logPrefix: "[discord-law-bot]",
@@ -853,13 +862,16 @@ export function createDiscordInteractionHandler(
       parsed: cmdPreview,
       explicitAsOfDate,
       explicitCatalogFilters,
+      explicitHsOptions,
     } = extractDiscordCommandInput(interaction);
     const needsApiCall =
       cmdPreview.recognized &&
       cmdPreview.command !== "help" &&
       (cmdPreview.command === "danhmuc"
         ? parseCatalogArgs(cmdPreview.args, explicitCatalogFilters).ok
-        : Boolean(cmdPreview.args)) &&
+        : cmdPreview.command === "hs"
+          ? parseHsCommandArgs(cmdPreview.args, explicitHsOptions).ok
+          : Boolean(cmdPreview.args)) &&
       (explicitAsOfDate === undefined || isValidIsoDate(explicitAsOfDate));
 
     const followupEndpoints =

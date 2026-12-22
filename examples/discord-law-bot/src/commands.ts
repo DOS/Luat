@@ -668,8 +668,14 @@ export interface ExecuteCommandOptions {
   getTodayIsoDate?: () => string;
   explicitAsOfDate?: string;
   explicitCatalogFilters?: CatalogFilterOptions;
+  explicitHsOptions?: HsExplicitOptions;
   onError?: (redactedMessage: string) => void;
   logPrefix?: string;
+}
+
+export interface HsExplicitOptions {
+  cifValue?: number;
+  regime?: string;
 }
 
 /**
@@ -856,10 +862,13 @@ export async function executeLawCommand(
       }
 
       case "hs": {
-        if (!parsed.args.trim()) {
+        if (!parsed.args.trim() && !options.explicitHsOptions) {
           return { kind: "usage", command: "hs" };
         }
-        const parsedHs = parseHsCommandArgs(parsed.args);
+        const parsedHs = parseHsCommandArgs(
+          parsed.args,
+          options.explicitHsOptions
+        );
         if (!parsedHs.ok) {
           if (parsedHs.empty) {
             return { kind: "usage", command: "hs" };
@@ -945,7 +954,7 @@ function parsePositiveHsNumber(raw: string, maxValue: number): number | null {
   let normalized: string;
   if (/^[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll(".", "").replace(",", ".");
-  } else if (/^[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
+  } else if (/^[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll(",", "");
   } else if (/^[0-9]+(?:_[0-9]+)*(?:\.[0-9]+)?$/.test(trimmed)) {
     normalized = trimmed.replaceAll("_", "");
@@ -1085,8 +1094,12 @@ function parseHsCalculateTokens(
 
 /**
  * Parses `/luat hs` arguments pre-HTTP for search, HS detail, and duty calculation.
+ * Accepts optional typed Discord slash options (`explicitOptions`) without string round-tripping.
  */
-export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
+export function parseHsCommandArgs(
+  rawArgs: string,
+  explicitOptions?: HsExplicitOptions
+): ParseHsCommandArgsResult {
   if (typeof rawArgs !== "string" || ASCII_CONTROL_RE.test(rawArgs)) {
     return {
       ok: false,
@@ -1096,6 +1109,84 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
     };
   }
   const trimmed = rawArgs.trim();
+
+  if (explicitOptions?.cifValue !== undefined) {
+    const hsCode = normalizeHsCodeInput(trimmed);
+    if (!hsCode) {
+      return {
+        ok: false,
+        code: "INVALID_HS_CODE",
+        summaryVi: "Mã HS không hợp lệ.",
+        detailVi:
+          "Mã HS phải gồm đúng 2, 4, 6 hoặc 8 chữ số ASCII (vd: 84713020 hoặc 8471.30.20).",
+      };
+    }
+    const cifValue = explicitOptions.cifValue;
+    if (
+      typeof cifValue !== "number" ||
+      !Number.isFinite(cifValue) ||
+      cifValue <= 0 ||
+      cifValue > MAX_HS_CIF_VALUE
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_CIF",
+        summaryVi: "Trị giá CIF không hợp lệ.",
+        detailVi: "Trị giá CIF phải là số dương hữu hạn ≤ 10^15.",
+      };
+    }
+    let regime: HsTariffRegime | undefined;
+    if (explicitOptions.regime !== undefined) {
+      const upperRegime = explicitOptions.regime.trim().toUpperCase();
+      if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
+        return {
+          ok: false,
+          code: "INVALID_HS_REGIME",
+          summaryVi: "Biểu thuế FTA / nhập khẩu không hợp lệ.",
+          detailVi: `Hỗ trợ 21 biểu thuế chuẩn: ${HS_TARIFF_REGIMES.join(", ")}.`,
+        };
+      }
+      regime = upperRegime as HsTariffRegime;
+    }
+    return {
+      ok: true,
+      mode: "calculate",
+      request: {
+        hs_code: hsCode,
+        cif_value: cifValue,
+        ...(regime !== undefined ? { regime } : {}),
+      },
+    };
+  }
+
+  if (explicitOptions?.regime !== undefined) {
+    const hsCode = normalizeHsCodeInput(trimmed);
+    if (!hsCode) {
+      return {
+        ok: false,
+        code: "INVALID_HS_CODE",
+        summaryVi: "Mã HS không hợp lệ.",
+        detailVi:
+          "Mã HS phải gồm đúng 2, 4, 6 hoặc 8 chữ số ASCII (vd: 84713020 hoặc 8471.30.20).",
+      };
+    }
+    const upperRegime = explicitOptions.regime.trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
+      return {
+        ok: false,
+        code: "INVALID_HS_REGIME",
+        summaryVi: "Biểu thuế FTA / nhập khẩu không hợp lệ.",
+        detailVi: `Hỗ trợ 21 biểu thuế chuẩn: ${HS_TARIFF_REGIMES.join(", ")}.`,
+      };
+    }
+    return {
+      ok: true,
+      mode: "detail",
+      code: hsCode,
+      regime: upperRegime as HsTariffRegime,
+    };
+  }
+
   if (!trimmed) {
     return {
       ok: false,
@@ -1111,7 +1202,12 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
   const firstToken = tokens[0]!;
   const firstLower = firstToken.toLowerCase();
 
-  if (firstLower === "calc" || firstLower === "tinh") {
+  if (
+    firstLower === "calc" ||
+    (firstLower === "tinh" &&
+      tokens.length >= 2 &&
+      HS_CODE_LIKE_TOKEN_RE.test(tokens[1]!))
+  ) {
     if (tokens.length < 3 || tokens.length > 6) {
       return {
         ok: false,
@@ -1130,10 +1226,7 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
     );
   }
 
-  if (
-    tokens.length >= 2 &&
-    tokens.every((t) => /^[0-9]{2,4}$/.test(t))
-  ) {
+  if (/^[0-9]{4} [0-9]{2}(?: [0-9]{2})?$/.test(trimmed)) {
     const spacedHs = normalizeHsCodeInput(trimmed);
     if (spacedHs) {
       return { ok: true, mode: "detail", code: spacedHs };
@@ -1143,6 +1236,7 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
   const looksLikeLeadingNumberKeywordSearch =
     tokens.length >= 2 &&
     /^[0-9]+$/.test(firstToken) &&
+    firstToken.length < 6 &&
     !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
     !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase()) &&
     (tokens.length >= 3 || firstToken.length < 4);

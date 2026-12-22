@@ -1727,16 +1727,22 @@ export function renderTeamsCommandCard(
           separator: true,
         });
         if (detail.rates.length > 0) {
+          const shown = detail.rates.slice(0, 12);
+          const omitted = detail.rates.length - shown.length;
           body.push({
             type: "TextBlock",
             text: [
               `**Biểu thuế hiện có (${detail.rates.length} biểu thuế):**`,
-              ...detail.rates.slice(0, 12).map(formatHsRateTeamsLine),
+              ...shown.map(formatHsRateTeamsLine),
+              ...(omitted > 0
+                ? [`*… và ${omitted} biểu thuế khác — [luat.app/hs-code](${buildLuatHsCodeUrl(detail.code)})*`]
+                : []),
             ].join("\n\n"),
             wrap: true,
           });
         }
       } else if (matchedRates.length > 0) {
+        const omitted = !regime ? detail.rates.length - matchedRates.length : 0;
         body.push({
           type: "TextBlock",
           text: [
@@ -1744,6 +1750,9 @@ export function renderTeamsCommandCard(
               ? `**Biểu thuế (${regime}):**`
               : `**Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):**`,
             ...matchedRates.map(formatHsRateTeamsLine),
+            ...(omitted > 0
+              ? [`*… và ${omitted} biểu thuế khác — [luat.app/hs-code](${buildLuatHsCodeUrl(detail.code)})*`]
+              : []),
           ].join("\n\n"),
           wrap: true,
           separator: true,

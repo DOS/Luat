@@ -2601,6 +2601,28 @@ test("/hs parser & URL sanitizer validate 21 regimes, HS normalization, CIF boun
     mode: "search",
     query: "12 volt battery",
   });
+  assert.deepEqual(parseHsCommandArgs("tinh bột sắn"), {
+    ok: true,
+    mode: "search",
+    query: "tinh bột sắn",
+  });
+  assert.deepEqual(parseHsCommandArgs("tinh dầu"), {
+    ok: true,
+    mode: "search",
+    query: "tinh dầu",
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 5000"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "8471", cif_value: 5000 },
+  });
+  assert.deepEqual(parseHsCommandArgs("84 1000"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84", cif_value: 1000 },
+  });
+  assert.equal(parseHsCommandArgs("84713020 10k EVFTA").ok, false);
+  assert.equal(parseHsCommandArgs("84713020 0,125 EVFTA").ok, false);
 
   // Invalid inputs fail pre-HTTP
   assert.equal(parseHsCommandArgs("").ok, false);

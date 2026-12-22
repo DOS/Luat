@@ -2044,6 +2044,50 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
     mode: "search",
     query: "12 volt battery",
   });
+  assert.deepEqual(parseHsCommandArgs("tinh bột sắn"), {
+    ok: true,
+    mode: "search",
+    query: "tinh bột sắn",
+  });
+  assert.deepEqual(parseHsCommandArgs("tinh dầu"), {
+    ok: true,
+    mode: "search",
+    query: "tinh dầu",
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 5000"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "8471", cif_value: 5000 },
+  });
+  assert.deepEqual(parseHsCommandArgs("84 1000"), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84", cif_value: 1000 },
+  });
+  assert.equal(parseHsCommandArgs("84713020 10k EVFTA").ok, false);
+  assert.equal(parseHsCommandArgs("84713020 0,125 EVFTA").ok, false);
+
+  // Typed Discord slash options avoid string round-tripping
+  assert.deepEqual(parseHsCommandArgs("8471", { cifValue: 5000 }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "8471", cif_value: 5000 },
+  });
+  assert.deepEqual(parseHsCommandArgs("8471", { cifValue: 30 }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "8471", cif_value: 30 },
+  });
+  assert.deepEqual(parseHsCommandArgs("8471 30 20", { cifValue: 10000 }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 10000 },
+  });
+  assert.deepEqual(parseHsCommandArgs("84713020", { cifValue: 12.345, regime: "EVFTA" }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 12.345, regime: "EVFTA" },
+  });
   assert.ok(DISCORD_LUAT_COMMAND_DEFINITION.options.some((o) => o.name === "hs"));
 
   const extractedCalc = extractDiscordCommandInput({
@@ -2064,8 +2108,12 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
   });
   assert.deepEqual(extractedCalc.parsed, {
     command: "hs",
-    args: "84713020 10000 EVFTA",
+    args: "84713020",
     recognized: true,
+  });
+  assert.deepEqual(extractedCalc.explicitHsOptions, {
+    cifValue: 10000,
+    regime: "EVFTA",
   });
 
   const seenRequests: Array<{ method: string; url: string }> = [];
@@ -2139,6 +2187,7 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
     // 3. Calculate
     const calcOutcome = await executeLawCommand(extractedCalc.parsed, {
       lawClient,
+      explicitHsOptions: extractedCalc.explicitHsOptions,
       secrets: [FAKE_DOS_API_KEY],
     });
     assert.equal(calcOutcome.kind, "hs_calculate");

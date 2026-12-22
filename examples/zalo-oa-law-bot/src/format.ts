@@ -1944,10 +1944,15 @@ export function formatHsDetailResult(
   if (requestedRegime && matchedRates.length === 0) {
     sections.push(`ℹ️ Không có dữ liệu biểu thuế ${requestedRegime} cho mã HS này.`);
     if (detail.rates.length > 0) {
+      const shown = detail.rates.slice(0, 8);
+      const omitted = detail.rates.length - shown.length;
       sections.push(
         [
           `Biểu thuế hiện có (${detail.rates.length} biểu thuế):`,
-          ...detail.rates.slice(0, 8).map(formatHsRateLine),
+          ...shown.map(formatHsRateLine),
+          ...(omitted > 0
+            ? [`… và ${omitted} biểu thuế khác (xem tại ${buildLuatHsCodeUrl(detail.code)})`]
+            : []),
         ].join("\n")
       );
     }
@@ -1955,8 +1960,15 @@ export function formatHsDetailResult(
     const rateHeader = requestedRegime
       ? `Biểu thuế (${requestedRegime}):`
       : `Biểu thuế nhập khẩu / FTA (${detail.rates.length} biểu thuế):`;
+    const omitted = !requestedRegime ? detail.rates.length - matchedRates.length : 0;
     sections.push(
-      [rateHeader, ...matchedRates.map(formatHsRateLine)].join("\n")
+      [
+        rateHeader,
+        ...matchedRates.map(formatHsRateLine),
+        ...(omitted > 0
+          ? [`… và ${omitted} biểu thuế khác (xem tại ${buildLuatHsCodeUrl(detail.code)})`]
+          : []),
+      ].join("\n")
     );
   } else {
     sections.push(`ℹ️ Chưa có dữ liệu biểu thuế cho mã HS này.`);
