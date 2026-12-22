@@ -120,6 +120,17 @@ function normalizeHsCode(raw) {
   return HS_DIGITS_RE.test(digits) ? digits : null;
 }
 
+function isValidCalendarDate(iso) {
+  if (!ISO_DATE_RE.test(iso)) return false;
+  const parts = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return (
+    dt.getUTCFullYear() === parts[0] &&
+    dt.getUTCMonth() === parts[1] - 1 &&
+    dt.getUTCDate() === parts[2]
+  );
+}
+
 function parseNumberStrict(value) {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return null;
   if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
@@ -223,8 +234,8 @@ output = (async function main() {
   let asOf;
   if (data.as_of !== undefined && data.as_of !== null && String(data.as_of).trim() !== '') {
     const d = String(data.as_of).trim();
-    if (!ISO_DATE_RE.test(d)) {
-      return makeErrorResult('INVALID_AS_OF_DATE', 'as_of must be YYYY-MM-DD.');
+    if (!isValidCalendarDate(d)) {
+      return makeErrorResult('INVALID_AS_OF_DATE', 'as_of must be a valid calendar date (YYYY-MM-DD).');
     }
     asOf = d;
   }
@@ -330,13 +341,15 @@ output = (async function main() {
     const rates = Array.isArray(d.rates) ? d.rates : [];
     const rateCount = rates.length;
     const matchedRate = regime ? rates.find((r) => r && r.regime === regime) : d.best_preferential_rate;
+    const rateFound = Boolean(matchedRate);
     const resolvedRegime = regime || matchedRate?.regime || 'MFN';
     const resolvedCoForm = HS_FTA_REGIMES.has(resolvedRegime) ? (matchedRate?.co_form || '') : '';
     return {
       ok: true,
-      code: 'OK',
-      reason: '',
+      code: regime && !rateFound ? 'REGIME_RATE_NOT_FOUND' : 'OK',
+      reason: regime && !rateFound ? `No active ${regime} rate found for HS ${hsCode}.` : '',
       mode: 'detail',
+      rate_found: rateFound,
       endpoint_used: endpoint,
       hs_code: d.code || hsCode,
       code_formatted: d.code_formatted || hsCode,

@@ -1020,6 +1020,8 @@ describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", ()
     assert.ok(calcMod.mapper.data.includes("as_of_clause"));
     assert.equal(searchMod.mapper.qs.length, 0, "Make search must not send blank regime/as_of in qs");
     assert.ok(searchMod.mapper.url.includes("2.search_regime_qs") && searchMod.mapper.url.includes("2.search_as_of_qs"));
+    assert.equal(raw.includes("; null)"), false, "Make IML must quote null as \"null\" inside JSON text templates");
+    assert.ok(raw.includes("; \\\"null\\\")"), "Make calculate response must emit string \"null\" for nullable rate");
     const searchCondLefts = searchMod.filter.conditions[0].map((c) => c.a);
     assert.ok(searchCondLefts.includes("{{2.hs_code_present}}"));
     assert.ok(searchCondLefts.includes("{{2.cif_present}}"));
@@ -1183,6 +1185,16 @@ describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", ()
         });
         assert.equal(badFx.ok, false);
         assert.equal(badFx.code, "INVALID_EXCHANGE_RATE");
+
+        const badDate = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          hs_code: "09012110",
+          as_of: "2026-02-31",
+        });
+        assert.equal(badDate.ok, false);
+        assert.equal(badDate.code, "INVALID_AS_OF_DATE");
       }
     );
   });

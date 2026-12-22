@@ -135,7 +135,7 @@
           },
           {
             "name": "search_q",
-            "value": "{{substring(trim(toString(1.q)); 0; 200)}}"
+            "value": "{{trim(toString(1.q))}}"
           },
           {
             "name": "search_regime_qs",
@@ -310,7 +310,7 @@
                             "value": "application/json; charset=utf-8"
                           }
                         ],
-                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_rate_pct\": {{ifempty(4.data.import_duty_rate_pct; null)}}, \"import_duty_rate_text\": \"{{escapeJSON(ifempty(4.data.import_duty_rate_text; \"\"))}}\", \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"notes\": \"{{escapeJSON(ifempty(4.data.notes; \"\"))}}\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_rate_pct\": {{ifempty(4.data.import_duty_rate_pct; \"null\")}}, \"import_duty_rate_text\": \"{{escapeJSON(ifempty(4.data.import_duty_rate_text; \"\"))}}\", \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"notes\": \"{{escapeJSON(ifempty(4.data.notes; \"\"))}}\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
                       },
                       "metadata": {
                         "designer": {
@@ -386,6 +386,11 @@
                       "a": "{{length(2.search_q)}}",
                       "o": "number:greater",
                       "b": "0"
+                    },
+                    {
+                      "a": "{{length(2.search_q)}}",
+                      "o": "number:lessorequal",
+                      "b": "200"
                     },
                     {
                       "a": "{{2.regime_valid}}",

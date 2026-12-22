@@ -915,6 +915,8 @@ def format_hs_duty_chatter_html(result: Mapping[str, Any]) -> str:
     ]
     if result.get("source_doc_uri"):
         lines.append(f"Legal Basis: {result['source_doc_uri']}")
+    if result.get("notes"):
+        lines.append(f"Notes: {result['notes']}")
 
     items_html = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
     disclaimer_en = html.escape(HS_NON_ADVICE_DISCLAIMER_EN)

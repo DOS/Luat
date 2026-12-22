@@ -387,6 +387,8 @@
           "currency": "{{bundle.inputData.currency}}",
           "exchange_rate_vnd": "{{bundle.inputData.exchange_rate_vnd}}",
           "regime": "{{bundle.inputData.regime}}",
+          "vat_rate_pct": "{{bundle.inputData.vat_rate_pct}}",
+          "sct_rate_pct": "{{bundle.inputData.sct_rate_pct}}",
           "as_of": "{{bundle.inputData.as_of}}"
         },
         "inputFields": [
@@ -395,6 +397,8 @@
           { "key": "currency", "label": "Currency", "type": "string", "required": false, "default": "VND", "choices": ["VND", "USD"] },
           { "key": "exchange_rate_vnd", "label": "Exchange Rate to VND (required for USD)", "type": "number", "required": false },
           { "key": "regime", "label": "Tariff / FTA Regime", "type": "string", "required": false, "default": "MFN" },
+          { "key": "vat_rate_pct", "label": "VAT Rate Override (0-100%)", "type": "number", "required": false },
+          { "key": "sct_rate_pct", "label": "SCT Rate Override (0-500%)", "type": "number", "required": false },
           { "key": "as_of", "label": "Effective Date (YYYY-MM-DD)", "type": "string", "required": false }
         ],
         "outputFields": [
