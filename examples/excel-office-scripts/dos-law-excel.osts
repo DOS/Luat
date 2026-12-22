@@ -1645,7 +1645,7 @@ async function tinhThueNhapKhauHs(
   apiKey: string,
   hsCode: string,
   cifValue: number,
-  currency: string = "VND",
+  currency: string = "",
   exchangeRateVnd?: number,
   regime: string = "MFN",
   asOfDate: string = ""
@@ -1769,12 +1769,24 @@ async function lookupHsTariffBatch(
     "ngay",
   ]);
 
-  const cifHeaderNorm = cifCol >= 0 ? normalizeHeader_(ctx.headers[cifCol]) : "";
-  const headerCurrency: "" | "USD" | "VND" = /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(cifHeaderNorm)
-    ? "USD"
-    : /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(cifHeaderNorm)
-      ? "VND"
-      : "";
+  const cifHeaderRaw = cifCol >= 0 ? String(ctx.headers[cifCol] ?? "") : "";
+  const cifHeaderNorm = cifCol >= 0 ? normalizeHeader_(cifHeaderRaw) : "";
+  const headerHasUsd = /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(cifHeaderNorm);
+  const headerHasVnd = /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(cifHeaderNorm);
+  const headerHasUnsupportedCurrency =
+    /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb)(?:$|[^a-z0-9])/.test(
+      cifHeaderNorm
+    ) || /[€£¥₩]/.test(cifHeaderRaw);
+  const headerCurrency: "" | "USD" | "VND" | "AMBIGUOUS" | "UNSUPPORTED" =
+    headerHasUnsupportedCurrency
+      ? "UNSUPPORTED"
+      : headerHasUsd && headerHasVnd
+        ? "AMBIGUOUS"
+        : headerHasUsd
+          ? "USD"
+          : headerHasVnd
+            ? "VND"
+            : "";
 
   // Read raw cell values via getValues() when available so formatted numeric cells (e.g. "10.000" or "25.500")
   // preserve their exact numeric values instead of locale-formatted strings.
@@ -1825,15 +1837,21 @@ async function lookupHsTariffBatch(
       let effectiveCurrency = currencyRaw;
       let currencyErr = "";
       if (!effectiveCurrency) {
-        if (headerCurrency) {
+        if (headerCurrency === "USD" || headerCurrency === "VND") {
           effectiveCurrency = headerCurrency;
+        } else if (headerCurrency === "UNSUPPORTED" || headerCurrency === "AMBIGUOUS") {
+          currencyErr =
+            'Tiêu đề cột CIF chứa tiền tệ không hỗ trợ hoặc mơ hồ (vd: EUR, USD/VND). Vui lòng thêm cột tiền tệ ghi rõ "USD" hoặc "VND".';
         } else if (hasRate) {
           currencyErr =
             'Thiếu cột/giá trị tiền tệ (currency) trong khi có nhập tỷ giá quy đổi. Vui lòng ghi rõ "USD" hoặc "VND".';
         } else {
           effectiveCurrency = "VND";
         }
-      } else if (headerCurrency && effectiveCurrency !== headerCurrency) {
+      } else if (
+        (headerCurrency === "USD" || headerCurrency === "VND") &&
+        effectiveCurrency !== headerCurrency
+      ) {
         currencyErr = `Xung đột tiền tệ giữa tiêu đề cột CIF (${headerCurrency}) và cột tiền tệ (${effectiveCurrency}).`;
       }
 

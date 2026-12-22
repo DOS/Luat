@@ -692,6 +692,18 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
       assert.equal(calcRes.landedCostVnd, 280500000);
       assert.ok(calcRes.summary.includes(DISCLAIMER_TEXT));
 
+      // Omitting currency while supplying exchangeRateVnd must be rejected in both direct & batch callers
+      const omittedCurrencyDirect = await tinhThueNhapKhauHs({
+        hsCode: "09012110",
+        cifValue: 10000,
+        exchangeRateVnd: 25500,
+        regime: "EVFTA",
+        apiKey,
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(omittedCurrencyDirect.ok, false);
+      assert.ok(omittedCurrencyDirect.notes.includes("currency"));
+
       const batchRes = await lookupHsTariffBatch(
         [
           { query: "cà phê", chapter: "09" },
@@ -704,18 +716,21 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
             regime: "EVFTA",
           },
           { hsCode: "09012110", cifValue: 10000, currency: "USD", regime: "EVFTA" },
+          { hsCode: "09012110", cifValue: 10000, exchangeRateVnd: 25500, regime: "EVFTA" },
           {},
         ],
         { apiKey, defaultAsOfDate: "2026-01-01", baseUrl: srv.baseUrl }
       );
-      assert.equal(batchRes.length, 5);
+      assert.equal(batchRes.length, 6);
       assert.equal(batchRes[0].ok, true);
       assert.equal(batchRes[1].ok, true);
       assert.equal(batchRes[2].ok, true);
       assert.equal(batchRes[2].landedCostVnd, 280500000);
       assert.equal(batchRes[3].ok, false);
       assert.ok(batchRes[3].notes.includes("exchange_rate_vnd"));
-      assert.equal(batchRes[4].skipped, true);
+      assert.equal(batchRes[4].ok, false);
+      assert.ok(batchRes[4].notes.includes("currency"));
+      assert.equal(batchRes[5].skipped, true);
     } finally {
       await srv.close();
     }

@@ -2582,7 +2582,7 @@ export async function chiTietMaHs({
 export async function tinhThueNhapKhauHs({
   hsCode,
   cifValue,
-  currency = "VND",
+  currency = "",
   exchangeRateVnd = "",
   regime = "MFN",
   asOf = "",
@@ -2725,7 +2725,7 @@ export async function lookupHsTariffBatch(
       res = await tinhThueNhapKhauHs({
         hsCode: hsCodeRaw || queryRaw,
         cifValue: cifVal,
-        currency: row?.currency ?? "VND",
+        currency: row?.currency ?? "",
         exchangeRateVnd: row?.exchangeRateVnd ?? row?.exchange_rate_vnd ?? "",
         regime: regimeRaw || "MFN",
         asOf: asOfRaw,
