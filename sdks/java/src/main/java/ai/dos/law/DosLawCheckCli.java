@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -39,9 +41,9 @@ import java.util.regex.Pattern;
  * ({@code https://api.dos.ai/v1/law}) and Streamable HTTP MCP {@code 2025-03-26}
  * ({@code https://api.dos.ai/mcp/law}).
  *
- * <p>Provides full parity with the TypeScript, Python, Go, Rust, and .NET {@code dos-law-check}
- * CLIs across four subcommands: {@code doctor}, {@code mcp-test}, {@code templates}, and
- * {@code catalog}. All stdout and stderr output passes through secret redaction so API keys
+ * <p>Provides full parity with the TypeScript, Python, Go, Rust, .NET, and PHP {@code dos-law-check}
+ * CLIs across five subcommands: {@code doctor}, {@code mcp-test}, {@code templates},
+ * {@code catalog}, and {@code hs}. All stdout and stderr output passes through secret redaction so API keys
  * ({@code dos_sk_...}), Bearer tokens, and {@code X-API-Key} headers are never leaked.
  */
 public final class DosLawCheckCli {
@@ -67,6 +69,8 @@ public final class DosLawCheckCli {
     private static final Pattern BEARER_PATTERN = Pattern.compile("(?i)Bearer\\s+[^\\s\"',;}\\]]+");
     private static final Pattern X_API_KEY_PATTERN = Pattern.compile("(?i)(X-API-Key\"?\\s*[:=]\\s*\"?)[^\\s\"',;}\\]]+");
     private static final Pattern ISO_DATE_PATTERN = Pattern.compile("\\A\\d{4}-\\d{2}-\\d{2}\\z");
+    private static final Pattern DECIMAL_NUMBER_PATTERN =
+        Pattern.compile("\\A[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\z");
     private static final Pattern IPV4_LOOPBACK_PATTERN = Pattern.compile("\\A127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\z");
 
     private record SmokeToolSpec(String name, Map<String, Object> args) {
@@ -167,6 +171,7 @@ public final class DosLawCheckCli {
             case "mcp-test" -> runMcpTest(subArgs, out, err, env);
             case "templates" -> runTemplates(subArgs, out, err, env);
             case "catalog" -> runCatalog(subArgs, out, err, env);
+            case "hs" -> runHs(subArgs, out, err, env);
             default -> {
                 List<String> baseSecrets = collectBaseSecrets(env, null);
                 err.println(redactSecrets(
@@ -1632,6 +1637,1150 @@ public final class DosLawCheckCli {
     }
 
     // -------------------------------------------------------------------------
+    // Subcommand 5: hs
+    // -------------------------------------------------------------------------
+
+    private static final String HS_MOCK_AS_OF = "2026-12-21";
+    private static final String HS_MOCK_UPDATED_AT = "2026-12-20T00:00:00.000Z";
+
+    private static int runHs(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        if (args.length == 0) {
+            out.println(hsHelp());
+            return 0;
+        }
+        for (String tok : args) {
+            if ("--".equals(tok)) {
+                break;
+            }
+            if ("-h".equals(tok) || "--help".equals(tok)) {
+                out.println(hsHelp());
+                return 0;
+            }
+        }
+
+        // Detect --normalize before subcommand dispatch
+        boolean hasNormalize = false;
+        for (String tok : args) {
+            if ("--".equals(tok)) {
+                break;
+            }
+            if ("--normalize".equals(tok) || tok.startsWith("--normalize=")) {
+                hasNormalize = true;
+                break;
+            }
+        }
+
+        if (hasNormalize) {
+            return runHsNormalize(args, out, err, env);
+        }
+
+        // Locate the first positional subcommand even if flags precede it (e.g. `hs --json search laptop --mock`)
+        Set<String> hsBoolFlags = Set.of("json", "mock");
+        int subIdx = -1;
+        for (int i = 0; i < args.length; i++) {
+            String tok = args[i];
+            if ("--".equals(tok)) {
+                if (i + 1 < args.length) {
+                    subIdx = i + 1;
+                }
+                break;
+            }
+            if (tok.startsWith("--")) {
+                String body = tok.substring(2);
+                int eqIdx = body.indexOf('=');
+                if (eqIdx >= 0) {
+                    continue;
+                }
+                if (hsBoolFlags.contains(body)) {
+                    continue;
+                }
+                // Value flag: skip its argument if present and not another option
+                if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                    i++;
+                }
+                continue;
+            }
+            if (tok.startsWith("-") && tok.length() > 1) {
+                continue;
+            }
+            subIdx = i;
+            break;
+        }
+
+        if (subIdx < 0) {
+            writeRedacted(
+                err,
+                "Error: hs requires a subcommand (search, detail, calc) or --normalize <raw_code>.",
+                collectBaseSecrets(env, null)
+            );
+            return 2;
+        }
+
+        String first = args[subIdx];
+        String[] subArgs = new String[args.length - 1];
+        System.arraycopy(args, 0, subArgs, 0, subIdx);
+        System.arraycopy(args, subIdx + 1, subArgs, subIdx, args.length - subIdx - 1);
+
+        return switch (first) {
+            case "search" -> runHsSearch(subArgs, out, err, env);
+            case "detail" -> runHsDetail(subArgs, out, err, env);
+            case "calc" -> runHsCalc(subArgs, out, err, env);
+            default -> {
+                writeRedacted(
+                    err,
+                    "Error: unknown hs subcommand \"" + first
+                        + "\". Expected search, detail, calc, or --normalize <raw_code>.",
+                    collectBaseSecrets(env, null)
+                );
+                yield 2;
+            }
+        };
+    }
+
+    private static int runHsNormalize(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, Set.of("normalize"), Set.of("json"));
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        if (!parsed.positional.isEmpty()) {
+            writeRedacted(
+                err,
+                "Error: --normalize cannot be combined with subcommand \"" + parsed.positional.get(0) + "\".",
+                secrets
+            );
+            return 2;
+        }
+
+        boolean isJson = parsed.boolFlag("json");
+        String rawCode = parsed.flag("normalize");
+        String normalized = normalizeHsCodeStrict(rawCode);
+        if (normalized == null) {
+            String reason = "HS code must contain 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators; no Unicode digits, letters, or '..').";
+            if (isJson) {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("valid", false);
+                payload.put("input", rawCode);
+                payload.put("code", null);
+                payload.put("reason", reason);
+                writeRedacted(out, prettyJson(payload), secrets);
+            } else {
+                writeRedacted(err, "Error: invalid HS code \"" + rawCode + "\". " + reason, secrets);
+            }
+            return 1;
+        }
+
+        if (isJson) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("valid", true);
+            payload.put("input", rawCode);
+            payload.put("code", normalized);
+            payload.put("code_formatted", formatHsCodeDigits(normalized));
+            payload.put("level", normalized.length());
+            payload.put("chapter", normalized.substring(0, 2));
+            writeRedacted(out, prettyJson(payload), secrets);
+        } else {
+            writeRedacted(out, normalized, secrets);
+        }
+        return 0;
+    }
+
+    private static int runHsSearch(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        Set<String> allowedValues = Set.of(
+            "q", "query", "chapter", "level", "regime", "as-of", "page", "limit",
+            "base-url", "api-key", "api-key-env", "timeout-ms"
+        );
+        Set<String> allowedBools = Set.of("mock", "json");
+
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, allowedValues, allowedBools);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        boolean isJson = parsed.boolFlag("json");
+        boolean isMock = parsed.boolFlag("mock");
+
+        if (parsed.positional.size() > 1) {
+            writeRedacted(err, "Error: unexpected argument \"" + parsed.positional.get(1) + "\" for hs search.", secrets);
+            return 2;
+        }
+
+        String posQuery = parsed.positional.isEmpty() ? null : parsed.positional.get(0);
+        String flagQuery = parsed.flag("query");
+        String flagQ = parsed.flag("q");
+        int suppliedCount = (posQuery != null ? 1 : 0) + (flagQuery != null ? 1 : 0) + (flagQ != null ? 1 : 0);
+        if (suppliedCount > 1) {
+            writeRedacted(err, "Error: specify search query either positionally or with --query/--q, not both.", secrets);
+            return 2;
+        }
+
+        Map<String, Object> params = new LinkedHashMap<>();
+        String rawQuery = posQuery != null ? posQuery : (flagQuery != null ? flagQuery : flagQ);
+        if (rawQuery != null) {
+            String trimmed = rawQuery.trim();
+            if (trimmed.isEmpty() || trimmed.length() > 200) {
+                writeRedacted(err, "Error: search query must be between 1 and 200 non-whitespace characters.", secrets);
+                return 2;
+            }
+            params.put("q", trimmed);
+        }
+
+        if (parsed.hasFlag("chapter")) {
+            String rawChapter = parsed.flag("chapter");
+            if (!CanonicalUri.isValidHsChapter(rawChapter)) {
+                writeRedacted(err, "Error: --chapter must be a 2-digit ASCII HS chapter (00..99).", secrets);
+                return 2;
+            }
+            params.put("chapter", rawChapter.strip());
+        }
+
+        if (parsed.hasFlag("level")) {
+            int level;
+            try {
+                level = parseIntInRange(parsed.flag("level"), 2, 8, "--level");
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --level must be one of 2, 4, 6, 8.", secrets);
+                return 2;
+            }
+            if (!LawConstants.HS_CODE_LEVEL_SET.contains(level)) {
+                writeRedacted(err, "Error: --level must be one of 2, 4, 6, 8.", secrets);
+                return 2;
+            }
+            params.put("level", level);
+        }
+
+        if (parsed.hasFlag("regime")) {
+            String rawRegime = parsed.flag("regime");
+            if (!LawConstants.HS_TARIFF_REGIME_SET.contains(rawRegime)) {
+                writeRedacted(
+                    err,
+                    "Error: invalid --regime \"" + rawRegime + "\". Expected one of: "
+                        + String.join(", ", LawConstants.HS_TARIFF_REGIMES) + ".",
+                    secrets
+                );
+                return 2;
+            }
+            params.put("regime", rawRegime);
+        }
+
+        if (parsed.hasFlag("as-of")) {
+            try {
+                params.put("as_of", parseIsoDate(parsed.flag("as-of"), "--as-of"));
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --as-of must be a valid ISO date (YYYY-MM-DD).", secrets);
+                return 2;
+            }
+        }
+
+        if (parsed.hasFlag("page")) {
+            try {
+                params.put("page", parseIntInRange(parsed.flag("page"), 1, 200, "--page"));
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+                return 2;
+            }
+        }
+
+        if (parsed.hasFlag("limit")) {
+            try {
+                params.put("limit", parseIntInRange(parsed.flag("limit"), 1, 50, "--limit"));
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+                return 2;
+            }
+        }
+
+        int timeoutMs;
+        try {
+            timeoutMs = parseTimeoutMs(parsed);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+            return 2;
+        }
+
+        if (isMock) {
+            Map<String, Object> mockResult = buildMockHsSearchResponse(params);
+            writeRedacted(out, isJson ? prettyJson(mockResult) : formatHsSearchSummary(mockResult), secrets);
+            return 0;
+        }
+
+        DosLawClient client;
+        try {
+            client = createRestClient(parsed, env, timeoutMs);
+        } catch (ClientSetupException ex) {
+            writeRedacted(err, ex.getMessage(), secrets);
+            return ex.exitCode;
+        }
+
+        try {
+            Map<String, Object> result = client.searchHsCodes(params);
+            writeRedacted(out, isJson ? prettyJson(result) : formatHsSearchSummary(result), secrets);
+            return 0;
+        } catch (Exception ex) {
+            writeRedacted(err, formatCommandError("hs search", ex), secrets);
+            return 1;
+        }
+    }
+
+    private static int runHsDetail(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        Set<String> allowedValues = Set.of(
+            "regime", "as-of", "base-url", "api-key", "api-key-env", "timeout-ms"
+        );
+        Set<String> allowedBools = Set.of("mock", "json");
+
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, allowedValues, allowedBools);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        boolean isJson = parsed.boolFlag("json");
+        boolean isMock = parsed.boolFlag("mock");
+
+        if (parsed.positional.isEmpty()) {
+            writeRedacted(err, "Error: hs detail requires a <code> argument (e.g., 8471.30.20).", secrets);
+            return 2;
+        }
+        if (parsed.positional.size() > 1) {
+            writeRedacted(err, "Error: unexpected argument \"" + parsed.positional.get(1) + "\" for hs detail.", secrets);
+            return 2;
+        }
+
+        String rawCode = parsed.positional.get(0);
+        String normalizedCode = normalizeHsCodeStrict(rawCode);
+        if (normalizedCode == null) {
+            writeRedacted(
+                err,
+                "Error: invalid HS code \"" + rawCode
+                    + "\". Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators).",
+                secrets
+            );
+            return 2;
+        }
+
+        String regime = null;
+        if (parsed.hasFlag("regime")) {
+            regime = parsed.flag("regime");
+            if (!LawConstants.HS_TARIFF_REGIME_SET.contains(regime)) {
+                writeRedacted(
+                    err,
+                    "Error: invalid --regime \"" + regime + "\". Expected one of: "
+                        + String.join(", ", LawConstants.HS_TARIFF_REGIMES) + ".",
+                    secrets
+                );
+                return 2;
+            }
+        }
+
+        String asOf = null;
+        if (parsed.hasFlag("as-of")) {
+            try {
+                asOf = parseIsoDate(parsed.flag("as-of"), "--as-of");
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --as-of must be a valid ISO date (YYYY-MM-DD).", secrets);
+                return 2;
+            }
+        }
+
+        int timeoutMs;
+        try {
+            timeoutMs = parseTimeoutMs(parsed);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+            return 2;
+        }
+
+        if (isMock) {
+            Map<String, Object> mockDetail = buildMockHsDetailResponse(normalizedCode, regime, asOf);
+            writeRedacted(out, isJson ? prettyJson(mockDetail) : formatHsDetailSummary(mockDetail), secrets);
+            return 0;
+        }
+
+        DosLawClient client;
+        try {
+            client = createRestClient(parsed, env, timeoutMs);
+        } catch (ClientSetupException ex) {
+            writeRedacted(err, ex.getMessage(), secrets);
+            return ex.exitCode;
+        }
+
+        try {
+            Map<String, Object> detail = client.getHsCodeDetail(normalizedCode, regime, asOf);
+            writeRedacted(out, isJson ? prettyJson(detail) : formatHsDetailSummary(detail), secrets);
+            return 0;
+        } catch (Exception ex) {
+            writeRedacted(err, formatCommandError("hs detail", ex), secrets);
+            return 1;
+        }
+    }
+
+    private static int runHsCalc(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        Set<String> allowedValues = Set.of(
+            "cif", "currency", "exchange-rate", "regime", "vat", "sct", "as-of",
+            "base-url", "api-key", "api-key-env", "timeout-ms"
+        );
+        Set<String> allowedBools = Set.of("mock", "json");
+
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, allowedValues, allowedBools);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        boolean isJson = parsed.boolFlag("json");
+        boolean isMock = parsed.boolFlag("mock");
+
+        if (parsed.positional.isEmpty()) {
+            writeRedacted(err, "Error: hs calc requires a <code> argument (e.g., 8471.30.20).", secrets);
+            return 2;
+        }
+        if (parsed.positional.size() > 1) {
+            writeRedacted(err, "Error: unexpected argument \"" + parsed.positional.get(1) + "\" for hs calc.", secrets);
+            return 2;
+        }
+
+        String rawCode = parsed.positional.get(0);
+        String normalizedCode = normalizeHsCodeStrict(rawCode);
+        if (normalizedCode == null) {
+            writeRedacted(
+                err,
+                "Error: invalid HS code \"" + rawCode
+                    + "\". Expected 2, 4, 6, or 8 ASCII digits (optional '.' or ASCII space separators).",
+                secrets
+            );
+            return 2;
+        }
+
+        if (!parsed.hasFlag("cif")) {
+            writeRedacted(err, "Error: hs calc requires --cif <amount>.", secrets);
+            return 2;
+        }
+        Double cifValue = parseFiniteDouble(parsed.flag("cif"));
+        if (cifValue == null || cifValue <= 0.0 || cifValue > 1e15) {
+            writeRedacted(err, "Error: --cif must be a finite positive number less than or equal to 1e15.", secrets);
+            return 2;
+        }
+
+        String currency = "VND";
+        if (parsed.hasFlag("currency")) {
+            currency = parsed.flag("currency");
+            if (!LawConstants.HS_TARIFF_CURRENCY_SET.contains(currency)) {
+                writeRedacted(
+                    err,
+                    "Error: invalid --currency \"" + currency + "\". Expected one of: "
+                        + String.join(", ", LawConstants.HS_TARIFF_CURRENCIES) + ".",
+                    secrets
+                );
+                return 2;
+            }
+        }
+
+        Double exchangeRateVnd = null;
+        if (parsed.hasFlag("exchange-rate")) {
+            exchangeRateVnd = parseFiniteDouble(parsed.flag("exchange-rate"));
+            if (exchangeRateVnd == null || exchangeRateVnd <= 0.0 || exchangeRateVnd > 1e9) {
+                writeRedacted(
+                    err,
+                    "Error: --exchange-rate must be a finite positive number less than or equal to 1e9.",
+                    secrets
+                );
+                return 2;
+            }
+        }
+        if ("USD".equals(currency) && exchangeRateVnd == null) {
+            writeRedacted(err, "Error: --exchange-rate is required when --currency is 'USD'.", secrets);
+            return 2;
+        }
+
+        String regime = "MFN";
+        if (parsed.hasFlag("regime")) {
+            regime = parsed.flag("regime");
+            if (!LawConstants.HS_TARIFF_REGIME_SET.contains(regime)) {
+                writeRedacted(
+                    err,
+                    "Error: invalid --regime \"" + regime + "\". Expected one of: "
+                        + String.join(", ", LawConstants.HS_TARIFF_REGIMES) + ".",
+                    secrets
+                );
+                return 2;
+            }
+        }
+
+        Double vatRatePct = null;
+        if (parsed.hasFlag("vat")) {
+            vatRatePct = parseFiniteDouble(parsed.flag("vat"));
+            if (vatRatePct == null || vatRatePct < 0.0 || vatRatePct > 100.0) {
+                writeRedacted(err, "Error: --vat must be a finite number between 0 and 100.", secrets);
+                return 2;
+            }
+        }
+
+        Double sctRatePct = null;
+        if (parsed.hasFlag("sct")) {
+            sctRatePct = parseFiniteDouble(parsed.flag("sct"));
+            if (sctRatePct == null || sctRatePct < 0.0 || sctRatePct > 500.0) {
+                writeRedacted(err, "Error: --sct must be a finite number between 0 and 500.", secrets);
+                return 2;
+            }
+        }
+
+        String asOf = null;
+        if (parsed.hasFlag("as-of")) {
+            try {
+                asOf = parseIsoDate(parsed.flag("as-of"), "--as-of");
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --as-of must be a valid ISO date (YYYY-MM-DD).", secrets);
+                return 2;
+            }
+        }
+
+        int timeoutMs;
+        try {
+            timeoutMs = parseTimeoutMs(parsed);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+            return 2;
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("hs_code", normalizedCode);
+        payload.put("cif_value", cifValue);
+        payload.put("currency", currency);
+        if (exchangeRateVnd != null) {
+            payload.put("exchange_rate_vnd", exchangeRateVnd);
+        }
+        payload.put("regime", regime);
+        if (vatRatePct != null) {
+            payload.put("vat_rate_pct", vatRatePct);
+        }
+        if (sctRatePct != null) {
+            payload.put("sct_rate_pct", sctRatePct);
+        }
+        if (asOf != null) {
+            payload.put("as_of", asOf);
+        }
+
+        if (isMock) {
+            Map<String, Object> mockCalc = buildMockHsCalcResponse(payload);
+            writeRedacted(out, isJson ? prettyJson(mockCalc) : formatHsCalcSummary(mockCalc), secrets);
+            return 0;
+        }
+
+        DosLawClient client;
+        try {
+            client = createRestClient(parsed, env, timeoutMs);
+        } catch (ClientSetupException ex) {
+            writeRedacted(err, ex.getMessage(), secrets);
+            return ex.exitCode;
+        }
+
+        try {
+            Map<String, Object> response = client.calculateHsTariff(payload);
+            writeRedacted(out, isJson ? prettyJson(response) : formatHsCalcSummary(response), secrets);
+            return 0;
+        } catch (Exception ex) {
+            writeRedacted(err, formatCommandError("hs calc", ex), secrets);
+            return 1;
+        }
+    }
+
+    private static String normalizeHsCodeStrict(String raw) {
+        if (raw == null || raw.contains("..")) {
+            return null;
+        }
+        return CanonicalUri.normalizeHsCodeInput(raw);
+    }
+
+    /**
+     * Formats a normalized 2-, 4-, 6-, or 8-digit HS code with standard dots (e.g. {@code 8471.30.20}).
+     *
+     * @param code normalized ASCII HS digits
+     * @return dotted display code
+     */
+    public static String formatHsCodeDigits(String code) {
+        if (code == null) {
+            return "";
+        }
+        return switch (code.length()) {
+            case 4 -> code.substring(0, 2) + "." + code.substring(2, 4);
+            case 6 -> code.substring(0, 4) + "." + code.substring(4, 6);
+            case 8 -> code.substring(0, 4) + "." + code.substring(4, 6) + "." + code.substring(6, 8);
+            default -> code;
+        };
+    }
+
+    private static Double parseFiniteDouble(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || !DECIMAL_NUMBER_PATTERN.matcher(trimmed).matches()) {
+            return null;
+        }
+        try {
+            double v = Double.parseDouble(trimmed);
+            return Double.isFinite(v) ? v : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static List<Map<String, Object>> mockHsCatalog() {
+        List<Map<String, Object>> catalog = new ArrayList<>();
+
+        Map<String, Object> laptop = new LinkedHashMap<>();
+        laptop.put("code", "84713020");
+        laptop.put("code_formatted", "8471.30.20");
+        laptop.put("parent_code", "847130");
+        laptop.put("level", 8);
+        laptop.put("chapter", "84");
+        laptop.put("description_vi", "Máy tính xách tay kể cả notebook và subnotebook");
+        laptop.put("description_en", "Laptops including notebooks and subnotebooks");
+        laptop.put("unit_vi", "Cái/chiếc");
+        laptop.put("unit_en", "Unit");
+        laptop.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+        laptop.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        laptop.put("valid_range", nullableList("2023-07-15", null));
+        laptop.put("mfn_rate_pct", 0);
+        laptop.put("mfn_rate_text", "0%");
+        laptop.put("best_fta_regime", "ATIGA");
+        laptop.put("best_fta_rate_pct", 0);
+        laptop.put("best_fta_rate_text", "0%");
+        laptop.put("best_fta_co_form", "Form D");
+        laptop.put("updated_at", HS_MOCK_UPDATED_AT);
+        catalog.add(laptop);
+
+        Map<String, Object> coffee = new LinkedHashMap<>();
+        coffee.put("code", "09012110");
+        coffee.put("code_formatted", "0901.21.10");
+        coffee.put("parent_code", "090121");
+        coffee.put("level", 8);
+        coffee.put("chapter", "09");
+        coffee.put("description_vi", "Cà phê đã rang, chưa khử chất caffein, chưa xay");
+        coffee.put("description_en", "Coffee, roasted, not decaffeinated, unground");
+        coffee.put("unit_vi", "Kg");
+        coffee.put("unit_en", "Kg");
+        coffee.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+        coffee.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        coffee.put("valid_range", nullableList("2023-07-15", null));
+        coffee.put("mfn_rate_pct", 30);
+        coffee.put("mfn_rate_text", "30%");
+        coffee.put("best_fta_regime", "EVFTA");
+        coffee.put("best_fta_rate_pct", 0);
+        coffee.put("best_fta_rate_text", "0%");
+        coffee.put("best_fta_co_form", "EUR.1 / REX");
+        coffee.put("updated_at", HS_MOCK_UPDATED_AT);
+        catalog.add(coffee);
+
+        Map<String, Object> sedan = new LinkedHashMap<>();
+        sedan.put("code", "87032351");
+        sedan.put("code_formatted", "8703.23.51");
+        sedan.put("parent_code", "870323");
+        sedan.put("level", 8);
+        sedan.put("chapter", "87");
+        sedan.put("description_vi", "Xe ô tô chở người loại sedan, dung tích xi lanh trên 1.500 cc đến 2.000 cc");
+        sedan.put("description_en", "Motor cars (sedan), cylinder capacity > 1,500 cc to 2,000 cc");
+        sedan.put("unit_vi", "Chiếc");
+        sedan.put("unit_en", "Unit");
+        sedan.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+        sedan.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        sedan.put("valid_range", nullableList("2023-07-15", null));
+        sedan.put("mfn_rate_pct", 45);
+        sedan.put("mfn_rate_text", "45%");
+        sedan.put("best_fta_regime", "ATIGA");
+        sedan.put("best_fta_rate_pct", 0);
+        sedan.put("best_fta_rate_text", "0%");
+        sedan.put("best_fta_co_form", "Form D");
+        sedan.put("updated_at", HS_MOCK_UPDATED_AT);
+        catalog.add(sedan);
+
+        return catalog;
+    }
+
+    private static List<Object> nullableList(Object... items) {
+        List<Object> list = new ArrayList<>(items.length);
+        for (Object item : items) {
+            list.add(item);
+        }
+        return list;
+    }
+
+    private static Map<String, Object> buildMockHsSearchResponse(Map<String, Object> params) {
+        String q = params.get("q") instanceof String s ? s : null;
+        String qLower = q != null ? q.toLowerCase(Locale.ROOT) : null;
+        String qDigits = q != null ? q.replace(".", "").replace(" ", "") : null;
+        String chapter = params.get("chapter") instanceof String s ? s : null;
+        Integer level = params.get("level") instanceof Number n ? n.intValue() : null;
+
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> item : mockHsCatalog()) {
+            if (chapter != null && !chapter.equals(item.get("chapter"))) {
+                continue;
+            }
+            if (level != null && !level.equals(item.get("level"))) {
+                continue;
+            }
+            if (qLower != null) {
+                String hay = (stringOrDefault(item.get("code"), "") + " "
+                    + stringOrDefault(item.get("code_formatted"), "") + " "
+                    + stringOrDefault(item.get("description_vi"), "") + " "
+                    + stringOrDefault(item.get("description_en"), "")).toLowerCase(Locale.ROOT);
+                boolean matchesText = hay.contains(qLower);
+                boolean matchesDigits = qDigits != null && !qDigits.isEmpty()
+                    && stringOrDefault(item.get("code"), "").contains(qDigits);
+                if (!matchesText && !matchesDigits) {
+                    continue;
+                }
+            }
+            filtered.add(item);
+        }
+
+        int page = params.get("page") instanceof Number n ? n.intValue() : 1;
+        int limit = params.get("limit") instanceof Number n ? n.intValue() : 20;
+        int start = Math.min(filtered.size(), Math.max(0, (page - 1) * limit));
+        int end = Math.min(filtered.size(), start + limit);
+        List<Map<String, Object>> pageItems = new ArrayList<>(filtered.subList(start, end));
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("items", pageItems);
+        res.put("total", filtered.size());
+        res.put("page", page);
+        res.put("limit", limit);
+        res.put("as_of", params.get("as_of") instanceof String s ? s : HS_MOCK_AS_OF);
+        return res;
+    }
+
+    private static List<Map<String, Object>> buildMockHsRates(String code, int mfnRatePct, String regimeFilter) {
+        List<Map<String, Object>> allRates = new ArrayList<>();
+
+        Map<String, Object> mfn = new LinkedHashMap<>();
+        mfn.put("id", "rate-" + code + "-mfn");
+        mfn.put("hs_code", code);
+        mfn.put("regime", "MFN");
+        mfn.put("rate_pct", mfnRatePct);
+        mfn.put("rate_text", mfnRatePct + "%");
+        mfn.put("in_quota_rate_pct", null);
+        mfn.put("out_quota_rate_pct", null);
+        mfn.put("co_form", null);
+        mfn.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+        mfn.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        mfn.put("notes", "Preferential import tariff (MFN).");
+        mfn.put("effective_year", 2026);
+        mfn.put("is_overlay", false);
+        mfn.put("valid_range", nullableList("2023-07-15", null));
+        mfn.put("updated_at", HS_MOCK_UPDATED_AT);
+        allRates.add(mfn);
+
+        Map<String, Object> evfta = new LinkedHashMap<>();
+        evfta.put("id", "rate-" + code + "-evfta");
+        evfta.put("hs_code", code);
+        evfta.put("regime", "EVFTA");
+        evfta.put("rate_pct", 0);
+        evfta.put("rate_text", "0%");
+        evfta.put("in_quota_rate_pct", null);
+        evfta.put("out_quota_rate_pct", null);
+        evfta.put("co_form", "EUR.1 / REX");
+        evfta.put("source_doc_uri", "vn/nd/2022/116-2022-nd-cp");
+        evfta.put("source_url", "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158612");
+        evfta.put("notes", "Requires valid EUR.1 or REX self-certification.");
+        evfta.put("effective_year", 2026);
+        evfta.put("is_overlay", false);
+        evfta.put("valid_range", List.of("2026-01-01", "2026-12-31"));
+        evfta.put("updated_at", HS_MOCK_UPDATED_AT);
+        allRates.add(evfta);
+
+        Map<String, Object> atiga = new LinkedHashMap<>();
+        atiga.put("id", "rate-" + code + "-atiga");
+        atiga.put("hs_code", code);
+        atiga.put("regime", "ATIGA");
+        atiga.put("rate_pct", 0);
+        atiga.put("rate_text", "0%");
+        atiga.put("in_quota_rate_pct", null);
+        atiga.put("out_quota_rate_pct", null);
+        atiga.put("co_form", "Form D");
+        atiga.put("source_doc_uri", "vn/nd/2022/126-2022-nd-cp");
+        atiga.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        atiga.put("notes", "Requires valid ASEAN C/O Form D.");
+        atiga.put("effective_year", 2026);
+        atiga.put("is_overlay", false);
+        atiga.put("valid_range", List.of("2026-01-01", "2026-12-31"));
+        atiga.put("updated_at", HS_MOCK_UPDATED_AT);
+        allRates.add(atiga);
+
+        if (regimeFilter == null) {
+            return allRates;
+        }
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (Map<String, Object> r : allRates) {
+            if (regimeFilter.equals(r.get("regime"))) {
+                matched.add(r);
+            }
+        }
+        if (!matched.isEmpty()) {
+            return matched;
+        }
+
+        int ratePct = "VAT".equals(regimeFilter)
+            ? 10
+            : ("NORMAL".equals(regimeFilter) ? (int) Math.round(mfnRatePct * 1.5) : 0);
+        Map<String, Object> custom = new LinkedHashMap<>();
+        custom.put("id", "rate-" + code + "-" + regimeFilter.toLowerCase(Locale.ROOT));
+        custom.put("hs_code", code);
+        custom.put("regime", regimeFilter);
+        custom.put("rate_pct", ratePct);
+        custom.put("rate_text", ratePct + "%");
+        custom.put("in_quota_rate_pct", null);
+        custom.put("out_quota_rate_pct", null);
+        custom.put("co_form", CanonicalUri.isHsFtaRegime(regimeFilter) ? "C/O " + regimeFilter : null);
+        custom.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+        custom.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+        custom.put("notes", null);
+        custom.put("effective_year", 2026);
+        custom.put("is_overlay", false);
+        custom.put("valid_range", List.of("2026-01-01", "2026-12-31"));
+        custom.put("updated_at", HS_MOCK_UPDATED_AT);
+        return List.of(custom);
+    }
+
+    private static Map<String, Object> buildMockHsDetailResponse(String normalizedCode, String regime, String asOf) {
+        Map<String, Object> base = null;
+        for (Map<String, Object> item : mockHsCatalog()) {
+            if (normalizedCode.equals(item.get("code"))) {
+                base = new LinkedHashMap<>(item);
+                break;
+            }
+        }
+
+        int level = normalizedCode.length();
+        String chapter = normalizedCode.substring(0, 2);
+        String formatted = formatHsCodeDigits(normalizedCode);
+        if (base == null) {
+            base = new LinkedHashMap<>();
+            base.put("code", normalizedCode);
+            base.put("code_formatted", formatted);
+            base.put("parent_code", level > 2 ? normalizedCode.substring(0, level - 2) : null);
+            base.put("level", level);
+            base.put("chapter", chapter);
+            base.put("description_vi", "Hàng hóa thuộc mã HS " + formatted + " (mock fixture)");
+            base.put("description_en", "Goods classified under HS " + formatted + " (mock fixture)");
+            base.put("unit_vi", "Cái/chiếc");
+            base.put("unit_en", "Unit");
+            base.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
+            base.put("source_url", "https://customs.gov.vn/index.jsp?pageId=5281");
+            base.put("valid_range", nullableList("2023-07-15", null));
+            base.put("mfn_rate_pct", 10);
+            base.put("mfn_rate_text", "10%");
+            base.put("best_fta_regime", "EVFTA");
+            base.put("best_fta_rate_pct", 0);
+            base.put("best_fta_rate_text", "0%");
+            base.put("best_fta_co_form", "EUR.1 / REX");
+            base.put("updated_at", HS_MOCK_UPDATED_AT);
+        }
+
+        int mfnRatePct = base.get("mfn_rate_pct") instanceof Number n ? n.intValue() : 10;
+        List<Map<String, Object>> rates = buildMockHsRates(normalizedCode, mfnRatePct, regime);
+        Map<String, Object> bestPreferential = null;
+        for (Map<String, Object> r : rates) {
+            String rName = stringOrDefault(r.get("regime"), "");
+            if (CanonicalUri.isHsFtaRegime(rName)) {
+                if ("EVFTA".equals(rName)) {
+                    bestPreferential = r;
+                    break;
+                }
+                if (bestPreferential == null) {
+                    bestPreferential = r;
+                }
+            }
+        }
+
+        List<Map<String, Object>> breadcrumb = new ArrayList<>();
+        breadcrumb.add(orderedMap(
+            "code", chapter,
+            "code_formatted", chapter,
+            "level", 2,
+            "description_vi", "Chương " + chapter,
+            "description_en", "Chapter " + chapter
+        ));
+        if (level >= 4) {
+            String code4 = normalizedCode.substring(0, 4);
+            String fmt4 = formatHsCodeDigits(code4);
+            breadcrumb.add(orderedMap(
+                "code", code4,
+                "code_formatted", fmt4,
+                "level", 4,
+                "description_vi", "Nhóm " + fmt4,
+                "description_en", "Heading " + fmt4
+            ));
+        }
+
+        base.put("as_of", asOf != null ? asOf : HS_MOCK_AS_OF);
+        base.put("breadcrumb", breadcrumb);
+        base.put("children", List.of());
+        base.put("rates", rates);
+        base.put("best_preferential_rate", bestPreferential);
+        return base;
+    }
+
+    private static Map<String, Object> buildMockHsCalcResponse(Map<String, Object> req) {
+        String code = stringOrDefault(req.get("hs_code"), "");
+        Map<String, Object> existing = null;
+        for (Map<String, Object> item : mockHsCatalog()) {
+            if (code.equals(item.get("code"))) {
+                existing = item;
+                break;
+            }
+        }
+
+        double cifValue = ((Number) req.get("cif_value")).doubleValue();
+        String currency = stringOrDefault(req.get("currency"), "VND");
+        String regime = stringOrDefault(req.get("regime"), "MFN");
+        Double exchangeRateVnd = req.get("exchange_rate_vnd") instanceof Number n ? n.doubleValue() : null;
+
+        BigDecimal cifBd = BigDecimal.valueOf(cifValue);
+        BigDecimal cifVndBd = ("USD".equals(currency) && exchangeRateVnd != null)
+            ? cifBd.multiply(BigDecimal.valueOf(exchangeRateVnd)).setScale(0, RoundingMode.HALF_UP)
+            : cifBd.setScale(0, RoundingMode.HALF_UP);
+
+        double baseMfnRate = (existing != null && existing.get("mfn_rate_pct") instanceof Number n)
+            ? n.doubleValue()
+            : 10.0;
+        double importDutyRatePct = "MFN".equals(regime)
+            ? baseMfnRate
+            : ("NORMAL".equals(regime) ? Math.round(baseMfnRate * 1.5) : 0.0);
+        BigDecimal hundred = BigDecimal.valueOf(100);
+        BigDecimal importDutyBd = cifVndBd
+            .multiply(BigDecimal.valueOf(importDutyRatePct))
+            .divide(hundred, 0, RoundingMode.HALF_UP);
+
+        double sctRatePct = req.get("sct_rate_pct") instanceof Number n ? n.doubleValue() : 0.0;
+        BigDecimal sctBd = cifVndBd.add(importDutyBd)
+            .multiply(BigDecimal.valueOf(sctRatePct))
+            .divide(hundred, 0, RoundingMode.HALF_UP);
+
+        double vatRatePct = req.get("vat_rate_pct") instanceof Number n ? n.doubleValue() : 10.0;
+        BigDecimal vatBd = cifVndBd.add(importDutyBd).add(sctBd)
+            .multiply(BigDecimal.valueOf(vatRatePct))
+            .divide(hundred, 0, RoundingMode.HALF_UP);
+
+        BigDecimal totalTaxBd = importDutyBd.add(sctBd).add(vatBd);
+        BigDecimal landedCostBd = cifVndBd.add(totalTaxBd);
+
+        Number cifValueVnd = toJsonNumber(cifVndBd);
+        Number importDutyVnd = toJsonNumber(importDutyBd);
+        Number sctVnd = toJsonNumber(sctBd);
+        Number vatVnd = toJsonNumber(vatBd);
+        Number totalTaxVnd = toJsonNumber(totalTaxBd);
+        Number landedCostVnd = toJsonNumber(landedCostBd);
+
+        String coForm = switch (regime) {
+            case "EVFTA" -> "EUR.1 / REX";
+            case "ATIGA" -> "Form D";
+            case "MFN", "NORMAL", "EXPORT", "VAT", "SCT" -> null;
+            default -> "C/O " + regime;
+        };
+
+        String formatted = formatHsCodeDigits(code);
+        String descVi = existing != null
+            ? stringOrDefault(existing.get("description_vi"), "")
+            : "Hàng hóa thuộc mã HS " + formatted + " (mock fixture)";
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("hs_code", code);
+        out.put("code_formatted", formatted);
+        out.put("description_vi", descVi);
+        out.put("regime", regime);
+        out.put("co_form", coForm);
+        out.put("as_of", req.get("as_of") instanceof String s ? s : HS_MOCK_AS_OF);
+        out.put("cif_value", cifValue);
+        out.put("currency", currency);
+        out.put("exchange_rate_vnd", exchangeRateVnd);
+        out.put("cif_value_vnd", cifValueVnd);
+        out.put("import_duty_rate_pct", importDutyRatePct);
+        out.put("import_duty_rate_text", formatPct(importDutyRatePct));
+        out.put("import_duty_vnd", importDutyVnd);
+        out.put("sct_rate_pct", sctRatePct);
+        out.put("sct_vnd", sctVnd);
+        out.put("vat_rate_pct", vatRatePct);
+        out.put("vat_rate_text", formatPct(vatRatePct));
+        out.put("vat_vnd", vatVnd);
+        out.put("total_tax_vnd", totalTaxVnd);
+        out.put("landed_cost_vnd", landedCostVnd);
+        out.put("source_doc_uri", "EVFTA".equals(regime) ? "vn/nd/2022/116-2022-nd-cp" : "vn/nd/2023/26-2023-nd-cp");
+        out.put("notes", coForm != null
+            ? "Offline mock calculation. Preferential rate requires valid " + coForm + "."
+            : "Offline mock calculation.");
+        return out;
+    }
+
+    private static Number toJsonNumber(BigDecimal bd) {
+        try {
+            return bd.longValueExact();
+        } catch (ArithmeticException ex) {
+            return bd.doubleValue();
+        }
+    }
+
+    private static String formatPlainNumber(Object value) {
+        if (value == null) {
+            return "0";
+        }
+        if (value instanceof Double d) {
+            if (!Double.isFinite(d)) {
+                return String.valueOf(d);
+            }
+            return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+        }
+        if (value instanceof Float f) {
+            if (!Float.isFinite(f)) {
+                return String.valueOf(f);
+            }
+            return BigDecimal.valueOf(f.doubleValue()).stripTrailingZeros().toPlainString();
+        }
+        return String.valueOf(value);
+    }
+
+    private static String formatPct(double pct) {
+        if (pct == Math.rint(pct)) {
+            return ((long) pct) + "%";
+        }
+        return BigDecimal.valueOf(pct).stripTrailingZeros().toPlainString() + "%";
+    }
+
+    private static String formatHsSearchSummary(Map<String, Object> output) {
+        List<?> items = output.get("items") instanceof List<?> l ? l : List.of();
+        String asOf = stringOrDefault(output.get("as_of"), "latest");
+        long total = longOrDefault(output.get("total"), items.size());
+        long page = longOrDefault(output.get("page"), 1);
+        long limit = longOrDefault(output.get("limit"), 20);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Vietnam HS Codes (as of ").append(asOf).append(") — ")
+            .append(total).append(" matching item(s) (page ").append(page).append(", limit ").append(limit).append(")");
+        if (items.isEmpty()) {
+            sb.append("\n\nNo matching HS codes found.");
+            return sb.toString();
+        }
+        sb.append("\n\nItems:");
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, Object> item = asMap(items.get(i));
+            String code = stringOrDefault(item.get("code"), "");
+            String fmt = stringOrDefault(item.get("code_formatted"), formatHsCodeDigits(code));
+            String level = String.valueOf(item.getOrDefault("level", ""));
+            String chapter = stringOrDefault(item.get("chapter"), "");
+            String desc = stringOrDefault(item.get("description_vi"), "");
+            String mfn = item.get("mfn_rate_text") instanceof String s
+                ? s
+                : (item.get("mfn_rate_pct") != null ? item.get("mfn_rate_pct") + "%" : "n/a");
+            String fta;
+            String bestRegime = stringOrDefault(item.get("best_fta_regime"), "");
+            if (!bestRegime.isEmpty()) {
+                String ftaRate = item.get("best_fta_rate_text") instanceof String s
+                    ? s
+                    : (item.get("best_fta_rate_pct") != null ? item.get("best_fta_rate_pct") + "%" : "n/a");
+                String co = stringOrDefault(item.get("best_fta_co_form"), "");
+                fta = bestRegime + " " + ftaRate + (co.isEmpty() ? "" : " (" + co + ")");
+            } else {
+                fta = "none";
+            }
+            sb.append("\n  ").append(i + 1).append(". ").append(fmt)
+                .append(" (").append(code).append(", level ").append(level).append(", ch.").append(chapter)
+                .append(") — ").append(desc);
+            sb.append("\n     MFN: ").append(mfn).append(" | Best FTA: ").append(fta);
+        }
+        return sb.toString();
+    }
+
+    private static String formatHsDetailSummary(Map<String, Object> detail) {
+        String code = stringOrDefault(detail.get("code"), "");
+        String fmt = stringOrDefault(detail.get("code_formatted"), formatHsCodeDigits(code));
+        String level = String.valueOf(detail.getOrDefault("level", ""));
+        String chapter = stringOrDefault(detail.get("chapter"), "");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("HS Code: ").append(fmt).append(" (").append(code).append(") — Level ")
+            .append(level).append(", Chapter ").append(chapter);
+        sb.append("\nDescription (VI): ").append(stringOrDefault(detail.get("description_vi"), ""));
+        String descEn = stringOrDefault(detail.get("description_en"), "");
+        if (!descEn.isEmpty()) {
+            sb.append("\nDescription (EN): ").append(descEn);
+        }
+        String asOf = stringOrDefault(detail.get("as_of"), "");
+        if (!asOf.isEmpty()) {
+            sb.append("\nAs of: ").append(asOf);
+        }
+        String srcUri = stringOrDefault(detail.get("source_doc_uri"), "");
+        if (!srcUri.isEmpty()) {
+            sb.append("\nSource URI: ").append(srcUri);
+        }
+        if (detail.get("rates") instanceof List<?> rates && !rates.isEmpty()) {
+            sb.append("\n\nTariff Rates:");
+            for (Object rObj : rates) {
+                Map<String, Object> rate = asMap(rObj);
+                String rLabel = rate.get("rate_text") instanceof String s
+                    ? s
+                    : (rate.get("rate_pct") != null ? rate.get("rate_pct") + "%" : "n/a");
+                String co = stringOrDefault(rate.get("co_form"), "");
+                sb.append("\n  - ").append(stringOrDefault(rate.get("regime"), ""))
+                    .append(": ").append(rLabel)
+                    .append(co.isEmpty() ? "" : " | C/O: " + co);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String formatHsCalcSummary(Map<String, Object> result) {
+        String code = stringOrDefault(result.get("hs_code"), "");
+        String fmt = stringOrDefault(result.get("code_formatted"), formatHsCodeDigits(code));
+        String dutyText = result.get("import_duty_rate_text") instanceof String s
+            ? s
+            : (result.get("import_duty_rate_pct") instanceof Number n ? formatPct(n.doubleValue()) : "0%");
+        String sctText = result.get("sct_rate_pct") instanceof Number n ? formatPct(n.doubleValue()) : "n/a";
+        String vatText = result.get("vat_rate_text") instanceof String s
+            ? s
+            : (result.get("vat_rate_pct") instanceof Number n ? formatPct(n.doubleValue()) : "n/a");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("HS Tariff Calculation: ").append(fmt).append(" (").append(code)
+            .append(") — Regime: ").append(stringOrDefault(result.get("regime"), "MFN"));
+        sb.append("\nDescription: ").append(stringOrDefault(result.get("description_vi"), ""));
+        sb.append("\nCIF: ").append(formatPlainNumber(result.get("cif_value"))).append(' ')
+            .append(stringOrDefault(result.get("currency"), "VND"))
+            .append(" (").append(formatPlainNumber(result.get("cif_value_vnd"))).append(" VND)");
+        sb.append("\nImport Duty (").append(dutyText).append("): ").append(formatPlainNumber(result.get("import_duty_vnd"))).append(" VND");
+        sb.append("\nSCT (").append(sctText).append("): ").append(formatPlainNumber(result.get("sct_vnd"))).append(" VND");
+        sb.append("\nVAT (").append(vatText).append("): ").append(formatPlainNumber(result.get("vat_vnd"))).append(" VND");
+        sb.append("\nTotal Tax: ").append(formatPlainNumber(result.get("total_tax_vnd"))).append(" VND");
+        sb.append("\nLanded Cost: ").append(formatPlainNumber(result.get("landed_cost_vnd"))).append(" VND");
+        String coForm = stringOrDefault(result.get("co_form"), "");
+        if (!coForm.isEmpty()) {
+            sb.append("\nC/O Form: ").append(coForm);
+        }
+        String srcUri = stringOrDefault(result.get("source_doc_uri"), "");
+        if (!srcUri.isEmpty()) {
+            sb.append("\nLegal Basis: ").append(srcUri);
+        }
+        String notes = stringOrDefault(result.get("notes"), "");
+        if (!notes.isEmpty()) {
+            sb.append("\nNotes: ").append(notes);
+        }
+        return sb.toString();
+    }
+
+    // -------------------------------------------------------------------------
     // Embedded Ephemeral Loopback Mock Server (--mock)
     // -------------------------------------------------------------------------
 
@@ -2009,9 +3158,10 @@ public final class DosLawCheckCli {
             + "  " + CLI_NAME + " --help\n\n"
             + "Subcommands:\n"
             + "  doctor      Verify SDK/Java runtime, URL safety, API key (redacted), REST /health, and MCP tools/list\n"
-            + "  mcp-test    Run MCP 2025-03-26 initialize, tools/list (18 tools), and safe read-only tools/call (--mock supported)\n"
+            + "  mcp-test    Run MCP 2025-03-26 initialize, tools/list (20 tools), and safe read-only tools/call (--mock supported)\n"
             + "  templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates (--validate-id, --check-url)\n"
-            + "  catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings\n\n"
+            + "  catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings\n"
+            + "  hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)\n\n"
             + "Security:\n"
             + "  API keys (dos_sk_...), Bearer tokens, and X-API-Key headers are never printed. Prefer DOS_API_KEY / --api-key-env.\n"
             + "  Non-loopback endpoints must use https:// (http:// is allowed only for 127.0.0.1, localhost, or [::1]).";
@@ -2047,6 +3197,20 @@ public final class DosLawCheckCli {
             + "  " + CLI_NAME + " templates --docx <curated:slug> [--out PATH] [--force] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]\n"
             + "  " + CLI_NAME + " templates --validate-id <id> [--json]\n"
             + "  " + CLI_NAME + " templates --check-url <url> [--json]";
+    }
+
+    private static String hsHelp() {
+        return CLI_NAME + " hs — Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)\n\n"
+            + "Usage:\n"
+            + "  " + CLI_NAME + " hs --normalize <raw_code> [--json]\n"
+            + "  " + CLI_NAME + " hs search [query] [--query <text>] [--chapter <01-97>] [--level <2|4|6|8>] [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--mock] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]\n"
+            + "  " + CLI_NAME + " hs detail <code> [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]\n"
+            + "  " + CLI_NAME + " hs calc <code> --cif <amount> [--currency <VND|USD>] [--exchange-rate <vnd>] [--regime <MFN|EVFTA|...>] [--vat <pct>] [--sct <pct>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]\n\n"
+            + "Offline Modes (zero network, no API key required):\n"
+            + "  --normalize <raw_code>   Validate & normalize a raw HS code to canonical 2/4/6/8 ASCII digits (exit 0 valid, 1 invalid)\n"
+            + "  --mock                   Return deterministic offline fixtures for search, detail, or calc\n\n"
+            + "Regimes:\n"
+            + "  " + String.join(", ", LawConstants.HS_TARIFF_REGIMES);
     }
 
     private static String catalogHelp() {

@@ -188,6 +188,7 @@ runTest('--version, -V, --help, -h, and unknown command handling', static functi
     assertTrue(str_contains($h['stdout'], 'mcp-test'), '--help mentions mcp-test');
     assertTrue(str_contains($h['stdout'], 'templates'), '--help mentions templates');
     assertTrue(str_contains($h['stdout'], 'catalog'), '--help mentions catalog');
+    assertTrue(str_contains($h['stdout'], 'hs'), '--help mentions hs');
 
     $unk = runCliSubprocess(['unknown-' . FAKE_SECRET], ['DOS_API_KEY' => FAKE_SECRET]);
     assertSame(2, $unk['exit_code'], 'unknown command exit code');
@@ -489,6 +490,266 @@ runTest('secret redaction covers dos_sk_, Bearer, Authorization, X-API-Key, and 
     $binSrc = (string) file_get_contents(__DIR__ . '/../bin/dos-law-check');
     assertTrue(!str_contains($cliSrc, $retiredHost), 'Cli.php must have zero retired host references');
     assertTrue(!str_contains($binSrc, $retiredHost), 'bin/dos-law-check must have zero retired host references');
+});
+
+runTest('hs --help, --normalize offline validation, and --mock fixtures', static function (): void {
+    $help = runCliSubprocess(['hs', '--help']);
+    assertSame(0, $help['exit_code'], 'hs --help exit 0');
+    assertTrue(str_contains($help['stdout'], '--normalize'), 'hs --help mentions --normalize');
+    assertTrue(str_contains($help['stdout'], 'EVFTA'), 'hs --help lists regimes');
+
+    // Valid --normalize inputs
+    $validCases = [
+        ['8471.30.20', '84713020', '8471.30.20', 8, '84'],
+        [' 0901 21 10 ', '09012110', '0901.21.10', 8, '09'],
+        ['8471.30', '847130', '8471.30', 6, '84'],
+        ['84.71', '8471', '84.71', 4, '84'],
+        ['84', '84', '84', 2, '84'],
+    ];
+    foreach ($validCases as [$raw, $expectedCode, $expectedFmt, $expectedLevel, $expectedChapter]) {
+        $res = runCliSubprocess(['hs', '--normalize', $raw, '--json']);
+        assertSame(0, $res['exit_code'], "hs --normalize {$raw} exit 0");
+        $parsed = json_decode($res['stdout'], true, 64, JSON_THROW_ON_ERROR);
+        assertSame(true, $parsed['valid'], "valid=true for {$raw}");
+        assertSame($raw, $parsed['input'], "input preserved for {$raw}");
+        assertSame($expectedCode, $parsed['code'], "code for {$raw}");
+        assertSame($expectedFmt, $parsed['code_formatted'], "code_formatted for {$raw}");
+        assertSame($expectedLevel, $parsed['level'], "level for {$raw}");
+        assertSame($expectedChapter, $parsed['chapter'], "chapter for {$raw}");
+
+        $plain = runCliSubprocess(['hs', '--normalize', $raw]);
+        assertSame(0, $plain['exit_code'], "hs --normalize plain {$raw} exit 0");
+        assertSame($expectedCode, trim($plain['stdout']), "plain output for {$raw}");
+    }
+
+    // Invalid --normalize inputs (including tabs and invalid UTF-8 bytes)
+    $invalidCodes = ['', '8471..30', "8471\t30", '847', '847130201', '8471a020', '８４７１', '../etc', "\xFF\xFE"];
+    foreach ($invalidCodes as $bad) {
+        $res = runCliSubprocess(['hs', '--normalize', $bad, '--json']);
+        assertSame(1, $res['exit_code'], "hs --normalize invalid '{$bad}' exit 1");
+        $parsed = json_decode($res['stdout'], true, 64, JSON_THROW_ON_ERROR);
+        assertSame(false, $parsed['valid'], "valid=false for '{$bad}'");
+        assertSame(null, $parsed['code'], "code=null for '{$bad}'");
+        assertTrue(is_string($parsed['reason'] ?? null) && $parsed['reason'] !== '', "reason non-empty for '{$bad}'");
+    }
+
+    // Combining --normalize with subcommand rejected
+    $combo = runCliSubprocess(['hs', '--normalize', '8471.30.20', 'search']);
+    assertSame(2, $combo['exit_code'], 'hs --normalize combined with subcommand exits 2');
+
+    // Offline --mock search, detail, calc
+    $mockSearch = runCliSubprocess(['hs', 'search', 'máy tính', '--chapter', '84', '--mock', '--json']);
+    assertSame(0, $mockSearch['exit_code'], 'hs search --mock exit 0: ' . $mockSearch['stderr']);
+    $searchJson = json_decode($mockSearch['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame(1, $searchJson['total'], 'hs search --mock total=1');
+    assertSame('84713020', $searchJson['items'][0]['code'] ?? null, 'hs search --mock laptop code');
+
+    $mockDetail = runCliSubprocess(['hs', 'detail', '0901.21.10', '--regime', 'EVFTA', '--mock', '--json']);
+    assertSame(0, $mockDetail['exit_code'], 'hs detail --mock exit 0: ' . $mockDetail['stderr']);
+    $detailJson = json_decode($mockDetail['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame('09012110', $detailJson['code'], 'hs detail --mock code');
+    assertSame('EVFTA', $detailJson['rates'][0]['regime'] ?? null, 'hs detail --mock filtered regime');
+
+    $mockCalc = runCliSubprocess([
+        'hs', 'calc', '0901.21.10',
+        '--cif', '10000',
+        '--currency', 'USD',
+        '--exchange-rate', '25400',
+        '--regime', 'EVFTA',
+        '--mock', '--json',
+    ]);
+    assertSame(0, $mockCalc['exit_code'], 'hs calc --mock exit 0: ' . $mockCalc['stderr']);
+    $calcJson = json_decode($mockCalc['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame('09012110', $calcJson['hs_code'], 'hs calc --mock hs_code');
+    assertSame('EVFTA', $calcJson['regime'], 'hs calc --mock regime');
+    assertSame(254000000, $calcJson['cif_value_vnd'], 'hs calc --mock cif_value_vnd');
+    assertSame(0, $calcJson['import_duty_vnd'], 'hs calc --mock EVFTA 0% duty');
+});
+
+runTest('hs loopback REST integration, pre-HTTP validation (exit 2, 0 hits), and secret redaction', static function (): void {
+    $routerCode = <<<'PHP'
+<?php
+declare(strict_types=1);
+$counterFile = __COUNTER_FILE__;
+$method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+$rawBody = (string) file_get_contents('php://input');
+file_put_contents($counterFile, json_encode(['method' => $method, 'uri' => $uri, 'body' => $rawBody]) . "\n", FILE_APPEND);
+$path = (string) parse_url($uri, PHP_URL_PATH);
+
+header('Content-Type: application/json; charset=utf-8');
+
+if ($method === 'GET' && str_ends_with($path, '/hs-codes')) {
+    http_response_code(200);
+    echo json_encode([
+        'items' => [[
+            'code' => '84713020',
+            'code_formatted' => '8471.30.20',
+            'level' => 8,
+            'chapter' => '84',
+            'description_vi' => 'Máy tính xách tay',
+            'mfn_rate_pct' => 0,
+            'mfn_rate_text' => '0%',
+            'best_fta_regime' => 'ATIGA',
+            'best_fta_rate_pct' => 0,
+            'best_fta_rate_text' => '0%',
+            'best_fta_co_form' => 'Form D',
+        ]],
+        'total' => 1,
+        'page' => 1,
+        'limit' => 5,
+        'as_of' => '2026-01-01',
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if ($method === 'GET' && str_ends_with($path, '/hs-codes/84713020')) {
+    http_response_code(200);
+    echo json_encode([
+        'code' => '84713020',
+        'code_formatted' => '8471.30.20',
+        'level' => 8,
+        'chapter' => '84',
+        'description_vi' => 'Máy tính xách tay',
+        'description_en' => 'Laptops',
+        'as_of' => '2026-01-01',
+        'source_doc_uri' => 'vn/nd/2023/26-2023-nd-cp',
+        'breadcrumb' => [],
+        'children' => [],
+        'rates' => [[
+            'regime' => 'EVFTA',
+            'rate_pct' => 0,
+            'rate_text' => '0%',
+            'co_form' => 'EUR.1 / REX',
+        ]],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if ($method === 'GET' && str_ends_with($path, '/hs-codes/99999999')) {
+    // Intentionally echo Authorization header in error message to test strict redaction
+    $auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    http_response_code(500);
+    echo json_encode([
+        'error' => [
+            'code' => 'INTERNAL_ERROR',
+            'message' => 'Upstream failed with auth ' . $auth,
+            'request_id' => 'req_hs_err_01',
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if ($method === 'POST' && str_ends_with($path, '/hs-codes/calculate')) {
+    $decoded = json_decode($rawBody, true) ?: [];
+    http_response_code(200);
+    echo json_encode([
+        'hs_code' => $decoded['hs_code'] ?? '',
+        'code_formatted' => '0901.21.10',
+        'description_vi' => 'Cà phê đã rang',
+        'regime' => $decoded['regime'] ?? 'MFN',
+        'co_form' => 'EUR.1 / REX',
+        'as_of' => $decoded['as_of'] ?? '2026-01-01',
+        'cif_value' => $decoded['cif_value'] ?? 0,
+        'currency' => $decoded['currency'] ?? 'VND',
+        'exchange_rate_vnd' => $decoded['exchange_rate_vnd'] ?? null,
+        'cif_value_vnd' => 254000000,
+        'import_duty_rate_pct' => 0,
+        'import_duty_rate_text' => '0%',
+        'import_duty_vnd' => 0,
+        'sct_rate_pct' => 0,
+        'sct_vnd' => 0,
+        'vat_rate_pct' => 10,
+        'vat_rate_text' => '10%',
+        'vat_vnd' => 25400000,
+        'total_tax_vnd' => 25400000,
+        'landed_cost_vnd' => 279400000,
+        'source_doc_uri' => 'vn/nd/2022/116-2022-nd-cp',
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+http_response_code(404);
+echo json_encode(['error' => ['code' => 'NOT_FOUND', 'message' => 'Not found']]);
+return true;
+PHP;
+
+    $srv = startCustomLoopbackServer($routerCode);
+    try {
+        $baseUrl = $srv['base_url'];
+
+        // Pre-HTTP validations: all must exit 2 and make ZERO HTTP requests
+        $preHttpCases = [
+            ['hs', 'detail', '8471..30', '--base-url', $baseUrl],
+            ['hs', 'detail', '847', '--base-url', $baseUrl],
+            ['hs', 'detail', '8471.30.20', '--regime', 'INVALID_FTA', '--base-url', $baseUrl],
+            ['hs', 'search', 'laptop', '--regime', 'BAD_REGIME', '--base-url', $baseUrl],
+            ['hs', 'search', 'laptop', '--chapter', '999', '--base-url', $baseUrl],
+            ['hs', 'search', 'laptop', '--level', '3', '--base-url', $baseUrl],
+            ['hs', 'calc', '0901.21.10', '--base-url', $baseUrl], // missing --cif
+            ['hs', 'calc', '0901.21.10', '--cif', '-100', '--base-url', $baseUrl],
+            ['hs', 'calc', '0901.21.10', '--cif', '100', '--currency', 'USD', '--base-url', $baseUrl], // missing --exchange-rate
+            ['hs', 'calc', '0901.21.10', '--cif', '100', '--regime', 'NOT_A_REGIME', '--base-url', $baseUrl],
+            ['hs', 'detail', '8471.30.20', '--base-url', 'http://api.example.com/v1/law'],
+        ];
+        foreach ($preHttpCases as $idx => $cmdArgs) {
+            $res = runCliSubprocess($cmdArgs, ['DOS_API_KEY' => FAKE_SECRET]);
+            assertSame(2, $res['exit_code'], "pre-HTTP case #{$idx} must exit 2; stderr: " . $res['stderr']);
+            assertTrue(!str_contains($res['stderr'], FAKE_SECRET), "pre-HTTP case #{$idx} must redact secret");
+        }
+        assertSame('', trim((string) file_get_contents($srv['counter'])), 'pre-HTTP cases must make zero HTTP requests');
+
+        // 1. Live loopback hs search
+        $searchRes = runCliSubprocess(
+            ['hs', 'search', 'máy tính', '--chapter', '84', '--level', '8', '--regime', 'EVFTA', '--as-of', '2026-01-01', '--limit', '5', '--base-url', $baseUrl, '--json'],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(0, $searchRes['exit_code'], 'hs search loopback exit 0: ' . $searchRes['stderr']);
+        assertTrue(!str_contains($searchRes['stdout'], FAKE_SECRET), 'hs search stdout redacts secret');
+        $searchJson = json_decode($searchRes['stdout'], true, 64, JSON_THROW_ON_ERROR);
+        assertSame('84713020', $searchJson['items'][0]['code'] ?? null, 'hs search loopback code');
+
+        // 2. Live loopback hs detail (normalizes 8471.30.20 -> /hs-codes/84713020)
+        $detailRes = runCliSubprocess(
+            ['hs', 'detail', '8471.30.20', '--regime', 'EVFTA', '--as-of', '2026-01-01', '--base-url', $baseUrl, '--json'],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(0, $detailRes['exit_code'], 'hs detail loopback exit 0: ' . $detailRes['stderr']);
+        $detailJson = json_decode($detailRes['stdout'], true, 64, JSON_THROW_ON_ERROR);
+        assertSame('84713020', $detailJson['code'] ?? null, 'hs detail loopback code');
+
+        // 3. Live loopback hs calc
+        $calcRes = runCliSubprocess(
+            [
+                'hs', 'calc', '0901.21.10',
+                '--cif', '10000',
+                '--currency', 'USD',
+                '--exchange-rate', '25400',
+                '--regime', 'EVFTA',
+                '--vat', '10',
+                '--sct', '0',
+                '--as-of', '2026-01-01',
+                '--base-url', $baseUrl,
+                '--json',
+            ],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(0, $calcRes['exit_code'], 'hs calc loopback exit 0: ' . $calcRes['stderr']);
+        $calcJson = json_decode($calcRes['stdout'], true, 64, JSON_THROW_ON_ERROR);
+        assertSame('09012110', $calcJson['hs_code'] ?? null, 'hs calc loopback normalized hs_code');
+        assertSame(279400000, $calcJson['landed_cost_vnd'] ?? null, 'hs calc loopback landed_cost_vnd');
+
+        // 4. Secret redaction on upstream error echoing Bearer token
+        $errRes = runCliSubprocess(
+            ['hs', 'detail', '9999.99.99', '--base-url', $baseUrl],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(1, $errRes['exit_code'], 'hs detail upstream 500 exits 1');
+        assertTrue(!str_contains($errRes['stderr'], FAKE_SECRET), 'hs detail error redacts raw secret');
+        assertTrue(!str_contains($errRes['stdout'], FAKE_SECRET), 'hs detail stdout redacts raw secret');
+    } finally {
+        stopCustomLoopbackServer($srv);
+    }
 });
 
 echo sprintf("\nCLI Test Summary: %d passed, %d failed\n", $passed, $failed);

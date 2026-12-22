@@ -56,6 +56,7 @@ public final class CliTestRunner {
         run("templates --validate-id & --check-url offline parity", CliTestRunner::testTemplatesOffline);
         run("templates --docx loopback export & overwrite guard", CliTestRunner::testTemplatesDocxLoopback);
         run("catalog pre-HTTP validation, degraded warning & JSON purity", CliTestRunner::testCatalog);
+        run("hs --normalize, --mock fixtures & loopback REST E2E", CliTestRunner::testHs);
 
         System.out.println("========================================");
         System.out.println("dos-law-java CliTestRunner: " + passed + " passed, " + failed + " failed");
@@ -134,6 +135,7 @@ public final class CliTestRunner {
         assertTrue(h.stdout().contains("mcp-test"), "--help mentions mcp-test");
         assertTrue(h.stdout().contains("templates"), "--help mentions templates");
         assertTrue(h.stdout().contains("catalog"), "--help mentions catalog");
+        assertTrue(h.stdout().contains("hs"), "--help mentions hs");
         assertTrue(h.stdout().contains("api.dos.ai/v1/law"), "--help mentions canonical REST host");
         assertTrue(!h.stdout().contains("law." + "dos.ai"), "--help must not mention retired host");
 
@@ -501,6 +503,268 @@ public final class CliTestRunner {
             Map<String, Object> parsed = Json.parseObject(jsonRes.stdout());
             assertEquals(Boolean.TRUE, parsed.get("degraded"), "catalog --json preserves degraded=true");
             assertNoSecretLeak(jsonRes, "catalog --json");
+        } finally {
+            srv.stop(0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. hs --normalize, --mock fixtures, pre-HTTP validation & loopback REST
+    // -------------------------------------------------------------------------
+
+    private static void testHs() throws Exception {
+        // 1. hs --help
+        CliResult help = invoke(List.of("hs", "--help"), Map.of());
+        assertEquals(0, help.exitCode(), "hs --help exit 0");
+        assertTrue(help.stdout().contains("--normalize"), "hs --help mentions --normalize");
+        assertTrue(help.stdout().contains("EVFTA"), "hs --help lists regimes");
+
+        // 2. Offline --normalize valid cases
+        String[][] validCases = new String[][] {
+            { "8471.30.20", "84713020", "8471.30.20", "8", "84" },
+            { " 0901 21 10 ", "09012110", "0901.21.10", "8", "09" },
+            { "8471.30", "847130", "8471.30", "6", "84" },
+            { "84.71", "8471", "84.71", "4", "84" },
+            { "84", "84", "84", "2", "84" },
+        };
+        for (String[] tc : validCases) {
+            CliResult res = invoke(List.of("hs", "--normalize", tc[0], "--json"), Map.of());
+            assertEquals(0, res.exitCode(), "hs --normalize " + tc[0] + " exit 0");
+            Map<String, Object> parsed = Json.parseObject(res.stdout());
+            assertEquals(Boolean.TRUE, parsed.get("valid"), "valid=true for " + tc[0]);
+            assertEquals(tc[0], parsed.get("input"), "input preserved for " + tc[0]);
+            assertEquals(tc[1], parsed.get("code"), "code for " + tc[0]);
+            assertEquals(tc[2], parsed.get("code_formatted"), "code_formatted for " + tc[0]);
+            assertEquals(Long.parseLong(tc[3]), Json.asLong(parsed.get("level")), "level for " + tc[0]);
+            assertEquals(tc[4], parsed.get("chapter"), "chapter for " + tc[0]);
+
+            CliResult plain = invoke(List.of("hs", "--normalize", tc[0]), Map.of());
+            assertEquals(0, plain.exitCode(), "hs --normalize plain " + tc[0] + " exit 0");
+            assertEquals(tc[1], plain.stdout().trim(), "plain output for " + tc[0]);
+        }
+
+        // 3. Offline --normalize invalid cases
+        List<String> invalidCodes = List.of("", "8471..30", "8471\t30", "847", "847130201", "8471a020", "８４７１", "../etc");
+        for (String bad : invalidCodes) {
+            CliResult res = invoke(List.of("hs", "--normalize", bad, "--json"), Map.of());
+            assertEquals(1, res.exitCode(), "hs --normalize invalid '" + bad + "' exit 1");
+            Map<String, Object> parsed = Json.parseObject(res.stdout());
+            assertEquals(Boolean.FALSE, parsed.get("valid"), "valid=false for '" + bad + "'");
+            assertEquals(null, parsed.get("code"), "code=null for '" + bad + "'");
+            assertTrue(parsed.get("reason") instanceof String s && !s.isEmpty(), "reason non-empty for '" + bad + "'");
+        }
+
+        CliResult combo = invoke(List.of("hs", "--normalize", "8471.30.20", "search"), Map.of());
+        assertEquals(2, combo.exitCode(), "hs --normalize combined with subcommand exits 2");
+
+        // 4. Offline --mock fixtures (including flag-before-subcommand parity & plain-number formatting)
+        CliResult mockSearch = invoke(List.of("hs", "--json", "search", "máy tính", "--chapter", "84", "--mock"), Map.of());
+        assertEquals(0, mockSearch.exitCode(), "hs --json search --mock exit 0: " + mockSearch.stderr());
+        Map<String, Object> mockSearchJson = Json.parseObject(mockSearch.stdout());
+        assertEquals(1L, Json.asLong(mockSearchJson.get("total")), "hs search --mock total=1");
+
+        CliResult mockCalcHuman = invoke(List.of(
+            "hs", "calc", "0901.21.10", "--cif", "254000000", "--mock"
+        ), Map.of());
+        assertEquals(0, mockCalcHuman.exitCode(), "hs calc human --mock exit 0: " + mockCalcHuman.stderr());
+        assertTrue(mockCalcHuman.stdout().contains("CIF: 254000000 VND"), "hs calc human avoids scientific notation");
+        assertTrue(mockCalcHuman.stdout().contains("SCT (0%):"), "hs calc human formats SCT cleanly");
+
+        // Reject Java float suffixes (10000d) and hex floats (0x1p10)
+        CliResult badSuffix = invoke(List.of("hs", "calc", "0901.21.10", "--cif", "10000d", "--mock"), Map.of());
+        assertEquals(2, badSuffix.exitCode(), "hs calc rejects Java float suffix 10000d");
+        CliResult badHex = invoke(List.of("hs", "calc", "0901.21.10", "--cif", "0x1p10", "--mock"), Map.of());
+        assertEquals(2, badHex.exitCode(), "hs calc rejects hex float 0x1p10");
+
+        CliResult mockDetail = invoke(List.of("hs", "detail", "0901.21.10", "--regime", "EVFTA", "--mock", "--json"), Map.of());
+        assertEquals(0, mockDetail.exitCode(), "hs detail --mock exit 0: " + mockDetail.stderr());
+        Map<String, Object> mockDetailJson = Json.parseObject(mockDetail.stdout());
+        assertEquals("09012110", mockDetailJson.get("code"), "hs detail --mock code");
+
+        CliResult mockCalc = invoke(List.of(
+            "hs", "calc", "0901.21.10",
+            "--cif", "10000",
+            "--currency", "USD",
+            "--exchange-rate", "25400",
+            "--regime", "EVFTA",
+            "--mock", "--json"
+        ), Map.of());
+        assertEquals(0, mockCalc.exitCode(), "hs calc --mock exit 0: " + mockCalc.stderr());
+        Map<String, Object> mockCalcJson = Json.parseObject(mockCalc.stdout());
+        assertEquals("09012110", mockCalcJson.get("hs_code"), "hs calc --mock hs_code");
+        assertEquals("EVFTA", mockCalcJson.get("regime"), "hs calc --mock regime");
+        assertEquals(254000000L, Json.asLong(mockCalcJson.get("cif_value_vnd")), "hs calc --mock cif_value_vnd");
+        assertEquals(0L, Json.asLong(mockCalcJson.get("import_duty_vnd")), "hs calc --mock EVFTA 0% duty");
+
+        // 5. Loopback REST E2E + pre-HTTP validation (0 HTTP hits, exit 2) + secret redaction
+        AtomicInteger hits = new AtomicInteger(0);
+        AtomicReference<String> lastPath = new AtomicReference<>("");
+        AtomicReference<String> lastBody = new AtomicReference<>("");
+
+        HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/v1/law/hs-codes", ex -> {
+            try {
+                hits.incrementAndGet();
+                String method = ex.getRequestMethod();
+                String path = ex.getRequestURI().getPath();
+                lastPath.set(path);
+                String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                lastBody.set(body);
+
+                ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                byte[] respBytes;
+                int status = 200;
+
+                if ("GET".equals(method) && path.endsWith("/hs-codes")) {
+                    respBytes = """
+                        {
+                          "items": [
+                            {
+                              "code": "84713020",
+                              "code_formatted": "8471.30.20",
+                              "level": 8,
+                              "chapter": "84",
+                              "description_vi": "Máy tính xách tay",
+                              "mfn_rate_pct": 0,
+                              "mfn_rate_text": "0%",
+                              "best_fta_regime": "ATIGA",
+                              "best_fta_rate_pct": 0,
+                              "best_fta_rate_text": "0%",
+                              "best_fta_co_form": "Form D"
+                            }
+                          ],
+                          "total": 1,
+                          "page": 1,
+                          "limit": 5,
+                          "as_of": "2026-01-01"
+                        }
+                        """.getBytes(StandardCharsets.UTF_8);
+                } else if ("GET".equals(method) && path.endsWith("/hs-codes/84713020")) {
+                    respBytes = """
+                        {
+                          "code": "84713020",
+                          "code_formatted": "8471.30.20",
+                          "level": 8,
+                          "chapter": "84",
+                          "description_vi": "Máy tính xách tay",
+                          "description_en": "Laptops",
+                          "as_of": "2026-01-01",
+                          "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                          "breadcrumb": [],
+                          "children": [],
+                          "rates": [
+                            { "regime": "EVFTA", "rate_pct": 0, "rate_text": "0%", "co_form": "EUR.1 / REX" }
+                          ]
+                        }
+                        """.getBytes(StandardCharsets.UTF_8);
+                } else if ("GET".equals(method) && path.endsWith("/hs-codes/99999999")) {
+                    String auth = ex.getRequestHeaders().getFirst("Authorization");
+                    status = 500;
+                    respBytes = ("{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"Upstream failed with "
+                        + (auth == null ? "" : auth) + "\",\"request_id\":\"req_hs_err_01\"}}")
+                        .getBytes(StandardCharsets.UTF_8);
+                } else if ("POST".equals(method) && path.endsWith("/hs-codes/calculate")) {
+                    respBytes = """
+                        {
+                          "hs_code": "09012110",
+                          "code_formatted": "0901.21.10",
+                          "description_vi": "Cà phê đã rang",
+                          "regime": "EVFTA",
+                          "co_form": "EUR.1 / REX",
+                          "as_of": "2026-01-01",
+                          "cif_value": 10000,
+                          "currency": "USD",
+                          "exchange_rate_vnd": 25400,
+                          "cif_value_vnd": 254000000,
+                          "import_duty_rate_pct": 0,
+                          "import_duty_rate_text": "0%",
+                          "import_duty_vnd": 0,
+                          "sct_rate_pct": 0,
+                          "sct_vnd": 0,
+                          "vat_rate_pct": 10,
+                          "vat_rate_text": "10%",
+                          "vat_vnd": 25400000,
+                          "total_tax_vnd": 25400000,
+                          "landed_cost_vnd": 279400000,
+                          "source_doc_uri": "vn/nd/2022/116-2022-nd-cp"
+                        }
+                        """.getBytes(StandardCharsets.UTF_8);
+                } else {
+                    status = 404;
+                    respBytes = "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"Not found\"}}"
+                        .getBytes(StandardCharsets.UTF_8);
+                }
+                ex.sendResponseHeaders(status, respBytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(respBytes);
+                }
+            } finally {
+                ex.close();
+            }
+        });
+        srv.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1/law";
+            Map<String, String> envMap = Map.of("DOS_API_KEY", FAKE_SECRET);
+
+            List<List<String>> preHttpCases = List.of(
+                List.of("hs", "detail", "8471..30", "--base-url", baseUrl),
+                List.of("hs", "detail", "847", "--base-url", baseUrl),
+                List.of("hs", "detail", "8471.30.20", "--regime", "INVALID_FTA", "--base-url", baseUrl),
+                List.of("hs", "search", "laptop", "--regime", "BAD_REGIME", "--base-url", baseUrl),
+                List.of("hs", "search", "laptop", "--chapter", "999", "--base-url", baseUrl),
+                List.of("hs", "search", "laptop", "--level", "3", "--base-url", baseUrl),
+                List.of("hs", "calc", "0901.21.10", "--base-url", baseUrl),
+                List.of("hs", "calc", "0901.21.10", "--cif", "-100", "--base-url", baseUrl),
+                List.of("hs", "calc", "0901.21.10", "--cif", "100", "--currency", "USD", "--base-url", baseUrl),
+                List.of("hs", "calc", "0901.21.10", "--cif", "100", "--regime", "NOT_A_REGIME", "--base-url", baseUrl),
+                List.of("hs", "detail", "8471.30.20", "--base-url", "http://api.example.com/v1/law")
+            );
+            for (int i = 0; i < preHttpCases.size(); i++) {
+                CliResult res = invoke(preHttpCases.get(i), envMap);
+                assertEquals(2, res.exitCode(), "hs pre-HTTP case #" + i + " exit 2: " + res.stderr());
+                assertNoSecretLeak(res, "hs pre-HTTP case #" + i);
+            }
+            assertEquals(0, hits.get(), "hs pre-HTTP validation must make ZERO HTTP requests");
+
+            // Live loopback hs search
+            CliResult searchRes = invoke(List.of(
+                "hs", "search", "máy tính", "--chapter", "84", "--level", "8",
+                "--regime", "EVFTA", "--as-of", "2026-01-01", "--limit", "5",
+                "--base-url", baseUrl, "--json"
+            ), envMap);
+            assertEquals(0, searchRes.exitCode(), "hs search loopback exit 0: " + searchRes.stderr());
+            assertNoSecretLeak(searchRes, "hs search loopback");
+            Map<String, Object> searchJson = Json.parseObject(searchRes.stdout());
+            assertEquals(1L, Json.asLong(searchJson.get("total")), "hs search loopback total=1");
+
+            // Live loopback hs detail
+            CliResult detailRes = invoke(List.of(
+                "hs", "detail", "8471.30.20", "--regime", "EVFTA", "--as-of", "2026-01-01",
+                "--base-url", baseUrl, "--json"
+            ), envMap);
+            assertEquals(0, detailRes.exitCode(), "hs detail loopback exit 0: " + detailRes.stderr());
+            assertNoSecretLeak(detailRes, "hs detail loopback");
+            assertTrue(lastPath.get().endsWith("/hs-codes/84713020"), "hs detail normalized path");
+
+            // Live loopback hs calc
+            CliResult calcRes = invoke(List.of(
+                "hs", "calc", "0901.21.10", "--cif", "10000", "--currency", "USD",
+                "--exchange-rate", "25400", "--regime", "EVFTA", "--vat", "10", "--sct", "0",
+                "--as-of", "2026-01-01", "--base-url", baseUrl, "--json"
+            ), envMap);
+            assertEquals(0, calcRes.exitCode(), "hs calc loopback exit 0: " + calcRes.stderr());
+            assertNoSecretLeak(calcRes, "hs calc loopback");
+            assertTrue(lastBody.get().contains("\"09012110\""), "hs calc sent normalized hs_code");
+            Map<String, Object> calcJson = Json.parseObject(calcRes.stdout());
+            assertEquals(279400000L, Json.asLong(calcJson.get("landed_cost_vnd")), "hs calc landed_cost_vnd");
+
+            // Secret redaction on upstream 500 echoing Authorization header
+            CliResult errRes = invoke(List.of(
+                "hs", "detail", "9999.99.99", "--base-url", baseUrl
+            ), envMap);
+            assertEquals(1, errRes.exitCode(), "hs detail upstream 500 exits 1");
+            assertNoSecretLeak(errRes, "hs detail upstream 500");
         } finally {
             srv.stop(0);
         }

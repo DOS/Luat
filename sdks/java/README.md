@@ -112,7 +112,7 @@ Map<String, Object> event = WebhookVerifier.parseWebhookEvent(rawBodyBytes);
 
 ## Zero-Dependency CLI (`DosLawCheckCli`)
 
-The SDK bundles `ai.dos.law.DosLawCheckCli` (`dos-law-check`), a zero-dependency JDK 17+ CLI with full parity across `doctor`, `mcp-test`, `templates`, and `catalog`:
+The SDK bundles `ai.dos.law.DosLawCheckCli` (`dos-law-check`), a zero-dependency JDK 17+ CLI with full parity across `doctor`, `mcp-test`, `templates`, `catalog`, and `hs`:
 
 ```bash
 # Version & help
@@ -130,6 +130,12 @@ java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli templates --check-url
 
 # Live catalog search (uses DOS_API_KEY env var; never prints raw secrets)
 DOS_API_KEY=dos_sk_... java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli catalog --q "hóa đơn điện tử" --limit 5
+
+# Vietnam HS Code & FTA Tariff CLI (offline --normalize & --mock + live REST)
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli hs --normalize 8471.30.20 --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli hs search "máy tính xách tay" --mock --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli hs detail 0901.21.10 --regime EVFTA --mock --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli hs calc 0901.21.10 --cif 10000 --currency USD --exchange-rate 25400 --regime EVFTA --mock --json
 ```
 
 Programmatic invocation in Kotlin (or Java):
