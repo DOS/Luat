@@ -1,0 +1,161 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "dos-law-zapier-hs-code-fta-tariff",
+  "title": "DOS Law — Vietnam HS Code Lookup & FTA Customs Duty Calculator",
+  "description": "Triggers on an ERP customs/procurement webhook or Google Sheets row, validates 2/4/6/8-digit HS code, 21 canonical tariff/FTA regimes, positive CIF value, and USD exchange rate pre-HTTP, routes across GET /v1/law/hs-codes, GET /v1/law/hs-codes/{code}, and POST /v1/law/hs-codes/calculate, and returns bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers.",
+  "api_base_url": "https://api.dos.ai/v1/law",
+  "authentication": {
+    "type": "bearer",
+    "header": "Authorization",
+    "value_placeholder": "Bearer dos_sk_<your_key>"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "type": "trigger",
+      "app": "Webhooks by Zapier",
+      "app_slug": "webhooks",
+      "event": "catch_hook",
+      "title": "Receive ERP Customs / Import-Export Row (or swap with Google Sheets New Row)",
+      "notes": "Accepts JSON payload with hs_code + cif_value (calculate mode), hs_code alone (detail mode), or q/chapter (search mode).",
+      "sample_payload": {
+        "hs_code": "0901.21.10",
+        "cif_value": 10000,
+        "currency": "USD",
+        "exchange_rate_vnd": 25400,
+        "regime": "EVFTA",
+        "as_of": "2026-12-20"
+      }
+    },
+    {
+      "id": 2,
+      "type": "action",
+      "app": "Code by Zapier",
+      "app_slug": "code",
+      "event": "run_javascript",
+      "title": "Validate HS/FTA Inputs & Lookup/Calculate Customs Duty",
+      "code_step_ref": "./code-steps/lookup-hs-code-fta-tariff.js",
+      "params": {
+        "input_data": {
+          "hs_code": "{{1__hs_code}}",
+          "cif_value": "{{1__cif_value}}",
+          "currency": "{{1__currency}}",
+          "exchange_rate_vnd": "{{1__exchange_rate_vnd}}",
+          "regime": "{{1__regime}}",
+          "vat_rate_pct": "{{1__vat_rate_pct}}",
+          "sct_rate_pct": "{{1__sct_rate_pct}}",
+          "as_of": "{{1__as_of}}",
+          "q": "{{1__q}}",
+          "chapter": "{{1__chapter}}",
+          "level": "{{1__level}}",
+          "api_key": "dos_sk_<your_key>",
+          "api_base_url": "https://api.dos.ai/v1/law"
+        }
+      },
+      "outputs": [
+        "ok",
+        "code",
+        "reason",
+        "mode",
+        "endpoint_used",
+        "hs_code",
+        "code_formatted",
+        "description_vi",
+        "regime",
+        "co_form",
+        "cif_value_vnd",
+        "import_duty_vnd",
+        "sct_vnd",
+        "vat_vnd",
+        "total_tax_vnd",
+        "landed_cost_vnd",
+        "total_matches",
+        "summary_vi",
+        "disclaimer_en",
+        "disclaimer_vi"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "action",
+      "app": "Paths by Zapier",
+      "app_slug": "paths",
+      "event": "branch",
+      "title": "Route Customs Estimate (Success vs Validation/Upstream Error)",
+      "branches": [
+        {
+          "name": "Path A — Log Duty Estimate to Import/Export Sheet",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__ok}}",
+                  "operator": "boolean_is_true"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 4,
+              "type": "action",
+              "app": "Google Sheets",
+              "app_slug": "google_sheets",
+              "event": "create_spreadsheet_row",
+              "title": "Append HS/FTA Duty Estimate Row",
+              "enabled": false,
+              "params": {
+                "spreadsheet": "<IMPORT_CUSTOMS_SPREADSHEET_ID>",
+                "worksheet": "HsFtaDutyEstimates",
+                "columns": {
+                  "hs_code": "{{2__hs_code}}",
+                  "regime": "{{2__regime}}",
+                  "co_form": "{{2__co_form}}",
+                  "cif_value_vnd": "{{2__cif_value_vnd}}",
+                  "import_duty_vnd": "{{2__import_duty_vnd}}",
+                  "vat_vnd": "{{2__vat_vnd}}",
+                  "total_tax_vnd": "{{2__total_tax_vnd}}",
+                  "landed_cost_vnd": "{{2__landed_cost_vnd}}",
+                  "disclaimer_vi": "{{2__disclaimer_vi}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Path B — Alert Customs Team on Invalid Input or Upstream Error",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__ok}}",
+                  "operator": "boolean_is_false"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 5,
+              "type": "action",
+              "app": "Slack",
+              "app_slug": "slack",
+              "event": "channel_message",
+              "title": "Notify Customs Team — Lookup Failed",
+              "params": {
+                "channel": "#customs-hs-alerts",
+                "text": "{{2__summary_vi}}\n• Lưu ý (VI): {{2__disclaimer_vi}}\n• Disclaimer (EN): {{2__disclaimer_en}}"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "security_controls": {
+    "hs_code_regex": "^(?:\\d{2}|\\d{4}|\\d{6}|\\d{8})$",
+    "ssrf_guard": "Only https://api.dos.ai/v1/law is permitted in production (redirect: 'error')",
+    "secret_redaction": "Bearer tokens and dos_sk_ API keys are redacted from all error outputs",
+    "non_advice_disclaimer": "Bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers attached to every output"
+  }
+}

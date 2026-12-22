@@ -22,6 +22,7 @@ Bộ khởi đầu **không phụ thuộc thư viện bên thứ ba** (Python 3.
 | Làm giàu tác động pháp lý trên Chatter | `POST /v1/law/compliance/impact` | Tách bạch rõ **văn bản sửa đổi, bổ sung có hiệu lực pháp lý** (`operative_amending_acts` / `amending_doc_number`) khỏi **Văn bản hợp nhất (VBHN)** (`consolidated_source_doc_number`, chỉ mang tính tham khảo biên tập, không làm phát sinh hiệu lực). Luôn giữ `human_review_required=True`. |
 | Bổ sung Án lệ TANDTC trên Chatter | `GET /v1/law/case-law` | Chỉ chấp nhận đường dẫn cổng chính thức `https://anle.toaan.gov.vn/` và bảo toàn trạng thái hiệu lực `status` (`active`, `superseded`, `revoked`), cảnh báo rõ nếu án lệ đã bị thay thế hoặc bãi bỏ. |
 | Tra cứu danh mục pháp luật (`q` + `degraded`) | `GET /v1/law/catalog` | Tự động cắt khoảng trắng `q`, bỏ qua chuỗi chỉ có khoảng trắng, ném `ValueError` trước khi gọi HTTP nếu `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), đánh dấu rõ VBHN chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`), và truyền `degraded: True` kèm `degraded_warning`, `Cache-Control: no-store`, cùng banner Chatter chống XSS (`format_catalog_chatter_html`). |
+| Tra cứu mã HS & tính thuế XNK / FTA | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Kiểm tra chặt trước khi gọi HTTP đối với mã HS 2/4/6/8 chữ số (`normalize_hs_code`), 21 biểu thuế/FTA chuẩn (`validate_hs_regime`), trị giá CIF dương (`<= 1e15`), và bắt buộc `exchange_rate_vnd` khi `USD`. Xuất HTML Chatter chống XSS (`format_hs_duty_chatter_html`) kèm lưu ý miễn trừ trách nhiệm song ngữ EN/VI. |
 
 ## Khởi chạy nhanh (Python độc lập)
 
@@ -55,7 +56,21 @@ if decision.block_posting:
 catalog = bridge.browse_catalog(q="hóa đơn điện tử", domain="tax", year=2025, page=1, limit=20)
 if catalog["degraded"]:
     print(catalog["degraded_warning"])  # Cache-Control: no-store
+
+# 4. Tra cứu mã HS & tính thuế nhập khẩu FTA / TTĐB / GTGT
+hs_matches = bridge.search_hs_codes(q="cà phê rang", chapter="09", regime="EVFTA")
+hs_detail = bridge.get_hs_code_detail("0901.21.10", regime="EVFTA")
+duty = bridge.calculate_hs_tariff(
+    hs_code="0901.21.10",
+    cif_value=10_000,
+    currency="USD",
+    exchange_rate_vnd=25_400,
+    regime="EVFTA",
+)
+print(duty["landed_cost_vnd"], duty["disclaimer"]["vi"])
 ```
+
+> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.
 
 ## Cơ chế bảo mật
 

@@ -13,6 +13,7 @@ Bộ mã nguồn khởi đầu bằng Node.js 22+ (không cần bất kỳ thư 
 | Cổng hạch toán Fail-Closed | [`src/adapter.mjs`](./src/adapter.mjs) | Trả về `decision: "HOLD"` và `block_posting: true` khi gặp rủi ro `HIGH`/`CRITICAL`, mã số thuế (MST/CCCD) sai định dạng, `gate4_approved !== true`, trạng thái rủi ro khác `no_adverse_record`, hoặc khi API upstream trả về mã lỗi ngoài 2xx. Bảo toàn ngoại lệ thời điểm lịch sử `issued_before_notice` (`ALLOW_WITH_DOSSIER`) kèm danh mục hồ sơ giải trình và ngày thông báo rủi ro phát sinh sau đó (`earliest_subsequent_adverse_notice_date`). |
 | Làm giàu Webhook Legal Watch | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực đầy đủ `X-DOS-Legal-Timestamp` (chống phát lại ±300 giây), khử trùng lặp UUID `X-DOS-Legal-Delivery-Id` (chỉ ghi nhận sau khi xác thực chữ ký hợp lệ), và `X-DOS-Legal-Signature: v1=...`. Tự động làm giàu bản tin pháp luật thuế/kế toán qua `POST /v1/law/compliance/impact` (tách bạch văn bản sửa đổi có hiệu lực pháp lý với Văn bản hợp nhất VBHN chỉ mang tính tham khảo) và `GET /v1/law/case-law` (kiểm tra nguồn chuẩn `https://anle.toaan.gov.vn/` và trạng thái hiệu lực `status` của Án lệ TANDTC). |
 | Tra cứu Danh mục Pháp luật (`q` + `degraded`) | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp hàm `browseCatalog()` và endpoint HTTP `GET /v1/erp/catalog` (`createErpHttpServer` — chỉ lắng nghe trên loopback hoặc đặt sau gateway ERP nội bộ có xác thực) hỗ trợ tham số tìm kiếm `q` (cắt khoảng trắng, tối đa `160` ký tự; bỏ qua nếu chỉ có khoảng trắng; từ chối bằng HTTP `400` trước khi gọi upstream nếu vượt `160` ký tự) cùng `domain`, `doc_type`, `status`, `year`, `page`, `limit` tới `GET /v1/law/catalog`. Đánh dấu rõ Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`) và truyền đầy đủ `degraded: true`, cảnh báo `degraded_warning` kèm header `Cache-Control: no-store`. |
+| Tra cứu Mã HS & Tính thuế XNK / FTA | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp `searchHsCodes()`, `getHsCodeDetail()`, `calculateHsTariff()` và các route HTTP `GET /v1/erp/hs-codes`, `GET /v1/erp/hs-codes/{code}`, `POST /v1/erp/hs-codes/calculate` (hỗ trợ cả trường chuẩn OpenAPI lẫn tên trường MISA/Bravo như `MaHS`, `TriGiaCIF`, `LoaiTien`, `TyGiaVND`, `HiepDinhFTA`, `NgayToKhai`). Kiểm tra chặt trước khi gọi HTTP (mã HS 2/4/6/8 chữ số, 21 biểu thuế/FTA chuẩn, trị giá CIF dương `<= 1e15`, bắt buộc `exchange_rate_vnd` khi `USD`) và luôn đính kèm lưu ý miễn trừ song ngữ EN/VI. |
 | Chống SSRF & Ẩn bí mật | [`src/adapter.mjs`](./src/adapter.mjs) | Chỉ cho phép HTTPS công khai với `redirect: "error"` (chỉ mở HTTP loopback khi bật tường minh `allowLoopbackHttp: true` cho kiểm thử cục bộ) và tự động che khóa API, Bearer token, chữ ký webhook bằng `redactSecrets()`. |
 
 ## Chạy kiểm thử nhanh (100% Offline)
@@ -61,6 +62,18 @@ const catalog = await adapter.browseCatalog({
 if (catalog.ok && catalog.data.degraded) {
   // Hiển thị cảnh báo catalog.data.degraded_warning và giữ header Cache-Control: no-store
 }
+
+// 4. Tra cứu mã HS & tính thuế nhập khẩu FTA / TTĐB / GTGT
+const hsSearch = await adapter.searchHsCodes({ q: "cà phê rang", chapter: "09", regime: "EVFTA" });
+const hsDetail = await adapter.getHsCodeDetail("0901.21.10", { regime: "EVFTA" });
+const duty = await adapter.calculateHsTariff({
+  MaHS: "0901.21.10",
+  TriGiaCIF: 10000,
+  LoaiTien: "USD",
+  TyGiaVND: 25400,
+  HiepDinhFTA: "EVFTA",
+});
+console.log(duty.data?.landed_cost_vnd, duty.disclaimer.vi);
 ```
 
 ## Các Endpoint REST chuẩn được sử dụng
@@ -70,5 +83,10 @@ if (catalog.ok && catalog.data.degraded) {
 - `POST https://api.dos.ai/v1/law/compliance/impact` (`AssessRegulatoryImpactRequest`)
 - `GET https://api.dos.ai/v1/law/case-law` (`CaseLawSearchOutput`)
 - `GET https://api.dos.ai/v1/law/catalog` (`BrowseCatalogOutput` — hỗ trợ `q` tối đa `160` ký tự và cờ `degraded` kèm `Cache-Control: no-store`)
+- `GET https://api.dos.ai/v1/law/hs-codes` (`HsCodeSearchResponse`)
+- `GET https://api.dos.ai/v1/law/hs-codes/{code}` (`HsCodeDetail`)
+- `POST https://api.dos.ai/v1/law/hs-codes/calculate` (`HsTariffCalculateResponse`)
+
+> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.
 
 Xem bản tiếng Anh tại [`README.md`](./README.md).

@@ -8,6 +8,9 @@
  *   - POST /v1/law/compliance/impact
  *   - GET  /v1/law/case-law
  *   - GET  /v1/law/catalog
+ *   - GET  /v1/law/hs-codes
+ *   - GET  /v1/law/hs-codes/{code}
+ *   - POST /v1/law/hs-codes/calculate
  */
 
 import crypto from "node:crypto";
@@ -22,6 +25,70 @@ export const CANONICAL_CASE_LAW_ORIGIN = "https://anle.toaan.gov.vn/";
 export const CATALOG_QUERY_MAX_LENGTH = 160;
 export const CATALOG_DEGRADED_WARNING =
   "Cảnh báo chế độ suy giảm (Degraded mode): Danh mục pháp luật đang trả về kết quả tạm thời/một phần (partial/fallback results). Phản hồi này không được lưu cache (Cache-Control: no-store); vui lòng thử lại sau hoặc đối chiếu trực tiếp trên nguồn chính thức.";
+
+export const HS_TARIFF_REGIMES = Object.freeze([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+export const HS_FTA_REGIMES = Object.freeze([
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+export const HS_CODE_LEVELS = Object.freeze([2, 4, 6, 8]);
+export const HS_TARIFF_CURRENCIES = Object.freeze(["VND", "USD"]);
+export const HS_QUERY_MAX_LENGTH = 200;
+export const HS_MAX_CIF_VALUE = 1e15;
+export const HS_MAX_EXCHANGE_RATE_VND = 1e9;
+export const HS_NON_ADVICE_DISCLAIMER_EN =
+  "Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing.";
+export const HS_NON_ADVICE_DISCLAIMER_VI =
+  "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.";
+export const HS_NON_ADVICE_DISCLAIMER = Object.freeze({
+  en: HS_NON_ADVICE_DISCLAIMER_EN,
+  vi: HS_NON_ADVICE_DISCLAIMER_VI,
+});
+
+const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_LEVEL_SET = new Set(HS_CODE_LEVELS);
+const HS_TARIFF_CURRENCY_SET = new Set(HS_TARIFF_CURRENCIES);
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:\d{2}|\d{4}|\d{6}|\d{8})$/;
+const HS_CHAPTER_RE = /^\d{2}$/;
+const ASCII_CONTROL_RE = /[\x00-\x1f\x7f]/;
+const MAX_HS_HTTP_BODY_BYTES = 64 * 1024;
 
 const TAX_CODE_PATTERN = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1325,6 +1392,447 @@ export function annotateCatalogItems(items) {
 }
 
 // ---------------------------------------------------------------------------
+// HS Code & FTA customs duty pre-HTTP validation helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize and validate a Vietnam HS code (2, 4, 6, or 8 ASCII digits;
+ * optional `.` or ASCII space separators). Rejects control chars, `..`,
+ * letters, slashes, and invalid digit lengths. Returns `null` if invalid.
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" && typeof raw !== "number") {
+    return null;
+  }
+  const str = String(raw);
+  if (ASCII_CONTROL_RE.test(str)) {
+    return null;
+  }
+  const trimmed = str.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 20 ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+function parseOptionalFiniteNumber(raw, { name, min, max, exclusiveMin = false }) {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw === "boolean") {
+    return { valid: false, message: `${name} must be a finite number.` };
+  }
+  let num;
+  if (typeof raw === "number") {
+    num = raw;
+  } else if (typeof raw === "string") {
+    const cleaned = raw.trim().replace(/,/g, "");
+    if (!cleaned) return { valid: true, value: undefined };
+    num = Number(cleaned);
+  } else {
+    return { valid: false, message: `${name} must be a finite number.` };
+  }
+  if (!Number.isFinite(num)) {
+    return { valid: false, message: `${name} must be a finite number.` };
+  }
+  if (exclusiveMin ? num <= min : num < min) {
+    return {
+      valid: false,
+      message: `${name} must be ${exclusiveMin ? "greater than" : "at least"} ${min}.`,
+    };
+  }
+  if (num > max) {
+    return { valid: false, message: `${name} must be at most ${max}.` };
+  }
+  return { valid: true, value: num };
+}
+
+/**
+ * Validate and normalize `GET /v1/law/hs-codes` query parameters before HTTP.
+ */
+export function normalizeHsSearchQuery(params = {}) {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    return {
+      valid: false,
+      code: "INVALID_HS_QUERY",
+      message: "HS code search parameters must be an object.",
+      query: null,
+    };
+  }
+
+  const query = {};
+
+  if (params.q !== undefined && params.q !== null) {
+    if (typeof params.q !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_HS_QUERY",
+        message: `q must be a string of length 1..${HS_QUERY_MAX_LENGTH}.`,
+        query: null,
+      };
+    }
+    if (ASCII_CONTROL_RE.test(params.q)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_QUERY",
+        message: "q must not contain ASCII control characters.",
+        query: null,
+      };
+    }
+    const trimmedQ = params.q.trim();
+    if (trimmedQ.length > HS_QUERY_MAX_LENGTH) {
+      return {
+        valid: false,
+        code: "HS_QUERY_TOO_LONG",
+        message: `q must be at most ${HS_QUERY_MAX_LENGTH} characters after trimming.`,
+        query: null,
+      };
+    }
+    if (trimmedQ.length > 0) {
+      query.q = trimmedQ;
+    }
+  }
+
+  if (params.chapter !== undefined && params.chapter !== null && String(params.chapter).trim() !== "") {
+    if (typeof params.chapter !== "string" && typeof params.chapter !== "number") {
+      return {
+        valid: false,
+        code: "INVALID_HS_CHAPTER",
+        message: "chapter must be a 2-digit ASCII HS chapter (00..99).",
+        query: null,
+      };
+    }
+    const rawChapter = String(params.chapter).trim();
+    if (ASCII_CONTROL_RE.test(rawChapter) || !HS_CHAPTER_RE.test(rawChapter)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_CHAPTER",
+        message: "chapter must be a 2-digit ASCII HS chapter (00..99).",
+        query: null,
+      };
+    }
+    query.chapter = rawChapter;
+  }
+
+  if (params.level !== undefined && params.level !== null && String(params.level).trim() !== "") {
+    const levelRes = parseBoundedIntParam(params.level, { name: "level", min: 2, max: 8 });
+    if (!levelRes.valid || !HS_CODE_LEVEL_SET.has(levelRes.value)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_LEVEL",
+        message: `level must be one of ${HS_CODE_LEVELS.join(", ")}.`,
+        query: null,
+      };
+    }
+    query.level = levelRes.value;
+  }
+
+  if (params.regime !== undefined && params.regime !== null && String(params.regime).trim() !== "") {
+    if (typeof params.regime !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `regime must be one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        query: null,
+      };
+    }
+    const normalizedRegime = params.regime.trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(normalizedRegime)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `Invalid regime "${params.regime}". Expected one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        query: null,
+      };
+    }
+    query.regime = normalizedRegime;
+  }
+
+  if (params.as_of !== undefined && params.as_of !== null && String(params.as_of).trim() !== "") {
+    const isoDate = normalizeIsoDate(String(params.as_of));
+    if (!isoDate) {
+      return {
+        valid: false,
+        code: "INVALID_AS_OF_DATE",
+        message: "as_of must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
+        query: null,
+      };
+    }
+    query.as_of = isoDate;
+  }
+
+  const pageRes = parseBoundedIntParam(params.page, { name: "page", min: 1, max: 200 });
+  if (!pageRes.valid) {
+    return { valid: false, code: "INVALID_HS_PARAM", message: pageRes.message, query: null };
+  }
+  if (pageRes.value !== undefined) {
+    query.page = pageRes.value;
+  }
+
+  const limitRes = parseBoundedIntParam(params.limit, { name: "limit", min: 1, max: 50 });
+  if (!limitRes.valid) {
+    return { valid: false, code: "INVALID_HS_PARAM", message: limitRes.message, query: null };
+  }
+  if (limitRes.value !== undefined) {
+    query.limit = limitRes.value;
+  }
+
+  return { valid: true, code: "OK", message: null, query };
+}
+
+/**
+ * Validate `GET /v1/law/hs-codes/{code}` path code and query options before HTTP.
+ */
+export function normalizeHsDetailOptions(code, options = {}) {
+  const hsCode = normalizeHsCodeInput(code);
+  if (!hsCode) {
+    return {
+      valid: false,
+      code: "INVALID_HS_CODE",
+      message: "code must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators).",
+      hsCode: null,
+      query: null,
+    };
+  }
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    return {
+      valid: false,
+      code: "INVALID_HS_QUERY",
+      message: "HS code detail options must be an object.",
+      hsCode: null,
+      query: null,
+    };
+  }
+
+  const query = {};
+  if (options.regime !== undefined && options.regime !== null && String(options.regime).trim() !== "") {
+    if (typeof options.regime !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `regime must be one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        hsCode: null,
+        query: null,
+      };
+    }
+    const normalizedRegime = options.regime.trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(normalizedRegime)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `Invalid regime "${options.regime}". Expected one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        hsCode: null,
+        query: null,
+      };
+    }
+    query.regime = normalizedRegime;
+  }
+
+  if (options.as_of !== undefined && options.as_of !== null && String(options.as_of).trim() !== "") {
+    const isoDate = normalizeIsoDate(String(options.as_of));
+    if (!isoDate) {
+      return {
+        valid: false,
+        code: "INVALID_AS_OF_DATE",
+        message: "as_of must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
+        hsCode: null,
+        query: null,
+      };
+    }
+    query.as_of = isoDate;
+  }
+
+  return { valid: true, code: "OK", message: null, hsCode, query };
+}
+
+/**
+ * Validate and normalize `POST /v1/law/hs-codes/calculate` payloads (supporting both
+ * canonical OpenAPI keys and MISA/Bravo Vietnamese ERP field aliases) before HTTP.
+ */
+export function normalizeHsCalculateRequest(payload = {}) {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    return {
+      valid: false,
+      code: "INVALID_HS_CALCULATE_PAYLOAD",
+      message: "HS tariff calculation payload must be a JSON object.",
+      body: null,
+    };
+  }
+
+  const rawHsCode = payload.hs_code ?? payload.HsCode ?? payload.MaHS;
+  const hsCode = normalizeHsCodeInput(rawHsCode);
+  if (!hsCode) {
+    return {
+      valid: false,
+      code: "INVALID_HS_CODE",
+      message: "hs_code must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators).",
+      body: null,
+    };
+  }
+
+  const rawCif = payload.cif_value ?? payload.CifValue ?? payload.TriGiaCIF;
+  if (rawCif === undefined || rawCif === null || (typeof rawCif === "string" && rawCif.trim() === "")) {
+    return {
+      valid: false,
+      code: "INVALID_CIF_VALUE",
+      message: "cif_value is required and must be a finite positive number <= 1e15.",
+      body: null,
+    };
+  }
+  const cifRes = parseOptionalFiniteNumber(rawCif, {
+    name: "cif_value",
+    min: 0,
+    max: HS_MAX_CIF_VALUE,
+    exclusiveMin: true,
+  });
+  if (!cifRes.valid || cifRes.value === undefined) {
+    return {
+      valid: false,
+      code: "INVALID_CIF_VALUE",
+      message: cifRes.message ?? "cif_value must be a finite positive number <= 1e15.",
+      body: null,
+    };
+  }
+
+  const rawCurrency = payload.currency ?? payload.Currency ?? payload.LoaiTien;
+  let currency;
+  if (rawCurrency !== undefined && rawCurrency !== null && String(rawCurrency).trim() !== "") {
+    if (typeof rawCurrency !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_CURRENCY",
+        message: `currency must be one of ${HS_TARIFF_CURRENCIES.join(", ")}.`,
+        body: null,
+      };
+    }
+    const normalizedCurrency = rawCurrency.trim().toUpperCase();
+    if (!HS_TARIFF_CURRENCY_SET.has(normalizedCurrency)) {
+      return {
+        valid: false,
+        code: "INVALID_CURRENCY",
+        message: `Invalid currency "${rawCurrency}". Expected one of ${HS_TARIFF_CURRENCIES.join(", ")}.`,
+        body: null,
+      };
+    }
+    currency = normalizedCurrency;
+  }
+
+  const rawFx = payload.exchange_rate_vnd ?? payload.ExchangeRateVnd ?? payload.TyGiaVND;
+  const fxRes = parseOptionalFiniteNumber(rawFx, {
+    name: "exchange_rate_vnd",
+    min: 0,
+    max: HS_MAX_EXCHANGE_RATE_VND,
+    exclusiveMin: true,
+  });
+  if (!fxRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_EXCHANGE_RATE",
+      message: fxRes.message,
+      body: null,
+    };
+  }
+  if (currency === "USD" && fxRes.value === undefined) {
+    return {
+      valid: false,
+      code: "MISSING_EXCHANGE_RATE",
+      message: "exchange_rate_vnd is required when currency is 'USD'.",
+      body: null,
+    };
+  }
+
+  const rawRegime = payload.regime ?? payload.Regime ?? payload.HiepDinhFTA;
+  let regime;
+  if (rawRegime !== undefined && rawRegime !== null && String(rawRegime).trim() !== "") {
+    if (typeof rawRegime !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `regime must be one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        body: null,
+      };
+    }
+    const normalizedRegime = rawRegime.trim().toUpperCase();
+    if (!HS_TARIFF_REGIME_SET.has(normalizedRegime)) {
+      return {
+        valid: false,
+        code: "INVALID_HS_REGIME",
+        message: `Invalid regime "${rawRegime}". Expected one of ${HS_TARIFF_REGIMES.join(", ")}.`,
+        body: null,
+      };
+    }
+    regime = normalizedRegime;
+  }
+
+  const rawVat = payload.vat_rate_pct ?? payload.VatRatePct ?? payload.ThueSuatVAT;
+  const vatRes = parseOptionalFiniteNumber(rawVat, {
+    name: "vat_rate_pct",
+    min: 0,
+    max: 100,
+  });
+  if (!vatRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_VAT_RATE",
+      message: vatRes.message,
+      body: null,
+    };
+  }
+
+  const rawSct = payload.sct_rate_pct ?? payload.SctRatePct ?? payload.ThueSuatTTDB;
+  const sctRes = parseOptionalFiniteNumber(rawSct, {
+    name: "sct_rate_pct",
+    min: 0,
+    max: 500,
+  });
+  if (!sctRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_SCT_RATE",
+      message: sctRes.message,
+      body: null,
+    };
+  }
+
+  const rawAsOf = payload.as_of ?? payload.AsOf ?? payload.NgayToKhai;
+  let asOf;
+  if (rawAsOf !== undefined && rawAsOf !== null && String(rawAsOf).trim() !== "") {
+    const isoDate = normalizeIsoDate(String(rawAsOf));
+    if (!isoDate) {
+      return {
+        valid: false,
+        code: "INVALID_AS_OF_DATE",
+        message: "as_of must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
+        body: null,
+      };
+    }
+    asOf = isoDate;
+  }
+
+  const body = {
+    hs_code: hsCode,
+    cif_value: cifRes.value,
+  };
+  if (currency !== undefined) body.currency = currency;
+  if (fxRes.value !== undefined) body.exchange_rate_vnd = fxRes.value;
+  if (regime !== undefined) body.regime = regime;
+  if (vatRes.value !== undefined) body.vat_rate_pct = vatRes.value;
+  if (sctRes.value !== undefined) body.sct_rate_pct = sctRes.value;
+  if (asOf !== undefined) body.as_of = asOf;
+
+  return { valid: true, code: "OK", message: null, body };
+}
+
+// ---------------------------------------------------------------------------
 // ErpLegalAdapter client & webhook handler
 // ---------------------------------------------------------------------------
 
@@ -1545,6 +2053,338 @@ export class ErpLegalAdapter {
 
     res.writeHead(200, responseHeaders);
     res.end(JSON.stringify({ ...result.data, ok: true }));
+  }
+
+  /**
+   * Search Vietnam HS codes & tariff summary (`GET /v1/law/hs-codes`).
+   * Validates `q`, `chapter`, `level`, `regime`, `as_of`, `page`, and `limit`
+   * before issuing any upstream HTTP request and attaches bilingual disclaimers.
+   */
+  async searchHsCodes(params = {}) {
+    const normalized = normalizeHsSearchQuery(params);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const res = await this.#requestJson("/hs-codes", { method: "GET", query: normalized.query });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    return {
+      ok: true,
+      status: res.status,
+      headers: {},
+      error: null,
+      data: {
+        ...res.data,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      },
+      disclaimer: HS_NON_ADVICE_DISCLAIMER,
+    };
+  }
+
+  /**
+   * Fetch HS code detail and MFN/FTA/VAT/SCT tariff rates (`GET /v1/law/hs-codes/{code}`).
+   */
+  async getHsCodeDetail(code, options = {}) {
+    const normalized = normalizeHsDetailOptions(code, options);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const res = await this.#requestJson(`/hs-codes/${encodeURIComponent(normalized.hsCode)}`, {
+      method: "GET",
+      query: Object.keys(normalized.query).length > 0 ? normalized.query : undefined,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    return {
+      ok: true,
+      status: res.status,
+      headers: {},
+      error: null,
+      data: {
+        ...res.data,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      },
+      disclaimer: HS_NON_ADVICE_DISCLAIMER,
+    };
+  }
+
+  /**
+   * Calculate Vietnam import duty, SCT, VAT, and landed cost (`POST /v1/law/hs-codes/calculate`).
+   * Validates HS code, CIF value, currency/exchange rate, regime, VAT/SCT rates, and as_of date
+   * before issuing any upstream HTTP request.
+   */
+  async calculateHsTariff(payload = {}) {
+    const normalized = normalizeHsCalculateRequest(payload);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const res = await this.#requestJson("/hs-codes/calculate", {
+      method: "POST",
+      body: normalized.body,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    return {
+      ok: true,
+      status: res.status,
+      headers: {},
+      error: null,
+      data: {
+        ...res.data,
+        disclaimer: HS_NON_ADVICE_DISCLAIMER,
+      },
+      disclaimer: HS_NON_ADVICE_DISCLAIMER,
+    };
+  }
+
+  async #readBoundedJsonBody(req) {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > MAX_HS_HTTP_BODY_BYTES) {
+        return {
+          ok: false,
+          status: 413,
+          error: {
+            code: "PAYLOAD_TOO_LARGE",
+            message: `Request body exceeds ${MAX_HS_HTTP_BODY_BYTES} bytes.`,
+          },
+        };
+      }
+      chunks.push(buf);
+    }
+    const raw = Buffer.concat(chunks).toString("utf8").trim();
+    if (!raw) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_JSON", message: "Request body must be a JSON object." },
+      };
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return { ok: true, status: 200, data: parsed };
+    } catch {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_JSON", message: "Request body is not valid JSON." },
+      };
+    }
+  }
+
+  /**
+   * Dispatch ERP HTTP requests for:
+   *   - `GET  /v1/erp/catalog`
+   *   - `GET  /v1/erp/hs-codes`
+   *   - `GET  /v1/erp/hs-codes/:code`
+   *   - `POST /v1/erp/hs-codes/calculate`
+   */
+  async handleHttpRequest(req, res) {
+    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    const method = (req.method ?? "GET").toUpperCase();
+    const pathname = parsedUrl.pathname;
+
+    if (pathname === "/v1/erp/catalog") {
+      return this.handleCatalogHttpRequest(req, res);
+    }
+
+    if (pathname === "/v1/erp/hs-codes") {
+      if (method !== "GET") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "GET" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: { code: "METHOD_NOT_ALLOWED", message: "Only GET is supported on /v1/erp/hs-codes." },
+            disclaimer: HS_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const params = {};
+      for (const key of ["q", "chapter", "level", "regime", "as_of", "page", "limit"]) {
+        const value = parsedUrl.searchParams.get(key);
+        if (value !== null) params[key] = value;
+      }
+      const result = await this.searchHsCodes(params);
+      const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
+      if (!result.ok) {
+        res.writeHead(result.status ?? 502, responseHeaders);
+        res.end(JSON.stringify({ ok: false, error: result.error, disclaimer: result.disclaimer }));
+        return;
+      }
+      res.writeHead(200, responseHeaders);
+      res.end(JSON.stringify({ ...result.data, ok: true }));
+      return;
+    }
+
+    if (pathname === "/v1/erp/hs-codes/calculate") {
+      if (method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "POST" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "METHOD_NOT_ALLOWED",
+              message: "Only POST is supported on /v1/erp/hs-codes/calculate.",
+            },
+            disclaimer: HS_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const bodyRes = await this.#readBoundedJsonBody(req);
+      if (!bodyRes.ok) {
+        res.writeHead(bodyRes.status, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(JSON.stringify({ ok: false, error: bodyRes.error, disclaimer: HS_NON_ADVICE_DISCLAIMER }));
+        return;
+      }
+      const result = await this.calculateHsTariff(bodyRes.data);
+      const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
+      if (!result.ok) {
+        res.writeHead(result.status ?? 502, responseHeaders);
+        res.end(JSON.stringify({ ok: false, error: result.error, disclaimer: result.disclaimer }));
+        return;
+      }
+      res.writeHead(200, responseHeaders);
+      res.end(JSON.stringify({ ...result.data, ok: true }));
+      return;
+    }
+
+    if (pathname.startsWith("/v1/erp/hs-codes/")) {
+      if (method !== "GET") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "GET" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "METHOD_NOT_ALLOWED",
+              message: "Only GET is supported on /v1/erp/hs-codes/{code}.",
+            },
+            disclaimer: HS_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const rawSegment = pathname.slice("/v1/erp/hs-codes/".length);
+      if (rawSegment.includes("/")) {
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: { code: "INVALID_HS_CODE", message: "Invalid HS code path segment." },
+            disclaimer: HS_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      let decodedCode;
+      try {
+        decodedCode = decodeURIComponent(rawSegment);
+      } catch {
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: { code: "INVALID_HS_CODE", message: "Malformed percent-encoding in HS code." },
+            disclaimer: HS_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const options = {};
+      for (const key of ["regime", "as_of"]) {
+        const value = parsedUrl.searchParams.get(key);
+        if (value !== null) options[key] = value;
+      }
+      const result = await this.getHsCodeDetail(decodedCode, options);
+      const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
+      if (!result.ok) {
+        res.writeHead(result.status ?? 502, responseHeaders);
+        res.end(JSON.stringify({ ok: false, error: result.error, disclaimer: result.disclaimer }));
+        return;
+      }
+      res.writeHead(200, responseHeaders);
+      res.end(JSON.stringify({ ...result.data, ok: true }));
+      return;
+    }
+
+    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "Route not found." } }));
   }
 
   async #evaluateNormalizedRecord(normalization) {
@@ -1771,7 +2611,38 @@ export async function browseCatalog(adapterOrConfig, params = {}) {
 }
 
 /**
- * Create a zero-dependency Node `http.Server` exposing `GET /v1/erp/catalog`
+ * Standalone helpers for HS Code lookup & FTA customs duty calculation.
+ */
+export async function searchHsCodes(adapterOrConfig, params = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.searchHsCodes(params);
+}
+
+export async function getHsCodeDetail(adapterOrConfig, code, options = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.getHsCodeDetail(code, options);
+}
+
+export async function calculateHsTariff(adapterOrConfig, payload = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.calculateHsTariff(payload);
+}
+
+/**
+ * Create a zero-dependency Node `http.Server` exposing:
+ *   - `GET  /v1/erp/catalog`
+ *   - `GET  /v1/erp/hs-codes`
+ *   - `GET  /v1/erp/hs-codes/{code}`
+ *   - `POST /v1/erp/hs-codes/calculate`
  * backed by the provided `ErpLegalAdapter`.
  */
 export function createErpHttpServer(adapterOrConfig) {
@@ -1780,7 +2651,7 @@ export function createErpHttpServer(adapterOrConfig) {
       ? adapterOrConfig
       : new ErpLegalAdapter(adapterOrConfig);
   return http.createServer((req, res) => {
-    void adapter.handleCatalogHttpRequest(req, res).catch((err) => {
+    void adapter.handleHttpRequest(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, {
           "Content-Type": "application/json; charset=utf-8",
