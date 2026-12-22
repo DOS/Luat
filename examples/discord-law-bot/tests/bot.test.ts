@@ -2088,6 +2088,32 @@ test("Discord /luat hs validates 21 regimes & HS codes pre-HTTP, extracts slash 
     mode: "calculate",
     request: { hs_code: "84713020", cif_value: 12.345, regime: "EVFTA" },
   });
+  assert.deepEqual(parseHsCommandArgs("8471 5000", { regime: "EVFTA" }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "8471", cif_value: 5000, regime: "EVFTA" },
+  });
+  assert.deepEqual(parseHsCommandArgs("84713020 10000", { regime: "EVFTA" }), {
+    ok: true,
+    mode: "calculate",
+    request: { hs_code: "84713020", cif_value: 10000, regime: "EVFTA" },
+  });
+  assert.equal(parseHsCommandArgs("84713020 10000", { cifValue: 5000 }).ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10000 USD 25500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("2.5 mm cable"), {
+    ok: true,
+    mode: "search",
+    query: "2.5 mm cable",
+  });
   assert.ok(DISCORD_LUAT_COMMAND_DEFINITION.options.some((o) => o.name === "hs"));
 
   const extractedCalc = extractDiscordCommandInput({

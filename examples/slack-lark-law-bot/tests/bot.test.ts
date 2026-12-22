@@ -79,6 +79,7 @@ import {
 import {
   computeSlackSignature,
   createSlackAlertSender,
+  handleSlackSlashCommand,
   isAllowedSlackResponseUrl,
   parseSlackSlashCommand,
   verifySlackSignature,
@@ -3075,6 +3076,21 @@ test("/luat hs validates 21 regimes & HS codes pre-HTTP and renders Slack Block 
   });
   assert.equal(parseHsCommandArgs("84713020 10k EVFTA").ok, false);
   assert.equal(parseHsCommandArgs("84713020 0,125 EVFTA").ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10000 USD 25500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("2.5 mm cable"), {
+    ok: true,
+    mode: "search",
+    query: "2.5 mm cable",
+  });
   assert.equal(parseLawCommand("/luat hs laptop").command, "hs");
   assert.equal(parseLawCommand("/hs 8471.30.20", { requireSlash: true }).command, "hs");
 
@@ -3201,6 +3217,17 @@ test("/luat hs validates 21 regimes & HS codes pre-HTTP and renders Slack Block 
       assert.ok(rendered.includes("Biểu thuế hiện có"));
       assert.ok(!rendered.includes("Biểu thuế (CPTPP):"));
     }
+
+    // 6. Native Slack `/hs` slash command routes cleanly through handleSlackSlashCommand
+    const nativeHsPayload = await handleSlackSlashCommand(
+      { command: "/hs", text: "84713020 10000 EVFTA" },
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    const nativeHsJson = JSON.stringify(nativeHsPayload);
+    assert.ok(nativeHsJson.includes("Ước tính thuế nhập khẩu"));
+    assert.ok(nativeHsJson.includes("EVFTA"));
+    assert.ok(nativeHsJson.includes(LUAT_HS_CODE_URL));
+    assert.ok(nativeHsJson.includes(HS_TARIFF_DISCLAIMER_TEXT));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

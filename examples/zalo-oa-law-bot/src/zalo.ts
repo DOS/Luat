@@ -896,32 +896,41 @@ function parseHsCalculateTokens(
   }
 
   let regime: HsTariffRegime | undefined;
+  let effectiveCurrency = rawCurrency;
+  let effectiveExchangeRate = rawExchangeRate;
   if (rawRegime !== undefined) {
     const upperRegime = rawRegime.trim().toUpperCase();
-    if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
+    if (
+      (upperRegime === "VND" || upperRegime === "USD") &&
+      rawExchangeRate === undefined
+    ) {
+      effectiveCurrency = upperRegime;
+      effectiveExchangeRate = rawCurrency;
+    } else if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
       return {
         ok: false,
         reason: "invalid_regime",
         detail: `Biểu thuế “${truncatePlainText(rawRegime, 32)}” không hợp lệ. Hỗ trợ 21 biểu thuế chuẩn: ${HS_TARIFF_REGIMES.join(", ")}.`,
       };
+    } else {
+      regime = upperRegime as HsTariffRegime;
     }
-    regime = upperRegime as HsTariffRegime;
   }
 
   let currency: HsTariffCurrency | undefined;
   let exchangeRateVnd: number | undefined;
-  if (rawCurrency !== undefined) {
-    const upperCurrency = rawCurrency.trim().toUpperCase();
+  if (effectiveCurrency !== undefined) {
+    const upperCurrency = effectiveCurrency.trim().toUpperCase();
     if (upperCurrency !== "VND" && upperCurrency !== "USD") {
       return {
         ok: false,
         reason: "invalid_currency",
-        detail: `Đơn vị tiền tệ “${truncatePlainText(rawCurrency, 20)}” không hợp lệ (chỉ hỗ trợ VND hoặc USD).`,
+        detail: `Đơn vị tiền tệ “${truncatePlainText(effectiveCurrency, 20)}” không hợp lệ (chỉ hỗ trợ VND hoặc USD).`,
       };
     }
     currency = upperCurrency;
     if (currency === "USD") {
-      if (!rawExchangeRate) {
+      if (!effectiveExchangeRate) {
         return {
           ok: false,
           reason: "missing_exchange_rate",
@@ -930,18 +939,18 @@ function parseHsCalculateTokens(
         };
       }
       const parsedRate = parsePositiveHsNumber(
-        rawExchangeRate,
+        effectiveExchangeRate,
         MAX_HS_EXCHANGE_RATE_VND
       );
       if (parsedRate === null) {
         return {
           ok: false,
           reason: "invalid_exchange_rate",
-          detail: `Tỷ giá VND “${truncatePlainText(rawExchangeRate, 32)}” không hợp lệ (cần số dương ≤ 10^9).`,
+          detail: `Tỷ giá VND “${truncatePlainText(effectiveExchangeRate, 32)}” không hợp lệ (cần số dương ≤ 10^9).`,
         };
       }
       exchangeRateVnd = parsedRate;
-    } else if (rawExchangeRate !== undefined) {
+    } else if (effectiveExchangeRate !== undefined) {
       return {
         ok: false,
         reason: "invalid_args",
@@ -1024,11 +1033,12 @@ export function parseHsCommandArgs(rawArgs: string): ParseHsCommandArgsResult {
 
   const looksLikeLeadingNumberKeywordSearch =
     tokens.length >= 2 &&
-    /^[0-9]+$/.test(firstToken) &&
-    firstToken.length < 6 &&
+    ((/^[0-9]+$/.test(firstToken) &&
+      firstToken.length < 6 &&
+      (tokens.length >= 3 || firstToken.length < 4)) ||
+      /^[0-9]{1,3}\.[0-9]{1,2}$/.test(firstToken)) &&
     !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
-    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase()) &&
-    (tokens.length >= 3 || firstToken.length < 4);
+    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase());
 
   if (HS_CODE_LIKE_TOKEN_RE.test(firstToken) && !looksLikeLeadingNumberKeywordSearch) {
     const normalized = normalizeHsCodeInput(firstToken);

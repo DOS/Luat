@@ -2623,6 +2623,21 @@ test("/hs parser & URL sanitizer validate 21 regimes, HS normalization, CIF boun
   });
   assert.equal(parseHsCommandArgs("84713020 10k EVFTA").ok, false);
   assert.equal(parseHsCommandArgs("84713020 0,125 EVFTA").ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10000 USD 25500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("2.5 mm cable"), {
+    ok: true,
+    mode: "search",
+    query: "2.5 mm cable",
+  });
 
   // Invalid inputs fail pre-HTTP
   assert.equal(parseHsCommandArgs("").ok, false);

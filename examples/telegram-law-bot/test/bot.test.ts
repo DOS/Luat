@@ -2338,6 +2338,21 @@ test("/hs validates 21 regimes & HS codes pre-HTTP, escapes HTML, and works agai
   });
   assert.equal(parseHsCommandArgs("84713020 10k EVFTA").ok, false);
   assert.equal(parseHsCommandArgs("84713020 0,125 EVFTA").ok, false);
+  assert.deepEqual(parseHsCommandArgs("84713020 10000 USD 25500"), {
+    ok: true,
+    mode: "calculate",
+    request: {
+      hs_code: "84713020",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+    },
+  });
+  assert.deepEqual(parseHsCommandArgs("2.5 mm cable"), {
+    ok: true,
+    mode: "search",
+    query: "2.5 mm cable",
+  });
 
   const seenRequests: Array<{ method: string; url: string }> = [];
   const mockApi = createServer(async (req, res) => {

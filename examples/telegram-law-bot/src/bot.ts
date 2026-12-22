@@ -430,9 +430,17 @@ function parseHsCalculateTokens(
   }
 
   let regime: HsTariffRegime | undefined;
+  let effectiveCurrency = rawCurrency;
+  let effectiveExchangeRate = rawExchangeRate;
   if (rawRegime !== undefined) {
     const upperRegime = rawRegime.trim().toUpperCase();
-    if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
+    if (
+      (upperRegime === "VND" || upperRegime === "USD") &&
+      rawExchangeRate === undefined
+    ) {
+      effectiveCurrency = upperRegime;
+      effectiveExchangeRate = rawCurrency;
+    } else if (!HS_TARIFF_REGIME_SET.has(upperRegime)) {
       return {
         ok: false,
         errorHtml: makeHsErrorHtml(
@@ -440,14 +448,15 @@ function parseHsCalculateTokens(
           `Biểu thuế <code>${escapeHtml(truncatePlainText(rawRegime, 32))}</code> không nằm trong 21 biểu thuế chuẩn: <code>${HS_TARIFF_REGIMES.join(", ")}</code>.`
         ),
       };
+    } else {
+      regime = upperRegime as HsTariffRegime;
     }
-    regime = upperRegime as HsTariffRegime;
   }
 
   let currency: HsTariffCurrency | undefined;
   let exchangeRateVnd: number | undefined;
-  if (rawCurrency !== undefined) {
-    const upperCurrency = rawCurrency.trim().toUpperCase();
+  if (effectiveCurrency !== undefined) {
+    const upperCurrency = effectiveCurrency.trim().toUpperCase();
     if (upperCurrency !== "VND" && upperCurrency !== "USD") {
       return {
         ok: false,
@@ -459,7 +468,7 @@ function parseHsCalculateTokens(
     }
     currency = upperCurrency;
     if (currency === "USD") {
-      if (!rawExchangeRate) {
+      if (!effectiveExchangeRate) {
         return {
           ok: false,
           errorHtml: makeHsErrorHtml(
@@ -469,7 +478,7 @@ function parseHsCalculateTokens(
         };
       }
       const parsedRate = parsePositiveHsNumber(
-        rawExchangeRate,
+        effectiveExchangeRate,
         MAX_HS_EXCHANGE_RATE_VND
       );
       if (parsedRate === null) {
@@ -477,12 +486,12 @@ function parseHsCalculateTokens(
           ok: false,
           errorHtml: makeHsErrorHtml(
             "Tỷ giá VND không hợp lệ",
-            `Tỷ giá <code>${escapeHtml(truncatePlainText(rawExchangeRate, 32))}</code> phải là số dương ≤ 10^9.`
+            `Tỷ giá <code>${escapeHtml(truncatePlainText(effectiveExchangeRate, 32))}</code> phải là số dương ≤ 10^9.`
           ),
         };
       }
       exchangeRateVnd = parsedRate;
-    } else if (rawExchangeRate !== undefined) {
+    } else if (effectiveExchangeRate !== undefined) {
       return {
         ok: false,
         errorHtml: makeHsErrorHtml(
@@ -563,11 +572,12 @@ export function parseHsCommandArgs(rawArgs: string): ParsedHsArgsResult {
 
   const looksLikeLeadingNumberKeywordSearch =
     tokens.length >= 2 &&
-    /^[0-9]+$/.test(firstToken) &&
-    firstToken.length < 6 &&
+    ((/^[0-9]+$/.test(firstToken) &&
+      firstToken.length < 6 &&
+      (tokens.length >= 3 || firstToken.length < 4)) ||
+      /^[0-9]{1,3}\.[0-9]{1,2}$/.test(firstToken)) &&
     !/^[0-9.,_+-]+$/.test(tokens[1]!) &&
-    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase()) &&
-    (tokens.length >= 3 || firstToken.length < 4);
+    !HS_TARIFF_REGIME_SET.has(tokens[1]!.toUpperCase());
 
   if (HS_CODE_LIKE_TOKEN_RE.test(firstToken) && !looksLikeLeadingNumberKeywordSearch) {
     const normalized = normalizeHsCodeInput(firstToken);
