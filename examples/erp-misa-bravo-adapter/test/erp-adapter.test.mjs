@@ -7,16 +7,24 @@ import {
   CATALOG_DEGRADED_WARNING,
   CATALOG_QUERY_MAX_LENGTH,
   DeliveryReplayCache,
+  HS_NON_ADVICE_DISCLAIMER_EN,
+  HS_NON_ADVICE_DISCLAIMER_VI,
   annotateCatalogItems,
   assertStrongSecret,
   browseCatalog,
+  calculateHsTariff,
   createErpHttpServer,
   createErpLegalAdapter,
   evaluateAccountingGate,
+  getHsCodeDetail,
   normalizeBravoPayload,
   normalizeCatalogQuery,
+  normalizeHsCalculateRequest,
+  normalizeHsCodeInput,
+  normalizeHsSearchQuery,
   normalizeMisaPayload,
   redactSecrets,
+  searchHsCodes,
   signDosLegalWatchPayload,
   signErpWebhookPayload,
   validateApiBaseUrl,
@@ -396,6 +404,143 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
             },
             as_of_date: "2026-12-20",
             degraded: isDegraded,
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                code: "09012110",
+                code_formatted: "0901.21.10",
+                parent_code: "090121",
+                level: 8,
+                chapter: "09",
+                description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+                description_en: "Roasted coffee, not decaffeinated, unground",
+                unit_vi: "kg",
+                unit_en: "kg",
+                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                source_url: "https://vanban.chinhphu.vn/",
+                valid_range: ["2023-07-15", null],
+                mfn_rate_pct: 15,
+                mfn_rate_text: "15%",
+                best_fta_regime: "EVFTA",
+                best_fta_rate_pct: 0,
+                best_fta_rate_text: "0%",
+                best_fta_co_form: "EUR.1 / REX",
+                updated_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+            total: 1,
+            page: Number(url.searchParams.get("page") ?? 1),
+            limit: Number(url.searchParams.get("limit") ?? 20),
+            as_of: url.searchParams.get("as_of") ?? "2026-12-20",
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/09012110") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            parent_code: "090121",
+            level: 8,
+            chapter: "09",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+            description_en: "Roasted coffee, not decaffeinated, unground",
+            unit_vi: "kg",
+            unit_en: "kg",
+            source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            source_url: "https://vanban.chinhphu.vn/",
+            valid_range: ["2023-07-15", null],
+            as_of: url.searchParams.get("as_of") ?? "2026-12-20",
+            breadcrumb: [],
+            children: [],
+            rates: [
+              {
+                id: "rate-mfn-1",
+                hs_code: "09012110",
+                regime: "MFN",
+                rate_pct: 15,
+                rate_text: "15%",
+                in_quota_rate_pct: null,
+                out_quota_rate_pct: null,
+                co_form: null,
+                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                source_url: "https://vanban.chinhphu.vn/",
+                notes: null,
+                effective_year: 2026,
+                valid_range: ["2023-07-15", null],
+                updated_at: "2026-12-01T00:00:00Z",
+              },
+              {
+                id: "rate-evfta-1",
+                hs_code: "09012110",
+                regime: "EVFTA",
+                rate_pct: 0,
+                rate_text: "0%",
+                in_quota_rate_pct: null,
+                out_quota_rate_pct: null,
+                co_form: "EUR.1 / REX",
+                source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+                source_url: "https://vanban.chinhphu.vn/",
+                notes: null,
+                effective_year: 2026,
+                valid_range: ["2023-01-01", "2027-12-31"],
+                updated_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+            updated_at: "2026-12-01T00:00:00Z",
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+        const cifVnd =
+          parsedBody.currency === "USD"
+            ? parsedBody.cif_value * parsedBody.exchange_rate_vnd
+            : parsedBody.cif_value;
+        const dutyRate = parsedBody.regime === "EVFTA" ? 0 : 15;
+        const importDuty = Math.round((cifVnd * dutyRate) / 100);
+        const sctRate = parsedBody.sct_rate_pct ?? 0;
+        const sctVnd = Math.round(((cifVnd + importDuty) * sctRate) / 100);
+        const vatRate = parsedBody.vat_rate_pct ?? 10;
+        const vatVnd = Math.round(((cifVnd + importDuty + sctVnd) * vatRate) / 100);
+        const totalTax = importDuty + sctVnd + vatVnd;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            hs_code: parsedBody.hs_code,
+            code_formatted: "0901.21.10",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+            regime: parsedBody.regime ?? "MFN",
+            co_form: parsedBody.regime === "EVFTA" ? "EUR.1 / REX" : null,
+            as_of: parsedBody.as_of ?? "2026-12-20",
+            cif_value: parsedBody.cif_value,
+            currency: parsedBody.currency ?? "VND",
+            exchange_rate_vnd: parsedBody.exchange_rate_vnd ?? null,
+            cif_value_vnd: cifVnd,
+            import_duty_rate_pct: dutyRate,
+            import_duty_rate_text: `${dutyRate}%`,
+            import_duty_vnd: importDuty,
+            sct_rate_pct: sctRate,
+            sct_vnd: sctVnd,
+            vat_rate_pct: vatRate,
+            vat_rate_text: `${vatRate}%`,
+            vat_vnd: vatVnd,
+            total_tax_vnd: totalTax,
+            landed_cost_vnd: cifVnd + totalTax,
+            source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+            notes: null,
           }),
         );
         return;
@@ -963,6 +1108,147 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
       // 4. Non-GET method rejected with HTTP 405
       const postResp = await fetch(`${erpBase}/v1/erp/catalog`, { method: "POST" });
       assert.equal(postResp.status, 405);
+    } finally {
+      await new Promise((resolve) => erpServer.close(resolve));
+    }
+  });
+
+  it("validates HS code, FTA regime, CIF/USD exchange rate pre-HTTP and attaches bilingual non-advice disclaimers", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    // 1. Pre-HTTP validation rejects bad HS code, path traversal, invalid regime, non-positive CIF, USD without FX
+    assert.equal(normalizeHsCodeInput("0901.21.10"), "09012110");
+    assert.equal(normalizeHsCodeInput("../0901"), null);
+    assert.equal(normalizeHsCodeInput("09012"), null);
+    assert.equal(normalizeHsSearchQuery({ regime: "BOGUS_FTA" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: -100 }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1.500,50" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, vat_rate_pct: "8,5" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "1,000" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: "150.000" }).valid, false);
+    assert.equal(normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, currency: "USD", exchange_rate_vnd: "25.400" }).valid, false);
+
+    const beforeBad = recordedRequests.length;
+    const badDetail = await getHsCodeDetail(adapter, "../etc/passwd");
+    assert.equal(badDetail.ok, false);
+    assert.equal(badDetail.status, 400);
+    assert.equal(badDetail.error.code, "INVALID_HS_CODE");
+    assert.equal(badDetail.disclaimer.en, HS_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(badDetail.disclaimer.vi, HS_NON_ADVICE_DISCLAIMER_VI);
+
+    const badUsd = await calculateHsTariff(adapter, {
+      hs_code: "0901.21.10",
+      cif_value: 1000,
+      currency: "USD",
+      regime: "EVFTA",
+    });
+    assert.equal(badUsd.ok, false);
+    assert.equal(badUsd.status, 400);
+    assert.equal(badUsd.error.code, "MISSING_EXCHANGE_RATE");
+    assert.equal(recordedRequests.length, beforeBad, "Invalid HS inputs must fail before any upstream HTTP call");
+
+    // 2. Happy path: search, detail, and MISA/Bravo alias calculate
+    const searchRes = await searchHsCodes(adapter, {
+      q: "  cà phê rang  ",
+      chapter: "09",
+      level: 8,
+      regime: "evfta",
+      as_of: "20/12/2026",
+    });
+    assert.equal(searchRes.ok, true);
+    assert.equal(searchRes.data.items[0].code, "09012110");
+    assert.equal(searchRes.data.disclaimer.en, HS_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(recordedRequests.at(-1).pathname, "/v1/law/hs-codes");
+    assert.equal(recordedRequests.at(-1).searchParams.regime, "EVFTA");
+    assert.equal(recordedRequests.at(-1).searchParams.as_of, "2026-12-20");
+
+    const detailRes = await adapter.getHsCodeDetail("0901.21.10", { regime: "EVFTA" });
+    assert.equal(detailRes.ok, true);
+    assert.equal(detailRes.data.code, "09012110");
+    assert.equal(detailRes.data.disclaimer.vi, HS_NON_ADVICE_DISCLAIMER_VI);
+    assert.equal(recordedRequests.at(-1).pathname, "/v1/law/hs-codes/09012110");
+
+    const calcRes = await adapter.calculateHsTariff({
+      MaHS: "0901.21.10",
+      TriGiaCIF: 10_000,
+      LoaiTien: "USD",
+      TyGiaVND: 25_400,
+      HiepDinhFTA: "evfta",
+      NgayToKhai: "20/12/2026",
+    });
+    assert.equal(calcRes.ok, true);
+    assert.equal(calcRes.data.cif_value_vnd, 254_000_000);
+    assert.equal(calcRes.data.import_duty_vnd, 0);
+    assert.equal(calcRes.data.vat_vnd, 25_400_000);
+    assert.equal(calcRes.data.landed_cost_vnd, 279_400_000);
+    assert.equal(calcRes.data.co_form, "EUR.1 / REX");
+    assert.equal(calcRes.data.disclaimer.en, HS_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(calcRes.data.disclaimer.vi, HS_NON_ADVICE_DISCLAIMER_VI);
+  });
+
+  it("exposes /v1/erp/hs-codes, /v1/erp/hs-codes/{code}, and POST /v1/erp/hs-codes/calculate HTTP routes", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+    const erpServer = createErpHttpServer(adapter);
+    await new Promise((resolve) => erpServer.listen(0, "127.0.0.1", resolve));
+    const erpBase = `http://127.0.0.1:${erpServer.address().port}`;
+
+    try {
+      const searchResp = await fetch(`${erpBase}/v1/erp/hs-codes?q=coffee&chapter=09&regime=EVFTA`);
+      assert.equal(searchResp.status, 200);
+      const searchJson = await searchResp.json();
+      assert.equal(searchJson.ok, true);
+      assert.equal(searchJson.items[0].code, "09012110");
+      assert.equal(searchJson.disclaimer.en, HS_NON_ADVICE_DISCLAIMER_EN);
+
+      const detailResp = await fetch(`${erpBase}/v1/erp/hs-codes/0901.21.10?regime=EVFTA`);
+      assert.equal(detailResp.status, 200);
+      const detailJson = await detailResp.json();
+      assert.equal(detailJson.ok, true);
+      assert.equal(detailJson.code, "09012110");
+
+      const calcResp = await fetch(`${erpBase}/v1/erp/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "0901.21.10",
+          cif_value: 100_000_000,
+          currency: "VND",
+          regime: "MFN",
+        }),
+      });
+      assert.equal(calcResp.status, 200);
+      const calcJson = await calcResp.json();
+      assert.equal(calcJson.ok, true);
+      assert.equal(calcJson.import_duty_vnd, 15_000_000);
+      assert.equal(calcJson.disclaimer.vi, HS_NON_ADVICE_DISCLAIMER_VI);
+
+      // Invalid HS code rejected with HTTP 400 before upstream
+      const beforeInvalid = recordedRequests.length;
+      const badResp = await fetch(`${erpBase}/v1/erp/hs-codes/INVALID_HS`);
+      assert.equal(badResp.status, 400);
+      const badJson = await badResp.json();
+      assert.equal(badJson.ok, false);
+      assert.equal(badJson.error.code, "INVALID_HS_CODE");
+      assert.equal(recordedRequests.length, beforeInvalid);
+
+      // Oversized body (> 64 KiB) returns clean HTTP 413 PAYLOAD_TOO_LARGE
+      const bigResp = await fetch(`${erpBase}/v1/erp/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hs_code: "09012110", cif_value: 100, pad: "x".repeat(70 * 1024) }),
+      });
+      assert.equal(bigResp.status, 413);
+      const bigJson = await bigResp.json();
+      assert.equal(bigJson.ok, false);
+      assert.equal(bigJson.error.code, "PAYLOAD_TOO_LARGE");
     } finally {
       await new Promise((resolve) => erpServer.close(resolve));
     }

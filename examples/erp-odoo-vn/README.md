@@ -24,6 +24,7 @@ Built strictly with the **Python standard library** — no third-party runtime p
 | Legal Watch Chatter impact enrichment | `POST /v1/law/compliance/impact` | Strictly separates **operative amending statutes** (`operative_amending_acts` / `amending_doc_number`) from editorial **VBHN (Văn bản hợp nhất)** consolidated texts (`consolidated_source_doc_number`, marked non-operative). Always preserves `human_review_required=True`. |
 | Supreme Court Precedents enrichment | `GET /v1/law/case-law` | Filters to verified `https://anle.toaan.gov.vn/` portal URLs and preserves precedent `status` (`active`, `superseded`, `revoked`), flagging non-active precedents in Chatter. |
 | Legal catalog search (`q` + `degraded`) | `GET /v1/law/catalog` | Trims `q`, omits whitespace-only values, raises `ValueError` before HTTP if `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), flags VBHN texts as editorial references (`is_vbhn`, `is_reference_only`), and propagates `degraded: True` with `degraded_warning`, `Cache-Control: no-store`, and XSS-safe Chatter banner (`format_catalog_chatter_html`). |
+| HS Code & FTA customs duty lookup | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Pre-HTTP validation of 2/4/6/8-digit HS codes (`normalize_hs_code`), 21 canonical tariff/FTA regimes (`validate_hs_regime`), positive CIF (`<= 1e15`), and required `exchange_rate_vnd` for `USD`. Renders XSS-safe Chatter HTML (`format_hs_duty_chatter_html`) with explicit bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers. |
 
 ## Quickstart (Standalone Python)
 
@@ -57,7 +58,21 @@ if decision.block_posting:
 catalog = bridge.browse_catalog(q="hóa đơn điện tử", domain="tax", year=2025, page=1, limit=20)
 if catalog["degraded"]:
     print(catalog["degraded_warning"])  # Cache-Control: no-store
+
+# 4. Lookup Vietnam HS code & calculate FTA customs duty / landed cost
+hs_matches = bridge.search_hs_codes(q="cà phê rang", chapter="09", regime="EVFTA")
+hs_detail = bridge.get_hs_code_detail("0901.21.10", regime="EVFTA")
+duty = bridge.calculate_hs_tariff(
+    hs_code="0901.21.10",
+    cif_value=10_000,
+    currency="USD",
+    exchange_rate_vnd=25_400,
+    regime="EVFTA",
+)
+print(duty["landed_cost_vnd"], duty["disclaimer"]["en"])
 ```
+
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing.
 
 ## Security Controls
 

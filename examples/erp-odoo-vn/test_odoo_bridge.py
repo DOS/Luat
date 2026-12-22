@@ -20,6 +20,8 @@ from odoo_dos_law_bridge import (
     ANLE_PORTAL_PREFIX,
     CATALOG_DEGRADED_WARNING,
     CATALOG_QUERY_MAX_LENGTH,
+    HS_NON_ADVICE_DISCLAIMER_EN,
+    HS_NON_ADVICE_DISCLAIMER_VI,
     InvalidTaxCodeError,
     OdooDosLawBridge,
     REDACTED,
@@ -28,10 +30,13 @@ from odoo_dos_law_bridge import (
     WebhookVerificationError,
     classify_vn_tax_code,
     format_catalog_chatter_html,
+    format_hs_duty_chatter_html,
+    normalize_hs_code,
     normalize_vn_tax_code,
     redact_secrets,
     redact_text,
     validate_base_url,
+    validate_hs_regime,
     verify_legal_watch_webhook,
 )
 
@@ -204,6 +209,83 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if parsed.path == "/v1/law/hs-codes":
+            self._send_json(
+                200,
+                {
+                    "items": [
+                        {
+                            "code": "09012110",
+                            "code_formatted": "0901.21.10",
+                            "parent_code": "090121",
+                            "level": 8,
+                            "chapter": "09",
+                            "description_vi": "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+                            "description_en": "Roasted coffee, not decaffeinated, unground",
+                            "unit_vi": "kg",
+                            "unit_en": "kg",
+                            "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                            "source_url": "https://vanban.chinhphu.vn/",
+                            "valid_range": ["2023-07-15", None],
+                            "mfn_rate_pct": 15,
+                            "mfn_rate_text": "15%",
+                            "best_fta_regime": "EVFTA",
+                            "best_fta_rate_pct": 0,
+                            "best_fta_rate_text": "0%",
+                            "best_fta_co_form": "EUR.1 / REX",
+                            "updated_at": "2026-12-01T00:00:00Z",
+                        }
+                    ],
+                    "total": 1,
+                    "page": int((query.get("page") or ["1"])[0]),
+                    "limit": int((query.get("limit") or ["20"])[0]),
+                    "as_of": (query.get("as_of") or ["2026-12-20"])[0],
+                },
+            )
+            return
+
+        if parsed.path == "/v1/law/hs-codes/09012110":
+            self._send_json(
+                200,
+                {
+                    "code": "09012110",
+                    "code_formatted": "0901.21.10",
+                    "parent_code": "090121",
+                    "level": 8,
+                    "chapter": "09",
+                    "description_vi": "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+                    "description_en": "Roasted coffee, not decaffeinated, unground",
+                    "unit_vi": "kg",
+                    "unit_en": "kg",
+                    "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                    "source_url": "https://vanban.chinhphu.vn/",
+                    "valid_range": ["2023-07-15", None],
+                    "as_of": (query.get("as_of") or ["2026-12-20"])[0],
+                    "breadcrumb": [],
+                    "children": [],
+                    "rates": [
+                        {
+                            "id": "rate-evfta-1",
+                            "hs_code": "09012110",
+                            "regime": "EVFTA",
+                            "rate_pct": 0,
+                            "rate_text": "0%",
+                            "in_quota_rate_pct": None,
+                            "out_quota_rate_pct": None,
+                            "co_form": "EUR.1 / REX",
+                            "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+                            "source_url": "https://vanban.chinhphu.vn/",
+                            "notes": None,
+                            "effective_year": 2026,
+                            "valid_range": ["2023-01-01", "2027-12-31"],
+                            "updated_at": "2026-12-01T00:00:00Z",
+                        }
+                    ],
+                    "updated_at": "2026-12-01T00:00:00Z",
+                },
+            )
+            return
+
         self._send_json(404, {"error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -221,6 +303,48 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                 "user_agent": self.headers.get("User-Agent"),
             }
         )
+
+        if parsed.path == "/v1/law/hs-codes/calculate":
+            currency = body.get("currency") or "VND"
+            cif_value = float(body["cif_value"])
+            fx = float(body["exchange_rate_vnd"]) if body.get("exchange_rate_vnd") else None
+            cif_vnd = cif_value * fx if currency == "USD" and fx else cif_value
+            regime = body.get("regime") or "MFN"
+            duty_rate = 0.0 if regime == "EVFTA" else 15.0
+            import_duty = round(cif_vnd * duty_rate / 100.0)
+            sct_rate = float(body.get("sct_rate_pct") or 0.0)
+            sct_vnd = round((cif_vnd + import_duty) * sct_rate / 100.0)
+            vat_rate = float(body["vat_rate_pct"]) if body.get("vat_rate_pct") is not None else 10.0
+            vat_vnd = round((cif_vnd + import_duty + sct_vnd) * vat_rate / 100.0)
+            total_tax = import_duty + sct_vnd + vat_vnd
+            self._send_json(
+                200,
+                {
+                    "hs_code": body["hs_code"],
+                    "code_formatted": "0901.21.10",
+                    "description_vi": "Cà phê đã rang <script>alert(1)</script>",
+                    "regime": regime,
+                    "co_form": "EUR.1 / REX" if regime == "EVFTA" else None,
+                    "as_of": body.get("as_of") or "2026-12-20",
+                    "cif_value": cif_value,
+                    "currency": currency,
+                    "exchange_rate_vnd": fx,
+                    "cif_value_vnd": cif_vnd,
+                    "import_duty_rate_pct": duty_rate,
+                    "import_duty_rate_text": f"{int(duty_rate)}%",
+                    "import_duty_vnd": import_duty,
+                    "sct_rate_pct": sct_rate,
+                    "sct_vnd": sct_vnd,
+                    "vat_rate_pct": vat_rate,
+                    "vat_rate_text": f"{int(vat_rate)}%",
+                    "vat_vnd": vat_vnd,
+                    "total_tax_vnd": total_tax,
+                    "landed_cost_vnd": cif_vnd + total_tax,
+                    "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+                    "notes": None,
+                },
+            )
+            return
 
         if parsed.path == "/v1/law/risk/lookup":
             tax_code = body.get("tax_code")
@@ -1063,6 +1187,78 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertIn("&lt;img src=x&gt;", custom_html)
         self.assertIn("&lt;b&gt;partial&lt;/b&gt;", custom_html)
         self.assertIn("No matching legal documents found.", custom_html)
+
+    # ------------------------------------------------------------------
+    # HS Code & FTA Customs Duty Lookup Tests
+    # ------------------------------------------------------------------
+
+    def test_hs_code_lookup_and_fta_duty_calculation(self) -> None:
+        self.assertEqual(normalize_hs_code("0901.21.10"), "09012110")
+        self.assertEqual(validate_hs_regime("evfta"), "EVFTA")
+
+        # 1. Pre-HTTP validation rejects bad HS code, path traversal, bogus regime,
+        #    non-positive CIF, and USD without exchange_rate_vnd with ZERO upstream requests.
+        before_count = len(_MockDosLawHandler.recorded_requests)
+        with self.assertRaises(ValueError):
+            self.bridge.get_hs_code_detail("../etc/passwd")
+        with self.assertRaises(ValueError):
+            self.bridge.search_hs_codes(regime="BOGUS_FTA")
+        with self.assertRaises(ValueError):
+            self.bridge.search_hs_codes(chapter="9")
+        with self.assertRaises(ValueError):
+            self.bridge.calculate_hs_tariff(hs_code="0901.21.10", cif_value=0)
+        with self.assertRaises(ValueError):
+            self.bridge.calculate_hs_tariff(
+                hs_code="0901.21.10",
+                cif_value=10_000,
+                currency="USD",
+                regime="EVFTA",
+            )
+        self.assertEqual(len(_MockDosLawHandler.recorded_requests), before_count)
+
+        # 2. Search HS codes
+        search_res = self.bridge.search_hs_codes(
+            q="  cà phê rang  ",
+            chapter="09",
+            level=8,
+            regime="evfta",
+            as_of="2026-12-20",
+            page=1,
+            limit=10,
+        )
+        self.assertEqual(search_res["items"][0]["code"], "09012110")
+        self.assertEqual(search_res["disclaimer"]["en"], HS_NON_ADVICE_DISCLAIMER_EN)
+        self.assertEqual(search_res["disclaimer"]["vi"], HS_NON_ADVICE_DISCLAIMER_VI)
+        req_search = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(req_search["path"], "/v1/law/hs-codes")
+        self.assertEqual(req_search["query"]["regime"], ["EVFTA"])
+
+        # 3. Get HS code detail
+        detail_res = self.bridge.get_hs_code_detail("0901.21.10", regime="EVFTA", as_of="2026-12-20")
+        self.assertEqual(detail_res["code"], "09012110")
+        self.assertEqual(detail_res["rates"][0]["co_form"], "EUR.1 / REX")
+        self.assertEqual(detail_res["disclaimer"]["en"], HS_NON_ADVICE_DISCLAIMER_EN)
+
+        # 4. Calculate FTA duty (USD -> VND) + XSS-safe Chatter HTML with bilingual disclaimers
+        calc_res = self.bridge.calculate_hs_tariff(
+            hs_code="0901.21.10",
+            cif_value=10_000,
+            currency="USD",
+            exchange_rate_vnd=25_400,
+            regime="EVFTA",
+            as_of="2026-12-20",
+        )
+        self.assertEqual(calc_res["cif_value_vnd"], 254_000_000)
+        self.assertEqual(calc_res["import_duty_vnd"], 0)
+        self.assertEqual(calc_res["vat_vnd"], 25_400_000)
+        self.assertEqual(calc_res["landed_cost_vnd"], 279_400_000)
+        self.assertEqual(calc_res["disclaimer"]["en"], HS_NON_ADVICE_DISCLAIMER_EN)
+        self.assertEqual(calc_res["disclaimer"]["vi"], HS_NON_ADVICE_DISCLAIMER_VI)
+        self.assertNotIn("<script>", calc_res["chatter_html"])
+        self.assertIn("&lt;script&gt;", calc_res["chatter_html"])
+        self.assertIn("Not legal advice, not tax advice", calc_res["chatter_html"])
+        self.assertIn("Không phải tư vấn pháp lý, tư vấn thuế", calc_res["chatter_html"])
+        self.assertIn("EUR.1 / REX", format_hs_duty_chatter_html(calc_res))
 
 
 if __name__ == "__main__":

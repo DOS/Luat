@@ -312,6 +312,103 @@
           { "key": "confirmed_signals", "label": "Confirmed Risk Signals", "type": "string" }
         ]
       }
+    },
+    "search_hs_codes": {
+      "key": "search_hs_codes",
+      "noun": "HS Code Search",
+      "display": {
+        "label": "Search Vietnam HS Codes & Tariff Summary",
+        "description": "Searches Vietnam HS codes by keyword, 2-digit chapter, level (2/4/6/8), and tariff/FTA regime. Not legal, tax, or professional advice."
+      },
+      "operation": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/hs-codes",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          { "key": "q", "label": "Search Keyword (1-200 chars)", "type": "string", "required": false },
+          { "key": "chapter", "label": "2-Digit HS Chapter (00-99)", "type": "string", "required": false },
+          { "key": "level", "label": "HS Level (2, 4, 6, or 8)", "type": "integer", "required": false },
+          { "key": "regime", "label": "Tariff / FTA Regime", "type": "string", "required": false },
+          { "key": "as_of", "label": "Effective Date (YYYY-MM-DD)", "type": "string", "required": false }
+        ],
+        "outputFields": [
+          { "key": "total", "label": "Total Matches", "type": "integer" },
+          { "key": "items", "label": "HS Code Summaries", "type": "string" }
+        ]
+      }
+    },
+    "get_hs_code_detail": {
+      "key": "get_hs_code_detail",
+      "noun": "HS Code Detail",
+      "display": {
+        "label": "Get Vietnam HS Code Detail & FTA Tariff Rates",
+        "description": "Fetches full HS code hierarchy, active MFN/FTA/VAT/SCT tariff rates, and C/O form metadata. Not legal, tax, or professional advice."
+      },
+      "operation": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/hs-codes/{{bundle.inputData.code}}",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          { "key": "code", "label": "Normalized HS Code (2/4/6/8 digits)", "type": "string", "required": true },
+          { "key": "regime", "label": "Tariff / FTA Regime Filter", "type": "string", "required": false },
+          { "key": "as_of", "label": "Effective Date (YYYY-MM-DD)", "type": "string", "required": false }
+        ],
+        "outputFields": [
+          { "key": "code", "label": "HS Code", "type": "string" },
+          { "key": "description_vi", "label": "Vietnamese Description", "type": "string" },
+          { "key": "rates", "label": "Tariff Rates", "type": "string" }
+        ]
+      }
+    },
+    "calculate_hs_tariff": {
+      "key": "calculate_hs_tariff",
+      "noun": "HS Customs Duty Calculation",
+      "display": {
+        "label": "Calculate Vietnam HS/FTA Customs Duty & Landed Cost",
+        "description": "Calculates import duty, SCT, VAT, total tax, and landed cost in VND for a given HS code, CIF value, currency, and MFN/FTA regime. Not legal, tax, or professional advice."
+      },
+      "operation": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/hs-codes/calculate",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "body": {
+          "hs_code": "{{bundle.inputData.hs_code}}",
+          "cif_value": "{{bundle.inputData.cif_value}}",
+          "currency": "{{bundle.inputData.currency}}",
+          "exchange_rate_vnd": "{{bundle.inputData.exchange_rate_vnd}}",
+          "regime": "{{bundle.inputData.regime}}",
+          "vat_rate_pct": "{{bundle.inputData.vat_rate_pct}}",
+          "sct_rate_pct": "{{bundle.inputData.sct_rate_pct}}",
+          "as_of": "{{bundle.inputData.as_of}}"
+        },
+        "inputFields": [
+          { "key": "hs_code", "label": "HS Code (2/4/6/8 digits)", "type": "string", "required": true },
+          { "key": "cif_value", "label": "CIF Value (> 0)", "type": "number", "required": true },
+          { "key": "currency", "label": "Currency", "type": "string", "required": false, "default": "VND", "choices": ["VND", "USD"] },
+          { "key": "exchange_rate_vnd", "label": "Exchange Rate to VND (required for USD)", "type": "number", "required": false },
+          { "key": "regime", "label": "Tariff / FTA Regime", "type": "string", "required": false, "default": "MFN" },
+          { "key": "vat_rate_pct", "label": "VAT Rate Override (0-100%)", "type": "number", "required": false },
+          { "key": "sct_rate_pct", "label": "SCT Rate Override (0-500%)", "type": "number", "required": false },
+          { "key": "as_of", "label": "Effective Date (YYYY-MM-DD)", "type": "string", "required": false }
+        ],
+        "outputFields": [
+          { "key": "cif_value_vnd", "label": "CIF Value (VND)", "type": "number" },
+          { "key": "import_duty_vnd", "label": "Import Duty (VND)", "type": "number" },
+          { "key": "vat_vnd", "label": "VAT (VND)", "type": "number" },
+          { "key": "total_tax_vnd", "label": "Total Tax (VND)", "type": "number" },
+          { "key": "landed_cost_vnd", "label": "Landed Cost (VND)", "type": "number" }
+        ]
+      }
     }
   }
 }

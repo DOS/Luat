@@ -1,0 +1,535 @@
+{
+  "name": "DOS Law — Vietnam HS Code & FTA Customs Duty Lookup (Webhook)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "70000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-hs-code-fta-lookup",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "70000000-0000-4000-8000-000000000002",
+      "name": "Customs / ERP HS Lookup Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        440
+      ],
+      "webhookId": "dos-hs-code-fta-lookup-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const HS_REGIMES = new Set([\n  'MFN', 'NORMAL', 'EXPORT', 'VAT', 'SCT',\n  'ATIGA', 'ACFTA', 'AJCEP', 'VJEPA', 'AKFTA', 'AANZFTA', 'AIFTA',\n  'VKFTA', 'VCFTA', 'VN_EAEU', 'CPTPP', 'EVFTA', 'UKVFTA', 'RCEP', 'AHKFTA', 'VIFTA',\n]);\nconst HS_LEVELS = new Set([2, 4, 6, 8]);\nconst HS_CURRENCIES = new Set(['VND', 'USD']);\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst CHAPTER_RE = /^\\d{2}$/;\nconst HS_RAW_ALLOWED_RE = /^[0-9. ]+$/;\nconst HS_DIGITS_RE = /^(?:\\d{2}|\\d{4}|\\d{6}|\\d{8})$/;\nconst STRICT_DECIMAL_RE = /^\\d+(?:\\.\\d+)?$/;\nconst VN_DOT_THOUSANDS_RE = /^[1-9]\\d{0,2}(?:\\.\\d{3})+$/;\nconst CONTROL_RE = /[\\x00-\\x1f\\x7f]/;\n\nconst DISCLAIMER_EN = 'Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.';\n\nfunction fail(code, messageVi) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n    },\n  }];\n}\n\nfunction parseStrictNonNegativeNumber(raw) {\n  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;\n  if (typeof raw === 'string') {\n    const t = raw.trim();\n    if (!STRICT_DECIMAL_RE.test(t) || VN_DOT_THOUSANDS_RE.test(t)) return NaN;\n    const n = Number(t);\n    return Number.isFinite(n) ? n : NaN;\n  }\n  return NaN;\n}\n\nfunction normalizeHsCode(raw) {\n  if (typeof raw !== 'string') return null;\n  if (CONTROL_RE.test(raw)) return null;\n  const trimmed = raw.trim();\n  if (!trimmed || trimmed.length > 20 || trimmed.includes('..') || !HS_RAW_ALLOWED_RE.test(trimmed)) return null;\n  const digits = trimmed.replace(/[. ]+/g, '');\n  return HS_DIGITS_RE.test(digits) ? digits : null;\n}\n\nfunction isValidCalendarDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst rawHs = payload.hs_code ?? payload.code;\nconst hasHs = rawHs !== undefined && rawHs !== null && String(rawHs).trim() !== '';\nconst rawCif = payload.cif_value;\nconst hasCif = rawCif !== undefined && rawCif !== null && String(rawCif).trim() !== '';\n\nlet regime;\nif (payload.regime !== undefined && payload.regime !== null && String(payload.regime).trim() !== '') {\n  const r = String(payload.regime).trim().toUpperCase();\n  if (!HS_REGIMES.has(r)) {\n    return fail('INVALID_HS_REGIME', `Biểu thuế/FTA không hợp lệ: ${r}.`);\n  }\n  regime = r;\n}\n\nlet asOf;\nif (payload.as_of !== undefined && payload.as_of !== null && String(payload.as_of).trim() !== '') {\n  const d = String(payload.as_of).trim();\n  if (!isValidCalendarDate(d)) {\n    return fail('INVALID_AS_OF_DATE', 'Ngày hiệu lực as_of phải là ngày lịch hợp lệ YYYY-MM-DD.');\n  }\n  asOf = d;\n}\n\nif (hasHs) {\n  const hsCode = normalizeHsCode(rawHs);\n  if (!hsCode) {\n    return fail('INVALID_HS_CODE', 'Mã HS không hợp lệ. Yêu cầu 2, 4, 6 hoặc 8 chữ số ASCII (cho phép dấu chấm hoặc khoảng trắng).');\n  }\n\n  if (hasCif) {\n    const cif = parseStrictNonNegativeNumber(rawCif);\n    if (!Number.isFinite(cif) || cif <= 0 || cif > 1e15) {\n      return fail('INVALID_CIF_VALUE', 'Trị giá CIF (cif_value) phải là số dương hữu hạn <= 1e15 (không dùng dấu phẩy phân cách hàng nghìn).');\n    }\n    const currency = payload.currency !== undefined && payload.currency !== null && String(payload.currency).trim() !== ''\n      ? String(payload.currency).trim().toUpperCase()\n      : 'VND';\n    if (!HS_CURRENCIES.has(currency)) {\n      return fail('INVALID_CURRENCY', 'Loại tiền tệ chỉ chấp nhận VND hoặc USD.');\n    }\n    let exchangeRateVnd;\n    if (payload.exchange_rate_vnd !== undefined && payload.exchange_rate_vnd !== null && String(payload.exchange_rate_vnd).trim() !== '') {\n      const fx = parseStrictNonNegativeNumber(payload.exchange_rate_vnd);\n      if (!Number.isFinite(fx) || fx <= 0 || fx > 1e9) {\n        return fail('INVALID_EXCHANGE_RATE', 'Tỷ giá exchange_rate_vnd phải là số dương hữu hạn <= 1e9 (không dùng dấu phẩy phân cách).');\n      }\n      exchangeRateVnd = fx;\n    }\n    if (currency === 'USD' && exchangeRateVnd === undefined) {\n      return fail('MISSING_EXCHANGE_RATE', 'Bắt buộc cung cấp tỷ giá exchange_rate_vnd khi loại tiền là USD.');\n    }\n    const calcBody = { hs_code: hsCode, cif_value: cif, currency };\n    if (exchangeRateVnd !== undefined) calcBody.exchange_rate_vnd = exchangeRateVnd;\n    if (regime) calcBody.regime = regime;\n    if (asOf) calcBody.as_of = asOf;\n    if (payload.vat_rate_pct !== undefined && payload.vat_rate_pct !== null && String(payload.vat_rate_pct).trim() !== '') {\n      const vat = parseStrictNonNegativeNumber(payload.vat_rate_pct);\n      if (!Number.isFinite(vat) || vat < 0 || vat > 100) return fail('INVALID_VAT_RATE', 'vat_rate_pct phải từ 0 đến 100.');\n      calcBody.vat_rate_pct = vat;\n    }\n    if (payload.sct_rate_pct !== undefined && payload.sct_rate_pct !== null && String(payload.sct_rate_pct).trim() !== '') {\n      const sct = parseStrictNonNegativeNumber(payload.sct_rate_pct);\n      if (!Number.isFinite(sct) || sct < 0 || sct > 500) return fail('INVALID_SCT_RATE', 'sct_rate_pct phải từ 0 đến 500.');\n      calcBody.sct_rate_pct = sct;\n    }\n    return [{\n      json: {\n        valid_input: true,\n        mode: 'calculate',\n        hs_code: hsCode,\n        calculate_request: calcBody,\n        disclaimer_en: DISCLAIMER_EN,\n        disclaimer_vi: DISCLAIMER_VI,\n      },\n    }];\n  }\n\n  const detailQuery = {};\n  if (regime) detailQuery.regime = regime;\n  if (asOf) detailQuery.as_of = asOf;\n  return [{\n    json: {\n      valid_input: true,\n      mode: 'detail',\n      hs_code: hsCode,\n      detail_query: detailQuery,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n    },\n  }];\n}\n\nconst searchQuery = {};\nif (payload.q !== undefined && payload.q !== null) {\n  const qStr = String(payload.q);\n  if (CONTROL_RE.test(qStr)) return fail('INVALID_HS_QUERY', 'Từ khóa q chứa ký tự điều khiển không hợp lệ.');\n  const trimmedQ = qStr.trim();\n  if (trimmedQ.length > 200) return fail('HS_QUERY_TOO_LONG', 'Từ khóa q tối đa 200 ký tự.');\n  if (trimmedQ.length > 0) searchQuery.q = trimmedQ;\n}\nif (payload.chapter !== undefined && payload.chapter !== null && String(payload.chapter).trim() !== '') {\n  const ch = String(payload.chapter).trim();\n  if (!CHAPTER_RE.test(ch)) return fail('INVALID_HS_CHAPTER', 'Chương HS (chapter) phải gồm đúng 2 chữ số (00..99).');\n  searchQuery.chapter = ch;\n}\nif (payload.level !== undefined && payload.level !== null && String(payload.level).trim() !== '') {\n  const lv = Number(payload.level);\n  if (!Number.isInteger(lv) || !HS_LEVELS.has(lv)) return fail('INVALID_HS_LEVEL', 'Cấp độ level chỉ chấp nhận 2, 4, 6 hoặc 8.');\n  searchQuery.level = lv;\n}\nif (regime) searchQuery.regime = regime;\nif (asOf) searchQuery.as_of = asOf;\nif (!searchQuery.q && !searchQuery.chapter) {\n  return fail('MISSING_HS_INPUT', 'Vui lòng cung cấp hs_code (để xem chi tiết/tính thuế) hoặc q/chapter (để tìm kiếm mã HS).');\n}\n\nreturn [{\n  json: {\n    valid_input: true,\n    mode: 'search',\n    hs_code: null,\n    search_query: searchQuery,\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n  },\n}];"
+      },
+      "id": "70000000-0000-4000-8000-000000000003",
+      "name": "Validate HS Input & Route Mode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-hs-valid-input",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "70000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "70000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Invalid HS Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        940,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-hs-calc",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "calculate",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "70000000-0000-4000-8000-000000000006",
+      "name": "IF Calculate Duty Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        940,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/hs-codes/calculate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.calculate_request) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "70000000-0000-4000-8000-000000000007",
+      "name": "Calculate HS & FTA Duty (POST /hs-codes/calculate)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-hs-detail",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "detail",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "70000000-0000-4000-8000-000000000008",
+      "name": "IF HS Detail Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/hs-codes/{{ $json.hs_code }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($json.detail_query || {}) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "70000000-0000-4000-8000-000000000009",
+      "name": "Get HS Code Detail (GET /hs-codes/{code})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/hs-codes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($json.search_query || {}) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "70000000-0000-4000-8000-000000000010",
+      "name": "Search HS Codes (GET /hs-codes)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        440
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.';\n\nfunction redactSecrets(text) {\n  return String(text || '')\n    .replace(/\\bBearer\\s+[A-Za-z0-9._~+/=-]{6,}\\b/gi, 'Bearer [REDACTED]')\n    .replace(/\\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_-]{4,}\\b/g, '[REDACTED_DOS_KEY]');\n}\n\nconst ctx = $('Validate HS Input & Route Mode').first()?.json ?? {};\nconst rawResp = $input.first()?.json ?? {};\nconst hasFullResp = typeof rawResp.statusCode === 'number';\nconst statusCode = hasFullResp ? rawResp.statusCode : (rawResp.error ? 502 : 200);\nconst body = hasFullResp ? rawResp.body : rawResp;\nconst isNon2xx = statusCode < 200 || statusCode >= 300;\n\nif (isNon2xx || !body || typeof body !== 'object' || body.error) {\n  const reason = isNon2xx ? `upstream_http_${statusCode}` : redactSecrets(body?.error?.code || 'upstream_error');\n  return [{\n    json: {\n      ok: false,\n      mode: ctx.mode || 'unknown',\n      upstream_status: statusCode,\n      error_code: reason,\n      summary_vi: `⚠️ Không thể tra cứu mã HS / biểu thuế FTA (${reason}). Vui lòng đối chiếu trực tiếp với Hải quan Việt Nam.`,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    },\n  }];\n}\n\nlet summaryVi = '';\nif (ctx.mode === 'calculate') {\n  const lines = [\n    `📦 TÍNH THUẾ NHẬP KHẨU HS ${body.code_formatted || body.hs_code} (${body.regime || 'MFN'})`,\n    `• Mô tả: ${body.description_vi || 'N/A'}`,\n    `• Mẫu C/O: ${body.co_form || 'Không áp dụng / MFN'} | Ngày hiệu lực: ${body.as_of || 'N/A'}`,\n    `• Trị giá CIF (VND): ${Number(body.cif_value_vnd || 0).toLocaleString('en-US')} VND`,\n    `• Thuế NK (${body.import_duty_rate_text || 'N/A'}): ${Number(body.import_duty_vnd || 0).toLocaleString('en-US')} VND`,\n    `• Thuế TTĐB (${body.sct_rate_pct === null || body.sct_rate_pct === undefined ? 'N/A' : `${body.sct_rate_pct}%`}): ${Number(body.sct_vnd || 0).toLocaleString('en-US')} VND`,\n    `• Thuế GTGT (${body.vat_rate_text || 'N/A'}): ${Number(body.vat_vnd || 0).toLocaleString('en-US')} VND`,\n    `• Tổng thuế phải nộp: ${Number(body.total_tax_vnd || 0).toLocaleString('en-US')} VND | Tổng giá vốn (Landed Cost): ${Number(body.landed_cost_vnd || 0).toLocaleString('en-US')} VND`,\n    `• Lưu ý (VI): ${DISCLAIMER_VI}`,\n    `• Disclaimer (EN): ${DISCLAIMER_EN}`,\n  ];\n  summaryVi = lines.join('\\n');\n} else if (ctx.mode === 'detail') {\n  const rates = Array.isArray(body.rates) ? body.rates : [];\n  summaryVi = `📦 CHI TIẾT MÃ HS ${body.code_formatted || body.code} — ${body.description_vi || ''}\\n• Số biểu thuế hiệu lực: ${rates.length}\\n• Lưu ý (VI): ${DISCLAIMER_VI}\\n• Disclaimer (EN): ${DISCLAIMER_EN}`;\n} else {\n  const items = Array.isArray(body.items) ? body.items : [];\n  summaryVi = `🔎 KẾT QUẢ TRA CỨU MÃ HS: tìm thấy ${body.total ?? items.length} mã phù hợp.\\n• Lưu ý (VI): ${DISCLAIMER_VI}\\n• Disclaimer (EN): ${DISCLAIMER_EN}`;\n}\n\nreturn [{\n  json: {\n    ok: true,\n    mode: ctx.mode,\n    upstream_status: statusCode,\n    result: body,\n    summary_vi: summaryVi,\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n  },\n}];"
+      },
+      "id": "70000000-0000-4000-8000-000000000011",
+      "name": "Format HS & FTA Customs Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status === 400 ? 400 : ($json.upstream_status === 404 ? 404 : 502)) }}"
+        }
+      },
+      "id": "70000000-0000-4000-8000-000000000012",
+      "name": "Respond HS & FTA Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1960,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary_vi }) }}",
+        "options": {}
+      },
+      "id": "70000000-0000-4000-8000-000000000013",
+      "name": "Customs Slack Notification (Disabled Placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        260
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate HS Input & Route Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customs / ERP HS Lookup Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate HS Input & Route Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate HS Input & Route Mode": {
+      "main": [
+        [
+          {
+            "node": "IF Valid Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [
+          {
+            "node": "IF Calculate Duty Mode",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Invalid HS Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Calculate Duty Mode": {
+      "main": [
+        [
+          {
+            "node": "Calculate HS & FTA Duty (POST /hs-codes/calculate)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF HS Detail Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF HS Detail Mode": {
+      "main": [
+        [
+          {
+            "node": "Get HS Code Detail (GET /hs-codes/{code})",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search HS Codes (GET /hs-codes)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate HS & FTA Duty (POST /hs-codes/calculate)": {
+      "main": [
+        [
+          {
+            "node": "Format HS & FTA Customs Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get HS Code Detail (GET /hs-codes/{code})": {
+      "main": [
+        [
+          {
+            "node": "Format HS & FTA Customs Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search HS Codes (GET /hs-codes)": {
+      "main": [
+        [
+          {
+            "node": "Format HS & FTA Customs Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format HS & FTA Customs Summary": {
+      "main": [
+        [
+          {
+            "node": "Respond HS & FTA Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond HS & FTA Result": {
+      "main": [
+        [
+          {
+            "node": "Customs Slack Notification (Disabled Placeholder)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "70000000-0000-4000-8000-000000000099",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "dos-law"
+    },
+    {
+      "name": "hs-codes"
+    },
+    {
+      "name": "fta"
+    },
+    {
+      "name": "customs"
+    },
+    {
+      "name": "webhook"
+    }
+  ]
+}

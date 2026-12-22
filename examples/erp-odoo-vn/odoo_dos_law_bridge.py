@@ -18,6 +18,10 @@ canonical DOS Legal Core REST v1 API (``https://api.dos.ai/v1/law``):
 - ``GET /v1/law/catalog`` — Vietnamese legal catalog search with ``q`` filter
   (trimmed, max 160 chars), VBHN editorial reference marking, and ``degraded``
   warning propagation (``Cache-Control: no-store``) with XSS-safe Chatter HTML.
+- ``GET /v1/law/hs-codes``, ``GET /v1/law/hs-codes/{code}``, and
+  ``POST /v1/law/hs-codes/calculate`` — Vietnam HS Code & FTA customs duty lookup
+  and landed-cost calculation with pre-HTTP validation, XSS-safe Chatter HTML,
+  and bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers.
 """
 
 from __future__ import annotations
@@ -56,6 +60,74 @@ CATALOG_DEGRADED_WARNING = (
     "kết quả tạm thời/một phần (partial/fallback results). Không lưu cache "
     "(Cache-Control: no-store); vui lòng thử lại sau hoặc đối chiếu trực tiếp trên nguồn chính thức."
 )
+
+HS_TARIFF_REGIMES: tuple[str, ...] = (
+    "MFN",
+    "NORMAL",
+    "EXPORT",
+    "VAT",
+    "SCT",
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+)
+HS_FTA_REGIMES: tuple[str, ...] = (
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+)
+HS_CODE_LEVELS: tuple[int, ...] = (2, 4, 6, 8)
+HS_TARIFF_CURRENCIES: tuple[str, ...] = ("VND", "USD")
+HS_QUERY_MAX_LENGTH = 200
+HS_MAX_CIF_VALUE = 1e15
+HS_MAX_EXCHANGE_RATE_VND = 1e9
+HS_NON_ADVICE_DISCLAIMER_EN = (
+    "Not legal advice, not tax advice, and not professional advice. "
+    "Verify HS classification, FTA Rules of Origin (C/O), and customs valuation "
+    "with Vietnam Customs or a licensed customs broker before filing."
+)
+HS_NON_ADVICE_DISCLAIMER_VI = (
+    "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. "
+    "Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan "
+    "với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo."
+)
+HS_NON_ADVICE_DISCLAIMER: dict[str, str] = {
+    "en": HS_NON_ADVICE_DISCLAIMER_EN,
+    "vi": HS_NON_ADVICE_DISCLAIMER_VI,
+}
+
+_HS_TARIFF_REGIME_SET = frozenset(HS_TARIFF_REGIMES)
+_HS_CODE_LEVEL_SET = frozenset(HS_CODE_LEVELS)
+_HS_CURRENCY_SET = frozenset(HS_TARIFF_CURRENCIES)
+_HS_CODE_RAW_ALLOWED_RE = re.compile(r"^[0-9. ]+$")
+_HS_CODE_NORMALIZED_RE = re.compile(r"^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$")
+_HS_CHAPTER_RE = re.compile(r"^[0-9]{2}$")
 
 REDACTED = "[REDACTED]"
 
@@ -776,6 +848,85 @@ def format_catalog_chatter_html(
     if rendered_rows:
         parts.append(f"<ul>{''.join(rendered_rows)}</ul>")
     return "".join(parts)
+
+
+def normalize_hs_code(raw: Any) -> str:
+    """Normalize and validate a Vietnam HS code (2, 4, 6, or 8 ASCII digits).
+
+    Strips optional ``.`` and ASCII spaces. Rejects non-strings, ASCII control
+    characters, ``..`` path traversal, letters, slashes, and invalid digit lengths.
+    Raises ``ValueError`` if invalid.
+    """
+    if not isinstance(raw, str):
+        raise ValueError(
+            "hs_code must be a string containing 2, 4, 6, or 8 ASCII digits (optional '.' or spaces)."
+        )
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        raise ValueError("hs_code must not contain ASCII control characters.")
+    trimmed = raw.strip()
+    if (
+        not trimmed
+        or len(trimmed) > 20
+        or ".." in trimmed
+        or not _HS_CODE_RAW_ALLOWED_RE.match(trimmed)
+    ):
+        raise ValueError(
+            "hs_code must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or spaces)."
+        )
+    digits = re.sub(r"[. ]+", "", trimmed)
+    if not _HS_CODE_NORMALIZED_RE.match(digits):
+        raise ValueError(
+            "hs_code must contain exactly 2, 4, 6, or 8 ASCII digits."
+        )
+    return digits
+
+
+def validate_hs_regime(regime: Any) -> str:
+    """Validate and normalize a canonical Vietnam tariff / FTA regime."""
+    if not isinstance(regime, str):
+        raise ValueError(f"regime must be a string in {HS_TARIFF_REGIMES}.")
+    normalized = regime.strip().upper()
+    if normalized not in _HS_TARIFF_REGIME_SET:
+        raise ValueError(
+            f"Invalid regime '{regime}'. Expected one of {', '.join(HS_TARIFF_REGIMES)}."
+        )
+    return normalized
+
+
+def format_hs_duty_chatter_html(result: Mapping[str, Any]) -> str:
+    """Render an XSS-safe Odoo Chatter HTML summary for HS/FTA duty calculation results."""
+    code = str(result.get("code_formatted") or result.get("hs_code") or "N/A")
+    desc = str(result.get("description_vi") or "")
+    regime = str(result.get("regime") or "MFN")
+    co_form = result.get("co_form")
+    as_of = str(result.get("as_of") or "N/A")
+
+    heading = f"[DOS Legal] HS {code} — {regime} Customs Duty Estimate (as of {as_of})"
+    sct_rate_val = result.get("sct_rate_pct")
+    sct_rate_label = "N/A" if sct_rate_val is None else f"{sct_rate_val}%"
+    lines = [
+        f"HS Code: {code}" + (f" — {desc}" if desc else ""),
+        f"Regime: {regime}" + (f" (C/O Form: {co_form})" if co_form else ""),
+        f"CIF Value (VND): {(result.get('cif_value_vnd') or 0):,.0f}",
+        f"Import Duty ({result.get('import_duty_rate_text') or 'N/A'}): {(result.get('import_duty_vnd') or 0):,.0f} VND",
+        f"SCT ({sct_rate_label}): {(result.get('sct_vnd') or 0):,.0f} VND",
+        f"VAT ({result.get('vat_rate_text') or 'N/A'}): {(result.get('vat_vnd') or 0):,.0f} VND",
+        f"Total Tax: {(result.get('total_tax_vnd') or 0):,.0f} VND | Landed Cost: {(result.get('landed_cost_vnd') or 0):,.0f} VND",
+    ]
+    if result.get("source_doc_uri"):
+        lines.append(f"Legal Basis: {result['source_doc_uri']}")
+    if result.get("notes"):
+        lines.append(f"Notes: {result['notes']}")
+
+    items_html = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
+    disclaimer_en = html.escape(HS_NON_ADVICE_DISCLAIMER_EN)
+    disclaimer_vi = html.escape(HS_NON_ADVICE_DISCLAIMER_VI)
+    return (
+        f"<p><strong>{html.escape(heading)}</strong></p>"
+        f"<ul>{items_html}</ul>"
+        f'<p><small><strong>Disclaimer (EN):</strong> {disclaimer_en}<br/>'
+        f"<strong>Miễn trừ trách nhiệm (VI):</strong> {disclaimer_vi}</small></p>"
+    )
 
 
 class OdooDosLawBridge:
@@ -1689,6 +1840,205 @@ class OdooDosLawBridge:
             "cache_control": cache_control,
         }
         result["chatter_html"] = format_catalog_chatter_html(result, query=normalized_q)
+        return result
+
+    def search_hs_codes(
+        self,
+        *,
+        q: str | None = None,
+        chapter: str | None = None,
+        level: int | None = None,
+        regime: str | None = None,
+        as_of: str | date | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Search Vietnam HS codes & tariff summary via ``GET /v1/law/hs-codes``.
+
+        Validates ``q`` (1..200 chars), ``chapter`` (2 digits), ``level`` (2/4/6/8),
+        ``regime`` (21 canonical regimes), ``as_of`` (YYYY-MM-DD), ``page`` (1..200),
+        and ``limit`` (1..50) BEFORE issuing any HTTP request.
+        """
+        params: dict[str, Any] = {}
+
+        if q is not None:
+            if not isinstance(q, str):
+                raise ValueError(f"q must be a string of at most {HS_QUERY_MAX_LENGTH} characters.")
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in q):
+                raise ValueError("q must not contain ASCII control characters.")
+            trimmed_q = q.strip()
+            if len(trimmed_q) > HS_QUERY_MAX_LENGTH:
+                raise ValueError(
+                    f"q must be at most {HS_QUERY_MAX_LENGTH} characters after trimming."
+                )
+            if trimmed_q:
+                params["q"] = trimmed_q
+
+        if chapter is not None:
+            if not isinstance(chapter, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in chapter):
+                raise ValueError("chapter must be a 2-digit ASCII HS chapter (00..99).")
+            trimmed_ch = chapter.strip()
+            if not _HS_CHAPTER_RE.match(trimmed_ch):
+                raise ValueError("chapter must be a 2-digit ASCII HS chapter (00..99).")
+            params["chapter"] = trimmed_ch
+
+        if level is not None:
+            if isinstance(level, bool) or not isinstance(level, int) or level not in _HS_CODE_LEVEL_SET:
+                raise ValueError(f"level must be one of {HS_CODE_LEVELS}.")
+            params["level"] = level
+
+        if regime is not None:
+            params["regime"] = validate_hs_regime(regime)
+
+        if as_of is not None:
+            params["as_of"] = _parse_iso_date(as_of, field_name="as_of").isoformat()
+
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1 or page > 200:
+            raise ValueError("page must be an integer between 1 and 200.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 50:
+            raise ValueError("limit must be an integer between 1 and 50.")
+        params["page"] = page
+        params["limit"] = limit
+
+        data = self._request_json("GET", "/hs-codes", query_params=params)
+        return {
+            **data,
+            "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+        }
+
+    def get_hs_code_detail(
+        self,
+        code: str,
+        *,
+        regime: str | None = None,
+        as_of: str | date | None = None,
+    ) -> dict[str, Any]:
+        """Fetch HS code detail & MFN/FTA/VAT/SCT tariff rates via ``GET /v1/law/hs-codes/{code}``."""
+        normalized_code = normalize_hs_code(code)
+        params: dict[str, Any] = {}
+        if regime is not None:
+            params["regime"] = validate_hs_regime(regime)
+        if as_of is not None:
+            params["as_of"] = _parse_iso_date(as_of, field_name="as_of").isoformat()
+
+        encoded_code = urllib.parse.quote(normalized_code, safe="")
+        data = self._request_json(
+            "GET",
+            f"/hs-codes/{encoded_code}",
+            query_params=params or None,
+        )
+        return {
+            **data,
+            "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+        }
+
+    def calculate_hs_tariff(
+        self,
+        *,
+        hs_code: str,
+        cif_value: float | int,
+        currency: str | None = None,
+        exchange_rate_vnd: float | int | None = None,
+        regime: str | None = None,
+        vat_rate_pct: float | int | None = None,
+        sct_rate_pct: float | int | None = None,
+        as_of: str | date | None = None,
+    ) -> dict[str, Any]:
+        """Calculate Vietnam import duty, SCT, VAT & landed cost via ``POST /v1/law/hs-codes/calculate``.
+
+        Enforces strict pre-HTTP validation of HS code, positive CIF value (<= 1e15),
+        currency (VND|USD), required ``exchange_rate_vnd`` for USD, tariff regime,
+        VAT/SCT rate bounds, and ISO ``as_of`` date. Attaches bilingual non-advice
+        disclaimers and XSS-safe ``chatter_html``.
+        """
+        normalized_code = normalize_hs_code(hs_code)
+
+        def _parse_bounded_float(
+            raw: Any,
+            *,
+            name: str,
+            min_val: float,
+            max_val: float,
+            exclusive_min: bool = False,
+        ) -> float:
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"{name} must be a finite number.")
+            try:
+                val = float(raw)
+            except OverflowError as exc:
+                raise ValueError(f"{name} exceeds supported numeric range.") from exc
+            if not math.isfinite(val):
+                raise ValueError(f"{name} must be a finite number.")
+            if (val <= min_val) if exclusive_min else (val < min_val):
+                raise ValueError(f"{name} must be {'greater than' if exclusive_min else 'at least'} {min_val}.")
+            if val > max_val:
+                raise ValueError(f"{name} must be at most {max_val}.")
+            return val
+
+        cif_float = _parse_bounded_float(
+            cif_value,
+            name="cif_value",
+            min_val=0.0,
+            max_val=HS_MAX_CIF_VALUE,
+            exclusive_min=True,
+        )
+
+        body: dict[str, Any] = {
+            "hs_code": normalized_code,
+            "cif_value": cif_float,
+        }
+
+        normalized_currency: str | None = None
+        if currency is not None:
+            if not isinstance(currency, str):
+                raise ValueError(f"currency must be one of {HS_TARIFF_CURRENCIES}.")
+            normalized_currency = currency.strip().upper()
+            if normalized_currency not in _HS_CURRENCY_SET:
+                raise ValueError(
+                    f"Invalid currency '{currency}'. Expected one of {HS_TARIFF_CURRENCIES}."
+                )
+            body["currency"] = normalized_currency
+
+        if exchange_rate_vnd is not None:
+            body["exchange_rate_vnd"] = _parse_bounded_float(
+                exchange_rate_vnd,
+                name="exchange_rate_vnd",
+                min_val=0.0,
+                max_val=HS_MAX_EXCHANGE_RATE_VND,
+                exclusive_min=True,
+            )
+
+        if normalized_currency == "USD" and exchange_rate_vnd is None:
+            raise ValueError("exchange_rate_vnd is required when currency is 'USD'.")
+
+        if regime is not None:
+            body["regime"] = validate_hs_regime(regime)
+
+        if vat_rate_pct is not None:
+            body["vat_rate_pct"] = _parse_bounded_float(
+                vat_rate_pct,
+                name="vat_rate_pct",
+                min_val=0.0,
+                max_val=100.0,
+            )
+
+        if sct_rate_pct is not None:
+            body["sct_rate_pct"] = _parse_bounded_float(
+                sct_rate_pct,
+                name="sct_rate_pct",
+                min_val=0.0,
+                max_val=500.0,
+            )
+
+        if as_of is not None:
+            body["as_of"] = _parse_iso_date(as_of, field_name="as_of").isoformat()
+
+        data = self._request_json("POST", "/hs-codes/calculate", json_body=body)
+        result: dict[str, Any] = {
+            **data,
+            "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+        }
+        result["chatter_html"] = format_hs_duty_chatter_html(result)
         return result
 
     def enrich_webhook_for_chatter(

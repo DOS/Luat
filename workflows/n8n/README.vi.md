@@ -6,7 +6,7 @@ Bộ mẫu workflow **n8n** sẵn sàng nhập (import) để kết nối trực
 
 ---
 
-## Danh sách 4 mẫu Workflow
+## Danh sách 5 mẫu Workflow
 
 | Tệp Workflow JSON | Điểm kích hoạt (Trigger) | Endpoint DOS Legal Core | Mục đích |
 |---|---|---|---|
@@ -14,6 +14,7 @@ Bộ mẫu workflow **n8n** sẵn sàng nhập (import) để kết nối trực
 | [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.workflow.json) | Webhook (`POST /dos-legal-watch`, `rawBody: true`) | Nhận webhook Legal Watch | Xác thực `X-DOS-Legal-Timestamp` (cửa sổ ±300 giây), UUID `X-DOS-Legal-Delivery-Id` (chống trùng lặp bằng workflow staticData) và chữ ký HMAC-SHA256 thời gian hằng `X-DOS-Legal-Signature`, sau đó gửi cảnh báo tiếng Việt tới Telegram, Slack và Email. |
 | [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json) | Webhook (`POST /dos-regulatory-impact-watch`, `rawBody: true`) | `POST /v1/law/compliance/impact`, `GET /v1/law/case-law` | Xác thực webhook Legal Watch bằng HMAC-SHA256 (chặn cứng HTTP `401` khi thiếu, ngắn `< 16` ký tự hoặc dùng secret mẫu), đánh giá tác động pháp lý trước/sau có tách bạch nghiêm ngặt văn bản sửa đổi trực tiếp với Văn bản hợp nhất (`VBHN` / `consolidated_source_doc_*`), truy vấn Án lệ TANDTC liên quan theo `doc_uri` (kiểm tra URL chính thức `https://anle.toaan.gov.vn/` và `status`), và định tuyến cảnh báo tới các node Slack, Telegram, Zalo OA, Email (tắt mặc định). |
 | [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) | Manual / Webhook có xác thực (`POST /dos-invoice-vendor-risk`) | `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Nhận webhook từ ERP / hóa đơn điện tử / mua sắm được bảo vệ bằng Header Auth đầu vào, kiểm tra chặt Mã số thuế Việt Nam (`MST` 10 chữ số, chi nhánh 10-3 hoặc CCCD/HKD 12 chữ số `^(?:\d{10}(?:-\d{3})?|\d{12})$`, chặn cứng HTTP `400` nếu sai MST/ngày/invoice_type), tự động gọi `/risk/invoice-check` khi có thông tin hóa đơn hoặc `/risk/lookup` khi chỉ có MST, áp dụng cơ chế chặn cứng (`block_payment: true`, `decision: "HOLD"`) khi rủi ro `HIGH`/`CRITICAL` hoặc API lỗi non-2xx, và gửi cảnh báo tiếng Việt tới Slack, Telegram, Email Kế toán/Mua sắm (tắt mặc định). |
+| [`hs-code-fta-tariff-lookup.workflow.json`](./hs-code-fta-tariff-lookup.workflow.json) | Manual / Webhook có xác thực (`POST /dos-hs-code-fta-lookup`) | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Kiểm tra trước khi gọi HTTP đối với mã HS 2/4/6/8 chữ số, 21 biểu thuế/FTA chuẩn, trị giá CIF dương (`<= 1e15`) và tỷ giá `exchange_rate_vnd` khi dùng `USD`, định tuyến 3 chế độ tìm kiếm / chi tiết / tính thuế (tắt redirect), ẩn bí mật và luôn đính kèm lưu ý miễn trừ trách nhiệm song ngữ EN/VI. |
 
 ---
 

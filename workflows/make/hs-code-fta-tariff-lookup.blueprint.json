@@ -1,0 +1,540 @@
+{
+  "name": "DOS Law — Vietnam HS Code & FTA Customs Duty Lookup",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Customs / ERP HS Lookup Webhook Trigger"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS HS Code & FTA Duty Webhook (POST JSON)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "hs_code_present",
+            "value": "{{if(length(trim(toString(ifempty(1.hs_code; 1.code)))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "hs_code_clean",
+            "value": "{{replace(trim(toString(ifempty(1.hs_code; 1.code))); \"/[. ]+/g\"; emptystring)}}"
+          },
+          {
+            "name": "hs_code_valid",
+            "value": "{{if(and(length(replace(trim(toString(ifempty(1.hs_code; 1.code))); \"/[. ]+/g\"; emptystring)) >= 2; length(replace(replace(trim(toString(ifempty(1.hs_code; 1.code))); \"/[. ]+/g\"; emptystring); \"/^([0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "cif_present",
+            "value": "{{if(length(trim(toString(1.cif_value))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "cif_valid",
+            "value": "{{if(and(length(trim(toString(1.cif_value))) > 0; length(replace(trim(toString(1.cif_value)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; length(replace(trim(toString(1.cif_value)); \"/^[1-9][0-9]{0,2}(\\.[0-9]{3})+$/\"; emptystring)) > 0; parseNumber(trim(toString(1.cif_value))) > 0; parseNumber(trim(toString(1.cif_value))) <= 1000000000000000); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "currency",
+            "value": "{{upper(trim(toString(ifempty(1.currency; \"VND\"))))}}"
+          },
+          {
+            "name": "currency_valid",
+            "value": "{{if(or(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"VND\"; upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "fx_present",
+            "value": "{{if(length(trim(toString(1.exchange_rate_vnd))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "fx_ok",
+            "value": "{{if(length(trim(toString(1.exchange_rate_vnd))) > 0; if(and(length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; length(replace(trim(toString(1.exchange_rate_vnd)); \"/^[1-9][0-9]{0,2}(\\.[0-9]{3})+$/\"; emptystring)) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) > 0; parseNumber(trim(toString(1.exchange_rate_vnd))) <= 1000000000); \"true\"; \"false\"); if(upper(trim(toString(ifempty(1.currency; \"VND\")))) = \"USD\"; \"false\"; \"true\"))}}"
+          },
+          {
+            "name": "fx_clause",
+            "value": ", \"exchange_rate_vnd\": {{parseNumber(trim(toString(1.exchange_rate_vnd)))}}"
+          },
+          {
+            "name": "vat_present",
+            "value": "{{if(length(trim(toString(1.vat_rate_pct))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "vat_ok",
+            "value": "{{if(length(trim(toString(1.vat_rate_pct))) = 0; \"true\"; if(and(length(replace(trim(toString(1.vat_rate_pct)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.vat_rate_pct))) >= 0; parseNumber(trim(toString(1.vat_rate_pct))) <= 100); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "vat_clause",
+            "value": ", \"vat_rate_pct\": {{parseNumber(trim(toString(1.vat_rate_pct)))}}"
+          },
+          {
+            "name": "sct_present",
+            "value": "{{if(length(trim(toString(1.sct_rate_pct))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "sct_ok",
+            "value": "{{if(length(trim(toString(1.sct_rate_pct))) = 0; \"true\"; if(and(length(replace(trim(toString(1.sct_rate_pct)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0; parseNumber(trim(toString(1.sct_rate_pct))) >= 0; parseNumber(trim(toString(1.sct_rate_pct))) <= 500); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "sct_clause",
+            "value": ", \"sct_rate_pct\": {{parseNumber(trim(toString(1.sct_rate_pct)))}}"
+          },
+          {
+            "name": "as_of_present",
+            "value": "{{if(length(trim(toString(1.as_of))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "as_of_ok",
+            "value": "{{if(length(trim(toString(1.as_of))) = 0; \"true\"; if(and(length(trim(toString(1.as_of))) = 10; length(replace(trim(toString(1.as_of)); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(1.as_of)); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(1.as_of))); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "as_of_clause",
+            "value": ", \"as_of\": \"{{escapeJSON(trim(toString(1.as_of)))}}\""
+          },
+          {
+            "name": "regime_present",
+            "value": "{{if(length(trim(toString(1.regime))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "regime",
+            "value": "{{upper(trim(toString(ifempty(1.regime; \"MFN\"))))}}"
+          },
+          {
+            "name": "regime_valid",
+            "value": "{{if(length(replace(upper(trim(toString(ifempty(1.regime; \"MFN\")))); \"/^(MFN|NORMAL|EXPORT|VAT|SCT|ATIGA|ACFTA|AJCEP|VJEPA|AKFTA|AANZFTA|AIFTA|VKFTA|VCFTA|VN_EAEU|CPTPP|EVFTA|UKVFTA|RCEP|AHKFTA|VIFTA)$/\"; emptystring)) = 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "search_q",
+            "value": "{{trim(toString(1.q))}}"
+          },
+          {
+            "name": "search_regime_qs",
+            "value": "&regime={{encodeURL(upper(trim(toString(1.regime))))}}"
+          },
+          {
+            "name": "search_as_of_qs",
+            "value": "&as_of={{encodeURL(trim(toString(1.as_of)))}}"
+          },
+          {
+            "name": "disclaimer_en",
+            "value": "Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing."
+          },
+          {
+            "name": "disclaimer_vi",
+            "value": "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo."
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Validate HS Code, Regime, CIF, Currency, VAT/SCT & as_of"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Route Mode (Calculate Duty vs Search HS vs 400 Fail-Closed)"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Valid HS Code + Positive CIF + Regime + Currency/FX + VAT/SCT/as_of (Calculate Mode)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.hs_code_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.cif_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.currency_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.fx_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.vat_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.sct_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.regime_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/hs-codes/calculate",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer dos_sk_<your_key>"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"hs_code\": \"{{escapeJSON(2.hs_code_clean)}}\", \"cif_value\": {{parseNumber(trim(toString(1.cif_value)))}}, \"currency\": \"{{escapeJSON(2.currency)}}\", \"regime\": \"{{escapeJSON(2.regime)}}\"{{if(2.fx_present = \"true\"; 2.fx_clause; emptystring)}}{{if(2.vat_present = \"true\"; 2.vat_clause; emptystring)}}{{if(2.sct_present = \"true\"; 2.sct_clause; emptystring)}}{{if(2.as_of_present = \"true\"; 2.as_of_clause; emptystring)}}}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": -200,
+                  "name": "Calculate HS & FTA Duty (POST /v1/law/hs-codes/calculate)"
+                }
+              }
+            },
+            {
+              "id": 5,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1240,
+                  "y": -200,
+                  "name": "Respond Calculate Result (200 vs Upstream Fail-Closed)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 6,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 Duty Estimate",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"mode\": \"calculate\", \"hs_code\": \"{{escapeJSON(4.data.hs_code)}}\", \"regime\": \"{{escapeJSON(4.data.regime)}}\", \"co_form\": \"{{escapeJSON(ifempty(4.data.co_form; \"\"))}}\", \"as_of\": \"{{escapeJSON(ifempty(4.data.as_of; \"\"))}}\", \"cif_value_vnd\": {{ifempty(4.data.cif_value_vnd; 0)}}, \"import_duty_rate_pct\": {{ifempty(4.data.import_duty_rate_pct; \"null\")}}, \"import_duty_rate_text\": \"{{escapeJSON(ifempty(4.data.import_duty_rate_text; \"\"))}}\", \"import_duty_vnd\": {{ifempty(4.data.import_duty_vnd; 0)}}, \"sct_vnd\": {{ifempty(4.data.sct_vnd; 0)}}, \"vat_vnd\": {{ifempty(4.data.vat_vnd; 0)}}, \"total_tax_vnd\": {{ifempty(4.data.total_tax_vnd; 0)}}, \"landed_cost_vnd\": {{ifempty(4.data.landed_cost_vnd; 0)}}, \"notes\": \"{{escapeJSON(ifempty(4.data.notes; \"\"))}}\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1560,
+                          "y": -280,
+                          "name": "Respond 200 FTA Duty Estimate"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "Upstream Error Fail-Closed",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"mode\": \"calculate\", \"upstream_status\": {{ifempty(4.statusCode; 502)}}, \"error\": \"UPSTREAM_HS_CALCULATE_FAILED\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1560,
+                          "y": -100,
+                          "name": "Respond 502 Calculate Fail-Closed"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 8,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Search Mode (no hs_code/cif_value, q provided, valid regime & as_of)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.hs_code_present}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
+                    {
+                      "a": "{{2.cif_present}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
+                    {
+                      "a": "{{length(2.search_q)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    },
+                    {
+                      "a": "{{length(2.search_q)}}",
+                      "o": "number:lessorequal",
+                      "b": "200"
+                    },
+                    {
+                      "a": "{{2.regime_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/hs-codes?q={{encodeURL(2.search_q)}}&limit=10{{if(2.regime_present = \"true\"; 2.search_regime_qs; emptystring)}}{{if(2.as_of_present = \"true\"; 2.search_as_of_qs; emptystring)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer dos_sk_<your_key>"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 60,
+                  "name": "Search Vietnam HS Codes (GET /v1/law/hs-codes)"
+                }
+              }
+            },
+            {
+              "id": 9,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(8.data.items; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1240,
+                  "y": 60,
+                  "name": "Serialize Matching HS Items to JSON"
+                }
+              }
+            },
+            {
+              "id": 10,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "status": "{{if(8.statusCode = 200; 200; 502)}}",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  }
+                ],
+                "body": "{\"ok\": {{if(8.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total\": {{ifempty(8.data.total; 0)}}, \"as_of\": \"{{escapeJSON(ifempty(8.data.as_of; \"\"))}}\", \"items\": {{ifempty(9.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1560,
+                  "y": 60,
+                  "name": "Respond HS Search Results"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 11,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Invalid HS Code, Regime, CIF, VAT/SCT, as_of, or Missing USD Exchange Rate (400)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 400,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  },
+                  {
+                    "name": "Cache-Control",
+                    "value": "no-store"
+                  }
+                ],
+                "body": "{\"ok\": false, \"error\": \"INVALID_HS_INPUT\", \"message_vi\": \"Yêu cầu không hợp lệ (HTTP 400). Kiểm tra mã HS (2/4/6/8 chữ số), biểu thuế/FTA hợp lệ, trị giá CIF dương (<= 1e15), tỷ giá VND (<= 1e9, bắt buộc khi USD), thuế suất VAT/TTĐB và ngày as_of (YYYY-MM-DD), hoặc cung cấp từ khóa q để tìm kiếm.\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 260,
+                  "name": "Respond 400 Invalid HS Payload"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}
