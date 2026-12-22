@@ -102,8 +102,13 @@ Note: `DOS/Luat` shares GitHub Project #6 (`DOS.AI Backlog`) with `DOS/DOS.AI`'s
 ## Checks and review
 
 - required_checks: `Validate Specs, MCP & Boundary Hygiene`,
-  `TypeScript SDK (@dos.ai/law)`, `Python SDK (dos-law)` (GitHub
-  Actions, app id 15368)
+  `TypeScript SDK (@dos.ai/law)`, `Python SDK (dos-law) (3.11)`,
+  `Python SDK (dos-law) (3.12)`, `Go SDK (sdks/go)`, `PHP SDK (sdks/php)`,
+  `.NET SDK (sdks/dotnet)`, `Java / Kotlin SDK (sdks/java)`,
+  `Rust SDK (sdks/rust)`, `Cross-SDK Conformance & Examples` (enforced by
+  active GitHub Ruleset `#30191680` `Protect main (PR + 10 CI checks)` on
+  `main`: PR required, 0 required approvals, force-push and branch deletion
+  blocked; GitHub Actions, app id 15368)
 - local_reviews: under D-041 (updated 2026-12-16): launch `claude-review`
   concurrently in parallel with fresh-context subagent review (never
   sequential): normal/`standard` PRs run `claude-review --base origin/main`
