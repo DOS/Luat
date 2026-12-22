@@ -899,14 +899,46 @@ export async function activate(context, vscodeApi = null, options = {}) {
 
         if (normalizedCode) {
           const detail = await client.getHsCodeDetail(normalizedCode, { regime, asOf });
+          const mfnText =
+            typeof detail.mfn_rate_pct === "number"
+              ? `${detail.mfn_rate_pct}%`
+              : detail.mfn_rate_text ?? "N/A";
+          let bestFtaText = "N/A";
+          if (detail.best_preferential_rate?.regime) {
+            const r = detail.best_preferential_rate;
+            const rVal = typeof r.rate_pct === "number" ? `${r.rate_pct}%` : r.rate_text ?? "N/A";
+            bestFtaText = `${r.regime} ${rVal}${r.co_form ? ` (C/O: ${r.co_form})` : ""}`;
+          } else if (detail.best_fta_regime) {
+            const rVal =
+              typeof detail.best_fta_rate_pct === "number"
+                ? `${detail.best_fta_rate_pct}%`
+                : detail.best_fta_rate_text ?? "N/A";
+            bestFtaText = `${detail.best_fta_regime} ${rVal}${detail.best_fta_co_form ? ` (C/O: ${detail.best_fta_co_form})` : ""}`;
+          }
+          const rates = Array.isArray(detail.rates) ? detail.rates : [];
           logSafe(
-            `[lookupHsTariff:detail] hs=${detail.code_formatted ?? detail.code} desc="${detail.description_vi ?? ""}" rates=${Array.isArray(detail.rates) ? detail.rates.length : 0}`,
+            `[lookupHsTariff:detail] hs=${detail.code_formatted ?? detail.code} desc="${detail.description_vi ?? ""}" MFN=${mfnText} BestFTA=${bestFtaText} rates=${rates.length}`,
             apiKey
           );
+          for (const rate of rates) {
+            const val =
+              typeof rate.rate_pct === "number" ? `${rate.rate_pct}%` : rate.rate_text ?? "N/A";
+            const quotaParts = [];
+            if (typeof rate.in_quota_rate_pct === "number") {
+              quotaParts.push(`in-quota ${rate.in_quota_rate_pct}%`);
+            }
+            if (typeof rate.out_quota_rate_pct === "number") {
+              quotaParts.push(`out-quota ${rate.out_quota_rate_pct}%`);
+            }
+            const quota = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
+            const co = rate.co_form ? ` (C/O: ${rate.co_form})` : "";
+            const notes = typeof rate.notes === "string" && rate.notes.trim() ? ` — ${rate.notes.trim()}` : "";
+            logSafe(`  [${rate.regime}] ${val}${quota}${co}${notes}`, apiKey);
+          }
           logSafe(`  ${HS_TARIFF_DISCLAIMERS.en}`, apiKey);
           logSafe(`  ${HS_TARIFF_DISCLAIMERS.vi}`, apiKey);
           api.window.showInformationMessage(
-            `DOS Law HS ${detail.code_formatted ?? detail.code}: ${detail.description_vi ?? "Loaded"}`
+            `DOS Law HS ${detail.code_formatted ?? detail.code}: ${detail.description_vi ?? "Loaded"} | MFN: ${mfnText} | Best FTA: ${bestFtaText}`
           );
           return { mode: "detail", detail, disclaimers: HS_TARIFF_DISCLAIMERS };
         }
@@ -922,8 +954,15 @@ export async function activate(context, vscodeApi = null, options = {}) {
         const items = Array.isArray(searchResult?.items) ? searchResult.items : [];
         logSafe(`[lookupHsTariff:search] q="${rawInput}" matches=${items.length}`, apiKey);
         for (const item of items) {
+          const itemMfn =
+            typeof item.mfn_rate_pct === "number"
+              ? `${item.mfn_rate_pct}%`
+              : item.mfn_rate_text ?? "N/A";
+          const itemFta = item.best_fta_regime
+            ? `${item.best_fta_regime} ${typeof item.best_fta_rate_pct === "number" ? `${item.best_fta_rate_pct}%` : item.best_fta_rate_text ?? "N/A"}`
+            : "N/A";
           logSafe(
-            `  ${item.code_formatted ?? item.code} — ${item.description_vi ?? item.description_en ?? ""}`,
+            `  ${item.code_formatted ?? item.code} — ${item.description_vi ?? item.description_en ?? ""} (MFN: ${itemMfn}, Best FTA: ${itemFta})`,
             apiKey
           );
         }

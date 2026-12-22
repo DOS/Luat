@@ -340,10 +340,17 @@ export function formatHsCodeDisplay(raw) {
   return digits;
 }
 
+function isCompactIsoCalendarDate(digits8) {
+  if (!/^(?:19|20|21)\d{6}$/.test(digits8)) {
+    return false;
+  }
+  return isValidIsoDate(`${digits8.slice(0, 4)}-${digits8.slice(4, 6)}-${digits8.slice(6, 8)}`);
+}
+
 /**
  * Detects an 8-digit Vietnam HS code from highlighted text (e.g. `0101.21.00`,
  * `8471.30.20`, `84713020`, `HS 8471.30.20`, `Mã HS: 01012100`).
- * Strictly rejects 10-digit MST, 10-3 branch MST, and 12-digit CCCD values.
+ * Strictly rejects 10-digit MST, 10-3 branch MST, 12-digit CCCD, and unprefixed YYYYMMDD dates.
  *
  * @param {unknown} rawText
  * @returns {string | null} Normalized 8-digit HS code or `null`.
@@ -356,17 +363,21 @@ export function detectHsCode8(rawText) {
   if (!normalized || isValidTaxCode(normalized) || PREFIXED_TAX_CODE_RE.test(normalized)) {
     return null;
   }
+  const prefixed = PREFIXED_HS_8_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].replace(/[. ]+/g, "");
+  }
   if (
     HS_8_DOTTED_RE.test(normalized) ||
     HS_8_DOTTED_4_4_RE.test(normalized) ||
     HS_8_SPACED_RE.test(normalized) ||
     HS_8_BARE_RE.test(normalized)
   ) {
-    return normalized.replace(/[. ]+/g, "");
-  }
-  const prefixed = PREFIXED_HS_8_RE.exec(normalized);
-  if (prefixed) {
-    return prefixed[1].replace(/[. ]+/g, "");
+    const digits = normalized.replace(/[. ]+/g, "");
+    if (isCompactIsoCalendarDate(digits)) {
+      return null;
+    }
+    return digits;
   }
   return null;
 }

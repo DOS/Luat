@@ -539,20 +539,34 @@ export function mapPendingLookupToTab(pending) {
     return { tab: "hs", mode: "hs", query, invoiceDate: "" };
   }
   if (rawTab === "dos-law-auto" && query) {
-    if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(query) || isValidCuratedTemplateId(query)) {
+    const collapsed = query.replace(/\s+/g, " ");
+    if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(collapsed) || isValidCuratedTemplateId(collapsed)) {
       return { tab: "template", mode: "template", query, invoiceDate: "" };
     }
-    if (/^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd)\s*[:#-]?\s*)?(?:\d{10}(?:-\d{3})?|\d{12})$/i.test(query)) {
+    if (/^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd)\s*[:#-]?\s*)?(?:\d{10}(?:-\d{3})?|\d{12})$/i.test(collapsed)) {
       return { tab: "risk", mode: "risk", query, invoiceDate };
     }
-    if (
-      /^(?:(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*)?(?:\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i.test(
-        query
-      )
-    ) {
-      return { tab: "hs", mode: "hs", query, invoiceDate: "" };
+    const hsAutoMatch =
+      /^(?:(?:m[aã]\s(?:s[oố]\s)?hs|hs(?:\scode)?)(?:\s?[:#-])?\s)?(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2}|\d{8})$/i.exec(
+        collapsed
+      );
+    if (hsAutoMatch) {
+      const digits = hsAutoMatch[1].replace(/[. ]+/g, "");
+      const isUnprefixed = collapsed === hsAutoMatch[1];
+      let isCalendarDate = false;
+      if (isUnprefixed && /^(?:19|20|21)\d{6}$/.test(digits)) {
+        const y = Number(digits.slice(0, 4));
+        const m = Number(digits.slice(4, 6));
+        const d = Number(digits.slice(6, 8));
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        isCalendarDate =
+          dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+      }
+      if (!isCalendarDate) {
+        return { tab: "hs", mode: "hs", query, invoiceDate: "" };
+      }
     }
-    if (/\d{1,3}\/\d{4}\/AL$/i.test(query) || /^an-le-[a-z0-9-]+$/i.test(query)) {
+    if (/\d{1,3}\/\d{4}\/AL$/i.test(collapsed) || /^an-le-[a-z0-9-]+$/i.test(collapsed)) {
       return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
     }
   }

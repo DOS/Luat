@@ -32,7 +32,7 @@ Instant macOS & Windows desktop lookup for Vietnamese laws, Supreme People's Cou
 node --test examples/raycast-extension/test/raycast.test.mjs
 ```
 
-The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and exercises all 4 commands, MST/CCCD validation, fail-closed `HOLD` & `insufficient_evidence` refusal, SSRF & redirect protection, official `anle.toaan.gov.vn` URL filtering, and secret redaction.
+The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and exercises all 5 commands, MST/CCCD & 8-digit HS code validation, fail-closed `HOLD` & `insufficient_evidence` refusal, SSRF & redirect protection, official `anle.toaan.gov.vn` URL filtering, and secret redaction.
 
 ## Run in Raycast (`ray develop`)
 

@@ -511,9 +511,9 @@ export function extractHsCodes(text) {
     if (!HS_8_BARE_RE.test(digits)) {
       continue;
     }
-    // Exclude bare unprefixed compact YYYYMMDD dates (e.g. 20261222) in prose
-    const isBareUnprefixed = raw === digits;
-    if (isBareUnprefixed && isCompactIsoCalendarDate(digits)) {
+    // Exclude unprefixed compact/dotted YYYYMMDD calendar dates (e.g. 20261222, 2026.12.22) in prose
+    const isUnprefixed = raw === match[1];
+    if (isUnprefixed && isCompactIsoCalendarDate(digits)) {
       continue;
     }
     const startPos = getLineCol(start);

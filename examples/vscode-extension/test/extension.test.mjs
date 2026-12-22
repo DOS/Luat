@@ -1079,12 +1079,16 @@ describe("End-to-end offline extension integration against loopback mock server"
     });
     assert.equal(detailRes.mode, "detail");
     assert.equal(detailRes.detail.code, "84713020");
+    assert.ok(host.outputLines.some((l) => l.includes("MFN=0%") && l.includes("EVFTA 0%")));
+    assert.ok(host.outputLines.some((l) => l.includes("[EVFTA]") && l.includes("EUR.1")));
+    assert.ok(host.notifications.info.some((m) => m.includes("MFN: 0%") && m.includes("EVFTA 0%")));
 
     const searchRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupHsTariff", {
       query: "laptop",
     });
     assert.equal(searchRes.mode, "search");
     assert.equal(searchRes.searchResult.items.length, 1);
+    assert.ok(host.outputLines.some((l) => l.includes("8471.30.20") && l.includes("MFN: 0%")));
 
     const calcRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupHsTariff", {
       hsCode: "8471.30.20",

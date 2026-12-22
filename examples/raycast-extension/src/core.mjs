@@ -1692,6 +1692,8 @@ export function formatHsDetailMarkdown(detail) {
       : []),
     `- **MFN Rate:** \`${summary.mfn}\``,
     `- **Best FTA:** ${bestFtaLabel.includes("`") ? bestFtaLabel : `\`${bestFtaLabel}\``}`,
+    ...(detail?.source_doc_uri ? [`- **Decree Provenance:** \`${detail.source_doc_uri}\``] : []),
+    ...(summary.officialUrl ? [`- **Official Source:** [Open decree](${summary.officialUrl})`] : []),
   ];
 
   if (Array.isArray(detail?.breadcrumb) && detail.breadcrumb.length > 0) {

@@ -32,7 +32,7 @@ Tiện ích tra cứu nhanh trên macOS & Windows dành cho Raycast, hỗ trợ 
 node --test examples/raycast-extension/test/raycast.test.mjs
 ```
 
-Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm thử đầy đủ cả 4 lệnh, kiểm tra định dạng MST/CCCD, cơ chế fail-closed `HOLD` & từ chối `insufficient_evidence`, bảo vệ SSRF/redirect, lọc URL `anle.toaan.gov.vn` và ẩn bí mật.
+Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm thử đầy đủ cả 5 lệnh, kiểm tra định dạng MST/CCCD & mã HS 8 số, cơ chế fail-closed `HOLD` & từ chối `insufficient_evidence`, bảo vệ SSRF/redirect, lọc URL `anle.toaan.gov.vn` và ẩn bí mật.
 
 ## Chạy Trực Tiếp Trong Raycast (`ray develop`)
 
