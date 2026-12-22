@@ -1029,6 +1029,24 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     assert.equal(twoCifRes.ok, true);
     assert.equal(capturedBodies[capturedBodies.length - 1].cif_value, 10000);
 
+    // 2g. Reject fail-open CIF headers: "Trị giá CIF (Euro)", "Trị giá CIF (triệu VND)", and "Giá CIF/kg (USD)"
+    for (const badHeader of [
+      "Trị giá CIF (Euro)",
+      "Trị giá CIF (triệu VND)",
+      "Giá CIF/kg (USD)",
+    ]) {
+      const badHdrWb = makeMockWorkbook(["Mã HS", badHeader], [["09012110", 500]]);
+      const badHdrRes = await sandbox.main(
+        badHdrWb.workbook,
+        "runtime-key-123",
+        "hs_tariff_batch",
+        "",
+        "2026-01-01"
+      );
+      assert.equal(badHdrRes.ok, false, `Expected header ${badHeader} to fail closed`);
+      assert.ok(badHdrWb.grid[1][6].includes("không hỗ trợ"));
+    }
+
     // 2c. CIF (USD) header infers USD (requiring exchange rate) and dropped leading-zero digits fail instead of searching
     const usdHeaderWb = makeMockWorkbook(
       ["Mã HS", "CIF (USD)", "Tỷ giá", "Biểu thuế"],

@@ -2350,7 +2350,20 @@ export async function traCuuMaHs({
     };
   }
 
-  const rawItems = Array.isArray(apiRes.data?.items) ? apiRes.data.items : [];
+  const rawItems = apiRes.data?.items;
+  if (!Array.isArray(rawItems)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /hs-codes không hợp lệ (thiếu mảng items).";
+    return {
+      ok: false,
+      status: apiRes.status,
+      hsCode: "",
+      statusVi: "Lỗi phản hồi API",
+      notes: errMsg,
+      summary: errMsg,
+      items: [],
+      disclaimer: NON_ADVICE_DISCLAIMER,
+    };
+  }
   const safeItems = rawItems.map((it) => {
     const rec = it && typeof it === "object" ? it : {};
     return {
@@ -2509,8 +2522,21 @@ export async function chiTietMaHs({
   }
 
   const detail = apiRes.data || {};
-  const rates = Array.isArray(detail.rates)
-    ? detail.rates.map((r) => ({
+  if (typeof detail.code !== "string" || !detail.code.trim() || !Array.isArray(detail.rates)) {
+    const errMsg =
+      "Lỗi phản hồi API: Phản hồi /hs-codes/{code} không hợp lệ (thiếu trường code hoặc mảng rates).";
+    return {
+      ok: false,
+      status: apiRes.status,
+      hsCode: hsCheck.value,
+      statusVi: "Lỗi phản hồi API",
+      notes: errMsg,
+      summary: errMsg,
+      rates: [],
+      disclaimer: NON_ADVICE_DISCLAIMER,
+    };
+  }
+  const rates = detail.rates.map((r) => ({
         regime: escapeSpreadsheetFormula(String(r?.regime ?? "")),
         ratePct: r?.rate_pct ?? null,
         rateText: escapeSpreadsheetFormula(
@@ -2522,8 +2548,7 @@ export async function chiTietMaHs({
         coForm: escapeSpreadsheetFormula(String(r?.co_form ?? "")),
         sourceDocUri: escapeSpreadsheetFormula(String(r?.source_doc_uri ?? "")),
         validRangeText: escapeSpreadsheetFormula(formatValidRange(r?.valid_range)),
-      }))
-    : [];
+      }));
 
   const mfnText = String(
     detail.mfn_rate_text ??

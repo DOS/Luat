@@ -1867,14 +1867,16 @@ async function lookupHsTariffBatch(
     "exchange rate",
   ]);
   const regimeCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["regime", "bieu thue", "fta"]);
-  const hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
+  let hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, [
     "ngay tra cuu",
     "moc ngay",
     "as_of_date",
     "as of date",
     "as_of",
-    "ngay",
   ]);
+  if (hsDateCol < 0) {
+    hsDateCol = findColumnIndexFromPool_(ctx.headers, paramPool, ["ngay"], true);
+  }
 
   const cifHeaderRaw = cifCol >= 0 ? String(ctx.headers[cifCol] ?? "") : "";
   const headerCurrency = detectCurrencyHint_(cifHeaderRaw, true);
@@ -3111,22 +3113,39 @@ function detectCurrencyHint_(
     return "UNSUPPORTED";
   }
 
-  // Fail-closed on parenthesized 3-letter currency qualifiers in headers (e.g. "CIF (TWD)", "CIF (INR)")
-  // and on any alphabetic currency code in numeric CIF cell text other than USD/VND.
+  const hasUsd =
+    /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(norm) ||
+    /(?:^|[^a-z])us\$/i.test(raw) ||
+    /(?:^|[^a-z$])\$(?!\$)/i.test(raw);
+  const hasVnd =
+    /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(norm) ||
+    /(?:^|[^a-z0-9])d(?:$|[^a-z0-9])/.test(norm) ||
+    raw.indexOf("₫") !== -1;
+
   if (isHeader) {
-    const parenMatches = raw.match(/\(([A-Za-z]{3})\)/g) || [];
-    for (const m of parenMatches) {
-      const code = m.slice(1, -1).toUpperCase();
-      if (code !== "USD" && code !== "VND") {
+    // Reject per-unit markers (e.g. "/kg", "/unit", "/cai") except currency slash pairs like "USD/VND".
+    if (/\/(?!(?:\s*(?:usd|vnd)\b))[a-z0-9]+/i.test(norm)) {
+      return "UNSUPPORTED";
+    }
+    // Fail-closed strict allowlist: every word in the CIF header must be a known CIF/USD/VND token.
+    // Rejects unknown currencies ("Euro", "TWD"), scale multipliers ("triệu", "nghìn", "million"), and unit qualifiers.
+    const allowedHeaderTokens = new Set([
+      "tri",
+      "gia",
+      "cif",
+      "value",
+      "total",
+      "tong",
+      "usd",
+      "us",
+      "vnd",
+      "d",
+    ]);
+    const headerTokens = norm.match(/[a-z0-9]+/g) || [];
+    for (const tok of headerTokens) {
+      if (!allowedHeaderTokens.has(tok)) {
         return "UNSUPPORTED";
       }
-    }
-    const knownUnsupportedCode =
-      /(?:^|[^a-z0-9])(?:eur|jpy|cny|rmb|gbp|krw|sgd|aud|cad|chf|hkd|thb|twd|inr|myr|nzd|idr|php)(?:$|[^a-z0-9])/.test(
-        norm
-      );
-    if (knownUnsupportedCode) {
-      return "UNSUPPORTED";
     }
   } else {
     const alphaTokens = norm.match(/[a-z]+/g) || [];
@@ -3137,11 +3156,6 @@ function detectCurrencyHint_(
     }
   }
 
-  const hasUsd =
-    /(?:^|[^a-z0-9])usd(?:$|[^a-z0-9])/.test(norm) ||
-    /(?:^|[^a-z])us\$/i.test(raw) ||
-    /(?:^|[^a-z$])\$(?!\$)/i.test(raw);
-  const hasVnd = /(?:^|[^a-z0-9])vnd(?:$|[^a-z0-9])/.test(norm) || raw.indexOf("₫") !== -1;
   if (hasUsd && hasVnd) {
     return "AMBIGUOUS";
   }
