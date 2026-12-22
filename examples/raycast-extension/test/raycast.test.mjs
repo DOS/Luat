@@ -18,6 +18,7 @@ import {
   isAllowedBaseUrl,
   isOfficialAnLeUrl,
   lookupHsTariffCommand,
+  parsePlainPositiveNumber,
   redactSecrets,
   searchHsCodesCommand,
   searchLawsCommand,
@@ -909,6 +910,14 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
     assert.equal(detectHsCode8("0101234567"), null);
     assert.equal(detectHsCode8("0101234567-001"), null);
     assert.equal(detectHsCode8("001090012345"), null);
+
+    // Rejects Vietnamese dot-grouped thousand-separator numbers (prevents 1000x miscalculation)
+    assert.equal(parsePlainPositiveNumber(""), undefined);
+    assert.equal(parsePlainPositiveNumber("25400"), 25400);
+    assert.equal(parsePlainPositiveNumber("25400.5"), 25400.5);
+    assert.throws(() => parsePlainPositiveNumber("25.400", "exchangeRateVnd"), /thousand separators/);
+    assert.throws(() => parsePlainPositiveNumber("100.000", "cifValue"), /thousand separators/);
+    assert.throws(() => parsePlainPositiveNumber("100.000.000", "cifValue"), /thousand separators/);
   });
 
   it("auto-routes search, detail, and USD landed-cost calculation with bilingual disclaimers", async () => {

@@ -244,8 +244,17 @@ export function formatHsHoverMarkdown(hsInfo, detail = null) {
     for (const rate of detail.rates.slice(0, 6)) {
       const val =
         typeof rate.rate_pct === "number" ? `${rate.rate_pct}%` : rate.rate_text ?? "N/A";
+      const quotaParts = [];
+      if (typeof rate.in_quota_rate_pct === "number" && Number.isFinite(rate.in_quota_rate_pct)) {
+        quotaParts.push(`in-quota \`${rate.in_quota_rate_pct}%\``);
+      }
+      if (typeof rate.out_quota_rate_pct === "number" && Number.isFinite(rate.out_quota_rate_pct)) {
+        quotaParts.push(`out-quota \`${rate.out_quota_rate_pct}%\``);
+      }
+      const quota = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
       const co = rate.co_form ? ` (C/O: \`${rate.co_form}\`)` : "";
-      lines.push(`- \`${rate.regime}\`: \`${val}\`${co}`);
+      const notes = typeof rate.notes === "string" && rate.notes.trim() ? ` — ${rate.notes.trim()}` : "";
+      lines.push(`- \`${rate.regime}\`: \`${val}\`${quota}${co}${notes}`);
     }
   }
 
@@ -826,7 +835,11 @@ export async function activate(context, vscodeApi = null, options = {}) {
             rawInput = detected8;
           } else {
             const inlineCodes = extractHsCodes(selText);
-            rawInput = inlineCodes.length > 0 ? inlineCodes[0].code : selText;
+            if (inlineCodes.length > 0) {
+              rawInput = inlineCodes[0].code;
+            } else if (selText.length <= 200) {
+              rawInput = selText;
+            }
           }
         }
 

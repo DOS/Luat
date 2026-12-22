@@ -22,6 +22,7 @@ import {
   detectVbhnConsolidation,
   classifyRiskBanner,
   mapPendingLookupToTab,
+  parsePlainPositiveNumber,
   redactDisplayText,
   createSafeExternalLink,
   renderResultsToContainer,
@@ -561,5 +562,14 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     );
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.hsDisclaimerBody));
     assert.ok(container.textContent.includes("110,000,000 VND"));
+
+    // Rejects Vietnamese dot-grouped thousand-separator numbers (prevents 1000x miscalculation)
+    assert.deepEqual(parsePlainPositiveNumber(""), { ok: true, value: undefined });
+    assert.deepEqual(parsePlainPositiveNumber("25400"), { ok: true, value: 25400 });
+    assert.deepEqual(parsePlainPositiveNumber("25400.5"), { ok: true, value: 25400.5 });
+    assert.equal(parsePlainPositiveNumber("25.400").ok, false);
+    assert.equal(parsePlainPositiveNumber("100.000").ok, false);
+    assert.equal(parsePlainPositiveNumber("100.000.000").ok, false);
+    assert.equal(parsePlainPositiveNumber("100,000,000").ok, false);
   });
 });

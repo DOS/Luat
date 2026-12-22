@@ -33,6 +33,7 @@ import {
   checkVendorRiskCommand,
   getPrecedentDetailCommand,
   lookupHsTariffCommand,
+  parsePlainPositiveNumber,
   redactSecrets,
   searchLawsCommand,
   searchPrecedentsCommand,
@@ -502,12 +503,11 @@ export function LookupHsTariffCommand() {
     setIsLoading(true);
     const prefs = readPrefs();
     try {
-      const cifValue =
-        values.cifValue && values.cifValue.trim() ? Number(values.cifValue.trim()) : undefined;
-      const exchangeRateVnd =
-        values.exchangeRateVnd && values.exchangeRateVnd.trim()
-          ? Number(values.exchangeRateVnd.trim())
-          : undefined;
+      const cifValue = parsePlainPositiveNumber(values.cifValue, "cifValue");
+      const exchangeRateVnd = parsePlainPositiveNumber(
+        values.exchangeRateVnd,
+        "exchangeRateVnd"
+      );
       const result = await lookupHsTariffCommand(prefs, {
         query: values.query,
         regime: values.regime?.trim() || undefined,

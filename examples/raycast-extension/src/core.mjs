@@ -1598,6 +1598,32 @@ function formatHsRateText(ratePct, rateText) {
   return "N/A";
 }
 
+const VIETNAMESE_DOT_GROUPED_RE = /^\d{1,3}(?:\.\d{3})+$/;
+
+/**
+ * Parses a plain positive number string, rejecting thousand-separator grouping
+ * (including Vietnamese dot-grouped values such as `25.400`, `100.000`, `100.000.000`).
+ */
+export function parsePlainPositiveNumber(raw, fieldName = "number") {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (VIETNAMESE_DOT_GROUPED_RE.test(trimmed) || !/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    throw new Error(
+      `Invalid ${fieldName}: enter a plain positive number without thousand separators (e.g. 25400 instead of 25.400).`
+    );
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid ${fieldName}: must be a positive finite number.`);
+  }
+  return num;
+}
+
 function hsDisclaimerLines() {
   return [
     "",
@@ -1681,9 +1707,18 @@ export function formatHsDetailMarkdown(detail) {
     lines.push("", "## Applicable Tariff Rates (MFN / FTA / VAT / SCT)", "");
     for (const r of detail.rates) {
       const rateStr = formatHsRateText(r.rate_pct, r.rate_text);
+      const quotaParts = [];
+      if (typeof r.in_quota_rate_pct === "number" && Number.isFinite(r.in_quota_rate_pct)) {
+        quotaParts.push(`in-quota \`${r.in_quota_rate_pct}%\``);
+      }
+      if (typeof r.out_quota_rate_pct === "number" && Number.isFinite(r.out_quota_rate_pct)) {
+        quotaParts.push(`out-quota \`${r.out_quota_rate_pct}%\``);
+      }
+      const quotaPart = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
       const coPart = r.co_form ? ` · C/O: \`${r.co_form}\`` : "";
       const docPart = r.source_doc_uri ? ` · \`${r.source_doc_uri}\`` : "";
-      lines.push(`- **${r.regime}:** \`${rateStr}\`${coPart}${docPart}`);
+      const notesPart = typeof r.notes === "string" && r.notes.trim() ? ` — ${escapeMarkdownText(r.notes.trim())}` : "";
+      lines.push(`- **${r.regime}:** \`${rateStr}\`${quotaPart}${coPart}${docPart}${notesPart}`);
     }
   }
 

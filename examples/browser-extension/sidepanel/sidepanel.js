@@ -975,6 +975,33 @@ function formatRateValue(ratePct, rateText) {
   return "N/A";
 }
 
+const VIETNAMESE_DOT_GROUPED_RE = /^\d{1,3}(?:\.\d{3})+$/;
+
+/**
+ * Parses a plain positive number string, rejecting thousand-separator grouping
+ * (including Vietnamese dot-grouped numbers like `25.400`, `100.000`, `100.000.000`).
+ */
+export function parsePlainPositiveNumber(raw) {
+  if (typeof raw !== "string") {
+    return { ok: false, value: undefined };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: undefined };
+  }
+  if (
+    VIETNAMESE_DOT_GROUPED_RE.test(trimmed) ||
+    !/^\d+(?:\.\d+)?$/.test(trimmed)
+  ) {
+    return { ok: false, value: Number.NaN };
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    return { ok: false, value: Number.NaN };
+  }
+  return { ok: true, value: num };
+}
+
 function renderHsDisclaimer(doc, dict) {
   const box = createEl(doc, "div", "notice-box");
   box.setAttribute("role", "note");
@@ -1136,14 +1163,23 @@ function renderHsResults(doc, container, data, dict) {
       for (const rate of data.rates) {
         if (!rate || typeof rate !== "object") continue;
         const rateStr = formatRateValue(rate.rate_pct, rate.rate_text);
+        const quotaParts = [];
+        if (typeof rate.in_quota_rate_pct === "number" && Number.isFinite(rate.in_quota_rate_pct)) {
+          quotaParts.push(`in-quota ${rate.in_quota_rate_pct}%`);
+        }
+        if (typeof rate.out_quota_rate_pct === "number" && Number.isFinite(rate.out_quota_rate_pct)) {
+          quotaParts.push(`out-quota ${rate.out_quota_rate_pct}%`);
+        }
+        const quotaPart = quotaParts.length > 0 ? ` [${quotaParts.join(" / ")}]` : "";
         const coPart = rate.co_form ? ` (${dict.hsCoFormPrefix}${rate.co_form})` : "";
         const uriPart = rate.source_doc_uri ? ` · ${rate.source_doc_uri}` : "";
+        const notesPart = typeof rate.notes === "string" && rate.notes.trim() ? ` — ${rate.notes.trim()}` : "";
         rateList.appendChild(
           createEl(
             doc,
             "li",
             "",
-            redactDisplayText(`${String(rate.regime ?? "RATE")}: ${rateStr}${coPart}${uriPart}`)
+            redactDisplayText(`${String(rate.regime ?? "RATE")}: ${rateStr}${quotaPart}${coPart}${uriPart}${notesPart}`)
           )
         );
       }
@@ -1540,18 +1576,14 @@ async function initSidePanel() {
         setStatus(dict.hsInvalidNumber, "error");
         return;
       }
-      const rawCif = cifInput?.value.trim() ?? "";
-      const rawFx = fxInput?.value.trim() ?? "";
-      const cifValue = rawCif !== "" ? Number(rawCif) : undefined;
-      const exchangeRateVnd = rawFx !== "" ? Number(rawFx) : undefined;
-      if (cifValue !== undefined && (!Number.isFinite(cifValue) || cifValue <= 0)) {
+      const parsedCif = parsePlainPositiveNumber(cifInput?.value ?? "");
+      const parsedFx = parsePlainPositiveNumber(fxInput?.value ?? "");
+      if (!parsedCif.ok || !parsedFx.ok) {
         setStatus(dict.hsInvalidNumber, "error");
         return;
       }
-      if (exchangeRateVnd !== undefined && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0)) {
-        setStatus(dict.hsInvalidNumber, "error");
-        return;
-      }
+      const cifValue = parsedCif.value;
+      const exchangeRateVnd = parsedFx.value;
       if (cifValue !== undefined && currency === "USD" && exchangeRateVnd === undefined) {
         setStatus(dict.hsUsdFxRequired, "error");
         return;
