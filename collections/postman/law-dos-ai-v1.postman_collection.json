@@ -1552,7 +1552,7 @@
     },
     {
       "name": "Scenarios",
-      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, and Business Risk & invoice vendor audit).",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, and Import/Export HS Code & FTA Tariff comparison).",
       "item": [
         {
           "name": "Scenario 1 — VAT & Tax Rate Transitions 2025 → 2026 (Thuế GTGT)",
@@ -2331,6 +2331,216 @@
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp kiểm tra hóa đơn Q1/2026\"\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Scenario 6 — Import/Export HS Code & FTA Tariff Comparison (Mã HS & Thuế quan FTA)",
+          "description": "End-to-end Vietnam import/export customs tariff workflow: search HS nomenclature codes, inspect 8-digit HS detail & preferential FTA rates (MFN, EVFTA, ATIGA, CPTPP), calculate deterministic import duty, SCT, VAT, and VND landed cost under EVFTA vs MFN, and verify statutory Decree 26/2023/NĐ-CP provenance. Not legal advice, not tax advice, and not professional advice.",
+          "item": [
+            {
+              "name": "01. Search HS Codes (Coffee — Chapter 09)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/hs-codes?q=cà phê&chapter=09&level=8&as_of=2026-01-01&page=1&limit=10",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "hs-codes"
+                  ],
+                  "query": [
+                    {
+                      "key": "q",
+                      "value": "cà phê",
+                      "disabled": false,
+                      "description": "Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars)."
+                    },
+                    {
+                      "key": "chapter",
+                      "value": "09",
+                      "disabled": false,
+                      "description": "2-digit HS chapter filter (00..99, e.g., \"09\" for coffee/tea, \"84\" for machinery)."
+                    },
+                    {
+                      "key": "level",
+                      "value": "8",
+                      "disabled": false,
+                      "description": "HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line)."
+                    },
+                    {
+                      "key": "regime",
+                      "value": "EVFTA",
+                      "disabled": true,
+                      "description": "Filter HS codes with active rates under a specific tariff regime (21 canonical regimes)."
+                    },
+                    {
+                      "key": "as_of",
+                      "value": "2026-01-01",
+                      "disabled": false,
+                      "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+                    },
+                    {
+                      "key": "as_of_date",
+                      "value": "2026-01-01",
+                      "disabled": true,
+                      "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "disabled": false,
+                      "description": "1-based page number (1..200)."
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10",
+                      "disabled": false,
+                      "description": "Maximum items per page (1..50)."
+                    }
+                  ]
+                },
+                "description": "Step 1/4 (Mã HS & Thuế quan FTA): Search Vietnam 8-digit HS nomenclature codes for roasted coffee (Chapter 09) as of 2026-01-01 to identify candidate HS codes and MFN/best-FTA tariff highlights.\n\nSearch Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries\n\nSearch Vietnam's official HS nomenclature (2/4/6/8-digit codes from Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff rate highlights across 21 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes). Free-read tier (AccessFreeRead).\n\nOperation ID: searchHsCodes\nAccess: Free & Paid tiers"
+              },
+              "response": []
+            },
+            {
+              "name": "02. Get HS Code Detail & FTA Rates (09012110)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/hs-codes/:code?as_of=2026-01-01",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "hs-codes",
+                    ":code"
+                  ],
+                  "variable": [
+                    {
+                      "key": "code",
+                      "value": "09012110",
+                      "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., 09012110 or 0901.21.10)."
+                    }
+                  ],
+                  "query": [
+                    {
+                      "key": "regime",
+                      "value": "EVFTA",
+                      "disabled": true,
+                      "description": "Optional tariff regime filter (21 canonical regimes)."
+                    },
+                    {
+                      "key": "as_of",
+                      "value": "2026-01-01",
+                      "disabled": false,
+                      "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+                    },
+                    {
+                      "key": "as_of_date",
+                      "value": "2026-01-01",
+                      "disabled": true,
+                      "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+                    }
+                  ]
+                },
+                "description": "Step 2/4 (Mã HS & Thuế quan FTA): Fetch full HS 09012110 hierarchy breadcrumb, child subheadings, and active MFN, EVFTA, ATIGA, VAT, and SCT rates with C/O form metadata as of 2026-01-01.\n\nFetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates\n\nRetrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).\n\nOperation ID: getHsCodeDetail\nAccess: Free & Paid tiers"
+              },
+              "response": []
+            },
+            {
+              "name": "03. Calculate Import Duty, SCT & VAT (EVFTA vs MFN Landed Cost)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/hs-codes/calculate",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "hs-codes",
+                    "calculate"
+                  ]
+                },
+                "description": "Step 3/4 (Mã HS & Thuế quan FTA): Calculate deterministic Vietnam import duty, SCT, VAT, and VND landed cost for HS 09012110 (CIF 10,000 USD at 25,500 VND/USD) under EVFTA — switch regime to MFN or ATIGA to compare preferential savings. Not legal advice, not tax advice, and not professional advice.\n\nDeterministic Vietnam import duty, SCT, and VAT estimator with statutory Decree provenance\n\nCalculate deterministic Vietnam import duty, Special Consumption Tax (SCT), VAT, total tax, and landed cost in VND from CIF value, HS code, tariff regime, and point-in-time date, with statutory Decree provenance and C/O form metadata. Free-read tier (AccessFreeRead).\n\nOperation ID: calculateHsTariff\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"hs_code\": \"09012110\",\n  \"cif_value\": 10000,\n  \"currency\": \"USD\",\n  \"exchange_rate_vnd\": 25500,\n  \"regime\": \"EVFTA\",\n  \"as_of\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Verify Statutory Tariff Decree Citation (26/2023/ND-CP)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/citations/verify",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "citations",
+                    "verify"
+                  ]
+                },
+                "description": "Step 4/4 (Mã HS & Thuế quan FTA): Anti-hallucination citation verification for Vietnam's Preferential Import Tariff Schedule under Decree 26/2023/NĐ-CP as of 2026-01-01.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"claim_text\": \"Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi, Danh mục hàng hóa và mức thuế tuyệt đối, thuế hỗn hợp, thuế nhập khẩu ngoài hạn ngạch thuế quan được ban hành kèm theo Nghị định 26/2023/NĐ-CP.\",\n  \"cited_doc_number\": \"26/2023/NĐ-CP\",\n  \"cited_article\": \"Điều 1\",\n  \"as_of_date\": \"2026-01-01\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"

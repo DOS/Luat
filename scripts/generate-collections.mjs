@@ -526,7 +526,7 @@ export const SCENARIOS_GROUP = {
   name: "Scenarios",
   seq: 7,
   description:
-    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, and Business Risk & invoice vendor audit).",
+    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, and Import/Export HS Code & FTA Tariff comparison).",
 };
 
 export const SCENARIO_PACKS = [
@@ -809,6 +809,73 @@ export const SCENARIO_PACKS = [
               label: "Nhà cung cấp kiểm tra hóa đơn Q1/2026",
             },
           ],
+        },
+      },
+    ],
+  },
+  {
+    key: "import-export-hs-fta-tariff",
+    dirSlug: "06-import-export-hs-fta-tariff",
+    seq: 6,
+    name: "Scenario 6 — Import/Export HS Code & FTA Tariff Comparison (Mã HS & Thuế quan FTA)",
+    description:
+      "End-to-end Vietnam import/export customs tariff workflow: search HS nomenclature codes, inspect 8-digit HS detail & preferential FTA rates (MFN, EVFTA, ATIGA, CPTPP), calculate deterministic import duty, SCT, VAT, and VND landed cost under EVFTA vs MFN, and verify statutory Decree 26/2023/NĐ-CP provenance. Not legal advice, not tax advice, and not professional advice.",
+    steps: [
+      {
+        operationId: "searchHsCodes",
+        slug: "01-search-hs-codes",
+        displayName: "01. Search HS Codes (Coffee — Chapter 09)",
+        note: "Step 1/4 (Mã HS & Thuế quan FTA): Search Vietnam 8-digit HS nomenclature codes for roasted coffee (Chapter 09) as of 2026-01-01 to identify candidate HS codes and MFN/best-FTA tariff highlights.",
+        queryOverrides: {
+          q: { value: "cà phê", enabled: true },
+          chapter: { value: "09", enabled: true },
+          level: { value: "8", enabled: true },
+          regime: { value: "EVFTA", enabled: false },
+          as_of: { value: "2026-01-01", enabled: true },
+          as_of_date: { value: "2026-01-01", enabled: false },
+          page: { value: "1", enabled: true },
+          limit: { value: "10", enabled: true },
+        },
+      },
+      {
+        operationId: "getHsCodeDetail",
+        slug: "02-get-hs-code-detail",
+        displayName: "02. Get HS Code Detail & FTA Rates (09012110)",
+        note: "Step 2/4 (Mã HS & Thuế quan FTA): Fetch full HS 09012110 hierarchy breadcrumb, child subheadings, and active MFN, EVFTA, ATIGA, VAT, and SCT rates with C/O form metadata as of 2026-01-01.",
+        pathOverrides: {
+          code: "09012110",
+        },
+        queryOverrides: {
+          regime: { value: "EVFTA", enabled: false },
+          as_of: { value: "2026-01-01", enabled: true },
+          as_of_date: { value: "2026-01-01", enabled: false },
+        },
+      },
+      {
+        operationId: "calculateHsTariff",
+        slug: "03-calculate-hs-tariff",
+        displayName: "03. Calculate Import Duty, SCT & VAT (EVFTA vs MFN Landed Cost)",
+        note: "Step 3/4 (Mã HS & Thuế quan FTA): Calculate deterministic Vietnam import duty, SCT, VAT, and VND landed cost for HS 09012110 (CIF 10,000 USD at 25,500 VND/USD) under EVFTA — switch regime to MFN or ATIGA to compare preferential savings. Not legal advice, not tax advice, and not professional advice.",
+        bodyOverride: {
+          hs_code: "09012110",
+          cif_value: 10000,
+          currency: "USD",
+          exchange_rate_vnd: 25500,
+          regime: "EVFTA",
+          as_of: "2026-01-01",
+        },
+      },
+      {
+        operationId: "verifyCitation",
+        slug: "04-verify-tariff-decree-citation",
+        displayName: "04. Verify Statutory Tariff Decree Citation (26/2023/ND-CP)",
+        note: "Step 4/4 (Mã HS & Thuế quan FTA): Anti-hallucination citation verification for Vietnam's Preferential Import Tariff Schedule under Decree 26/2023/NĐ-CP as of 2026-01-01.",
+        bodyOverride: {
+          claim_text:
+            "Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi, Danh mục hàng hóa và mức thuế tuyệt đối, thuế hỗn hợp, thuế nhập khẩu ngoài hạn ngạch thuế quan được ban hành kèm theo Nghị định 26/2023/NĐ-CP.",
+          cited_doc_number: "26/2023/NĐ-CP",
+          cited_article: "Điều 1",
+          as_of_date: "2026-01-01",
         },
       },
     ],
@@ -1784,9 +1851,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   if (operations.length !== 36) {
     errors.push(`Expected 36 total operations (35 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
-  if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
+  if (scenarios.length !== 6 || expectedScenarioRequestCount !== 24) {
     errors.push(
-      `Expected 5 scenario packs with 20 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
+      `Expected 6 scenario packs with 24 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
     );
   }
 

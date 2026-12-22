@@ -15,6 +15,11 @@ Tra cứu, kiểm tra hiệu lực theo thời điểm và xác minh trích dẫ
 | `=LUAT_XAC_MINH(citation, asOfDate)` | `citation` (bắt buộc, vd `"Điều 10 Nghị định 123/2020/NĐ-CP"` hoặc Canonical URI), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `POST /v1/law/citations/verify` để kiểm tra văn bản/điều khoản có tồn tại, còn hiệu lực và hỗ trợ nhận định hay không, kèm Canonical URI và link nguồn chính thức. |
 | `=DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate)` | `query` (tùy chọn từ khóa/mã mẫu), `sourceType` (tùy chọn: `"all"`, `"curated_contract"`, `"procedure"`, `"appendix"`), `domain` (tùy chọn lĩnh vực), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `GET /v1/law/templates` để tra cứu biểu mẫu nhà nước `.gov.vn` và hợp đồng mẫu `.docx`, trả về bảng chống tiêm công thức gồm `id`, `title`, `form_code`, `source_type`, `effectiveness_status` và liên kết tải `.gov.vn`/`vbpl.vn`/`quochoi.vn` hoặc `.docx` đã xác thực. |
 | `=DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate)` | `curatedId` (bắt buộc dạng `curated:<slug>`, dài 9..128 ký tự, vd `"curated:hdld-xac-dinh-thoi-han"`), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `GET /v1/law/templates/{id}` cho hợp đồng mẫu biên soạn, trả về tiêu đề, ngôn ngữ (`vi`/`vi-en`), tóm tắt biến cần điền (`placeholders`), lưu ý tuân thủ (`compliance_notes`) và URL tải `.docx` gắn cứng nguồn `https://api.dos.ai`. |
+| `=DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit)` | `query` (tùy chọn từ khóa/tiền tố mã HS), `chapter` (tùy chọn chương 2 chữ số vd `"09"`), `regime` (tùy chọn 21 biểu thuế chuẩn vd `"EVFTA"`), `asOfDate` (tùy chọn `YYYY-MM-DD`), `limit` (tùy chọn `1..50`, mặc định `10`) | Gọi `GET /v1/law/hs-codes` để tra cứu mã HS Việt Nam, thuế MFN, FTA ưu đãi nhất, mẫu C/O và nguồn Nghị định/Thông tư. |
+| `=DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate)` | `hsCode` (bắt buộc mã HS 2/4/6/8 chữ số vd `"09012110"` hoặc `"0901.21.10"`, kiểm tra qua `normalizeHsCodeInput`), `regime` (tùy chọn), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `GET /v1/law/hs-codes/{code}` để xem chi tiết mã HS và toàn bộ thuế suất MFN, VAT, SCT, các hiệp định FTA kèm mẫu C/O và hiệu lực. |
+| `=DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regime, asOfDate)` | `hsCode` (bắt buộc mã HS 2/4/6/8 chữ số), `cifValue` (bắt buộc `> 0`), `currency` (`"VND"` mặc định hoặc `"USD"`), `exchangeRateVnd` (**bắt buộc `> 0` khi `currency="USD"`**), `regime` (mặc định `"MFN"`, vd `"EVFTA"`, `"ATIGA"`), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `POST /v1/law/hs-codes/calculate` để ước tính tất định thuế nhập khẩu, thuế TTĐB (SCT), thuế GTGT (VAT), tổng thuế và giá vốn nhập khẩu (Landed Cost VND). |
+
+> **Miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn (*Not legal advice, not tax advice, and not professional advice*). Luôn đối chiếu phân loại mã HS, điều kiện C/O và tờ khai hải quan với đại lý hải quan hoặc cơ quan Hải quan Việt Nam.
 
 ---
 
@@ -42,6 +47,9 @@ Tra cứu, kiểm tra hiệu lực theo thời điểm và xác minh trích dẫ
    - Ô `D2`: `=LUAT_XAC_MINH("Điều 10 Nghị định 123/2020/NĐ-CP")`
    - Ô `A5`: `=DOS_LAW_TEMPLATES("hợp đồng lao động", "curated_contract", "labor", "2026-07-01")`
    - Ô `A15`: `=DOS_LAW_CONTRACT_DOCX("curated:hdld-xac-dinh-thoi-han", "2026-07-01")`
+   - Ô `A25`: `=DOS_LAW_HS_SEARCH("cà phê", "09", "EVFTA", "2026-01-01", 10)`
+   - Ô `A38`: `=DOS_LAW_HS_DETAIL("0901.21.10", "", "2026-01-01")`
+   - Ô `A52`: `=DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", 25500, "EVFTA", "2026-01-01")`
 
 ---
 

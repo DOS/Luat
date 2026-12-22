@@ -1,0 +1,40 @@
+meta {
+  name: 02. Get HS Code Detail & FTA Rates (09012110)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/hs-codes/:code
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~regime: EVFTA
+  as_of: 2026-01-01
+  ~as_of_date: 2026-01-01
+}
+
+params:path {
+  code: 09012110
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 2/4 (Mã HS & Thuế quan FTA): Fetch full HS 09012110 hierarchy breadcrumb, child subheadings, and active MFN, EVFTA, ATIGA, VAT, and SCT rates with C/O form metadata as of 2026-01-01.
+
+  Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates
+
+  Retrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).
+
+  Operation ID: getHsCodeDetail
+  Access: Free & Paid tiers
+}
