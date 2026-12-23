@@ -225,6 +225,22 @@ export function renderHomePage(options: HomePageOptions = {}): string {
           <button type="submit">Check Risk</button>
         </form>
       </section>
+      <section class="card">
+        <h2>6. HS Code &amp; FTA Tariff</h2>
+        <form id="hs-form">
+          <input name="q" placeholder="e.g. 847130 or laptop" />
+          <input name="regime" placeholder="regime (optional, e.g. EVFTA, MFN)" />
+          <button type="submit">Search HS Codes</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>7. TTHC Administrative Procedures</h2>
+        <form id="procedures-form">
+          <input name="q" placeholder="e.g. thành lập doanh nghiệp" />
+          <input name="level" placeholder="level (ministry, province, ward)" />
+          <button type="submit">Search Procedures</button>
+        </form>
+      </section>
     </div>
     <pre id="output">Submit a form above to call /api/law/* server routes.</pre>
   </main>
@@ -319,6 +335,21 @@ export function renderClientScript(): string {
     } catch (err) {
       output.textContent = "Request failed: " + (err && err.message ? err.message : String(err));
     }
+  });
+  document.getElementById("hs-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const params = new URLSearchParams();
+    for (const [k, v] of fd.entries()) if (String(v).trim()) params.set(k, String(v).trim());
+    runGet("/api/law/hs-codes?" + params.toString());
+  });
+
+  document.getElementById("procedures-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const params = new URLSearchParams();
+    for (const [k, v] of fd.entries()) if (String(v).trim()) params.set(k, String(v).trim());
+    runGet("/api/law/procedures?" + params.toString());
   });
 })();
 `;

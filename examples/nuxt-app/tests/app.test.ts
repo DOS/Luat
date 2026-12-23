@@ -367,6 +367,178 @@ describe("nuxt-dos-law-app integration suite", () => {
           });
         }
 
+        // 7. GET /v1/law/hs-codes
+        if (req.method === "GET" && pathname === "/v1/law/hs-codes") {
+          return sendJson(200, {
+            items: [
+              {
+                code: "84713020",
+                chapter: "84",
+                level: 8,
+                description_vi: "Máy tính xách tay",
+                description_en: "Laptops including notebooks",
+                mfn_rate_pct: 0,
+                best_fta_regime: "EVFTA",
+                best_fta_rate_pct: 0,
+                source_url: "https://customs.gov.vn/tariff/84713020",
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 20,
+          });
+        }
+
+        // 8. POST /v1/law/hs-codes/calculate
+        if (req.method === "POST" && pathname === "/v1/law/hs-codes/calculate") {
+          const rawBody = await readNodeBody(req);
+          const parsed = JSON.parse(rawBody) as {
+            hs_code: string;
+            cif_value: number;
+            currency?: string;
+            exchange_rate_vnd?: number;
+            regime?: string;
+          };
+          const currency = parsed.currency ?? "VND";
+          const cifVnd =
+            currency === "USD"
+              ? parsed.cif_value * (parsed.exchange_rate_vnd ?? 25000)
+              : parsed.cif_value;
+          return sendJson(200, {
+            hs_code: parsed.hs_code,
+            regime: parsed.regime ?? "MFN",
+            currency,
+            cif_value: parsed.cif_value,
+            cif_vnd: cifVnd,
+            import_duty_rate_pct: parsed.regime === "EVFTA" ? 0 : 5,
+            import_duty_vnd: parsed.regime === "EVFTA" ? 0 : Math.round(cifVnd * 0.05),
+            vat_rate_pct: 10,
+            vat_vnd: Math.round(cifVnd * 0.1),
+            total_tax_vnd: Math.round(cifVnd * (parsed.regime === "EVFTA" ? 0.1 : 0.15)),
+          });
+        }
+
+        // 9. GET /v1/law/procedures
+        if (req.method === "GET" && pathname === "/v1/law/procedures") {
+          return sendJson(200, {
+            items: [
+              {
+                id: "proc-1",
+                dvcqg_id: "2002043",
+                procedure_code: "2.002043",
+                slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                name: "Đăng ký thành lập công ty cổ phần",
+                formality_type: "TTHC",
+                state: "active",
+                decision_number: "1234/QĐ-BKHĐT",
+                decision_date: "2024-01-10",
+                publication_date: "2024-01-15",
+                promulgating_agency_code: "BKHDT",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                executing_agencies: "Sở Kế hoạch và Đầu tư",
+                is_ministry: false,
+                is_province: true,
+                is_ward: false,
+                is_other_agency: false,
+                is_full_process: true,
+                is_non_territorial: false,
+                is_offline_only: false,
+                categories: ["doanh-nghiep"],
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                source_updated_at: "2026-01-10T00:00:00Z",
+                legal_basis_count: 2,
+                linked_legal_basis_count: 2,
+                has_drift_alert: false,
+              },
+              {
+                id: "proc-2",
+                dvcqg_id: "2002044",
+                procedure_code: "2.002044",
+                slug: "2-002044-spoofed-url",
+                name: "Thủ tục URL không hợp lệ",
+                formality_type: "TTHC",
+                state: "active",
+                decision_number: null,
+                decision_date: null,
+                publication_date: null,
+                promulgating_agency_code: null,
+                promulgating_agency_name: null,
+                executing_agencies: null,
+                is_ministry: true,
+                is_province: false,
+                is_ward: false,
+                is_other_agency: false,
+                is_full_process: false,
+                is_non_territorial: false,
+                is_offline_only: false,
+                categories: [],
+                source_url: "https://evil.example/fake",
+                source_updated_at: null,
+                legal_basis_count: 0,
+                linked_legal_basis_count: 0,
+                has_drift_alert: false,
+              },
+            ],
+            pagination: { page: 1, page_size: 20, total_items: 2, total_pages: 1 },
+            filters: {
+              q: parsedUrl.searchParams.get("q"),
+              level: parsedUrl.searchParams.get("level"),
+              agency_code: null,
+              category: null,
+              full_process: null,
+            },
+          });
+        }
+
+        // 10. GET /v1/law/procedures/:codeOrSlug
+        if (req.method === "GET" && pathname.startsWith("/v1/law/procedures/")) {
+          const codeOrSlug = decodeURIComponent(pathname.slice("/v1/law/procedures/".length));
+          const isSpoofed = codeOrSlug === "2.002044";
+          return sendJson(200, {
+            id: "proc-1",
+            dvcqg_id: "2002043",
+            procedure_code: isSpoofed ? "2.002044" : "2.002043",
+            slug: codeOrSlug,
+            name: "Đăng ký thành lập công ty cổ phần",
+            formality_type: "TTHC",
+            state: "active",
+            decision_number: "1234/QĐ-BKHĐT",
+            decision_date: "2024-01-10",
+            publication_date: "2024-01-15",
+            promulgating_agency_code: "BKHDT",
+            promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+            executing_agencies: "Sở Kế hoạch và Đầu tư",
+            is_ministry: false,
+            is_province: true,
+            is_ward: false,
+            is_other_agency: false,
+            is_full_process: true,
+            is_non_territorial: false,
+            is_offline_only: false,
+            categories: ["doanh-nghiep"],
+            source_url: isSpoofed
+              ? "http://dichvucong.gov.vn/insecure"
+              : "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+            source_updated_at: "2026-01-10T00:00:00Z",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            has_drift_alert: false,
+            executing_agencies_details: [],
+            categories_details: [],
+            subject_types: [],
+            results: [],
+            execution_methods: [],
+            execution_steps: [],
+            execution_cases: [],
+            requirements_and_conditions: null,
+            legal_bases: [],
+            attachments: [],
+            as_of_date: parsedUrl.searchParams.get("as_of_date") ?? "2026-01-15",
+            content_sha256: "abc123",
+          });
+        }
+
         return sendJson(404, { error: { code: "NOT_FOUND", message: "Not found" } });
       })();
     });
@@ -867,5 +1039,138 @@ describe("nuxt-dos-law-app integration suite", () => {
     assert.ok(!redacted.includes("tok_999"));
     assert.ok(!redacted.includes("my_secret_key"));
     assert.ok(redacted.includes("[REDACTED_DOS_KEY]"));
+  });
+
+  it("10. GET /api/law/hs-codes & POST /api/law/hs-codes/calculate enforce pre-HTTP validation and EN/VI disclaimers", async () => {
+    const callsBefore = state.hits;
+    const badChapter = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes?chapter=ZZ`),
+      makeConfig()
+    );
+    assert.equal(badChapter.status, 400);
+    assert.equal(state.hits, callsBefore);
+
+    const badRegime = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes?regime=INVALID`),
+      makeConfig()
+    );
+    assert.equal(badRegime.status, 400);
+    assert.equal(state.hits, callsBefore);
+
+    const badCalc = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ hs_code: "123", cif_value: 1000 }),
+      }),
+      makeConfig()
+    );
+    assert.equal(badCalc.status, 400);
+    assert.equal(state.hits, callsBefore);
+
+    const badCif = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ hs_code: "84713020", cif_value: 0 }),
+      }),
+      makeConfig()
+    );
+    assert.equal(badCif.status, 400);
+    assert.equal(state.hits, callsBefore);
+
+    const searchRes = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes?q=laptop&chapter=84&regime=EVFTA`),
+      makeConfig()
+    );
+    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.headers.get("x-content-type-options"), "nosniff");
+    const searchJson = (await searchRes.json()) as {
+      items: Array<{ code: string }>;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.equal(searchJson.items[0]?.code, "84713020");
+    assert.match(searchJson.disclaimer.en, /not constitute legal/i);
+    assert.match(searchJson.disclaimer.vi, /KHÔNG phải tư vấn pháp lý/i);
+
+    const calcRes = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/hs-codes/calculate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "8471.30.20",
+          cif_value: 1000,
+          currency: "USD",
+          exchange_rate_vnd: 25400,
+          regime: "EVFTA",
+        }),
+      }),
+      makeConfig()
+    );
+    assert.equal(calcRes.status, 200);
+    assert.equal(calcRes.headers.get("cache-control"), "no-store");
+    const calcJson = (await calcRes.json()) as {
+      hs_code: string;
+      cif_vnd: number;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.equal(calcJson.hs_code, "84713020");
+    assert.equal(calcJson.cif_vnd, 25400000);
+    assert.match(calcJson.disclaimer.en, /professional advice/i);
+    assert.match(calcJson.disclaimer.vi, /tư vấn chuyên môn/i);
+  });
+
+  it("11. GET /api/law/procedures & /:codeOrSlug validate ProcedureCodeOrSlug pre-HTTP, enforce https://dichvucong.gov.vn/ allowlist, and include EN/VI disclaimers", async () => {
+    const callsBefore = state.hits;
+    const traversal = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/procedures/..%2Fetc%2Fpasswd`),
+      makeConfig()
+    );
+    assert.equal(traversal.status, 400);
+    assert.equal(state.hits, callsBefore);
+
+    const listRes = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/procedures?q=cong+ty&level=province`),
+      makeConfig()
+    );
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.headers.get("x-content-type-options"), "nosniff");
+    const listJson = (await listRes.json()) as {
+      items: Array<{ source_url: string | null; dvcqg_url_verified: boolean }>;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.ok(listJson.items[0]?.source_url?.startsWith("https://dichvucong.gov.vn/"));
+    assert.equal(listJson.items[0]?.dvcqg_url_verified, true);
+    assert.equal(listJson.items[1]?.source_url, null);
+    assert.equal(listJson.items[1]?.dvcqg_url_verified, false);
+    assert.match(listJson.disclaimer.en, /https:\/\/dichvucong\.gov\.vn\//);
+    assert.match(listJson.disclaimer.vi, /https:\/\/dichvucong\.gov\.vn\//);
+
+    const detailRes = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/procedures/2.002043`),
+      makeConfig()
+    );
+    assert.equal(detailRes.status, 200);
+    const detailJson = (await detailRes.json()) as {
+      procedure_code: string;
+      source_url: string | null;
+      dvcqg_url_verified: boolean;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.equal(detailJson.procedure_code, "2.002043");
+    assert.equal(detailJson.dvcqg_url_verified, true);
+    assert.match(detailJson.disclaimer.en, /not constitute legal/i);
+
+    const spoofedRes = await handleLawRequest(
+      new Request(`${previewBaseUrl}/api/law/procedures/2.002044`),
+      makeConfig()
+    );
+    assert.equal(spoofedRes.status, 200);
+    const spoofedJson = (await spoofedRes.json()) as {
+      source_url: string | null;
+      dvcqg_url_verified: boolean;
+    };
+    assert.equal(spoofedJson.source_url, null);
+    assert.equal(spoofedJson.dvcqg_url_verified, false);
   });
 });

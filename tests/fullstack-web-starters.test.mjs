@@ -15,6 +15,10 @@ const CANONICAL_ROUTES = [
   "/api/law/effectiveness",
   "/api/law/templates",
   "/api/law/risk",
+  "/api/law/hs-codes",
+  "/api/law/hs-codes/calculate",
+  "/api/law/procedures",
+  "/api/law/procedures/",
   "/api/law/webhooks/legal-watch",
 ];
 
@@ -266,7 +270,7 @@ describe("Wave v0.38.0 Full-Stack Web App Starters parity & hygiene", () => {
     }
   });
 
-  it("all 5 full-stack web starters implement all 6 canonical routes and required security/feature parity markers", () => {
+  it("all 5 full-stack web starters implement all 10 canonical routes and required security/feature parity markers", () => {
     for (const starter of FULLSTACK_WEB_STARTERS) {
       const files = walkFiles(join(REPO_ROOT, starter.dir), true).filter((f) => {
         const rel = relative(join(REPO_ROOT, starter.dir), f).replace(/\\/g, "/");
@@ -311,6 +315,23 @@ describe("Wave v0.38.0 Full-Stack Web App Starters parity & hygiene", () => {
       assert.ok(
         /x-content-type-options/i.test(combined) && /\bnosniff\b/i.test(combined),
         `${starter.dir} missing X-Content-Type-Options: nosniff header`
+      );
+      assert.ok(
+        /https:\/\/dichvucong\.gov\.vn\//.test(combined) &&
+          /(?:isValidDvcqgSourceUrl|is_valid_dvcqg_source_url)/.test(combined),
+        `${starter.dir} missing https://dichvucong.gov.vn/ URL allowlist guard`
+      );
+      assert.ok(
+        /(?:normalizeHsCodeInput|normalize_hs_code_input)/.test(combined) &&
+          /(?:isValidProcedureCodeOrSlug|is_valid_procedure_code_or_slug)/.test(combined),
+        `${starter.dir} missing pre-HTTP HS code or ProcedureCodeOrSlug validation`
+      );
+      assert.ok(
+        /HS_TARIFF_DISCLAIMER/.test(combined) &&
+          /TTHC_PROCEDURE_DISCLAIMER/.test(combined) &&
+          /not constitute legal/i.test(combined) &&
+          /KHÔNG phải tư vấn pháp lý/i.test(combined),
+        `${starter.dir} missing explicit EN/VI non-professional-advice disclaimers`
       );
     }
   });

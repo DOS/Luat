@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone
 import html
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -41,16 +42,27 @@ if _MONOREPO_SDK_SRC.is_dir() and str(_MONOREPO_SDK_SRC) not in sys.path:
 from dos_law import (  # noqa: E402
     CATALOG_QUERY_MAX_LENGTH,
     DEFAULT_BASE_URL,
+    DVCQG_SOURCE_URL_PREFIX,
     DosLawApiError,
     DosLawClient,
+    HS_CODE_LEVELS,
+    HS_TARIFF_CURRENCIES,
+    HS_TARIFF_REGIMES,
     HttpResponse,
     MIN_WEBHOOK_SECRET_LENGTH,
+    PROCEDURE_LEVELS,
     is_consolidated_legal_doc_ref,
+    is_safe_hs_source_url,
     is_valid_canonical_uri,
     is_valid_curated_template_id,
     is_valid_docx_download_path,
+    is_valid_dvcqg_source_url,
+    is_valid_hs_chapter,
+    is_valid_hs_code,
+    is_valid_procedure_code_or_slug,
     is_valid_tax_code,
     is_valid_template_id,
+    normalize_hs_code_input,
     sanitize_official_gov_download_url,
     verify_webhook_signature,
 )
@@ -74,6 +86,36 @@ VBHN_EDITORIAL_NOTICE = (
     "VBHN (Văn bản hợp nhất) is an editorial consolidated reference only and is "
     "not an operative legal instrument; cite the underlying statute and amending acts."
 )
+
+HS_TARIFF_DISCLAIMER: dict[str, str] = {
+    "en": (
+        "HS code and FTA tariff/duty estimates are for informational reference only and do NOT "
+        "constitute legal, tax, customs, or professional advice. Always verify HS classification, "
+        "FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed "
+        "customs broker before filing."
+    ),
+    "vi": (
+        "Thông tin mã HS và ước tính thuế xuất nhập khẩu/FTA chỉ mang tính tham khảo, KHÔNG phải "
+        "tư vấn pháp lý, tư vấn thuế, tư vấn hải quan hay tư vấn chuyên môn. Luôn đối chiếu phân "
+        "loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với Cơ quan Hải quan Việt Nam "
+        "hoặc đại lý hải quan có giấy phép trước khi khai báo."
+    ),
+}
+
+TTHC_PROCEDURE_DISCLAIMER: dict[str, str] = {
+    "en": (
+        "Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for "
+        "informational reference only and do NOT constitute legal or professional advice. Always "
+        "verify current promulgated procedure decisions and submit filings directly via "
+        "https://dichvucong.gov.vn/."
+    ),
+    "vi": (
+        "Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn "
+        "cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay tư vấn chuyên môn. "
+        "Luôn đối chiếu quyết định công bố TTHC hiện hành và nộp hồ sơ trực tiếp tại "
+        "https://dichvucong.gov.vn/."
+    ),
+}
 
 HTML_CSP = (
     "default-src 'none'; "
@@ -1126,11 +1168,378 @@ def render_home_html(
         "    <li><code>GET /api/law/effectiveness?uri=&amp;as_of=</code></li>\n"
         "    <li><code>GET /api/law/templates?q=&amp;category=&amp;docx=</code> &amp; <code>GET /api/law/templates/&lt;id&gt;</code></li>\n"
         "    <li><code>POST /api/law/risk</code></li>\n"
+        "    <li><code>GET /api/law/hs-codes?q=&amp;chapter=&amp;level=&amp;regime=&amp;as_of=</code></li>\n"
+        "    <li><code>POST /api/law/hs-codes/calculate</code></li>\n"
+        "    <li><code>GET /api/law/procedures?q=&amp;level=&amp;agency_code=&amp;category=&amp;full_process=</code></li>\n"
+        "    <li><code>GET /api/law/procedures/&lt;codeOrSlug&gt;</code></li>\n"
         "    <li><code>POST /api/law/webhooks/legal-watch</code></li>\n"
         "  </ul>\n"
         "</body>\n"
         "</html>\n"
     )
+
+
+def _sanitize_procedure_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(item)
+    raw_url = out.get("source_url")
+    cleaned = raw_url.strip() if isinstance(raw_url, str) else ""
+    verified = bool(cleaned and is_valid_dvcqg_source_url(cleaned))
+    out["source_url"] = cleaned if verified else None
+    out["dvcqg_url_verified"] = verified
+    return out
+
+
+def _sanitize_hs_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(item)
+    raw_url = out.get("source_url")
+    if isinstance(raw_url, str):
+        cleaned = raw_url.strip()
+        out["source_url"] = cleaned if is_safe_hs_source_url(cleaned) else None
+    return out
+
+
+def _handle_hs_codes_search(params: Mapping[str, str], config: AppConfig) -> Response:
+    raw_q = params.get("q")
+    cleaned_q: str | None = None
+    if raw_q is not None and raw_q.strip():
+        trimmed = raw_q.strip()
+        if len(trimmed) > 200:
+            return _error_response(
+                400, "INVALID_QUERY", "Query parameter 'q' must be 1..200 characters."
+            )
+        cleaned_q = trimmed
+
+    raw_chapter = (params.get("chapter") or "").strip()
+    chapter: str | None = None
+    if raw_chapter:
+        if not is_valid_hs_chapter(raw_chapter):
+            return _error_response(
+                400,
+                "INVALID_HS_CHAPTER",
+                "Query parameter 'chapter' must be a valid 2-digit HS chapter (00..99).",
+            )
+        chapter = raw_chapter
+
+    raw_level = (params.get("level") or "").strip()
+    level: int | None = None
+    if raw_level:
+        if not raw_level.isdigit() or int(raw_level) not in HS_CODE_LEVELS:
+            return _error_response(
+                400,
+                "INVALID_HS_LEVEL",
+                "Query parameter 'level' must be one of 2, 4, 6, or 8.",
+            )
+        level = int(raw_level)
+
+    raw_regime = (params.get("regime") or "").strip()
+    regime: str | None = None
+    if raw_regime:
+        norm_regime = raw_regime.upper()
+        if norm_regime not in HS_TARIFF_REGIMES:
+            return _error_response(
+                400,
+                "INVALID_TARIFF_REGIME",
+                "Query parameter 'regime' must be a supported HS tariff regime.",
+            )
+        regime = norm_regime
+
+    try:
+        as_of = _validate_optional_iso_date(params.get("as_of"), field_name="as_of")
+    except ValueError as exc:
+        return _error_response(400, "INVALID_DATE", str(exc))
+
+    raw_page = (params.get("page") or "").strip()
+    page: int | None = None
+    if raw_page:
+        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 200):
+            return _error_response(
+                400, "INVALID_PAGE", "Query parameter 'page' must be an integer between 1 and 200."
+            )
+        page = int(raw_page)
+
+    raw_limit = (params.get("limit") or "").strip()
+    limit: int | None = None
+    if raw_limit:
+        if not raw_limit.isdigit() or not (1 <= int(raw_limit) <= 50):
+            return _error_response(
+                400, "INVALID_LIMIT", "Query parameter 'limit' must be an integer between 1 and 50."
+            )
+        limit = int(raw_limit)
+
+    try:
+        client = config.get_client()
+        result = client.search_hs_codes(
+            q=cleaned_q,
+            chapter=chapter,
+            level=level,
+            regime=regime,
+            as_of=as_of,
+            page=page,
+            limit=limit,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_upstream_error(exc)
+
+    raw_items = result.get("items") if isinstance(result, Mapping) else []
+    items = [_sanitize_hs_item(it) for it in raw_items if isinstance(it, Mapping)]
+    payload = dict(result) if isinstance(result, Mapping) else {}
+    payload["ok"] = True
+    payload["items"] = items
+    payload["disclaimer"] = HS_TARIFF_DISCLAIMER
+    return _json_response(200, payload)
+
+
+def _handle_hs_tariff_calculate(raw_body: bytes, config: AppConfig) -> Response:
+    if len(raw_body) > config.max_request_bytes:
+        return _error_response(
+            413,
+            "PAYLOAD_TOO_LARGE",
+            f"Request body exceeds maximum allowed size of {config.max_request_bytes} bytes.",
+        )
+    try:
+        parsed = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _error_response(400, "INVALID_JSON", "Request body must be valid UTF-8 JSON.")
+    if not isinstance(parsed, dict):
+        return _error_response(400, "INVALID_PAYLOAD", "Request body must be a JSON object.")
+
+    raw_hs = parsed.get("hs_code")
+    normalized_hs = (
+        normalize_hs_code_input(raw_hs.strip())
+        if isinstance(raw_hs, str) and raw_hs.strip()
+        else None
+    )
+    if not normalized_hs or not is_valid_hs_code(normalized_hs):
+        return _error_response(
+            400,
+            "INVALID_HS_CODE",
+            "Field 'hs_code' must be a valid 2-, 4-, 6-, or 8-digit HS code.",
+        )
+
+    cif_value = parsed.get("cif_value")
+    if (
+        isinstance(cif_value, bool)
+        or not isinstance(cif_value, (int, float))
+        or not math.isfinite(cif_value)
+        or cif_value <= 0
+        or cif_value > 1e15
+    ):
+        return _error_response(
+            400,
+            "INVALID_CIF_VALUE",
+            "Field 'cif_value' must be a finite positive number <= 1e15.",
+        )
+
+    raw_currency = parsed.get("currency", "VND")
+    if not isinstance(raw_currency, str) or raw_currency.strip().upper() not in HS_TARIFF_CURRENCIES:
+        return _error_response(400, "INVALID_CURRENCY", "Field 'currency' must be 'VND' or 'USD'.")
+    currency = raw_currency.strip().upper()
+
+    exchange_rate_vnd = parsed.get("exchange_rate_vnd")
+    if exchange_rate_vnd is not None:
+        if (
+            isinstance(exchange_rate_vnd, bool)
+            or not isinstance(exchange_rate_vnd, (int, float))
+            or not math.isfinite(exchange_rate_vnd)
+            or exchange_rate_vnd <= 0
+            or exchange_rate_vnd > 1e9
+        ):
+            return _error_response(
+                400,
+                "INVALID_EXCHANGE_RATE",
+                "Field 'exchange_rate_vnd' must be a finite positive number <= 1e9.",
+            )
+    if currency == "USD" and exchange_rate_vnd is None:
+        return _error_response(
+            400,
+            "INVALID_EXCHANGE_RATE",
+            "Field 'exchange_rate_vnd' is required when currency is 'USD'.",
+        )
+
+    raw_regime = parsed.get("regime", "MFN")
+    if not isinstance(raw_regime, str) or raw_regime.strip().upper() not in HS_TARIFF_REGIMES:
+        return _error_response(
+            400, "INVALID_TARIFF_REGIME", "Field 'regime' must be a supported HS tariff regime."
+        )
+    regime = raw_regime.strip().upper()
+
+    vat_rate_pct = parsed.get("vat_rate_pct")
+    if vat_rate_pct is not None:
+        if (
+            isinstance(vat_rate_pct, bool)
+            or not isinstance(vat_rate_pct, (int, float))
+            or not math.isfinite(vat_rate_pct)
+            or vat_rate_pct < 0
+            or vat_rate_pct > 100
+        ):
+            return _error_response(
+                400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100."
+            )
+
+    sct_rate_pct = parsed.get("sct_rate_pct")
+    if sct_rate_pct is not None:
+        if (
+            isinstance(sct_rate_pct, bool)
+            or not isinstance(sct_rate_pct, (int, float))
+            or not math.isfinite(sct_rate_pct)
+            or sct_rate_pct < 0
+            or sct_rate_pct > 500
+        ):
+            return _error_response(
+                400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500."
+            )
+
+    raw_as_of = parsed.get("as_of")
+    try:
+        as_of = (
+            _validate_optional_iso_date(raw_as_of, field_name="as_of")
+            if raw_as_of is not None and raw_as_of != ""
+            else None
+        )
+    except ValueError as exc:
+        return _error_response(400, "INVALID_DATE", str(exc))
+
+    try:
+        client = config.get_client()
+        result = client.calculate_hs_tariff(
+            hs_code=normalized_hs,
+            cif_value=cif_value,
+            currency=currency,
+            exchange_rate_vnd=exchange_rate_vnd,
+            regime=regime,
+            vat_rate_pct=vat_rate_pct,
+            sct_rate_pct=sct_rate_pct,
+            as_of=as_of,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_upstream_error(exc)
+
+    payload = dict(result) if isinstance(result, Mapping) else {"result": result}
+    payload["ok"] = True
+    payload["disclaimer"] = HS_TARIFF_DISCLAIMER
+    return _json_response(200, payload, no_store=True)
+
+
+def _handle_procedures_search(params: Mapping[str, str], config: AppConfig) -> Response:
+    raw_q = params.get("q")
+    cleaned_q: str | None = None
+    if raw_q is not None and raw_q.strip():
+        trimmed = raw_q.strip()
+        if len(trimmed) > 200:
+            return _error_response(
+                400, "INVALID_QUERY", "Query parameter 'q' must be 1..200 characters."
+            )
+        cleaned_q = trimmed
+
+    raw_level = (params.get("level") or "").strip()
+    level: str | None = None
+    if raw_level:
+        if raw_level not in PROCEDURE_LEVELS:
+            return _error_response(
+                400,
+                "INVALID_PROCEDURE_LEVEL",
+                "Query parameter 'level' must be one of ministry, province, or ward.",
+            )
+        level = raw_level
+
+    raw_agency = (params.get("agency_code") or "").strip()
+    if len(raw_agency) > 64:
+        return _error_response(
+            400, "INVALID_AGENCY_CODE", "Query parameter 'agency_code' must be <= 64 characters."
+        )
+    agency_code = raw_agency or None
+
+    raw_category = (params.get("category") or "").strip()
+    if len(raw_category) > 200:
+        return _error_response(
+            400, "INVALID_CATEGORY", "Query parameter 'category' must be <= 200 characters."
+        )
+    category = raw_category or None
+
+    raw_fp = (params.get("full_process") or "").strip().lower()
+    full_process: bool | None = None
+    if raw_fp:
+        if raw_fp in ("true", "1"):
+            full_process = True
+        elif raw_fp in ("false", "0"):
+            full_process = False
+        else:
+            return _error_response(
+                400,
+                "INVALID_FULL_PROCESS",
+                "Query parameter 'full_process' must be true, false, 1, or 0.",
+            )
+
+    raw_page = (params.get("page") or "").strip()
+    page: int | None = None
+    if raw_page:
+        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 1000):
+            return _error_response(
+                400, "INVALID_PAGE", "Query parameter 'page' must be between 1 and 1000."
+            )
+        page = int(raw_page)
+
+    raw_ps = (params.get("page_size") or params.get("limit") or "").strip()
+    page_size: int | None = None
+    if raw_ps:
+        if not raw_ps.isdigit() or not (1 <= int(raw_ps) <= 50):
+            return _error_response(
+                400, "INVALID_PAGE_SIZE", "Query parameter 'page_size' must be between 1 and 50."
+            )
+        page_size = int(raw_ps)
+
+    try:
+        client = config.get_client()
+        result = client.search_procedures(
+            q=cleaned_q,
+            level=level,
+            agency_code=agency_code,
+            category=category,
+            full_process=full_process,
+            page=page,
+            page_size=page_size,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_upstream_error(exc)
+
+    raw_items = result.get("items") if isinstance(result, Mapping) else []
+    items = [_sanitize_procedure_item(it) for it in raw_items if isinstance(it, Mapping)]
+    payload = dict(result) if isinstance(result, Mapping) else {}
+    payload["ok"] = True
+    payload["items"] = items
+    payload["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
+    payload["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
+    return _json_response(200, payload)
+
+
+def _handle_procedure_detail(
+    code_or_slug: str, params: Mapping[str, str], config: AppConfig
+) -> Response:
+    decoded = urllib.parse.unquote(code_or_slug).strip()
+    if not is_valid_procedure_code_or_slug(decoded):
+        return _error_response(
+            400,
+            "INVALID_PROCEDURE_CODE",
+            "Procedure codeOrSlug must be 1..200 ASCII alphanumeric/dot/underscore/hyphen characters without '..' or slashes.",
+        )
+
+    raw_as_of = params.get("as_of_date") or params.get("as_of")
+    try:
+        as_of_date = _validate_optional_iso_date(raw_as_of, field_name="as_of_date")
+    except ValueError as exc:
+        return _error_response(400, "INVALID_DATE", str(exc))
+
+    try:
+        client = config.get_client()
+        detail = client.get_procedure(decoded, as_of_date=as_of_date)
+    except Exception as exc:  # noqa: BLE001
+        return _map_upstream_error(exc)
+
+    payload = _sanitize_procedure_item(detail) if isinstance(detail, Mapping) else {"procedure_code": decoded}
+    payload["ok"] = True
+    payload["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
+    payload["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
+    return _json_response(200, payload)
 
 
 def _handle_home(params: Mapping[str, str], config: AppConfig) -> Response:
@@ -1244,6 +1653,41 @@ def handle_request(
         if norm_method != "POST":
             return _error_response(405, "METHOD_NOT_ALLOWED", "Use POST for '/api/law/risk'.")
         return _handle_risk(raw_body, config)
+
+    if norm_path == "/api/law/hs-codes":
+        if norm_method != "GET":
+            return _error_response(
+                405, "METHOD_NOT_ALLOWED", "Use GET for '/api/law/hs-codes'."
+            )
+        return _handle_hs_codes_search(params, config)
+
+    if norm_path == "/api/law/hs-codes/calculate":
+        if norm_method != "POST":
+            return _error_response(
+                405, "METHOD_NOT_ALLOWED", "Use POST for '/api/law/hs-codes/calculate'."
+            )
+        return _handle_hs_tariff_calculate(raw_body, config)
+
+    if norm_path == "/api/law/procedures":
+        if norm_method != "GET":
+            return _error_response(
+                405, "METHOD_NOT_ALLOWED", "Use GET for '/api/law/procedures'."
+            )
+        return _handle_procedures_search(params, config)
+
+    if norm_path.startswith("/api/law/procedures/"):
+        if norm_method != "GET":
+            return _error_response(
+                405, "METHOD_NOT_ALLOWED", "Use GET for '/api/law/procedures/<codeOrSlug>'."
+            )
+        remainder = norm_path[len("/api/law/procedures/") :]
+        if "/" in remainder:
+            return _error_response(
+                400,
+                "INVALID_PROCEDURE_CODE",
+                "Procedure codeOrSlug must not contain path separators.",
+            )
+        return _handle_procedure_detail(remainder, params, config)
 
     if norm_path == "/api/law/webhooks/legal-watch":
         if norm_method != "POST":

@@ -120,6 +120,34 @@ def api_law_risk(request: HttpRequest) -> HttpResponse:
     return _dispatch_django(request, path_override="/api/law/risk")
 
 
+@require_GET
+def api_law_hs_codes(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/hs-codes`` (HS Code & FTA tariff search)."""
+    return _dispatch_django(request, path_override="/api/law/hs-codes")
+
+
+@require_POST
+def api_law_hs_codes_calculate(request: HttpRequest) -> HttpResponse:
+    """``POST /api/law/hs-codes/calculate`` (HS Code & FTA landed duty estimator)."""
+    return _dispatch_django(request, path_override="/api/law/hs-codes/calculate")
+
+
+@require_GET
+def api_law_procedures(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/procedures`` (TTHC administrative procedures search)."""
+    return _dispatch_django(request, path_override="/api/law/procedures")
+
+
+@require_GET
+def api_law_procedure_detail(
+    request: HttpRequest, code_or_slug: str
+) -> HttpResponse:
+    """``GET /api/law/procedures/<codeOrSlug>`` (TTHC administrative procedure detail)."""
+    return _dispatch_django(
+        request, path_override=f"/api/law/procedures/{code_or_slug}"
+    )
+
+
 @csrf_exempt
 @require_POST
 def api_law_webhook_legal_watch(request: HttpRequest) -> HttpResponse:

@@ -161,6 +161,77 @@ def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _Mock
                 self.wfile.write(fake_docx)
                 return
 
+            if parsed.path == "/v1/law/hs-codes":
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "code": "84713020",
+                                "chapter": "84",
+                                "level": 8,
+                                "description_vi": "Máy tính xách tay",
+                                "description_en": "Laptops including notebooks",
+                                "mfn_rate_pct": 0,
+                                "best_fta_regime": "EVFTA",
+                                "best_fta_rate_pct": 0,
+                                "source_url": "https://customs.gov.vn/tariff/84713020",
+                            }
+                        ],
+                        "total": 1,
+                        "page": 1,
+                        "limit": 20,
+                    },
+                )
+                return
+
+            if parsed.path == "/v1/law/procedures":
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "proc-1",
+                                "dvcqg_id": "2002043",
+                                "procedure_code": "2.002043",
+                                "slug": "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                                "name": "Đăng ký thành lập công ty cổ phần",
+                                "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                            },
+                            {
+                                "id": "proc-2",
+                                "dvcqg_id": "2002044",
+                                "procedure_code": "2.002044",
+                                "slug": "2-002044-spoofed",
+                                "name": "Thủ tục URL giả mạo",
+                                "source_url": "https://evil.example/fake",
+                            },
+                        ],
+                        "pagination": {"page": 1, "page_size": 20, "total_items": 2, "total_pages": 1},
+                    },
+                )
+                return
+
+            if parsed.path.startswith("/v1/law/procedures/"):
+                code_or_slug = urllib.parse.unquote(parsed.path[len("/v1/law/procedures/") :])
+                is_spoofed = code_or_slug == "2.002044"
+                self._send_json(
+                    200,
+                    {
+                        "id": "proc-1",
+                        "dvcqg_id": "2002043",
+                        "procedure_code": "2.002044" if is_spoofed else "2.002043",
+                        "slug": code_or_slug,
+                        "name": "Đăng ký thành lập công ty cổ phần",
+                        "source_url": (
+                            "http://dichvucong.gov.vn/insecure"
+                            if is_spoofed
+                            else "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+                        ),
+                    },
+                )
+                return
+
             self._send_json(404, {"error": {"code": "NOT_FOUND", "message": "Unknown mock path"}})
 
         def do_POST(self) -> None:  # noqa: N802
@@ -219,6 +290,39 @@ def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _Mock
                         "tax_code": payload.get("tax_code"),
                         "overall_status": "clear",
                         "endpoint": parsed.path,
+                    },
+                )
+                return
+
+            if parsed.path == "/v1/law/hs-codes/calculate":
+                if state.risk_status_override is not None:
+                    self._send_json(
+                        state.risk_status_override,
+                        {
+                            "error": {
+                                "code": f"ERR_{state.risk_status_override}",
+                                "message": f"Upstream failed with Bearer {TEST_API_KEY}",
+                            }
+                        },
+                    )
+                    return
+                currency = payload.get("currency", "VND")
+                cif_val = payload["cif_value"]
+                cif_vnd = (
+                    cif_val * payload.get("exchange_rate_vnd", 25000)
+                    if currency == "USD"
+                    else cif_val
+                )
+                self._send_json(
+                    200,
+                    {
+                        "hs_code": payload["hs_code"],
+                        "regime": payload.get("regime", "MFN"),
+                        "currency": currency,
+                        "cif_value": cif_val,
+                        "cif_vnd": cif_vnd,
+                        "import_duty_rate_pct": 0 if payload.get("regime") == "EVFTA" else 5,
+                        "total_tax_vnd": int(cif_vnd * 0.1),
                     },
                 )
                 return
@@ -651,6 +755,141 @@ class DjangoStarterTests(unittest.TestCase):
             content = file_path.read_text(encoding="utf-8")
             self.assertNotIn(forbidden_host, content, msg=f"Forbidden host in {file_path}")
             self.assertNotIn(forbidden_field, content, msg=f"Forbidden field in {file_path}")
+
+    # 12. HS Code search & tariff calculation routes
+    def test_hs_codes_search_and_calculate_pre_http_validation_and_disclaimers(self) -> None:
+        bad_chapter = handle_request(
+            "GET", "/api/law/hs-codes", query={"chapter": "AB"}, config=self.config
+        )
+        self.assertEqual(bad_chapter.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        bad_regime = handle_request(
+            "GET", "/api/law/hs-codes", query={"regime": "INVALID"}, config=self.config
+        )
+        self.assertEqual(bad_regime.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        bad_hs = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps({"hs_code": "123", "cif_value": 1000000}),
+            config=self.config,
+        )
+        self.assertEqual(bad_hs.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        bad_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps({"hs_code": "84713020", "cif_value": 0}),
+            config=self.config,
+        )
+        self.assertEqual(bad_cif.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        missing_rate = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps({"hs_code": "84713020", "cif_value": 500, "currency": "USD"}),
+            config=self.config,
+        )
+        self.assertEqual(missing_rate.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        search_resp = handle_request(
+            "GET",
+            "/api/law/hs-codes",
+            query={"q": "laptop", "chapter": "84", "regime": "EVFTA"},
+            config=self.config,
+        )
+        self.assertEqual(search_resp.status, 200)
+        self.assertEqual(search_resp.headers.get("X-Content-Type-Options"), "nosniff")
+        search_body = search_resp.json()
+        self.assertEqual(search_body["items"][0]["code"], "84713020")
+        self.assertIn("not constitute legal", search_body["disclaimer"]["en"].lower())
+        self.assertIn("không phải tư vấn pháp lý", search_body["disclaimer"]["vi"].lower())
+
+        calc_resp = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps(
+                {
+                    "hs_code": "8471.30.20",
+                    "cif_value": 1000,
+                    "currency": "USD",
+                    "exchange_rate_vnd": 25400,
+                    "regime": "EVFTA",
+                }
+            ),
+            config=self.config,
+        )
+        self.assertEqual(calc_resp.status, 200)
+        self.assertEqual(calc_resp.headers.get("Cache-Control"), "no-store")
+        calc_body = calc_resp.json()
+        self.assertEqual(calc_body["hs_code"], "84713020")
+        self.assertEqual(calc_body["cif_vnd"], 25400000)
+        self.assertIn("professional advice", calc_body["disclaimer"]["en"].lower())
+        self.assertIn("tư vấn chuyên môn", calc_body["disclaimer"]["vi"].lower())
+
+        self.upstream_state.risk_status_override = 503
+        err_resp = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps({"hs_code": "84713020", "cif_value": 1000000}),
+            config=self.config,
+        )
+        self.assertEqual(err_resp.status, 503)
+        self.assertNotIn(TEST_API_KEY, err_resp.text())
+
+    # 13. TTHC Administrative Procedures search & detail routes
+    def test_procedures_search_and_detail_dvcqg_allowlist_and_disclaimers(self) -> None:
+        traversal = handle_request(
+            "GET", "/api/law/procedures/..%2Fetc%2Fpasswd", config=self.config
+        )
+        self.assertEqual(traversal.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        bad_level = handle_request(
+            "GET", "/api/law/procedures", query={"level": "invalid"}, config=self.config
+        )
+        self.assertEqual(bad_level.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        list_resp = handle_request(
+            "GET",
+            "/api/law/procedures",
+            query={"q": "cong ty", "level": "province", "full_process": "true"},
+            config=self.config,
+        )
+        self.assertEqual(list_resp.status, 200)
+        self.assertEqual(list_resp.headers.get("X-Content-Type-Options"), "nosniff")
+        list_body = list_resp.json()
+        self.assertTrue(list_body["items"][0]["source_url"].startswith("https://dichvucong.gov.vn/"))
+        self.assertTrue(list_body["items"][0]["dvcqg_url_verified"])
+        self.assertIsNone(list_body["items"][1]["source_url"])
+        self.assertFalse(list_body["items"][1]["dvcqg_url_verified"])
+        self.assertIn("https://dichvucong.gov.vn/", list_body["disclaimer"]["en"])
+        self.assertIn("https://dichvucong.gov.vn/", list_body["disclaimer"]["vi"])
+
+        detail_resp = handle_request(
+            "GET",
+            "/api/law/procedures/2.002043",
+            query={"as_of_date": "2026-01-15"},
+            config=self.config,
+        )
+        self.assertEqual(detail_resp.status, 200)
+        detail_body = detail_resp.json()
+        self.assertEqual(detail_body["procedure_code"], "2.002043")
+        self.assertTrue(detail_body["dvcqg_url_verified"])
+
+        spoofed_resp = handle_request(
+            "GET", "/api/law/procedures/2.002044", config=self.config
+        )
+        self.assertEqual(spoofed_resp.status, 200)
+        spoofed_body = spoofed_resp.json()
+        self.assertIsNone(spoofed_body["source_url"])
+        self.assertFalse(spoofed_body["dvcqg_url_verified"])
 
 
 if __name__ == "__main__":
