@@ -10,6 +10,10 @@ import type {
   HsTariffCalculateResponse,
   HsTariffCurrency,
   HsTariffRegime,
+  ProcedureDetail,
+  ProcedureLevel,
+  SearchProceduresParams,
+  SearchProceduresResponse,
   TemplateDetail,
   TemplatesListResponse,
   VerifyCitationParams,
@@ -61,7 +65,8 @@ export type CommandName =
   | "xacminh"
   | "bieumau"
   | "hopdong"
-  | "hs";
+  | "hs"
+  | "thutuc";
 
 export interface CatalogFilterOptions {
   domain?: string;
@@ -104,7 +109,8 @@ export type CommandOutcome =
         | "xacminh"
         | "bieumau"
         | "hopdong"
-        | "hs";
+        | "hs"
+        | "thutuc";
     }
   | { kind: "invalid_date"; rawDate: string }
   | { kind: "invalid_catalog_query"; length: number; maxLength: number }
@@ -147,6 +153,12 @@ export type CommandOutcome =
   | { kind: "hs_search"; query: string; result: HsCodeSearchResponse }
   | { kind: "hs_detail"; detail: HsCodeDetail; regime?: HsTariffRegime }
   | { kind: "hs_calculate"; result: HsTariffCalculateResponse }
+  | {
+      kind: "thutuc_search";
+      queryLabel: string;
+      result: SearchProceduresResponse;
+    }
+  | { kind: "thutuc_detail"; detail: ProcedureDetail }
   | {
       kind: "error";
       status?: number;
@@ -485,7 +497,8 @@ export function parseLawCommand(rawText: string): ParsedLawCommand {
     head === "xacminh" ||
     head === "bieumau" ||
     head === "hopdong" ||
-    head === "hs"
+    head === "hs" ||
+    head === "thutuc"
   ) {
     return { command: head, args: rest, recognized: true };
   }
@@ -669,6 +682,7 @@ export interface ExecuteCommandOptions {
   explicitAsOfDate?: string;
   explicitCatalogFilters?: CatalogFilterOptions;
   explicitHsOptions?: HsExplicitOptions;
+  explicitProcedureOptions?: ProcedureExplicitOptions;
   onError?: (redactedMessage: string) => void;
   logPrefix?: string;
 }
@@ -904,6 +918,44 @@ export async function executeLawCommand(
           parsedHs.request
         );
         return { kind: "hs_calculate", result };
+      }
+
+      case "thutuc": {
+        if (!parsed.args.trim() && !options.explicitProcedureOptions) {
+          return { kind: "usage", command: "thutuc" };
+        }
+        const parsedProc = parseProcedureCommandArgs(
+          parsed.args,
+          options.explicitProcedureOptions
+        );
+        if (!parsedProc.ok) {
+          if (parsedProc.empty) {
+            return { kind: "usage", command: "thutuc" };
+          }
+          return {
+            kind: "error",
+            status: 400,
+            code: parsedProc.code,
+            summaryVi: parsedProc.summaryVi,
+            detailVi: `${parsedProc.detailVi} (Chỉ mang tính tham khảo thông tin thủ tục hành chính, không phải tư vấn pháp lý hay tư vấn chuyên nghiệp / Not legal or professional advice — https://dichvucong.gov.vn/)`,
+            ephemeral: true,
+          };
+        }
+        if (parsedProc.mode === "search") {
+          const result = await options.lawClient.searchProcedures(
+            parsedProc.params
+          );
+          return {
+            kind: "thutuc_search",
+            queryLabel: parsedProc.displayLabel,
+            result,
+          };
+        }
+        const detail = await options.lawClient.getProcedure(
+          parsedProc.codeOrSlug,
+          parsedProc.asOfDate ? { as_of_date: parsedProc.asOfDate } : undefined
+        );
+        return { kind: "thutuc_detail", detail };
       }
 
       default:
@@ -1343,4 +1395,493 @@ export function parseHsCommandArgs(
   }
 
   return { ok: true, mode: "search", query: trimmed };
+}
+
+export const PROCEDURE_CODE_OR_SLUG_RE =
+  /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+export const PROCEDURE_QUERY_MAX_LENGTH = 200;
+export const PROCEDURE_MAX_PAGE_SIZE = 50;
+export const PROCEDURE_DEFAULT_PAGE_SIZE = 5;
+
+const PROCEDURE_LEVEL_ALIASES: Record<string, ProcedureLevel> = {
+  ministry: "ministry",
+  bo: "ministry",
+  tw: "ministry",
+  trung_uong: "ministry",
+  province: "province",
+  tinh: "province",
+  tp: "province",
+  ward: "ward",
+  xa: "ward",
+  phuong: "ward",
+};
+
+const PROCEDURE_INLINE_FILTER_RE =
+  /^(cap|level|coquan|agency|agency_code|linhvuc|category|toantrinh|full_process|ngay|as_of|as_of_date|date|page_size|limit|page|ma|code|slug):(.*)$/i;
+const DVCQG_CODE_LIKE_RE = /^\d+\.\d+(?:\.[A-Za-z0-9._-]+)*$/;
+const DVCQG_SLUG_LIKE_RE = /^\d+-\d+(?:-[a-z0-9]+)+$/;
+const SUSPICIOUS_PROCEDURE_TOKEN_RE =
+  /(?:\.\.|^[\\/]|\\|\?|#|%|^\d+\.\d+[^\w.-])/;
+
+function tokenizeProcedureArgs(input: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
+export interface ProcedureExplicitOptions {
+  asOfDate?: string;
+  level?: string;
+}
+
+/**
+ * Strictly validates a DVCQG Administrative Procedure code or canonical slug.
+ */
+export function isValidProcedureCodeOrSlug(raw: string): boolean {
+  if (typeof raw !== "string" || /[\u0000-\u001f\u007f]/.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed !== raw ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed) ||
+    /\s/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+export type ParseProcedureCommandArgsResult =
+  | {
+      ok: true;
+      mode: "search";
+      params: SearchProceduresParams;
+      displayLabel: string;
+    }
+  | {
+      ok: true;
+      mode: "detail";
+      codeOrSlug: string;
+      asOfDate?: string;
+    }
+  | {
+      ok: false;
+      empty?: true;
+      code: string;
+      summaryVi: string;
+      detailVi: string;
+    };
+
+/**
+ * Parses `/luat thutuc` arguments and optional Discord slash options into either
+ * keyword search or exact DVCQG procedure code/slug lookup, enforcing strict pre-HTTP validation.
+ */
+export function parseProcedureCommandArgs(
+  rawArgs: string,
+  explicit?: ProcedureExplicitOptions
+): ParseProcedureCommandArgsResult {
+  if (/[\u0000-\u001f\u007f]/.test(rawArgs)) {
+    return {
+      ok: false,
+      code: "INVALID_PROCEDURE_INPUT",
+      summaryVi: "Tham số /luat thutuc không hợp lệ",
+      detailVi: "Tham số chứa ký tự điều khiển không hợp lệ.",
+    };
+  }
+  const trimmed = rawArgs.trim();
+  if (!trimmed && !explicit?.level) {
+    return {
+      ok: false,
+      empty: true,
+      code: "EMPTY_PROCEDURE_ARGS",
+      summaryVi: "Thiếu tham số tra cứu TTHC",
+      detailVi: "Vui lòng nhập từ khóa hoặc mã/slug TTHC DVCQG.",
+    };
+  }
+
+  let asOfDate: string | undefined;
+  let level: ProcedureLevel | undefined;
+
+  if (explicit?.asOfDate !== undefined) {
+    const d = explicit.asOfDate.trim();
+    if (!isValidIsoDate(d)) {
+      return {
+        ok: false,
+        code: "INVALID_AS_OF_DATE",
+        summaryVi: "Ngày as_of_date không hợp lệ",
+        detailVi: `Ngày “${d.slice(0, 40)}” không đúng định dạng YYYY-MM-DD hợp lệ theo lịch.`,
+      };
+    }
+    asOfDate = d;
+  }
+
+  if (explicit?.level !== undefined) {
+    const normalized = PROCEDURE_LEVEL_ALIASES[explicit.level.trim().toLowerCase()];
+    if (!normalized) {
+      return {
+        ok: false,
+        code: "INVALID_PROCEDURE_LEVEL",
+        summaryVi: "Cấp thực hiện TTHC không hợp lệ",
+        detailVi: `Cấp “${explicit.level.slice(0, 40)}” không hợp lệ. Chỉ hỗ trợ: ministry, province, ward.`,
+      };
+    }
+    level = normalized;
+  }
+
+  const tokens = trimmed ? tokenizeProcedureArgs(trimmed) : [];
+  const queryTokens: string[] = [];
+  let explicitCodeOrSlug: string | undefined;
+  let agencyCode: string | undefined;
+  let category: string | undefined;
+  let fullProcess: boolean | undefined;
+  let pageSize: number | undefined;
+  let page: number | undefined;
+
+  for (const token of tokens) {
+    const match = PROCEDURE_INLINE_FILTER_RE.exec(token);
+    if (!match) {
+      queryTokens.push(token);
+      continue;
+    }
+    const key = (match[1] ?? "").toLowerCase();
+    const val = (match[2] ?? "").trim();
+
+    if (key === "ma" || key === "code" || key === "slug") {
+      if (!isValidProcedureCodeOrSlug(val)) {
+        return {
+          ok: false,
+          code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+          summaryVi: "Mã hoặc slug TTHC không hợp lệ",
+          detailVi: `Giá trị “${val.slice(0, 60)}” không hợp lệ (chỉ cho phép 1..200 ký tự ASCII chữ, số, '.', '_', '-'; không chứa '..', '/', '\\' hoặc khoảng trắng).`,
+        };
+      }
+      explicitCodeOrSlug = val;
+      continue;
+    }
+
+    if (key === "ngay" || key === "as_of" || key === "as_of_date" || key === "date") {
+      if (!isValidIsoDate(val)) {
+        return {
+          ok: false,
+          code: "INVALID_AS_OF_DATE",
+          summaryVi: "Ngày as_of_date không hợp lệ",
+          detailVi: `Ngày “${val.slice(0, 40)}” không đúng định dạng YYYY-MM-DD hợp lệ theo lịch.`,
+        };
+      }
+      asOfDate = val;
+      continue;
+    }
+
+    if (key === "cap" || key === "level") {
+      const normalized = PROCEDURE_LEVEL_ALIASES[val.toLowerCase()];
+      if (!normalized) {
+        return {
+          ok: false,
+          code: "INVALID_PROCEDURE_LEVEL",
+          summaryVi: "Cấp thực hiện TTHC không hợp lệ",
+          detailVi: `Cấp “${val.slice(0, 40)}” không hợp lệ. Chỉ hỗ trợ: ministry (bo/tw), province (tinh), ward (xa/phuong).`,
+        };
+      }
+      level = normalized;
+      continue;
+    }
+
+    if (key === "coquan" || key === "agency" || key === "agency_code") {
+      if (!val || val.length > 64) {
+        return {
+          ok: false,
+          code: "INVALID_AGENCY_CODE",
+          summaryVi: "Mã cơ quan (agency_code) không hợp lệ",
+          detailVi: "Mã cơ quan phải từ 1 đến 64 ký tự.",
+        };
+      }
+      agencyCode = val;
+      continue;
+    }
+
+    if (key === "linhvuc" || key === "category") {
+      if (!val || val.length > 200) {
+        return {
+          ok: false,
+          code: "INVALID_PROCEDURE_CATEGORY",
+          summaryVi: "Lĩnh vực (category) không hợp lệ",
+          detailVi: "Lĩnh vực phải từ 1 đến 200 ký tự.",
+        };
+      }
+      category = val;
+      continue;
+    }
+
+    if (key === "toantrinh" || key === "full_process") {
+      const lower = val.toLowerCase();
+      if (lower === "true" || lower === "1" || lower === "yes" || lower === "co") {
+        fullProcess = true;
+      } else if (
+        lower === "false" ||
+        lower === "0" ||
+        lower === "no" ||
+        lower === "khong"
+      ) {
+        fullProcess = false;
+      } else {
+        return {
+          ok: false,
+          code: "INVALID_FULL_PROCESS",
+          summaryVi: "Tham số full_process không hợp lệ",
+          detailVi: "Tham số full_process chỉ nhận true hoặc false.",
+        };
+      }
+      continue;
+    }
+
+    if (key === "page_size" || key === "limit") {
+      if (!/^\d+$/.test(val)) {
+        return {
+          ok: false,
+          code: "INVALID_PAGE_SIZE",
+          summaryVi: "Tham số page_size không hợp lệ",
+          detailVi: `page_size phải là số nguyên từ 1 đến ${PROCEDURE_MAX_PAGE_SIZE}.`,
+        };
+      }
+      const n = Number(val);
+      if (n < 1 || n > PROCEDURE_MAX_PAGE_SIZE) {
+        return {
+          ok: false,
+          code: "INVALID_PAGE_SIZE",
+          summaryVi: "Tham số page_size vượt giới hạn",
+          detailVi: `page_size (${n}) phải nằm trong khoảng 1..${PROCEDURE_MAX_PAGE_SIZE}.`,
+        };
+      }
+      pageSize = n;
+      continue;
+    }
+
+    if (key === "page") {
+      if (!/^\d+$/.test(val)) {
+        return {
+          ok: false,
+          code: "INVALID_PAGE",
+          summaryVi: "Tham số page không hợp lệ",
+          detailVi: "page phải là số nguyên từ 1 đến 1000.",
+        };
+      }
+      const n = Number(val);
+      if (n < 1 || n > 1000) {
+        return {
+          ok: false,
+          code: "INVALID_PAGE",
+          summaryVi: "Tham số page vượt giới hạn",
+          detailVi: `page (${n}) phải nằm trong khoảng 1..1000.`,
+        };
+      }
+      page = n;
+      continue;
+    }
+  }
+
+  const hasSearchFilters =
+    level !== undefined ||
+    agencyCode !== undefined ||
+    category !== undefined ||
+    fullProcess !== undefined ||
+    pageSize !== undefined ||
+    page !== undefined;
+
+  if (explicitCodeOrSlug) {
+    if (queryTokens.length > 0) {
+      if (
+        queryTokens.length === 1 &&
+        asOfDate === undefined &&
+        /^\d{4}-\d{2}-\d{2}$/.test(queryTokens[0] ?? "")
+      ) {
+        const candidateDate = queryTokens[0] ?? "";
+        if (!isValidIsoDate(candidateDate)) {
+          return {
+            ok: false,
+            code: "INVALID_AS_OF_DATE",
+            summaryVi: "Ngày as_of_date không hợp lệ",
+            detailVi: `Ngày “${candidateDate}” không hợp lệ theo lịch.`,
+          };
+        }
+        asOfDate = candidateDate;
+      } else {
+        return {
+          ok: false,
+          code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+          summaryVi: "Tham số tra cứu chi tiết TTHC không hợp lệ",
+          detailVi:
+            "Không kết hợp thêm từ khóa tự do khi tra cứu chi tiết bằng mã/slug TTHC.",
+        };
+      }
+    }
+    return {
+      ok: true,
+      mode: "detail",
+      codeOrSlug: explicitCodeOrSlug,
+      ...(asOfDate ? { asOfDate } : {}),
+    };
+  }
+
+  if (
+    !hasSearchFilters &&
+    asOfDate === undefined &&
+    queryTokens.length === 2 &&
+    /^\d{4}-\d{2}-\d{2}$/.test(queryTokens[1] ?? "")
+  ) {
+    const candidateDate = queryTokens[1] ?? "";
+    if (!isValidIsoDate(candidateDate)) {
+      return {
+        ok: false,
+        code: "INVALID_AS_OF_DATE",
+        summaryVi: "Ngày as_of_date không hợp lệ",
+        detailVi: `Ngày “${candidateDate}” không hợp lệ theo lịch.`,
+      };
+    }
+    const candidateCode = queryTokens[0] ?? "";
+    if (
+      SUSPICIOUS_PROCEDURE_TOKEN_RE.test(candidateCode) ||
+      !isValidProcedureCodeOrSlug(candidateCode)
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+        summaryVi: "Mã hoặc slug TTHC không hợp lệ",
+        detailVi: `Giá trị “${candidateCode.slice(0, 60)}” không hợp lệ.`,
+      };
+    }
+    return {
+      ok: true,
+      mode: "detail",
+      codeOrSlug: candidateCode,
+      asOfDate: candidateDate,
+    };
+  }
+
+  if (queryTokens.length === 1) {
+    const single = queryTokens[0] ?? "";
+    if (SUSPICIOUS_PROCEDURE_TOKEN_RE.test(single)) {
+      return {
+        ok: false,
+        code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+        summaryVi: "Mã hoặc slug TTHC không hợp lệ",
+        detailVi: `Giá trị “${single.slice(0, 60)}” chứa ký tự không được phép ('..', '/', '\\', '?', '#', '%').`,
+      };
+    }
+    if (DVCQG_CODE_LIKE_RE.test(single) || DVCQG_SLUG_LIKE_RE.test(single)) {
+      if (hasSearchFilters) {
+        return {
+          ok: false,
+          code: "CONFLICTING_PROCEDURE_FILTERS",
+          summaryVi: "Không kết hợp bộ lọc tìm kiếm với mã/slug TTHC",
+          detailVi:
+            "Khi tra cứu chi tiết theo mã/slug TTHC, chỉ hỗ trợ tùy chọn as_of_date (không kết hợp level/agency_code/category/full_process).",
+        };
+      }
+      if (!isValidProcedureCodeOrSlug(single)) {
+        return {
+          ok: false,
+          code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+          summaryVi: "Mã hoặc slug TTHC không hợp lệ",
+          detailVi: `Giá trị “${single.slice(0, 60)}” vượt quá 200 ký tự hoặc không hợp lệ.`,
+        };
+      }
+      return {
+        ok: true,
+        mode: "detail",
+        codeOrSlug: single,
+        ...(asOfDate ? { asOfDate } : {}),
+      };
+    }
+  }
+
+  if (asOfDate !== undefined) {
+    return {
+      ok: false,
+      code: "INVALID_AS_OF_DATE",
+      summaryVi: "Tham số as_of_date không áp dụng cho tìm kiếm từ khóa",
+      detailVi:
+        "Chỉ dùng as_of_date khi tra cứu chi tiết theo mã hoặc slug TTHC (vd: /luat thutuc query:2.002043.H26 as_of_date:2026-06-01).",
+    };
+  }
+
+  const query = queryTokens.join(" ").trim();
+  if (query.length > PROCEDURE_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      code: "PROCEDURE_QUERY_TOO_LONG",
+      summaryVi: "Từ khóa tra cứu TTHC quá dài",
+      detailVi: `Từ khóa dài ${query.length} ký tự, vượt quá giới hạn tối đa ${PROCEDURE_QUERY_MAX_LENGTH} ký tự.`,
+    };
+  }
+
+  if (!query && !hasSearchFilters) {
+    return {
+      ok: false,
+      empty: true,
+      code: "EMPTY_PROCEDURE_ARGS",
+      summaryVi: "Thiếu tham số tra cứu TTHC",
+      detailVi: "Vui lòng nhập từ khóa hoặc mã/slug TTHC DVCQG.",
+    };
+  }
+
+  const params: SearchProceduresParams = {
+    ...(query ? { q: query } : {}),
+    ...(level ? { level } : {}),
+    ...(agencyCode ? { agency_code: agencyCode } : {}),
+    ...(category ? { category } : {}),
+    ...(fullProcess !== undefined ? { full_process: fullProcess } : {}),
+    ...(page !== undefined ? { page } : {}),
+    page_size: pageSize ?? PROCEDURE_DEFAULT_PAGE_SIZE,
+  };
+
+  const displayLabel =
+    query ||
+    [
+      level ? `cap:${level}` : "",
+      agencyCode ? `coquan:${agencyCode}` : "",
+      category ? `linhvuc:${category}` : "",
+      fullProcess !== undefined ? `toantrinh:${fullProcess}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+  return {
+    ok: true,
+    mode: "search",
+    params,
+    displayLabel,
+  };
 }

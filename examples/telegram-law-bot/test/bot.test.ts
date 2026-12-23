@@ -15,6 +15,8 @@ import type {
   HsCodeDetail,
   HsCodeSearchResponse,
   HsTariffCalculateResponse,
+  ProcedureDetail,
+  ProcedureSearchResponse,
   TemplateDetail,
   TemplatesListResponse,
   VerifyCitationResponse,
@@ -34,6 +36,7 @@ import {
   parseCitationInput,
   parseHsCommandArgs,
   parseInvoiceCommandArgs,
+  parseProcedureCommandArgs,
   type LawApiClient,
   type TelegramSendMessageParams,
   type TelegramUpdate,
@@ -44,11 +47,15 @@ import {
   escapeHtml,
   escapeMarkdownV2,
   formatCatalogResult,
+  formatProcedureDetailResult,
   HS_TARIFF_DISCLAIMER_HTML,
+  isValidProcedureCodeOrSlug,
   LUAT_HS_CODE_URL,
+  PROCEDURE_DISCLAIMER_HTML,
   redactSecrets,
   resolvePinnedDocxDownloadUrl,
   sanitizeAnLeOfficialUrl,
+  sanitizeDvcqgSourceUrl,
   sanitizeHsSourceUrl,
   sanitizeHttpUrl,
   sanitizeOfficialGovUrl,
@@ -631,6 +638,136 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.getHsCodeDetail ?? (async () => makeHsCodeDetail()),
     calculateHsTariff:
       partial?.calculateHsTariff ?? (async () => makeHsCalculateResponse()),
+    searchProcedures:
+      partial?.searchProcedures ?? (async () => makeProcedureSearchResponse()),
+    getProcedure:
+      partial?.getProcedure ?? (async () => makeProcedureDetail()),
+  };
+}
+
+function makeProcedureSearchResponse(
+  overrides?: Partial<ProcedureSearchResponse>
+): ProcedureSearchResponse {
+  return {
+    items: [
+      {
+        id: "proc-001",
+        dvcqg_id: "2002043",
+        procedure_code: "2.002043.H26",
+        slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+        name: "Đăng ký thành lập công ty cổ phần <script>alert(1)</script>",
+        formality_type: "Thủ tục hành chính thông thường",
+        state: "active",
+        decision_number: "123/QĐ-BKHĐT",
+        decision_date: "2025-01-15",
+        publication_date: "2025-01-20",
+        promulgating_agency_code: "G05",
+        promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+        executing_agencies: "Sở Kế hoạch và Đầu tư",
+        is_ministry: false,
+        is_province: true,
+        is_ward: false,
+        is_other_agency: false,
+        is_full_process: true,
+        is_non_territorial: false,
+        is_offline_only: false,
+        categories: ["Thành lập doanh nghiệp"],
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+        source_updated_at: "2026-01-10T00:00:00Z",
+        legal_basis_count: 2,
+        linked_legal_basis_count: 2,
+        has_drift_alert: true,
+      },
+    ],
+    pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+    filters: {
+      q: "đăng ký doanh nghiệp",
+      level: null,
+      agency_code: null,
+      category: null,
+      full_process: null,
+    },
+    ...overrides,
+  };
+}
+
+function makeProcedureDetail(
+  overrides?: Partial<ProcedureDetail>
+): ProcedureDetail {
+  return {
+    ...makeProcedureSearchResponse().items[0]!,
+    name: "Đăng ký thành lập công ty cổ phần",
+    executing_agencies_details: [
+      { id: "ag-1", code: "SKHDT", name: "Sở Kế hoạch và Đầu tư" },
+    ],
+    categories_details: [
+      { id: "cat-1", code: "DN", name: "Thành lập doanh nghiệp" },
+    ],
+    subject_types: [{ id: "st-1", code: "DN", name: "Doanh nghiệp" }],
+    results: [
+      { id: "res-1", code: "GCN", name: "Giấy chứng nhận đăng ký doanh nghiệp" },
+    ],
+    execution_methods: [
+      {
+        submission_method: "Trực tuyến qua Cổng DVCQG",
+        processing_time: 3,
+        processing_time_unit: "Ngày làm việc",
+        description: "Nộp hồ sơ điện tử toàn trình",
+        fees: [
+          {
+            type: "Lệ phí đăng ký doanh nghiệp",
+            value: 50000,
+            currency_name: "VND",
+            description: "Miễn lệ phí khi nộp trực tuyến",
+          },
+        ],
+      },
+    ],
+    execution_steps: [
+      {
+        step_order: 1,
+        name: "Nộp hồ sơ",
+        description: "Người thành lập doanh nghiệp nộp hồ sơ tại Phòng ĐKKD",
+      },
+    ],
+    execution_cases: [
+      {
+        name: "Đăng ký thành lập mới",
+        profile_components: [
+          {
+            profile_component_id: "pc-1",
+            code: "GDN",
+            name: "Giấy đề nghị đăng ký doanh nghiệp",
+            original_qty: 1,
+            copy_qty: 0,
+            required: true,
+            attachments: [{ id: "att-1", file_name: "mau-giay-de-nghi.docx" }],
+          },
+        ],
+      },
+    ],
+    requirements_and_conditions: "Theo Luật Doanh nghiệp.",
+    legal_bases: [
+      {
+        id: "lb-1",
+        raw_code: "59/2020/QH14",
+        doc_number: "59/2020/QH14",
+        title: "Luật Doanh nghiệp 2020",
+        ordinal: 1,
+        doc_uri: "vn/luat/2020/59-2020-qh14",
+        linked_doc_title: "Luật Doanh nghiệp",
+        effectiveness_status: "expired",
+        is_partially_repealed: false,
+        drift_alert: true,
+        drift_severity: "expired",
+        drift_message: "Đã hết hiệu lực theo Luật mới",
+      },
+    ],
+    attachments: [],
+    as_of_date: "2026-06-01",
+    content_sha256: "b".repeat(64),
+    ...overrides,
   };
 }
 
@@ -2460,6 +2597,183 @@ test("/hs validates 21 regimes & HS codes pre-HTTP, escapes HTML, and works agai
     assert.ok(missingText.includes("Không có dữ liệu biểu thuế <code>CPTPP</code>"));
     assert.ok(missingText.includes("Biểu thuế hiện có"));
     assert.ok(!missingText.includes("Biểu thuế (CPTPP):"));
+  } finally {
+    await new Promise<void>((resolve) => mockApi.close(() => resolve()));
+  }
+});
+
+test("/thutuc validates ProcedureCodeOrSlug & DVCQG URL pre-HTTP, escapes HTML, and works against offline loopback mock server", async () => {
+  assert.equal(isValidProcedureCodeOrSlug("2.002043.H26"), true);
+  assert.equal(isValidProcedureCodeOrSlug("../secret"), false);
+  assert.equal(isValidProcedureCodeOrSlug("2.002043/foo"), false);
+  assert.equal(isValidProcedureCodeOrSlug("2.002043 foo"), false);
+
+  assert.equal(
+    sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/test"),
+    "https://dichvucong.gov.vn/p/home/test"
+  );
+  assert.equal(
+    sanitizeDvcqgSourceUrl("https://evil.dichvucong.gov.vn/p/home"),
+    null
+  );
+  assert.equal(sanitizeDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), null);
+
+  assert.equal(parseProcedureCommandArgs("khai sinh page_size:51").ok, false);
+  assert.equal(parseProcedureCommandArgs("2.002043.H26 2026-02-30").ok, false);
+  assert.deepEqual(
+    parseProcedureCommandArgs('đăng ký linhvuc:"Thành lập doanh nghiệp"'),
+    {
+      ok: true,
+      mode: "search",
+      params: {
+        q: "đăng ký",
+        category: "Thành lập doanh nghiệp",
+        page_size: 5,
+      },
+      displayLabel: "đăng ký",
+    }
+  );
+  assert.deepEqual(parseProcedureCommandArgs("e-visa"), {
+    ok: true,
+    mode: "search",
+    params: { q: "e-visa", page_size: 5 },
+    displayLabel: "e-visa",
+  });
+  assert.deepEqual(parseProcedureCommandArgs("C/O"), {
+    ok: true,
+    mode: "search",
+    params: { q: "C/O", page_size: 5 },
+    displayLabel: "C/O",
+  });
+
+  // Oversized detail preserves DVCQG link and disclaimer within 4096-char Telegram limit
+  const oversizedDetailHtml = formatProcedureDetailResult(
+    makeProcedureDetail({
+      execution_cases: [
+        {
+          name: "Trường hợp 1",
+          profile_components: Array.from({ length: 6 }, (_, i) => ({
+            profile_component_id: `pc-${i}`,
+            code: `C${i}`,
+            name: `Thành phần hồ sơ số ${i + 1} ${"nội dung rất dài ".repeat(20)}`,
+            original_qty: 1,
+            copy_qty: 1,
+            required: true,
+            attachments: [],
+          })),
+        },
+        {
+          name: "Trường hợp 2",
+          profile_components: Array.from({ length: 6 }, (_, i) => ({
+            profile_component_id: `pc2-${i}`,
+            code: `D${i}`,
+            name: `Tài liệu bổ sung số ${i + 1} ${"nội dung rất dài ".repeat(20)}`,
+            original_qty: 1,
+            copy_qty: 1,
+            required: false,
+            attachments: [],
+          })),
+        },
+      ],
+    })
+  );
+  assert.ok(oversizedDetailHtml.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+  assert.ok(oversizedDetailHtml.includes("https://dichvucong.gov.vn/"));
+  assert.ok(oversizedDetailHtml.includes(PROCEDURE_DISCLAIMER_HTML));
+  assert.ok(oversizedDetailHtml.includes("Miễn lệ phí khi nộp trực tuyến"));
+
+  const seenRequests: { method: string; url: string }[] = [];
+  const mockApi = createServer((req, res) => {
+    const url = req.url ?? "/";
+    seenRequests.push({ method: req.method ?? "GET", url });
+
+    if (url.startsWith("/v1/law/procedures?")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(makeProcedureSearchResponse()));
+      return;
+    }
+    if (url.startsWith("/v1/law/procedures/2.002043.H26")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(makeProcedureDetail()));
+      return;
+    }
+    if (url.startsWith("/v1/law/procedures/1.000888")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify(
+          makeProcedureDetail({
+            procedure_code: "1.000888",
+            source_url: "https://evil.example.com/phish",
+            has_drift_alert: false,
+            legal_bases: [],
+          })
+        )
+      );
+      return;
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ code: "NOT_FOUND", message: "Not found" }));
+  });
+
+  await new Promise<void>((resolve) => mockApi.listen(0, "127.0.0.1", resolve));
+  const address = mockApi.address() as AddressInfo;
+  const lawClient = await createDosLawClient({
+    apiKey: FAKE_DOS_API_KEY,
+    baseUrl: `http://127.0.0.1:${address.port}/v1/law`,
+    maxRetries: 0,
+  });
+
+  try {
+    // 1. Keyword search escapes HTML and renders verified DVCQG URL
+    const searchSpy = createSpyTelegram();
+    await handleTelegramUpdate(
+      makeTelegramUpdate("/thutuc đăng ký doanh nghiệp"),
+      { lawClient, telegram: searchSpy.sender }
+    );
+    const searchText = searchSpy.sent[0]!.text;
+    assert.ok(searchText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+    assert.ok(!searchText.includes("<script>"));
+    assert.ok(searchText.includes("&lt;script&gt;"));
+    assert.ok(searchText.includes("https://dichvucong.gov.vn/"));
+    assert.ok(searchText.includes(PROCEDURE_DISCLAIMER_HTML));
+
+    // 2. Detail lookup with as_of_date & drift alert banner
+    const detailSpy = createSpyTelegram();
+    await handleTelegramUpdate(
+      makeTelegramUpdate("/thutuc 2.002043.H26 2026-06-01"),
+      { lawClient, telegram: detailSpy.sender }
+    );
+    const detailText = detailSpy.sent[0]!.text;
+    assert.ok(detailText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+    assert.ok(detailText.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(detailText.includes("HẾT HIỆU LỰC (expired)"));
+    assert.ok(detailText.includes("Giấy đề nghị đăng ký doanh nghiệp"));
+    assert.ok(detailText.includes("3 Ngày làm việc"));
+    assert.ok(detailText.includes("50.000 VND"));
+    assert.ok(detailText.includes(PROCEDURE_DISCLAIMER_HTML));
+    assert.equal(
+      seenRequests[1]!.url,
+      "/v1/law/procedures/2.002043.H26?as_of_date=2026-06-01"
+    );
+
+    // 3. Untrusted source_url is suppressed
+    const badUrlSpy = createSpyTelegram();
+    await handleTelegramUpdate(makeTelegramUpdate("/thutuc 1.000888"), {
+      lawClient,
+      telegram: badUrlSpy.sender,
+    });
+    assert.ok(!badUrlSpy.sent[0]!.text.includes("evil.example.com"));
+
+    // 4. Invalid code/slug rejected pre-HTTP (no extra request)
+    const reqCountBeforeInvalid = seenRequests.length;
+    const invalidSpy = createSpyTelegram();
+    await handleTelegramUpdate(makeTelegramUpdate("/thutuc ../admin"), {
+      lawClient,
+      telegram: invalidSpy.sender,
+    });
+    assert.equal(seenRequests.length, reqCountBeforeInvalid);
+    assert.ok(invalidSpy.sent[0]!.text.includes("không hợp lệ"));
+    assert.ok(invalidSpy.sent[0]!.text.includes(PROCEDURE_DISCLAIMER_HTML));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

@@ -536,7 +536,7 @@ export function createTeamsOutgoingWebhookHandler(
     if (typeof activity.type === "string" && activity.type !== "message") {
       sendJson(res, 200, {
         type: "message",
-        text: "Chỉ hỗ trợ sự kiện tin nhắn lệnh (/tra, /danhmuc, /hieuluc, /xacminh, /bieumau, /hopdong, /hs, /help).",
+        text: "Chỉ hỗ trợ sự kiện tin nhắn lệnh (/tra, /danhmuc, /hieuluc, /xacminh, /bieumau, /hopdong, /hs, /thutuc, /help).",
       });
       return;
     }

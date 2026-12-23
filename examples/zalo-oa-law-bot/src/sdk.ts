@@ -14,6 +14,7 @@ import type {
   DosLawClient,
   DosLawClientOptions,
   EvidencePack,
+  GetProcedureOptions,
   GetTemplateOptions,
   HsCodeDetail,
   HsCodeSearchQuery,
@@ -22,11 +23,14 @@ import type {
   HsTariffCalculateResponse,
   HsTariffRegime,
   ListTemplatesParams,
+  ProcedureDetail,
+  SearchLawsParams,
+  SearchProceduresParams,
+  SearchProceduresResponse,
   TemplateDetail,
   TemplatesListResponse,
   VerifyCitationParams,
   VerifyCitationResponse,
-  SearchLawsParams,
 } from "@dos.ai/law";
 
 export type DosLawSdkModule = typeof import("@dos.ai/law");
@@ -58,6 +62,13 @@ export interface LawApiClient {
   calculateHsTariff(
     request: HsTariffCalculateRequest
   ): Promise<HsTariffCalculateResponse>;
+  searchProcedures(
+    params?: SearchProceduresParams
+  ): Promise<SearchProceduresResponse>;
+  getProcedure(
+    codeOrSlug: string,
+    options?: GetProcedureOptions
+  ): Promise<ProcedureDetail>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";

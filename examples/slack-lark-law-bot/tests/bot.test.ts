@@ -15,6 +15,8 @@ import type {
   HsCodeDetail,
   HsCodeSearchResponse,
   HsTariffCalculateResponse,
+  ProcedureDetail,
+  ProcedureSearchResponse,
   TemplateDetail,
   TemplatesListResponse,
   VerifyCitationResponse,
@@ -27,12 +29,14 @@ import {
   isCaseLawSlugInput,
   isCuratedTemplateIdInput,
   isTemplateIdInput,
+  isValidProcedureCodeOrSlug,
   normalizeHsCodeInput,
   parseCatalogCommandArgs,
   parseCitationInput,
   parseHsCommandArgs,
   parseInvoiceCommandArgs,
   parseLawCommand,
+  parseProcedureCommandArgs,
   redactSecrets,
   validateVietnameseTaxCode,
 } from "../src/commands.ts";
@@ -48,10 +52,12 @@ import {
   HS_TARIFF_DISCLAIMER_TEXT,
   isCatalogVbhnItem,
   LUAT_HS_CODE_URL,
+  PROCEDURE_DISCLAIMER_TEXT,
   renderLarkCommandCard,
   renderSlackCommandPayload,
   resolveSafeDocxDownloadUrl,
   sanitizeAnleSourceUrl,
+  sanitizeDvcqgSourceUrl,
   sanitizeHsSourceUrl,
   sanitizeHttpUrl,
   sanitizeOfficialGovDownloadUrl,
@@ -668,6 +674,135 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.getHsCodeDetail ?? (async () => makeHsCodeDetail()),
     calculateHsTariff:
       partial?.calculateHsTariff ?? (async () => makeHsCalculateResponse()),
+    searchProcedures:
+      partial?.searchProcedures ?? (async () => makeProcedureSearchResponse()),
+    getProcedure:
+      partial?.getProcedure ?? (async () => makeProcedureDetail()),
+  };
+}
+
+function makeProcedureSearchResponse(
+  overrides?: Partial<ProcedureSearchResponse>
+): ProcedureSearchResponse {
+  return {
+    items: [
+      {
+        id: "proc-001",
+        dvcqg_id: "2002043",
+        procedure_code: "2.002043.H26",
+        slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+        name: "Đăng ký thành lập công ty cổ phần",
+        formality_type: "Thủ tục hành chính thông thường",
+        state: "active",
+        decision_number: "123/QĐ-BKHĐT",
+        decision_date: "2025-01-15",
+        publication_date: "2025-01-20",
+        promulgating_agency_code: "G05",
+        promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+        executing_agencies: "Sở Kế hoạch và Đầu tư",
+        is_ministry: false,
+        is_province: true,
+        is_ward: false,
+        is_other_agency: false,
+        is_full_process: true,
+        is_non_territorial: false,
+        is_offline_only: false,
+        categories: ["Thành lập doanh nghiệp"],
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+        source_updated_at: "2026-01-10T00:00:00Z",
+        legal_basis_count: 2,
+        linked_legal_basis_count: 2,
+        has_drift_alert: true,
+      },
+    ],
+    pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+    filters: {
+      q: "đăng ký doanh nghiệp",
+      level: null,
+      agency_code: null,
+      category: null,
+      full_process: null,
+    },
+    ...overrides,
+  };
+}
+
+function makeProcedureDetail(
+  overrides?: Partial<ProcedureDetail>
+): ProcedureDetail {
+  return {
+    ...makeProcedureSearchResponse().items[0]!,
+    executing_agencies_details: [
+      { id: "ag-1", code: "SKHDT", name: "Sở Kế hoạch và Đầu tư" },
+    ],
+    categories_details: [
+      { id: "cat-1", code: "DN", name: "Thành lập doanh nghiệp" },
+    ],
+    subject_types: [{ id: "st-1", code: "DN", name: "Doanh nghiệp" }],
+    results: [
+      { id: "res-1", code: "GCN", name: "Giấy chứng nhận đăng ký doanh nghiệp" },
+    ],
+    execution_methods: [
+      {
+        submission_method: "Trực tuyến qua Cổng DVCQG",
+        processing_time: 3,
+        processing_time_unit: "Ngày làm việc",
+        description: "Nộp hồ sơ điện tử toàn trình",
+        fees: [
+          {
+            type: "Lệ phí đăng ký doanh nghiệp",
+            value: 50000,
+            currency_name: "VND",
+            description: "Miễn lệ phí khi nộp trực tuyến",
+          },
+        ],
+      },
+    ],
+    execution_steps: [
+      {
+        step_order: 1,
+        name: "Nộp hồ sơ",
+        description: "Người thành lập doanh nghiệp nộp hồ sơ tại Phòng ĐKKD",
+      },
+    ],
+    execution_cases: [
+      {
+        name: "Đăng ký thành lập mới",
+        profile_components: [
+          {
+            profile_component_id: "pc-1",
+            code: "GDN",
+            name: "Giấy đề nghị đăng ký doanh nghiệp",
+            original_qty: 1,
+            copy_qty: 0,
+            required: true,
+            attachments: [{ id: "att-1", file_name: "mau-giay-de-nghi.docx" }],
+          },
+        ],
+      },
+    ],
+    requirements_and_conditions: "Theo Luật Doanh nghiệp.",
+    legal_bases: [
+      {
+        id: "lb-1",
+        raw_code: "59/2020/QH14",
+        doc_number: "59/2020/QH14",
+        title: "Luật Doanh nghiệp 2020",
+        ordinal: 1,
+        doc_uri: "vn/luat/2020/59-2020-qh14",
+        linked_doc_title: "Luật Doanh nghiệp",
+        effectiveness_status: "partially_repealed" as unknown as "amended",
+        is_partially_repealed: true,
+        drift_alert: true,
+        drift_severity: "partially_repealed",
+        drift_message: "Bãi bỏ một phần theo Luật mới",
+      },
+    ],
+    attachments: [],
+    as_of_date: "2026-06-01",
+    content_sha256: "c".repeat(64),
+    ...overrides,
   };
 }
 
@@ -3228,6 +3363,138 @@ test("/luat hs validates 21 regimes & HS codes pre-HTTP and renders Slack Block 
     assert.ok(nativeHsJson.includes("EVFTA"));
     assert.ok(nativeHsJson.includes(LUAT_HS_CODE_URL));
     assert.ok(nativeHsJson.includes(HS_TARIFF_DISCLAIMER_TEXT));
+  } finally {
+    await new Promise<void>((resolve) => mockApi.close(() => resolve()));
+  }
+});
+
+test("/luat thutuc and native /thutuc validate ProcedureCodeOrSlug, DVCQG URL, and render Slack Block Kit & Lark Cards offline", async () => {
+  assert.equal(isValidProcedureCodeOrSlug("2.002043.H26"), true);
+  assert.equal(isValidProcedureCodeOrSlug("../etc/passwd"), false);
+  assert.equal(isValidProcedureCodeOrSlug("2.002043/foo"), false);
+  assert.equal(isValidProcedureCodeOrSlug("2.002043 foo"), false);
+
+  assert.equal(
+    sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/test"),
+    "https://dichvucong.gov.vn/p/home/test"
+  );
+  assert.equal(sanitizeDvcqgSourceUrl("https://evil.example.com/p/home"), null);
+  assert.equal(sanitizeDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), null);
+
+  assert.equal(parseProcedureCommandArgs("khai sinh page_size:51").ok, false);
+  assert.equal(parseProcedureCommandArgs("2.002043.H26 2026-02-30").ok, false);
+
+  const seenRequests: { method: string; url: string }[] = [];
+  const mockApi = createServer((req, res) => {
+    const url = req.url ?? "/";
+    seenRequests.push({ method: req.method ?? "GET", url });
+
+    if (url.startsWith("/v1/law/procedures?")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(makeProcedureSearchResponse()));
+      return;
+    }
+    if (url.startsWith("/v1/law/procedures/2.002043.H26")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(makeProcedureDetail()));
+      return;
+    }
+    if (url.startsWith("/v1/law/procedures/1.000777")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify(
+          makeProcedureDetail({
+            procedure_code: "1.000777",
+            source_url: "https://evil.example.com/phish",
+            has_drift_alert: false,
+            legal_bases: [],
+          })
+        )
+      );
+      return;
+    }
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ code: "NOT_FOUND", message: "Not found" }));
+  });
+
+  await new Promise<void>((resolve) => mockApi.listen(0, "127.0.0.1", resolve));
+  const address = mockApi.address() as AddressInfo;
+  const lawClient = await createDosLawClient({
+    apiKey: FAKE_DOS_API_KEY,
+    baseUrl: `http://127.0.0.1:${address.port}/v1/law`,
+    maxRetries: 0,
+  });
+
+  try {
+    // 1. /luat thutuc keyword search
+    const searchOutcome = await executeLawCommand(
+      parseLawCommand("/luat thutuc đăng ký doanh nghiệp"),
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    assert.equal(searchOutcome.kind, "thutuc_search");
+    for (const rendered of [
+      JSON.stringify(renderSlackCommandPayload(searchOutcome)),
+      JSON.stringify(renderLarkCommandCard(searchOutcome)),
+    ]) {
+      assert.ok(rendered.includes("2.002043.H26"));
+      assert.ok(rendered.includes("https://dichvucong.gov.vn/"));
+      assert.ok(rendered.includes("CẢNH BÁO CĂN CỨ PHÁP LÝ"));
+      assert.ok(rendered.includes(PROCEDURE_DISCLAIMER_TEXT));
+    }
+
+    // 2. /luat thutuc detail with as_of_date & drift alert banner
+    const detailOutcome = await executeLawCommand(
+      parseLawCommand("/luat thutuc 2.002043.H26 2026-06-01"),
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    assert.equal(detailOutcome.kind, "thutuc_detail");
+    assert.equal(
+      seenRequests[1]!.url,
+      "/v1/law/procedures/2.002043.H26?as_of_date=2026-06-01"
+    );
+    for (const rendered of [
+      JSON.stringify(renderSlackCommandPayload(detailOutcome)),
+      JSON.stringify(renderLarkCommandCard(detailOutcome)),
+    ]) {
+      assert.ok(rendered.includes("LEGAL-BASIS DRIFT ALERT"));
+      assert.ok(rendered.includes("BÃI BỎ MỘT PHẦN (partially_repealed)"));
+      assert.ok(rendered.includes("Giấy đề nghị đăng ký doanh nghiệp"));
+      assert.ok(rendered.includes("3 Ngày làm việc"));
+      assert.ok(rendered.includes("50.000 VND"));
+      assert.ok(rendered.includes("https://dichvucong.gov.vn/"));
+      assert.ok(rendered.includes(PROCEDURE_DISCLAIMER_TEXT));
+    }
+
+    // 3. Untrusted source_url suppressed on both Slack & Lark
+    const badUrlOutcome = await executeLawCommand(
+      parseLawCommand("/luat thutuc 1.000777"),
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    for (const rendered of [
+      JSON.stringify(renderSlackCommandPayload(badUrlOutcome)),
+      JSON.stringify(renderLarkCommandCard(badUrlOutcome)),
+    ]) {
+      assert.ok(!rendered.includes("evil.example.com"));
+    }
+
+    // 4. Native Slack `/thutuc` slash command routes cleanly
+    const nativePayload = await handleSlackSlashCommand(
+      { command: "/thutuc", text: "2.002043.H26 2026-06-01" },
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    const nativeJson = JSON.stringify(nativePayload);
+    assert.ok(nativeJson.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(nativeJson.includes(PROCEDURE_DISCLAIMER_TEXT));
+
+    // 5. Invalid input rejected pre-HTTP
+    const reqCountBeforeInvalid = seenRequests.length;
+    const invalidOutcome = await executeLawCommand(
+      parseLawCommand("/luat thutuc ../admin"),
+      { lawClient, secrets: [FAKE_DOS_API_KEY] }
+    );
+    assert.equal(seenRequests.length, reqCountBeforeInvalid);
+    assert.equal(invalidOutcome.kind, "error");
+    assert.ok(invalidOutcome.detailVi.includes("dichvucong.gov.vn"));
   } finally {
     await new Promise<void>((resolve) => mockApi.close(() => resolve()));
   }

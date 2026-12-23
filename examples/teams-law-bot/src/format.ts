@@ -6,6 +6,11 @@ import type {
   EvidenceItem,
   HsCodeSummary,
   HsTariffRate,
+  ProcedureDriftSeverity,
+  ProcedureExecutionMethod,
+  ProcedureFee,
+  ProcedureLegalBasis,
+  ProcedureSummary,
   QualityTier,
   TemplateDetail,
   TemplateEffectivenessStatus,
@@ -24,6 +29,7 @@ import { DEFAULT_LAW_BASE_URL } from "./sdk.ts";
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
 export const LUAT_HS_CODE_URL = "https://luat.app/hs-code";
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const ADAPTIVE_CARD_SCHEMA_URL =
   "http://adaptivecards.io/schemas/adaptive-card.json";
 export const ADAPTIVE_CARD_CONTENT_TYPE =
@@ -32,6 +38,120 @@ export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. Xem đầy đủ tại ${LUAT_APP_URL}`;
 export const HS_TARIFF_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Chỉ mang tính tham khảo, không phải tư vấn pháp lý hay tư vấn thuế chuyên nghiệp / Not legal or tax advice. Tra cứu đầy đủ tại ${LUAT_HS_CODE_URL}`;
+export const PROCEDURE_DISCLAIMER_TEXT =
+  `⚖️ Lưu ý: Chỉ mang tính tham khảo thông tin thủ tục hành chính, không phải tư vấn pháp lý hay tư vấn chuyên nghiệp / Not legal or professional advice. Luôn đối chiếu hồ sơ, lệ phí và căn cứ pháp lý mới nhất tại ${DVCQG_SOURCE_URL_PREFIX}`;
+
+const PROCEDURE_DRIFT_SEVERITY_LABELS: Record<ProcedureDriftSeverity, string> = {
+  expired: "⛔ HẾT HIỆU LỰC (expired)",
+  partially_repealed: "🟠 BÃI BỎ MỘT PHẦN (partially_repealed)",
+  amended: "🟡 ĐÃ SỬA ĐỔI / BỔ SUNG (amended)",
+  not_yet_effective: "⏳ CHƯA CÓ HIỆU LỰC (not_yet_effective)",
+};
+
+/**
+ * Strictly allowlists canonical `https://dichvucong.gov.vn/...` URLs.
+ */
+export function sanitizeDvcqgSourceUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || /[\u0000-\u001f\u007f]/.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || trimmed.length > 2048 || /\s/.test(trimmed)) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  return normalized.startsWith(DVCQG_SOURCE_URL_PREFIX) ? normalized : null;
+}
+
+function procedureDisclaimerBlock(): AdaptiveCardTextBlock {
+  return {
+    type: "TextBlock",
+    text: PROCEDURE_DISCLAIMER_TEXT,
+    wrap: true,
+    size: "small",
+    isSubtle: true,
+    separator: true,
+  };
+}
+
+function formatProcedureLevels(item: ProcedureSummary): string {
+  const levels: string[] = [];
+  if (item.is_ministry) levels.push("Bộ/TW");
+  if (item.is_province) levels.push("Cấp tỉnh");
+  if (item.is_ward) levels.push("Cấp xã/phường");
+  if (item.is_other_agency) levels.push("Cơ quan khác");
+  return levels.length > 0 ? levels.join(", ") : "Khác";
+}
+
+function formatProcedureChannels(item: ProcedureSummary): string {
+  const channels: string[] = [];
+  if (item.is_full_process) channels.push("Trực tuyến toàn trình");
+  if (item.is_non_territorial) channels.push("Phi địa giới");
+  if (item.is_offline_only) channels.push("Trực tiếp");
+  return channels.join(" · ");
+}
+
+function formatProcedureFeeSummary(fee: ProcedureFee): string {
+  const typeLabel = fee.type?.trim() || "Phí/Lệ phí";
+  const desc = fee.description?.trim()
+    ? truncatePlainText(fee.description.trim(), 70)
+    : "";
+  if (typeof fee.value === "number" && Number.isFinite(fee.value)) {
+    const amount =
+      fee.value === 0
+        ? "Miễn phí"
+        : `${Math.round(fee.value).toLocaleString("vi-VN")} ${fee.currency_name?.trim() || "VND"}`;
+    return desc ? `${typeLabel}: ${amount} (${desc})` : `${typeLabel}: ${amount}`;
+  }
+  if (desc) {
+    return `${typeLabel}: ${desc}`;
+  }
+  return typeLabel;
+}
+
+function formatProcedureMethodSummary(method: ProcedureExecutionMethod): string {
+  const timePart =
+    typeof method.processing_time === "number" &&
+    Number.isFinite(method.processing_time)
+      ? `${method.processing_time}${method.processing_time_unit ? ` ${method.processing_time_unit}` : ""}`
+      : method.description?.trim()
+        ? truncatePlainText(method.description.trim(), 60)
+        : "Theo quy định";
+  const feeParts =
+    method.fees.length > 0
+      ? method.fees.slice(0, 2).map(formatProcedureFeeSummary).join("; ")
+      : "Chưa ghi nhận phí";
+  return `${truncatePlainText(method.submission_method, 60)} — Thời hạn: ${timePart} · ${feeParts}`;
+}
+
+function formatProcedureDriftSummary(basis: ProcedureLegalBasis): string {
+  const sev = basis.drift_severity
+    ? (PROCEDURE_DRIFT_SEVERITY_LABELS[basis.drift_severity] ??
+      basis.drift_severity)
+    : "⚠️ Cần rà soát hiệu lực";
+  const ref = basis.doc_number || basis.raw_code || basis.title;
+  const msg = basis.drift_message?.trim()
+    ? ` — ${truncatePlainText(basis.drift_message.trim(), 100)}`
+    : "";
+  return `${truncatePlainText(ref, 60)}: ${sev}${msg}`;
+}
 
 export type AdaptiveCardContainerStyle =
   | "default"
@@ -1011,6 +1131,7 @@ export function renderTeamsCommandCard(
               "• `/bieumau <từ_khóa_hoặc_mã>` — Tra cứu & xem biểu mẫu pháp lý chính thức",
               "• `/hopdong <từ_khóa_hoặc_curated:slug>` — Tra cứu hợp đồng mẫu chuẩn hóa & tải `.docx`",
               "• `/hs <từ_khóa | mã_HS | mã_HS CIF FTA>` — Tra cứu mã HS Việt Nam, thuế FTA (21 biểu thuế) & ước tính thuế nhập khẩu",
+              "• `/thutuc <từ_khóa | mã_TTHC> [YYYY-MM-DD]` — Tra cứu 7.145 TTHC DVCQG (hồ sơ, lệ phí & cảnh báo căn cứ)",
               "• `/help` — Xem hướng dẫn sử dụng",
             ].join("\n\n"),
             wrap: true,
@@ -1026,6 +1147,7 @@ export function renderTeamsCommandCard(
               "• `@LuatBot /bieumau đăng ký doanh nghiệp` hoặc `@LuatBot /bieumau proc:1.000123-mau-01`",
               "• `@LuatBot /hopdong lao động` hoặc `@LuatBot /hopdong curated:hop-dong-lao-dong`",
               "• `@LuatBot /hs laptop`, `@LuatBot /hs 8471.30.20` hoặc `@LuatBot /hs 84713020 10000 EVFTA`",
+              "• `@LuatBot /thutuc đăng ký doanh nghiệp` hoặc `@LuatBot /thutuc 2.002043.H26 2026-06-01`",
             ].join("\n\n"),
             wrap: true,
             separator: true,
@@ -1051,7 +1173,7 @@ export function renderTeamsCommandCard(
           },
           {
             type: "TextBlock",
-            text: "Hãy dùng lệnh `/tra <nội dung>`, `/danhmuc <từ khóa q> [domain:...] [loai:...] [nam:...]`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, `/xacminh <trích dẫn>`, `/bieumau <từ_khóa_hoặc_mã>`, `/hopdong <từ_khóa_hoặc_curated:slug>`, hoặc `/hs <từ_khóa | mã_HS>`. Nhắn `/help` để xem ví dụ.",
+            text: "Hãy dùng lệnh `/tra <nội dung>`, `/danhmuc <từ khóa q> [domain:...] [loai:...] [nam:...]`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, `/xacminh <trích dẫn>`, `/bieumau <từ_khóa_hoặc_mã>`, `/hopdong <từ_khóa_hoặc_curated:slug>`, `/hs <từ_khóa | mã_HS>`, hoặc `/thutuc <từ_khóa | mã_TTHC>`. Nhắn `/help` để xem ví dụ.",
             wrap: true,
           },
           disclaimerBlock(),
@@ -1074,6 +1196,8 @@ export function renderTeamsCommandCard(
         hopdong:
           "**Cách dùng `/hopdong`:** Nhập từ khóa hợp đồng hoặc mã `curated:<slug>`.\n\nVí dụ: `/hopdong lao động` hoặc `/hopdong curated:hop-dong-lao-dong`",
         hs: "**Cách dùng `/hs`:** Tra cứu mã HS Việt Nam, thuế suất ưu đãi FTA (21 biểu thuế) & ước tính thuế nhập khẩu.\n\nVí dụ: `/hs laptop`, `/hs 8471.30.20`, `/hs 84713020 10000 EVFTA`, hoặc `/hs calc 84713020 10000 EVFTA USD 25500`",
+        thutuc:
+          "**Cách dùng `/thutuc`:** Tra cứu 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG (hồ sơ, thời hạn, lệ phí & cảnh báo căn cứ pháp lý).\n\nVí dụ: `/thutuc đăng ký doanh nghiệp`, `/thutuc khai sinh cap:ward toantrinh:true`, hoặc `/thutuc 2.002043.H26 2026-06-01`",
       };
       payload = wrapTeamsAdaptiveCard([
         {
@@ -1088,7 +1212,11 @@ export function renderTeamsCommandCard(
           text: hintByCmd[outcome.command],
           wrap: true,
         },
-        outcome.command === "hs" ? hsDisclaimerBlock() : disclaimerBlock(),
+        outcome.command === "hs"
+          ? hsDisclaimerBlock()
+          : outcome.command === "thutuc"
+            ? procedureDisclaimerBlock()
+            : disclaimerBlock(),
       ]);
       break;
     }
@@ -1860,6 +1988,202 @@ export function renderTeamsCommandCard(
           buildLuatHsCodeUrl(result.hs_code)
         ),
       ]);
+      break;
+    }
+
+    case "thutuc_search": {
+      const { queryLabel, result } = outcome;
+      const body: AdaptiveCardElement[] = [
+        {
+          type: "Container",
+          style: "accent",
+          items: [
+            {
+              type: "TextBlock",
+              text: `🏛️ Tra cứu TTHC DVCQG: “${truncatePlainText(queryLabel, 120)}”`,
+              wrap: true,
+              weight: "bolder",
+              size: "medium",
+            },
+            {
+              type: "TextBlock",
+              text: `📊 Tìm thấy ${result.pagination.total_items} thủ tục (trang ${result.pagination.page}/${Math.max(1, result.pagination.total_pages)})`,
+              wrap: true,
+              size: "small",
+              isSubtle: true,
+            },
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        body.push({
+          type: "TextBlock",
+          text: "Không tìm thấy thủ tục hành chính phù hợp trên Cổng DVCQG. Thử từ khóa ngắn gọn hơn hoặc tra trực tiếp theo mã TTHC (vd: `/thutuc 2.002043.H26`).",
+          wrap: true,
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
+          const channels = formatProcedureChannels(item);
+          body.push({
+            type: "TextBlock",
+            text: [
+              `**${idx + 1}. ${escapeTeamsMarkdown(truncatePlainText(item.name, 160))}**`,
+              `Mã TTHC: \`${item.procedure_code}\` · Cấp: ${escapeTeamsMarkdown(formatProcedureLevels(item))}${channels ? ` · ${escapeTeamsMarkdown(channels)}` : ""}`,
+              ...(item.promulgating_agency_name
+                ? [`Cơ quan: ${escapeTeamsMarkdown(truncatePlainText(item.promulgating_agency_name, 100))}`]
+                : []),
+              ...(item.has_drift_alert
+                ? [`⚠️ **CẢNH BÁO CĂN CỨ PHÁP LÝ:** Có văn bản căn cứ hết/đổi hiệu lực`]
+                : []),
+              ...(safeUrl
+                ? [`🔗 ${formatTeamsLink(safeUrl, "Xem trên Cổng DVCQG")}`]
+                : []),
+            ].join("\n\n"),
+            wrap: true,
+            separator: true,
+          });
+        }
+        if (result.items.length > 5) {
+          body.push({
+            type: "TextBlock",
+            text: `*(+${result.items.length - 5} thủ tục khác trên trang này đã rút gọn — dùng \`page:\` hoặc thu hẹp từ khóa)*`,
+            wrap: true,
+            size: "small",
+            isSubtle: true,
+          });
+        }
+        body.push({
+          type: "TextBlock",
+          text: "💡 Xem chi tiết hồ sơ, lệ phí & căn cứ: `/thutuc <mã TTHC> [YYYY-MM-DD]`",
+          wrap: true,
+          size: "small",
+          isSubtle: true,
+        });
+      }
+      body.push(procedureDisclaimerBlock());
+      payload = wrapTeamsAdaptiveCard(body);
+      break;
+    }
+
+    case "thutuc_detail": {
+      const { detail } = outcome;
+      const driftedBases = detail.legal_bases.filter((b) => b.drift_alert);
+      const hasDrift = detail.has_drift_alert || driftedBases.length > 0;
+      const body: AdaptiveCardElement[] = [];
+
+      if (hasDrift) {
+        body.push({
+          type: "Container",
+          style: "warning",
+          items: [
+            {
+              type: "TextBlock",
+              text: `⚠️ CẢNH BÁO CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT ALERT — mốc ${detail.as_of_date})`,
+              wrap: true,
+              weight: "bolder",
+              color: "warning",
+            },
+            {
+              type: "TextBlock",
+              text: (driftedBases.length > 0
+                ? driftedBases
+                    .slice(0, 4)
+                    .map((b) => `• ${escapeTeamsMarkdown(formatProcedureDriftSummary(b))}`)
+                : [
+                    `• Thủ tục có căn cứ pháp lý đã thay đổi hoặc hết hiệu lực tại ngày ${detail.as_of_date}.`,
+                  ]
+              ).join("\n\n"),
+              wrap: true,
+              size: "small",
+            },
+          ],
+        });
+      }
+
+      const channels = formatProcedureChannels(detail);
+      body.push({
+        type: "Container",
+        style: "accent",
+        items: [
+          {
+            type: "TextBlock",
+            text: `🏛️ TTHC ${detail.procedure_code}: ${truncatePlainText(detail.name, 180)}`,
+            wrap: true,
+            weight: "bolder",
+            size: "medium",
+          },
+          {
+            type: "TextBlock",
+            text: `Cấp: ${formatProcedureLevels(detail)}${channels ? ` · ${channels}` : ""} · Mốc: ${detail.as_of_date}`,
+            wrap: true,
+            size: "small",
+            isSubtle: true,
+          },
+        ],
+      });
+
+      const facts: Array<{ title: string; value: string }> = [
+        { title: "Mã TTHC (DVCQG)", value: detail.procedure_code },
+        { title: "Slug", value: detail.slug },
+        ...(detail.promulgating_agency_name
+          ? [{ title: "Cơ quan ban hành", value: truncatePlainText(detail.promulgating_agency_name, 120) }]
+          : []),
+        ...(detail.executing_agencies
+          ? [{ title: "Cơ quan thực hiện", value: truncatePlainText(detail.executing_agencies, 140) }]
+          : []),
+        {
+          title: "Căn cứ pháp lý",
+          value: `${detail.linked_legal_basis_count}/${detail.legal_basis_count} VBQPPL (as_of_date: ${detail.as_of_date})`,
+        },
+      ];
+      body.push({ type: "FactSet", facts });
+
+      if (detail.execution_methods.length > 0) {
+        body.push({
+          type: "TextBlock",
+          text: [
+            "**⏱️ Cách thức, thời hạn & lệ phí:**",
+            ...detail.execution_methods
+              .slice(0, 4)
+              .map((m) => `• ${escapeTeamsMarkdown(formatProcedureMethodSummary(m))}`),
+          ].join("\n\n"),
+          wrap: true,
+          separator: true,
+        });
+      }
+
+      const dossierLines: string[] = [];
+      for (const execCase of detail.execution_cases.slice(0, 2)) {
+        if (execCase.name && detail.execution_cases.length > 1) {
+          dossierLines.push(`*${escapeTeamsMarkdown(truncatePlainText(execCase.name, 80))}*`);
+        }
+        for (const comp of execCase.profile_components.slice(0, 5)) {
+          const qtyParts: string[] = [];
+          if (typeof comp.original_qty === "number") qtyParts.push(`Bản chính: ${comp.original_qty}`);
+          if (typeof comp.copy_qty === "number") qtyParts.push(`Bản sao: ${comp.copy_qty}`);
+          const reqBadge = comp.required ? "Bắt buộc" : "Tùy chọn";
+          dossierLines.push(
+            `• ${escapeTeamsMarkdown(truncatePlainText(comp.name, 120))} (${reqBadge}${qtyParts.length > 0 ? `, ${qtyParts.join(", ")}` : ""})`
+          );
+        }
+      }
+      if (dossierLines.length > 0) {
+        body.push({
+          type: "TextBlock",
+          text: ["**📋 Thành phần hồ sơ:**", ...dossierLines].join("\n\n"),
+          wrap: true,
+          separator: true,
+        });
+      }
+
+      body.push(procedureDisclaimerBlock());
+      const safeUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+      payload = wrapTeamsAdaptiveCard(
+        body,
+        safeUrl ? [makeOpenUrlAction("Mở trên Cổng DVCQG", safeUrl)] : undefined
+      );
       break;
     }
 
