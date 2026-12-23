@@ -381,6 +381,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "unless",
             "từ chối gia hạn",
             "không gia hạn",
+            "không muốn gia hạn",
+            "không có nhu cầu gia hạn",
+            "không tiếp tục gia hạn",
             "thông báo chấm dứt",
             "chấm dứt hợp đồng",
             "trừ khi"

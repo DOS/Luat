@@ -3520,6 +3520,23 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         ) {
           return null;
         }
+        if (hits[1] === "không giới hạn") {
+          const beforePred = foldVietnameseDiacritics(
+            scope.normalized.slice(Math.max(0, hitIndices[1] - 24), hitIndices[1])
+          );
+          const afterPred = foldVietnameseDiacritics(
+            scope.normalized.slice(
+              hitIndices[1] + hits[1].length,
+              Math.min(scope.normalized.length, hitIndices[1] + hits[1].length + 10)
+            )
+          );
+          if (
+            /\b(?:bao\s+gom|ke\s+ca)(?:\s+(?:va|nhung|ma))?\s*$/i.test(beforePred) ||
+            /^\s*(?:o|boi)\b/i.test(afterPred)
+          ) {
+            return null;
+          }
+        }
       }
       return hits;
     };
@@ -3784,12 +3801,21 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       const clauseHasExclusionContext = (ci) => {
         if (!allowExclusionSafeguard) return true;
         if (EXCLUSION_CONTEXT_RE.test(clauses[ci].folded)) return true;
-        if (
-          ci > 0 &&
-          (clauses[ci - 1].raw.endsWith(":") || clauses[ci - 1].raw.endsWith(";")) &&
-          EXCLUSION_CONTEXT_RE.test(clauses[ci - 1].folded)
-        ) {
-          return true;
+        for (let k = ci - 1; k >= 0; k -= 1) {
+          const prevRaw = clauses[k].raw;
+          const isListOrLeadIn =
+            prevRaw.endsWith(":") ||
+            prevRaw.endsWith(";") ||
+            detectListMarkerStyle(prevRaw) !== null;
+          if (!isListOrLeadIn) {
+            break;
+          }
+          if (EXCLUSION_CONTEXT_RE.test(clauses[k].folded)) {
+            return true;
+          }
+          if (prevRaw.endsWith(":")) {
+            break;
+          }
         }
         return false;
       };
@@ -3914,6 +3940,9 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             "not to renew",
             "từ chối gia hạn",
             "không gia hạn",
+            "không muốn gia hạn",
+            "không có nhu cầu gia hạn",
+            "không tiếp tục gia hạn",
           ]);
           if (localSafeguards.length === 0 && unlessGroups.length > 0) {
             const coHits = matchClauseGroups(seg);

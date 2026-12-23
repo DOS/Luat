@@ -2308,13 +2308,50 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
-    // Unrelated `publicly available status page` in another clause must NOT satisfy NDA exclusions
+    // Unrelated `publicly available status page` in another clause must NOT satisfy NDA exclusions,
+    // while multi-item NDA exclusion lists (newline & single-paragraph) DO carry lead-in context
     assert.ok(
       evaluatePlaybook(
         "Receiving Party shall keep Confidential Information strictly confidential. Provider maintains a publicly available status page.",
         presetPlaybook,
         { lang: "en", categories: ["nda"] }
       ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+    for (const multiItemNda of [
+      "Confidential Information does not include information that:\n(a) was lawfully known to Receiving Party before disclosure;\n(b) is or becomes publicly available;\n(c) is independently developed.",
+      "Confidential Information does not include information that: (a) was lawfully known to Receiving Party before disclosure; (b) is or becomes publicly available; (c) is independently developed.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(multiItemNda, presetPlaybook, {
+          lang: "en",
+          categories: ["nda"],
+        }).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+        false,
+        `Expected multi-item NDA carve-out list to pass: ${multiItemNda}`
+      );
+    }
+    // Vietnamese enumerative `bao gồm và không giới hạn ở` must NOT trigger unlimited liability
+    for (const vnEnumClause of [
+      "Bên B chịu trách nhiệm bồi thường thiệt hại trực tiếp, bao gồm và không giới hạn ở chi phí sửa chữa.",
+      "Bên B có trách nhiệm hoàn thành các công việc bao gồm và không giới hạn ở thiết kế.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(vnEnumClause, presetPlaybook, {
+          lang: "vi",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected enumerative bao-gồm-và-không-giới-hạn to pass: ${vnEnumClause}`
+      );
+    }
+    // Next-sentence Vietnamese opt-out `Nếu không muốn gia hạn` passes auto-renewal
+    assert.equal(
+      evaluatePlaybook(
+        "Hợp đồng tự động gia hạn. Nếu không muốn gia hạn, một bên phải thông báo bằng văn bản trước ít nhất 30 ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
     );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
