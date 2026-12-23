@@ -1,5 +1,5 @@
 name: "DOS Legal Watch Digest"
-description: "Audit watched Vietnamese Canonical ELI/AKN URIs for effectiveness changes, regulatory impact, and Supreme Court Precedents (Án lệ TANDTC)."
+description: "Audit watched Vietnamese Canonical ELI/AKN URIs for effectiveness changes, regulatory impact, Supreme Court Precedents (Án lệ TANDTC), and DVCQG administrative procedure (TTHC) legal-basis drift."
 author: "DOS.AI"
 branding:
   icon: "bell"
@@ -7,8 +7,13 @@ branding:
 
 inputs:
   doc-uris:
-    description: "Newline or comma-separated Vietnamese Canonical ELI/AKN URIs to watch (e.g. vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13/art-10)."
-    required: true
+    description: "Optional newline or comma-separated Vietnamese Canonical ELI/AKN URIs to watch (e.g. vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13/art-10). At least one of doc-uris or procedure-codes is required."
+    required: false
+    default: ""
+  procedure-codes:
+    description: "Optional newline or comma-separated DVCQG administrative procedure (TTHC) codes or canonical slugs to audit for legal-basis drift via GET /procedures/{codeOrSlug} (e.g. 1.002044, 2.002043)."
+    required: false
+    default: ""
   as-of-date:
     description: "Optional ISO-8601 date (YYYY-MM-DD) for point-in-time effectiveness and regulatory impact checks (defaults to today UTC+7 in live mode)."
     required: false
@@ -30,7 +35,7 @@ inputs:
     required: false
     default: "https://api.dos.ai/v1/law"
   fail-on-changes:
-    description: "Fail the step (exit 1) when effectiveness or regulatory impact changes are detected across watched URIs."
+    description: "Fail the step (exit 1) when effectiveness, regulatory impact changes, or TTHC procedure legal-basis drift alerts are detected across watched URIs or procedures."
     required: false
     default: "false"
   summary:
@@ -52,8 +57,14 @@ outputs:
   precedents:
     description: "Number of unique validated Supreme People's Court Precedents (Án lệ TANDTC) linked to watched URIs (0 in offline mode)."
     value: ${{ steps.watch.outputs.precedents }}
+  procedures-watched:
+    description: "Total unique DVCQG administrative procedure (TTHC) codes/slugs watched."
+    value: ${{ steps.watch.outputs.procedures-watched }}
+  procedure-drifts:
+    description: "Number of watched DVCQG administrative procedures with legal-basis drift alerts detected (0 in offline mode)."
+    value: ${{ steps.watch.outputs.procedure-drifts }}
   report-json:
-    description: "Structured JSON digest report covering effectiveness, regulatory impact (with VBHN separation), and linked precedents."
+    description: "Structured JSON digest report covering effectiveness, regulatory impact (with VBHN separation), linked precedents, and TTHC procedure legal-basis drift audits."
     value: ${{ steps.watch.outputs.report-json }}
 
 runs:
@@ -76,6 +87,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         INPUT_DOC_URIS: ${{ inputs.doc-uris }}
+        INPUT_PROCEDURE_CODES: ${{ inputs.procedure-codes }}
         INPUT_AS_OF_DATE: ${{ inputs.as-of-date }}
         INPUT_INCLUDE_PRECEDENTS: ${{ inputs.include-precedents }}
         INPUT_INCLUDE_IMPACT: ${{ inputs.include-impact }}

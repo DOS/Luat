@@ -12,15 +12,19 @@ import {
   formatAnnotation,
   isAllowedEndpointUrl,
   isConsolidatedLegalDocRef,
+  isValidDvcqgSourceUrl,
   isValidIsoDate,
+  isValidProcedureCodeOrSlug,
   parseActionInputs,
   parseCanonicalUri,
   parseDocUrisInput,
+  parseProcedureCodesInput,
   redactSecrets,
   renderStepSummary,
   runAction,
   separateOperativeFromConsolidated,
   validateCaseLawPrecedent,
+  validateProcedureDetail,
   writeGithubOutputs,
 } from "./run-action.mjs";
 
@@ -336,6 +340,143 @@ describe("actions/legal-watch-digest helpers & security guards", () => {
     assert.equal(res.exitCode, 0);
     assert.equal(res.watched, 1);
     assert.equal(res.changed, 0);
+  });
+
+  it("strictly validates DVCQG procedure codes/slugs and enforces https://dichvucong.gov.vn/ URL allowlist", () => {
+    assert.equal(isValidProcedureCodeOrSlug("1.002044"), true);
+    assert.equal(isValidProcedureCodeOrSlug("2.002043.H26"), true);
+    assert.equal(
+      isValidProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"),
+      true
+    );
+
+    for (const bad of [
+      "",
+      "   ",
+      "../etc/passwd",
+      "1..002044",
+      ".1.002044",
+      "-1.002044",
+      "1.002044/extra",
+      "1.002044?as_of_date=2026-01-01",
+      "1.002044#frag",
+      "1.002044 with spaces",
+      "1.002044\x00",
+      "a".repeat(201),
+    ]) {
+      assert.equal(
+        isValidProcedureCodeOrSlug(bad),
+        false,
+        `Expected procedure code rejection for ${JSON.stringify(bad)}`
+      );
+    }
+
+    const deduped = parseProcedureCodesInput("1.002044,\n2.002043\n1.002044");
+    assert.deepEqual(deduped, ["1.002044", "2.002043"]);
+    assert.throws(() => parseProcedureCodesInput("1.002044, ../bad"), /Malformed DVCQG/);
+
+    assert.throws(() => parseActionInputs({}), /At least one of 'doc-uris' or 'procedure-codes'/);
+
+    // DVCQG source URL allowlist
+    assert.equal(
+      isValidDvcqgSourceUrl(
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"
+      ),
+      true
+    );
+    assert.equal(
+      isValidDvcqgSourceUrl("https://dichvucong.gov.vn:443/p/home/dvc-tthc.html"),
+      true
+    );
+    for (const badUrl of [
+      "",
+      "http://dichvucong.gov.vn/p/home/dvc-tthc.html",
+      "https://evil.dichvucong.gov.vn/p/home/dvc-tthc.html",
+      "https://dichvucong.gov.vn.evil.com/p/home/dvc-tthc.html",
+      "https://user:pass@dichvucong.gov.vn/p/home/dvc-tthc.html",
+      "https://dichvucong.gov.vn:8443/p/home/dvc-tthc.html",
+      "https://dichvucong.gov.vn/p/home/dvc tthc.html",
+      "https://dichvucong.gov.vn/p/home/dvc\n.html",
+    ]) {
+      assert.equal(
+        isValidDvcqgSourceUrl(badUrl),
+        false,
+        `Expected DVCQG URL rejection for ${JSON.stringify(badUrl)}`
+      );
+    }
+
+    const validated = validateProcedureDetail(
+      {
+        procedure_code: "1.002044",
+        slug: "1-002044-dang-ky-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp",
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+        has_drift_alert: true,
+        legal_basis_count: 2,
+        linked_legal_basis_count: 2,
+        legal_bases: [
+          {
+            doc_number: "01/2021/NĐ-CP",
+            title: "Nghị định về đăng ký doanh nghiệp",
+            doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            effectiveness_status: "expired",
+            is_partially_repealed: false,
+            drift_alert: true,
+            drift_severity: "expired",
+            drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+          },
+        ],
+      },
+      "1.002044",
+      "2026-12-20"
+    );
+    assert.equal(validated.has_drift_alert, true);
+    assert.equal(validated.drift_alerts_count, 1);
+    assert.equal(validated.drifted_legal_bases[0].drift_severity, "expired");
+
+    assert.throws(
+      () =>
+        validateProcedureDetail(
+          {
+            procedure_code: "1.002044",
+            source_url: "https://spoofed.example.com/tthc",
+            legal_bases: [],
+          },
+          "1.002044"
+        ),
+      /dichvucong\.gov\.vn/
+    );
+    assert.throws(
+      () =>
+        validateProcedureDetail(
+          {
+            procedure_code: "1.002044",
+            source_url: "https://dichvucong.gov.vn/p/home/tthc.html",
+            legal_bases: [{ drift_severity: "unknown_severity" }],
+          },
+          "1.002044"
+        ),
+      /drift_severity/
+    );
+  });
+
+  it("rejects malformed procedure codes before issuing any HTTP requests", async () => {
+    let fetchCalls = 0;
+    const res = await runAction({
+      env: {
+        INPUT_PROCEDURE_CODES: "1.002044, ../traversal",
+        INPUT_API_KEY: "dos_sk_mock_key_002",
+      },
+      stdout: () => {},
+      stderr: () => {},
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        throw new Error("Should not call fetch");
+      },
+    });
+    assert.equal(res.exitCode, 1);
+    assert.equal(fetchCalls, 0);
   });
 });
 
