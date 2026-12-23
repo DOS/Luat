@@ -261,6 +261,8 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
       "Supplier shall pay a penalty of 12% of the contract value.",
       "Supplier shall pay a 20% penalty on the contract value.",
       "Bên B phải chịu 12% tiền phạt nếu giao hàng chậm.",
+      "Bên B phải chịu phạt vi phạm nếu giao hàng chậm quá ba mươi ngày kể từ ngày hết hạn giao hàng theo Hợp đồng này với mức 20%.",
+      "Bên B chịu phạt vi phạm 50% tổng giá trị.".normalize("NFD"),
       "Customer may claim liquidated damages of 12% of the order value.",
     ]) {
       const r = sandbox.evaluateDocsPlaybook(sample, { lang: "vi" });
@@ -309,6 +311,25 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
       { lang: "en" }
     );
     assert.ok(noApprovalGame.findings.some((f) => f.ruleId === "game-tech-licensing-g1-approval"));
+
+    // Negation with intervening verb/article words (EN & VI) and negated risk_pattern safeguard
+    const negatedPdpaEn = sandbox.evaluateDocsPlaybook(
+      "Processor is not required to conduct a transfer impact assessment for personal data.",
+      { lang: "en" }
+    );
+    assert.ok(negatedPdpaEn.findings.some((f) => f.ruleId === "pdpa-legacy-decree-13-or-missing-transfer-safeguard"));
+
+    const negatedPdpaVi = sandbox.evaluateDocsPlaybook(
+      "Bên B không phải lập hồ sơ đánh giá tác động chuyển dữ liệu cá nhân.",
+      { lang: "vi" }
+    );
+    assert.ok(negatedPdpaVi.findings.some((f) => f.ruleId === "pdpa-legacy-decree-13-or-missing-transfer-safeguard"));
+
+    const negatedFct = sandbox.evaluateDocsPlaybook(
+      "All fees are net of all taxes and are not inclusive of FCT.",
+      { lang: "en" }
+    );
+    assert.ok(negatedFct.findings.some((f) => f.ruleId === "fct-gross-up-tax-burden"));
 
     // Blank/whitespace input must be rejected fail-closed
     assert.throws(() => sandbox.evaluateDocsPlaybook("   \n\t  ", { lang: "en" }));
@@ -482,6 +503,20 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
     );
     assert.equal(parenSame.citations[0].citedDocNumber, "59/2020/QH14");
     assert.equal(parenSame.citations[0].citedArticle, "Điều 10");
+
+    const parenSingle = sandbox.extractContractEntities_(
+      "Theo Điều 10 Luật Doanh nghiệp (59/2020/QH14) và Nghị định 123/2020/NĐ-CP (Điều 10).".normalize("NFD")
+    );
+    assert.equal(parenSingle.citations.length, 2);
+    assert.equal(parenSingle.citations[0].citedArticle, "Điều 10");
+    assert.equal(parenSingle.citations[1].citedArticle, "Điều 10");
+
+    const multiKhoan = sandbox.extractContractEntities_(
+      "Theo khoản 1 và khoản 2 Điều 10 Nghị định 123/2020/NĐ-CP và điểm a, b khoản 1 Điều 12 Luật 59/2020/QH14."
+    );
+    assert.equal(multiKhoan.citations.length, 2);
+    assert.equal(multiKhoan.citations[0].articleUnresolved, true);
+    assert.equal(multiKhoan.citations[1].articleUnresolved, true);
 
     const badDate = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "2026-02-31", "en");
     assert.equal(badDate.ok, false);

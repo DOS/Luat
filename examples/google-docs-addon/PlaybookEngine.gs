@@ -599,12 +599,14 @@ const PENALTY_TERM_GLOBAL_RE =
   /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|\bpenalty\b|\bliquidated\s+damages\b)/gi;
 const PENALTY_AFTER_PCT_RE =
   /^\s*(?:contractual\s+)?(?:penalty|liquidated\s+damages|tiền\s+phạt|phạt\s+vi\s+phạm|phạt(?=\s|[.,;!?]|$))/i;
-const NEGATED_SAFEGUARD_FOLDED_PREFIX_RE =
-  /(?:without|does\s+not\s+have\s+to|do\s+not\s+have\s+to|shall\s+not(?:\s+be\s+(?:required|obliged|obligated)\s+to)?|not\s+(?:be\s+)?(?:required|obliged|obligated)\s+to|no\s+obligation\s+to|need\s+not|khong\s+(?:phai|can|co(?:\s+(?:nghia\s+vu|trach\s+nhiem))?(?:\s+phai)?|bat\s+buoc(?:\s+phai)?)|chua\s+co|mien\s+nghia\s+vu(?:\s+phai)?)\s*(?:any\s+|obtain\s+|obtaining\s+|having\s+|prior\s+)?$/i;
+const SUBCLAUSE_BOUNDARY_RE = /(?:[.,;!?\n]|\b(?:but|however|except|nhung|tuy\s+nhien|ngoai\s+tru)\b)/i;
+const NEGATED_SAFEGUARD_FOLDED_SUBCLAUSE_RE =
+  /(?:^|[\s:(])(?:not|never|without|no\s+obligation|need\s+not|shall\s+not|does\s+not|do\s+not|is\s+not|are\s+not|khong|chua|mien\s+nghia\s+vu)(?:\s|$)/i;
 
 /**
- * Checks whether a phrase appears in prepared text WITHOUT being immediately preceded
- * by a negation or obligation disclaimer (used for `missing_safeguard` rules).
+ * Checks whether a phrase appears in prepared text WITHOUT being negated within the
+ * same sub-clause (allowing a bounded bridge of words between negation and safeguard phrase,
+ * stopping at punctuation or contrast words like "but"/"nhưng").
  *
  * @param {{ normalized: string, folded: string }} prepared
  * @param {string} phrase
@@ -622,8 +624,12 @@ function matchUnnegatedSafeguardPhrase_(prepared, phrase) {
   const needle = p.normalized === p.folded ? p.folded : p.normalized;
   let idx = haystack.indexOf(needle);
   while (idx !== -1) {
-    const foldedPrefix = preparePlaybookText_(haystack.slice(Math.max(0, idx - 64), idx)).folded;
-    if (!NEGATED_SAFEGUARD_FOLDED_PREFIX_RE.test(foldedPrefix)) {
+    const rawWindow = haystack.slice(Math.max(0, idx - 80), idx);
+    const foldedWindow = preparePlaybookText_(rawWindow).folded;
+    // Keep only the segment after the last punctuation or contrast conjunction
+    const parts = foldedWindow.split(SUBCLAUSE_BOUNDARY_RE);
+    const subclausePrefix = parts[parts.length - 1] || '';
+    if (!NEGATED_SAFEGUARD_FOLDED_SUBCLAUSE_RE.test(subclausePrefix)) {
       return true;
     }
     idx = haystack.indexOf(needle, idx + needle.length);
@@ -662,7 +668,7 @@ function matchNumericPercentAbove_(clause, spec) {
     if (!Number.isFinite(val) || val <= spec.threshold) {
       continue;
     }
-    const before = clause.raw.slice(Math.max(0, m.index - 80), m.index);
+    const before = clause.raw.slice(0, m.index);
     const after = clause.raw.slice(m.index + m[0].length, m.index + m[0].length + 40);
     const hasPenaltyAfter = PENALTY_AFTER_PCT_RE.test(after);
     const lastPenaltyEnd = findLastMatchEnd_(before, PENALTY_TERM_GLOBAL_RE);
@@ -783,7 +789,7 @@ function evaluateDocsPlaybook(text, options) {
     throw new Error('Playbook schema validation failed: ' + schemaCheck.errors.join('; '));
   }
 
-  const rawText = typeof text === 'string' ? text : '';
+  const rawText = typeof text === 'string' ? text.normalize('NFC') : '';
   if (!rawText.trim()) {
     throw new Error(
       locale === 'en'
@@ -892,7 +898,7 @@ function evaluateDocsPlaybook(text, options) {
       let guarded = false;
       if (!trig.hasNumericHit) {
         for (let u = 0; u < unlessPhrases.length; u += 1) {
-          if (matchPlaybookPhrase_(clause, unlessPhrases[u])) {
+          if (matchUnnegatedSafeguardPhrase_(clause, unlessPhrases[u])) {
             guarded = true;
             if (foundSafeguards.indexOf(unlessPhrases[u]) === -1) {
               foundSafeguards.push(unlessPhrases[u]);

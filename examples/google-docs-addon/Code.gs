@@ -346,7 +346,7 @@ function getApiKeyStatus() {
 function scanSelectedContract(inputText, options) {
   const opts = options && typeof options === 'object' ? options : {};
   const locale = opts.lang === 'en' ? 'en' : 'vi';
-  const raw = typeof inputText === 'string' ? inputText : '';
+  const raw = typeof inputText === 'string' ? inputText.normalize('NFC') : '';
   if (!raw.trim()) {
     return {
       ok: false,
@@ -1257,7 +1257,7 @@ function extractEnclosingClause_(text, startIdx, endIdx, maxLen) {
  * @return {{ citations: Object[], canonicalUris: string[], procedureCodes: string[], hsCodes: string[], entitiesTruncated: boolean }}
  */
 function extractContractEntities_(text) {
-  const src = String(text || '');
+  const src = String(text || '').normalize('NFC');
   const citations = [];
   const seenCitations = {};
   let entitiesTruncated = false;
@@ -1268,12 +1268,14 @@ function extractContractEntities_(text) {
     /(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị|Văn\s+bản\s+hợp\s+nhất)(?=\s|$)/gi;
   const leadingArticleRe =
     /((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)\s*(?:,|của)?\s*$/i;
+  const danglingSubclauseRe =
+    /(?:Điểm\s+[a-zđ]|Khoản\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|[a-zđ\d]+))*\s*(?:,|và|hoặc)?\s*$/i;
   const trailingSingleArticleRe =
-    /^\s*(?:,|tại)?\s*((?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?=\s*(?:[).,;:\n!?]|quy\s+định|nêu|về|và|hoặc|đến|-|–|$))/i;
+    /^\s*(?:,|tại|\()?\s*((?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?=\s*(?:[).,;:\n!?]|quy\s+định|nêu|về|và|hoặc|đến|-|–|$))/i;
   const trailingContinuationRe =
     /^\s*(?:,|;|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
   const adjacentUnresolvedHintRe =
-    /^\s*(?:,|tại)?\s*(?:Điểm\s+[a-zđ]|Khoản\s+\d|Điều\s+\d)/i;
+    /^\s*(?:,|tại|\()?\s*(?:Điểm\s+[a-zđ]|Khoản\s+\d|Điều\s+\d)/i;
   const multiArticleRe = /(?:,|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
 
   let m;
@@ -1314,7 +1316,8 @@ function extractContractEntities_(text) {
       if (isParenthesizedSameInstr) {
         rawStart = docStart - (beforeDoc.length - instrMatches[0].index);
         prefixBeforeInstrument = beforeDoc.slice(0, instrMatches[0].index);
-      } else if (!/[.;:\n()]/.test(betweenInstrAndDoc)) {
+      } else if (!/[.;:\n)]/.test(betweenInstrAndDoc)) {
+        // Allow a single opening "(" before docNumber e.g. "Điều 10 Luật Doanh nghiệp (59/2020/QH14)"
         rawStart = docStart - betweenInstrAndDoc.length;
         const hasPriorInstrument = instrMatches.length > 1;
         const crossedListBoundary =
@@ -1330,8 +1333,12 @@ function extractContractEntities_(text) {
     const leadArtMatch = prefixBeforeInstrument ? prefixBeforeInstrument.match(leadingArticleRe) : null;
     if (leadArtMatch) {
       const artText = leadArtMatch[1].trim();
+      const beforeLeadArt = prefixBeforeInstrument.slice(
+        0,
+        prefixBeforeInstrument.length - leadArtMatch[0].length
+      );
       rawStart -= leadArtMatch[0].length;
-      if (multiArticleRe.test(artText)) {
+      if (multiArticleRe.test(artText) || danglingSubclauseRe.test(beforeLeadArt)) {
         articleUnresolved = true;
         citedArticle = '';
       } else {
