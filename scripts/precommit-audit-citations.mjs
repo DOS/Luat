@@ -14,6 +14,45 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DVCQG_SOURCE_URL_PREFIX,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+  OFFLINE_HS_CODE_FIXTURES,
+  OFFLINE_PROCEDURE_FIXTURES,
+  assertSafeApiEndpointUrl,
+  auditProcedureAndHsCitations,
+  findHsCodeCitations,
+  findProcedureCitations,
+  formatHsCodeDigits,
+  isLoopbackHost,
+  isSafeHttpsSourceUrl,
+  isSsrfBlockedHost,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidTthcProcedureCode,
+  normalizeHsCodeInput,
+  safeFetchJson,
+} from "../actions/audit-citations/procedure-hs-audit.mjs";
+
+export {
+  DVCQG_SOURCE_URL_PREFIX,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+  OFFLINE_HS_CODE_FIXTURES,
+  OFFLINE_PROCEDURE_FIXTURES,
+  assertSafeApiEndpointUrl,
+  auditProcedureAndHsCitations,
+  findHsCodeCitations,
+  findProcedureCitations,
+  formatHsCodeDigits,
+  isLoopbackHost,
+  isSafeHttpsSourceUrl,
+  isSsrfBlockedHost,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidTthcProcedureCode,
+  normalizeHsCodeInput,
+  safeFetchJson,
+};
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 export const PINNED_FALLBACK_PACKAGE_SPEC = "@dos.ai/law@0.40.0";
@@ -66,6 +105,8 @@ Options:
   --as-of <YYYY-MM-DD> Point-in-time evaluation date in live mode
   --base-url <url>     DOS Legal Core REST v1 base URL (default: ${DEFAULT_BASE_URL})
   --api-key-env <var>  Environment variable holding DOS API key (default: DOS_API_KEY)
+  --audit-procedures   Opt-in audit of DVCQG TTHC procedure codes (1.00xxxx) & https://dichvucong.gov.vn/ URLs
+  --audit-hs-codes     Opt-in audit of Vietnam HS tariff codes (2/4/6/8-digit)
   --json               Emit structured JSON summary to stdout
   --help, -h           Show this help message`;
 
@@ -115,29 +156,16 @@ export function isValidIsoDate(raw) {
 }
 
 /**
- * Allows HTTPS or local loopback HTTP URLs without embedded credentials.
+ * Allows HTTPS (excluding private/link-local/metadata SSRF hosts) or local loopback HTTP URLs
+ * without embedded credentials.
  */
 export function isAllowedEndpointUrl(raw) {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return false;
-  }
-  let parsed;
   try {
-    parsed = new URL(raw.trim());
+    assertSafeApiEndpointUrl(raw);
+    return true;
   } catch {
     return false;
   }
-  if (parsed.username || parsed.password) {
-    return false;
-  }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
-  if (parsed.protocol === "http:") {
-    const host = parsed.hostname.toLowerCase();
-    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-  }
-  return false;
 }
 
 /**
@@ -147,6 +175,8 @@ export function parsePrecommitArgs(argv, env = process.env) {
   let strict = false;
   let forceLive = false;
   let forceOffline = false;
+  let auditProcedures = false;
+  let auditHsCodes = false;
   let json = false;
   let help = false;
   let asOfDate;
@@ -176,6 +206,14 @@ export function parsePrecommitArgs(argv, env = process.env) {
       }
       if (token === "--offline") {
         forceOffline = true;
+        continue;
+      }
+      if (token === "--audit-procedures") {
+        auditProcedures = true;
+        continue;
+      }
+      if (token === "--audit-hs-codes") {
+        auditHsCodes = true;
         continue;
       }
       if (token === "--json") {
@@ -225,6 +263,8 @@ export function parsePrecommitArgs(argv, env = process.env) {
       strict,
       forceLive,
       forceOffline,
+      auditProcedures,
+      auditHsCodes,
       json,
       asOfDate,
       baseUrl: baseUrl.replace(/\/+$/, ""),
@@ -269,6 +309,8 @@ export function parsePrecommitArgs(argv, env = process.env) {
     strict,
     forceLive,
     forceOffline,
+    auditProcedures,
+    auditHsCodes,
     json,
     asOfDate,
     baseUrl: baseUrl.replace(/\/+$/, ""),
@@ -616,12 +658,28 @@ export function isCitationFailure(item, strict) {
   if (
     item.invalid === true ||
     item.status === "INVALID_URI" ||
-    item.status === "UNRESOLVED"
+    item.status === "INVALID_PROCEDURE_CODE" ||
+    item.status === "INVALID_DVCQG_URL" ||
+    item.status === "INVALID_HS_CODE" ||
+    item.status === "UNRESOLVED" ||
+    item.status === "EXPIRED"
   ) {
     return true;
   }
   if (!strict) {
     return false;
+  }
+  if (item.kind === "procedure_code") {
+    return (
+      (item.status !== "VALID" && item.status !== "DRIFT_ALERT") ||
+      item.verified !== true
+    );
+  }
+  if (item.kind === "dvcqg_url") {
+    return item.status !== "VALID";
+  }
+  if (item.kind === "hs_code") {
+    return item.status !== "VALID" || item.verified !== true;
   }
   if (item.status !== "VALID" && item.status !== "AMENDED") {
     return true;
@@ -671,6 +729,7 @@ export async function runPrecommitAudit(options = {}) {
   const stderr = options.stderr ?? ((line) => console.error(line));
   const execCli = options.execFileSyncImpl ?? execFileSync;
   const useTempStdoutFile = !options.execFileSyncImpl;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
   const secretList = [
     env.DOS_API_KEY,
@@ -758,6 +817,7 @@ export async function runPrecommitAudit(options = {}) {
     (entry) => `${entry.relPath}:1 [SKIPPED] Exceeds 2 MiB limit (${entry.size} bytes) in non-strict mode`
   );
   let totalCitations = 0;
+  const procHsCache = new Map();
 
   try {
     for (const file of resolved.files) {
@@ -818,7 +878,38 @@ export async function runPrecommitAudit(options = {}) {
       const malformedUris = findMalformedCanonicalUris(textContent).filter(
         (m) => !seenCliUris.has(m.canonicalUri) && !seenCliUris.has(m.matchedText)
       );
-      const combinedCitations = [...cliCitations, ...malformedUris];
+      let procHsItems = [];
+      if (parsed.auditProcedures || parsed.auditHsCodes) {
+        try {
+          procHsItems = await auditProcedureAndHsCitations({
+            text: textContent,
+            mode: parsed.mode,
+            auditProcedures: parsed.auditProcedures,
+            auditHsCodes: parsed.auditHsCodes,
+            baseUrl: parsed.baseUrl,
+            apiKey: parsed.apiKey,
+            asOfDate: parsed.asOfDate,
+            fetchImpl,
+            secretList,
+            cache: procHsCache,
+          });
+        } catch (err) {
+          const safeErr = sanitizeSingleLineError(
+            err instanceof Error ? err.message : String(err),
+            secretList
+          );
+          const msg = `Failed to audit procedures/HS codes in "${file.relPath}": ${safeErr}`;
+          logErr(msg);
+          return {
+            exitCode: 1,
+            filesAudited: fileReports.length,
+            total: totalCitations,
+            issues: failures.length,
+            error: msg,
+          };
+        }
+      }
+      const combinedCitations = [...cliCitations, ...malformedUris, ...procHsItems];
       totalCitations += combinedCitations.length;
 
       fileReports.push({
@@ -832,6 +923,7 @@ export async function runPrecommitAudit(options = {}) {
           failures.push(formatItemSummary(file.relPath, item));
         } else if (
           item.status === "AMENDED" ||
+          item.status === "DRIFT_ALERT" ||
           (Array.isArray(item.warnings) && item.warnings.length > 0)
         ) {
           warnings.push(formatItemSummary(file.relPath, item));
@@ -845,6 +937,7 @@ export async function runPrecommitAudit(options = {}) {
   }
 
   const ok = failures.length === 0;
+  const includeDisclaimer = parsed.auditProcedures || parsed.auditHsCodes;
   if (parsed.json) {
     logOut(
       JSON.stringify(
@@ -852,6 +945,13 @@ export async function runPrecommitAudit(options = {}) {
           ok,
           mode: parsed.mode,
           strict: parsed.strict,
+          ...(includeDisclaimer
+            ? {
+                auditProcedures: parsed.auditProcedures,
+                auditHsCodes: parsed.auditHsCodes,
+                disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+              }
+            : {}),
           filesAudited: fileReports.length,
           total: totalCitations,
           issues: failures.length,
@@ -873,6 +973,10 @@ export async function runPrecommitAudit(options = {}) {
     logOut(
       `dos-law-audit-citations (${parsed.mode}${parsed.strict ? ", strict" : ""}): ${fileReports.length} file(s), ${totalCitations} citation(s), ${failures.length} issue(s).`
     );
+    if (includeDisclaimer) {
+      logOut(`Disclaimer: ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.en}`);
+      logOut(`Miễn trừ trách nhiệm: ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi}`);
+    }
   }
 
   return {

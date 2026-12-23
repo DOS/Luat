@@ -16,6 +16,45 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DVCQG_SOURCE_URL_PREFIX,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+  OFFLINE_HS_CODE_FIXTURES,
+  OFFLINE_PROCEDURE_FIXTURES,
+  assertSafeApiEndpointUrl,
+  auditProcedureAndHsCitations,
+  findHsCodeCitations,
+  findProcedureCitations,
+  formatHsCodeDigits,
+  isLoopbackHost,
+  isSafeHttpsSourceUrl,
+  isSsrfBlockedHost,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidTthcProcedureCode,
+  normalizeHsCodeInput,
+  safeFetchJson,
+} from "./procedure-hs-audit.mjs";
+
+export {
+  DVCQG_SOURCE_URL_PREFIX,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+  OFFLINE_HS_CODE_FIXTURES,
+  OFFLINE_PROCEDURE_FIXTURES,
+  assertSafeApiEndpointUrl,
+  auditProcedureAndHsCitations,
+  findHsCodeCitations,
+  findProcedureCitations,
+  formatHsCodeDigits,
+  isLoopbackHost,
+  isSafeHttpsSourceUrl,
+  isSsrfBlockedHost,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidTthcProcedureCode,
+  normalizeHsCodeInput,
+  safeFetchJson,
+};
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 const MAX_CLI_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -157,29 +196,16 @@ function isValidIsoDate(raw) {
 }
 
 /**
- * Allows HTTPS or local loopback HTTP URLs without embedded credentials.
+ * Allows HTTPS (excluding private/link-local/metadata SSRF hosts) or local loopback HTTP URLs
+ * without embedded credentials.
  */
 export function isAllowedEndpointUrl(raw) {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return false;
-  }
-  let parsed;
   try {
-    parsed = new URL(raw.trim());
+    assertSafeApiEndpointUrl(raw);
+    return true;
   } catch {
     return false;
   }
-  if (parsed.username || parsed.password) {
-    return false;
-  }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
-  if (parsed.protocol === "http:") {
-    const host = parsed.hostname.toLowerCase();
-    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-  }
-  return false;
 }
 
 function getInputEnv(env, name) {
@@ -219,6 +245,16 @@ export function parseActionInputs(env = process.env) {
     false,
     "require-live"
   );
+  const auditProcedures = parseBooleanInput(
+    getInputEnv(env, "audit-procedures"),
+    false,
+    "audit-procedures"
+  );
+  const auditHsCodes = parseBooleanInput(
+    getInputEnv(env, "audit-hs-codes"),
+    false,
+    "audit-hs-codes"
+  );
 
   if (pathsRaw.trim().length === 0) {
     throw new Error("Input 'paths' is required and must contain at least one file or glob.");
@@ -230,7 +266,7 @@ export function parseActionInputs(env = process.env) {
 
   if (!isAllowedEndpointUrl(rawBaseUrl)) {
     throw new Error(
-      `Invalid 'base-url': must use https:// or local loopback http://127.0.0.1 / http://localhost without embedded credentials.`
+      `Invalid 'base-url': must use https:// (non-private/non-metadata host) or local loopback http://127.0.0.1 / http://localhost without embedded credentials.`
     );
   }
 
@@ -248,6 +284,8 @@ export function parseActionInputs(env = process.env) {
     failOnError,
     summary,
     requireLive,
+    auditProcedures,
+    auditHsCodes,
   };
 }
 
@@ -833,15 +871,21 @@ export function renderStepSummary({
   verified,
   issues,
   fatalError,
+  auditProcedures = false,
+  auditHsCodes = false,
 }) {
   const modeLabel =
     mode === "offline"
       ? "Offline syntax & Canonical URI extraction"
       : `Live verification (as of \`${asOfDate ?? "today"}\`)`;
+  const optInModes = [];
+  if (auditProcedures) optInModes.push("TTHC procedures");
+  if (auditHsCodes) optInModes.push("HS tariff codes");
   const lines = [
     "### DOS Legal Citation Audit",
     "",
     `- **Mode:** ${modeLabel}`,
+    ...(optInModes.length > 0 ? [`- **Opt-in modes:** ${optInModes.join(", ")}`] : []),
     `- **Files audited:** ${fileResults.length}`,
     `- **Total unique citations:** ${total} | **Verified:** ${verified} | **Issues:** ${issues}`,
     "",
@@ -871,25 +915,34 @@ export function renderStepSummary({
 
   if (rows.length === 0) {
     lines.push("_No Vietnamese legal citations detected in the audited files._", "");
-    return lines.join("\n");
+  } else {
+    lines.push("| File | Line(s) | Citation | Status | URI / Detail |");
+    lines.push("| --- | --- | --- | --- | --- |");
+
+    const displayed = rows.slice(0, MAX_SUMMARY_ROWS);
+    for (const row of displayed) {
+      lines.push(
+        `| \`${escapeMarkdownCell(row.file)}\` | ${escapeMarkdownCell(row.lines)} | ${escapeMarkdownCell(row.citation)} | **${escapeMarkdownCell(row.status)}** | ${escapeMarkdownCell(row.detail)} |`
+      );
+    }
+    if (rows.length > MAX_SUMMARY_ROWS) {
+      lines.push(
+        "",
+        `_Showing first ${MAX_SUMMARY_ROWS} of ${rows.length} file citation entries._`
+      );
+    }
+    lines.push("");
   }
 
-  lines.push("| File | Line(s) | Citation | Status | URI / Detail |");
-  lines.push("| --- | --- | --- | --- | --- |");
+  if (auditProcedures || auditHsCodes) {
+    lines.push(
+      `> **Disclaimer (EN):** ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.en}`,
+      ">",
+      `> **Miễn trừ trách nhiệm (VI):** ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi}`,
+      ""
+    );
+  }
 
-  const displayed = rows.slice(0, MAX_SUMMARY_ROWS);
-  for (const row of displayed) {
-    lines.push(
-      `| \`${escapeMarkdownCell(row.file)}\` | ${escapeMarkdownCell(row.lines)} | ${escapeMarkdownCell(row.citation)} | **${escapeMarkdownCell(row.status)}** | ${escapeMarkdownCell(row.detail)} |`
-    );
-  }
-  if (rows.length > MAX_SUMMARY_ROWS) {
-    lines.push(
-      "",
-      `_Showing first ${MAX_SUMMARY_ROWS} of ${rows.length} file citation entries._`
-    );
-  }
-  lines.push("");
   return lines.join("\n");
 }
 
@@ -994,6 +1047,7 @@ export async function runAction(options = {}) {
   const stderr = options.stderr ?? ((line) => console.error(line));
   const execCli = options.execFileSyncImpl ?? execFileSync;
   const useTempStdoutFile = !options.execFileSyncImpl;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
   const secretList = [
     getInputEnv(env, "api-key"),
@@ -1066,6 +1120,8 @@ export async function runAction(options = {}) {
       childEnv.NPM_CONFIG_LOGLEVEL = "error";
     }
 
+    const procHsCache = new Map();
+
     for (const file of resolved.files) {
       const cliArgs = [...invocation.baseArgs, "audit-citations", file.absPath, "--json"];
       if (offline) {
@@ -1130,18 +1186,52 @@ export async function runAction(options = {}) {
       }
 
       const cliCitations = Array.isArray(report.citations) ? report.citations : [];
+      let textContent = "";
       let malformedUris = [];
       try {
         const fileStats = statSync(file.absPath);
         if (fileStats.size <= MAX_AUDIT_FILE_BYTES) {
-          const textContent = readFileSync(file.absPath, "utf8");
+          textContent = readFileSync(file.absPath, "utf8");
           malformedUris = findMalformedCanonicalUris(textContent);
         }
       } catch {
         // Ignore read failure here since CLI already succeeded reading the file.
       }
 
-      const combinedCitations = [...cliCitations, ...malformedUris];
+      let procHsItems = [];
+      if (inputs.auditProcedures || inputs.auditHsCodes) {
+        try {
+          procHsItems = await auditProcedureAndHsCitations({
+            text: textContent,
+            mode: offline ? "offline" : "live",
+            auditProcedures: inputs.auditProcedures,
+            auditHsCodes: inputs.auditHsCodes,
+            baseUrl: inputs.baseUrl,
+            apiKey: inputs.apiKey,
+            asOfDate: inputs.asOfDate,
+            fetchImpl,
+            secretList,
+            cache: procHsCache,
+          });
+        } catch (err) {
+          const safeErr = sanitizeSingleLineError(
+            err instanceof Error ? err.message : String(err),
+            secretList
+          );
+          fatalError = `Failed to audit procedures/HS codes in "${file.relPath}": ${safeErr}`;
+          logOut(
+            formatAnnotation("error", fatalError, {
+              file: file.relPath,
+              line: 1,
+              title: "Citation Audit Execution Error",
+            })
+          );
+          logErr(`Error auditing procedures/HS codes in ${file.relPath}: ${safeErr}`);
+          return { exitCode: 1, ...counts };
+        }
+      }
+
+      const combinedCitations = [...cliCitations, ...malformedUris, ...procHsItems];
       const augmentedReport = {
         ...report,
         citations: combinedCitations,
@@ -1163,6 +1253,7 @@ export async function runAction(options = {}) {
           );
         } else if (
           item.status === "AMENDED" ||
+          item.status === "DRIFT_ALERT" ||
           (Array.isArray(item.warnings) && item.warnings.length > 0)
         ) {
           logOut(
@@ -1176,6 +1267,14 @@ export async function runAction(options = {}) {
       }
 
       counts = aggregateUniqueCitations(fileResults);
+    }
+
+    if (inputs.auditProcedures || inputs.auditHsCodes) {
+      logOut(
+        formatAnnotation("notice", NON_PROFESSIONAL_ADVICE_DISCLAIMER.en, {
+          title: "Non-Professional-Advice Disclaimer",
+        })
+      );
     }
 
     counts = aggregateUniqueCitations(fileResults);
@@ -1197,6 +1296,8 @@ export async function runAction(options = {}) {
             fileResults,
             ...counts,
             fatalError,
+            auditProcedures: inputs?.auditProcedures ?? false,
+            auditHsCodes: inputs?.auditHsCodes ?? false,
           }),
           secretList
         );

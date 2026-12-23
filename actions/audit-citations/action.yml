@@ -33,6 +33,14 @@ inputs:
     description: "Fail closed if api-key is not provided instead of falling back to offline mode."
     required: false
     default: "false"
+  audit-procedures:
+    description: "Opt-in audit of DVCQG TTHC administrative procedure codes (e.g. 1.00xxxx) and https://dichvucong.gov.vn/ source URLs."
+    required: false
+    default: "false"
+  audit-hs-codes:
+    description: "Opt-in audit of Vietnam HS tariff codes (2/4/6/8-digit) referenced in Markdown/docs/playbooks."
+    required: false
+    default: "false"
 
 outputs:
   total:
@@ -71,4 +79,6 @@ runs:
         INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
         INPUT_SUMMARY: ${{ inputs.summary }}
         INPUT_REQUIRE_LIVE: ${{ inputs.require-live }}
+        INPUT_AUDIT_PROCEDURES: ${{ inputs.audit-procedures }}
+        INPUT_AUDIT_HS_CODES: ${{ inputs.audit-hs-codes }}
       run: node "$ACTION_PATH/run-action.mjs"

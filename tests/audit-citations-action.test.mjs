@@ -16,16 +16,27 @@ import { join, resolve, win32 } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+  OFFLINE_HS_CODE_FIXTURES,
+  OFFLINE_PROCEDURE_FIXTURES,
+  assertSafeApiEndpointUrl,
   escapeAnnotationData,
   escapeAnnotationProperty,
+  findHsCodeCitations,
   findMalformedCanonicalUris,
+  findProcedureCitations,
   formatAnnotation,
   isAllowedEndpointUrl,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidTthcProcedureCode,
+  normalizeHsCodeInput,
   parseActionInputs,
   renderStepSummary,
   resolveCliInvocation,
   resolveWorkspacePaths,
   runAction,
+  safeFetchJson,
   splitPathsInput,
 } from "../actions/audit-citations/run-action.mjs";
 
@@ -938,6 +949,10 @@ describe("action metadata, docs, and bilingual ROADMAP hygiene", () => {
       "fail-on-error:",
       "summary:",
       "require-live:",
+      "audit-procedures:",
+      "audit-hs-codes:",
+      "INPUT_AUDIT_PROCEDURES: ${{ inputs.audit-procedures }}",
+      "INPUT_AUDIT_HS_CODES: ${{ inputs.audit-hs-codes }}",
       "https://api.dos.ai/v1/law",
       "total:",
       "verified:",
@@ -997,5 +1012,403 @@ describe("action metadata, docs, and bilingual ROADMAP hygiene", () => {
         assert.ok(content.includes(required), `${label} missing required reference: ${required}`);
       }
     }
+  });
+});
+
+describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mode (#526)", () => {
+  it("validates pre-HTTP regexes, DVCQG allowlist, SSRF/redirect guards, and opt-in inputs", async () => {
+    const defaults = parseActionInputs({ INPUT_PATHS: "docs/*.md" });
+    assert.equal(defaults.auditProcedures, false);
+    assert.equal(defaults.auditHsCodes, false);
+
+    const optIn = parseActionInputs({
+      INPUT_PATHS: "docs/*.md",
+      INPUT_AUDIT_PROCEDURES: "true",
+      INPUT_AUDIT_HS_CODES: "true",
+    });
+    assert.equal(optIn.auditProcedures, true);
+    assert.equal(optIn.auditHsCodes, true);
+
+    assert.throws(
+      () => parseActionInputs({ INPUT_PATHS: "a.md", INPUT_AUDIT_PROCEDURES: "yes" }),
+      /Invalid boolean/
+    );
+    assert.throws(
+      () => parseActionInputs({ INPUT_PATHS: "a.md", INPUT_AUDIT_HS_CODES: "1" }),
+      /Invalid boolean/
+    );
+
+    // SSRF guard blocks metadata, RFC1918, link-local, and IPv4-mapped IPv6 hosts
+    for (const blockedUrl of [
+      "https://169.254.169.254/latest/meta-data",
+      "https://metadata.google.internal/computeMetadata/v1",
+      "https://10.0.0.5/v1/law",
+      "https://192.168.1.10/v1/law",
+      "https://172.16.0.1/v1/law",
+      "https://[::ffff:169.254.169.254]/v1/law",
+      "https://[fe80::1]/v1/law",
+      "https://2852039166/v1/law",
+    ]) {
+      assert.equal(isAllowedEndpointUrl(blockedUrl), false, `Expected SSRF block for ${blockedUrl}`);
+      assert.throws(() => assertSafeApiEndpointUrl(blockedUrl), /SSRF|Invalid endpoint/);
+    }
+
+    // Strict TTHC procedure code validation
+    for (const validProc of ["1.004912", "1.007410", "2.002043", "2.002043.H26", "1.000123.000.00.00.G12"]) {
+      assert.equal(isValidTthcProcedureCode(validProc), true, `Expected valid TTHC: ${validProc}`);
+    }
+    for (const badProc of [
+      "",
+      "0.004912",
+      "1.0049",
+      "1.0049123",
+      "1.004912/../etc/passwd",
+      "1.004912..H26",
+      "1.004912\nEvil",
+      "99.001234",
+    ]) {
+      assert.equal(isValidTthcProcedureCode(badProc), false, `Expected invalid TTHC: ${badProc}`);
+    }
+
+    // Strict HS code validation
+    assert.equal(normalizeHsCodeInput("8471.30.20"), "84713020");
+    assert.equal(normalizeHsCodeInput("0901 21 10"), "09012110");
+    assert.equal(normalizeHsCodeInput("8471"), "8471");
+    assert.equal(normalizeHsCodeInput("84"), "84");
+    assert.equal(isValidHsCode("8471.30.20"), true);
+    for (const badHs of ["", "8", "847", "84713", "847130201", "8471..20", "8471/30/20", "8471A020"]) {
+      assert.equal(normalizeHsCodeInput(badHs), null, `Expected invalid HS: ${badHs}`);
+    }
+
+    // Strict https://dichvucong.gov.vn/ URL allowlist
+    assert.equal(
+      isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912"),
+      true
+    );
+    for (const badUrl of [
+      "http://dichvucong.gov.vn/p/home",
+      "https://dichvucong.gov.vn.evil.com/p/home",
+      "https://sub.dichvucong.gov.vn/p/home",
+      "https://user:pass@dichvucong.gov.vn/p/home",
+      "https://dichvucong.gov.vn:8443/p/home",
+      "https://dichvucong.gov.vn/p/home\nInjected",
+    ]) {
+      assert.equal(isValidDvcqgSourceUrl(badUrl), false, `Expected DVCQG rejection for ${badUrl}`);
+    }
+
+    // Redirect guard refuses 3xx responses without following
+    await assert.rejects(
+      () =>
+        safeFetchJson("https://api.dos.ai/v1/law/procedures/1.004912", {
+          apiKey: "dos_sk_redirect_guard_test",
+          expectedOrigin: "https://api.dos.ai",
+          fetchImpl: async (_url, init) => {
+            assert.equal(init.redirect, "manual");
+            return new Response("", {
+              status: 302,
+              headers: { location: "http://169.254.169.254/latest/meta-data" },
+            });
+          },
+        }),
+      /redirect.*blocked/i
+    );
+
+    // Offline fixtures exist and use allowlisted DVCQG URLs
+    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.004912"]);
+    assert.equal(isValidDvcqgSourceUrl(OFFLINE_PROCEDURE_FIXTURES["1.004912"].source_url), true);
+    assert.ok(OFFLINE_HS_CODE_FIXTURES["84713020"]);
+
+    // Extraction accuracy: valid, malformed, spoofed URLs, and zero false positives on prose/years
+    const procItems = findProcedureCitations(
+      [
+        "Thủ tục hành chính cấp giấy phép năm 2026 không có mã.",
+        "Mã TTHC: 1.004912 và 2.002043.H26.",
+        "Link: https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+        "Bad code: TTHC 1.0049",
+        "Spoofed URL: http://dichvucong.gov.vn/p/home?ma_thu_tuc=1.004912",
+        "Phishing URL: https://dichvucong.gov.vn.evil.com/p/home",
+      ].join("\n")
+    );
+    assert.deepEqual(
+      procItems.map((i) => [i.matchedText, i.status, i.invalid]),
+      [
+        ["1.004912", "EXTRACTED", false],
+        ["http://dichvucong.gov.vn/p/home?ma_thu_tuc=1.004912", "INVALID_DVCQG_URL", true],
+        ["https://dichvucong.gov.vn.evil.com/p/home", "INVALID_DVCQG_URL", true],
+        ["1.0049", "INVALID_PROCEDURE_CODE", true],
+        ["2.002043.H26", "EXTRACTED", false],
+      ]
+    );
+
+    const hsItems = findHsCodeCitations(
+      [
+        "Năm 2026 theo Nghị định 123/2020/NĐ-CP.",
+        "Nhập khẩu máy tính HS 8471.30.20 và cà phê mã HS: 0901 21 10.",
+        '{"hs_code": "85171300"}',
+        "Bad HS: HS 847 và mã HS 8471..20.",
+      ].join("\n")
+    );
+    assert.deepEqual(
+      hsItems.map((i) => [i.hsCode, i.status, i.invalid]),
+      [
+        ["84713020", "EXTRACTED", false],
+        ["09012110", "EXTRACTED", false],
+        ["85171300", "EXTRACTED", false],
+        ["847", "INVALID_HS_CODE", true],
+        ["8471..20", "INVALID_HS_CODE", true],
+      ]
+    );
+  });
+
+  it("preserves default backward compatibility and runs offline dry-run fixtures + disclaimer when opt-in enabled", async () => {
+    assert.equal(existsSync(LOCAL_CLI_DIST), true);
+    const ws = mkdtempSync(join(tmpdir(), "dos-luat-action-tthc-hs-off-"));
+    try {
+      const docPath = join(ws, "playbook.md");
+      writeFileSync(
+        docPath,
+        [
+          "# Playbook XNK & Doanh nghiệp",
+          "Áp dụng vn/nd/2020/123-nd-cp.",
+          "TTHC: 1.004912 và 2.002043.H26.",
+          "Biểu thuế HS 8471.30.20 và mã HS: 0901 21 10.",
+        ].join("\n"),
+        "utf8"
+      );
+
+      // 1. Default mode (opt-in flags omitted): only ELI/AKN citation counted, no TTHC/HS disclaimer
+      const defOut = join(ws, "def_out.txt");
+      const defSum = join(ws, "def_sum.md");
+      const defProc = await runActionSubprocess({
+        GITHUB_WORKSPACE: ws,
+        GITHUB_OUTPUT: defOut,
+        GITHUB_STEP_SUMMARY: defSum,
+        INPUT_PATHS: "playbook.md",
+      });
+      assert.equal(defProc.status, 0, defProc.stderr);
+      assert.deepEqual(parseGithubOutputs(readFileSync(defOut, "utf8")), {
+        total: "1",
+        verified: "0",
+        issues: "0",
+      });
+      assert.equal(readFileSync(defSum, "utf8").includes("Disclaimer (EN)"), false);
+
+      // 2. Opt-in offline mode: detects 1 URI + 2 TTHC + 2 HS = 5 total, emits offline drift warning + bilingual disclaimer
+      const optOut = join(ws, "opt_out.txt");
+      const optSum = join(ws, "opt_sum.md");
+      const optProc = await runActionSubprocess({
+        GITHUB_WORKSPACE: ws,
+        GITHUB_OUTPUT: optOut,
+        GITHUB_STEP_SUMMARY: optSum,
+        INPUT_PATHS: "playbook.md",
+        INPUT_AUDIT_PROCEDURES: "true",
+        INPUT_AUDIT_HS_CODES: "true",
+      });
+      assert.equal(optProc.status, 0, optProc.stderr);
+      assert.deepEqual(parseGithubOutputs(readFileSync(optOut, "utf8")), {
+        total: "5",
+        verified: "0",
+        issues: "0",
+      });
+      assert.ok(optProc.stdout.includes("Offline fixture drift alert"));
+      assert.ok(optProc.stdout.includes("Non-Professional-Advice Disclaimer"));
+      const optMd = readFileSync(optSum, "utf8");
+      assert.ok(optMd.includes("TTHC procedures, HS tariff codes"));
+      assert.ok(optMd.includes(NON_PROFESSIONAL_ADVICE_DISCLAIMER.en));
+      assert.ok(optMd.includes(NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi));
+
+      // 3. Opt-in offline mode fails closed on malformed TTHC, malformed HS, and spoofed DVCQG URL
+      writeFileSync(
+        join(ws, "bad.md"),
+        [
+          "Mã TTHC: 1.0049",
+          "Link giả: http://dichvucong.gov.vn/p/home?ma_thu_tuc=1.004912",
+          "Mã HS: 847",
+        ].join("\n"),
+        "utf8"
+      );
+      const badOut = join(ws, "bad_out.txt");
+      const badProc = await runActionSubprocess({
+        GITHUB_WORKSPACE: ws,
+        GITHUB_OUTPUT: badOut,
+        INPUT_PATHS: "bad.md",
+        INPUT_AUDIT_PROCEDURES: "true",
+        INPUT_AUDIT_HS_CODES: "true",
+      });
+      assert.equal(badProc.status, 1);
+      assert.deepEqual(parseGithubOutputs(readFileSync(badOut, "utf8")), {
+        total: "3",
+        verified: "0",
+        issues: "3",
+      });
+      assert.ok(badProc.stdout.includes("INVALID_PROCEDURE_CODE"));
+      assert.ok(badProc.stdout.includes("INVALID_DVCQG_URL"));
+      assert.ok(badProc.stdout.includes("INVALID_HS_CODE"));
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("audits TTHC procedure codes and HS codes in live loopback mode with DVCQG allowlist, redirect guard, and secret redaction", async () => {
+    assert.equal(existsSync(LOCAL_CLI_DIST), true);
+    const apiKey = "dos_sk_tthc_hs_live_secret_526";
+
+    await withLoopbackServer(
+      async (req, res) => {
+        if (req.headers.authorization !== `Bearer ${apiKey}`) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: `Bad ${apiKey}` } }));
+          return;
+        }
+        const reqUrl = new URL(req.url, "http://127.0.0.1");
+
+        if (reqUrl.pathname === "/procedures/1.004912") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.004912",
+              name: "Đăng ký thay đổi nội dung đăng ký doanh nghiệp",
+              state: "ACTIVE",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+              has_drift_alert: false,
+              legal_bases: [],
+            })
+          );
+          return;
+        }
+        if (reqUrl.pathname === "/procedures/2.002043") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "2.002043",
+              name: "Đăng ký thành lập công ty cổ phần",
+              state: "UPDATED",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              has_drift_alert: true,
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  drift_alert: true,
+                  drift_severity: "amended",
+                  drift_message: `Amended basis (leak test ${apiKey})`,
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (reqUrl.pathname === "/procedures/1.888888") {
+          // Non-allowlisted source_url from API must be rejected
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.888888",
+              name: "Spoofed URL procedure",
+              state: "ACTIVE",
+              source_url: "https://evil.example.com/phishing",
+              has_drift_alert: false,
+              legal_bases: [],
+            })
+          );
+          return;
+        }
+        if (reqUrl.pathname === "/procedures/1.777777") {
+          // 302 redirect must be blocked by SSRF/redirect guard
+          res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data" });
+          res.end();
+          return;
+        }
+        if (reqUrl.pathname === "/hs-codes/84713020") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            })
+          );
+          return;
+        }
+
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Not found" } }));
+      },
+      async (baseUrl) => {
+        const ws = mkdtempSync(join(tmpdir(), "dos-luat-action-tthc-hs-live-"));
+        try {
+          // 1. Live pass with valid TTHC, drifted TTHC warning, and valid HS code + secret redaction
+          writeFileSync(
+            join(ws, "pass.md"),
+            "TTHC 1.004912, TTHC 2.002043, và HS 8471.30.20.\n",
+            "utf8"
+          );
+          const passOut = join(ws, "pass_out.txt");
+          const passSum = join(ws, "pass_sum.md");
+          const passProc = await runActionSubprocess({
+            GITHUB_WORKSPACE: ws,
+            GITHUB_OUTPUT: passOut,
+            GITHUB_STEP_SUMMARY: passSum,
+            INPUT_PATHS: "pass.md",
+            INPUT_API_KEY: apiKey,
+            INPUT_BASE_URL: baseUrl,
+            INPUT_AS_OF_DATE: "2026-12-23",
+            INPUT_AUDIT_PROCEDURES: "true",
+            INPUT_AUDIT_HS_CODES: "true",
+          });
+          assert.equal(passProc.status, 0, passProc.stderr);
+          assert.deepEqual(parseGithubOutputs(readFileSync(passOut, "utf8")), {
+            total: "3",
+            verified: "3",
+            issues: "0",
+          });
+          assert.ok(passProc.stdout.includes("DRIFT_ALERT"));
+          assert.equal(passProc.stdout.includes(apiKey), false);
+          assert.equal(readFileSync(passSum, "utf8").includes(apiKey), false);
+
+          // 2. Live fail on 404 UNRESOLVED + spoofed API source_url
+          writeFileSync(
+            join(ws, "fail.md"),
+            "TTHC 1.999999, TTHC 1.888888, và HS 99999999.\n",
+            "utf8"
+          );
+          const failOut = join(ws, "fail_out.txt");
+          const failProc = await runActionSubprocess({
+            GITHUB_WORKSPACE: ws,
+            GITHUB_OUTPUT: failOut,
+            INPUT_PATHS: "fail.md",
+            INPUT_API_KEY: apiKey,
+            INPUT_BASE_URL: baseUrl,
+            INPUT_AUDIT_PROCEDURES: "true",
+            INPUT_AUDIT_HS_CODES: "true",
+          });
+          assert.equal(failProc.status, 1);
+          assert.deepEqual(parseGithubOutputs(readFileSync(failOut, "utf8")), {
+            total: "3",
+            verified: "0",
+            issues: "3",
+          });
+          assert.ok(failProc.stdout.includes("INVALID_DVCQG_URL"));
+          assert.ok(failProc.stdout.includes("UNRESOLVED"));
+
+          // 3. 302 redirect fails closed
+          writeFileSync(join(ws, "redir.md"), "TTHC 1.777777.\n", "utf8");
+          const redirProc = await runActionSubprocess({
+            GITHUB_WORKSPACE: ws,
+            INPUT_PATHS: "redir.md",
+            INPUT_API_KEY: apiKey,
+            INPUT_BASE_URL: baseUrl,
+            INPUT_AUDIT_PROCEDURES: "true",
+          });
+          assert.equal(redirProc.status, 1);
+          assert.match(redirProc.stderr, /redirect.*blocked/i);
+          assert.equal(redirProc.stderr.includes(apiKey), false);
+        } finally {
+          rmSync(ws, { recursive: true, force: true });
+        }
+      }
+    );
   });
 });

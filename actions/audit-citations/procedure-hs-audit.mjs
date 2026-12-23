@@ -1,0 +1,1112 @@
+const ASCII_CONTROL_RE = /[\x00-\x1f\x7f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_URL_LENGTH = 2048;
+const MAX_HS_CODE_RAW_LENGTH = 32;
+const MAX_PROCEDURE_CODE_LENGTH = 64;
+
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+export const MAX_HTTP_RESPONSE_BYTES = 1024 * 1024;
+export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+
+export const TTHC_PROCEDURE_CODE_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,12}){0,5}$/;
+export const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+export const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
+  en: "Not legal advice, not tax advice, and not professional advice. Administrative procedure (TTHC) requirements, legal-basis drift alerts, and HS tariff classifications are informational only; verify current filings directly on https://dichvucong.gov.vn/ or with Vietnam Customs / the competent authority.",
+  vi: "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Thông tin thủ tục hành chính (TTHC), cảnh báo lệch căn cứ pháp lý và phân loại mã HS chỉ mang tính tham khảo; vui lòng đối chiếu trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan Hải quan / cơ quan có thẩm quyền trước khi thực hiện.",
+});
+
+export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
+  "1.004912": Object.freeze({
+    procedure_code: "1.004912",
+    name: "Đăng ký thay đổi nội dung đăng ký doanh nghiệp",
+    state: "ACTIVE",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "1.007410": Object.freeze({
+    procedure_code: "1.007410",
+    name: "Khai thuế giá trị gia tăng (GTGT) điện tử",
+    state: "ACTIVE",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "126/2020/NĐ-CP",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "2.002043": Object.freeze({
+    procedure_code: "2.002043",
+    name: "Đăng ký thành lập công ty cổ phần",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        drift_alert: true,
+        drift_severity: "amended",
+        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+  "2.002043.H26": Object.freeze({
+    procedure_code: "2.002043.H26",
+    name: "Đăng ký thành lập công ty cổ phần (cấp tỉnh)",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        drift_alert: true,
+        drift_severity: "amended",
+        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+});
+
+export const OFFLINE_HS_CODE_FIXTURES = Object.freeze({
+  "84713020": Object.freeze({
+    code: "84713020",
+    code_formatted: "8471.30.20",
+    description_vi: "Máy tính xách tay (laptop), trọng lượng không quá 10 kg",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "09012110": Object.freeze({
+    code: "09012110",
+    code_formatted: "0901.21.10",
+    description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+    mfn_rate_pct: 30,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 5,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "85171300": Object.freeze({
+    code: "85171300",
+    code_formatted: "8517.13.00",
+    description_vi: "Điện thoại thông minh (smartphones)",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "87032391": Object.freeze({
+    code: "87032391",
+    code_formatted: "8703.23.91",
+    description_vi: "Ô tô chở người loại khác, dung tích xi lanh từ 1.500 cc đến 3.000 cc",
+    mfn_rate_pct: 70,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+});
+
+/**
+ * Redacts API keys, Bearer tokens, and webhook secrets from log/output strings.
+ */
+export function redactSecrets(text, extraSecrets = []) {
+  const literals = Array.from(
+    new Set(
+      extraSecrets
+        .flatMap((v) => (typeof v === "string" && v ? [v, v.trim()] : []))
+        .filter((v) => v.length >= 4)
+    )
+  ).sort((a, b) => b.length - a.length);
+
+  let out = String(text ?? "")
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
+
+  for (const secret of literals) {
+    out = out.replaceAll(secret, "[REDACTED]");
+  }
+  return out;
+}
+
+/**
+ * Strict pre-HTTP validation for DVCQG TTHC procedure codes (e.g. `1.004912`, `2.002043.H26`).
+ */
+export function isValidTthcProcedureCode(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw) || WHITESPACE_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 8 ||
+    trimmed.length > MAX_PROCEDURE_CODE_LENGTH ||
+    trimmed.includes("..") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\")
+  ) {
+    return false;
+  }
+  return TTHC_PROCEDURE_CODE_RE.test(trimmed);
+}
+
+/**
+ * Normalizes a raw HS code input by trimming, stripping `.` and ASCII spaces,
+ * and validating strict 2/4/6/8 ASCII digits. Returns `null` if invalid.
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+export function isValidHsCode(raw) {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+export function formatHsCodeDigits(digits) {
+  if (typeof digits !== "string") return "";
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+  }
+  return digits;
+}
+
+/**
+ * Strict allowlist check for National Public Service Portal (DVCQG) URLs:
+ * exact `https://dichvucong.gov.vn/` origin, default port (empty or 443),
+ * no embedded credentials, no whitespace or ASCII control chars, length <= 2048.
+ */
+export function isValidDvcqgSourceUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH || WHITESPACE_RE.test(trimmed)) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return false;
+  }
+  return parsed.toString().startsWith(DVCQG_SOURCE_URL_PREFIX);
+}
+
+function isPrivateIpv4Octets(a, b) {
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function parseDottedIpv4(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    nums.push(n);
+  }
+  return nums;
+}
+
+/**
+ * Returns true if the hostname is a cloud metadata, link-local, or private RFC1918/ULA IP literal.
+ * Loopback (`127.0.0.1`, `localhost`, `::1`) is evaluated separately by `isLoopbackHost`.
+ */
+export function isSsrfBlockedHost(hostname) {
+  if (typeof hostname !== "string" || hostname.length === 0) {
+    return true;
+  }
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (
+    normalized === "metadata.google.internal" ||
+    normalized === "metadata.goog" ||
+    normalized === "metadata" ||
+    normalized === "instance-data"
+  ) {
+    return true;
+  }
+
+  // Block integer/hex/octal obfuscated IPv4 literals (e.g. 2852039166, 0x7f000001).
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(normalized)) {
+    return true;
+  }
+
+  const ipv4 = parseDottedIpv4(normalized);
+  if (ipv4) {
+    return isPrivateIpv4Octets(ipv4[0], ipv4[1]);
+  }
+
+  if (normalized.includes(":")) {
+    if (normalized === "::" || normalized === "0:0:0:0:0:0:0:0") {
+      return true;
+    }
+    if (
+      normalized.startsWith("fc") ||
+      normalized.startsWith("fd") ||
+      normalized.startsWith("fe8") ||
+      normalized.startsWith("fe9") ||
+      normalized.startsWith("fea") ||
+      normalized.startsWith("feb")
+    ) {
+      return true;
+    }
+    // IPv4-mapped IPv6 (e.g. ::ffff:169.254.169.254 or ::ffff:a9fe:a9fe)
+    const v4MappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(normalized);
+    if (v4MappedDotted) {
+      const mapped = parseDottedIpv4(v4MappedDotted[1]);
+      return mapped ? isPrivateIpv4Octets(mapped[0], mapped[1]) : true;
+    }
+    const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
+    if (v4MappedHex) {
+      const hi = parseInt(v4MappedHex[1], 16);
+      const a = (hi >> 8) & 0xff;
+      const b = hi & 0xff;
+      return isPrivateIpv4Octets(a, b);
+    }
+  }
+
+  return false;
+}
+
+export function isLoopbackHost(hostname) {
+  const normalized = String(hostname ?? "").toLowerCase().replace(/^\[|\]$/g, "");
+  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1";
+}
+
+/**
+ * Validates an API endpoint URL with SSRF protection:
+ * - Allows `https://` to public hosts (blocking metadata/private/link-local IP literals).
+ * - Allows `http://` (or `https://`) to explicit local loopback (`127.0.0.1`, `localhost`, `[::1]`) for local tests.
+ * - Rejects embedded credentials, control chars, whitespace, and non-HTTP(S) schemes.
+ */
+export function assertSafeApiEndpointUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    throw new Error("Invalid endpoint URL: control characters are disallowed.");
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH || WHITESPACE_RE.test(trimmed)) {
+    throw new Error("Invalid endpoint URL: must be a non-empty URL without whitespace.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid endpoint URL: malformed URL syntax.");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Invalid endpoint URL: embedded credentials are disallowed.");
+  }
+  const loopback = isLoopbackHost(parsed.hostname);
+  if (parsed.protocol === "http:") {
+    if (!loopback) {
+      throw new Error(
+        "Invalid endpoint URL: plain http:// is only allowed for local loopback (127.0.0.1, localhost, [::1])."
+      );
+    }
+    return parsed;
+  }
+  if (parsed.protocol === "https:") {
+    if (!loopback && isSsrfBlockedHost(parsed.hostname)) {
+      throw new Error(
+        `SSRF guard blocked private, link-local, or metadata host "${parsed.hostname}".`
+      );
+    }
+    return parsed;
+  }
+  throw new Error(`Invalid endpoint URL scheme "${parsed.protocol}": only https:// or loopback http:// is allowed.`);
+}
+
+export function isSafeHttpsSourceUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH || WHITESPACE_RE.test(trimmed)) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.length === 0 ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    isLoopbackHost(parsed.hostname) ||
+    isSsrfBlockedHost(parsed.hostname)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function buildLineStarts(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function getLineNumber(lineStarts, offset) {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid] <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return hi + 1;
+}
+
+function isLeadingCodeBoundaryChar(ch) {
+  if (!ch) return false;
+  if (ch === "/" || ch === "." || ch === "_" || ch === "-") return true;
+  return /[\p{L}\p{N}\p{M}]/u.test(ch);
+}
+
+function isTrailingCodeBoundaryChar(text, endIdx) {
+  const ch = text[endIdx];
+  if (!ch) return false;
+  if (ch === "/" || ch === "_" || ch === "-") return true;
+  if (ch === ".") {
+    // Allow sentence-ending period (followed by whitespace, closing punctuation, or EOF),
+    // but treat dot followed by another dot or alphanumeric char as part of a longer token.
+    const next = text[endIdx + 1];
+    return Boolean(next && (next === "." || /[\p{L}\p{N}\p{M}]/u.test(next)));
+  }
+  return /[\p{L}\p{N}\p{M}]/u.test(ch);
+}
+
+function stripTrailingPunctuation(raw) {
+  let out = raw;
+  while (
+    out.length > 0 &&
+    (out.endsWith(":") ||
+      out.endsWith(";") ||
+      out.endsWith(",") ||
+      out.endsWith(")") ||
+      out.endsWith("]") ||
+      out.endsWith("`") ||
+      out.endsWith('"') ||
+      out.endsWith("'") ||
+      (out.endsWith(".") && !out.endsWith("..")))
+  ) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+function upsertFoundItem(map, key, createItem, matchedText, line) {
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, createItem());
+    return;
+  }
+  existing.occurrences.push({ matchedText, line });
+  if (!existing.lines.includes(line)) {
+    existing.lines.push(line);
+  }
+}
+
+/**
+ * Extracts DVCQG TTHC procedure codes (`1.00xxxx`, `2.002043.H26`, etc.), malformed labeled
+ * procedure codes, and non-allowlisted `dichvucong.gov.vn` URLs from Markdown/text.
+ */
+export function findProcedureCitations(text) {
+  if (!text) return [];
+  const lineStarts = buildLineStarts(text);
+  const found = new Map();
+  const urlSpans = [];
+
+  // 1. Scan any HTTP(S) URL mentioning dichvucong.gov.vn (including spoofed subdomains/schemes/userinfo).
+  const dvcqgUrlRe = /https?:\/\/[^\s"'`<>()[\]{},;!]*dichvucong\.gov\.vn[^\s"'`<>()[\]{},;!]*/gi;
+  let match;
+  while ((match = dvcqgUrlRe.exec(text)) !== null) {
+    const start = match.index;
+    const rawUrl = stripTrailingPunctuation(match[0]);
+    if (!rawUrl) continue;
+    const end = start + rawUrl.length;
+    urlSpans.push([start, end]);
+    const line = getLineNumber(lineStarts, start);
+
+    if (!isValidDvcqgSourceUrl(rawUrl)) {
+      const key = `bad-dvcqg-url:${rawUrl}`;
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "dvcqg_url",
+          matchedText: rawUrl,
+          docType: "tthc",
+          sourceUrl: rawUrl,
+          lines: [line],
+          occurrences: [{ matchedText: rawUrl, line }],
+          status: "INVALID_DVCQG_URL",
+          invalid: true,
+          warnings: [],
+          modifyingEdges: [],
+          error:
+            "DVCQG URL must use exact https://dichvucong.gov.vn/ origin on default port 443 without credentials.",
+        }),
+        rawUrl,
+        line
+      );
+      continue;
+    }
+
+    // Valid allowlisted DVCQG URL: inspect `ma_thu_tuc` query parameter if present.
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      continue;
+    }
+    const maThuTuc = parsedUrl.searchParams.get("ma_thu_tuc");
+    if (maThuTuc !== null) {
+      const trimmedCode = maThuTuc.trim();
+      if (isValidTthcProcedureCode(trimmedCode)) {
+        const key = `tthc:${trimmedCode}`;
+        upsertFoundItem(
+          found,
+          key,
+          () => ({
+            key,
+            kind: "procedure_code",
+            matchedText: trimmedCode,
+            docType: "tthc",
+            procedureCode: trimmedCode,
+            sourceUrl: rawUrl,
+            lines: [line],
+            occurrences: [{ matchedText: trimmedCode, line }],
+            status: "EXTRACTED",
+            invalid: false,
+            warnings: [],
+            modifyingEdges: [],
+          }),
+          trimmedCode,
+          line
+        );
+      } else {
+        const key = `bad-tthc:${trimmedCode}`;
+        upsertFoundItem(
+          found,
+          key,
+          () => ({
+            key,
+            kind: "procedure_code",
+            matchedText: trimmedCode || rawUrl,
+            docType: "tthc",
+            procedureCode: trimmedCode,
+            sourceUrl: rawUrl,
+            lines: [line],
+            occurrences: [{ matchedText: trimmedCode || rawUrl, line }],
+            status: "INVALID_PROCEDURE_CODE",
+            invalid: true,
+            warnings: [],
+            modifyingEdges: [],
+            error: `Invalid DVCQG TTHC procedure code "${trimmedCode}": expected format like 1.004912 or 2.002043.H26.`,
+          }),
+          trimmedCode || rawUrl,
+          line
+        );
+      }
+    }
+  }
+
+  const isInsideUrlSpan = (idx) => urlSpans.some(([s, e]) => idx >= s && idx < e);
+
+  // 2. Scan explicitly labeled TTHC procedure codes (catches both valid & malformed candidates).
+  const labeledProcRe =
+    /(?:^|[^\p{L}\p{N}_])(?:"?(?:procedure_code|procedure-code|ma_thu_tuc)"?|(?:mã\s+(?:số\s+)?(?:TTHC|thủ\s+tục(?:\s+hành\s+chính)?)|TTHC|procedure\s+code))\s*[:=#]?\s*["'`]?([0-9][^\s"'`<>()[\]{},;!?]*)/giu;
+  while ((match = labeledProcRe.exec(text)) !== null) {
+    const rawCandidate = stripTrailingPunctuation(match[1]);
+    if (!rawCandidate) continue;
+    const tokenOffset = match.index + match[0].lastIndexOf(match[1]);
+    if (isInsideUrlSpan(tokenOffset)) continue;
+    const line = getLineNumber(lineStarts, tokenOffset);
+
+    if (isValidTthcProcedureCode(rawCandidate)) {
+      const key = `tthc:${rawCandidate}`;
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "procedure_code",
+          matchedText: rawCandidate,
+          docType: "tthc",
+          procedureCode: rawCandidate,
+          lines: [line],
+          occurrences: [{ matchedText: rawCandidate, line }],
+          status: "EXTRACTED",
+          invalid: false,
+          warnings: [],
+          modifyingEdges: [],
+        }),
+        rawCandidate,
+        line
+      );
+    } else {
+      const key = `bad-tthc:${rawCandidate}`;
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "procedure_code",
+          matchedText: rawCandidate,
+          docType: "tthc",
+          procedureCode: rawCandidate,
+          lines: [line],
+          occurrences: [{ matchedText: rawCandidate, line }],
+          status: "INVALID_PROCEDURE_CODE",
+          invalid: true,
+          warnings: [],
+          modifyingEdges: [],
+          error: `Invalid DVCQG TTHC procedure code "${rawCandidate}": expected format like 1.004912 or 2.002043.H26.`,
+        }),
+        rawCandidate,
+        line
+      );
+    }
+  }
+
+  // 3. Scan standalone valid TTHC procedure codes (e.g. inside Markdown tables or bullet lists).
+  const standaloneProcRe = /[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,12}){0,5}/g;
+  while ((match = standaloneProcRe.exec(text)) !== null) {
+    const start = match.index;
+    const raw = match[0];
+    const end = start + raw.length;
+    if (isInsideUrlSpan(start)) continue;
+    if (isLeadingCodeBoundaryChar(text[start - 1]) || isTrailingCodeBoundaryChar(text, end)) {
+      continue;
+    }
+    if (!isValidTthcProcedureCode(raw)) continue;
+    const line = getLineNumber(lineStarts, start);
+    const key = `tthc:${raw}`;
+    if (!found.has(key)) {
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "procedure_code",
+          matchedText: raw,
+          docType: "tthc",
+          procedureCode: raw,
+          lines: [line],
+          occurrences: [{ matchedText: raw, line }],
+          status: "EXTRACTED",
+          invalid: false,
+          warnings: [],
+          modifyingEdges: [],
+        }),
+        raw,
+        line
+      );
+    }
+  }
+
+  return Array.from(found.values());
+}
+
+/**
+ * Extracts labeled HS tariff codes (`HS 8471.30.20`, `mã HS 09012110`, `hs_code: "85171300"`, etc.)
+ * and flags malformed HS code candidates deterministically before any HTTP call.
+ */
+export function findHsCodeCitations(text) {
+  if (!text) return [];
+  const lineStarts = buildLineStarts(text);
+  const found = new Map();
+
+  const labeledHsRe =
+    /(?:^|[^\p{L}\p{N}_])(?:"?(?:hs_code|hs-code)"?|(?:mã\s+(?:số\s+)?HS|HS(?:\s+code)?))\s*[:=#]?\s*["'`]?(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!?]*)/giu;
+
+  let match;
+  while ((match = labeledHsRe.exec(text)) !== null) {
+    const rawCandidate = stripTrailingPunctuation(match[1]);
+    if (!rawCandidate) continue;
+    const tokenOffset = match.index + match[0].lastIndexOf(match[1]);
+    const line = getLineNumber(lineStarts, tokenOffset);
+
+    const normalized = normalizeHsCodeInput(rawCandidate);
+    if (normalized !== null) {
+      const formatted = formatHsCodeDigits(normalized);
+      const key = `hs:${normalized}`;
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "hs_code",
+          matchedText: rawCandidate,
+          docType: "hs",
+          hsCode: normalized,
+          codeFormatted: formatted,
+          lines: [line],
+          occurrences: [{ matchedText: rawCandidate, line }],
+          status: "EXTRACTED",
+          invalid: false,
+          warnings: [],
+          modifyingEdges: [],
+        }),
+        rawCandidate,
+        line
+      );
+    } else {
+      const key = `bad-hs:${rawCandidate}`;
+      upsertFoundItem(
+        found,
+        key,
+        () => ({
+          key,
+          kind: "hs_code",
+          matchedText: rawCandidate,
+          docType: "hs",
+          hsCode: rawCandidate,
+          lines: [line],
+          occurrences: [{ matchedText: rawCandidate, line }],
+          status: "INVALID_HS_CODE",
+          invalid: true,
+          warnings: [],
+          modifyingEdges: [],
+          error: `Invalid HS tariff code "${rawCandidate}": expected 2, 4, 6, or 8 ASCII digits (optional '.' or space separators).`,
+        }),
+        rawCandidate,
+        line
+      );
+    }
+  }
+
+  return Array.from(found.values());
+}
+
+/**
+ * Fetches JSON from a validated API endpoint with strict SSRF, origin, manual redirect,
+ * timeout, and response-size guards.
+ */
+export async function safeFetchJson(
+  url,
+  {
+    apiKey,
+    expectedOrigin,
+    fetchImpl = globalThis.fetch,
+    timeoutMs = DEFAULT_HTTP_TIMEOUT_MS,
+    secretList = [],
+  }
+) {
+  const parsed = assertSafeApiEndpointUrl(url);
+  if (expectedOrigin && parsed.origin !== expectedOrigin) {
+    throw new Error(`Origin mismatch blocked by SSRF guard: expected ${expectedOrigin}.`);
+  }
+  if (typeof fetchImpl !== "function") {
+    throw new Error("Global fetch() is unavailable in this Node.js runtime.");
+  }
+
+  let response;
+  try {
+    response = await fetchImpl(parsed.toString(), {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+        "User-Agent": "dos-law-audit-citations",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(redactSecrets(`HTTP request failed: ${rawMsg}`, [...secretList, apiKey]));
+  }
+
+  if (
+    response.type === "opaqueredirect" ||
+    (response.status >= 300 && response.status < 400)
+  ) {
+    throw new Error(
+      `HTTP redirect (${response.status}) blocked by SSRF/redirect guard.`
+    );
+  }
+
+  const contentLengthHeader = response.headers?.get?.("content-length");
+  if (contentLengthHeader) {
+    const declaredBytes = Number(contentLengthHeader);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_HTTP_RESPONSE_BYTES) {
+      throw new Error(`HTTP response exceeds maximum allowed size (${MAX_HTTP_RESPONSE_BYTES} bytes).`);
+    }
+  }
+
+  const rawText = await response.text();
+  if (Buffer.byteLength(rawText, "utf8") > MAX_HTTP_RESPONSE_BYTES) {
+    throw new Error(`HTTP response body exceeds maximum allowed size (${MAX_HTTP_RESPONSE_BYTES} bytes).`);
+  }
+
+  let data = null;
+  if (rawText.trim().length > 0) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = null;
+    }
+  }
+
+  return { status: response.status, data, rawText };
+}
+
+function applyProcedureOfflineFixture(item) {
+  const fixture = OFFLINE_PROCEDURE_FIXTURES[item.procedureCode];
+  if (!fixture) {
+    return item;
+  }
+  const warnings = [...(item.warnings ?? [])];
+  if (fixture.has_drift_alert) {
+    const driftMessages = (fixture.legal_bases ?? [])
+      .filter((b) => b.drift_alert)
+      .map((b) => b.drift_message || `Legal basis ${b.doc_number} drift (${b.drift_severity ?? "amended"}).`);
+    warnings.push(
+      driftMessages.length > 0
+        ? `Offline fixture drift alert: ${driftMessages.join("; ")}`
+        : "Offline fixture drift alert: verify legal bases on https://dichvucong.gov.vn/."
+    );
+  }
+  return {
+    ...item,
+    fixtureMatched: true,
+    procedureName: fixture.name,
+    resolvedUri: isValidDvcqgSourceUrl(fixture.source_url) ? fixture.source_url : undefined,
+    warnings,
+  };
+}
+
+function applyHsOfflineFixture(item) {
+  const fixture = OFFLINE_HS_CODE_FIXTURES[item.hsCode];
+  if (!fixture) {
+    return item;
+  }
+  return {
+    ...item,
+    fixtureMatched: true,
+    hsDescription: fixture.description_vi,
+    resolvedUri: fixture.source_doc_uri ?? fixture.code_formatted,
+  };
+}
+
+async function verifyProcedureLive(item, { baseUrl, expectedOrigin, apiKey, asOfDate, fetchImpl, secretList, cache }) {
+  if (!isValidTthcProcedureCode(item.procedureCode)) {
+    return {
+      ...item,
+      status: "INVALID_PROCEDURE_CODE",
+      invalid: true,
+      error: `Pre-HTTP validation rejected procedure code "${item.procedureCode}".`,
+    };
+  }
+
+  const cacheKey = `proc:${item.procedureCode}:${asOfDate ?? ""}`;
+  let result = cache?.get(cacheKey);
+  if (!result) {
+    const qs = asOfDate ? `?as_of_date=${encodeURIComponent(asOfDate)}` : "";
+    const endpointUrl = `${baseUrl}/procedures/${encodeURIComponent(item.procedureCode)}${qs}`;
+    const res = await safeFetchJson(endpointUrl, {
+      apiKey,
+      expectedOrigin,
+      fetchImpl,
+      secretList,
+    });
+
+    if (res.status === 404) {
+      result = {
+        status: "UNRESOLVED",
+        invalid: true,
+        verified: false,
+        error: "Procedure code not found in DVCQG registry.",
+        warnings: [],
+      };
+    } else if (res.status >= 200 && res.status < 300) {
+      const detail = res.data;
+      if (!detail || typeof detail !== "object") {
+        throw new Error(`Invalid JSON payload from /procedures/${item.procedureCode}.`);
+      }
+      const warnings = [];
+      let resolvedUri;
+      if (detail.source_url !== undefined && detail.source_url !== null && String(detail.source_url).trim() !== "") {
+        if (!isValidDvcqgSourceUrl(String(detail.source_url))) {
+          result = {
+            status: "INVALID_DVCQG_URL",
+            invalid: true,
+            verified: false,
+            error: "API returned non-allowlisted procedure source_url (must match https://dichvucong.gov.vn/).",
+            warnings: [],
+          };
+        } else {
+          resolvedUri = String(detail.source_url).trim();
+        }
+      }
+
+      if (!result) {
+        const stateUpper = String(detail.state ?? "").toUpperCase();
+        const isExpired =
+          stateUpper === "EXPIRED" || stateUpper === "REPEALED" || stateUpper === "ABOLISHED";
+        const hasDrift =
+          detail.has_drift_alert === true ||
+          (Array.isArray(detail.legal_bases) && detail.legal_bases.some((b) => b?.drift_alert === true));
+
+        if (hasDrift) {
+          const drifted = (Array.isArray(detail.legal_bases) ? detail.legal_bases : [])
+            .filter((b) => b?.drift_alert)
+            .map((b) => b.drift_message || `${b.doc_number ?? "legal basis"} (${b.drift_severity ?? "drift"})`);
+          warnings.push(
+            redactSecrets(
+              drifted.length > 0
+                ? `Legal-basis drift alert: ${drifted.join("; ")}`
+                : "Legal-basis drift alert detected; verify latest filing requirements on https://dichvucong.gov.vn/.",
+              [...secretList, apiKey]
+            )
+          );
+        }
+
+        result = {
+          status: isExpired ? "EXPIRED" : hasDrift ? "DRIFT_ALERT" : "VALID",
+          invalid: isExpired,
+          verified: !isExpired,
+          procedureName: typeof detail.name === "string" ? detail.name : undefined,
+          resolvedUri,
+          warnings,
+          ...(isExpired ? { error: `Procedure state is ${stateUpper}.` } : {}),
+        };
+      }
+    } else {
+      const apiErrMsg =
+        res.data?.error?.message ??
+        res.data?.message ??
+        (res.rawText ? res.rawText.slice(0, 200) : `HTTP ${res.status}`);
+      throw new Error(
+        redactSecrets(
+          `Procedure lookup failed for "${item.procedureCode}" (HTTP ${res.status}): ${apiErrMsg}`,
+          [...secretList, apiKey]
+        )
+      );
+    }
+
+    cache?.set(cacheKey, result);
+  }
+
+  return {
+    ...item,
+    ...result,
+    warnings: [...(item.warnings ?? []), ...(result.warnings ?? [])],
+  };
+}
+
+async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDate, fetchImpl, secretList, cache }) {
+  const normalized = normalizeHsCodeInput(item.hsCode);
+  if (normalized === null) {
+    return {
+      ...item,
+      status: "INVALID_HS_CODE",
+      invalid: true,
+      error: `Pre-HTTP validation rejected HS code "${item.hsCode}".`,
+    };
+  }
+
+  const cacheKey = `hs:${normalized}:${asOfDate ?? ""}`;
+  let result = cache?.get(cacheKey);
+  if (!result) {
+    const qs = asOfDate ? `?as_of=${encodeURIComponent(asOfDate)}` : "";
+    const endpointUrl = `${baseUrl}/hs-codes/${encodeURIComponent(normalized)}${qs}`;
+    const res = await safeFetchJson(endpointUrl, {
+      apiKey,
+      expectedOrigin,
+      fetchImpl,
+      secretList,
+    });
+
+    if (res.status === 404) {
+      result = {
+        status: "UNRESOLVED",
+        invalid: true,
+        verified: false,
+        error: "HS tariff code not found in Vietnam tariff schedule.",
+        warnings: [],
+      };
+    } else if (res.status >= 200 && res.status < 300) {
+      const detail = res.data;
+      if (!detail || typeof detail !== "object") {
+        throw new Error(`Invalid JSON payload from /hs-codes/${normalized}.`);
+      }
+      const warnings = [];
+      if (detail.source_url && !isSafeHttpsSourceUrl(String(detail.source_url))) {
+        warnings.push("Untrusted HS source_url ignored (must be public https:// without credentials).");
+      }
+      result = {
+        status: "VALID",
+        invalid: false,
+        verified: true,
+        hsDescription: typeof detail.description_vi === "string" ? detail.description_vi : undefined,
+        resolvedUri:
+          typeof detail.source_doc_uri === "string" && detail.source_doc_uri
+            ? detail.source_doc_uri
+            : item.codeFormatted,
+        warnings,
+      };
+    } else {
+      const apiErrMsg =
+        res.data?.error?.message ??
+        res.data?.message ??
+        (res.rawText ? res.rawText.slice(0, 200) : `HTTP ${res.status}`);
+      throw new Error(
+        redactSecrets(
+          `HS tariff lookup failed for "${normalized}" (HTTP ${res.status}): ${apiErrMsg}`,
+          [...secretList, apiKey]
+        )
+      );
+    }
+
+    cache?.set(cacheKey, result);
+  }
+
+  return {
+    ...item,
+    ...result,
+    warnings: [...(item.warnings ?? []), ...(result.warnings ?? [])],
+  };
+}
+
+/**
+ * Extracts and audits opt-in TTHC procedure codes and/or HS tariff codes in offline (dry-run
+ * fixtures + syntax/allowlist) or live (REST API with SSRF/redirect guards) mode.
+ */
+export async function auditProcedureAndHsCitations({
+  text,
+  mode = "offline",
+  auditProcedures = false,
+  auditHsCodes = false,
+  baseUrl,
+  apiKey,
+  asOfDate,
+  fetchImpl = globalThis.fetch,
+  secretList = [],
+  cache = new Map(),
+}) {
+  if (!auditProcedures && !auditHsCodes) {
+    return [];
+  }
+
+  const results = [];
+  let expectedOrigin;
+  let normalizedBaseUrl;
+  if (mode === "live") {
+    const parsedBase = assertSafeApiEndpointUrl(baseUrl);
+    expectedOrigin = parsedBase.origin;
+    normalizedBaseUrl = parsedBase.toString().replace(/\/+$/, "");
+  }
+
+  if (auditProcedures) {
+    const procItems = findProcedureCitations(text);
+    for (const item of procItems) {
+      if (item.invalid || item.kind === "dvcqg_url") {
+        results.push(item);
+        continue;
+      }
+      if (mode === "offline") {
+        results.push(applyProcedureOfflineFixture(item));
+      } else {
+        results.push(
+          await verifyProcedureLive(item, {
+            baseUrl: normalizedBaseUrl,
+            expectedOrigin,
+            apiKey,
+            asOfDate,
+            fetchImpl,
+            secretList,
+            cache,
+          })
+        );
+      }
+    }
+  }
+
+  if (auditHsCodes) {
+    const hsItems = findHsCodeCitations(text);
+    for (const item of hsItems) {
+      if (item.invalid) {
+        results.push(item);
+        continue;
+      }
+      if (mode === "offline") {
+        results.push(applyHsOfflineFixture(item));
+      } else {
+        results.push(
+          await verifyHsCodeLive(item, {
+            baseUrl: normalizedBaseUrl,
+            expectedOrigin,
+            apiKey,
+            asOfDate,
+            fetchImpl,
+            secretList,
+            cache,
+          })
+        );
+      }
+    }
+  }
+
+  return results;
+}
