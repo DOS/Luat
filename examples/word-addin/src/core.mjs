@@ -40,21 +40,24 @@ const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
 
 // Global extraction patterns for Vietnamese contract text
 const STATUTORY_NUMBER_GLOBAL_RE =
-  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:kho[aả]n|[đd]i[eề]u\s+\d|b[oộ]\s+lu[aậ]t|lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u\s+\d|(?<!(?:ph[aá]p|b[oổ]\s+sung|c[uủ]a)\s)lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.;:\n()/]){1,75}?)?\s+(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,60}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)*\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:kho[aả]n|[đd]i[eề]u\s+\d|b[oộ]\s+lu[aậ]t|lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u\s+\d|(?<!(?:ph[aá]p|b[oổ]\s+sung|c[uủ]a)\s)lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.;:\n()/]){1,160}?)?\s+(?:\(\s*(?:(?:[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Tt]h[oô]ng\s+t[uư]|[Qq]uy[eế]t\s+[đd][iị]nh)\s+)?)?(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,60}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 
 const ARTICLE_LIST_RE =
-  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
+  /((?:[Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)*\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
+
+const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n)\s+\d/iu;
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 const PREFIXED_TAX_LIST_GLOBAL_RE =
-  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst)(?:\s+c[aá]\s+nh[aâ]n)?|c[aă]n\s*c[uư][oớ]c(?:\s+c[oô]ng\s+d[aâ]n)?|ch[uứ]ng\s*minh\s+nh[aâ]n\s+d[aâ]n|(?:s[oố]\s+)?[đd][iị]nh\s+danh\s+c[aá]\s+nh[aâ]n|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d)))*)/giu;
+  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst)(?:\s+c[aá]\s+nh[aâ]n)?|c[aă]n\s*c[uư][oớ]c(?:\s+c[oô]ng\s+d[aâ]n)?|ch[uứ]ng\s*minh\s+nh[aâ]n\s+d[aâ]n|(?:s[oố]\s+)?[đd][iị]nh\s+danh\s+c[aá]\s+nh[aâ]n|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{6,16}(?!\d)))*)/giu;
 
 const BARE_TAX_CODE_GLOBAL_RE =
-  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
+  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
 const NON_TAX_CONTEXT_RE =
-  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo)(?![\p{L}\p{N}])\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
+  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|h[oó]a\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
+const NON_TAX_SUFFIX_RE = /^(?:\/|[ \t]*(?:[đd][oồ]ng|vnd|usd|eur|%)(?![\p{L}\p{N}]))/iu;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -603,26 +606,46 @@ export function extractContractEntities(rawText) {
 
     let citedArticles = [null];
     if (lastArticleBlock) {
-      const segments = lastArticleBlock
-        .split(/\s*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))\s*/iu)
-        .map((seg) => seg.trim())
-        .filter(Boolean);
-      const parsed = [];
-      for (const seg of segments) {
-        const pairMatch =
-          /^(?:([Kk]ho[aả]n\s+\d+[a-z]?)\s+)?(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
-            seg
-          );
-        if (pairMatch) {
-          parsed.push(
-            pairMatch[1]
-              ? `${pairMatch[1]} Điều ${pairMatch[2]}`
-              : `Điều ${pairMatch[2]}`
-          );
+      // Handle `Khoản X và Khoản Y Điều Z` (multiple clauses targeting one article)
+      const multiClauseMatch =
+        /^([Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)+)\s+([ĐđDd]i[eề]u\s+\d+[a-z]?)$/iu.exec(
+          lastArticleBlock
+        );
+      // Handle `Điều X đến Điều Y` / `Điều X - Y` range
+      const rangeMatch =
+        /^[ĐđDd]i[eề]u\s+(\d+[a-z]?)\s*(?:[đd][eế]n|-|–)\s*(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
+          lastArticleBlock
+        );
+      if (multiClauseMatch) {
+        const clauseNums = Array.from(multiClauseMatch[1].matchAll(/\d+[a-z]?/gi)).map(
+          (m) => m[0]
+        );
+        const targetArt = multiClauseMatch[2].trim();
+        citedArticles = clauseNums.map((num) => `Khoản ${num} ${targetArt}`);
+      } else if (rangeMatch) {
+        citedArticles = [`Điều ${rangeMatch[1]}`, `Điều ${rangeMatch[2]}`];
+      } else {
+        const segments = lastArticleBlock
+          .split(/\s*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))\s*/iu)
+          .map((seg) => seg.trim())
+          .filter(Boolean);
+        const parsed = [];
+        for (const seg of segments) {
+          const pairMatch =
+            /^(?:([Kk]ho[aả]n\s+\d+[a-z]?)\s+)?(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
+              seg
+            );
+          if (pairMatch) {
+            parsed.push(
+              pairMatch[1]
+                ? `${pairMatch[1]} Điều ${pairMatch[2]}`
+                : `Điều ${pairMatch[2]}`
+            );
+          }
         }
-      }
-      if (parsed.length > 0) {
-        citedArticles = parsed;
+        if (parsed.length > 0) {
+          citedArticles = parsed;
+        }
       }
     }
 
@@ -630,6 +653,17 @@ export function extractContractEntities(rawText) {
       extractEnclosingClause(text, match.index, match.index + match[0].length) ||
       rawMatch;
     const isVbhn = isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber);
+
+    // Fail-closed: if no article was attached but the text right before this match in the same clause
+    // mentions `Điều N` or `Khoản N` (with no intervening `/`), mark `articleUnresolved: true`.
+    const clauseBeforeMatch = text
+      .slice(Math.max(0, match.index - 120), match.index)
+      .split(/[.;\n/]/g)
+      .at(-1) ?? "";
+    const articleUnresolved =
+      citedArticles.length === 1 &&
+      citedArticles[0] === null &&
+      UNRESOLVED_ARTICLE_HINT_RE.test(clauseBeforeMatch);
 
     for (const citedArticle of citedArticles) {
       if (citations.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
@@ -643,6 +677,7 @@ export function extractContractEntities(rawText) {
         claimText,
         citedDocNumber,
         citedArticle,
+        articleUnresolved,
         isVbhn,
       });
     }
@@ -682,7 +717,7 @@ export function extractContractEntities(rawText) {
     const listSegment = match[1];
     const tokens =
       listSegment.match(
-        /(?<!\d)(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))/gu
+        /(?<!\d)(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{6,16}(?!\d))/gu
       ) ?? [];
     for (const rawToken of tokens) {
       if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
@@ -726,7 +761,8 @@ export function extractContractEntities(rawText) {
       continue;
     }
     const prefixWindow = text.slice(Math.max(0, match.index - 40), match.index);
-    if (NON_TAX_CONTEXT_RE.test(prefixWindow)) {
+    const suffixWindow = text.slice(end, Math.min(text.length, end + 16));
+    if (NON_TAX_CONTEXT_RE.test(prefixWindow) || NON_TAX_SUFFIX_RE.test(suffixWindow)) {
       continue;
     }
     // Unlabelled 12-digit (potential CCCD) or 13-digit (potential branch MST): flag in ambiguousTaxCodes
@@ -1089,7 +1125,10 @@ export function classifyCitationVerdict(verdict) {
  * @param {unknown} payload
  * @returns {{ severity: "ok" | "warn" | "danger", label: string }}
  */
-export function classifyCitationResult(payload) {
+export function classifyCitationResult(
+  payload,
+  { articleUnresolved = false } = {}
+) {
   if (!payload || typeof payload !== "object") {
     return { severity: "danger", label: "INVALID" };
   }
@@ -1105,12 +1144,18 @@ export function classifyCitationResult(payload) {
     return { severity: "danger", label: "NOT FOUND" };
   }
   if (payload.effective_on_date === false) {
-    return { severity: "danger", label: "EXPIRED" };
+    return {
+      severity: "danger",
+      label: verdict === "expired" ? "EXPIRED" : "NOT EFFECTIVE ON DATE",
+    };
   }
   if (confidence === "insufficient_evidence") {
     return { severity: "danger", label: "INSUFFICIENT EVIDENCE" };
   }
   if (verdict === "supported" && payload.effective_on_date === true) {
+    if (articleUnresolved) {
+      return { severity: "warn", label: "ARTICLE UNRESOLVED" };
+    }
     return { severity: "ok", label: "VERIFIED" };
   }
   if (verdict === "supported" && payload.effective_on_date === null) {

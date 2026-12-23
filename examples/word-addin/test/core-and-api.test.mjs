@@ -333,6 +333,31 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     );
   });
 
+  it("handles parenthesized law numbers, >75-char titles, Khoản X và Khoản Y Điều Z, Điều ranges, phone area codes, and contract/currency numbers", () => {
+    const text = [
+      "Điều 999 Luật Doanh nghiệp (Luật số 59/2020/QH14).",
+      "Điều 5 Nghị định quy định chi tiết và hướng dẫn thi hành một số điều của Luật Đấu thầu về lựa chọn nhà thầu số 24/2024/NĐ-CP.",
+      "Khoản 1 và Khoản 2 Điều 5 Luật 59/2020/QH14.",
+      "Điều 10 đến Điều 15 Luật 59/2020/QH14.",
+      "MST: 0312345678 - 028.3822.1234. Hợp đồng số 2026122301/HĐKT giá trị 1500000000 đồng.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["59/2020/QH14", "Điều 999"],
+        ["24/2024/NĐ-CP", "Điều 5"],
+        ["59/2020/QH14", "Khoản 1 Điều 5"],
+        ["59/2020/QH14", "Khoản 2 Điều 5"],
+        ["59/2020/QH14", "Điều 10"],
+        ["59/2020/QH14", "Điều 15"],
+      ]
+    );
+    // Phone area code 028 must NOT become branch suffix; contract/currency numbers skipped
+    assert.deepEqual(extracted.taxCodes, ["0312345678"]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
@@ -483,7 +508,26 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
         citation_exists: true,
         effective_on_date: false,
       }),
+      { severity: "danger", label: "NOT EFFECTIVE ON DATE" }
+    );
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "expired",
+        citation_exists: true,
+        effective_on_date: false,
+      }),
       { severity: "danger", label: "EXPIRED" }
+    );
+    assert.deepEqual(
+      classifyCitationResult(
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+        },
+        { articleUnresolved: true }
+      ),
+      { severity: "warn", label: "ARTICLE UNRESOLVED" }
     );
     assert.deepEqual(
       classifyCitationResult({

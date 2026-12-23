@@ -268,12 +268,18 @@ function createBadge(doc, severity, text) {
 /**
  * Renders a citation verification result card using pure DOM APIs (zero innerHTML).
  */
-export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}) {
+export function buildCitationCard(
+  doc,
+  payload,
+  { label = "", lang = "vi", articleUnresolved = false } = {}
+) {
   const strings = I18N[lang === "en" ? "en" : "vi"];
   const card = doc.createElement("article");
   card.setAttribute("class", "result-card");
 
-  const { severity, label: badgeLabel } = classifyCitationResult(payload);
+  const { severity, label: badgeLabel } = classifyCitationResult(payload, {
+    articleUnresolved,
+  });
 
   const header = doc.createElement("div");
   header.setAttribute("class", "result-header");
@@ -650,6 +656,7 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
           buildCitationCard(doc, entry.data, {
             label: citationLabel,
             lang,
+            articleUnresolved: Boolean(entry.input?.articleUnresolved),
           })
         );
       } else {
