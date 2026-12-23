@@ -24,7 +24,7 @@ English guide: [README.md](./README.md)
 ## Cài đặt thử (Sideload) trên Microsoft Word
 
 1. Lấy khóa API DOS.AI (`dos_sk_...`) tại [https://luat.app/api-mcp](https://luat.app/api-mcp).
-2. Lưu trữ thư mục `examples/word-addin/` qua HTTPS (khi phát triển cục bộ trên `https://localhost:3000`, cập nhật `<SourceLocation>` và URL biểu tượng trong `manifest.xml` sang địa chỉ HTTPS của bạn).
+2. Lưu trữ thư mục `examples/word-addin/` qua HTTPS (khi phát triển cục bộ trên `https://localhost:3000`, cập nhật `<SourceLocation>`, `<bt:Url id="Taskpane.Url">` và URL biểu tượng trong `manifest.xml` sang địa chỉ HTTPS của bạn).
 3. Nạp `manifest.xml` vào Word:
    - **Word trên Web**: Mở tài liệu -> **Home** -> **Add-ins** -> **More Add-ins** -> **Upload My Add-in** -> chọn `manifest.xml`.
    - **Word trên macOS**: Sao chép `manifest.xml` vào `~/Library/Containers/com.microsoft.Word/Data/Documents/wef/` rồi khởi động lại Word.

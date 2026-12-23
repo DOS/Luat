@@ -194,6 +194,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
           taxpayer_status: "ceased",
           tax_status_code: "03",
         },
+        coverage_disclaimers: ["Public bulletins cover GDT & MPI sources only."],
         official_deep_links: {
           evil_js: "javascript:alert(1)",
           non_gov: "https://attacker.example/phish",
@@ -216,9 +217,10 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     assert.equal(links[0].getAttribute("href"), "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp");
     assert.equal(links[0].getAttribute("rel"), "noopener noreferrer");
 
-    // HOLD banner is rendered
+    // HOLD banner and coverage_disclaimers are rendered
     const banners = card.findAll((n) => n.getAttribute("role") === "alert");
     assert.ok(banners.some((b) => b.textContent.includes("HOLD")));
+    assert.ok(card.textContent.includes("Public bulletins cover GDT & MPI sources only."));
   });
 
   it("renders VBHN warning banners, API warnings, skipped-item banner, and REFUSE banners in scan results", () => {
@@ -231,6 +233,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
       {
         truncated: true,
         skipped: { citations: 0, canonicalUris: 0, taxCodes: 2, procedureCodes: 0 },
+        ambiguousTaxCodes: ["0355555555"],
         citationResults: [
           {
             ok: true,
@@ -296,6 +299,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     );
 
     assert.ok(container.textContent.includes("skipped_mst=2"));
+    assert.ok(container.textContent.includes("ambiguous_mst=0355555555"));
     assert.ok(container.textContent.includes("text_truncated=true"));
     assert.ok(container.textContent.includes("Văn bản hợp nhất"));
     assert.ok(container.textContent.includes("Citation evidence warning from API"));
@@ -309,5 +313,16 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     assert.ok(buildCitationCard(doc, { verdict: "supported" }) !== null);
     assert.ok(buildEffectivenessCard(doc, { uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective" }) !== null);
     assert.equal(buildProceduresCards(doc, { items: [] }).length, 1);
+    const strAgencyCards = buildProceduresCards(doc, {
+      items: [
+        {
+          procedure_code: "2.002043.H26",
+          name: "Thủ tục cấp phép",
+          promulgating_agency_name: null,
+          executing_agencies: "Sở Công Thương TP.HCM",
+        },
+      ],
+    });
+    assert.ok(strAgencyCards[0].textContent.includes("Sở Công Thương TP.HCM"));
   });
 });

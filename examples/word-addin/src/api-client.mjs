@@ -551,6 +551,7 @@ export function createWordAddinApiClient({
         asOfDate: effectiveDate,
         truncated: entities.truncated,
         skipped,
+        ambiguousTaxCodes: entities.ambiguousTaxCodes,
         entities,
         citationResults,
         effectivenessResults,

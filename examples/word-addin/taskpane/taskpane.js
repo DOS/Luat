@@ -440,6 +440,14 @@ export function buildRiskCard(doc, payload, { lang = "vi" } = {}) {
   for (const reason of gate.reasons ?? []) {
     list.appendChild(createTextElement(doc, "li", "", reason));
   }
+  const coverageDisclaimers = Array.isArray(payload?.coverage_disclaimers)
+    ? payload.coverage_disclaimers
+    : [];
+  for (const disc of coverageDisclaimers) {
+    if (typeof disc === "string" && disc.trim()) {
+      list.appendChild(createTextElement(doc, "li", "", disc.trim()));
+    }
+  }
   card.appendChild(list);
 
   const rawDeepLinks = payload?.official_deep_links;
@@ -526,9 +534,11 @@ export function buildProceduresCards(doc, payload, { lang = "vi" } = {}) {
     const agencyLabel =
       item.promulgating_agency_name ??
       item.promulgating_agency_code ??
-      (Array.isArray(item.executing_agencies) && item.executing_agencies.length > 0
-        ? item.executing_agencies.map((a) => a?.name ?? a).filter(Boolean).join(", ")
-        : null);
+      (typeof item.executing_agencies === "string" && item.executing_agencies.trim()
+        ? item.executing_agencies.trim()
+        : Array.isArray(item.executing_agencies) && item.executing_agencies.length > 0
+          ? item.executing_agencies.map((a) => a?.name ?? a).filter(Boolean).join(", ")
+          : null);
     if (agencyLabel) {
       list.appendChild(createTextElement(doc, "li", "", `agency: ${agencyLabel}`));
     }
@@ -563,12 +573,15 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
   clearChildren(container);
 
   const skipped = scanResult?.skipped ?? {};
+  const ambiguousTaxCodes = Array.isArray(scanResult?.ambiguousTaxCodes)
+    ? scanResult.ambiguousTaxCodes
+    : [];
   const totalSkipped =
     (skipped.citations ?? 0) +
     (skipped.canonicalUris ?? 0) +
     (skipped.taxCodes ?? 0) +
     (skipped.procedureCodes ?? 0);
-  if (scanResult?.truncated || totalSkipped > 0) {
+  if (scanResult?.truncated || totalSkipped > 0 || ambiguousTaxCodes.length > 0) {
     const details = [];
     if (scanResult?.truncated) details.push("text_truncated=true");
     if (skipped.citations > 0) details.push(`skipped_citations=${skipped.citations}`);
@@ -576,6 +589,8 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
     if (skipped.taxCodes > 0) details.push(`skipped_mst=${skipped.taxCodes}`);
     if (skipped.procedureCodes > 0)
       details.push(`skipped_procedures=${skipped.procedureCodes}`);
+    if (ambiguousTaxCodes.length > 0)
+      details.push(`ambiguous_mst=${ambiguousTaxCodes.join(",")}`);
     container.appendChild(
       createBanner(
         doc,

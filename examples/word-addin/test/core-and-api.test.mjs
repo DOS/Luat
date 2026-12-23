@@ -158,8 +158,35 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     ]);
 
     // Phone number 0912345678 without MST prefix must be excluded; prefixed 12-digit CCCD is included
-    assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234567-001", "001090012345"]);
+    assert.deepEqual(extracted.taxCodes, ["0101234567", "001090012345", "0101234567-001"]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, []);
     assert.deepEqual(extracted.procedureCodes, ["1.000123", "2.002043.H26"]);
+  });
+
+  it("extracts HCMC 03-prefix MSTs with common Vietnamese connectors, lists, CCCD số:, yearless QĐ, and flags ambiguous unprefixed codes", () => {
+    const text = [
+      "Áp dụng Điều 10 Luật số: 59/2020/QH14 và Quyết định 123/QĐ-TTg.",
+      "Mã số thuế (MST): 0312345678; Mã số thuế là 0399999999; MST số: 0388888888.",
+      "Danh sách MST: 0101234567, 0377777777 và 0366666666-001.",
+      "Đại diện có CCCD số: 001090012345. Số liên hệ không ghi nhãn: 0355555555. Điện thoại: 0912345678.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => c.citedDocNumber),
+      ["59/2020/QH14", "123/QĐ-TTG"]
+    );
+    assert.equal(extracted.citations[0].citedArticle, "Điều 10");
+    assert.deepEqual(extracted.taxCodes, [
+      "0312345678",
+      "0399999999",
+      "0388888888",
+      "0101234567",
+      "0377777777",
+      "0366666666-001",
+      "001090012345",
+    ]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["0355555555"]);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {

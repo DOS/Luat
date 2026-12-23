@@ -24,7 +24,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
 ## Sideloading in Microsoft Word
 
 1. Obtain a DOS.AI API key (`dos_sk_...`) from [https://luat.app/api-mcp](https://luat.app/api-mcp).
-2. Host `examples/word-addin/` over HTTPS (for local development, serve over HTTPS on `https://localhost:3000` and update the `<SourceLocation>` and icon URLs in `manifest.xml` to match your HTTPS host).
+2. Host `examples/word-addin/` over HTTPS (for local development, serve over HTTPS on `https://localhost:3000` and update `<SourceLocation>`, `<bt:Url id="Taskpane.Url">`, and the icon URLs in `manifest.xml` to match your HTTPS host).
 3. Sideload `manifest.xml` in Word:
    - **Word on the Web**: Open a document -> **Home** -> **Add-ins** -> **More Add-ins** -> **Upload My Add-in** -> select `manifest.xml`.
    - **Word on macOS**: Copy `manifest.xml` into `~/Library/Containers/com.microsoft.Word/Data/Documents/wef/` and restart Word.

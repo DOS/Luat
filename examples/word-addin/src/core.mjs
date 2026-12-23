@@ -40,7 +40,7 @@ const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
 
 // Global extraction patterns for Vietnamese contract text
 const STATUTORY_NUMBER_GLOBAL_RE =
-  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+[^.,;:\n()/]{1,60}?)?\s+(?:s[oố]\s+)?)?(\d{1,4}\/(?:\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|VBHN-[A-ZĐ0-9-]{2,16}))\b/gi;
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+[^.,;:\n()/]{1,60}?)?\s+(?:s[oố]\s*:?\s*)?)?(\d{1,4}\/(?:\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|(?:VBHN|Q[ĐD])-[A-ZĐ0-9-]{2,16}))\b/gi;
 
 const ARTICLE_EXTRACT_RE =
   /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?)/i;
@@ -48,8 +48,12 @@ const ARTICLE_EXTRACT_RE =
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
-const MST_IN_TEXT_GLOBAL_RE =
-  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)\s*[:#-]?\s*)(\b\d{10}-\d{3}\b|\b\d{12}\b|\b\d{10}\b)|(\b\d{10}-\d{3}\b|\b\d{10}\b)/gi;
+const PREFIXED_TAX_LIST_GLOBAL_RE =
+  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}-\d{3}|\d{12}|\d{10})(?:\s*(?:,|;|v[aà]|&)\s*(?:\d{10}-\d{3}|\d{12}|\d{10}))*)/gi;
+
+const BARE_TAX_CODE_GLOBAL_RE = /\b(\d{10}-\d{3}|\d{10})\b/g;
+const PHONE_CONTEXT_RE =
+  /(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo)\s*[:#-]?\s*$/i;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -519,6 +523,7 @@ export function partitionOperativeAndVbhn(items) {
  *   vbhnCitations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string | null, isVbhn: true }>,
  *   canonicalUris: string[],
  *   taxCodes: string[],
+ *   ambiguousTaxCodes: string[],
  *   procedureCodes: string[],
  *   truncated: boolean,
  * }}
@@ -530,6 +535,7 @@ export function extractContractEntities(rawText) {
       vbhnCitations: [],
       canonicalUris: [],
       taxCodes: [],
+      ambiguousTaxCodes: [],
       procedureCodes: [],
       truncated: false,
     };
@@ -588,22 +594,59 @@ export function extractContractEntities(rawText) {
   }
 
   // 3. Vietnamese 10-digit / 13-digit MST tax codes & prefixed 12-digit CCCD
-  // Avoid matching phone numbers starting with 09/08/07/05/03 unless explicitly prefixed.
+  // Pass 3a: Explicitly prefixed labels (supports connectors like `(MST):`, `số:`, `là` and comma/`và`-separated lists).
   const taxCodes = [];
   const seenTaxCodes = new Set();
-  MST_IN_TEXT_GLOBAL_RE.lastIndex = 0;
+  const ambiguousTaxCodes = [];
+  const seenAmbiguous = new Set();
+
+  PREFIXED_TAX_LIST_GLOBAL_RE.lastIndex = 0;
   while (
-    (match = MST_IN_TEXT_GLOBAL_RE.exec(text)) !== null &&
+    (match = PREFIXED_TAX_LIST_GLOBAL_RE.exec(text)) !== null &&
     taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
   ) {
-    const hasExplicitPrefix = Boolean(match[1]);
-    const code = (match[1] ?? match[2] ?? "").trim();
-    const looksLikeVnMobile =
-      code.length === 10 && /^(?:03|05|07|08|09)\d{8}$/.test(code);
-    if (!hasExplicitPrefix && looksLikeVnMobile) {
+    const listSegment = match[1];
+    const codes = listSegment.match(/\d{10}-\d{3}|\d{12}|\d{10}/g) ?? [];
+    for (const code of codes) {
+      if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
+      if (!seenTaxCodes.has(code) && isValidTaxCode(code)) {
+        seenTaxCodes.add(code);
+        taxCodes.push(code);
+      }
+    }
+  }
+
+  // Pass 3b: Unprefixed 10-digit / 10-3 codes.
+  // 10-digit numbers starting with 03/05/07/08/09 without an explicit tax label could be
+  // either an HCMC/provincial MST (e.g. 03...) or a VN mobile number:
+  // - If immediately preceded by a phone label (`điện thoại`, `SĐT`, `tel`, etc.), skip.
+  // - Otherwise record in `ambiguousTaxCodes` so the UI warns the reviewer (fail-closed).
+  BARE_TAX_CODE_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = BARE_TAX_CODE_GLOBAL_RE.exec(text)) !== null &&
+    taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const code = match[1].trim();
+    if (seenTaxCodes.has(code)) {
       continue;
     }
-    if (!seenTaxCodes.has(code) && isValidTaxCode(code)) {
+    const prefixWindow = text.slice(Math.max(0, match.index - 24), match.index);
+    if (PHONE_CONTEXT_RE.test(prefixWindow)) {
+      continue;
+    }
+    const looksLikePhoneOrHcmcMst =
+      code.length === 10 && /^(?:03|05|07|08|09)\d{8}$/.test(code);
+    if (looksLikePhoneOrHcmcMst) {
+      if (
+        !seenAmbiguous.has(code) &&
+        ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+      ) {
+        seenAmbiguous.add(code);
+        ambiguousTaxCodes.push(code);
+      }
+      continue;
+    }
+    if (isValidTaxCode(code)) {
       seenTaxCodes.add(code);
       taxCodes.push(code);
     }
@@ -629,6 +672,7 @@ export function extractContractEntities(rawText) {
     vbhnCitations,
     canonicalUris,
     taxCodes,
+    ambiguousTaxCodes,
     procedureCodes,
     truncated,
   };
