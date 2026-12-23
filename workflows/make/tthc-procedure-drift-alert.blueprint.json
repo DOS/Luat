@@ -90,8 +90,24 @@
             "value": "{{if(length(trim(toString(1.agency_code))) > 0; \"true\"; \"false\")}}"
           },
           {
+            "name": "agency_ok",
+            "value": "{{if(length(trim(toString(1.agency_code))) <= 64; \"true\"; \"false\")}}"
+          },
+          {
             "name": "search_agency_qs",
             "value": "&agency_code={{encodeURL(trim(toString(1.agency_code)))}}"
+          },
+          {
+            "name": "category_present",
+            "value": "{{if(length(trim(toString(1.category))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "category_ok",
+            "value": "{{if(length(trim(toString(1.category))) <= 200; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "search_category_qs",
+            "value": "&category={{encodeURL(trim(toString(1.category)))}}"
           },
           {
             "name": "full_process_present",
@@ -235,13 +251,18 @@
                       "module": "gateway:WebhookRespond",
                       "version": 1,
                       "filter": {
-                        "name": "HTTP 200 Procedure Detail & Drift Audit",
+                        "name": "HTTP 200 Procedure Detail & Drift Audit (non-empty procedure_code)",
                         "conditions": [
                           [
                             {
                               "a": "{{4.statusCode}}",
                               "o": "number:equal",
                               "b": "200"
+                            },
+                            {
+                              "a": "{{length(trim(toString(4.data.procedure_code)))}}",
+                              "o": "number:greater",
+                              "b": "0"
                             }
                           ]
                         ]
@@ -338,6 +359,16 @@
                       "b": "true"
                     },
                     {
+                      "a": "{{2.agency_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.category_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
                       "a": "{{2.full_process_ok}}",
                       "o": "text:equal",
                       "b": "true"
@@ -350,7 +381,7 @@
                 "useNewZLibDeCompress": true
               },
               "mapper": {
-                "url": "https://api.dos.ai/v1/law/procedures?q={{encodeURL(2.search_q)}}&page=1&page_size=10{{if(2.level_present = \"true\"; 2.search_level_qs; emptystring)}}{{if(2.agency_present = \"true\"; 2.search_agency_qs; emptystring)}}{{if(2.full_process_present = \"true\"; 2.search_fp_qs; emptystring)}}",
+                "url": "https://api.dos.ai/v1/law/procedures?q={{encodeURL(2.search_q)}}&page=1&page_size=10{{if(2.level_present = \"true\"; 2.search_level_qs; emptystring)}}{{if(2.agency_present = \"true\"; 2.search_agency_qs; emptystring)}}{{if(2.category_present = \"true\"; 2.search_category_qs; emptystring)}}{{if(2.full_process_present = \"true\"; 2.search_fp_qs; emptystring)}}",
                 "serializeUrl": false,
                 "method": "get",
                 "headers": [
@@ -395,26 +426,98 @@
             },
             {
               "id": 11,
-              "module": "gateway:WebhookRespond",
+              "module": "builtin:BasicRouter",
               "version": 1,
               "parameters": {},
-              "mapper": {
-                "status": "{{if(9.statusCode = 200; 200; 502)}}",
-                "headers": [
-                  {
-                    "name": "Content-Type",
-                    "value": "application/json; charset=utf-8"
-                  }
-                ],
-                "body": "{\"ok\": {{if(9.statusCode = 200; \"true\"; \"false\")}}, \"mode\": \"search\", \"total_items\": {{ifempty(9.data.pagination.total_items; 0)}}, \"human_review_required\": true, \"items\": {{ifempty(10.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
-              },
+              "mapper": null,
               "metadata": {
                 "designer": {
-                  "x": 1560,
+                  "x": 1520,
                   "y": 60,
-                  "name": "Respond TTHC Search Results"
+                  "name": "Respond Search Result (200 with items vs Malformed/Upstream 502)"
                 }
-              }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 13,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 Valid TTHC Search Response (items exists)",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{9.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{9.data.items}}",
+                              "o": "exist"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"mode\": \"search\", \"total_items\": {{ifempty(9.data.pagination.total_items; 0)}}, \"human_review_required\": true, \"items\": {{ifempty(10.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1820,
+                          "y": 0,
+                          "name": "Respond 200 TTHC Search Results"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 14,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "Upstream Error or Malformed Search Response Fail-Closed",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"mode\": \"search\", \"upstream_status\": {{ifempty(9.statusCode; 502)}}, \"human_review_required\": true, \"error\": \"UPSTREAM_TTHC_SEARCH_FAILED\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1820,
+                          "y": 140,
+                          "name": "Respond 502 TTHC Search Fail-Closed"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },

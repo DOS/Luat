@@ -269,7 +269,19 @@ async function main(
   }
 
   const activeCell = workbook.getActiveCell();
-  const effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
+  let effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
+  let rawDetailCellInput: unknown = String(inputText ?? "").trim() ? inputText : undefined;
+  if (action === "procedure_detail" && rawDetailCellInput === undefined) {
+    const cellAny = activeCell as unknown as { getValue?: () => unknown };
+    if (typeof cellAny.getValue === "function") {
+      rawDetailCellInput = cellAny.getValue();
+      if (typeof rawDetailCellInput === "number") {
+        effectiveInput = String(rawDetailCellInput);
+      }
+    } else {
+      rawDetailCellInput = effectiveInput;
+    }
+  }
   if (!effectiveInput) {
     throw new Error(
       "Thiếu nội dung đầu vào: Vui lòng nhập tham số inputText hoặc chọn ô chứa từ khóa/trích dẫn trước khi chạy."
@@ -342,7 +354,11 @@ async function main(
       limit
     );
   } else if (action === "procedure_detail") {
-    result = await chiTietThuTucHanhChinh(keyCheck.value, effectiveInput, trimmedDate);
+    result = await chiTietThuTucHanhChinh(
+      keyCheck.value,
+      rawDetailCellInput !== undefined ? rawDetailCellInput : effectiveInput,
+      trimmedDate
+    );
   } else {
     throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
   }
@@ -2298,7 +2314,7 @@ async function traCuuThuTucHanhChinh(
  */
 async function chiTietThuTucHanhChinh(
   apiKey: string,
-  codeOrSlug: string,
+  codeOrSlug: unknown,
   asOfDate: string = ""
 ): Promise<LawRowResult> {
   const codeCheck = normalizeProcedureCodeOrSlug_(codeOrSlug);
@@ -2465,6 +2481,22 @@ async function lookupProceduresBatch(
     );
   }
 
+  if (ctx.rows.length === 0) {
+    return {
+      ok: true,
+      action: "procedures_batch",
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName: ctx.targetName,
+      canonicalUri: "",
+      statusVi: "Không có dữ liệu",
+      validRangeText: "",
+      officialUrl: "",
+      message: `Bảng ${ctx.targetName} chưa có dòng dữ liệu nào để tra cứu TTHC. ${NON_ADVICE_DISCLAIMER}`,
+    };
+  }
+
   const cols = resolveBatchColumns_(ctx);
   const rawValues = ctx.sheet
     .getRangeByIndexes(ctx.startRowIndex, ctx.startColIndex, ctx.rows.length, ctx.headers.length)
@@ -2520,6 +2552,18 @@ async function lookupProceduresBatch(
         stopReason = `Dừng sớm do lỗi HTTP ${res.status}: ${res.notes}`;
         break;
       }
+    }
+  }
+
+  if (outBuffers[0].length > 0 && cols.outputColIndices.length > 0) {
+    const codeColRange = ctx.sheet.getRangeByIndexes(
+      ctx.startRowIndex,
+      ctx.startColIndex + cols.outputColIndices[0],
+      outBuffers[0].length,
+      1
+    ) as unknown as { setNumberFormat?: (fmt: string) => void };
+    if (typeof codeColRange.setNumberFormat === "function") {
+      codeColRange.setNumberFormat("@");
     }
   }
 
@@ -3666,9 +3710,26 @@ function parseStrictSpreadsheetNumber_(
 }
 
 function normalizeProcedureCodeOrSlug_(
-  rawCodeOrSlug: string
+  rawCodeOrSlug: unknown
 ): { ok: true; value: string } | { ok: false; message: string } {
-  const cleaned = String(rawCodeOrSlug ?? "").trim();
+  let cleaned = "";
+  if (typeof rawCodeOrSlug === "number") {
+    if (
+      !Number.isFinite(rawCodeOrSlug) ||
+      rawCodeOrSlug <= 0 ||
+      Number.isInteger(rawCodeOrSlug) ||
+      rawCodeOrSlug >= 100
+    ) {
+      return {
+        ok: false,
+        message:
+          'Mã TTHC dạng số không hợp lệ: Vui lòng định dạng ô là Text (vd: "1.000120" hoặc "2.002043.H26") để giữ đủ chữ số 0 ở cuối.',
+      };
+    }
+    cleaned = rawCodeOrSlug.toFixed(6);
+  } else {
+    cleaned = String(rawCodeOrSlug ?? "").trim();
+  }
   if (!cleaned) {
     return {
       ok: false,

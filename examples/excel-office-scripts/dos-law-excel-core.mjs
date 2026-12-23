@@ -3311,9 +3311,8 @@ export async function lookupProceduresBatch(
   const rowList = Array.isArray(rows) ? rows : [];
 
   for (const row of rowList) {
-    const codeRaw = String(
-      row?.procedureCode ?? row?.codeOrSlug ?? row?.procedure_code ?? ""
-    ).trim();
+    const rawCodeVal = row?.procedureCode ?? row?.codeOrSlug ?? row?.procedure_code;
+    const codeRaw = String(rawCodeVal ?? "").trim();
     const queryRaw = String(row?.query ?? row?.input ?? "").trim();
     const levelRaw = String(row?.level ?? "").trim();
     const agencyRaw = String(row?.agencyCode ?? row?.agency_code ?? "").trim();
@@ -3347,7 +3346,7 @@ export async function lookupProceduresBatch(
     let res;
     if (codeRaw) {
       res = await chiTietThuTucHanhChinh({
-        codeOrSlug: codeRaw,
+        codeOrSlug: rawCodeVal,
         asOfDate: asOfRaw,
         apiKey,
         baseUrl,

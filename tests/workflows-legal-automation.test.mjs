@@ -1347,6 +1347,23 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
     );
     assert.ok(detailMod && searchMod);
     assert.equal(searchMod.mapper.qs.length, 0);
+    assert.ok(searchMod.mapper.url.includes("2.search_category_qs"), "Make search URL must forward category");
+    const searchCondLefts = searchMod.filter.conditions[0].map((c) => c.a);
+    assert.ok(searchCondLefts.includes("{{2.agency_ok}}"), "Make search filter must validate agency_code length");
+    assert.ok(searchCondLefts.includes("{{2.category_ok}}"), "Make search filter must validate category length");
+
+    // Verify malformed 200 guards in both detail and search routes
+    const detailOkResp = modules.find((m) => m.id === 7);
+    assert.ok(
+      detailOkResp.filter.conditions[0].some((c) => c.a.includes("4.data.procedure_code")),
+      "Make detail 200 filter must require non-empty procedure_code"
+    );
+    const searchOkResp = modules.find((m) => m.id === 13);
+    assert.ok(
+      searchOkResp.filter.conditions[0].some((c) => c.a === "{{9.data.items}}" && c.o === "exist"),
+      "Make search 200 filter must require 9.data.items to exist"
+    );
+    assert.ok(modules.filter((m) => m.filter?.fallback === true).length >= 3);
   });
 
   it("validates Zapier tthc-procedure-drift-alert-zap.json, CLI schema, and executes audit-tthc-procedure-drift.js via Node vm", async () => {

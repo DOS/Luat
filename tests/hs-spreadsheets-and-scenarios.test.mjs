@@ -132,6 +132,7 @@ function createGoogleSheetsSandbox(fetchImpl) {
 
 function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 0) {
   const grid = [headers.slice(), ...dataRows.map((r) => r.slice())];
+  const numberFormats = [];
   const ensureCell = (r, c) => {
     while (grid.length <= r) grid.push([]);
     while (grid[r].length <= c) grid[r].push("");
@@ -141,6 +142,9 @@ function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 
     getColumnIndex: () => c0,
     getRowCount: () => rCount,
     getColumnCount: () => cCount,
+    setNumberFormat: (fmt) => {
+      numberFormats.push({ r0, c0, rCount, cCount, fmt });
+    },
     getTexts: () => {
       const out = [];
       for (let r = 0; r < rCount; r += 1) {
@@ -212,11 +216,12 @@ function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 
       getRowIndex: () => activeCellRow,
       getColumnIndex: () => activeCellCol,
       getText: () => String(grid[activeCellRow]?.[activeCellCol] ?? ""),
+      getValue: () => grid[activeCellRow]?.[activeCellCol],
       getWorksheet: () => sheet,
     }),
   };
 
-  return { workbook, grid };
+  return { workbook, grid, numberFormats };
 }
 
 describe("Scenario 6 — Import/Export HS Code & FTA Tariff Comparison across Postman, Insomnia & Bruno", () => {
@@ -1278,16 +1283,17 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
 
     const srv = await startLoopbackServer((req, res) => {
       const url = new URL(req.url, "http://127.0.0.1");
-      if (url.pathname === "/v1/law/procedures/1.000123") {
+      if (url.pathname === "/v1/law/procedures/1.000123" || url.pathname === "/v1/law/procedures/1.000120") {
+        const matchedCode = url.pathname.split("/").pop();
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            procedure_code: "1.000123",
+            procedure_code: matchedCode,
             slug: "dang-ky-doanh-nghiep",
             name: "Đăng ký doanh nghiệp",
             as_of_date: "2026-01-01",
             has_drift_alert: true,
-            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${matchedCode}`,
             legal_basis_count: 1,
             linked_legal_basis_count: 1,
             execution_cases: [{ name: "Default", profile_components: [{ name: "Đơn đăng ký", required: true }] }],
@@ -1356,18 +1362,21 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
 
       const batchRes = await lookupProceduresBatch(
         [
-          { procedureCode: "1.000123", asOfDate: "2026-01-01" },
+          { procedureCode: 1.00012, asOfDate: "2026-01-01" },
+          { procedureCode: 1, asOfDate: "2026-01-01" },
           { query: "đăng ký doanh nghiệp", level: "province" },
           {},
         ],
         { apiKey: "test-key-123", baseUrl: srv.baseUrl }
       );
-      assert.equal(batchRes.length, 3);
+      assert.equal(batchRes.length, 4);
       assert.equal(batchRes[0].ok, true);
+      assert.equal(batchRes[0].procedureCode, "1.000120");
       assert.equal(batchRes[0].hasDriftAlert, true);
-      assert.equal(batchRes[1].ok, true);
-      assert.equal(batchRes[1].procedureCode, "1.000123");
-      assert.equal(batchRes[2].skipped, true);
+      assert.equal(batchRes[1].ok, false);
+      assert.equal(batchRes[2].ok, true);
+      assert.equal(batchRes[2].procedureCode, "1.000123");
+      assert.equal(batchRes[3].skipped, true);
     } finally {
       await srv.close();
     }
@@ -1462,5 +1471,19 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
     assert.ok(wb.grid[1][4].includes("CẢNH BÁO BIẾN ĐỘNG"));
     assert.equal(wb.grid[1][6], "https://dichvucong.gov.vn/p/home/1.000120");
     assert.equal(wb.grid[2][3], "2.002043.H26");
+    assert.ok(wb.numberFormats.some((nf) => nf.c0 === 3 && nf.fmt === "@"), "Must set Text format '@' on code output column");
+
+    // procedure_detail single-cell action reads numeric 1.00012 via getValue() and pads to 1.000120
+    const singleWb = makeMockWorkbook(["Mã TTHC"], [[1.00012]], 1, 0);
+    const singleRes = await sandbox.main(singleWb.workbook, "runtime-key-123", "procedure_detail", "", "2026-01-01");
+    assert.equal(singleRes.ok, true);
+    assert.equal(singleRes.canonicalUri, "1.000120");
+
+    // Zero-row table returns cleanly without mutating headers
+    const emptyWb = makeMockWorkbook(["STT", "Mã TTHC"], []);
+    const emptyRes = await sandbox.main(emptyWb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
+    assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.processedRows, 0);
+    assert.equal(emptyWb.grid[0].length, 2);
   });
 });
