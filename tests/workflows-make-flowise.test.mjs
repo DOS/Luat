@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,11 +7,20 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
+const DIFY_DIR = join(REPO_ROOT, "workflows/dify");
 const MAKE_DIR = join(REPO_ROOT, "workflows/make");
 const FLOWISE_DIR = join(REPO_ROOT, "workflows/flowise");
+
+const DIFY_FILES = [
+  "dos-law-openapi-tool.yaml",
+  "vn-legal-assistant.dsl.yml",
+  "README.md",
+  "README.vi.md",
+];
 
 const MAKE_FILES = [
   "law-search-and-verify.blueprint.json",
@@ -463,12 +473,25 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
     for (const requiredMarker of [
       "https://api.dos.ai/v1/law",
       "https://api.dos.ai/mcp/law",
+      "37 REST",
+      "22",
       "verify_citation",
+      "search_hs_codes",
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure",
       "node_uri",
       "version_id",
       "official_url",
+      "https://dichvucong.gov.vn/",
+      "has_drift_alert",
+      "drift_alert",
+      "drift_severity",
+      "drift_message",
       "insufficient_evidence",
       "https://luat.app",
+      "không phải tư vấn pháp lý",
+      "does not constitute professional legal",
     ]) {
       assert.ok(sysPrompt.includes(requiredMarker), `System prompt missing ${requiredMarker}`);
     }
@@ -480,12 +503,45 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
 
     // Execute customFunctionAgentflow precheck offline against mock gateway
     const precheckCode = precheckNode.data.inputs.customFunctionJavascriptFunction;
+    const precheckUrls = [];
     await withMockServer(
       async (req, res) => {
+        precheckUrls.push(`${req.method} ${req.url}`);
+        const parsedUrl = new URL(req.url, "http://127.0.0.1");
+        res.setHeader("content-type", "application/json");
+        if (parsedUrl.pathname === "/v1/law/hs-codes") {
+          if (parsedUrl.searchParams.get("q") === "fallback-to-law") {
+            res.end(JSON.stringify({ items: [], total: 0, as_of: "2026-07-01" }));
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              items: [{ code: "09012110", description_vi: "Cà phê rang", mfn_rate_pct: 30 }],
+              total: 1,
+              as_of: parsedUrl.searchParams.get("as_of") ?? "2026-07-01",
+            })
+          );
+          return;
+        }
+        if (parsedUrl.pathname === "/v1/law/procedures") {
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  procedure_code: "2.002043.H26",
+                  name: "Đăng ký thành lập doanh nghiệp",
+                  source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                  has_drift_alert: true,
+                },
+              ],
+              pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+            })
+          );
+          return;
+        }
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        res.setHeader("content-type", "application/json");
         if (body.query.includes("insufficient")) {
           res.end(
             JSON.stringify({
@@ -525,7 +581,109 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           mockOrigin,
         });
         assert.equal(grounded.status, "GROUNDED");
+        assert.equal(grounded.intent, "law");
         assert.equal(JSON.stringify(grounded).includes('"status":"GROUNDED"'), true);
+
+        // HS/FTA query bypasses law-only gate and grounds via GET /v1/law/hs-codes with extracted code & date
+        const hsGrounded = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS 09012110 và thuế suất ưu đãi MFN/EVFTA tại ngày 2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(hsGrounded.status, "GROUNDED");
+        assert.equal(hsGrounded.intent, "hs_tariff");
+        assert.equal(precheckUrls.at(-1), "GET /v1/law/hs-codes?q=09012110&limit=5&as_of=2026-07-01");
+
+        // TTHC query bypasses law-only gate and grounds via GET /v1/law/procedures
+        const tthcGrounded = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính đăng ký thành lập doanh nghiệp (TTHC DVCQG) có căn cứ nào bị trôi hiệu lực không?" },
+          mockOrigin,
+        });
+        assert.equal(tthcGrounded.status, "GROUNDED");
+        assert.equal(tthcGrounded.intent, "tthc");
+        assert.ok(precheckUrls.at(-1).startsWith("GET /v1/law/procedures?q="));
+
+        // Regression: Unicode word boundary preserves 'vàng trang sức' (does not strip 'và' inside 'vàng')
+        const hsGold = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS vàng trang sức" },
+          mockOrigin,
+        });
+        assert.equal(hsGold.status, "GROUNDED");
+        assert.equal(hsGold.intent, "hs_tariff");
+        assert.equal(
+          decodeURIComponent(new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1").searchParams.get("q")),
+          "vàng trang sức"
+        );
+
+        // Regression: Ordinary legal, tax, and decree questions stay on law search
+        for (const lawQuery of [
+          "Quy định về quy tắc xuất xứ trong CPTPP",
+          "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
+          "Lương 15000000 đồng/tháng đóng thuế TNCN thế nào?",
+          "Thuế suất thuế TNDN ưu đãi cho doanh nghiệp công nghệ cao?",
+          "Nghị định 61/2018/NĐ-CP về cơ chế một cửa trong giải quyết thủ tục hành chính còn hiệu lực không?",
+        ]) {
+          const resLaw = await executeFlowiseJs({
+            code: precheckCode,
+            env: { DOS_API_KEY: "dos_sk_test_example" },
+            params: { query: lawQuery },
+            mockOrigin,
+          });
+          assert.equal(resLaw.status, "GROUNDED");
+          assert.equal(resLaw.intent, "law");
+          assert.equal(precheckUrls.at(-1), "POST /v1/law/search");
+        }
+
+        // Regression: HS query strips regime token and passes single regime param; TTHC strips 'tại ngày'
+        const hsRegimeExtract = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS cà phê và thuế suất EVFTA" },
+          mockOrigin,
+        });
+        assert.equal(hsRegimeExtract.status, "GROUNDED");
+        assert.equal(hsRegimeExtract.intent, "hs_tariff");
+        const hsParsed = new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1");
+        assert.equal(hsParsed.searchParams.get("q"), "cà phê");
+        assert.equal(hsParsed.searchParams.get("regime"), "EVFTA");
+
+        const tthcDateStrip = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính đăng ký kết hôn tại ngày 2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(tthcDateStrip.status, "GROUNDED");
+        assert.equal(tthcDateStrip.intent, "tthc");
+        const tthcParsed = new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1");
+        assert.equal(tthcParsed.searchParams.get("q"), "đăng ký kết hôn");
+
+        // Regression: Explicit TTHC procedure code takes precedence over EVFTA/HS keywords
+        const tthcWithFta = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính 2.002043.H26 cấp C/O EVFTA" },
+          mockOrigin,
+        });
+        assert.equal(tthcWithFta.status, "GROUNDED");
+        assert.equal(tthcWithFta.intent, "tthc");
+        assert.equal(precheckUrls.at(-1), "GET /v1/law/procedures?q=2.002043.H26&page_size=5");
+
+        // Regression: Empty HS lookup falls back to POST /v1/law/search
+        const hsFallback = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "mã HS fallback-to-law" },
+          mockOrigin,
+        });
+        assert.equal(hsFallback.status, "GROUNDED");
+        assert.equal(hsFallback.intent, "law");
+        assert.equal(precheckUrls.at(-1), "POST /v1/law/search");
 
         const insufficient = await executeFlowiseJs({
           code: precheckCode,
@@ -558,7 +716,7 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
     );
   });
 
-  it("validates dos-law-custom-tools.json definitions and executes all 4 tools offline including $vars fallback and error paths", async () => {
+  it("validates dos-law-custom-tools.json definitions and executes all 8 tools offline including $vars fallback, HS/FTA, TTHC drift, and error paths", async () => {
     const bundle = JSON.parse(readFileSync(join(FLOWISE_DIR, "dos-law-custom-tools.json"), "utf8"));
     assert.ok(Array.isArray(bundle.Tool), "dos-law-custom-tools.json must expose Tool array");
 
@@ -568,6 +726,10 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
       "verify_citation",
       "check_effectiveness",
       "get_law_as_of",
+      "search_hs_codes",
+      "get_hs_code_detail",
+      "search_procedures",
+      "get_procedure",
     ]);
 
     for (const tool of bundle.Tool) {
@@ -709,6 +871,128 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
                 wiki_context: [],
                 warnings: [],
               },
+            })
+          );
+          return;
+        }
+
+        if (parsedUrl.pathname === "/v1/law/hs-codes") {
+          if (parsedUrl.searchParams.get("q") === "no-hs-match") {
+            res.end(JSON.stringify({ items: [], total: 0, as_of: "2026-07-01" }));
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  code: "09012110",
+                  code_formatted: "0901.21.10",
+                  level: 8,
+                  chapter: "09",
+                  description_vi: "Cà phê rang chưa khử caffein, chưa xay",
+                  mfn_rate_pct: 30,
+                  best_fta_regime: "EVFTA",
+                  best_fta_rate_pct: 0,
+                  best_fta_co_form: "EUR.1 / REX",
+                  source_doc_uri: "vn/nd/2023/26-nd-cp",
+                  source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160000",
+                },
+              ],
+              total: 1,
+              as_of: parsedUrl.searchParams.get("as_of") ?? "2026-07-01",
+            })
+          );
+          return;
+        }
+
+        if (parsedUrl.pathname.startsWith("/v1/law/hs-codes/")) {
+          const code = parsedUrl.pathname.slice("/v1/law/hs-codes/".length);
+          res.end(
+            JSON.stringify({
+              code,
+              code_formatted: "0901.21.10",
+              level: 8,
+              chapter: "09",
+              description_vi: "Cà phê rang chưa khử caffein, chưa xay",
+              breadcrumb: [{ code: "09", description_vi: "Cà phê, chè" }],
+              children: [],
+              rates: [
+                {
+                  regime: parsedUrl.searchParams.get("regime") ?? "EVFTA",
+                  rate_pct: 0,
+                  rate_text: "0%",
+                  co_form: "EUR.1 / REX",
+                  source_doc_uri: "vn/nd/2022/116-nd-cp",
+                },
+              ],
+              as_of: parsedUrl.searchParams.get("as_of") ?? "2026-07-01",
+            })
+          );
+          return;
+        }
+
+        if (parsedUrl.pathname === "/v1/law/procedures") {
+          if (parsedUrl.searchParams.get("q") === "no-tthc-match") {
+            res.end(
+              JSON.stringify({
+                items: [],
+                pagination: { page: 1, page_size: 20, total_items: 0, total_pages: 0 },
+                filters: { q: "no-tthc-match", level: null, agency_code: null, category: null, full_process: null },
+              })
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  id: "01950000-0000-7000-8000-000000000201",
+                  dvcqg_id: "2002043",
+                  procedure_code: "2.002043.H26",
+                  slug: "dang-ky-thanh-lap-doanh-nghiep",
+                  name: "Đăng ký thành lập doanh nghiệp",
+                  source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                  legal_basis_count: 3,
+                  linked_legal_basis_count: 3,
+                  has_drift_alert: true,
+                },
+              ],
+              pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+              filters: {
+                q: parsedUrl.searchParams.get("q"),
+                level: parsedUrl.searchParams.get("level"),
+                agency_code: parsedUrl.searchParams.get("agency_code"),
+                category: parsedUrl.searchParams.get("category"),
+                full_process: parsedUrl.searchParams.get("full_process") === "true",
+              },
+            })
+          );
+          return;
+        }
+
+        if (parsedUrl.pathname.startsWith("/v1/law/procedures/")) {
+          const codeOrSlug = parsedUrl.pathname.slice("/v1/law/procedures/".length);
+          res.end(
+            JSON.stringify({
+              id: "01950000-0000-7000-8000-000000000201",
+              dvcqg_id: "2002043",
+              procedure_code: codeOrSlug,
+              slug: "dang-ky-thanh-lap-doanh-nghiep",
+              name: "Đăng ký thành lập doanh nghiệp",
+              source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${codeOrSlug}`,
+              has_drift_alert: true,
+              as_of_date: parsedUrl.searchParams.get("as_of_date") ?? "2026-07-01",
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  doc_uri: "vn/nd/2021/01-nd-cp",
+                  effectiveness_status: "amended",
+                  is_partially_repealed: false,
+                  drift_alert: true,
+                  drift_severity: "amended",
+                  drift_message: "Văn bản căn cứ đã bị sửa đổi một phần tại mốc ngày tra cứu.",
+                },
+              ],
             })
           );
           return;
@@ -867,14 +1151,324 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           requests.at(-1).url,
           "/v1/law/as-of?doc_uri=vn%2Fnd%2F2020%2F123-nd-cp&as_of_date=2026-01-01&locale=vi"
         );
+
+        // 8. search_hs_codes validation, empty fail-closed, and happy path
+        const hsBadChapter = await executeFlowiseJs({
+          code: byName.search_hs_codes.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "cà phê", chapter: "9" },
+          mockOrigin,
+        });
+        assert.equal(hsBadChapter.error?.code, "INVALID_INPUT");
+
+        const hsBadRegime = await executeFlowiseJs({
+          code: byName.search_hs_codes.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "cà phê", regime: "UNKNOWN_FTA" },
+          mockOrigin,
+        });
+        assert.equal(hsBadRegime.error?.code, "INVALID_INPUT");
+
+        const hsEmpty = await executeFlowiseJs({
+          code: byName.search_hs_codes.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "no-hs-match" },
+          mockOrigin,
+        });
+        assert.equal(hsEmpty.fail_closed_refusal, true);
+
+        const hsOk = await executeFlowiseJs({
+          code: byName.search_hs_codes.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "cà phê", chapter: "09", level: 8, regime: "EVFTA", as_of: "2026-07-01", limit: 5 },
+          mockOrigin,
+        });
+        assert.equal(hsOk.items[0].code, "09012110");
+        assert.equal(
+          requests.at(-1).url,
+          "/v1/law/hs-codes?q=c%C3%A0%20ph%C3%AA&chapter=09&level=8&regime=EVFTA&as_of=2026-07-01&limit=5"
+        );
+
+        // 9. get_hs_code_detail dotted-code normalization & invalid code guard
+        const hsDetailBad = await executeFlowiseJs({
+          code: byName.get_hs_code_detail.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { code: "../etc/passwd" },
+          mockOrigin,
+        });
+        assert.equal(hsDetailBad.error?.code, "INVALID_HS_CODE");
+
+        const hsDetailOk = await executeFlowiseJs({
+          code: byName.get_hs_code_detail.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { code: "0901.21.10", regime: "EVFTA", as_of: "2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(hsDetailOk.code, "09012110");
+        assert.equal(
+          requests.at(-1).url,
+          "/v1/law/hs-codes/09012110?regime=EVFTA&as_of=2026-07-01"
+        );
+
+        // 10. search_procedures validation, empty fail-closed, DVCQG provenance & drift warning
+        const procBadLevel = await executeFlowiseJs({
+          code: byName.search_procedures.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "doanh nghiệp", level: "district" },
+          mockOrigin,
+        });
+        assert.equal(procBadLevel.error?.code, "INVALID_INPUT");
+
+        const procEmpty = await executeFlowiseJs({
+          code: byName.search_procedures.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "no-tthc-match" },
+          mockOrigin,
+        });
+        assert.equal(procEmpty.fail_closed_refusal, true);
+
+        const procOk = await executeFlowiseJs({
+          code: byName.search_procedures.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { q: "doanh nghiệp", level: "province", full_process: true, page_size: 5 },
+          mockOrigin,
+        });
+        assert.equal(procOk.provenance_portal, "https://dichvucong.gov.vn/");
+        assert.ok(procOk.drift_warning_vi?.includes("has_drift_alert"));
+
+        // 11. get_procedure path-traversal guard, DVCQG provenance verification & fail-closed drift warning
+        const getProcBad = await executeFlowiseJs({
+          code: byName.get_procedure.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { code_or_slug: "..secret" },
+          mockOrigin,
+        });
+        assert.equal(getProcBad.error?.code, "INVALID_PROCEDURE_CODE");
+
+        const getProcOk = await executeFlowiseJs({
+          code: byName.get_procedure.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { code_or_slug: "2.002043.H26", as_of_date: "2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(getProcOk.provenance_verified, true);
+        assert.equal(getProcOk.fail_closed_drift_warning, true);
+        assert.ok(getProcOk.source_url.startsWith("https://dichvucong.gov.vn/"));
+        assert.equal(
+          requests.at(-1).url,
+          "/v1/law/procedures/2.002043.H26?as_of_date=2026-07-01"
+        );
       }
     );
+  });
+});
+
+describe("Dify OpenAPI tool & Chatflow DSL templates (workflows/dify/)", () => {
+  it("contains all expected Dify files and parses YAML schemas cleanly", () => {
+    for (const file of DIFY_FILES) {
+      const full = join(DIFY_DIR, file);
+      assert.ok(existsSync(full), `Missing workflows/dify/${file}`);
+      if (file.endsWith(".yaml") || file.endsWith(".yml")) {
+        assert.doesNotThrow(
+          () => parseSimpleYaml(readFileSync(full, "utf8")),
+          `${file} must parse cleanly as YAML`
+        );
+      }
+    }
+  });
+
+  it("validates dos-law-openapi-tool.yaml has all 14 operations, HS/FTA & TTHC paths, and canonical schemas", () => {
+    const spec = parseSimpleYaml(readFileSync(join(DIFY_DIR, "dos-law-openapi-tool.yaml"), "utf8"));
+    assert.equal(spec.openapi, "3.0.3");
+    assert.equal(spec.servers?.[0]?.url, "https://api.dos.ai/v1/law");
+
+    const paths = spec.paths ?? {};
+    const expectedPaths = [
+      "/search",
+      "/article",
+      "/as-of",
+      "/effectiveness",
+      "/compare",
+      "/related",
+      "/recent-changes",
+      "/catalog",
+      "/wiki/topics",
+      "/citations/verify",
+      "/hs-codes",
+      "/hs-codes/{code}",
+      "/procedures",
+      "/procedures/{codeOrSlug}",
+    ];
+    assert.deepEqual(Object.keys(paths), expectedPaths);
+
+    assert.equal(paths["/hs-codes"]?.get?.operationId, "searchHsCodes");
+    assert.equal(paths["/hs-codes/{code}"]?.get?.operationId, "getHsCodeDetail");
+    assert.equal(paths["/procedures"]?.get?.operationId, "searchProcedures");
+    assert.equal(paths["/procedures/{codeOrSlug}"]?.get?.operationId, "getProcedure");
+
+    const hsParams = (paths["/hs-codes"].get.parameters ?? []).map((p) => p.name);
+    assert.deepEqual(hsParams, ["q", "chapter", "level", "regime", "as_of", "as_of_date", "page", "limit"]);
+
+    const hsDetailParams = (paths["/hs-codes/{code}"].get.parameters ?? []).map((p) => p.name);
+    assert.deepEqual(hsDetailParams, ["code", "regime", "as_of", "as_of_date"]);
+
+    const procParams = (paths["/procedures"].get.parameters ?? []).map((p) => p.name);
+    assert.deepEqual(procParams, ["q", "level", "agency_code", "category", "full_process", "page", "page_size"]);
+
+    const procDetailParams = (paths["/procedures/{codeOrSlug}"].get.parameters ?? []).map((p) => p.name);
+    assert.deepEqual(procDetailParams, ["codeOrSlug", "as_of_date"]);
+
+    const schemas = spec.components?.schemas ?? {};
+    assert.deepEqual(schemas.HsCodeLevel?.enum, [2, 4, 6, 8]);
+    assert.equal(schemas.HsTariffRegime?.enum?.length, 21);
+    assert.deepEqual(schemas.ProcedureLevel?.enum, ["ministry", "province", "ward"]);
+    assert.ok(String(paths["/procedures"].get.description).includes("https://dichvucong.gov.vn/"));
+    assert.ok(String(paths["/procedures/{codeOrSlug}"].get.description).includes("https://dichvucong.gov.vn/"));
+  });
+
+  it("validates vn-legal-assistant.dsl.yml graph integrity, 6 wired tools, DVCQG provenance, drift handling, and bilingual disclaimers", () => {
+    const raw = readFileSync(join(DIFY_DIR, "vn-legal-assistant.dsl.yml"), "utf8");
+    const dsl = parseSimpleYaml(raw);
+
+    assert.equal(dsl.kind, "app");
+    assert.equal(dsl.app?.mode, "advanced-chat");
+
+    const nodes = dsl.workflow?.graph?.nodes ?? [];
+    const edges = dsl.workflow?.graph?.edges ?? [];
+    assert.ok(nodes.length >= 20, "Expected multi-branch Law + HS/FTA + TTHC Chatflow nodes");
+    assert.ok(edges.length >= 19, "Expected connected edges across all branches");
+
+    const nodeIds = new Set(nodes.map((n) => String(n.id)));
+    assert.equal(nodeIds.size, nodes.length, "Dify node IDs must be unique");
+    for (const edge of edges) {
+      assert.ok(nodeIds.has(String(edge.source)), `Dify edge source missing: ${edge.source}`);
+      assert.ok(nodeIds.has(String(edge.target)), `Dify edge target missing: ${edge.target}`);
+    }
+
+    const toolNames = nodes
+      .filter((n) => n.data?.type === "tool")
+      .map((n) => n.data?.tool_name)
+      .sort();
+    assert.deepEqual(toolNames, [
+      "getHsCodeDetail",
+      "getProcedure",
+      "searchHsCodes",
+      "searchLaws",
+      "searchProcedures",
+      "verifyCitation",
+    ]);
+
+    const llmNodes = nodes.filter((n) => n.data?.type === "llm");
+    assert.equal(llmNodes.length, 3, "Expected LLM nodes for Law, HS/FTA, and TTHC branches");
+    for (const llmNode of llmNodes) {
+      const sysPrompt = llmNode.data?.prompt_template?.find((p) => p.role === "system")?.text ?? "";
+      assert.ok(sysPrompt.includes("https://dichvucong.gov.vn/"), `${llmNode.id} missing DVCQG URL provenance`);
+      assert.ok(
+        sysPrompt.includes("không phải tư vấn pháp lý") || sysPrompt.includes("không phải tư vấn"),
+        `${llmNode.id} missing Vietnamese non-professional-advice disclaimer`
+      );
+      assert.ok(
+        sysPrompt.includes("does not constitute professional legal"),
+        `${llmNode.id} missing English non-professional-advice disclaimer`
+      );
+      assert.ok(llmNode.data?.model?.completion_params?.temperature <= 0.2);
+    }
+
+    const tthcSysPrompt =
+      llmNodes
+        .find((n) => String(n.id) === "1734000001025")
+        ?.data?.prompt_template?.find((p) => p.role === "system")?.text ?? "";
+    for (const marker of [
+      "https://dichvucong.gov.vn/",
+      "has_drift_alert",
+      "drift_alert",
+      "drift_severity",
+      "drift_message",
+      "expired",
+      "partially_repealed",
+    ]) {
+      assert.ok(tthcSysPrompt.includes(marker), `TTHC system prompt missing ${marker}`);
+    }
+
+    // Execute embedded Python normalize node (1734000001002) against all built-in suggested questions
+    const normalizeMatch = raw.match(/      - data:\n          code: \|\n([\s\S]*?)\n          code_language: python3/);
+    assert.ok(normalizeMatch, "Missing normalize code node 1734000001002 block");
+    const normalizeCode = normalizeMatch[1]
+      .split("\n")
+      .map((line) => (line.startsWith("            ") ? line.slice(12) : line))
+      .join("\n");
+    const suggested = dsl.workflow?.features?.suggested_questions ?? [];
+    assert.equal(suggested.length, 5, "Expected 5 built-in suggested questions (3 law + 1 HS + 1 TTHC)");
+
+    const pyRunner = `
+import json, sys
+ns = {}
+exec(sys.argv[1], ns)
+main = ns["main"]
+cases = json.loads(sys.argv[2])
+out = [main(q, "", "all", "auto") for q in cases]
+print(json.dumps(out, ensure_ascii=False))
+`;
+    // Zero-result HS/TTHC branches fall back to searchLaws (1734000001003) instead of dead-ending
+    const hsFalseEdge = edges.find(
+      (e) => String(e.source) === "1734000001013" && String(e.sourceHandle) === "false"
+    );
+    const tthcFalseEdge = edges.find(
+      (e) => String(e.source) === "1734000001023" && String(e.sourceHandle) === "false"
+    );
+    assert.equal(String(hsFalseEdge?.target), "1734000001003", "HS zero-result branch must fall back to searchLaws");
+    assert.equal(String(tthcFalseEdge?.target), "1734000001003", "TTHC zero-result branch must fall back to searchLaws");
+
+    const extraCases = [
+      "Tra cứu mã HS vàng trang sức",
+      "Quy định về quy tắc xuất xứ trong CPTPP",
+      "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
+      "Thủ tục hành chính 2.002043.H26 cấp C/O EVFTA",
+      "Lương 15000000 đồng/tháng đóng thuế TNCN thế nào?",
+      "Thuế suất thuế TNDN ưu đãi cho doanh nghiệp công nghệ cao?",
+      "Nghị định 61/2018/NĐ-CP về cơ chế một cửa trong giải quyết thủ tục hành chính còn hiệu lực không?",
+      "Thủ tục hành chính đăng ký kết hôn tại ngày 2026-07-01",
+      "Tra cứu mã HS cà phê và thuế suất EVFTA",
+    ];
+    const pyRes = spawnSync(
+      "python3",
+      ["-c", pyRunner, normalizeCode, JSON.stringify([...suggested, ...extraCases])],
+      { encoding: "utf8" }
+    );
+    assert.equal(pyRes.status, 0, `Python normalize execution failed: ${pyRes.stderr}`);
+    const results = JSON.parse(pyRes.stdout);
+    assert.equal(results[0].resolved_mode, "law");
+    assert.equal(results[1].resolved_mode, "law");
+    assert.equal(results[1].effective_date, "2026-07-01");
+    assert.equal(results[2].resolved_mode, "law");
+    assert.equal(results[3].resolved_mode, "hs_tariff");
+    assert.equal(results[3].short_query, "09012110");
+    assert.equal(results[3].effective_date, "2026-07-01");
+    assert.equal(results[4].resolved_mode, "tthc");
+    assert.equal(results[4].short_query, "đăng ký thành lập doanh nghiệp");
+    // Regressions: Unicode word boundary, FTA/Decree/salary/CIT law routing, TTHC precedence, date & regime extraction
+    assert.equal(results[5].resolved_mode, "hs_tariff");
+    assert.equal(results[5].short_query, "vàng trang sức");
+    assert.equal(results[6].resolved_mode, "law");
+    assert.equal(results[7].resolved_mode, "law");
+    assert.equal(results[8].resolved_mode, "tthc");
+    assert.equal(results[8].short_query, "2.002043.H26");
+    assert.equal(results[9].resolved_mode, "law");
+    assert.equal(results[10].resolved_mode, "law");
+    assert.equal(results[11].resolved_mode, "law");
+    assert.equal(results[12].resolved_mode, "tthc");
+    assert.equal(results[12].short_query, "đăng ký kết hôn");
+    assert.equal(results[12].effective_date, "2026-07-01");
+    assert.equal(results[13].resolved_mode, "hs_tariff");
+    assert.equal(results[13].short_query, "cà phê");
+    assert.equal(results[13].detected_regime, "EVFTA");
   });
 });
 
 describe("Bilingual README parity, secret hygiene & boundary checks", () => {
   it("enforces zero retired law.dos.ai hostnames, zero hardcoded secrets, and zero tenant_org_id fields", () => {
     const allPaths = [
+      ...DIFY_FILES.map((f) => join(DIFY_DIR, f)),
       ...MAKE_FILES.map((f) => join(MAKE_DIR, f)),
       ...FLOWISE_FILES.map((f) => join(FLOWISE_DIR, f)),
     ];
@@ -929,6 +1523,33 @@ describe("Bilingual README parity, secret hygiene & boundary checks", () => {
     }
   });
 
+  it("maintains Dify EN/VI README switcher links and parity", () => {
+    const en = readFileSync(join(DIFY_DIR, "README.md"), "utf8");
+    const vi = readFileSync(join(DIFY_DIR, "README.vi.md"), "utf8");
+
+    assert.ok(en.includes("./README.vi.md"), "Dify README.md missing ./README.vi.md switcher");
+    assert.ok(vi.includes("./README.md"), "Dify README.vi.md missing ./README.md switcher");
+
+    for (const requiredToken of [
+      "dos-law-openapi-tool.yaml",
+      "vn-legal-assistant.dsl.yml",
+      "37 REST / 22 MCP",
+      "searchLaws",
+      "verifyCitation",
+      "searchHsCodes",
+      "getHsCodeDetail",
+      "searchProcedures",
+      "getProcedure",
+      "https://api.dos.ai/v1/law",
+      "https://dichvucong.gov.vn/",
+      "has_drift_alert",
+      "insufficient_evidence",
+    ]) {
+      assert.ok(en.includes(requiredToken), `Dify README.md missing ${requiredToken}`);
+      assert.ok(vi.includes(requiredToken), `Dify README.vi.md missing ${requiredToken}`);
+    }
+  });
+
   it("maintains Flowise EN/VI README switcher links and parity", () => {
     const en = readFileSync(join(FLOWISE_DIR, "README.md"), "utf8");
     const vi = readFileSync(join(FLOWISE_DIR, "README.vi.md"), "utf8");
@@ -939,13 +1560,20 @@ describe("Bilingual README parity, secret hygiene & boundary checks", () => {
     for (const requiredToken of [
       "vn-legal-agentflow.json",
       "dos-law-custom-tools.json",
+      "37 REST / 22 MCP",
       "search_laws",
       "verify_citation",
       "check_effectiveness",
       "get_law_as_of",
+      "search_hs_codes",
+      "get_hs_code_detail",
+      "search_procedures",
+      "get_procedure",
       "https://api.dos.ai/v1/law",
       "https://api.dos.ai/mcp/law",
       "https://luat.app/api-mcp",
+      "https://dichvucong.gov.vn/",
+      "has_drift_alert",
       "process.env.DOS_API_KEY",
       "$vars.DOS_API_KEY",
       "TOOL_FUNCTION_EXTERNAL_DEP=node-fetch",
