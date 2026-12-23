@@ -1,0 +1,178 @@
+/**
+ * Offline XSS safety, bilingual VI/EN I18N parity, disclaimer presence,
+ * and safe DOM rendering tests for `examples/google-docs-addon/Sidebar.html`.
+ *
+ * Run: `node --test examples/google-docs-addon/test/ui-safety.test.mjs`
+ *
+ * @license Apache-2.0
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ADDON_ROOT = resolve(__dirname, "..");
+
+const SIDEBAR_PATH = resolve(ADDON_ROOT, "Sidebar.html");
+const ALL_SOURCE_FILES = [
+  resolve(ADDON_ROOT, "Code.gs"),
+  resolve(ADDON_ROOT, "PlaybookEngine.gs"),
+  SIDEBAR_PATH,
+];
+
+function createMockDocument() {
+  class MockElement {
+    constructor(tagName) {
+      this.tagName = tagName.toUpperCase();
+      this.attributes = new Map();
+      this.childNodes = [];
+      this._textContent = "";
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null;
+    }
+    get textContent() {
+      if (this.childNodes.length === 0) return this._textContent;
+      return this._textContent + this.childNodes.map((c) => c.textContent).join("");
+    }
+    set textContent(value) {
+      this._textContent = String(value ?? "");
+      this.childNodes = [];
+    }
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+    }
+    getAttribute(name) {
+      return this.attributes.get(name) ?? null;
+    }
+    appendChild(node) {
+      this.childNodes.push(node);
+      return node;
+    }
+    removeChild(node) {
+      const idx = this.childNodes.indexOf(node);
+      if (idx >= 0) this.childNodes.splice(idx, 1);
+      return node;
+    }
+    findAll(predicate, acc = []) {
+      if (predicate(this)) acc.push(this);
+      for (const child of this.childNodes) child.findAll(predicate, acc);
+      return acc;
+    }
+  }
+  return {
+    createElement: (tag) => new MockElement(tag),
+  };
+}
+
+function loadSidebarExports() {
+  const html = readFileSync(SIDEBAR_PATH, "utf8");
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
+  assert.ok(scriptMatch, "Expected client script block in Sidebar.html");
+  const sandbox = { window: {}, document: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(scriptMatch[1], sandbox, { filename: "Sidebar.html" });
+  return sandbox.window.__DOS_DOCS_SIDEBAR__;
+}
+
+describe("Sidebar.html & Apps Script XSS Sink / Security Hygiene", () => {
+  const html = readFileSync(SIDEBAR_PATH, "utf8");
+
+  it("has ZERO remote <script src=...>, ZERO inline on*= event handlers, and ZERO javascript: URIs", () => {
+    assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i);
+    assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
+    assert.doesNotMatch(html, /javascript:/i);
+    assert.match(html, /<meta\s+name=["']color-scheme["']\s+content=["']light dark["']\s*\/?>/i);
+  });
+
+  const FORBIDDEN_PATTERNS = [
+    { name: "eval(", re: /\beval\s*\(/ },
+    { name: "new Function", re: /\bnew\s+Function\b/ },
+    { name: ".innerHTML", re: /\.innerHTML\b/ },
+    { name: ".outerHTML", re: /\.outerHTML\b/ },
+    { name: "insertAdjacentHTML", re: /\binsertAdjacentHTML\b/ },
+    { name: "document.write", re: /\bdocument\.write\b/ },
+    { name: "retired host", re: new RegExp(["law", "dos", "ai"].join("\\."), "i") },
+    { name: "internal tenant field", re: new RegExp("tenant_" + "org_id") },
+    { name: "real dos_sk_ key", re: new RegExp("dos_" + "sk_(?!\\[REDACTED\\])[A-Za-z0-9_-]{8,}") },
+  ];
+
+  for (const filePath of ALL_SOURCE_FILES) {
+    const relName = filePath.replace(`${ADDON_ROOT}/`, "");
+    const source = readFileSync(filePath, "utf8");
+
+    it(`${relName} has ZERO forbidden XSS sinks, boundary leaks, or hardcoded API keys`, () => {
+      for (const { name, re } of FORBIDDEN_PATTERNS) {
+        assert.doesNotMatch(source, re, `${relName} must not contain ${name}`);
+      }
+    });
+  }
+});
+
+describe("Bilingual VI/EN Parity, Disclaimers & Safe DOM Rendering", () => {
+  const sidebar = loadSidebarExports();
+
+  it("I18N.vi and I18N.en have 100% matching non-empty keys and mandatory disclaimers", () => {
+    const viKeys = Object.keys(sidebar.I18N.vi).sort();
+    const enKeys = Object.keys(sidebar.I18N.en).sort();
+    assert.deepEqual(viKeys, enKeys);
+    for (const key of viKeys) {
+      assert.ok(sidebar.I18N.vi[key].trim().length > 0, `Empty vi key: ${key}`);
+      assert.ok(sidebar.I18N.en[key].trim().length > 0, `Empty en key: ${key}`);
+    }
+    assert.match(sidebar.I18N.vi.legalDisclaimer, /không phải tư vấn pháp lý/i);
+    assert.match(sidebar.I18N.vi.legalDisclaimer, /không phải tư vấn thuế/i);
+    assert.match(sidebar.I18N.en.legalDisclaimer, /Not legal advice, not tax advice, and not professional advice/i);
+  });
+
+  it("renders untrusted XSS payloads strictly via textContent and drops non-DVCQG URLs", () => {
+    const doc = createMockDocument();
+    const container = doc.createElement("div");
+    const xssPayload = `<script>alert("xss")</script><img src=x onerror=alert(1)>`;
+
+    sidebar.renderTthcCards(
+      doc,
+      container,
+      {
+        ok: true,
+        mode: "search",
+        items: [
+          {
+            procedure_code: "1.000123",
+            name: xssPayload,
+            promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+            has_drift_alert: true,
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+          },
+          {
+            procedure_code: "1.000999",
+            name: "Spoofed link",
+            has_drift_alert: false,
+            source_url: "https://attacker.example/phish",
+          },
+        ],
+      },
+      "en"
+    );
+
+    assert.equal(container.findAll((n) => n.tagName === "SCRIPT").length, 0);
+    assert.equal(container.findAll((n) => n.tagName === "IMG").length, 0);
+    assert.ok(container.textContent.includes(xssPayload));
+
+    const links = container.findAll((n) => n.tagName === "A");
+    assert.equal(links.length, 1);
+    assert.equal(
+      links[0].getAttribute("href"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123"
+    );
+    assert.equal(links[0].getAttribute("rel"), "noopener noreferrer");
+
+    const alerts = container.findAll((n) => n.getAttribute("role") === "alert");
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0].textContent, /DRIFT ALERT/i);
+  });
+});
