@@ -1180,7 +1180,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "Các bước tra cứu mã HS:",
         "1. Truy cập cổng Hải quan.",
-        "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, và Mã HS 2/4/6/8 số theo danh mục HS 2022 và biểu thuế HS 2026.",
+        "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, mã HS 6 hoặc 8 số, mã HS 6 và 8 số, HS 2, 4, 6, 8 số, và Mã HS 2/4/6/8 số theo danh mục HS 2022 và biểu thuế HS 2026.",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosHs, []);
@@ -1216,13 +1216,16 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     const mdHs = findHsCodeCitations(
       [
         "**Mã HS: 8471.30.20, 8517.13.00**",
+        "HS codes: 0901.21.10",
         "`hs_code`: `0901.21.10`",
         "|HS 8703.23.91|",
         "**Mã HS:** 847",
-        "| Sản phẩm | Mã HS |",
+        "| Sản phẩm | HS Codes |",
         "| :-: | :-: |",
-        "| Combo | 8471.30.20 (laptop, 10 kg)<br>8517.13.00 và 0901.21.10 |",
-        "| Khác | 8703.23.91 - Ô tô chở người / 847 |",
+        "| Laptop \\| PC | 8471.30.20 (laptop, 10 kg)<br>8517.13.00 và 0901.21.10 |",
+        "| Xe | 8703.23.91 - Ô tô, 5 chỗ |",
+        "| Máy | 8517.13.00, 500 chiếc |",
+        "| Thiết bị | 8471.30.20 - Laptop, 10 kg / 847 |",
       ].join("\n")
     );
     assert.deepEqual(
@@ -1243,6 +1246,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     assert.equal(findHsCodeCitations(starFlood).length, 1);
     const cellFlood = `| Mã HS |\n| - |\n| 8471.30.20 ${"(".repeat(30_000)}${" ".repeat(30_000)}${"*".repeat(30_000)} |`;
     assert.equal(findHsCodeCitations(cellFlood).length, 1);
+    const spaceCellFlood = `| Mã HS |\n| - |\n| 8471.30.20${" ".repeat(100_000)}x |`;
+    assert.equal(findHsCodeCitations(spaceCellFlood).length, 1);
     assert.ok(Date.now() - t0 < 1000, "Long star/cell-flood scans must finish in linear time");
 
     // Live 2xx malformed/mismatched payloads fail closed instead of marking VALID

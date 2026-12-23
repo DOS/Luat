@@ -482,6 +482,8 @@ const HS_EDITION_YEARS = new Set([
 ]);
 const DIGIT_COUNT_SUFFIX_RE =
   /^(?:[^\S\r\n]+|-)(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
+const DIGIT_COUNT_LIST_SUFFIX_RE =
+  /^(?:(?:[^\S\r\n]*[,/][^\S\r\n]*|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[2468])+[^\S\r\n]+(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
 const DIGIT_COUNT_TOKEN_RE =
   /^\d+(?:\/\d+)*-(?:digits?|(?:chữ-?)?số)$/iu;
 const LEGAL_DOC_NUMBER_RE = /^\d+\/(?:19|20)\d{2}\//;
@@ -799,13 +801,38 @@ function recordHsCandidate(found, rawCandidate, line) {
 function splitMarkdownTableRow(line) {
   const trimmed = line.trim();
   if (!trimmed.startsWith("|") || !trimmed.includes("|")) return null;
-  const inner = trimmed.replace(/^\|/, "").replace(/\|$/, "");
-  return inner.split("|").map((cell) => cell.trim());
+  let start = 1;
+  let end = trimmed.length;
+  if (end > start && trimmed[end - 1] === "|" && trimmed[end - 2] !== "\\") {
+    end -= 1;
+  }
+  const cells = [];
+  let current = "";
+  for (let i = start; i < end; i++) {
+    if (trimmed[i] === "\\" && i + 1 < end && trimmed[i + 1] === "|") {
+      current += "|";
+      i += 1;
+      continue;
+    }
+    if (trimmed[i] === "|") {
+      cells.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += trimmed[i];
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep) {
-  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit", "HS 2/4/6/8-digit".
-  if (DIGIT_COUNT_SUFFIX_RE.test(afterText) || DIGIT_COUNT_TOKEN_RE.test(rawCandidate)) {
+  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit",
+  // "mã HS 6 hoặc 8 số", "HS 2, 4, 6, 8 số".
+  if (
+    DIGIT_COUNT_SUFFIX_RE.test(afterText) ||
+    DIGIT_COUNT_TOKEN_RE.test(rawCandidate) ||
+    (/^[2468]$/.test(rawCandidate) && DIGIT_COUNT_LIST_SUFFIX_RE.test(afterText))
+  ) {
     return true;
   }
   if (!hasExplicitSep) {
@@ -859,13 +886,13 @@ function trimCellDecorationsLinear(str) {
 }
 
 function splitTableCellSegmentsLinear(cell) {
-  // Linear normalization of `<br>`, `,`, `;`, ` / `, and ` và ` / ` and ` delimiters.
-  const withoutParens = stripParentheticalsLinear(cell);
+  // Collapse horizontal whitespace first so subsequent single-space delimiter replacements are strictly O(n).
+  const withoutParens = stripParentheticalsLinear(cell).replace(/[ \t]+/g, " ");
   const replaced = withoutParens
     .replace(/<br\s*\/?>/gi, "\u0000")
     .replace(/[,;]/g, "\u0000")
-    .replace(/[ \t]+\/[ \t]+/g, "\u0000")
-    .replace(/[ \t]+(?:và|and)[ \t]+/gi, "\u0000");
+    .replace(/ \/ /g, "\u0000")
+    .replace(/ (?:và|and) /gi, "\u0000");
   return replaced.split("\u0000");
 }
 
@@ -901,7 +928,7 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
   const hsContinuationRe =
     /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
 
@@ -957,9 +984,9 @@ export function findHsCodeCitations(text) {
     }
   }
 
-  // 2. Markdown table columns headed by "Mã HS" / "HS Code" / "HS" / "hs_code".
+  // 2. Markdown table columns headed by "Mã HS" / "HS Code(s)" / "HS" / "hs_code(s)".
   const lines = text.split(/\r?\n/);
-  const hsHeaderRe = /^[*_`"]{0,4}(?:mã\s+(?:số\s+)?hs|hs(?:\s+code|\s*-\s*code)?|hs_code)[*_`"]{0,4}$/i;
+  const hsHeaderRe = /^[*_`"]{0,4}(?:mã\s+(?:số\s+)?hs|hs(?:\s+codes?|\s*-\s*codes?)?|hs_codes?)[*_`"]{0,4}$/i;
   const separatorCellRe = /^:?-+:?$/;
   const cellLeadingCodeRe =
     /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/;
@@ -990,6 +1017,7 @@ export function findHsCodeCitations(text) {
       if (!rowCells) break;
       for (const col of hsColIndices) {
         const segments = splitTableCellSegmentsLinear(rowCells[col] ?? "");
+        let cellCodeCount = 0;
         for (const seg of segments) {
           const trimmedSeg = trimCellDecorationsLinear(seg);
           if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
@@ -997,7 +1025,19 @@ export function findHsCodeCitations(text) {
           if (!leading) continue;
           const cleaned = stripTrailingPunctuation(leading[1]);
           if (!cleaned) continue;
+          const afterToken = trimmedSeg.slice(leading[1].length);
+          if (isProseHsNonCode(cleaned, afterToken, false)) continue;
+          // In subsequent segments of a multi-part cell, skip quantity/unit phrases like "5 chỗ", "500 chiếc", "10 kg",
+          // while still auditing bare malformed codes (e.g. "/ 847") and canonical HS codes.
+          if (
+            cellCodeCount > 0 &&
+            /^[^\S\r\n]+[\p{L}%$]/u.test(afterToken) &&
+            !CANONICAL_HS_CONTINUATION_RE.test(cleaned)
+          ) {
+            continue;
+          }
           recordHsCandidate(found, cleaned, rowIdx + 1);
+          cellCodeCount += 1;
         }
       }
       rowIdx += 1;
