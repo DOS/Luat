@@ -247,7 +247,7 @@ export interface GroundedLegalAnswer {
   procedures?: GroundedProcedureRef[];
   business_risk_level?: "none" | "low" | "medium" | "high" | "critical" | null;
   human_review_required: boolean;
-  disclaimer?: string;
+  disclaimer: string;
   warnings: string[];
 }
 
@@ -327,6 +327,7 @@ export const GROUNDED_LEGAL_ANSWER_SCHEMA: Record<string, unknown> = {
     "summary",
     "citations",
     "human_review_required",
+    "disclaimer",
     "warnings",
   ],
   properties: {
@@ -837,12 +838,9 @@ export function validateGroundedLegalAnswer(
     }
   }
 
-  // Validate non-professional-advice disclaimer when provided
-  if (
-    record.disclaimer !== undefined &&
-    (typeof record.disclaimer !== "string" || record.disclaimer.trim().length === 0)
-  ) {
-    errors.push("disclaimer must be a non-empty string when provided.");
+  // Validate mandatory non-professional-advice disclaimer
+  if (typeof record.disclaimer !== "string" || record.disclaimer.trim().length === 0) {
+    errors.push("disclaimer must be a non-empty string.");
   }
 
   // Validate business risk escalation gate
@@ -1416,6 +1414,11 @@ export async function runVercelAiLawWorkflow(
   } else if (effectivenessStatus !== "effective") {
     answerWarnings.push(`non_effective_status:${effectivenessStatus}`);
   }
+  for (const proc of proceduresForAnswer) {
+    if (proc.has_drift_alert === true) {
+      answerWarnings.push(`procedure_drift_alert:${proc.procedure_code}`);
+    }
+  }
 
   const candidateAnswer: GroundedLegalAnswer = !hasCompleteOperativeEvidence
     ? {
@@ -1566,7 +1569,9 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
  */
 export async function runVercelAiOfflineDemo(options?: {
   includePaid?: boolean;
+  procedureHasDriftAlert?: boolean;
 }): Promise<VercelAiWorkflowResult> {
+  const procedureHasDriftAlert = options?.procedureHasDriftAlert ?? false;
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${OFFLINE_DEMO_API_KEY}`) {
       sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Bad demo token" } });
@@ -1754,7 +1759,7 @@ export async function runVercelAiOfflineDemo(options?: {
             source_updated_at: "2026-01-01T00:00:00Z",
             legal_basis_count: 1,
             linked_legal_basis_count: 1,
-            has_drift_alert: false,
+            has_drift_alert: procedureHasDriftAlert,
           },
         ],
         pagination: { page: 1, page_size: 2, total_items: 1, total_pages: 1 },
@@ -1797,7 +1802,7 @@ export async function runVercelAiOfflineDemo(options?: {
         source_updated_at: "2026-01-01T00:00:00Z",
         legal_basis_count: 1,
         linked_legal_basis_count: 1,
-        has_drift_alert: false,
+        has_drift_alert: procedureHasDriftAlert,
         executing_agencies_details: [],
         categories_details: [],
         subject_types: [],

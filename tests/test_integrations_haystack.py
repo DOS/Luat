@@ -798,7 +798,10 @@ class HaystackIntegrationTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 integration_haystack.run_haystack_legal_pipeline(
-                    client, mode="offline", include_paid=False
+                    client,
+                    mode="offline",
+                    include_paid=False,
+                    procedure_code=integration_haystack.DEFAULT_PROCEDURE_CODE,
                 )
         finally:
             bad_proc_server.shutdown()
@@ -815,7 +818,10 @@ class HaystackIntegrationTests(unittest.TestCase):
                 max_retries=0,
             )
             res = integration_haystack.run_haystack_legal_pipeline(
-                client, mode="offline", include_paid=False
+                client,
+                mode="offline",
+                include_paid=False,
+                procedure_code=integration_haystack.DEFAULT_PROCEDURE_CODE,
             )
             self.assertTrue(any("drift alert" in w for w in res["warnings"]))
         finally:

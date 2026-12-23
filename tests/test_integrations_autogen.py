@@ -644,7 +644,10 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 max_retries=0,
             ) as client:
                 res = await integration_autogen.run_autogen_legal_team(
-                    client, mode="offline", include_paid=False
+                    client,
+                    mode="offline",
+                    include_paid=False,
+                    procedure_query=integration_autogen.DEFAULT_PROCEDURE_QUERY,
                 )
                 self.assertEqual(res.termination_signal, "REFUSE")
                 self.assertTrue(res.abstained)
@@ -664,13 +667,48 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 max_retries=0,
             ) as client:
                 res = await integration_autogen.run_autogen_legal_team(
-                    client, mode="offline", include_paid=False
+                    client,
+                    mode="offline",
+                    include_paid=False,
+                    hs_query=integration_autogen.DEFAULT_HS_QUERY,
                 )
                 self.assertEqual(res.termination_signal, "REFUSE")
                 self.assertTrue(res.abstained)
         finally:
             bad_hs.shutdown()
             bad_hs.server_close()
+
+        # Custom query without hs_query/procedure_query makes zero /hs-codes or /procedures calls
+        clean_server = integration_autogen._start_offline_mock_server()
+        try:
+            port = clean_server.server_address[1]
+            seen_paths: list[str] = []
+            async with AsyncDosLawClient(
+                api_key=integration_autogen.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                orig_req = client._request
+
+                async def _track_req(method: str, path: str, *a: Any, **kw: Any) -> Any:
+                    seen_paths.append(path)
+                    return await orig_req(method, path, *a, **kw)
+
+                client._request = _track_req  # type: ignore[method-assign]
+                res = await integration_autogen.run_autogen_legal_team(
+                    client,
+                    mode="offline",
+                    include_paid=False,
+                    query="hóa đơn điện tử",
+                )
+                self.assertEqual(res.termination_signal, "APPROVE")
+                self.assertEqual(res.hs_tariff_references, ())
+                self.assertEqual(res.procedure_references, ())
+                self.assertFalse(any(p.startswith("/hs-codes") for p in seen_paths))
+                self.assertFalse(any(p.startswith("/procedures") for p in seen_paths))
+        finally:
+            clean_server.shutdown()
+            clean_server.server_close()
 
     def test_host_template_and_safety_guard_helpers(self) -> None:
         # Official hosts accepted

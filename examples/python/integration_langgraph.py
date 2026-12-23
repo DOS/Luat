@@ -1531,8 +1531,8 @@ def run_langgraph_legal_workflow(
     invoice_amount_vnd: float | None = None,
     precedent_query: str | None = DEFAULT_PRECEDENT_QUERY,
     template_query: str | None = DEFAULT_TEMPLATE_QUERY,
-    hs_query: str | None = DEFAULT_HS_QUERY,
-    procedure_query: str | None = DEFAULT_PROCEDURE_QUERY,
+    hs_query: str | None = None,
+    procedure_query: str | None = None,
     subscribe_request: Mapping[str, Any] | None = None,
     subscribe_approved: bool = False,
     prefer_langgraph: bool = True,
@@ -2213,6 +2213,8 @@ def run_offline_demo(
     as_of_date: str = DEFAULT_AS_OF_DATE,
     tax_code: str | None = None,
     invoice_date: str | None = None,
+    hs_query: str | None = DEFAULT_HS_QUERY,
+    procedure_query: str | None = DEFAULT_PROCEDURE_QUERY,
 ) -> dict[str, Any]:
     """Execute the LangGraph integration template against a local loopback mock server."""
     server = _start_offline_mock_server()
@@ -2231,6 +2233,8 @@ def run_offline_demo(
             as_of_date=as_of_date,
             tax_code=tax_code,
             invoice_date=invoice_date,
+            hs_query=hs_query,
+            procedure_query=procedure_query,
         )
     finally:
         server.shutdown()
@@ -2271,6 +2275,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional invoice issuance date (YYYY-MM-DD) paired with --tax-code.",
     )
+    parser.add_argument(
+        "--hs-query",
+        default=None,
+        help="Optional Vietnam HS/FTA product query (e.g., 'cà phê rang').",
+    )
+    parser.add_argument(
+        "--procedure-query",
+        default=None,
+        help="Optional DVCQG Administrative Procedure (TTHC) search query.",
+    )
     args = parser.parse_args(argv)
     offline = args.offline or os.environ.get("DOS_OFFLINE") == "1"
 
@@ -2282,6 +2296,12 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 tax_code=args.tax_code,
                 invoice_date=args.invoice_date,
+                hs_query=args.hs_query if args.hs_query is not None else DEFAULT_HS_QUERY,
+                procedure_query=(
+                    args.procedure_query
+                    if args.procedure_query is not None
+                    else DEFAULT_PROCEDURE_QUERY
+                ),
             )
         else:
             api_key = os.environ.get("DOS_API_KEY", "").strip()
@@ -2310,6 +2330,8 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 tax_code=args.tax_code,
                 invoice_date=args.invoice_date,
+                hs_query=args.hs_query,
+                procedure_query=args.procedure_query,
             )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)

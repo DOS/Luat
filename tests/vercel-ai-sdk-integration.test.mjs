@@ -333,6 +333,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361, DOS/Luat#511)", () => {
       ],
       business_risk_level: "low",
       human_review_required: false,
+      disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
       warnings: [],
     };
     assert.deepEqual(validateGroundedLegalAnswer(validAnswer), { valid: true, errors: [] });
@@ -346,6 +347,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361, DOS/Luat#511)", () => {
       summary: "Từ chối kết luận do thiếu bằng chứng.",
       citations: [],
       human_review_required: true,
+      disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
       warnings: ["insufficient_evidence"],
     };
     assert.deepEqual(validateGroundedLegalAnswer(validAbstain), { valid: true, errors: [] });
@@ -513,6 +515,11 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361, DOS/Luat#511)", () => {
     assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("dichvucong.gov.vn")));
     assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("has_drift_alert")));
     assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("disclaimer")));
+
+    const { disclaimer: _omittedDisclaimer, ...missingDisclaimerAnswer } = validAnswer;
+    const missingDisclaimer = validateGroundedLegalAnswer(missingDisclaimerAnswer);
+    assert.equal(missingDisclaimer.valid, false);
+    assert.ok(missingDisclaimer.errors.some((e) => e.includes("disclaimer")));
   });
 
   it("gates subscribe_changes behind explicit approval and rejects tenant_org_id or non-HTTPS webhooks", async () => {
@@ -702,6 +709,11 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361, DOS/Luat#511)", () => {
     assert.equal(paidRes.hsTariffVerified, true);
     assert.equal(paidRes.procedureUrlVerified, true);
     assert.equal(paidRes.subscribeChangesApprovalBlocked, true);
+
+    const driftRes = await runVercelAiOfflineDemo({ procedureHasDriftAlert: true });
+    assert.equal(driftRes.groundedAnswerValid, true);
+    assert.equal(driftRes.humanReviewRequired, true);
+    assert.ok(driftRes.warnings.includes("procedure_drift_alert:2.002043.H26"));
 
     const stdout = execFileSync(
       process.execPath,

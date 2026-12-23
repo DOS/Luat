@@ -989,10 +989,8 @@ class ResearcherAgent:
         domains: Sequence[str],
         as_of_date: str,
         include_precedents: bool = True,
-        include_hs_tariff: bool = True,
-        include_procedures: bool = True,
-        hs_query: str = DEFAULT_HS_QUERY,
-        procedure_query: str = DEFAULT_PROCEDURE_QUERY,
+        hs_query: str | None = None,
+        procedure_query: str | None = None,
     ) -> AgentHandoffMessage:
         search_pack = await _call_autogen_tool(
             self._tools["search_laws"],
@@ -1113,7 +1111,7 @@ class ResearcherAgent:
                 )
 
         validated_hs_tariffs: list[dict[str, Any]] = []
-        if include_hs_tariff and "search_hs_codes" in self._tools and "get_hs_tariff" in self._tools:
+        if hs_query and "search_hs_codes" in self._tools and "get_hs_tariff" in self._tools:
             hs_search = await _call_autogen_tool(
                 self._tools["search_hs_codes"],
                 query=hs_query,
@@ -1149,7 +1147,7 @@ class ResearcherAgent:
                     )
 
         validated_procedures: list[dict[str, Any]] = []
-        if include_procedures and "search_procedures" in self._tools and "get_procedure" in self._tools:
+        if procedure_query and "search_procedures" in self._tools and "get_procedure" in self._tools:
             proc_search = await _call_autogen_tool(
                 self._tools["search_procedures"],
                 q=procedure_query,
@@ -1465,6 +1463,8 @@ class AutoGenLegalTeam:
         domains: Sequence[str] = DEFAULT_DOMAINS,
         as_of_date: str = DEFAULT_AS_OF_DATE,
         tax_code: str | None = None,
+        hs_query: str | None = None,
+        procedure_query: str | None = None,
     ) -> AutoGenTeamResult:
         tool_names = tuple(_tool_name(t) for t in self.toolkit)
 
@@ -1510,6 +1510,8 @@ class AutoGenLegalTeam:
             domains=domains,
             as_of_date=as_of_date,
             include_precedents=self.include_precedents,
+            hs_query=hs_query,
+            procedure_query=procedure_query,
         )
         transcript.append(msg1)
 
@@ -1561,6 +1563,8 @@ class AutoGenLegalTeam:
                     vbhn_references=tuple(msg2.payload.get("vbhn_references") or ()),
                     precedent_references=tuple(msg2.payload.get("precedents") or ()),
                     template_references=(),
+                    hs_tariff_references=tuple(msg2.payload.get("hs_tariffs") or ()),
+                    procedure_references=tuple(msg2.payload.get("procedures") or ()),
                     risk_summary=None,
                     warnings=tuple(msg2.payload.get("warnings") or ()),
                     handoff_transcript=tuple(transcript),
@@ -1595,6 +1599,8 @@ class AutoGenLegalTeam:
                     vbhn_references=tuple(msg3.payload.get("vbhn_references") or ()),
                     precedent_references=tuple(msg3.payload.get("precedents") or ()),
                     template_references=(),
+                    hs_tariff_references=tuple(msg3.payload.get("hs_tariffs") or ()),
+                    procedure_references=tuple(msg3.payload.get("procedures") or ()),
                     risk_summary=None,
                     warnings=tuple(msg3.payload.get("warnings") or ()),
                     handoff_transcript=tuple(transcript),
@@ -1652,6 +1658,8 @@ async def run_autogen_legal_team(
     domains: Sequence[str] = DEFAULT_DOMAINS,
     as_of_date: str = DEFAULT_AS_OF_DATE,
     tax_code: str | None = None,
+    hs_query: str | None = None,
+    procedure_query: str | None = None,
     prefer_autogen: bool = True,
     approval_callback: ApprovalCallback | None = None,
     allow_subscribe_changes: bool = False,
@@ -1673,6 +1681,8 @@ async def run_autogen_legal_team(
         domains=domains,
         as_of_date=as_of_date,
         tax_code=tax_code,
+        hs_query=hs_query,
+        procedure_query=procedure_query,
     )
 
 
@@ -2132,6 +2142,8 @@ async def run_offline_demo(
     query: str = DEFAULT_QUERY,
     as_of_date: str = DEFAULT_AS_OF_DATE,
     tax_code: str | None = None,
+    hs_query: str | None = DEFAULT_HS_QUERY,
+    procedure_query: str | None = DEFAULT_PROCEDURE_QUERY,
 ) -> AutoGenTeamResult:
     """Execute the AutoGen v0.4+ 3-role legal team against a loopback mock server."""
     server = _start_offline_mock_server()
@@ -2149,6 +2161,8 @@ async def run_offline_demo(
                 query=query,
                 as_of_date=as_of_date,
                 tax_code=tax_code if include_paid else None,
+                hs_query=hs_query,
+                procedure_query=procedure_query,
             )
     finally:
         server.shutdown()
@@ -2161,6 +2175,8 @@ async def _run_live(
     query: str,
     as_of_date: str,
     tax_code: str | None,
+    hs_query: str | None = None,
+    procedure_query: str | None = None,
 ) -> AutoGenTeamResult:
     api_key = os.environ.get("DOS_API_KEY", "").strip()
     base_url = (
@@ -2174,6 +2190,8 @@ async def _run_live(
             query=query,
             as_of_date=as_of_date,
             tax_code=tax_code if include_paid else None,
+            hs_query=hs_query,
+            procedure_query=procedure_query,
         )
 
 
@@ -2206,6 +2224,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional Vietnamese MST/HKD tax code for paid business risk audit.",
     )
+    parser.add_argument(
+        "--hs-query",
+        default=None,
+        help="Optional Vietnam HS/FTA product query (e.g., 'cà phê rang').",
+    )
+    parser.add_argument(
+        "--procedure-query",
+        default=None,
+        help="Optional DVCQG Administrative Procedure (TTHC) search query.",
+    )
     args = parser.parse_args(argv)
     offline = args.offline or os.environ.get("DOS_OFFLINE") == "1"
 
@@ -2217,6 +2245,12 @@ def main(argv: list[str] | None = None) -> int:
                     query=args.query,
                     as_of_date=args.as_of_date,
                     tax_code=args.tax_code,
+                    hs_query=args.hs_query if args.hs_query is not None else DEFAULT_HS_QUERY,
+                    procedure_query=(
+                        args.procedure_query
+                        if args.procedure_query is not None
+                        else DEFAULT_PROCEDURE_QUERY
+                    ),
                 )
             )
         else:
@@ -2239,6 +2273,8 @@ def main(argv: list[str] | None = None) -> int:
                     query=args.query,
                     as_of_date=args.as_of_date,
                     tax_code=args.tax_code,
+                    hs_query=args.hs_query,
+                    procedure_query=args.procedure_query,
                 )
             )
     except Exception as exc:

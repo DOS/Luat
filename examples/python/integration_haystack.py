@@ -1643,8 +1643,8 @@ def run_haystack_legal_pipeline(
     invoice_date: str | None = None,
     precedent_slug: str | None = DEFAULT_PRECEDENT_SLUG,
     template_id: str | None = DEFAULT_TEMPLATE_ID,
-    hs_code: str | None = DEFAULT_HS_CODE,
-    procedure_code: str | None = DEFAULT_PROCEDURE_CODE,
+    hs_code: str | None = None,
+    procedure_code: str | None = None,
     prefer_haystack: bool = True,
 ) -> dict[str, Any]:
     """Run the end-to-end Haystack 2.x Vietnamese Legal GraphRAG pipeline."""
@@ -2242,6 +2242,8 @@ def run_offline_demo(
     as_of_date: str = DEFAULT_AS_OF_DATE,
     vendor_tax_code: str | None = None,
     invoice_date: str | None = None,
+    hs_code: str | None = DEFAULT_HS_CODE,
+    procedure_code: str | None = DEFAULT_PROCEDURE_CODE,
     temporal_verdict: str = "no_notice_recorded_verify_directly",
     business_overall_status: str = "no_adverse_record",
 ) -> dict[str, Any]:
@@ -2266,6 +2268,8 @@ def run_offline_demo(
             as_of_date=as_of_date,
             vendor_tax_code=vendor_tax_code,
             invoice_date=invoice_date,
+            hs_code=hs_code,
+            procedure_code=procedure_code,
         )
     finally:
         server.shutdown()
@@ -2280,6 +2284,8 @@ def _run_live(
     as_of_date: str,
     vendor_tax_code: str | None,
     invoice_date: str | None,
+    hs_code: str | None = None,
+    procedure_code: str | None = None,
 ) -> dict[str, Any]:
     api_key = os.environ.get("DOS_API_KEY", "").strip()
     base_url = (
@@ -2295,6 +2301,8 @@ def _run_live(
         as_of_date=as_of_date,
         vendor_tax_code=vendor_tax_code,
         invoice_date=invoice_date,
+        hs_code=hs_code,
+        procedure_code=procedure_code,
     )
 
 
@@ -2337,6 +2345,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional invoice date (YYYY-MM-DD) for temporal vendor risk gating.",
     )
+    parser.add_argument(
+        "--hs-code",
+        default=None,
+        help="Optional 2/4/6/8-digit Vietnam HS code for tariff lookup (e.g., 09012110).",
+    )
+    parser.add_argument(
+        "--procedure-code",
+        default=None,
+        help="Optional canonical DVCQG TTHC procedure code or slug (e.g., 2.002043.H26).",
+    )
     args = parser.parse_args(argv)
     offline = args.offline or os.environ.get("DOS_OFFLINE") == "1"
 
@@ -2349,6 +2367,12 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 vendor_tax_code=args.vendor_tax_code,
                 invoice_date=args.invoice_date,
+                hs_code=args.hs_code if args.hs_code is not None else DEFAULT_HS_CODE,
+                procedure_code=(
+                    args.procedure_code
+                    if args.procedure_code is not None
+                    else DEFAULT_PROCEDURE_CODE
+                ),
             )
         else:
             api_key = os.environ.get("DOS_API_KEY", "").strip()
@@ -2371,6 +2395,8 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 vendor_tax_code=args.vendor_tax_code,
                 invoice_date=args.invoice_date,
+                hs_code=args.hs_code,
+                procedure_code=args.procedure_code,
             )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)

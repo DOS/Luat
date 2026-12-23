@@ -714,7 +714,11 @@ class LangGraphIntegrationTests(unittest.TestCase):
                 max_retries=0,
             )
             wf = integration_langgraph.run_langgraph_legal_workflow(
-                client, mode="offline", include_paid=False
+                client,
+                mode="offline",
+                include_paid=False,
+                hs_query=integration_langgraph.DEFAULT_HS_QUERY,
+                procedure_query=integration_langgraph.DEFAULT_PROCEDURE_QUERY,
             )
             self.assertEqual(len(wf["hs_tariffs"]), 1)
             self.assertEqual(wf["hs_tariffs"][0]["code"], "09012110")
@@ -744,7 +748,11 @@ class LangGraphIntegrationTests(unittest.TestCase):
                 max_retries=0,
             )
             wf = integration_langgraph.run_langgraph_legal_workflow(
-                client, mode="offline", include_paid=False
+                client,
+                mode="offline",
+                include_paid=False,
+                hs_query=integration_langgraph.DEFAULT_HS_QUERY,
+                procedure_query=integration_langgraph.DEFAULT_PROCEDURE_QUERY,
             )
             self.assertEqual(wf["hs_tariffs"], [])
             self.assertEqual(wf["procedures"], [])
