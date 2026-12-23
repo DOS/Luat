@@ -1075,6 +1075,34 @@ def extract_procedure_drift_alerts(detail: Mapping[str, Any]) -> list[dict[str, 
     return alerts
 
 
+def count_unlinked_legal_bases(detail: Mapping[str, Any]) -> int:
+    """Count legal-basis entries that could not be linked to a canonical VBQPPL document."""
+    raw_total = detail.get("legal_basis_count")
+    raw_linked = detail.get("linked_legal_basis_count")
+    total_count = (
+        max(0, raw_total)
+        if isinstance(raw_total, int) and not isinstance(raw_total, bool)
+        else 0
+    )
+    linked_count = (
+        max(0, raw_linked)
+        if isinstance(raw_linked, int) and not isinstance(raw_linked, bool)
+        else 0
+    )
+    counter_gap = max(0, total_count - linked_count)
+
+    raw_bases = detail.get("legal_bases")
+    array_unlinked = 0
+    if isinstance(raw_bases, Sequence) and not isinstance(raw_bases, (str, bytes)):
+        for basis in raw_bases:
+            if not isinstance(basis, Mapping):
+                continue
+            doc_uri = basis.get("doc_uri")
+            if not isinstance(doc_uri, str) or not doc_uri.strip():
+                array_unlinked += 1
+    return max(counter_gap, array_unlinked)
+
+
 def format_procedure_detail_chatter_html(detail: Mapping[str, Any]) -> str:
     """Render an XSS-safe Odoo Chatter HTML summary for TTHC detail & legal-basis drift alerts."""
     code = str(detail.get("procedure_code") or detail.get("slug") or "N/A")
@@ -1091,6 +1119,12 @@ def format_procedure_detail_chatter_html(detail: Mapping[str, Any]) -> str:
         else extract_procedure_drift_alerts(detail)
     )
     has_drift = bool(detail.get("has_drift_alert")) or len(drift_alerts) > 0
+    raw_unlinked = detail.get("unlinked_legal_basis_count")
+    unlinked_count = (
+        max(0, raw_unlinked)
+        if isinstance(raw_unlinked, int) and not isinstance(raw_unlinked, bool)
+        else count_unlinked_legal_bases(detail)
+    )
 
     heading = f"[DOS Legal] TTHC {code} — {name}"
     meta_lines = [
@@ -1102,6 +1136,7 @@ def format_procedure_detail_chatter_html(detail: Mapping[str, Any]) -> str:
     ]
     meta_html = "".join(f"<li>{html.escape(line, quote=True)}</li>" for line in meta_lines)
 
+    drift_parts: list[str] = []
     if has_drift:
         if drift_alerts:
             alert_items = "".join(
@@ -1128,12 +1163,24 @@ def format_procedure_detail_chatter_html(detail: Mapping[str, Any]) -> str:
             alert_items = (
                 f"<li>{html.escape('Legal-basis drift detected; verify linked VBQPPL effectiveness before filing.', quote=True)}</li>"
             )
-        drift_html = (
+        drift_parts.append(
             f"<p><strong>{html.escape('⚠️ CẢNH BÁO LỆCH CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT ALERT)', quote=True)}</strong></p>"
             f"<ul>{alert_items}</ul>"
         )
-    else:
-        drift_html = f"<p>{html.escape(f'No legal-basis drift detected as of {as_of_date}.', quote=True)}</p>"
+    if unlinked_count > 0:
+        unlinked_msg = (
+            f"{unlinked_count} legal basis document(s) not linked to VBQPPL; "
+            "drift could not be verified automatically — please verify manually on https://dichvucong.gov.vn/."
+        )
+        drift_parts.append(
+            f"<p><strong>{html.escape('⚠️ CẢNH BÁO CĂN CỨ CHƯA LIÊN KẾT (UNLINKED LEGAL BASES)', quote=True)}</strong>: "
+            f"{html.escape(unlinked_msg, quote=True)}</p>"
+        )
+    if not drift_parts:
+        drift_parts.append(
+            f"<p>{html.escape(f'No legal-basis drift detected as of {as_of_date}.', quote=True)}</p>"
+        )
+    drift_html = "".join(drift_parts)
 
     if safe_source_url:
         escaped_url = html.escape(safe_source_url, quote=True)
@@ -2465,6 +2512,7 @@ class OdooDosLawBridge:
         safe_url = sanitize_dvcqg_source_url(data.get("source_url"))
         drift_alerts = extract_procedure_drift_alerts(data)
         has_drift = bool(data.get("has_drift_alert")) or len(drift_alerts) > 0
+        unlinked_count = count_unlinked_legal_bases(data)
         result: dict[str, Any] = {
             **data,
             "source_url": safe_url,
@@ -2472,7 +2520,8 @@ class OdooDosLawBridge:
             "has_drift_alert": has_drift,
             "drift_alert_count": len(drift_alerts),
             "drift_alerts": drift_alerts,
-            "human_review_required": has_drift,
+            "unlinked_legal_basis_count": unlinked_count,
+            "human_review_required": has_drift or unlinked_count > 0,
             "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
         }
         result["chatter_html"] = format_procedure_detail_chatter_html(result)

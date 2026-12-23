@@ -2174,6 +2174,31 @@ export function extractProcedureDriftAlerts(detail) {
   return alerts;
 }
 
+/**
+ * Count legal-basis entries that could not be linked to a canonical VBQPPL document
+ * (`doc_uri === null` or `legal_basis_count > linked_legal_basis_count`).
+ */
+export function countUnlinkedLegalBases(detail) {
+  const totalCount =
+    typeof detail?.legal_basis_count === "number" && Number.isFinite(detail.legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.legal_basis_count))
+      : 0;
+  const linkedCount =
+    typeof detail?.linked_legal_basis_count === "number" &&
+    Number.isFinite(detail.linked_legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.linked_legal_basis_count))
+      : 0;
+  const counterGap = Math.max(0, totalCount - linkedCount);
+  const legalBases = Array.isArray(detail?.legal_bases) ? detail.legal_bases : [];
+  const arrayUnlinked = legalBases.filter(
+    (basis) =>
+      basis &&
+      typeof basis === "object" &&
+      (typeof basis.doc_uri !== "string" || basis.doc_uri.trim() === ""),
+  ).length;
+  return Math.max(counterGap, arrayUnlinked);
+}
+
 function sanitizeProcedureSummary(item) {
   if (!item || typeof item !== "object") return item;
   const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
@@ -2197,6 +2222,11 @@ export function formatProcedureDetailHtml(detail) {
     ? detail.drift_alerts
     : extractProcedureDriftAlerts(detail);
   const hasDrift = Boolean(detail?.has_drift_alert) || driftAlerts.length > 0;
+  const unlinkedCount =
+    typeof detail?.unlinked_legal_basis_count === "number" &&
+    Number.isFinite(detail.unlinked_legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.unlinked_legal_basis_count))
+      : countUnlinkedLegalBases(detail);
 
   const heading = `[DOS Legal] TTHC ${code} — ${name}`;
   const metaLines = [
@@ -2209,7 +2239,7 @@ export function formatProcedureDetailHtml(detail) {
 
   const metaHtml = metaLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
 
-  let driftHtml;
+  let driftHtml = "";
   if (hasDrift) {
     const alertItems =
       driftAlerts.length > 0
@@ -2222,10 +2252,16 @@ export function formatProcedureDetailHtml(detail) {
             })
             .join("")
         : `<li>${escapeHtml("Legal-basis drift detected; verify linked VBQPPL effectiveness before filing.")}</li>`;
-    driftHtml =
+    driftHtml +=
       `<p><strong>${escapeHtml("⚠️ CẢNH BÁO LỆCH CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT ALERT)")}</strong></p>` +
       `<ul>${alertItems}</ul>`;
-  } else {
+  }
+  if (unlinkedCount > 0) {
+    driftHtml +=
+      `<p><strong>${escapeHtml("⚠️ CẢNH BÁO CĂN CỨ CHƯA LIÊN KẾT (UNLINKED LEGAL BASES)")}</strong>: ` +
+      `${escapeHtml(`${unlinkedCount} legal basis document(s) not linked to VBQPPL; drift could not be verified automatically — please verify manually on https://dichvucong.gov.vn/.`)}</p>`;
+  }
+  if (!hasDrift && unlinkedCount === 0) {
     driftHtml = `<p>${escapeHtml(`No legal-basis drift detected as of ${asOfDate}.`)}</p>`;
   }
 
@@ -2713,6 +2749,7 @@ export class ErpLegalAdapter {
     const safeSourceUrl = sanitizeDvcqgSourceUrl(res.data?.source_url);
     const driftAlerts = extractProcedureDriftAlerts(res.data);
     const hasDriftAlert = Boolean(res.data?.has_drift_alert) || driftAlerts.length > 0;
+    const unlinkedLegalBasisCount = countUnlinkedLegalBases(res.data);
     const enriched = {
       ...res.data,
       source_url: safeSourceUrl,
@@ -2720,7 +2757,8 @@ export class ErpLegalAdapter {
       has_drift_alert: hasDriftAlert,
       drift_alert_count: driftAlerts.length,
       drift_alerts: driftAlerts,
-      human_review_required: hasDriftAlert,
+      unlinked_legal_basis_count: unlinkedLegalBasisCount,
+      human_review_required: hasDriftAlert || unlinkedLegalBasisCount > 0,
       disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
     };
     enriched.chatter_html = formatProcedureDetailHtml(enriched);

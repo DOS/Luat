@@ -308,13 +308,20 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"code": "NOT_FOUND", "message": "Procedure not found."})
                 return
             spoofed = code_or_slug == "spoofed-url-slug"
+            unlinked_only = code_or_slug == "unlinked-bases-slug"
             self._send_json(
                 200,
                 {
                     "id": "11111111-1111-4111-8111-111111111111",
                     "dvcqg_id": "348011",
                     "procedure_code": "2.002043.H26" if spoofed else code_or_slug,
-                    "slug": "spoofed-url-slug" if spoofed else "dang-ky-thanh-lap-doanh-nghiep",
+                    "slug": (
+                        "spoofed-url-slug"
+                        if spoofed
+                        else "unlinked-bases-slug"
+                        if unlinked_only
+                        else "dang-ky-thanh-lap-doanh-nghiep"
+                    ),
                     "name": "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
                     "formality_type": "TTHC",
                     "state": "active",
@@ -339,8 +346,8 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                     ),
                     "source_updated_at": "2026-06-01T00:00:00Z",
                     "legal_basis_count": 2,
-                    "linked_legal_basis_count": 2,
-                    "has_drift_alert": True,
+                    "linked_legal_basis_count": 1 if unlinked_only else 2,
+                    "has_drift_alert": not unlinked_only,
                     "executing_agencies_details": [{"id": "1", "code": "STC", "name": "Sở Tài chính"}],
                     "categories_details": [{"id": "2", "code": "DN", "name": "Doanh nghiệp"}],
                     "subject_types": [{"id": "3", "code": "DN", "name": "Doanh nghiệp"}],
@@ -349,36 +356,69 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                     "execution_steps": [],
                     "execution_cases": [],
                     "requirements_and_conditions": None,
-                    "legal_bases": [
-                        {
-                            "id": "33333333-3333-4333-8333-333333333333",
-                            "raw_code": "01/2021/NĐ-CP",
-                            "doc_number": "01/2021/NĐ-CP",
-                            "title": "Nghị định về đăng ký doanh nghiệp",
-                            "ordinal": 1,
-                            "doc_uri": "vn/nd/2021/01-2021-nd-cp",
-                            "linked_doc_title": "Nghị định 01/2021/NĐ-CP <img src=x onerror=alert(1)>",
-                            "effectiveness_status": "expired",
-                            "is_partially_repealed": False,
-                            "drift_alert": True,
-                            "drift_severity": "expired",
-                            "drift_message": "Văn bản căn cứ đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP.",
-                        },
-                        {
-                            "id": "44444444-4444-4444-8444-444444444444",
-                            "raw_code": "59/2020/QH14",
-                            "doc_number": "59/2020/QH14",
-                            "title": "Luật Doanh nghiệp 2020",
-                            "ordinal": 2,
-                            "doc_uri": "vn/luat/2020/59-2020-qh14",
-                            "linked_doc_title": "Luật Doanh nghiệp 2020",
-                            "effectiveness_status": "effective",
-                            "is_partially_repealed": False,
-                            "drift_alert": False,
-                            "drift_severity": None,
-                            "drift_message": None,
-                        },
-                    ],
+                    "legal_bases": (
+                        [
+                            {
+                                "id": "55555555-5555-4555-8555-555555555555",
+                                "raw_code": "99/2024/TT-BTC",
+                                "doc_number": "99/2024/TT-BTC",
+                                "title": "Thông tư chưa liên kết VBQPPL",
+                                "ordinal": 1,
+                                "doc_uri": None,
+                                "linked_doc_title": None,
+                                "effectiveness_status": None,
+                                "is_partially_repealed": False,
+                                "drift_alert": False,
+                                "drift_severity": None,
+                                "drift_message": None,
+                            },
+                            {
+                                "id": "44444444-4444-4444-8444-444444444444",
+                                "raw_code": "59/2020/QH14",
+                                "doc_number": "59/2020/QH14",
+                                "title": "Luật Doanh nghiệp 2020",
+                                "ordinal": 2,
+                                "doc_uri": "vn/luat/2020/59-2020-qh14",
+                                "linked_doc_title": "Luật Doanh nghiệp 2020",
+                                "effectiveness_status": "effective",
+                                "is_partially_repealed": False,
+                                "drift_alert": False,
+                                "drift_severity": None,
+                                "drift_message": None,
+                            },
+                        ]
+                        if unlinked_only
+                        else [
+                            {
+                                "id": "33333333-3333-4333-8333-333333333333",
+                                "raw_code": "01/2021/NĐ-CP",
+                                "doc_number": "01/2021/NĐ-CP",
+                                "title": "Nghị định về đăng ký doanh nghiệp",
+                                "ordinal": 1,
+                                "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                                "linked_doc_title": "Nghị định 01/2021/NĐ-CP <img src=x onerror=alert(1)>",
+                                "effectiveness_status": "expired",
+                                "is_partially_repealed": False,
+                                "drift_alert": True,
+                                "drift_severity": "expired",
+                                "drift_message": "Văn bản căn cứ đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP.",
+                            },
+                            {
+                                "id": "44444444-4444-4444-8444-444444444444",
+                                "raw_code": "59/2020/QH14",
+                                "doc_number": "59/2020/QH14",
+                                "title": "Luật Doanh nghiệp 2020",
+                                "ordinal": 2,
+                                "doc_uri": "vn/luat/2020/59-2020-qh14",
+                                "linked_doc_title": "Luật Doanh nghiệp 2020",
+                                "effectiveness_status": "effective",
+                                "is_partially_repealed": False,
+                                "drift_alert": False,
+                                "drift_severity": None,
+                                "drift_message": None,
+                            },
+                        ]
+                    ),
                     "attachments": [],
                     "as_of_date": (query.get("as_of_date") or ["2026-07-01"])[0],
                     "content_sha256": "a" * 64,
@@ -1534,7 +1574,17 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertFalse(spoofed_res["source_url_verified"])
         self.assertNotIn('href="http://dichvucong.gov.vn', format_procedure_detail_chatter_html(spoofed_res))
 
-        # 5. Upstream 404 raises DosLawApiError(status_code=404)
+        # 5. Partially linked legal bases with no drift must FAIL CLOSED (human_review_required=True)
+        #    and never report "No legal-basis drift detected"
+        unlinked_res = self.bridge.get_procedure_detail("unlinked-bases-slug")
+        self.assertFalse(unlinked_res["has_drift_alert"])
+        self.assertEqual(unlinked_res["unlinked_legal_basis_count"], 1)
+        self.assertTrue(unlinked_res["human_review_required"])
+        self.assertNotIn("No legal-basis drift detected", unlinked_res["chatter_html"])
+        self.assertIn("UNLINKED LEGAL BASES", unlinked_res["chatter_html"])
+        self.assertIn("1 legal basis document(s) not linked", unlinked_res["chatter_html"])
+
+        # 6. Upstream 404 raises DosLawApiError(status_code=404)
         with self.assertRaises(DosLawApiError) as ctx:
             self.bridge.get_procedure_detail("9.999999")
         self.assertEqual(ctx.exception.status_code, 404)

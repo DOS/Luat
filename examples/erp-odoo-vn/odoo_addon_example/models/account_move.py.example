@@ -33,6 +33,7 @@ from ..odoo_dos_law_bridge import (
     format_catalog_chatter_html,
     format_hs_duty_chatter_html,
     format_procedure_detail_chatter_html,
+    validate_procedure_code_or_slug,
     verify_legal_watch_webhook,
 )
 
@@ -659,8 +660,21 @@ class DosLegalWatchWebhookController(http.Controller):
         as_of_date = str(raw_as_of).strip() if raw_as_of is not None and str(raw_as_of).strip() else None
 
         try:
+            normalized_code = validate_procedure_code_or_slug(code_or_slug)
+        except ValueError as exc:
+            return request.make_json_response(
+                {
+                    "error": "INVALID_PROCEDURE_CODE_OR_SLUG",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=400,
+            )
+
+        try:
             result = bridge.get_procedure_detail(
-                code_or_slug,
+                normalized_code,
                 as_of_date=as_of_date,
             )
         except SsrfGuardError as exc:
@@ -676,7 +690,7 @@ class DosLegalWatchWebhookController(http.Controller):
         except ValueError as exc:
             return request.make_json_response(
                 {
-                    "error": "INVALID_PROCEDURE_CODE_OR_SLUG",
+                    "error": "INVALID_AS_OF_DATE",
                     "message": str(exc),
                     "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
                 },

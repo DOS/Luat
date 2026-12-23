@@ -511,13 +511,18 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
           return;
         }
         const spoofed = codeOrSlug === "spoofed-url-slug";
+        const unlinkedOnly = codeOrSlug === "unlinked-bases-slug";
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
             id: "11111111-1111-4111-8111-111111111111",
             dvcqg_id: "348011",
             procedure_code: spoofed ? "2.002043.H26" : codeOrSlug,
-            slug: spoofed ? "spoofed-url-slug" : "dang-ky-thanh-lap-doanh-nghiep",
+            slug: spoofed
+              ? "spoofed-url-slug"
+              : unlinkedOnly
+                ? "unlinked-bases-slug"
+                : "dang-ky-thanh-lap-doanh-nghiep",
             name: "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
             formality_type: "TTHC",
             state: "active",
@@ -540,8 +545,8 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
               : "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
             source_updated_at: "2026-06-01T00:00:00Z",
             legal_basis_count: 2,
-            linked_legal_basis_count: 2,
-            has_drift_alert: true,
+            linked_legal_basis_count: unlinkedOnly ? 1 : 2,
+            has_drift_alert: !unlinkedOnly,
             executing_agencies_details: [{ id: "1", code: "STC", name: "Sở Tài chính" }],
             categories_details: [{ id: "2", code: "DN", name: "Doanh nghiệp" }],
             subject_types: [{ id: "3", code: "DN", name: "Doanh nghiệp" }],
@@ -550,7 +555,38 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
             execution_steps: [],
             execution_cases: [],
             requirements_and_conditions: null,
-            legal_bases: [
+            legal_bases: unlinkedOnly
+              ? [
+                  {
+                    id: "55555555-5555-4555-8555-555555555555",
+                    raw_code: "99/2024/TT-BTC",
+                    doc_number: "99/2024/TT-BTC",
+                    title: "Thông tư chưa liên kết VBQPPL",
+                    ordinal: 1,
+                    doc_uri: null,
+                    linked_doc_title: null,
+                    effectiveness_status: null,
+                    is_partially_repealed: false,
+                    drift_alert: false,
+                    drift_severity: null,
+                    drift_message: null,
+                  },
+                  {
+                    id: "44444444-4444-4444-8444-444444444444",
+                    raw_code: "59/2020/QH14",
+                    doc_number: "59/2020/QH14",
+                    title: "Luật Doanh nghiệp 2020",
+                    ordinal: 2,
+                    doc_uri: "vn/luat/2020/59-2020-qh14",
+                    linked_doc_title: "Luật Doanh nghiệp 2020",
+                    effectiveness_status: "effective",
+                    is_partially_repealed: false,
+                    drift_alert: false,
+                    drift_severity: null,
+                    drift_message: null,
+                  },
+                ]
+              : [
               {
                 id: "33333333-3333-4333-8333-333333333333",
                 raw_code: "01/2021/NĐ-CP",
@@ -1537,6 +1573,17 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     assert.equal(spoofedRes.data.source_url, null);
     assert.equal(spoofedRes.data.source_url_verified, false);
     assert.ok(!formatProcedureDetailHtml(spoofedRes.data).includes('href="http://dichvucong.gov.vn'));
+
+    // 6. Partially linked legal bases with no drift must FAIL CLOSED (human_review_required: true)
+    //    and never claim "No legal-basis drift detected"
+    const unlinkedRes = await getProcedureDetail(adapter, "unlinked-bases-slug");
+    assert.equal(unlinkedRes.ok, true);
+    assert.equal(unlinkedRes.data.has_drift_alert, false);
+    assert.equal(unlinkedRes.data.unlinked_legal_basis_count, 1);
+    assert.equal(unlinkedRes.data.human_review_required, true);
+    assert.ok(!unlinkedRes.data.chatter_html.includes("No legal-basis drift detected"));
+    assert.ok(unlinkedRes.data.chatter_html.includes("UNLINKED LEGAL BASES"));
+    assert.ok(unlinkedRes.data.chatter_html.includes("1 legal basis document(s) not linked"));
   });
 
   it("exposes GET /v1/erp/procedures and GET /v1/erp/procedures/{codeOrSlug} HTTP routes", async () => {
