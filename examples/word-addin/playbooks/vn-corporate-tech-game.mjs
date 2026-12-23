@@ -39,8 +39,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "severity": "medium",
       "mode": "missing_safeguard",
       "title": {
-        "vi": "NDA: Thiếu nghĩa vụ hoàn trả/tiêu hủy thông tin mật hoặc thời hạn bảo mật hợp lý",
-        "en": "NDA: Missing return/destruction obligation or bounded confidentiality survival term"
+        "vi": "NDA: Thiếu nghĩa vụ hoàn trả hoặc tiêu hủy thông tin mật khi chấm dứt",
+        "en": "NDA: Missing return or secure destruction obligation for Confidential Information"
       },
       "match": {
         "any_phrases": [
@@ -393,21 +393,21 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         ]
       },
       "risk_summary": {
-        "vi": "Nhà cung cấp có quyền thay đổi giá/điều khoản đơn phương mà không báo trước hoặc tự động gia hạn chu kỳ mới, gây rủi ro ngân sách và khóa chặt nhà cung cấp (vendor lock-in).",
-        "en": "Unilateral pricing/terms changes without advance notice or silent auto-renewal creates budget surprise and vendor lock-in risk."
+        "vi": "Điều khoản tự động gia hạn chu kỳ mới mà không có thời hạn thông báo từ chối gia hạn rõ ràng (tối thiểu 30–60 ngày), gây rủi ro khóa chặt nhà cung cấp (vendor lock-in) và phát sinh chi phí ngoài dự kiến.",
+        "en": "Silent auto-renewal without a clear advance opt-out notice window (at least 30–60 days) creates vendor lock-in and unintended recurring commitment risk."
       },
       "redline_suggestion": {
-        "vi": "Đề xuất sửa: \"Mọi thay đổi trọng yếu về điều khoản hoặc biểu phí chỉ có hiệu lực cho kỳ gia hạn tiếp theo sau khi thông báo bằng văn bản trước ít nhất 60 ngày và được hai Bên xác nhận bằng văn bản. Hợp đồng không tự động gia hạn (hoặc Bên sử dụng có quyền từ chối gia hạn trước ít nhất 30 ngày mà không chịu phí phạt).\"",
-        "en": "Suggested redline: \"Any material modification to terms or pricing shall apply only to subsequent renewal terms upon at least sixty (60) days' prior written notice and mutual written agreement. This Agreement shall not auto-renew without Customer's written confirmation (or Customer may opt out at least thirty (30) days prior to renewal without penalty).\""
+        "vi": "Đề xuất sửa: \"Hợp đồng không tự động gia hạn, hoặc nếu tự động gia hạn thì Bên sử dụng có quyền gửi thông báo bằng văn bản từ chối gia hạn trước ít nhất 30 ngày so với ngày hết hạn mà không chịu bất kỳ phí phạt nào, và Nhà cung cấp phải gửi thông báo nhắc gia hạn trước ít nhất 45 ngày.\"",
+        "en": "Suggested redline: \"This Agreement shall not auto-renew without Customer's written confirmation (or Customer may opt out of renewal by giving written notice of non-renewal at least thirty (30) days prior to expiry without penalty, following Provider's advance renewal reminder).\""
       },
       "checklist": {
         "vi": [
-          "Yêu cầu thông báo trước tối thiểu 30–60 ngày và quyền chấm dứt không phạt nếu tăng giá.",
-          "Đặt trần tăng giá hàng năm (VD: tối đa 5% hoặc theo CPI) cho kỳ gia hạn."
+          "Yêu cầu thời hạn thông báo từ chối gia hạn rõ ràng (tối thiểu 30–60 ngày trước ngày hết hạn) và không áp dụng phí phạt khi không gia hạn.",
+          "Yêu cầu nhà cung cấp gửi thông báo nhắc gia hạn bằng văn bản trước thời điểm chốt opt-out."
         ],
         "en": [
-          "Require at least 30–60 days' advance written notice and penalty-free termination right for adverse changes.",
-          "Negotiate an annual renewal price cap (e.g., 5% or CPI)."
+          "Require a clear advance opt-out notice window (at least 30–60 days prior to expiry) with zero non-renewal penalty.",
+          "Require an advance written renewal reminder from the provider before the opt-out cutoff."
         ]
       },
       "statutory_refs": [

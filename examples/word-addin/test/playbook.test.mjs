@@ -1358,6 +1358,21 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
+    // Compliant lettered penalty sub-list must close when outer numbered section resumes (`1. -> a./b. -> 2.`, `(1) -> (a)/(b) -> (2)`)
+    for (const nestedSchedule of [
+      "1. Penalties for breach:\na. Late delivery: 5%.\nb. Late acceptance: 8%.\n2. Revenue share is 30%.",
+      "1. Penalties for breach:\na. Late delivery: 5%.\nb. Late acceptance: 8%.\n2. Payment schedule:\n- Milestone 1: 40%.",
+      "(1) Penalties for breach:\n(a) Late delivery: 5%.\n(b) Late acceptance: 8%.\n(2) Revenue share is 30%.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(nestedSchedule, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        false,
+        `Expected outer section to close penalty list: ${nestedSchedule}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

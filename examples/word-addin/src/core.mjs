@@ -1943,9 +1943,12 @@ const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
 function detectListMarkerStyle(raw) {
   if (/^[-•*+]\s/.test(raw)) return "bullet";
-  if (/^\d+(?:\.\d+)+\.?\s/.test(raw)) return "multidot";
-  if (/^\(?[a-z0-9]{1,3}\)\s/i.test(raw)) return "paren";
-  if (/^[a-z0-9]{1,3}\.\s/i.test(raw)) return "dot";
+  const multiMatch = /^(\d+(?:\.\d+)+)\.?\s/.exec(raw);
+  if (multiMatch) return `multidot_${multiMatch[1].split(".").length}`;
+  if (/^\(?\d{1,3}\)\s/.test(raw)) return "paren_num";
+  if (/^\(?[a-z]{1,3}\)\s/i.test(raw)) return "paren_alpha";
+  if (/^\d{1,3}\.\s/.test(raw)) return "dot_num";
+  if (/^[a-z]{1,3}\.\s/i.test(raw)) return "dot_alpha";
   if (/^[^:]{2,80}:\s*\d+(?:[.,]\d+)?\s*%/.test(raw)) return "colon_item";
   return null;
 }
@@ -3228,6 +3231,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
 
     const triggeringClauses = [];
     let listPenaltyLeadIn = false;
+    let listLeadInStyle = null;
     let listMarkerStyle = null;
     const openAccruings = [];
     let prevClauseWasCompliantCap = false;
@@ -3264,11 +3268,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       if (rule.match.numeric_percent_above) {
         const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
         const currentMarkerStyle = detectListMarkerStyle(clause.raw);
+        const closesOuterSection =
+          listLeadInStyle !== null && currentMarkerStyle === listLeadInStyle;
         const matchesListStyle =
+          !closesOuterSection &&
           currentMarkerStyle !== null &&
           (listMarkerStyle === null || currentMarkerStyle === listMarkerStyle);
         const isListContinuation =
           listPenaltyLeadIn &&
+          !closesOuterSection &&
           (matchesListStyle ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(";")) ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(":")));
@@ -3330,9 +3338,11 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             (clause.raw.includes(":") && clause.raw.endsWith(";")));
         if (opensSchedule) {
           listPenaltyLeadIn = true;
+          listLeadInStyle = currentMarkerStyle;
           listMarkerStyle = null;
         } else if (!isListContinuation) {
           listPenaltyLeadIn = false;
+          listLeadInStyle = null;
           listMarkerStyle = null;
         }
       }
