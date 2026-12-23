@@ -6,10 +6,12 @@ import {
   parseCatalogArgs,
   parseHsCommandArgs,
   parseLawCommand,
+  parseProcedureCommandArgs,
   redactSecrets,
   type CatalogFilterOptions,
   type HsExplicitOptions,
   type ParsedLawCommand,
+  type ProcedureExplicitOptions,
 } from "./commands.ts";
 import {
   DISCORD_EPHEMERAL_FLAG,
@@ -183,6 +185,31 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
         {
           name: "regime",
           description: "Biểu thuế áp dụng (vd: MFN, EVFTA, ATIGA, CPTPP, RCEP, ACFTA)",
+          type: 3,
+          required: false,
+        },
+      ],
+    },
+    {
+      name: "thutuc",
+      description: "Tra cứu 7.145 Thủ tục hành chính (TTHC) DVCQG: hồ sơ, lệ phí & cảnh báo căn cứ",
+      type: 1,
+      options: [
+        {
+          name: "query",
+          description: "Từ khóa (đăng ký doanh nghiệp) hoặc mã/slug TTHC (2.002043.H26)",
+          type: 3,
+          required: true,
+        },
+        {
+          name: "as_of_date",
+          description: "Ngày kiểm tra hiệu lực căn cứ pháp lý (YYYY-MM-DD, tùy chọn)",
+          type: 3,
+          required: false,
+        },
+        {
+          name: "level",
+          description: "Cấp thực hiện (ministry | province | ward, tùy chọn)",
           type: 3,
           required: false,
         },
@@ -533,6 +560,7 @@ export function extractDiscordCommandInput(
   explicitAsOfDate?: string;
   explicitCatalogFilters?: CatalogFilterOptions;
   explicitHsOptions?: HsExplicitOptions;
+  explicitProcedureOptions?: ProcedureExplicitOptions;
 } {
   const rootName = (interaction.data?.name ?? "").trim().toLowerCase();
   const rootOptions = Array.isArray(interaction.data?.options)
@@ -719,6 +747,30 @@ export function extractDiscordCommandInput(
       };
     }
 
+    case "thutuc": {
+      const query =
+        getStringOption(leafOptions, ["query", "code", "slug", "q", "text"]) ??
+        "";
+      const asOfDate = getStringOption(leafOptions, [
+        "as_of_date",
+        "as_of",
+        "ngay",
+        "date",
+      ]);
+      const level = getStringOption(leafOptions, ["level", "cap"]);
+      const explicitProcedureOptions: ProcedureExplicitOptions | undefined =
+        asOfDate !== undefined || level !== undefined
+          ? {
+              ...(asOfDate !== undefined ? { asOfDate } : {}),
+              ...(level !== undefined ? { level } : {}),
+            }
+          : undefined;
+      return {
+        parsed: { command: "thutuc", args: query.trim(), recognized: true },
+        ...(explicitProcedureOptions ? { explicitProcedureOptions } : {}),
+      };
+    }
+
     default:
       return {
         parsed: {
@@ -744,14 +796,20 @@ export async function handleDiscordSlashInteraction(
     onError?: (redactedMessage: string) => void;
   }
 ): Promise<DiscordInteractionResponse> {
-  const { parsed, explicitAsOfDate, explicitCatalogFilters, explicitHsOptions } =
-    extractDiscordCommandInput(interaction);
+  const {
+    parsed,
+    explicitAsOfDate,
+    explicitCatalogFilters,
+    explicitHsOptions,
+    explicitProcedureOptions,
+  } = extractDiscordCommandInput(interaction);
   const outcome = await executeLawCommand(parsed, {
     lawClient: options.lawClient,
     getTodayIsoDate: options.getTodayIsoDate,
     explicitAsOfDate,
     explicitCatalogFilters,
     explicitHsOptions,
+    explicitProcedureOptions,
     secrets: options.secrets,
     onError: options.onError,
     logPrefix: "[discord-law-bot]",
@@ -863,6 +921,7 @@ export function createDiscordInteractionHandler(
       explicitAsOfDate,
       explicitCatalogFilters,
       explicitHsOptions,
+      explicitProcedureOptions,
     } = extractDiscordCommandInput(interaction);
     const needsApiCall =
       cmdPreview.recognized &&
@@ -871,7 +930,12 @@ export function createDiscordInteractionHandler(
         ? parseCatalogArgs(cmdPreview.args, explicitCatalogFilters).ok
         : cmdPreview.command === "hs"
           ? parseHsCommandArgs(cmdPreview.args, explicitHsOptions).ok
-          : Boolean(cmdPreview.args)) &&
+          : cmdPreview.command === "thutuc"
+            ? parseProcedureCommandArgs(
+                cmdPreview.args,
+                explicitProcedureOptions
+              ).ok
+            : Boolean(cmdPreview.args)) &&
       (explicitAsOfDate === undefined || isValidIsoDate(explicitAsOfDate));
 
     const followupEndpoints =
