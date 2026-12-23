@@ -60,8 +60,8 @@ jobs:
             const watched = process.env.WATCHED_COUNT || "0";
             const changed = process.env.CHANGED_COUNT || "0";
             const precedents = process.env.PRECEDENTS_COUNT || "0";
-            const proceduresWatched = process.env.PROCEDURES_WATCHED || "0";
-            const procedureDrifts = process.env.PROCEDURE_DRIFTS || "0";
+            const proceduresWatched = process.env.PROCEDURES_WATCHED || "not audited";
+            const procedureDrifts = process.env.PROCEDURE_DRIFTS || "not audited";
             const runUrl = process.env.RUN_URL || "";
 
             let reportPreview = "";
