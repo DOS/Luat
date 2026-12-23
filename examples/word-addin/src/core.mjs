@@ -47,17 +47,25 @@ const ARTICLE_LIST_RE =
 
 const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n)\s+\d/iu;
 const PRECEDING_ARTICLE_LIST_HINT_RE =
-  /(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?\s*(?:,|v[aà]|ho[aặ]c)\s*$/iu;
+  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
 const TRAILING_ARTICLE_RE =
-  /^\s*[,(]?\s*(?:t[aạ]i\s+)?((?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/iu;
+  /^[ \t]*[,(]?[ \t]*(?:t[aạ]i[ \t]+)?((?:[ĐđDd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:[Kk]ho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[ĐđDd]i[eề]u[ \t]+\d+[a-z]?)(?![\p{L}\p{N}])(?![ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
+const TRAILING_CONTINUATION_RE =
+  /^[ \t]*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d)/iu;
 const TRAILING_ARTICLE_HINT_RE =
-  /^\s*[,(]?\s*(?:t[aạ]i\s+)?(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])/iu;
+  /^[ \t]*[,(]?[ \t]*(?:t[aạ]i[ \t]+)?(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])(?![ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
-const PREFIXED_TAX_LIST_GLOBAL_RE =
-  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst)(?:\s+c[aá]\s+nh[aâ]n)?|c[aă]n\s*c[uư][oớ]c(?:\s+c[oô]ng\s+d[aâ]n)?|ch[uứ]ng\s*minh\s+nh[aâ]n\s+d[aâ]n|(?:s[oố]\s+)?[đd][iị]nh\s+danh\s+c[aá]\s+nh[aâ]n|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{2,4}(?:[ .]\d{3,4}){1,3}(?!\d)|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{2,4}(?:[ .]\d{3,4}){1,3}(?!\d)|\d{6,16}(?!\d)))*)/giu;
+const PREFIXED_TAX_TOKEN_SRC =
+  "(?:\\d{10}[-–]\\d{1,6}(?!\\d)|\\d{10}[ \\t]*[-–][ \\t]*0\\d{2}(?![\\d/]|[ \\t.]+\\d)|\\d{10}[ \\t]*[-–][ \\t]*\\d{3}(?!\\d)(?![ \\t]*[\\p{L}/]|[ \\t.]+\\d)|\\d{2,4}(?:[ .]\\d{3,4}){1,3}(?:[-–]\\d{1,6}(?!\\d)|[ \\t]*[-–][ \\t]*0\\d{2}(?![\\d/]|[ \\t.]+\\d))?(?!\\d)|\\d{6,16}(?!\\d))";
+
+const PREFIXED_TAX_LIST_GLOBAL_RE = new RegExp(
+  `(?:(?:m[aã]\\s*s[oố]\\s*thu[eế]|mst)(?:\\s+c[aá]\\s+nh[aâ]n)?|c[aă]n\\s*c[uư][oớ]c(?:\\s+c[oô]ng\\s+d[aâ]n)?|ch[uứ]ng\\s*minh\\s+nh[aâ]n\\s+d[aâ]n|(?:s[oố]\\s+)?[đd][iị]nh\\s+danh\\s+c[aá]\\s+nh[aâ]n|cccd|cmnd|tax\\s*(?:code|id)|m[aã]\\s*s[oố]\\s*doanh\\s*nghi[eệ]p|msdn)(?:\\s*\\((?:mst|msdn|cccd|cmnd)\\))?\\s*(?:s[oố]|l[aà])?\\s*[:#-]?\\s*(${PREFIXED_TAX_TOKEN_SRC}(?:[ \\t]*(?:,|;|v[aà]|&)[ \\t]*${PREFIXED_TAX_TOKEN_SRC})*)`,
+  "giu"
+);
+const PREFIXED_TAX_TOKEN_GLOBAL_RE = new RegExp(`(?<!\\d)${PREFIXED_TAX_TOKEN_SRC}`, "gu");
 
 const BARE_TAX_CODE_GLOBAL_RE =
   /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
@@ -679,15 +687,20 @@ export function extractContractEntities(rawText) {
       }
     }
 
-    // Check for trailing article right after the document number (e.g. `59/2020/QH14, Điều 999` or `(Điều 4)`)
+    // Check for trailing article right after the document number on the SAME line
+    // (e.g. `59/2020/QH14, Điều 999` or `(Điều 4)`), never stealing another statute's article or a heading on the next line.
     const afterMatch = text.slice(
       match.index + match[0].length,
-      match.index + match[0].length + 60
+      match.index + match[0].length + 80
     );
     if (citedArticles.length === 1 && citedArticles[0] === null) {
       const trailingMatch = TRAILING_ARTICLE_RE.exec(afterMatch);
       if (trailingMatch) {
         citedArticles = [trailingMatch[1].trim().replace(/\s+/g, " ")];
+        const remainderAfterTrailing = afterMatch.slice(trailingMatch[0].length);
+        if (TRAILING_CONTINUATION_RE.test(remainderAfterTrailing)) {
+          hadUnparsedArticle = true;
+        }
       } else if (TRAILING_ARTICLE_HINT_RE.test(afterMatch)) {
         hadUnparsedArticle = true;
       }
@@ -762,10 +775,7 @@ export function extractContractEntities(rawText) {
   ) {
     prefixedSpans.push([match.index, match.index + match[0].length]);
     const listSegment = match[1];
-    const tokens =
-      listSegment.match(
-        /(?<!\d)(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{2,4}(?:[ .]\d{3,4}){1,3}(?!\d)|\d{6,16}(?!\d))/gu
-      ) ?? [];
+    const tokens = listSegment.match(PREFIXED_TAX_TOKEN_GLOBAL_RE) ?? [];
     for (const rawToken of tokens) {
       if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
       const normalizedToken = normalizeTaxCodeInput(rawToken);

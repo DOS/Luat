@@ -388,6 +388,41 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234568"]);
   });
 
+  it("guards trailing articles from stealing next-statute/next-line headings, flags trailing lists & Điểm/Khoản ranges, and handles grouped/malformed branch MSTs", () => {
+    const text = [
+      "Luật 59/2020/QH14, Điều 4 Nghị định 123/2020/NĐ-CP.",
+      "Căn cứ Bộ luật Dân sự số 91/2015/QH13\nĐiều 1. Đối tượng hợp đồng.",
+      "Luật 59/2020/QH14, Điều 5 và Điều 7.",
+      "Điểm a và Điểm b Khoản 1 Điều 5 Luật 59/2020/QH14.",
+      "Khoản 1 đến Khoản 3 Điều 5 Luật 59/2020/QH14.",
+      "MST: 0101.234.567-001; MST: 0101 234 568-002; MST: 0101234567-0012.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    // 59/2020/QH14 must NOT steal Điều 4 from Nghị định 123/2020/NĐ-CP
+    assert.deepEqual(
+      [extracted.citations[0].citedDocNumber, extracted.citations[0].citedArticle],
+      ["59/2020/QH14", null]
+    );
+    assert.deepEqual(
+      [extracted.citations[1].citedDocNumber, extracted.citations[1].citedArticle],
+      ["123/2020/NĐ-CP", "Điều 4"]
+    );
+    // 91/2015/QH13 must NOT steal `\nĐiều 1. Đối tượng hợp đồng`
+    assert.deepEqual(
+      [extracted.citations[2].citedDocNumber, extracted.citations[2].citedArticle],
+      ["91/2015/QH13", null]
+    );
+    // Trailing list `Điều 5 và Điều 7`, `Điểm a và Điểm b`, and `Khoản 1 đến Khoản 3` all fail-closed with articleUnresolved=true
+    assert.equal(extracted.citations[3].articleUnresolved, true);
+    assert.equal(extracted.citations[4].articleUnresolved, true);
+    assert.equal(extracted.citations[5].articleUnresolved, true);
+
+    // Grouped branch MSTs normalized; malformed 4-digit suffix routed to ambiguousTaxCodes
+    assert.deepEqual(extracted.taxCodes, ["0101234567-001", "0101234568-002"]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["0101234567-0012"]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
