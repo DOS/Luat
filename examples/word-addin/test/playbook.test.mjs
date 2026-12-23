@@ -282,6 +282,11 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt vi phạm 20% và bồi thường thiệt hại.",
       "A penalty of 20% plus actual damages.",
       "Bên thuê chịu phạt vi phạm 20% giá trị nghĩa vụ bị vi phạm.",
+      "Phạt vi phạm 12,5% giá trị hợp đồng.",
+      "Phạt vi phạm 8,5% giá trị phần nghĩa vụ bị vi phạm.",
+      "Mức phạt vi phạm bằng 20% doanh thu.",
+      "Breaching party owes a penalty equal to 20% of revenue.",
+      "A penalty on the breaching party in an amount equal to 20% of the contract value.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -294,11 +299,34 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     }
 
     const ok8 = evaluatePlaybook(
-      "Bên vi phạm chịu phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "Bên vi phạm chịu phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm. Mức phạt chậm giao hàng là 7,5%.",
       presetPlaybook,
       { lang: "vi", categories: ["governing_law_arbitration"] }
     );
     assert.equal(ok8.findings.length, 0);
+
+    // Adjacent unrelated clause safeguard must NOT suppress a real risk_pattern trigger
+    const adjPenalty = evaluatePlaybook(
+      "Penalty for late delivery is 20%. Penalty for late payment shall not exceed 8%.",
+      presetPlaybook,
+      { lang: "en", categories: ["governing_law_arbitration"] }
+    );
+    assert.ok(adjPenalty.findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"));
+
+    const adjLiability = evaluatePlaybook(
+      "Customer's total liability shall not exceed the fees paid. Vendor assumes unlimited liability.",
+      presetPlaybook,
+      { lang: "en", categories: ["saas"] }
+    );
+    assert.ok(adjLiability.findings.some((f) => f.ruleId === "saas-unlimited-liability"));
+
+    // Compliant 'not exceeding 8%' liquidated damages passes
+    const ld8 = evaluatePlaybook(
+      "Liquidated damages not exceeding 8% of the breached obligation value.",
+      presetPlaybook,
+      { lang: "en", categories: ["governing_law_arbitration"] }
+    );
+    assert.equal(ld8.findings.length, 0);
 
     // Diacritic-preserved Vietnamese words (`phát triển`/`phát hành`) must NOT false-match `phạt`
     const revShare = evaluatePlaybook(
@@ -385,6 +413,36 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     );
     assert.equal(
       conjunctionReturn.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+
+    const notApplyToExclusion = evaluatePlaybook(
+      "Confidential Information obligations shall not apply to publicly available information.",
+      presetPlaybook,
+      { lang: "en", categories: ["nda"] }
+    );
+    assert.equal(
+      notApplyToExclusion.findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
+    );
+
+    const unrelatedDisclaimerBeforeCap = evaluatePlaybook(
+      "Vendor accepts unlimited liability for fraud, is not responsible for Customer errors, and its total liability shall not exceed fees paid.",
+      presetPlaybook,
+      { lang: "en", categories: ["saas"] }
+    );
+    assert.equal(
+      unrelatedDisclaimerBeforeCap.findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+      false
+    );
+
+    const naturalBreachNotice = evaluatePlaybook(
+      "Processor processes personal data and shall notify Controller of any personal data breach within 72 hours.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.equal(
+      naturalBreachNotice.findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
     );
   });

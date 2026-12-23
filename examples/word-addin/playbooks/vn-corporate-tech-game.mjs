@@ -233,7 +233,10 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         ],
         "unless_any_phrases": [
           "at least 30 days prior written notice",
+          "at least 30 days' prior written notice",
+          "thirty (30) days' prior written notice",
           "at least 60 days prior written notice",
+          "at least 60 days' prior written notice",
           "sixty (60) days' prior written notice",
           "mutual written agreement",
           "shall not auto-renew",
@@ -656,6 +659,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "breach notification within 48 hours",
           "breach notification within 72 hours",
           "72-hour regulatory breach notification",
+          "personal data breach within 24 hours",
+          "personal data breach within 48 hours",
+          "personal data breach within 72 hours",
+          "data breach within 24 hours",
+          "data breach within 48 hours",
+          "data breach within 72 hours",
           "notify data breach within 24 hours",
           "notify data breach within 48 hours",
           "notify data breach within 72 hours",
@@ -666,6 +675,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "thông báo vi phạm dữ liệu trong 48 giờ",
           "thông báo vi phạm dữ liệu trong 72 giờ",
           "thông báo vi phạm dữ liệu cá nhân trong thời hạn 72 giờ",
+          "vi phạm dữ liệu cá nhân trong 72 giờ",
+          "vi phạm dữ liệu cá nhân trong 24 giờ",
           "thông báo sự cố dữ liệu trong 24 giờ",
           "thông báo sự cố dữ liệu trong 72 giờ"
         ]
@@ -915,6 +926,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         },
         "unless_any_phrases": [
           "not exceed 8%",
+          "not exceeding 8%",
+          "not exceed eight percent",
+          "not exceeding eight percent",
           "capped at 8%",
           "không quá 8%",
           "không vượt quá 8%"

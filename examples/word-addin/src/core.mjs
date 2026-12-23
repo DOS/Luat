@@ -1818,13 +1818,12 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
   if (isSafeguard) {
     const wideStart = Math.max(0, matchIdx - 90);
     const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
-    const wideSegment = wideFolded.split(/[;.]/).at(-1) ?? "";
-    const afterReversal =
-      wideSegment
-        .split(/\b(?:but\s+shall|however\s+shall|nhung\s+phai|tuy\s+nhien\s+phai)\b/i)
+    const wideSegment =
+      wideFolded
+        .split(/(?:[;.]|,\s*(?:and|but|however|va|nhung|con)\b|\b(?:and|but|however)\s+(?:shall|must|will)\b|\b(?:va|nhung|tuy\s+nhien)\s+phai\b)/i)
         .at(-1) ?? "";
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
-      if (findWordBoundedPhraseIndex(afterReversal, disclaimer) !== -1) {
+      if (findWordBoundedPhraseIndex(wideSegment, disclaimer) !== -1) {
         return true;
       }
     }
@@ -1845,8 +1844,8 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
   }
   // Do not treat standard exclusion-definition phrasing as negating an exclusion safeguard
   const cleanedSegment = segment
-    .replace(/\b(?:does\s+not|do\s+not|shall\s+not|not)\s+include\b/g, " ")
-    .replace(/\bkhong\s+bao\s+gom\b/g, " ");
+    .replace(/\b(?:does\s+not|do\s+not|shall\s+not|not)\s+(?:include|apply\s+to|extend\s+to)\b/g, " ")
+    .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (cleanedSegment.endsWith(marker)) {
       return true;
@@ -1953,11 +1952,23 @@ function minSpanDistance(spans, targetStart, targetEnd) {
   return best;
 }
 
+function minPrecedingSpanDistance(spans, targetStart) {
+  let best = Infinity;
+  for (const [, e] of spans) {
+    if (e <= targetStart) {
+      const dist = targetStart - e;
+      if (dist < best) best = dist;
+    }
+  }
+  return best;
+}
+
 /**
  * Strictly linear-time scanner for numeric percentages exceeding `threshold`
- * (e.g. `12%`, `8.5%`, `20 percent`, `30 phần trăm`) bound to a nearby penalty
- * context phrase in the SAME sub-clause (splitting at conjunctions like `và`/`and`/`plus`
- * so a following compensation clause never suppresses a real >8% penalty).
+ * (e.g. `12%`, `8.5%`, `12,5%`, `20 percent`, `30 phần trăm`) bound to a penalty
+ * context phrase in the SAME sub-clause (never splitting Vietnamese decimal commas
+ * like `12,5%`, and never letting a calculation-base noun after the percentage like
+ * `20% of revenue` / `20% doanh thu` suppress a penalty).
  *
  * @param {{ normalized: string, folded: string, hasDiacritics: boolean }} prepared
  * @param {string[]} contextPhrases
@@ -1971,9 +1982,11 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
     ? NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC
     : NON_PENALTY_PERCENT_CONTEXTS_FOLDED;
 
-  // Split into sub-clauses at conjunctions (`và`, `and`, `plus`, `đồng thời`, `,`, `;`)
+  // Split into sub-clauses at conjunctions (`và`, `and`, `plus`, `đồng thời`), `;`, or non-decimal `,`
   const subClauses = fullText
-    .split(/(?:[,;]|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}]))/iu)
+    .split(
+      /(?:(?<!\d),|,(?!\d)|;|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}]))/iu
+    )
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -2033,9 +2046,14 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
         if (matchedUnit) {
           const val = Number(numStr);
           if (Number.isFinite(val) && val > threshold && val <= 1000) {
-            const penaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
-            const nonPenaltyDist = minSpanDistance(nonPenaltySpans, start, unitEnd);
-            if (penaltyDist <= 40 && penaltyDist <= nonPenaltyDist) {
+            // Only suppress if a non-penalty governing term precedes the percentage more closely than any penalty term.
+            // A noun after the percentage (e.g. `20% of revenue`, `20% doanh thu`) is the calculation base, not an exclusion.
+            const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
+            const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
+            const anyPenaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
+            const governedByNonPenalty =
+              prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist;
+            if (!governedByNonPenalty) {
               hits.push(`${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`);
             }
           }
@@ -2348,22 +2366,17 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       continue;
     }
 
-    // `risk_pattern`: evaluate EVERY triggering clause against its local neighborhood (idx - 1 .. idx + 1);
-    // if ANY triggering clause lacks a non-negated safeguard, report a finding centered on the first unguarded one.
+    // `risk_pattern`: evaluate EVERY triggering clause strictly within that clause itself
+    // (never allowing an adjacent, unrelated clause to suppress a real risk trigger).
     const allSafeguardsFound = new Set();
     let firstUnguarded = null;
     for (const trigger of triggeringClauses) {
-      const neighborhood = clauses.slice(
-        Math.max(0, trigger.idx - 1),
-        Math.min(clauses.length, trigger.idx + 2)
-      );
+      const triggerClause = clauses[trigger.idx];
       const localSafeguards = unlessPhrases.filter((phrase) =>
-        neighborhood.some((clause) =>
-          matchPhraseInPreparedText(clause, phrase, {
-            rejectNegated: true,
-            isSafeguard: true,
-          })
-        )
+        matchPhraseInPreparedText(triggerClause, phrase, {
+          rejectNegated: true,
+          isSafeguard: true,
+        })
       );
       if (localSafeguards.length > 0) {
         for (const sg of localSafeguards) allSafeguardsFound.add(sg);
