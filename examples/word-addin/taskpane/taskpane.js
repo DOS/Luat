@@ -962,7 +962,10 @@ function initTaskpane() {
         });
         if (seq !== activeRequestSeq) return;
         resultsContainer.appendChild(
-          buildCitationCard(doc, data, { label: citedDoc, lang: currentLang })
+          buildCitationCard(doc, data, {
+            label: [citedArticle, citedDoc].filter(Boolean).join(" — "),
+            lang: currentLang,
+          })
         );
       }
       setStatus("");

@@ -49,9 +49,11 @@ const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n
 const PRECEDING_ARTICLE_LIST_HINT_RE =
   /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
 const TRAILING_PREFIX_SKIP_RE =
-  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|b[oộ][ \t]+[^.,;\n]{1,30})[ \t]*)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
+  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|th[uủ][ \t]+t[uư][oớ]ng(?:[ \t]+ch[ií]nh[ \t]+ph[uủ])?|b[oộ][ \t]+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|t[aạ]i|[đd]i[eề]u|kho[aả]n|[đd]i[eể]m)(?![\p{L}\p{N}]))[^.,;(\n]){1,30})[ \t]*)?(?:quy[ \t]+[đd][iị]nh[ \t]+)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
 const TRAILING_NON_STATUTE_TARGET =
   "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th[oỏ]a[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|\\d{1,4}\\/)";
+const CONTRACT_OWN_CLAUSE_RE =
+  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th[oỏ]a[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)/giu;
 const TRAILING_ARTICLE_BODY_RE = new RegExp(
   `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?![ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
@@ -695,14 +697,17 @@ export function extractContractEntities(rawText) {
       }
     }
 
-    // Guard against doc-type/number suffix mismatch (e.g. `Điều 5 Nghị định ... của Luật ... 59/2020/QH14`)
+    // Guard against doc-type/number suffix mismatch (e.g. `Điều 5 Nghị định ... của Luật ... 59/2020/QH14` or `Điều 10 Luật ... 2020, 01/2021/NĐ-CP`)
     const leadingDocTypeMatch =
-      /(?:^|\s)(ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh)/iu.exec(
+      /(?:^|\s)(b[oộ]\s+lu[aậ]t|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh)(?![\p{L}\p{N}])/iu.exec(
         prefixBeforeDoc
       );
     if (leadingDocTypeMatch && citedArticles[0] !== null) {
       const lt = leadingDocTypeMatch[1].toLowerCase();
       const mismatch =
+        (/(?:b[oộ]\s+)?lu[aậ]t/.test(lt) &&
+          !/\/QH\d+\b/i.test(citedDocNumber) &&
+          !isConsolidatedVbhn(citedDocNumber)) ||
         (/ngh[iị]\s+[đd][iị]nh/.test(lt) && !/\/N[ĐD]-CP\b/i.test(citedDocNumber)) ||
         (/th[oô]ng\s+t[uư]/.test(lt) && !/\/TT(?:LT)?-/i.test(citedDocNumber)) ||
         (/quy[eế]t\s+[đd][iị]nh/.test(lt) && !/\/Q[ĐD]-/i.test(citedDocNumber));
@@ -712,11 +717,11 @@ export function extractContractEntities(rawText) {
       }
     }
 
-    // Always inspect the trailing same-line text after the document number (supporting optional `ngày ...`, `,`, `và`)
+    // Always inspect the trailing same-line text after the document number (supporting optional `ngày ...`, issuer, `quy định tại`, `,`, `và`)
     // whether or not a leading article was found, never stealing another statute's article or a next-line heading.
     const afterMatch = text.slice(
       match.index + match[0].length,
-      match.index + match[0].length + 100
+      match.index + match[0].length + 120
     );
     const skipMatch = TRAILING_PREFIX_SKIP_RE.exec(afterMatch);
     const afterPrefix = skipMatch ? afterMatch.slice(skipMatch[0].length) : afterMatch;
@@ -734,6 +739,15 @@ export function extractContractEntities(rawText) {
       }
     } else if (TRAILING_ARTICLE_HINT_BODY_RE.test(afterPrefix)) {
       hadUnparsedArticle = true;
+    } else {
+      // Fail-closed same-clause fallback: if any non-contract, non-next-statute `Điều|Khoản \d` appears
+      // later in the same clause before a sentence end or next statute reference, flag `articleUnresolved`.
+      const sameClauseRest = afterMatch
+        .split(/(?:\n|;|(?<!\d)\.(?!\d)|\/|\b(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)\b)/iu)[0]
+        .replace(CONTRACT_OWN_CLAUSE_RE, "");
+      if (UNRESOLVED_ARTICLE_HINT_RE.test(sameClauseRest)) {
+        hadUnparsedArticle = true;
+      }
     }
 
     const claimText =

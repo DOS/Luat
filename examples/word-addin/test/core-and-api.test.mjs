@@ -483,6 +483,32 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     );
   });
 
+  it("handles trailing articles after Bộ/Thủ tướng issuers and 'quy định tại', and guards Luật-vs-NĐ mismatch", () => {
+    const text = [
+      "Thông tư 78/2021/TT-BTC của Bộ Tài chính (Điều 999).",
+      "Thông tư 78/2021/TT-BTC của Bộ Tài chính và Điều 888.",
+      "Quyết định 123/QĐ-TTg của Thủ tướng Chính phủ, Điều 3.",
+      "Luật 59/2020/QH14 quy định tại Điều 10.",
+      "Điều 10 Luật Doanh nghiệp 2020, 01/2021/NĐ-CP.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [
+        c.citedDocNumber,
+        c.citedArticle,
+        c.articleUnresolved,
+      ]),
+      [
+        ["78/2021/TT-BTC", "Điều 999", false],
+        ["78/2021/TT-BTC", "Điều 888", false],
+        ["123/QĐ-TTG", "Điều 3", false],
+        ["59/2020/QH14", "Điều 10", false],
+        ["01/2021/NĐ-CP", null, true],
+      ]
+    );
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
