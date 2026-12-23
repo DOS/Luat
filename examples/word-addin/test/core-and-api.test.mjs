@@ -526,6 +526,8 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
       "Bộ luật Dân sự số 91/2015/QH13\rĐiều 1. Đối tượng hợp đồng.",
       "Luật Thương mại 36/2005/QH11\vĐiều 2. Phạm vi công việc.",
       "Luật Thương mại 36/2005/QH11 và Điều 5 trong Hợp đồng này.",
+      "Điều 1 Luật sửa đổi, bổ sung một số điều của Luật Doanh nghiệp số 59/2020/QH14.",
+      "Số tài khoản VNĐ: 1012345678; thanh toán 1500000000 VNĐ.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
@@ -545,8 +547,10 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
         ["91/2015/QH13", null, false],
         ["36/2005/QH11", null, false],
         ["36/2005/QH11", null, false],
+        ["59/2020/QH14", "Điều 1", true],
       ]
     );
+    assert.deepEqual(extracted.taxCodes, []);
 
     // Time-bounded ReDoS guard on adversarial 19,000-space input
     const t0 = performance.now();

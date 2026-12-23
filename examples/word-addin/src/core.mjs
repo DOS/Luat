@@ -82,8 +82,8 @@ const PREFIXED_TAX_TOKEN_GLOBAL_RE = new RegExp(`(?<!\\d)${PREFIXED_TAX_TOKEN_SR
 const BARE_TAX_CODE_GLOBAL_RE =
   /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
 const NON_TAX_CONTEXT_RE =
-  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|(?:h[oó]a|ho[aá])\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng(?:\s+[\p{L}&.-]{2,20})?|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
-const NON_TAX_SUFFIX_RE = /^(?:\/|[ \t]*(?:[đd][oồ]ng|vnd|usd|eur|%)(?![\p{L}\p{N}]))/iu;
+  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|(?:h[oó]a|ho[aá])\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng(?:\s+[\p{L}&.-]{2,20})?|s[oố]|vn[dđ]|usd|eur))*\s*[:#-]?\s*)$/iu;
+const NON_TAX_SUFFIX_RE = /^(?:\/|[ \t]*(?:[đd][oồ]ng|vn[dđ]|usd|eur|%)(?![\p{L}\p{N}]))/iu;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -721,6 +721,14 @@ export function extractContractEntities(rawText) {
         (/quy[eế]t\s+[đd][iị]nh/.test(lt) && !/\/Q[ĐD]-/i.test(citedDocNumber));
       if (mismatch) {
         citedArticles = [null];
+        hadUnparsedArticle = true;
+      } else if (
+        /(?:s[uử]a\s+[đd][oổ]i|b[oổ]\s+sung|c[uủ]a)\s+(?:[^.;\n]{0,40}\s+)?(?<!ph[aá]p\s)(?:b[oộ]\s+)?lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))/iu.test(
+          prefixBeforeDoc
+        )
+      ) {
+        // Amending-law title mentioning another Law (e.g. `Luật sửa đổi, bổ sung ... của Luật Doanh nghiệp số 59/2020/QH14`):
+        // fail-closed by flagging `articleUnresolved` so the reviewer confirms whether the number is the amending or base law.
         hadUnparsedArticle = true;
       }
     }
