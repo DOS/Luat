@@ -53,15 +53,17 @@ const TRAILING_PREFIX_SKIP_RE =
 const TRAILING_NON_STATUTE_TARGET =
   "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
 const CONTRACT_OWN_CLAUSE_RE =
-  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|h[đd](?![\p{L}\p{N}])|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)|(?:d[uư][oớ]i[ \t]+[đd][aâ]y|n[eê]u[ \t]+tr[eê]n|tr[eê]n[ \t]+[đd][aâ]y|n[aà]y)(?![\p{L}\p{N}]))/giu;
+  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]*(?:,|c[uủ]a)?[ \t]*(?:(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|h[đd](?![\p{L}\p{N}])|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)|(?:d[uư][oớ]i[ \t]+[đd][aâ]y|n[eê]u[ \t]+tr[eê]n|tr[eê]n[ \t]+[đd][aâ]y|n[aà]y)(?![\p{L}\p{N}]))/giu;
+const NEXT_STATUTE_CLAUSE_RE =
+  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/)/giu;
 const TRAILING_ARTICLE_BODY_RE = new RegExp(
-  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?![ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?!(?:\\.\\d+)*[ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
 );
 const TRAILING_CONTINUATION_RE =
   /^(?:\.\d|[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d))/iu;
 const TRAILING_ARTICLE_HINT_BODY_RE = new RegExp(
-  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?![ \\t]+\\d+[a-z]?[ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?!(?:[ \\t]+[a-zđ\\d.]+)?(?:[ \\t]+(?:kho[aả]n|[đd]i[eề]u)[ \\t]+\\d+[a-z]?(?:\\.\\d+)*)*[ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
 );
 
@@ -606,7 +608,12 @@ export function extractContractEntities(rawText) {
     };
   }
 
-  const normalizedInput = rawText.normalize("NFC");
+  // Normalize Unicode NFC and collapse horizontal whitespace runs (preserving newlines)
+  // to guarantee linear-time regex matching even on adversarial 20k-char whitespace inputs.
+  const normalizedInput = rawText
+    .normalize("NFC")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n[ \n]*/g, "\n");
   const truncated = normalizedInput.length > MAX_SCAN_TEXT_LENGTH;
   const text = truncated
     ? normalizedInput.slice(0, MAX_SCAN_TEXT_LENGTH)
@@ -743,8 +750,11 @@ export function extractContractEntities(rawText) {
       // Fail-closed same-clause fallback: if any non-contract, non-next-statute `Điều|Khoản \d` appears
       // later in the same clause before a sentence end or next statute reference, flag `articleUnresolved`.
       const sameClauseRest = afterMatch
-        .split(/(?:\n|;|(?<!\d)\.(?!\d)|\/|\b(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)\b)/iu)[0]
-        .replace(CONTRACT_OWN_CLAUSE_RE, "");
+        .replace(CONTRACT_OWN_CLAUSE_RE, "")
+        .replace(NEXT_STATUTE_CLAUSE_RE, "")
+        .split(
+          /(?:\n|;|(?<!\d)\.(?!\d)|\/|(?<![\p{L}\p{N}])(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)(?![\p{L}\p{N}]))/iu
+        )[0];
       if (UNRESOLVED_ARTICLE_HINT_RE.test(sameClauseRest)) {
         hadUnparsedArticle = true;
       }

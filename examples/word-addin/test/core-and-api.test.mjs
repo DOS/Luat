@@ -517,6 +517,39 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.taxCodes, []);
   });
 
+  it("avoids false unresolved flags on next-statute Khoản/Điều, ignores dotted contract clauses, and runs linear-time on adversarial whitespace", () => {
+    const text = [
+      "Điều 10 Luật 59/2020/QH14 và Khoản 2 Điều 5 Nghị định 123/2020/NĐ-CP.",
+      "Điều 301 Luật Thương mại 36/2005/QH11 và Khoản 2 Điều 8 Hợp đồng này.",
+      "Điều 301 Luật Thương mại 36/2005/QH11 và Điều 8.2 của Hợp đồng này.",
+      "Điều 10 Luật 59/2020/QH14 được hướng dẫn tại Điều 5 Nghị định 123/2020/NĐ-CP.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [
+        c.citedDocNumber,
+        c.citedArticle,
+        c.articleUnresolved,
+      ]),
+      [
+        ["59/2020/QH14", "Điều 10", false],
+        ["123/2020/NĐ-CP", "Khoản 2 Điều 5", false],
+        ["36/2005/QH11", "Điều 301", false],
+        ["36/2005/QH11", "Điều 301", false],
+        ["59/2020/QH14", "Điều 10", false],
+        ["123/2020/NĐ-CP", "Điều 5", false],
+      ]
+    );
+
+    // Time-bounded ReDoS guard on adversarial 19,000-space input
+    const t0 = performance.now();
+    const res = extractContractEntities("Luật" + " ".repeat(19000));
+    const elapsedMs = performance.now() - t0;
+    assert.equal(res.citations.length, 0);
+    assert.ok(elapsedMs < 250, `Expected linear-time extraction (<250ms), took ${elapsedMs}ms`);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
