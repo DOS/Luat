@@ -1672,3 +1672,186 @@ export interface GetHsTariffMcpInput {
 }
 
 export type GetHsTariffMcpOutput = McpToolCallResult<HsCodeDetail>;
+
+// Administrative Procedures (Thủ tục hành chính — TTHC) (/v1/law/procedures)
+// (synced 1:1 with DOS/DOS.AI#11643 packages/luat-contracts/src/procedures.ts)
+
+export const PROCEDURE_LEVELS = ["ministry", "province", "ward"] as const;
+export type ProcedureLevel = (typeof PROCEDURE_LEVELS)[number];
+
+export const PROCEDURE_DRIFT_SEVERITIES = [
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+] as const;
+export type ProcedureDriftSeverity =
+  (typeof PROCEDURE_DRIFT_SEVERITIES)[number];
+
+export interface ProcedureNamedRef {
+  id?: string | null;
+  code?: string | null;
+  name: string;
+}
+
+export interface ProcedureFee {
+  type?: string | null;
+  value?: number | null;
+  currency_name?: string | null;
+  description?: string | null;
+}
+
+export interface ProcedureExecutionMethod {
+  submission_method: string;
+  processing_time?: number | null;
+  processing_time_unit?: string | null;
+  description?: string | null;
+  fees: ProcedureFee[];
+}
+
+export interface ProcedureExecutionStep {
+  step_order: number;
+  name?: string | null;
+  description: string;
+}
+
+export interface ProcedureProfileAttachmentRef {
+  id: string;
+  file_name: string;
+}
+
+export interface ProcedureProfileComponent {
+  profile_component_id?: string | null;
+  code?: string | null;
+  name: string;
+  original_qty?: number | null;
+  copy_qty?: number | null;
+  required: boolean;
+  attachments: ProcedureProfileAttachmentRef[];
+}
+
+export interface ProcedureExecutionCase {
+  name: string;
+  profile_components: ProcedureProfileComponent[];
+}
+
+export interface ProcedureAttachment {
+  id: string;
+  dvcqg_file_id: string;
+  file_name: string;
+  component_name: string | null;
+  case_name: string | null;
+  storage_uri: string | null;
+  mime_type: string | null;
+  byte_size: number | null;
+  ordinal: number;
+}
+
+export interface ProcedureLegalBasis {
+  id: string;
+  raw_code: string;
+  doc_number: string;
+  title: string;
+  ordinal: number;
+  doc_uri: string | null;
+  linked_doc_title?: string | null;
+  effectiveness_status: EffectivenessStatus | null;
+  is_partially_repealed: boolean;
+  drift_alert: boolean;
+  drift_severity?: ProcedureDriftSeverity | null;
+  drift_message?: string | null;
+}
+
+export interface ProcedureSummary {
+  id: string;
+  dvcqg_id: string;
+  procedure_code: string;
+  slug: string;
+  name: string;
+  formality_type: string;
+  state: string;
+  decision_number: string | null;
+  decision_date: string | null;
+  publication_date: string | null;
+  promulgating_agency_code: string | null;
+  promulgating_agency_name: string | null;
+  executing_agencies: string | null;
+  is_ministry: boolean;
+  is_province: boolean;
+  is_ward: boolean;
+  is_other_agency: boolean;
+  is_full_process: boolean;
+  is_non_territorial: boolean;
+  is_offline_only: boolean;
+  categories: string[];
+  source_url: string;
+  source_updated_at: string | null;
+  legal_basis_count: number;
+  linked_legal_basis_count: number;
+  has_drift_alert: boolean;
+}
+
+export interface ProcedureDetail extends ProcedureSummary {
+  executing_agencies_details: ProcedureNamedRef[];
+  categories_details: ProcedureNamedRef[];
+  subject_types: ProcedureNamedRef[];
+  results: ProcedureNamedRef[];
+  execution_methods: ProcedureExecutionMethod[];
+  execution_steps: ProcedureExecutionStep[];
+  execution_cases: ProcedureExecutionCase[];
+  requirements_and_conditions: string | null;
+  legal_bases: ProcedureLegalBasis[];
+  attachments: ProcedureAttachment[];
+  as_of_date: string;
+  content_sha256: string;
+}
+
+export interface ProcedurePagination {
+  page: number;
+  page_size: number;
+  total_items: number;
+  total_pages: number;
+}
+
+export interface ProcedureSearchFilters {
+  q: string | null;
+  level: ProcedureLevel | null;
+  agency_code: string | null;
+  category: string | null;
+  full_process: boolean | null;
+}
+
+export interface SearchProceduresParams {
+  q?: string;
+  level?: ProcedureLevel;
+  agency_code?: string;
+  category?: string;
+  full_process?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export type ProcedureSearchQuery = SearchProceduresParams;
+
+export interface SearchProceduresResponse {
+  items: ProcedureSummary[];
+  pagination: ProcedurePagination;
+  filters: ProcedureSearchFilters;
+}
+
+export type ProcedureSearchResponse = SearchProceduresResponse;
+
+export interface GetProcedureOptions {
+  as_of_date?: string;
+}
+
+export interface GetProcedureParams {
+  code_or_slug: string;
+  as_of_date?: string;
+}
+
+export type SearchProceduresMcpInput = SearchProceduresParams;
+export type SearchProceduresMcpOutput =
+  McpToolCallResult<SearchProceduresResponse>;
+export type GetProcedureMcpInput = GetProcedureParams;
+export type GetProcedureMcpOutput = McpToolCallResult<ProcedureDetail>;

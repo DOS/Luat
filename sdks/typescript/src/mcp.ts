@@ -5,10 +5,12 @@ import {
   buildCheckInvoiceVendorRiskPayload,
   buildGetCaseLawPrecedentPayload,
   buildGetHsTariffMcpPayload,
+  buildGetProcedureMcpPayload,
   buildGetTemplatePayload,
   buildListTemplatesPayload,
   buildSearchHsCodesMcpPayload,
   buildSearchLawsPayload,
+  buildSearchProceduresPayload,
   buildSubscribeChangesPayload,
   computeRetryDelayMs,
   validateRetryConfig,
@@ -26,6 +28,8 @@ import type {
   GetHsTariffMcpInput,
   GetHsTariffMcpOutput,
   GetLawAsOfParams,
+  GetProcedureMcpInput,
+  GetProcedureMcpOutput,
   GetRecentChangesParams,
   GetRelatedLawsParams,
   GetTemplateInput,
@@ -35,6 +39,8 @@ import type {
   SearchHsCodesMcpInput,
   SearchHsCodesMcpOutput,
   SearchLawsParams,
+  SearchProceduresMcpInput,
+  SearchProceduresMcpOutput,
   SubscribeChangesParams,
   VerifyCitationParams,
 } from "./types.js";
@@ -56,6 +62,12 @@ export const HS_MCP_TOOL_NAMES = [
   "get_hs_tariff",
 ] as const;
 export type HsMcpToolName = (typeof HS_MCP_TOOL_NAMES)[number];
+
+export const PROCEDURES_MCP_TOOL_NAMES = [
+  "search_procedures",
+  "get_procedure",
+] as const;
+export type ProceduresMcpToolName = (typeof PROCEDURES_MCP_TOOL_NAMES)[number];
 
 const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "subscribe_changes",
@@ -440,6 +452,24 @@ export class DosLawMcpClient {
   ): Promise<GetHsTariffMcpOutput> {
     const normalized = buildGetHsTariffMcpPayload(payload);
     return this.callTool<GetHsTariffMcpOutput>("get_hs_tariff", {
+      ...normalized,
+    });
+  }
+
+  async searchProcedures(
+    payload?: SearchProceduresMcpInput
+  ): Promise<SearchProceduresMcpOutput> {
+    const normalized = buildSearchProceduresPayload(payload);
+    return this.callTool<SearchProceduresMcpOutput>("search_procedures", {
+      ...normalized,
+    });
+  }
+
+  async getProcedure(
+    payload: GetProcedureMcpInput
+  ): Promise<GetProcedureMcpOutput> {
+    const normalized = buildGetProcedureMcpPayload(payload);
+    return this.callTool<GetProcedureMcpOutput>("get_procedure", {
       ...normalized,
     });
   }
