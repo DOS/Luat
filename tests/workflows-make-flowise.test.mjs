@@ -510,6 +510,10 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         const parsedUrl = new URL(req.url, "http://127.0.0.1");
         res.setHeader("content-type", "application/json");
         if (parsedUrl.pathname === "/v1/law/hs-codes") {
+          if (parsedUrl.searchParams.get("q") === "fallback-to-law") {
+            res.end(JSON.stringify({ items: [], total: 0, as_of: "2026-07-01" }));
+            return;
+          }
           res.end(
             JSON.stringify({
               items: [{ code: "09012110", description_vi: "Cà phê rang", mfn_rate_pct: 30 }],
@@ -601,6 +605,58 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         assert.equal(tthcGrounded.status, "GROUNDED");
         assert.equal(tthcGrounded.intent, "tthc");
         assert.ok(precheckUrls.at(-1).startsWith("GET /v1/law/procedures?q="));
+
+        // Regression: Unicode word boundary preserves 'vàng trang sức' (does not strip 'và' inside 'vàng')
+        const hsGold = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS vàng trang sức" },
+          mockOrigin,
+        });
+        assert.equal(hsGold.status, "GROUNDED");
+        assert.equal(hsGold.intent, "hs_tariff");
+        assert.equal(
+          decodeURIComponent(new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1").searchParams.get("q")),
+          "vàng trang sức"
+        );
+
+        // Regression: FTA/Decree legal questions stay on law search instead of being hijacked to HS
+        for (const lawQuery of [
+          "Quy định về quy tắc xuất xứ trong CPTPP",
+          "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
+        ]) {
+          const resLaw = await executeFlowiseJs({
+            code: precheckCode,
+            env: { DOS_API_KEY: "dos_sk_test_example" },
+            params: { query: lawQuery },
+            mockOrigin,
+          });
+          assert.equal(resLaw.status, "GROUNDED");
+          assert.equal(resLaw.intent, "law");
+          assert.equal(precheckUrls.at(-1), "POST /v1/law/search");
+        }
+
+        // Regression: Explicit TTHC procedure code takes precedence over EVFTA/HS keywords
+        const tthcWithFta = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính 2.002043.H26 cấp C/O EVFTA" },
+          mockOrigin,
+        });
+        assert.equal(tthcWithFta.status, "GROUNDED");
+        assert.equal(tthcWithFta.intent, "tthc");
+        assert.equal(precheckUrls.at(-1), "GET /v1/law/procedures?q=2.002043.H26&page_size=5");
+
+        // Regression: Empty HS lookup falls back to POST /v1/law/search
+        const hsFallback = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "mã HS fallback-to-law" },
+          mockOrigin,
+        });
+        assert.equal(hsFallback.status, "GROUNDED");
+        assert.equal(hsFallback.intent, "law");
+        assert.equal(precheckUrls.at(-1), "POST /v1/law/search");
 
         const insufficient = await executeFlowiseJs({
           code: precheckCode,
@@ -1326,9 +1382,17 @@ cases = json.loads(sys.argv[2])
 out = [main(q, "", "all", "auto") for q in cases]
 print(json.dumps(out, ensure_ascii=False))
 `;
-    const pyRes = spawnSync("python3", ["-c", pyRunner, normalizeCode, JSON.stringify(suggested)], {
-      encoding: "utf8",
-    });
+    const extraCases = [
+      "Tra cứu mã HS vàng trang sức",
+      "Quy định về quy tắc xuất xứ trong CPTPP",
+      "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
+      "Thủ tục hành chính 2.002043.H26 cấp C/O EVFTA",
+    ];
+    const pyRes = spawnSync(
+      "python3",
+      ["-c", pyRunner, normalizeCode, JSON.stringify([...suggested, ...extraCases])],
+      { encoding: "utf8" }
+    );
     assert.equal(pyRes.status, 0, `Python normalize execution failed: ${pyRes.stderr}`);
     const results = JSON.parse(pyRes.stdout);
     assert.equal(results[0].resolved_mode, "law");
@@ -1340,6 +1404,13 @@ print(json.dumps(out, ensure_ascii=False))
     assert.equal(results[3].effective_date, "2026-07-01");
     assert.equal(results[4].resolved_mode, "tthc");
     assert.equal(results[4].short_query, "đăng ký thành lập doanh nghiệp");
+    // Regressions: Unicode word boundary, FTA/Decree law routing, and TTHC precedence
+    assert.equal(results[5].resolved_mode, "hs_tariff");
+    assert.equal(results[5].short_query, "vàng trang sức");
+    assert.equal(results[6].resolved_mode, "law");
+    assert.equal(results[7].resolved_mode, "law");
+    assert.equal(results[8].resolved_mode, "tthc");
+    assert.equal(results[8].short_query, "2.002043.H26");
   });
 });
 

@@ -377,16 +377,24 @@ workflow:
                 "administrative": "hành chính",
             }
 
-            HS_INTENT_RE = re.compile(
-                r"(?:mã\s*hs|\bhs\s*code\b|biểu\s*thuế|thuế\s*suất\s*(?:ưu\s*đãi|mfn|fta|nhập\s*khẩu)|\b(?:evfta|cptpp|atiga|acfta|rcep|ukvfta)\b)",
-                re.IGNORECASE,
-            )
             TTHC_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", re.IGNORECASE)
             TTHC_INTENT_RE = re.compile(
-                r"(?:\btthc\b|thủ\s*tục\s*hành\s*chính|\bdvcqg\b|dichvucong)",
+                r"(?:\btthc\b|thủ\s+tục\s+hành\s+chính|\bdvcqg\b|dichvucong)",
                 re.IGNORECASE,
             )
-            HS_CODE_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{6,8})\b")
+            LAW_DOC_OR_RULE_RE = re.compile(
+                r"(?:\b\d+/\d{4}/[A-ZĐ0-9-]+\b|\bđiều\s+\d+\b|\bnghị\s+định\b|\bthông\s+tư\b|\bquy\s+định\s+về\b)",
+                re.IGNORECASE,
+            )
+            HS_EXPLICIT_RE = re.compile(
+                r"(?:\bmã\s+hs\b|\bhs\s+code\b)",
+                re.IGNORECASE,
+            )
+            HS_RATE_REGIME_RE = re.compile(
+                r"\bthuế\s+suất\b.*\b(?:ưu\s+đãi|mfn|fta|nhập\s+khẩu|evfta|cptpp|atiga|acfta|rcep|ukvfta)\b",
+                re.IGNORECASE,
+            )
+            HS_CODE_RE = re.compile(r"(?<!\d\.)\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{6,8})\b")
             ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
             def main(query: str, as_of_date: str, domain: str, lookup_mode: str) -> dict:
@@ -396,10 +404,12 @@ workflow:
                     mode = "auto"
 
                 if mode == "auto":
-                    if HS_INTENT_RE.search(clean_q):
-                        mode = "hs_tariff"
-                    elif TTHC_CODE_RE.search(clean_q) or TTHC_INTENT_RE.search(clean_q):
+                    if TTHC_CODE_RE.search(clean_q) or TTHC_INTENT_RE.search(clean_q):
                         mode = "tthc"
+                    elif LAW_DOC_OR_RULE_RE.search(clean_q) and not HS_EXPLICIT_RE.search(clean_q):
+                        mode = "law"
+                    elif HS_EXPLICIT_RE.search(clean_q) or HS_RATE_REGIME_RE.search(clean_q) or HS_CODE_RE.search(clean_q):
+                        mode = "hs_tariff"
                     else:
                         mode = "law"
 
@@ -422,7 +432,7 @@ workflow:
                     else:
                         stripped = ISO_DATE_RE.sub(" ", clean_q)
                         stripped = re.sub(
-                            r"(?:tra\s*cứu|mã\s*hs|hs\s*code|thuế\s*suất|ưu\s*đãi|tại\s*ngày|và|là\s*gì|\?)",
+                            r"\b(?:tra\s+cứu|mã\s+hs|hs\s+code|thuế\s+suất|ưu\s+đãi|tại\s+ngày|và|là\s+gì)\b|\?",
                             " ",
                             stripped,
                             flags=re.IGNORECASE,
