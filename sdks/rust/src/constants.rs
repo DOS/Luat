@@ -185,6 +185,23 @@ pub const HS_TARIFF_CURRENCIES: [&str; 2] = ["VND", "USD"];
 /// The 2 HS Tariff MCP tool names (`search_hs_codes`, `get_hs_tariff`).
 pub const HS_MCP_TOOL_NAMES: [&str; 2] = ["search_hs_codes", "get_hs_tariff"];
 
+/// All 3 canonical Administrative Procedure (TTHC) implementation levels (`DOS/DOS.AI#11643`).
+pub const PROCEDURE_LEVELS: [&str; 3] = ["ministry", "province", "ward"];
+
+/// All 4 canonical Administrative Procedure Legal-Basis Drift Alert severities (`DOS/DOS.AI#11643`).
+pub const PROCEDURE_DRIFT_SEVERITIES: [&str; 4] = [
+    "expired",
+    "partially_repealed",
+    "amended",
+    "not_yet_effective",
+];
+
+/// Canonical National Public Service Portal (DVCQG) source URL prefix (`DOS/DOS.AI#11643`).
+pub const DVCQG_SOURCE_URL_PREFIX: &str = "https://dichvucong.gov.vn/";
+
+/// The 2 Administrative Procedure (TTHC) MCP tool names (`search_procedures`, `get_procedure`).
+pub const PROCEDURE_MCP_TOOL_NAMES: [&str; 2] = ["search_procedures", "get_procedure"];
+
 /// All 13 canonical DOS Legal API error codes (`specs/evidence-pack.schema.json`).
 pub const LAW_ERROR_CODES: [&str; 13] = [
     "INVALID_URI",

@@ -10,8 +10,8 @@ use crate::client::{
     build_assess_regulatory_impact_payload, build_check_business_risk_payload,
     build_check_invoice_vendor_risk_payload, build_get_hs_tariff_payload,
     build_list_templates_payload, build_search_case_law_payload, build_search_hs_codes_payload,
-    build_search_laws_payload, build_subscribe_changes_payload, compute_retry_delay,
-    parse_retry_after_secs, validate_iso_date,
+    build_search_laws_payload, build_search_procedures_payload, build_subscribe_changes_payload,
+    compute_retry_delay, parse_retry_after_secs, validate_iso_date,
 };
 use crate::constants::{
     DEFAULT_MCP_URL, DEFAULT_USER_AGENT, LEGAL_LOCALES, MCP_PROTOCOL_VERSION, SDK_VERSION,
@@ -19,7 +19,7 @@ use crate::constants::{
 use crate::error::{ApiError, DosLawError, McpError, Result};
 use crate::json::JsonValue;
 use crate::transport::{validate_endpoint_url, HttpRequest, HttpTransport, StdHttpTransport};
-use crate::uri::{is_valid_case_law_slug, is_valid_template_id};
+use crate::uri::{is_valid_case_law_slug, is_valid_procedure_code_or_slug, is_valid_template_id};
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
 const MAX_ALLOWED_RETRIES: u32 = 5;
@@ -580,6 +580,29 @@ impl DosLawMcpClient {
     pub fn get_hs_tariff(&self, params: &JsonValue) -> Result<JsonValue> {
         let payload = build_get_hs_tariff_payload(params)?;
         self.call_tool("get_hs_tariff", payload)
+    }
+
+    // 21. search_procedures (read-only, retryable)
+    pub fn search_procedures(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_procedures_payload(params)?;
+        self.call_tool("search_procedures", payload)
+    }
+
+    // 22. get_procedure (read-only, retryable)
+    pub fn get_procedure(&self, code_or_slug: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        if !is_valid_procedure_code_or_slug(code_or_slug) {
+            return Err(DosLawError::Validation(format!(
+                "MCP get_procedure requires a valid procedure code or slug, got {code_or_slug:?}"
+            )));
+        }
+        let clean = code_or_slug.trim();
+        let mut obj = BTreeMap::new();
+        obj.insert("code_or_slug".to_string(), JsonValue::from(clean));
+        if let Some(raw_date) = as_of_date {
+            let date = validate_iso_date(raw_date, "as_of_date")?;
+            obj.insert("as_of_date".to_string(), JsonValue::from(date));
+        }
+        self.call_tool("get_procedure", JsonValue::Object(obj))
     }
 }
 
