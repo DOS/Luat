@@ -2683,7 +2683,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   // (for safeguards, carry negation across `or`/`hoặc` so `not generally known or publicly available` stays negated)
   const splitRe = isSafeguard
     ? /(?:[,;:()]|\b(?:and|but|then|shall|must|will|va|nhung|thi|phai|can)\b)/i
-    : /(?:[,;:()]|\b(?:and|or|but|then|shall|must|will|va|hoac|nhung|thi|phai|can)\b)/i;
+    : /(?:[,;:()]|\b(?:and|or|but|then|(?:shall|must|will)(?!\s+not\b)|va|hoac|nhung|thi|phai|can)\b)/i;
   const segment = protectedBefore.split(splitRe).at(-1) ?? "";
   if (
     (segment.includes("khong_phai") || segment.includes("khong_can")) &&
@@ -2824,7 +2824,18 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         if (interveningWords <= maxWords) {
           return true;
         }
-      } else if (STRICT_NEGATION_BRIDGE_RE.test(between)) {
+      } else if (
+        STRICT_NEGATION_BRIDGE_RE.test(between) ||
+        (marker === "not " &&
+          /\b(?:shall|may|must|will)\s+$/i.test(cleanedSegment.slice(0, idx)) &&
+          /^(?:be\s+)?[a-z]+(?:\s+[a-z]+){0,4}$/i.test(between) &&
+          !/\b(?:liable|responsible|required|obligated|obliged|if|unless|except|until|when|where|because|as|since|so)\b/i.test(
+            between
+          )) ||
+        (marker === "khong " &&
+          /^duoc\s+[a-z]+(?:\s+[a-z]+){0,4}$/i.test(between) &&
+          !/\b(?:neu|vi|boi|tru|khi)\b/i.test(between))
+      ) {
         return true;
       }
     }

@@ -114,7 +114,10 @@
         "unless_any_phrases": [
           "public domain",
           "publicly available",
+          "publicly known",
+          "generally available to the public",
           "independently developed",
+          "developed independently",
           "required by law to be disclosed",
           "compelled by law",
           "required by court order",
@@ -123,7 +126,9 @@
           "compelled by court order",
           "compelled by law or court order",
           "phổ biến công khai",
+          "công bố công khai",
           "độc lập phát triển",
+          "phát triển độc lập",
           "tiết lộ theo yêu cầu của cơ quan nhà nước",
           "ngoại trừ thông tin đã công khai"
         ],
@@ -265,6 +270,11 @@
           "unilaterally modify pricing",
           "đơn phương thay đổi giá",
           "sửa đổi điều khoản bất kỳ lúc nào mà không cần thông báo"
+        ],
+        "trigger_clause_all_groups": [
+          ["modify", "change", "amend", "thay đổi", "điều chỉnh", "sửa đổi"],
+          ["terms", "pricing", "fees", "điều khoản", "giá", "phí"],
+          ["without notice", "without prior notice", "unilaterally", "đơn phương", "không cần thông báo"]
         ],
         "unless_any_phrases": [
           "and mutual written agreement",
@@ -705,7 +715,21 @@
           "exclusive of withholding tax",
           "không khấu trừ bất kỳ khoản thuế nào",
           "bên mua chịu toàn bộ thuế nhà thầu",
-          "giá chưa bao gồm thuế nhà thầu"
+          "giá chưa bao gồm thuế nhà thầu",
+          "chưa bao gồm thuế nhà thầu",
+          "không bao gồm thuế nhà thầu"
+        ],
+        "trigger_clause_all_groups": [
+          ["thuế nhà thầu"],
+          [
+            "do bên a chịu",
+            "do bên mua chịu",
+            "do khách hàng chịu",
+            "do bên sử dụng chịu",
+            "bên a chịu",
+            "bên mua chịu",
+            "khách hàng chịu"
+          ]
         ],
         "unless_any_phrases": [
           "inclusive of foreign contractor tax",

@@ -1459,6 +1459,70 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
+    // Unilateral terms/pricing modification trigger groups & modal-prohibition negation
+    for (const unilateralRisk of [
+      "Provider may modify these terms at any time without prior notice.",
+      "Nhà cung cấp có quyền đơn phương điều chỉnh giá.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(unilateralRisk, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification"),
+        `Expected unilateral modification trigger for: ${unilateralRisk}`
+      );
+    }
+    assert.equal(
+      evaluatePlaybook(
+        "Provider may not change fees at its sole discretion without notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Disputes shall not be submitted to any foreign court.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Disputes shall not be submitted to Vietnam courts, but to the courts of Singapore.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
+    );
+    // Additional Vietnamese FCT payer-bears / exclusive-of-FCT wording
+    for (const vnFctRisk of [
+      "Giá hợp đồng chưa bao gồm thuế nhà thầu.",
+      "Giá không bao gồm thuế nhà thầu.",
+      "Thuế nhà thầu do Bên A chịu.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(vnFctRisk, presetPlaybook, {
+          lang: "vi",
+          categories: ["fct_tax"],
+        }).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax"),
+        `Expected FCT gross-up trigger for: ${vnFctRisk}`
+      );
+    }
+    // Additional NDA carve-out phrasings (`công bố công khai`, `phát triển độc lập`, `publicly known`, `developed independently`)
+    for (const ndaCarveOut of [
+      "Thông tin mật không bao gồm thông tin đã được công bố công khai hoặc do Bên Nhận phát triển độc lập.",
+      "Confidential Information excludes information that is publicly known or developed independently.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(ndaCarveOut, presetPlaybook, {
+          lang: "en",
+          categories: ["nda"],
+        }).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+        false,
+        `Expected NDA carve-out to satisfy nda-missing-standard-exclusions: ${ndaCarveOut}`
+      );
+    }
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(
