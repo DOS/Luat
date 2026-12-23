@@ -1515,6 +1515,96 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected qualified renewal notice to pass: ${qualifiedNotice}`
       );
     }
+    // Unrelated trailing prohibition & permissive/non-ban `not be` gaps must NOT hide TIA
+    for (const mustFlagTia of [
+      "Personal data may be transferred overseas, but resale is prohibited.",
+      "Provider shall not be restricted from transferring personal data outside Vietnam.",
+      "Personal data will not be encrypted when transferred overseas.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(mustFlagTia, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger for: ${mustFlagTia}`
+      );
+    }
+    // `or if ... then 20%`, `while repeated breaches attract 20%`, and `phạt Bên B số tiền bằng 20%`
+    for (const extraPenalty of [
+      "A penalty of 5% of the contract value applies, or if the delay exceeds 30 days then 20%.",
+      "A penalty of 5% for the first breach, while repeated breaches attract 20%.",
+      "Bên A có quyền phạt Bên B số tiền bằng 20% giá trị hợp đồng.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(extraPenalty, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for: ${extraPenalty}`
+      );
+    }
+    // `Neither party will be liable` and `excluding all indirect and consequential damages` pass
+    for (const extraProtective of [
+      "Neither party will be liable for all indirect and consequential damages.",
+      "Provider's liability is limited to direct damages, excluding all indirect and consequential damages.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(extraProtective, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected protective clause to pass: ${extraProtective}`
+      );
+    }
+    // Next-sentence breach termination notice must NOT satisfy auto-renewal opt-out
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews. Either party may give notice of termination for any material breach uncured after 30 days.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    // NDA `return and destroy` / `trả lại hoặc tiêu hủy` + month-based renewal notice (`three (3) months`, `03 tháng`), while `successive 3 months` still flags
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall return and destroy all Confidential Information upon termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên Tiếp Nhận phải trả lại hoặc tiêu hủy toàn bộ Thông Tin Mật khi chấm dứt Hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews unless either party gives three (3) months' prior written notice of non-renewal.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Hợp đồng tự động gia hạn trừ khi một bên gửi thông báo bằng văn bản không gia hạn trước ít nhất 03 tháng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews for successive 3 months unless terminated by written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

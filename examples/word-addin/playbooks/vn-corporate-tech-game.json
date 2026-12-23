@@ -45,9 +45,14 @@
         "unless_any_phrases": [
           "return or destroy",
           "return or securely destroy",
+          "return and destroy",
+          "return and securely destroy",
           "destroy all copies",
           "hoàn trả hoặc tiêu hủy",
           "hoàn trả hoặc tiêu hủy an toàn",
+          "hoàn trả và tiêu hủy",
+          "trả lại hoặc tiêu hủy",
+          "trả lại và tiêu hủy",
           "tiêu hủy toàn bộ bản sao",
           "xóa bỏ toàn bộ thông tin mật"
         ]
@@ -339,7 +344,19 @@
             "120 ngày",
             "120 (một trăm hai mươi) ngày",
             "180 ngày",
-            "180 (một trăm tám mươi) ngày"
+            "180 (một trăm tám mươi) ngày",
+            "1 month",
+            "2 months",
+            "3 months",
+            "6 months",
+            "1 tháng",
+            "01 tháng",
+            "2 tháng",
+            "02 tháng",
+            "3 tháng",
+            "03 tháng",
+            "6 tháng",
+            "06 tháng"
           ]
         ]
       },

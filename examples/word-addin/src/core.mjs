@@ -1788,15 +1788,15 @@ function normalizePlaybookString(value) {
     .toLowerCase()
     .replace(VN_TONE_VARIANT_RE, (m) => VN_TONE_CANONICAL_MAP[m] ?? m)
     .replace(
-      /(?<![\p{L}\p{N}])(\d{1,3})\s*\([\p{L}\s-]{2,32}\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
+      /(?<![\p{L}\p{N}])(\d{1,3})\s*\([\p{L}\s-]{2,32}\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?|giờ|ngày|tháng)(?![\p{L}\p{N}]))/giu,
       "$1 "
     )
     .replace(
-      /(?<![\p{L}\p{N}])(?:(?:one\s+hundred\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|một\s+trăm(?:\s+(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi)?|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?)\s*\((\d{1,3})\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
+      /(?<![\p{L}\p{N}])(?:(?:one\s+hundred\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|một\s+trăm(?:\s+(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi)?|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?|một|hai|ba|bốn|năm|sáu|bảy|tám|chín)\s*\(0?(\d{1,3})\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?|giờ|ngày|tháng)(?![\p{L}\p{N}]))/giu,
       "$1 "
     )
     .replace(
-      /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?)(?![\p{L}\p{N}])/giu,
+      /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
     .replace(
@@ -1936,7 +1936,7 @@ const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with(?:\s+a)?|subject\s+to(?:\s+a)?|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|cap\s+of|(?:(?:which\s+)?shall\s+)?(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
-  /^(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
+  /^(?:(?:or|hoac|while|whereas|but|nhung)\s+)?(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+|(?:repeated|subsequent|further|material|continued|other)\s+[^,;:.]{1,40}\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,64}$/i;
 
@@ -1953,7 +1953,7 @@ const PERIOD_DELAY_CONTEXT_RE =
   /\b(?:delay|late|overdue|default|breach|cham(?!\s+nhat)|tre|vi\s+pham)\b/i;
 
 const BARE_PHAT_BEFORE_PCT_RE =
-  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
+  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:một\s+)?(?:khoản|số)\s+tiền\s+)?(?:(?:tối\s+đa|đến|tới|bằng|tương\s+đương|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
@@ -2200,7 +2200,7 @@ const NDA_PROHIBITION_BEFORE_EXCLUSION_RE =
   /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not|khong\s+duoc)\s+(?:make|disclose|release|publish|reveal|lam|tiet\s+lo|cong\s+bo)\b/i;
 
 const LIABILITY_EXCLUSION_LIST_RE =
-  /\b(?:neither\s+party\s+(?:shall\s+be|is)\s+liable|in\s+no\s+event\s+shall\s+[^;]{0,30}\bbe\s+liable|under\s+no\s+circumstances\s+shall\s+[^;]{0,30}\bbe\s+liable|shall\s+not\s+be\s+liable\s+for|khong\s+chiu\s+trach\s+nhiem)\b/i;
+  /\b(?:neither\s+party\s+(?:shall\s+be|will\s+be|is)\s+liable|in\s+no\s+event\s+shall\s+[^;]{0,30}\bbe\s+liable|under\s+no\s+circumstances\s+shall\s+[^;]{0,30}\bbe\s+liable|shall\s+not\s+be\s+liable\s+for|khong\s+chiu\s+trach\s+nhiem)\b/i;
 
 const LIABILITY_AFFIRMATIVE_RESET_RE =
   /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem|(?:and|va)\s+(?:has|have|shall|will|must|agrees|phai|se|co|(?:(?:its|their|the|such|all|total)\s+)*(?:liability|trach\s+nhiem)))\b/i;
@@ -2226,7 +2226,7 @@ function isNegatedAt(
     const matchedDurFolded = foldVietnameseDiacritics(
       haystack.slice(matchIdx, matchIdx + matchLen)
     );
-    if (/\b(?:days|ngay)\b/i.test(matchedDurFolded)) {
+    if (/\b(?:days?|months?|ngay|thang)\b/i.test(matchedDurFolded)) {
       const beforeDur = foldVietnameseDiacritics(
         haystack.slice(Math.max(0, matchIdx - 24), matchIdx)
       );
@@ -2352,7 +2352,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
           .split(/(?:[,;.]|\b(?:and|but|however|while|whereas|va|nhung|con)\b)/i)
           .at(-1) ?? "";
       if (
-        /\b(?:disclaims?|excludes?|waives?|loai\s+tru)(?:\s+(?:any|all|moi))?(?:\s+(?:liability|trach\s+nhiem))?(?:\s+(?:for|doi\s+voi|ve|cho))?\s*$/i.test(
+        /\b(?:disclaims?|disclaiming|excludes?|excluding|waives?|waiving|loai\s+tru)(?:\s+(?:any|all|moi))?(?:\s+(?:liability|trach\s+nhiem))?(?:\s+(?:for|doi\s+voi|ve|cho))?\s*$/i.test(
           directExclSeg
         )
       ) {
@@ -2430,10 +2430,13 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
       matchedSliceFolded
     );
+    const afterTopicDirect =
+      afterTopic
+        .split(/(?:,|\b(?:and|but|however|while|whereas|va|nhung|con|tuy\s+nhien)\b)/i)[0] ?? "";
     if (
       isTransferTrigger &&
       /\b(?:is\s+(?:strictly\s+)?prohibited|is\s+not\s+permitted|bi\s+cam|khong\s+duoc\s+phep)\b/.test(
-        afterTopic
+        afterTopicDirect
       )
     ) {
       return true;
@@ -2451,6 +2454,17 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
             between
           )
         ) {
+          continue;
+        }
+        if (marker.endsWith(" not be") || marker.endsWith(" shall be") || marker.endsWith(" may be") || marker.endsWith(" will be")) {
+          if (
+            between === "" ||
+            /^(?:directly|indirectly|lawfully|ever|further|externally|automatically|routinely|subsequently|intentionally|knowingly)$/i.test(
+              between
+            )
+          ) {
+            return true;
+          }
           continue;
         }
         const interveningWords = between ? between.split(/\s+/).length : 0;
@@ -3578,8 +3592,21 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           ) {
             const nextClause = clauses[trigger.idx + 1];
             const nextCoHits = matchClauseGroups(nextClause);
-            if (
+            const isRenewalSpecificNext =
               nextCoHits.length > 0 &&
+              (new Set([
+                "non-renewal",
+                "opt out",
+                "opt-out",
+                "not to renew",
+                "từ chối gia hạn",
+                "không gia hạn",
+              ]).has(nextCoHits[1]) ||
+                /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
+                  nextClause.folded
+                ));
+            if (
+              isRenewalSpecificNext &&
               nextCoHits[1] !== "unless" &&
               nextCoHits[1] !== "trừ khi" &&
               !isProviderOnlyRenewalOptOut(nextClause.folded)
