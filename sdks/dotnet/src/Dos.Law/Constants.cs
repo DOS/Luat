@@ -29,6 +29,9 @@ public static class LawConstants
     /// <summary>Canonical official Supreme People's Court Án lệ portal URL prefix.</summary>
     public const string AnleSourceUrlPrefix = "https://anle.toaan.gov.vn/";
 
+    /// <summary>Canonical official National Public Service Portal (DVCQG) URL prefix.</summary>
+    public const string DvcqgSourceUrlPrefix = "https://dichvucong.gov.vn/";
+
     /// <summary>Maximum allowed trimmed length for the optional <c>q</c> search parameter on <c>GET /catalog</c>.</summary>
     public const int CatalogQueryMaxLength = 160;
 
@@ -498,6 +501,30 @@ public static class LawConstants
     [
         "search_hs_codes",
         "get_hs_tariff",
+    ]);
+
+    /// <summary>All 3 canonical Vietnamese Administrative Procedure (TTHC) execution level values.</summary>
+    public static IReadOnlyList<string> ProcedureLevels { get; } = Array.AsReadOnly(
+    [
+        ProcedureLevel.Ministry,
+        ProcedureLevel.Province,
+        ProcedureLevel.Ward,
+    ]);
+
+    /// <summary>All 4 canonical Administrative Procedure legal-basis drift alert severity values.</summary>
+    public static IReadOnlyList<string> ProcedureDriftSeverities { get; } = Array.AsReadOnly(
+    [
+        ProcedureDriftSeverity.Expired,
+        ProcedureDriftSeverity.PartiallyRepealed,
+        ProcedureDriftSeverity.Amended,
+        ProcedureDriftSeverity.NotYetEffective,
+    ]);
+
+    /// <summary>Canonical MCP tool names for Administrative Procedures (TTHC) lookups.</summary>
+    public static IReadOnlyList<string> ProcedureMcpToolNames { get; } = Array.AsReadOnly(
+    [
+        "search_procedures",
+        "get_procedure",
     ]);
 }
 
@@ -1673,4 +1700,33 @@ public static class HsTariffCurrency
 
     /// <summary>United States Dollar (<c>USD</c>).</summary>
     public const string Usd = "USD";
+}
+
+/// <summary>Canonical Vietnamese Administrative Procedure (TTHC) execution level constants (3 values).</summary>
+public static class ProcedureLevel
+{
+    /// <summary>Ministry / ministerial-level agency (<c>ministry</c>).</summary>
+    public const string Ministry = "ministry";
+
+    /// <summary>Provincial / municipal level (<c>province</c>).</summary>
+    public const string Province = "province";
+
+    /// <summary>Commune / ward level (<c>ward</c>).</summary>
+    public const string Ward = "ward";
+}
+
+/// <summary>Canonical Administrative Procedure legal-basis drift alert severity constants (4 values).</summary>
+public static class ProcedureDriftSeverity
+{
+    /// <summary>Cited statutory legal basis has expired or been repealed (<c>expired</c>).</summary>
+    public const string Expired = "expired";
+
+    /// <summary>Cited statutory legal basis has been partially repealed (<c>partially_repealed</c>).</summary>
+    public const string PartiallyRepealed = "partially_repealed";
+
+    /// <summary>Cited statutory legal basis has been amended (<c>amended</c>).</summary>
+    public const string Amended = "amended";
+
+    /// <summary>Cited statutory legal basis is not yet effective (<c>not_yet_effective</c>).</summary>
+    public const string NotYetEffective = "not_yet_effective";
 }

@@ -24,6 +24,7 @@ runner.RunAsync("TestCaseLawRestMcpAndValidationAsync", TestCaseLawRestMcpAndVal
 runner.RunAsync("TestTemplatesRestMcpAndValidationAsync", TestTemplatesRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCatalogQueryAndDegradedFlagAsync", TestCatalogQueryAndDegradedFlagAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestHsTariffRestMcpAndValidationAsync", TestHsTariffRestMcpAndValidationAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestProceduresRestMcpAndValidationAsync", TestProceduresRestMcpAndValidationAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -3298,6 +3299,342 @@ static async Task TestHsTariffRestMcpAndValidationAsync()
     await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetHsTariffAsync((GetHsTariffMcpInput)null!));
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetHsTariffAsync("8517A"));
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetHsTariffAsync(new GetHsTariffMcpInput { HsCode = "8517", CifValue = 100, Currency = "USD" }));
+}
+
+static async Task TestProceduresRestMcpAndValidationAsync()
+{
+    // 1. Constants parity
+    Assert.Equal("https://dichvucong.gov.vn/", LawConstants.DvcqgSourceUrlPrefix, "DvcqgSourceUrlPrefix");
+    Assert.True(
+        LawConstants.ProcedureLevels.SequenceEqual(["ministry", "province", "ward"]),
+        "ProcedureLevels exact order");
+    Assert.True(
+        LawConstants.ProcedureDriftSeverities.SequenceEqual(["expired", "partially_repealed", "amended", "not_yet_effective"]),
+        "ProcedureDriftSeverities exact order");
+    Assert.True(
+        LawConstants.ProcedureMcpToolNames.SequenceEqual(["search_procedures", "get_procedure"]),
+        "ProcedureMcpToolNames exact order");
+
+    // 2. Strict ProcedureCodeOrSlug validator
+    Assert.True(CanonicalUri.IsValidProcedureCodeOrSlug("1.002044"), "numeric dotted code");
+    Assert.True(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043.H26"), "code with suffix");
+    Assert.True(CanonicalUri.IsValidProcedureCodeOrSlug("  2.002043.H26  "), "trimmed valid code");
+    Assert.True(CanonicalUri.IsValidProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"), "canonical slug");
+    Assert.True(CanonicalUri.IsValidProcedureCodeOrSlug(new string('a', 200)), "200-char max slug");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug(null), "null code");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug(""), "empty code");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("   "), "blank code");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("."), "single dot rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug(".."), "double dot rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("..."), "triple dot rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("---"), "hyphens-only rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("___"), "underscores-only rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("1..002044"), "embedded double dot rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043/extra"), "slash rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043\\extra"), "backslash rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("1.002044\n"), "newline rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("1.002044\t"), "tab rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("thủ-tục-01"), "non-ASCII rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug(new string('a', 201)), "201-char slug rejected");
+
+    // 3. Strict DVCQG source URL validator
+    Assert.True(
+        CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"),
+        "valid DVCQG detail URL");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl(null), "null DVCQG URL");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl(""), "empty DVCQG URL");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), "HTTP DVCQG URL rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn.evil.com/p/home"), "suffix hijack rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://evil.com/https://dichvucong.gov.vn/"), "prefix hijack rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), "userinfo rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn:8443/p/home"), "non-443 port rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home\n"), "newline in URL rejected");
+    Assert.False(CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home path"), "space in URL rejected");
+
+    const string procId = "01950000-0000-7000-8000-000000000601";
+    const string basisId = "01950000-0000-7000-8000-000000000611";
+    const string attachId = "01950000-0000-7000-8000-000000000621";
+
+    var searchJson = $$"""
+        {
+          "items": [
+            {
+              "id": "{{procId}}",
+              "dvcqg_id": "1002044",
+              "procedure_code": "1.002044",
+              "slug": "1-002044-dang-ky-thanh-lap-cong-ty-tnhh",
+              "name": "Đăng ký thành lập công ty trách nhiệm hữu hạn",
+              "formality_type": "TTHC được luật giao quy định chi tiết",
+              "state": "published",
+              "decision_number": "1322/QĐ-BKHĐT",
+              "decision_date": "2024-06-10",
+              "publication_date": "2024-06-12",
+              "promulgating_agency_code": "G12",
+              "promulgating_agency_name": "Bộ Tài chính",
+              "executing_agencies": "Sở Tài chính",
+              "is_ministry": false,
+              "is_province": true,
+              "is_ward": false,
+              "is_other_agency": false,
+              "is_full_process": true,
+              "is_non_territorial": false,
+              "is_offline_only": false,
+              "categories": ["Thành lập và hoạt động của doanh nghiệp"],
+              "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+              "source_updated_at": "2026-12-20T08:00:00Z",
+              "legal_basis_count": 2,
+              "linked_legal_basis_count": 1,
+              "has_drift_alert": true
+            }
+          ],
+          "pagination": {
+            "page": 1,
+            "page_size": 20,
+            "total_items": 1,
+            "total_pages": 1
+          },
+          "filters": {
+            "q": "đăng ký doanh nghiệp",
+            "level": "province",
+            "agency_code": "G12",
+            "category": "Thành lập và hoạt động của doanh nghiệp",
+            "full_process": true
+          }
+        }
+        """;
+
+    var detailJson = $$"""
+        {
+          "id": "{{procId}}",
+          "dvcqg_id": "1002044",
+          "procedure_code": "1.002044",
+          "slug": "1-002044-dang-ky-thanh-lap-cong-ty-tnhh",
+          "name": "Đăng ký thành lập công ty trách nhiệm hữu hạn",
+          "formality_type": "TTHC được luật giao quy định chi tiết",
+          "state": "published",
+          "decision_number": "1322/QĐ-BKHĐT",
+          "decision_date": "2024-06-10",
+          "publication_date": "2024-06-12",
+          "promulgating_agency_code": "G12",
+          "promulgating_agency_name": "Bộ Tài chính",
+          "executing_agencies": "Sở Tài chính",
+          "is_ministry": false,
+          "is_province": true,
+          "is_ward": false,
+          "is_other_agency": false,
+          "is_full_process": true,
+          "is_non_territorial": false,
+          "is_offline_only": false,
+          "categories": ["Thành lập và hoạt động của doanh nghiệp"],
+          "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+          "source_updated_at": "2026-12-20T08:00:00Z",
+          "legal_basis_count": 1,
+          "linked_legal_basis_count": 1,
+          "has_drift_alert": true,
+          "executing_agencies_details": [{"id": "ag-1", "code": "G12", "name": "Sở Tài chính"}],
+          "categories_details": [{"id": "cat-1", "code": "DN", "name": "Thành lập và hoạt động của doanh nghiệp"}],
+          "subject_types": [{"id": "sub-1", "code": "ORG", "name": "Doanh nghiệp"}],
+          "results": [{"id": "res-1", "code": "ERC", "name": "Giấy chứng nhận đăng ký doanh nghiệp"}],
+          "execution_methods": [
+            {
+              "submission_method": "Trực tuyến",
+              "processing_time": 3,
+              "processing_time_unit": "Ngày làm việc",
+              "description": "Nộp hồ sơ qua Cổng thông tin quốc gia về đăng ký doanh nghiệp",
+              "fees": [{"type": "Lệ phí", "value": 0, "currency_name": "Đồng", "description": "Miễn lệ phí đăng ký trực tuyến"}]
+            }
+          ],
+          "execution_steps": [
+            {"step_order": 1, "name": "Nộp hồ sơ", "description": "Người nộp hồ sơ kê khai thông tin trực tuyến."}
+          ],
+          "execution_cases": [
+            {
+              "name": "Trường hợp thông thường",
+              "profile_components": [
+                {
+                  "profile_component_id": "pc-1",
+                  "code": "PHU_LUC_I_2",
+                  "name": "Giấy đề nghị đăng ký doanh nghiệp",
+                  "original_qty": 1,
+                  "copy_qty": 0,
+                  "required": true,
+                  "attachments": [{"id": "file-1", "file_name": "phu-luc-i-2.docx"}]
+                }
+              ]
+            }
+          ],
+          "requirements_and_conditions": "Doanh nghiệp có ngành nghề kinh doanh không bị cấm.",
+          "legal_bases": [
+            {
+              "id": "{{basisId}}",
+              "raw_code": "01/2021/NĐ-CP",
+              "doc_number": "01/2021/NĐ-CP",
+              "title": "Nghị định về đăng ký doanh nghiệp",
+              "ordinal": 0,
+              "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+              "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
+              "effectiveness_status": "amended",
+              "is_partially_repealed": false,
+              "drift_alert": true,
+              "drift_severity": "amended",
+              "drift_message": "Văn bản căn cứ pháp lý đã được sửa đổi, bổ sung."
+            }
+          ],
+          "attachments": [
+            {
+              "id": "{{attachId}}",
+              "dvcqg_file_id": "file-1",
+              "file_name": "phu-luc-i-2.docx",
+              "component_name": "Giấy đề nghị đăng ký doanh nghiệp",
+              "case_name": "Trường hợp thông thường",
+              "storage_uri": null,
+              "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "byte_size": 24576,
+              "ordinal": 0
+            }
+          ],
+          "as_of_date": "2026-12-20",
+          "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        }
+        """;
+
+    var capturedRest = new ConcurrentQueue<CapturedServerRequest>();
+    await using var restServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedRest.Enqueue(req);
+        if (req.Method == "GET" && req.Path == "/v1/law/procedures")
+        {
+            return (200, searchJson, []);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/procedures/1.002044")
+        {
+            return (200, detailJson, []);
+        }
+
+        return (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = restServer.BaseUrl + "/v1/law",
+        MaxRetries = 0,
+    });
+
+    // 4. REST SearchProceduresAsync
+    var searchRes = await client.SearchProceduresAsync(new ProcedureSearchQuery
+    {
+        Q = "  đăng ký doanh nghiệp  ",
+        Level = "PROVINCE",
+        AgencyCode = "G12",
+        Category = "Thành lập và hoạt động của doanh nghiệp",
+        FullProcess = true,
+        Page = 1,
+        PageSize = 20,
+    });
+    Assert.Equal(1, searchRes.Items.Count, "searchRes.Items.Count");
+    Assert.Equal("1.002044", searchRes.Items[0].ProcedureCode, "ProcedureCode");
+    Assert.True(searchRes.Items[0].HasDriftAlert, "HasDriftAlert");
+    Assert.Equal(1, searchRes.Pagination.TotalItems, "TotalItems");
+    Assert.Equal("province", searchRes.Filters.Level, "Filters.Level");
+
+    var firstRestReq = capturedRest.ToArray()[0];
+    Assert.True(firstRestReq.RawQuery.Contains("level=province", StringComparison.Ordinal), "level query normalized");
+    Assert.True(firstRestReq.RawQuery.Contains("full_process=true", StringComparison.Ordinal), "full_process query param");
+    Assert.True(firstRestReq.RawQuery.Contains("page_size=20", StringComparison.Ordinal), "page_size query param");
+
+    // Empty query allowed
+    var emptySearch = await client.SearchProceduresAsync();
+    Assert.Equal(1, emptySearch.Items.Count, "empty SearchProceduresAsync");
+
+    // 5. REST GetProcedureAsync (both overloads)
+    var detail1 = await client.GetProcedureAsync("  1.002044  ", asOfDate: "2026-12-20");
+    Assert.Equal("1.002044", detail1.ProcedureCode, "detail1.ProcedureCode");
+    Assert.Equal("2026-12-20", detail1.AsOfDate, "detail1.AsOfDate");
+    Assert.Equal(1, detail1.LegalBases.Count, "detail1.LegalBases.Count");
+    Assert.Equal(ProcedureDriftSeverity.Amended, detail1.LegalBases[0].DriftSeverity, "DriftSeverity");
+    Assert.Equal(1, detail1.Attachments.Count, "detail1.Attachments.Count");
+    Assert.Equal(1, detail1.ExecutionMethods.Count, "detail1.ExecutionMethods.Count");
+    Assert.Equal(1, detail1.ExecutionSteps.Count, "detail1.ExecutionSteps.Count");
+    Assert.Equal(1, detail1.ExecutionCases.Count, "detail1.ExecutionCases.Count");
+
+    var detail2 = await client.GetProcedureAsync(new GetProcedureRequest { CodeOrSlug = "1.002044" });
+    Assert.Equal(procId, detail2.Id, "detail2.Id");
+
+    // 6. MCP search_procedures & get_procedure
+    var calledTools = new ConcurrentQueue<string>();
+    await using var mcpServer = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-proc-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+            var payload = name == "search_procedures" ? searchJson : detailJson;
+            return (200, $$"""
+                {
+                  "jsonrpc":"2.0","id":{{id}},
+                  "result":{
+                    "content":[{"type":"text","text":"ok"}],
+                    "structuredContent":{{payload}}
+                  }
+                }
+                """, []);
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = mcpServer.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+    await mcp.InitializeAsync();
+
+    var mcpSearchRes = await mcp.SearchProceduresAsync(new ProcedureSearchQuery { Level = ProcedureLevel.Province, Page = 1, PageSize = 20 });
+    Assert.Equal(1, mcpSearchRes.DeserializeStructured<ProcedureSearchResponse>().Items.Count, "MCP search_procedures items");
+
+    var mcpDetailRes = await mcp.GetProcedureAsync(new GetProcedureRequest { CodeOrSlug = "1.002044", AsOfDate = "2026-12-20" });
+    Assert.Equal("1.002044", mcpDetailRes.DeserializeStructured<ProcedureDetail>().ProcedureCode, "MCP get_procedure code");
+
+    var mcpDetailStrRes = await mcp.GetProcedureAsync("1.002044");
+    Assert.Equal(procId, mcpDetailStrRes.DeserializeStructured<ProcedureDetail>().Id, "MCP get_procedure string overload");
+
+    Assert.True(calledTools.ToArray().SequenceEqual(["search_procedures", "get_procedure", "get_procedure"]), "MCP tool names");
+
+    // 7. Strict client-side validation guards (REST & MCP)
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { Q = new string('a', 201) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { Level = "district" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { AgencyCode = new string('A', 65) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { Category = new string('c', 201) }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { Page = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { Page = 1001 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { PageSize = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchProceduresAsync(new ProcedureSearchQuery { PageSize = 51 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetProcedureAsync(".."));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetProcedureAsync("2.002043/extra"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetProcedureAsync("1.002044", asOfDate: "2026-13-01"));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetProcedureAsync((GetProcedureRequest)null!));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => mcp.SearchProceduresAsync(new ProcedureSearchQuery { PageSize = 51 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetProcedureAsync("..."));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetProcedureAsync((GetProcedureRequest)null!));
 }
 
 internal sealed class TestRunner

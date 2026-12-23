@@ -135,6 +135,7 @@ public final class ConformanceMain {
         boolean curatedDocxAdvertised = Boolean.TRUE.equals(cfg.get("enableCuratedDocx"));
         boolean catalogQueryAdvertised = Boolean.TRUE.equals(cfg.get("enableCatalogQuery"));
         boolean hsTariffAdvertised = Boolean.TRUE.equals(cfg.get("enableHsTariff"));
+        boolean proceduresAdvertised = Boolean.TRUE.equals(cfg.get("enableProcedures"));
 
         if (modes.contains("all") || modes.contains("mcp")) {
             String mcpEndpoint = Json.asString(cfg.get("mcpEndpoint"));
@@ -151,7 +152,8 @@ public final class ConformanceMain {
                     regulatoryImpactAdvertised,
                     caseLawAdvertised,
                     templatesAdvertised,
-                    hsTariffAdvertised
+                    hsTariffAdvertised,
+                    proceduresAdvertised
                 );
                 if (mcpRes.tools != null) {
                     output.put("mcpTools", mcpRes.tools);
@@ -170,6 +172,9 @@ public final class ConformanceMain {
                 }
                 if (mcpRes.hsTariffAdvertised) {
                     hsTariffAdvertised = true;
+                }
+                if (mcpRes.proceduresAdvertised) {
+                    proceduresAdvertised = true;
                 }
             } else if (!modes.contains("all")) {
                 rep.check(false, "mcp mode requested without mcpEndpoint input");
@@ -191,7 +196,8 @@ public final class ConformanceMain {
                     templatesAdvertised,
                     curatedDocxAdvertised,
                     catalogQueryAdvertised,
-                    hsTariffAdvertised
+                    hsTariffAdvertised,
+                    proceduresAdvertised
                 );
                 if (routes != null) {
                     output.put("restRoutes", routes);
@@ -476,6 +482,41 @@ public final class ConformanceMain {
             "HS_TARIFF_CURRENCIES diverged: got " + LawConstants.HS_TARIFF_CURRENCIES);
         rep.check(LawConstants.HS_MCP_TOOL_NAMES.equals(List.of("search_hs_codes", "get_hs_tariff")),
             "HS_MCP_TOOL_NAMES diverged: got " + LawConstants.HS_MCP_TOOL_NAMES);
+
+        rep.check("https://dichvucong.gov.vn/".equals(LawConstants.DVCQG_SOURCE_URL_PREFIX),
+            "DVCQG_SOURCE_URL_PREFIX = '" + LawConstants.DVCQG_SOURCE_URL_PREFIX + "'");
+        String wantDvcqgPrefix = Json.asString(want.get("dvcqgSourceUrlPrefix"));
+        if (wantDvcqgPrefix != null && !wantDvcqgPrefix.isEmpty()) {
+            rep.check(LawConstants.DVCQG_SOURCE_URL_PREFIX.equals(wantDvcqgPrefix),
+                "DVCQG_SOURCE_URL_PREFIX diverged from expectation");
+        }
+
+        List<String> canonicalProcLevels = List.of("ministry", "province", "ward");
+        rep.check(LawConstants.PROCEDURE_LEVELS.equals(canonicalProcLevels),
+            "PROCEDURE_LEVELS diverged: got " + LawConstants.PROCEDURE_LEVELS);
+        List<String> wantProcLevels = toStringList(Json.asArray(want.get("procedureLevels")));
+        if (!wantProcLevels.isEmpty()) {
+            rep.check(LawConstants.PROCEDURE_LEVELS.equals(wantProcLevels),
+                "PROCEDURE_LEVELS diverged from expectation");
+        }
+
+        List<String> canonicalProcDriftSeverities = List.of("expired", "partially_repealed", "amended", "not_yet_effective");
+        rep.check(LawConstants.PROCEDURE_DRIFT_SEVERITIES.equals(canonicalProcDriftSeverities),
+            "PROCEDURE_DRIFT_SEVERITIES diverged: got " + LawConstants.PROCEDURE_DRIFT_SEVERITIES);
+        List<String> wantProcDriftSeverities = toStringList(Json.asArray(want.get("procedureDriftSeverities")));
+        if (!wantProcDriftSeverities.isEmpty()) {
+            rep.check(LawConstants.PROCEDURE_DRIFT_SEVERITIES.equals(wantProcDriftSeverities),
+                "PROCEDURE_DRIFT_SEVERITIES diverged from expectation");
+        }
+
+        List<String> canonicalProcMcpTools = List.of("search_procedures", "get_procedure");
+        rep.check(LawConstants.PROCEDURE_MCP_TOOL_NAMES.equals(canonicalProcMcpTools),
+            "PROCEDURE_MCP_TOOL_NAMES diverged: got " + LawConstants.PROCEDURE_MCP_TOOL_NAMES);
+        List<String> wantProcMcpTools = toStringList(Json.asArray(want.get("procedureMcpToolNames")));
+        if (!wantProcMcpTools.isEmpty()) {
+            rep.check(LawConstants.PROCEDURE_MCP_TOOL_NAMES.equals(wantProcMcpTools),
+                "PROCEDURE_MCP_TOOL_NAMES diverged from expectation");
+        }
     }
 
     private static int verifyUris(Reporter rep, List<Object> vectors) {
@@ -646,6 +687,21 @@ public final class ConformanceMain {
         rep.check(!CanonicalUri.isSafeHsSourceUrl("javascript:alert(1)"), "isSafeHsSourceUrl rejects javascript:");
         rep.check(!CanonicalUri.isSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "isSafeHsSourceUrl rejects userinfo");
 
+        // Golden Administrative Procedures (TTHC) validator checks (DOS/DOS.AI#11643)
+        rep.check(CanonicalUri.isValidProcedureCodeOrSlug("1.002044"), "isValidProcedureCodeOrSlug accepts numeric dotted code");
+        rep.check(CanonicalUri.isValidProcedureCodeOrSlug("2.002043.H26"), "isValidProcedureCodeOrSlug accepts code with suffix");
+        rep.check(CanonicalUri.isValidProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"), "isValidProcedureCodeOrSlug accepts slug");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug("."), "isValidProcedureCodeOrSlug rejects dot");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug(".."), "isValidProcedureCodeOrSlug rejects double dot");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug("..."), "isValidProcedureCodeOrSlug rejects triple dot");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug("---"), "isValidProcedureCodeOrSlug rejects punctuation-only");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug("2.002043/extra"), "isValidProcedureCodeOrSlug rejects slash");
+        rep.check(!CanonicalUri.isValidProcedureCodeOrSlug("1.002044\n"), "isValidProcedureCodeOrSlug rejects newline");
+        rep.check(CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"), "isValidDvcqgSourceUrl accepts canonical DVCQG URL");
+        rep.check(!CanonicalUri.isValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home/dvc.html"), "isValidDvcqgSourceUrl rejects http");
+        rep.check(!CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn.evil.com/p/home"), "isValidDvcqgSourceUrl rejects suffix hijack");
+        rep.check(!CanonicalUri.isValidDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), "isValidDvcqgSourceUrl rejects userinfo");
+
         return checked;
     }
 
@@ -771,7 +827,8 @@ public final class ConformanceMain {
         boolean enableTemplates,
         boolean enableCuratedDocx,
         boolean enableCatalogQuery,
-        boolean enableHsTariff
+        boolean enableHsTariff,
+        boolean enableProcedures
     ) {
         if (!requireLoopbackEndpoint(rep, baseUrl, "REST")) {
             return null;
@@ -1103,6 +1160,31 @@ public final class ConformanceMain {
                 rep.check("85171300".equals(hsCalc.get("hs_code")) && hsCalc.get("landed_cost_vnd") != null,
                     "calculateHsTariff response mismatch");
             }
+
+            if (enableProcedures) {
+                // 36. searchProcedures -> GET /procedures
+                Map<String, Object> procSearch = client.searchProcedures(Map.of(
+                    "q", "\u0111\u0103ng k\u00fd doanh nghi\u1ec7p",
+                    "level", "province",
+                    "full_process", true,
+                    "page", 1,
+                    "page_size", 20
+                ));
+                List<Object> procItems = Json.asArray(procSearch.get("items"));
+                rep.check(procItems != null && !procItems.isEmpty()
+                        && Json.asObject(procSearch.get("pagination")) != null
+                        && Json.asObject(procSearch.get("filters")) != null,
+                    "searchProcedures response mismatch");
+
+                // 37. getProcedure -> GET /procedures/{codeOrSlug}
+                Map<String, Object> procDetail = client.getProcedure("1.002044", "2026-12-20");
+                String procSourceUrl = Json.asString(procDetail.get("source_url"));
+                rep.check("1.002044".equals(procDetail.get("procedure_code"))
+                        && Json.asString(procDetail.get("name")) != null
+                        && CanonicalUri.isValidDvcqgSourceUrl(procSourceUrl)
+                        && Json.asArray(procDetail.get("legal_bases")) != null,
+                    "getProcedure response mismatch");
+            }
         } catch (Exception ex) {
             rep.check(false, "REST verification threw exception: " + ex.getMessage());
         }
@@ -1156,6 +1238,10 @@ public final class ConformanceMain {
             expected.add(new ExpectedRoute("GET", "/v1/law/hs-codes/85171300", false));
             expected.add(new ExpectedRoute("POST", "/v1/law/hs-codes/calculate", true));
         }
+        if (enableProcedures) {
+            expected.add(new ExpectedRoute("GET", "/v1/law/procedures", false));
+            expected.add(new ExpectedRoute("GET", "/v1/law/procedures/1.002044", false));
+        }
 
         rep.check(captured.size() == expected.size(),
             "expected " + expected.size() + " REST requests, captured " + captured.size());
@@ -1207,7 +1293,8 @@ public final class ConformanceMain {
         boolean regulatoryImpactAdvertised,
         boolean caseLawAdvertised,
         boolean templatesAdvertised,
-        boolean hsTariffAdvertised
+        boolean hsTariffAdvertised,
+        boolean proceduresAdvertised
     ) {
     }
 
@@ -1220,10 +1307,11 @@ public final class ConformanceMain {
         boolean enableRegulatoryImpact,
         boolean enableCaseLaw,
         boolean enableTemplates,
-        boolean enableHsTariff
+        boolean enableHsTariff,
+        boolean enableProcedures
     ) {
         if (!requireLoopbackEndpoint(rep, endpoint, "MCP")) {
-            return new McpRunResult(null, false, false, false, false, false);
+            return new McpRunResult(null, false, false, false, false, false, false);
         }
         List<DosLawClient.RecordedRequest> captured = Collections.synchronizedList(new ArrayList<>());
         DosLawMcpClient mcp = DosLawMcpClient.builder(apiKey)
@@ -1239,6 +1327,7 @@ public final class ConformanceMain {
         boolean hasCaseLaw = enableCaseLaw;
         boolean hasTemplates = enableTemplates;
         boolean hasHsTariff = enableHsTariff;
+        boolean hasProcedures = enableProcedures;
 
         try {
             Map<String, Object> initRes = mcp.initialize();
@@ -1252,7 +1341,7 @@ public final class ConformanceMain {
             Map<String, Object> toolsRes = mcp.listTools();
             List<Object> toolsList = Json.asArray(toolsRes.get("tools"));
             int count = toolsList != null ? toolsList.size() : 0;
-            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18 || count == 20, "MCP listTools count = " + count);
+            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18 || count == 20 || count == 22, "MCP listTools count = " + count);
 
             List<String> gotNames = new ArrayList<>();
             if (toolsList != null) {
@@ -1273,6 +1362,9 @@ public final class ConformanceMain {
                     }
                     if ("search_hs_codes".equals(name)) {
                         hasHsTariff = true;
+                    }
+                    if ("search_procedures".equals(name)) {
+                        hasProcedures = true;
                     }
                 }
             }
@@ -1342,6 +1434,16 @@ public final class ConformanceMain {
                 ))));
                 calls.add(new NamedCall("get_hs_tariff", () -> mcp.getHsTariff("8517.13.00", "EVFTA", "2026-12-20")));
             }
+            if (hasProcedures) {
+                calls.add(new NamedCall("search_procedures", () -> mcp.searchProcedures(Map.of(
+                    "q", "\u0111\u0103ng k\u00fd doanh nghi\u1ec7p",
+                    "level", "province",
+                    "full_process", true,
+                    "page", 1,
+                    "page_size", 20
+                ))));
+                calls.add(new NamedCall("get_procedure", () -> mcp.getProcedure("1.002044", "2026-12-20")));
+            }
 
             for (NamedCall c : calls) {
                 DosLawMcpClient.ToolCallResult r = c.fn().get();
@@ -1353,7 +1455,7 @@ public final class ConformanceMain {
             rep.check(false, "MCP verification threw exception: " + ex.getMessage());
         }
 
-        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0);
+        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0) + (hasProcedures ? 2 : 0);
         rep.check(captured.size() == expectedReqs,
             "expected " + expectedReqs + " MCP HTTP requests, captured " + captured.size());
 
@@ -1374,7 +1476,7 @@ public final class ConformanceMain {
             }
         }
 
-        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff);
+        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff, hasProcedures);
     }
 
     private static boolean assertMcpEcho(

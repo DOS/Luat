@@ -3303,3 +3303,526 @@ public sealed class GetHsTariffMcpInput
     [JsonPropertyName("sct_rate_pct")]
     public double? SctRatePct { get; set; }
 }
+
+/// <summary>
+/// Named reference item inside an Administrative Procedure (TTHC) detail payload
+/// (executing agency, category, subject type, or administrative result).
+/// </summary>
+public sealed class ProcedureNamedRef
+{
+    /// <summary>Optional upstream identifier.</summary>
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    /// <summary>Optional upstream code.</summary>
+    [JsonPropertyName("code")]
+    public string? Code { get; set; }
+
+    /// <summary>Display name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Fee or charge item associated with an Administrative Procedure execution method.
+/// </summary>
+public sealed class ProcedureFee
+{
+    /// <summary>Optional fee type label (e.g., <c>Lệ phí</c>, <c>Phí</c>).</summary>
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
+
+    /// <summary>Optional numeric fee amount.</summary>
+    [JsonPropertyName("value")]
+    public double? Value { get; set; }
+
+    /// <summary>Optional currency display name (e.g., <c>Đồng</c>).</summary>
+    [JsonPropertyName("currency_name")]
+    public string? CurrencyName { get; set; }
+
+    /// <summary>Optional fee description or exemption note.</summary>
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
+}
+
+/// <summary>
+/// Submission channel, processing time, and fee schedule for an Administrative Procedure.
+/// </summary>
+public sealed class ProcedureExecutionMethod
+{
+    /// <summary>Submission method (e.g., direct, online, public postal service).</summary>
+    [JsonPropertyName("submission_method")]
+    public string SubmissionMethod { get; set; } = string.Empty;
+
+    /// <summary>Optional numeric processing duration.</summary>
+    [JsonPropertyName("processing_time")]
+    public double? ProcessingTime { get; set; }
+
+    /// <summary>Optional processing time unit (e.g., <c>Ngày làm việc</c>).</summary>
+    [JsonPropertyName("processing_time_unit")]
+    public string? ProcessingTimeUnit { get; set; }
+
+    /// <summary>Optional execution method description.</summary>
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
+
+    /// <summary>Fees applicable to this execution method.</summary>
+    [JsonPropertyName("fees")]
+    public IReadOnlyList<ProcedureFee> Fees { get; set; } = Array.Empty<ProcedureFee>();
+}
+
+/// <summary>
+/// Ordered procedural step inside an Administrative Procedure.
+/// </summary>
+public sealed class ProcedureExecutionStep
+{
+    /// <summary>Non-negative step order index.</summary>
+    [JsonPropertyName("step_order")]
+    public int StepOrder { get; set; }
+
+    /// <summary>Optional step heading.</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
+
+    /// <summary>Step instructions and details.</summary>
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Reference to a downloadable form or attachment inside a dossier component.
+/// </summary>
+public sealed class ProcedureProfileAttachmentRef
+{
+    /// <summary>Upstream DVCQG file identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Attachment file name.</summary>
+    [JsonPropertyName("file_name")]
+    public string FileName { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Required or optional dossier component within an Administrative Procedure execution case.
+/// </summary>
+public sealed class ProcedureProfileComponent
+{
+    /// <summary>Optional upstream profile component identifier.</summary>
+    [JsonPropertyName("profile_component_id")]
+    public string? ProfileComponentId { get; set; }
+
+    /// <summary>Optional component code.</summary>
+    [JsonPropertyName("code")]
+    public string? Code { get; set; }
+
+    /// <summary>Component name or document description.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Optional number of original copies required.</summary>
+    [JsonPropertyName("original_qty")]
+    public int? OriginalQty { get; set; }
+
+    /// <summary>Optional number of photocopies required.</summary>
+    [JsonPropertyName("copy_qty")]
+    public int? CopyQty { get; set; }
+
+    /// <summary>True when this dossier component is mandatory.</summary>
+    [JsonPropertyName("required")]
+    public bool Required { get; set; }
+
+    /// <summary>Template/form attachment references associated with this component.</summary>
+    [JsonPropertyName("attachments")]
+    public IReadOnlyList<ProcedureProfileAttachmentRef> Attachments { get; set; } = Array.Empty<ProcedureProfileAttachmentRef>();
+}
+
+/// <summary>
+/// Execution scenario grouping required dossier components for an Administrative Procedure.
+/// </summary>
+public sealed class ProcedureExecutionCase
+{
+    /// <summary>Scenario or case name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Dossier components required for this execution case.</summary>
+    [JsonPropertyName("profile_components")]
+    public IReadOnlyList<ProcedureProfileComponent> ProfileComponents { get; set; } = Array.Empty<ProcedureProfileComponent>();
+}
+
+/// <summary>
+/// Official downloadable form or attachment belonging to an Administrative Procedure.
+/// </summary>
+public sealed class ProcedureAttachment
+{
+    /// <summary>Attachment record UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Upstream DVCQG file identifier.</summary>
+    [JsonPropertyName("dvcqg_file_id")]
+    public string DvcqgFileId { get; set; } = string.Empty;
+
+    /// <summary>Official file name.</summary>
+    [JsonPropertyName("file_name")]
+    public string FileName { get; set; } = string.Empty;
+
+    /// <summary>Optional dossier component name this attachment belongs to.</summary>
+    [JsonPropertyName("component_name")]
+    public string? ComponentName { get; set; }
+
+    /// <summary>Optional execution case name this attachment belongs to.</summary>
+    [JsonPropertyName("case_name")]
+    public string? CaseName { get; set; }
+
+    /// <summary>Optional storage URI for the attachment binary.</summary>
+    [JsonPropertyName("storage_uri")]
+    public string? StorageUri { get; set; }
+
+    /// <summary>Optional MIME media type.</summary>
+    [JsonPropertyName("mime_type")]
+    public string? MimeType { get; set; }
+
+    /// <summary>Optional file size in bytes.</summary>
+    [JsonPropertyName("byte_size")]
+    public long? ByteSize { get; set; }
+
+    /// <summary>Non-negative display ordinal.</summary>
+    [JsonPropertyName("ordinal")]
+    public int Ordinal { get; set; }
+}
+
+/// <summary>
+/// Statutory legal basis cited by an Administrative Procedure, enriched with live
+/// point-in-time effectiveness and Legal-Basis Drift Alert metadata.
+/// </summary>
+public sealed class ProcedureLegalBasis
+{
+    /// <summary>Legal basis record UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Raw upstream legal basis code.</summary>
+    [JsonPropertyName("raw_code")]
+    public string RawCode { get; set; } = string.Empty;
+
+    /// <summary>Cited statutory document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string DocNumber { get; set; } = string.Empty;
+
+    /// <summary>Cited statutory document title or description.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Non-negative display ordinal.</summary>
+    [JsonPropertyName("ordinal")]
+    public int Ordinal { get; set; }
+
+    /// <summary>Optional linked Canonical Vietnamese Legal Document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional canonical title of the linked document in DOS Legal Core.</summary>
+    [JsonPropertyName("linked_doc_title")]
+    public string? LinkedDocTitle { get; set; }
+
+    /// <summary>Optional point-in-time effectiveness status (see <see cref="EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string? EffectivenessStatus { get; set; }
+
+    /// <summary>True when the linked legal basis has been partially repealed.</summary>
+    [JsonPropertyName("is_partially_repealed")]
+    public bool IsPartiallyRepealed { get; set; }
+
+    /// <summary>True when a Legal-Basis Drift Alert is active for this statutory citation.</summary>
+    [JsonPropertyName("drift_alert")]
+    public bool DriftAlert { get; set; }
+
+    /// <summary>Optional drift alert severity (see <see cref="ProcedureDriftSeverity"/>).</summary>
+    [JsonPropertyName("drift_severity")]
+    public string? DriftSeverity { get; set; }
+
+    /// <summary>Optional human-readable Vietnamese drift alert explanation.</summary>
+    [JsonPropertyName("drift_message")]
+    public string? DriftMessage { get; set; }
+}
+
+/// <summary>
+/// Summary view of a Vietnamese Administrative Procedure (Thủ tục hành chính — TTHC).
+/// </summary>
+public class ProcedureSummary
+{
+    /// <summary>Procedure record UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Upstream National Public Service Portal (DVCQG) identifier.</summary>
+    [JsonPropertyName("dvcqg_id")]
+    public string DvcqgId { get; set; } = string.Empty;
+
+    /// <summary>Official national procedure code (e.g., <c>1.002044</c>, <c>2.002043.H26</c>).</summary>
+    [JsonPropertyName("procedure_code")]
+    public string ProcedureCode { get; set; } = string.Empty;
+
+    /// <summary>Canonical URL-safe procedure slug.</summary>
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    /// <summary>Official Vietnamese procedure name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Formality classification.</summary>
+    [JsonPropertyName("formality_type")]
+    public string FormalityType { get; set; } = string.Empty;
+
+    /// <summary>Publication lifecycle state.</summary>
+    [JsonPropertyName("state")]
+    public string State { get; set; } = string.Empty;
+
+    /// <summary>Optional promulgation decision number.</summary>
+    [JsonPropertyName("decision_number")]
+    public string? DecisionNumber { get; set; }
+
+    /// <summary>Optional promulgation decision date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("decision_date")]
+    public string? DecisionDate { get; set; }
+
+    /// <summary>Optional DVCQG publication date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("publication_date")]
+    public string? PublicationDate { get; set; }
+
+    /// <summary>Optional promulgating agency code (e.g., <c>G12</c>).</summary>
+    [JsonPropertyName("promulgating_agency_code")]
+    public string? PromulgatingAgencyCode { get; set; }
+
+    /// <summary>Optional promulgating agency name.</summary>
+    [JsonPropertyName("promulgating_agency_name")]
+    public string? PromulgatingAgencyName { get; set; }
+
+    /// <summary>Optional summary text of executing agencies.</summary>
+    [JsonPropertyName("executing_agencies")]
+    public string? ExecutingAgencies { get; set; }
+
+    /// <summary>True when executed at ministry level.</summary>
+    [JsonPropertyName("is_ministry")]
+    public bool IsMinistry { get; set; }
+
+    /// <summary>True when executed at provincial/municipal level.</summary>
+    [JsonPropertyName("is_province")]
+    public bool IsProvince { get; set; }
+
+    /// <summary>True when executed at commune/ward level.</summary>
+    [JsonPropertyName("is_ward")]
+    public bool IsWard { get; set; }
+
+    /// <summary>True when executed by another agency type.</summary>
+    [JsonPropertyName("is_other_agency")]
+    public bool IsOtherAgency { get; set; }
+
+    /// <summary>True when available as a full-process online public service.</summary>
+    [JsonPropertyName("is_full_process")]
+    public bool IsFullProcess { get; set; }
+
+    /// <summary>True when non-territorial (phi địa giới hành chính).</summary>
+    [JsonPropertyName("is_non_territorial")]
+    public bool IsNonTerritorial { get; set; }
+
+    /// <summary>True when offline submission only.</summary>
+    [JsonPropertyName("is_offline_only")]
+    public bool IsOfflineOnly { get; set; }
+
+    /// <summary>Domain/category names associated with this procedure.</summary>
+    [JsonPropertyName("categories")]
+    public IReadOnlyList<string> Categories { get; set; } = Array.Empty<string>();
+
+    /// <summary>Canonical official DVCQG source URL (<c>https://dichvucong.gov.vn/...</c>).</summary>
+    [JsonPropertyName("source_url")]
+    public string SourceUrl { get; set; } = string.Empty;
+
+    /// <summary>Optional ISO-8601 upstream source last-updated timestamp.</summary>
+    [JsonPropertyName("source_updated_at")]
+    public string? SourceUpdatedAt { get; set; }
+
+    /// <summary>Total number of statutory legal bases cited by the procedure.</summary>
+    [JsonPropertyName("legal_basis_count")]
+    public int LegalBasisCount { get; set; }
+
+    /// <summary>Number of cited legal bases resolved to Canonical URIs in DOS Legal Core.</summary>
+    [JsonPropertyName("linked_legal_basis_count")]
+    public int LinkedLegalBasisCount { get; set; }
+
+    /// <summary>True when at least one linked statutory legal basis has an active drift alert.</summary>
+    [JsonPropertyName("has_drift_alert")]
+    public bool HasDriftAlert { get; set; }
+}
+
+/// <summary>
+/// Full detail view of a Vietnamese Administrative Procedure (TTHC) returned by
+/// <c>GET /procedures/{codeOrSlug}</c> and MCP <c>get_procedure</c>.
+/// </summary>
+public sealed class ProcedureDetail : ProcedureSummary
+{
+    /// <summary>Structured executing agency references.</summary>
+    [JsonPropertyName("executing_agencies_details")]
+    public IReadOnlyList<ProcedureNamedRef> ExecutingAgenciesDetails { get; set; } = Array.Empty<ProcedureNamedRef>();
+
+    /// <summary>Structured category references.</summary>
+    [JsonPropertyName("categories_details")]
+    public IReadOnlyList<ProcedureNamedRef> CategoriesDetails { get; set; } = Array.Empty<ProcedureNamedRef>();
+
+    /// <summary>Eligible applicant / subject type references.</summary>
+    [JsonPropertyName("subject_types")]
+    public IReadOnlyList<ProcedureNamedRef> SubjectTypes { get; set; } = Array.Empty<ProcedureNamedRef>();
+
+    /// <summary>Expected administrative result references.</summary>
+    [JsonPropertyName("results")]
+    public IReadOnlyList<ProcedureNamedRef> Results { get; set; } = Array.Empty<ProcedureNamedRef>();
+
+    /// <summary>Available submission methods, processing times, and fee schedules.</summary>
+    [JsonPropertyName("execution_methods")]
+    public IReadOnlyList<ProcedureExecutionMethod> ExecutionMethods { get; set; } = Array.Empty<ProcedureExecutionMethod>();
+
+    /// <summary>Ordered execution steps.</summary>
+    [JsonPropertyName("execution_steps")]
+    public IReadOnlyList<ProcedureExecutionStep> ExecutionSteps { get; set; } = Array.Empty<ProcedureExecutionStep>();
+
+    /// <summary>Execution scenarios with required dossier components.</summary>
+    [JsonPropertyName("execution_cases")]
+    public IReadOnlyList<ProcedureExecutionCase> ExecutionCases { get; set; } = Array.Empty<ProcedureExecutionCase>();
+
+    /// <summary>Optional statutory requirements and conditions text.</summary>
+    [JsonPropertyName("requirements_and_conditions")]
+    public string? RequirementsAndConditions { get; set; }
+
+    /// <summary>Cited statutory legal bases with live point-in-time drift alerts.</summary>
+    [JsonPropertyName("legal_bases")]
+    public IReadOnlyList<ProcedureLegalBasis> LegalBases { get; set; } = Array.Empty<ProcedureLegalBasis>();
+
+    /// <summary>Official downloadable form attachments.</summary>
+    [JsonPropertyName("attachments")]
+    public IReadOnlyList<ProcedureAttachment> Attachments { get; set; } = Array.Empty<ProcedureAttachment>();
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>) applied to legal-basis drift checks.</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Lowercase 64-hex SHA-256 content digest.</summary>
+    [JsonPropertyName("content_sha256")]
+    public string ContentSha256 { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Query and filter parameters for <c>GET /procedures</c> and MCP <c>search_procedures</c>.
+/// </summary>
+public sealed class ProcedureSearchQuery
+{
+    /// <summary>Optional keyword query (trimmed, 1..200 characters).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Optional execution level filter (<c>ministry</c>, <c>province</c>, or <c>ward</c>).</summary>
+    [JsonPropertyName("level")]
+    public string? Level { get; set; }
+
+    /// <summary>Optional promulgating agency code filter (trimmed, 1..64 characters).</summary>
+    [JsonPropertyName("agency_code")]
+    public string? AgencyCode { get; set; }
+
+    /// <summary>Optional category filter (trimmed, 1..200 characters).</summary>
+    [JsonPropertyName("category")]
+    public string? Category { get; set; }
+
+    /// <summary>Optional full-process online public service filter.</summary>
+    [JsonPropertyName("full_process")]
+    public bool? FullProcess { get; set; }
+
+    /// <summary>Optional 1-based page number (1..1000, default 1).</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size (1..50, default 20).</summary>
+    [JsonPropertyName("page_size")]
+    public int? PageSize { get; set; }
+}
+
+/// <summary>
+/// Pagination metadata returned by <c>GET /procedures</c> and MCP <c>search_procedures</c>.
+/// </summary>
+public sealed class ProcedurePagination
+{
+    /// <summary>Current 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    /// <summary>Applied page size.</summary>
+    [JsonPropertyName("page_size")]
+    public int PageSize { get; set; }
+
+    /// <summary>Total number of matching procedures across all pages.</summary>
+    [JsonPropertyName("total_items")]
+    public int TotalItems { get; set; }
+
+    /// <summary>Total number of pages.</summary>
+    [JsonPropertyName("total_pages")]
+    public int TotalPages { get; set; }
+}
+
+/// <summary>
+/// Echoed active filter values returned by <c>GET /procedures</c> and MCP <c>search_procedures</c>.
+/// </summary>
+public sealed class ProcedureSearchFilters
+{
+    /// <summary>Active keyword query, or <see langword="null"/>.</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Active execution level filter, or <see langword="null"/>.</summary>
+    [JsonPropertyName("level")]
+    public string? Level { get; set; }
+
+    /// <summary>Active promulgating agency code filter, or <see langword="null"/>.</summary>
+    [JsonPropertyName("agency_code")]
+    public string? AgencyCode { get; set; }
+
+    /// <summary>Active category filter, or <see langword="null"/>.</summary>
+    [JsonPropertyName("category")]
+    public string? Category { get; set; }
+
+    /// <summary>Active full-process filter, or <see langword="null"/>.</summary>
+    [JsonPropertyName("full_process")]
+    public bool? FullProcess { get; set; }
+}
+
+/// <summary>
+/// Paginated response from <c>GET /procedures</c> and MCP <c>search_procedures</c>.
+/// </summary>
+public sealed class ProcedureSearchResponse
+{
+    /// <summary>Matching Administrative Procedure summaries on the current page.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<ProcedureSummary> Items { get; set; } = Array.Empty<ProcedureSummary>();
+
+    /// <summary>Pagination metadata.</summary>
+    [JsonPropertyName("pagination")]
+    public ProcedurePagination Pagination { get; set; } = new();
+
+    /// <summary>Active filter echo.</summary>
+    [JsonPropertyName("filters")]
+    public ProcedureSearchFilters Filters { get; set; } = new();
+}
+
+/// <summary>
+/// Input payload for <c>GET /procedures/{codeOrSlug}</c> and MCP <c>get_procedure</c>.
+/// </summary>
+public sealed class GetProcedureRequest
+{
+    /// <summary>Official procedure code (e.g., <c>1.002044</c>) or canonical slug.</summary>
+    [JsonPropertyName("code_or_slug")]
+    public string CodeOrSlug { get; set; } = string.Empty;
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>) for legal-basis drift checks.</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+}

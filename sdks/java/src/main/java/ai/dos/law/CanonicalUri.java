@@ -505,6 +505,85 @@ public final class CanonicalUri {
     }
 
     /**
+     * Reports whether {@code raw} is a valid Administrative Procedure (TTHC) code or slug
+     * (trimmed ASCII {@code [A-Za-z0-9._-]{1,200}}, containing at least one ASCII alphanumeric
+     * character, with no control characters, non-ASCII characters, slashes, or {@code ..} sequences).
+     *
+     * @param raw candidate procedure code or slug (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidProcedureCodeOrSlug(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch < 0x20 || ch >= 0x7F) {
+                return false;
+            }
+        }
+        String trimmed = raw.strip();
+        if (trimmed.isEmpty() || trimmed.length() > 200 || trimmed.contains("..")) {
+            return false;
+        }
+        boolean hasAlnum = false;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                hasAlnum = true;
+            } else if (ch != '.' && ch != '_' && ch != '-') {
+                return false;
+            }
+        }
+        return hasAlnum;
+    }
+
+    /**
+     * Reports whether {@code rawUrl} is a canonical strict {@code https://dichvucong.gov.vn/}
+     * National Public Service Portal (DVCQG) source URL (rejects {@code http://}, non-DVCQG hosts,
+     * embedded credentials, non-default ports, control characters, backslashes, and whitespace).
+     *
+     * @param rawUrl candidate DVCQG source URL (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidDvcqgSourceUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty() || rawUrl.length() > 2048) {
+            return false;
+        }
+        if (!rawUrl.startsWith(LawConstants.DVCQG_SOURCE_URL_PREFIX)) {
+            return false;
+        }
+        for (int i = 0; i < rawUrl.length(); i++) {
+            char ch = rawUrl.charAt(i);
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || Character.isWhitespace(ch)) {
+                return false;
+            }
+        }
+        URI parsed;
+        try {
+            parsed = URI.create(rawUrl);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (!"https".equalsIgnoreCase(parsed.getScheme())) {
+            return false;
+        }
+        if (parsed.getRawUserInfo() != null && !parsed.getRawUserInfo().isEmpty()) {
+            return false;
+        }
+        String rawAuthority = parsed.getRawAuthority();
+        if (!"dichvucong.gov.vn".equals(rawAuthority)) {
+            return false;
+        }
+        int port = parsed.getPort();
+        if (port != -1 && port != 443) {
+            return false;
+        }
+        String host = parsed.getHost();
+        return host != null && "dichvucong.gov.vn".equalsIgnoreCase(host);
+    }
+
+    /**
      * Constructs and validates a Canonical document URI from its components.
      */
     public static String buildDocumentUri(String docType, int year, String normalizedNumber) {

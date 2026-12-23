@@ -650,6 +650,52 @@ public final class DosLawClient {
         return postObject("/hs-codes/calculate", validated, true);
     }
 
+    /** 36. {@code GET /procedures} — Search Vietnamese Administrative Procedures (TTHC) with default filters. */
+    public Map<String, Object> searchProcedures() {
+        return searchProcedures(Map.of());
+    }
+
+    /**
+     * 36. {@code GET /procedures} — Search Vietnamese Administrative Procedures (TTHC)
+     * with optional keyword, level, promulgating agency code, category, full-process, and pagination filters.
+     *
+     * @param query optional filter map ({@code q}, {@code level}, {@code agency_code}, {@code category},
+     *              {@code full_process}, {@code page}, {@code page_size} &lt;= 50)
+     * @return paginated Administrative Procedure summaries
+     */
+    public Map<String, Object> searchProcedures(Map<String, Object> query) {
+        Map<String, Object> validated = validateProcedureSearchParams(query);
+        return getObject("/procedures", validated);
+    }
+
+    /**
+     * 37. {@code GET /procedures/{codeOrSlug}} — Fetch full details of a Vietnamese Administrative Procedure (TTHC)
+     * including execution steps, dossier components, official form attachments, and live Legal-Basis Drift Alerts.
+     *
+     * @param codeOrSlug official procedure code (e.g., {@code "1.002044"}) or canonical slug
+     * @return full procedure detail object
+     */
+    public Map<String, Object> getProcedure(String codeOrSlug) {
+        return getProcedure(codeOrSlug, null);
+    }
+
+    /**
+     * 37. {@code GET /procedures/{codeOrSlug}} — Fetch full Administrative Procedure detail with an optional
+     * point-in-time {@code as_of_date} ({@code YYYY-MM-DD}) for Legal-Basis Drift Alert evaluation.
+     *
+     * @param codeOrSlug official procedure code (e.g., {@code "1.002044"}) or canonical slug
+     * @param asOfDate optional ISO-8601 date ({@code YYYY-MM-DD})
+     * @return full procedure detail object
+     */
+    public Map<String, Object> getProcedure(String codeOrSlug, String asOfDate) {
+        String cleanCode = validateProcedureCodeOrSlug(codeOrSlug);
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (asOfDate != null && !asOfDate.isBlank()) {
+            query.put("as_of_date", validateIsoDate(asOfDate.strip(), "as_of_date"));
+        }
+        return getObject("/procedures/" + encodePathSegment(cleanCode), query);
+    }
+
     // -------------------------------------------------------------------------
     // HTTP execution & validation helpers (package-private for DosLawMcpClient)
     // -------------------------------------------------------------------------
@@ -1545,6 +1591,120 @@ public final class DosLawClient {
             out.put("sct_rate_pct", requireFiniteNumber(rawSct, "sct_rate_pct", 0.0, false, 500.0));
         }
 
+        return out;
+    }
+
+    static String validateProcedureCodeOrSlug(String raw) {
+        if (!CanonicalUri.isValidProcedureCodeOrSlug(raw)) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid procedure code or slug (must be 1..200 ASCII [A-Za-z0-9._-] with at least one alphanumeric character and no '..')."
+            );
+        }
+        return raw.strip();
+    }
+
+    static Map<String, Object> validateProcedureSearchParams(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawQ = raw.get("q");
+        if (rawQ != null) {
+            if (!(rawQ instanceof String qStr)) {
+                throw new IllegalArgumentException("doslaw: q must be a string.");
+            }
+            String cleanQ = qStr.strip();
+            if (!cleanQ.isEmpty()) {
+                if (cleanQ.length() > 200) {
+                    throw new IllegalArgumentException("doslaw: q must be at most 200 characters.");
+                }
+                out.put("q", cleanQ);
+            }
+        }
+
+        Object rawLevel = raw.get("level");
+        if (rawLevel != null) {
+            if (!(rawLevel instanceof String levelStr)) {
+                throw new IllegalArgumentException("doslaw: level must be a string.");
+            }
+            String cleanLevel = levelStr.strip().toLowerCase(Locale.ROOT);
+            if (!cleanLevel.isEmpty()) {
+                if (!LawConstants.PROCEDURE_LEVEL_SET.contains(cleanLevel)) {
+                    throw new IllegalArgumentException(
+                        "doslaw: invalid procedure level '" + levelStr + "' (must be ministry, province, or ward)."
+                    );
+                }
+                out.put("level", cleanLevel);
+            }
+        }
+
+        Object rawAgency = raw.get("agency_code");
+        if (rawAgency != null) {
+            if (!(rawAgency instanceof String agencyStr)) {
+                throw new IllegalArgumentException("doslaw: agency_code must be a string.");
+            }
+            String cleanAgency = agencyStr.strip();
+            if (!cleanAgency.isEmpty()) {
+                if (cleanAgency.length() > 64) {
+                    throw new IllegalArgumentException("doslaw: agency_code must be at most 64 characters.");
+                }
+                out.put("agency_code", cleanAgency);
+            }
+        }
+
+        Object rawCategory = raw.get("category");
+        if (rawCategory != null) {
+            if (!(rawCategory instanceof String catStr)) {
+                throw new IllegalArgumentException("doslaw: category must be a string.");
+            }
+            String cleanCat = catStr.strip();
+            if (!cleanCat.isEmpty()) {
+                if (cleanCat.length() > 200) {
+                    throw new IllegalArgumentException("doslaw: category must be at most 200 characters.");
+                }
+                out.put("category", cleanCat);
+            }
+        }
+
+        Object rawFullProcess = raw.get("full_process");
+        if (rawFullProcess != null) {
+            if (!(rawFullProcess instanceof Boolean fpBool)) {
+                throw new IllegalArgumentException("doslaw: full_process must be a boolean.");
+            }
+            out.put("full_process", fpBool);
+        }
+
+        Object rawPage = raw.get("page");
+        if (rawPage != null) {
+            out.put("page", requireIntInRange(rawPage, "page", 1, 1000));
+        }
+
+        Object rawPageSize = raw.get("page_size");
+        if (rawPageSize != null) {
+            out.put("page_size", requireIntInRange(rawPageSize, "page_size", 1, 50));
+        }
+
+        return out;
+    }
+
+    static Map<String, Object> validateGetProcedureParams(Map<String, Object> raw) {
+        Objects.requireNonNull(raw, "arguments must not be null");
+        rejectTenantOrgId(raw);
+        String cleanCode = validateProcedureCodeOrSlug(asOptionalString(raw.get("code_or_slug")));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("code_or_slug", cleanCode);
+        Object rawAsOfDate = raw.get("as_of_date");
+        if (rawAsOfDate != null) {
+            if (!(rawAsOfDate instanceof String dateStr)) {
+                throw new IllegalArgumentException("doslaw: as_of_date must be a string.");
+            }
+            String cleanDate = dateStr.strip();
+            if (!cleanDate.isEmpty()) {
+                out.put("as_of_date", validateIsoDate(cleanDate, "as_of_date"));
+            }
+        }
         return out;
     }
 

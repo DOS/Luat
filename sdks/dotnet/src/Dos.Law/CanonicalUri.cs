@@ -586,6 +586,115 @@ public static partial class CanonicalUri
     }
 
     /// <summary>
+    /// Reports whether <paramref name="raw"/> is a valid Administrative Procedure (TTHC) code or slug
+    /// (trimmed ASCII <c>[A-Za-z0-9._-]{1,200}</c>, containing at least one ASCII alphanumeric character,
+    /// with no control characters, non-ASCII characters, slashes, or <c>..</c> traversal sequences).
+    /// </summary>
+    /// <param name="raw">Candidate procedure code or slug (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidProcedureCodeOrSlug(string? raw)
+    {
+        if (raw is null)
+        {
+            return false;
+        }
+
+        foreach (var ch in raw)
+        {
+            if (ch < 0x20 || ch >= 0x7F)
+            {
+                return false;
+            }
+        }
+
+        var trimmed = raw.Trim(' ');
+        if (trimmed.Length is < 1 or > 200)
+        {
+            return false;
+        }
+
+        if (trimmed.Contains("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var hasAlnum = false;
+        foreach (var ch in trimmed)
+        {
+            if (ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9'))
+            {
+                hasAlnum = true;
+            }
+            else if (ch is not ('.' or '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return hasAlnum;
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="rawUrl"/> is a canonical strict <c>https://dichvucong.gov.vn/</c>
+    /// National Public Service Portal (DVCQG) source URL (rejects <c>http://</c>, non-DVCQG hosts,
+    /// embedded credentials, non-default ports, control characters, backslashes, and whitespace).
+    /// </summary>
+    /// <param name="rawUrl">Candidate DVCQG source URL (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidDvcqgSourceUrl(string? rawUrl)
+    {
+        if (rawUrl is null || rawUrl.Length is < 1 or > 2048)
+        {
+            return false;
+        }
+
+        if (!rawUrl.StartsWith(LawConstants.DvcqgSourceUrlPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var ch in rawUrl)
+        {
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || char.IsWhiteSpace(ch))
+            {
+                return false;
+            }
+        }
+
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        if (!string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            return false;
+        }
+
+        if (!parsed.IsDefaultPort || parsed.Port != 443)
+        {
+            return false;
+        }
+
+        var authorityStart = "https://".Length;
+        var authorityEnd = rawUrl.IndexOfAny(['/', '?', '#'], authorityStart);
+        var rawAuthority = authorityEnd >= 0
+            ? rawUrl[authorityStart..authorityEnd]
+            : rawUrl[authorityStart..];
+        if (!string.Equals(rawAuthority, "dichvucong.gov.vn", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return string.Equals(parsed.DnsSafeHost, "dichvucong.gov.vn", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Constructs and validates a Canonical document URI from its components.
     /// </summary>
     public static string BuildDocumentUri(string docType, int year, string normalizedNumber)
