@@ -57,6 +57,7 @@ public final class CliTestRunner {
         run("templates --docx loopback export & overwrite guard", CliTestRunner::testTemplatesDocxLoopback);
         run("catalog pre-HTTP validation, degraded warning & JSON purity", CliTestRunner::testCatalog);
         run("hs --normalize, --mock fixtures & loopback REST E2E", CliTestRunner::testHs);
+        run("procedures --validate-code, --mock fixtures & loopback REST E2E", CliTestRunner::testProcedures);
 
         System.out.println("========================================");
         System.out.println("dos-law-java CliTestRunner: " + passed + " passed, " + failed + " failed");
@@ -765,6 +766,105 @@ public final class CliTestRunner {
             ), envMap);
             assertEquals(1, errRes.exitCode(), "hs detail upstream 500 exits 1");
             assertNoSecretLeak(errRes, "hs detail upstream 500");
+        } finally {
+            srv.stop(0);
+        }
+    }
+
+    private static void testProcedures() throws Exception {
+        // 1. Help lists procedures
+        CliResult help = invoke(List.of("--help"), Map.of());
+        assertEquals(0, help.exitCode(), "--help exit 0");
+        assertTrue(help.stdout().contains("procedures"), "--help lists procedures");
+
+        CliResult procHelp = invoke(List.of("procedures"), Map.of());
+        assertEquals(0, procHelp.exitCode(), "procedures help exit 0");
+        assertTrue(procHelp.stdout().contains("--validate-code"), "procedures help lists --validate-code");
+
+        // 2. Offline --validate-code valid & invalid
+        CliResult valOk = invoke(List.of("procedures", "--validate-code", "2.002043"), Map.of());
+        assertEquals(0, valOk.exitCode(), "validate-code valid exit 0");
+        assertEquals("2.002043", valOk.stdout().trim(), "validate-code text output");
+
+        CliResult valJson = invoke(List.of("procedures", "--validate-code", "2-002043-dang-ky-thanh-lap-cong-ty-co-phan", "--json"), Map.of());
+        assertEquals(0, valJson.exitCode(), "validate-code json exit 0");
+        Map<String, Object> valParsed = Json.parseObject(valJson.stdout());
+        assertEquals(Boolean.TRUE, valParsed.get("valid"), "validate-code valid=true");
+        assertEquals("2-002043-dang-ky-thanh-lap-cong-ty-co-phan", valParsed.get("normalized"), "validate-code normalized");
+
+        CliResult valBad = invoke(List.of("procedures", "--validate-code", "../etc/passwd", "--json"), Map.of());
+        assertEquals(1, valBad.exitCode(), "validate-code invalid exit 1");
+        Map<String, Object> badParsed = Json.parseObject(valBad.stdout());
+        assertEquals(Boolean.FALSE, badParsed.get("valid"), "validate-code valid=false");
+        assertTrue(badParsed.containsKey("normalized") && badParsed.get("normalized") == null, "validate-code normalized=null");
+
+        // 3. Offline --mock search & detail
+        CliResult sMock = invoke(List.of("procedures", "search", "công ty", "--level", "province", "--full-process", "--mock", "--json"), Map.of());
+        assertEquals(0, sMock.exitCode(), "mock search exit 0: " + sMock.stderr());
+        Map<String, Object> sJson = Json.parseObject(sMock.stdout());
+        List<?> sItems = (List<?>) sJson.get("items");
+        assertEquals(1, sItems.size(), "mock search 1 item");
+
+        CliResult fpFalse = invoke(List.of("procedures", "search", "--full-process=false", "--mock"), Map.of());
+        assertEquals(0, fpFalse.exitCode(), "mock search full-process=false exit 0");
+        assertTrue(fpFalse.stdout().contains("1.007410"), "ward item present");
+        assertTrue(!fpFalse.stdout().contains("2.002043"), "full-process item filtered out");
+
+        CliResult dMock = invoke(List.of("procedures", "detail", "2.002043", "--as-of", "2026-06-01", "--mock", "--json"), Map.of());
+        assertEquals(0, dMock.exitCode(), "mock detail exit 0: " + dMock.stderr());
+        Map<String, Object> dJson = Json.parseObject(dMock.stdout());
+        assertEquals("2.002043", dJson.get("procedure_code"), "mock detail procedure_code");
+        assertEquals("2026-06-01", dJson.get("as_of_date"), "mock detail as_of_date");
+
+        // 4. Invalid args
+        assertEquals(2, invoke(List.of("procedures", "search", "--level", "nope", "--mock"), Map.of()).exitCode(), "invalid level exit 2");
+        assertEquals(2, invoke(List.of("procedures", "detail", "2.002043", "--as-of", "2026-02-30", "--mock"), Map.of()).exitCode(), "invalid date exit 2");
+        assertEquals(2, invoke(List.of("procedures", "search", "--base-url", "http://api.example.com/v1/law", "--api-key", FAKE_SECRET), Map.of()).exitCode(), "non-loopback http exit 2");
+
+        // 5. Live loopback search, detail & 401 secret redaction
+        HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/v1/law/procedures", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String body;
+            int status = 200;
+            if (path.endsWith("/procedures")) {
+                body = "{\"items\":[{\"id\":\"id1\",\"dvcqg_id\":\"id1\",\"procedure_code\":\"2.002043\",\"slug\":\"2-002043-test\",\"name\":\"Đăng ký doanh nghiệp\",\"formality_type\":\"STANDARD\",\"state\":\"UPDATED\",\"decision_number\":null,\"decision_date\":null,\"publication_date\":null,\"promulgating_agency_code\":\"G12\",\"promulgating_agency_name\":\"Bộ Tài chính\",\"executing_agencies\":null,\"is_ministry\":false,\"is_province\":true,\"is_ward\":false,\"is_other_agency\":false,\"is_full_process\":true,\"is_non_territorial\":false,\"is_offline_only\":false,\"categories\":[\"Doanh nghiệp\"],\"source_url\":\"https://dichvucong.gov.vn/p/home/test\",\"source_updated_at\":null,\"legal_basis_count\":1,\"linked_legal_basis_count\":1,\"has_drift_alert\":false}],\"pagination\":{\"page\":1,\"page_size\":10,\"total_items\":1,\"total_pages\":1},\"filters\":{\"q\":\"doanh nghiệp\",\"level\":\"province\",\"agency_code\":\"G12\",\"category\":null,\"full_process\":true}}";
+            } else if (path.endsWith("/procedures/2.002043")) {
+                body = "{\"id\":\"id1\",\"dvcqg_id\":\"id1\",\"procedure_code\":\"2.002043\",\"slug\":\"2-002043-test\",\"name\":\"Đăng ký doanh nghiệp\",\"formality_type\":\"STANDARD\",\"state\":\"UPDATED\",\"decision_number\":null,\"decision_date\":null,\"publication_date\":null,\"promulgating_agency_code\":\"G12\",\"promulgating_agency_name\":\"Bộ Tài chính\",\"executing_agencies\":null,\"is_ministry\":false,\"is_province\":true,\"is_ward\":false,\"is_other_agency\":false,\"is_full_process\":true,\"is_non_territorial\":false,\"is_offline_only\":false,\"categories\":[\"Doanh nghiệp\"],\"source_url\":\"https://dichvucong.gov.vn/p/home/test\",\"source_updated_at\":null,\"legal_basis_count\":1,\"linked_legal_basis_count\":1,\"has_drift_alert\":true,\"executing_agencies_details\":[],\"categories_details\":[],\"subject_types\":[],\"results\":[],\"execution_methods\":[],\"execution_steps\":[],\"execution_cases\":[],\"requirements_and_conditions\":null,\"legal_bases\":[],\"attachments\":[],\"as_of_date\":\"2026-07-01\",\"content_sha256\":\"abc\"}";
+            } else {
+                status = 401;
+                body = "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"Rejected key " + FAKE_SECRET + "\"}}";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        srv.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1/law";
+            Map<String, String> envMap = Map.of("DOS_API_KEY", FAKE_SECRET);
+
+            CliResult ls = invoke(List.of(
+                "procedures", "search", "doanh nghiệp", "--level", "province", "--agency-code", "G12",
+                "--full-process", "--page-size", "10", "--base-url", baseUrl, "--json"
+            ), envMap);
+            assertEquals(0, ls.exitCode(), "live search exit 0: " + ls.stderr());
+            assertTrue(ls.stdout().contains("2.002043"), "live search contains 2.002043");
+
+            CliResult ld = invoke(List.of(
+                "procedures", "detail", "2.002043", "--as-of", "2026-07-01", "--endpoint", baseUrl, "--json"
+            ), envMap);
+            assertEquals(0, ld.exitCode(), "live detail exit 0: " + ld.stderr());
+            assertTrue(ld.stdout().contains("2026-07-01"), "live detail contains as_of_date");
+
+            CliResult le = invoke(List.of(
+                "procedures", "detail", "9.999999", "--base-url", baseUrl, "--api-key", FAKE_SECRET
+            ), Map.of());
+            assertEquals(1, le.exitCode(), "live 401 exit 1");
+            assertNoSecretLeak(le, "procedures detail 401");
         } finally {
             srv.stop(0);
         }

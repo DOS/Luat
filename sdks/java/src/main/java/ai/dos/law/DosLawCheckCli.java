@@ -42,8 +42,8 @@ import java.util.regex.Pattern;
  * ({@code https://api.dos.ai/mcp/law}).
  *
  * <p>Provides full parity with the TypeScript, Python, Go, Rust, .NET, and PHP {@code dos-law-check}
- * CLIs across five subcommands: {@code doctor}, {@code mcp-test}, {@code templates},
- * {@code catalog}, and {@code hs}. All stdout and stderr output passes through secret redaction so API keys
+ * CLIs across six subcommands: {@code doctor}, {@code mcp-test}, {@code templates},
+ * {@code catalog}, {@code hs}, and {@code procedures}. All stdout and stderr output passes through secret redaction so API keys
  * ({@code dos_sk_...}), Bearer tokens, and {@code X-API-Key} headers are never leaked.
  */
 public final class DosLawCheckCli {
@@ -172,6 +172,7 @@ public final class DosLawCheckCli {
             case "templates" -> runTemplates(subArgs, out, err, env);
             case "catalog" -> runCatalog(subArgs, out, err, env);
             case "hs" -> runHs(subArgs, out, err, env);
+            case "procedures" -> runProcedures(subArgs, out, err, env);
             default -> {
                 List<String> baseSecrets = collectBaseSecrets(env, null);
                 err.println(redactSecrets(
@@ -3161,7 +3162,8 @@ public final class DosLawCheckCli {
             + "  mcp-test    Run MCP 2025-03-26 initialize, tools/list (20 tools), and safe read-only tools/call (--mock supported)\n"
             + "  templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates (--validate-id, --check-url)\n"
             + "  catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings\n"
-            + "  hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)\n\n"
+            + "  hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)\n"
+            + "  procedures  Search/inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts & offline code validation (/v1/law/procedures)\n\n"
             + "Security:\n"
             + "  API keys (dos_sk_...), Bearer tokens, and X-API-Key headers are never printed. Prefer DOS_API_KEY / --api-key-env.\n"
             + "  Non-loopback endpoints must use https:// (http:// is allowed only for 127.0.0.1, localhost, or [::1]).";
@@ -3710,5 +3712,906 @@ public final class DosLawCheckCli {
         for (int i = 0; i < spaces; i++) {
             sb.append(' ');
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Subcommand: procedures
+    // -----------------------------------------------------------------------
+
+    private static final String PROCEDURES_MOCK_AS_OF = "2026-12-23";
+    private static final String PROCEDURES_MOCK_UPDATED_AT = "2026-12-20T00:00:00.000Z";
+    private static final String PROCEDURES_MOCK_SHA256 =
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    private static final String PROCEDURE_INVALID_CODE_REASON =
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes.";
+    private static final Set<String> VALID_PROCEDURE_LEVELS = Set.of("ministry", "province", "ward");
+
+    private static boolean isValidProcedureCodeOrSlugCli(String raw) {
+        if (!CanonicalUri.isValidProcedureCodeOrSlug(raw)) {
+            return false;
+        }
+        String trimmed = raw.trim();
+        char first = trimmed.charAt(0);
+        return (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
+    }
+
+    private static String proceduresHelp() {
+        return CLI_NAME + " procedures — Search & inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts (/v1/law/procedures)\n\n"
+            + "Usage:\n"
+            + "  " + CLI_NAME + " procedures --validate-code <code_or_slug> [--json]\n"
+            + "  " + CLI_NAME + " procedures search [query] [--query <text> | --q <text>] [--level <ministry|province|ward>] [--agency-code <code>] [--category <text>] [--full-process[=true|false]] [--page <n>] [--page-size <1..50>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--timeout-ms <ms>] [--json]\n"
+            + "  " + CLI_NAME + " procedures detail <code_or_slug> [--as-of <YYYY-MM-DD>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--timeout-ms <ms>] [--json]\n\n"
+            + "Offline Modes (zero network, no API key required):\n"
+            + "  --validate-code <val>    Validate a procedure code (e.g. 2.002043) or slug offline (exit 0 valid, 1 invalid)\n"
+            + "  --mock                   Return deterministic offline TTHC fixtures for search or detail\n\n"
+            + "Levels:\n"
+            + "  ministry, province, ward\n\n"
+            + "Security:\n"
+            + "  --base-url / --endpoint enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].\n"
+            + "  API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).";
+    }
+
+    private static int runProcedures(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        if (args.length == 0 || "help".equals(args[0])) {
+            out.println(proceduresHelp());
+            return 0;
+        }
+        for (String tok : args) {
+            if ("--".equals(tok)) {
+                break;
+            }
+            if ("-h".equals(tok) || "--help".equals(tok)) {
+                out.println(proceduresHelp());
+                return 0;
+            }
+        }
+
+        boolean hasValidate = false;
+        for (String tok : args) {
+            if ("--".equals(tok)) {
+                break;
+            }
+            if ("--validate-code".equals(tok) || tok.startsWith("--validate-code=")) {
+                hasValidate = true;
+                break;
+            }
+        }
+        if (hasValidate) {
+            return runProceduresValidateCode(args, out, err, env);
+        }
+
+        Set<String> procBoolFlags = Set.of("json", "mock", "full-process");
+        int subIdx = -1;
+        for (int i = 0; i < args.length; i++) {
+            String tok = args[i];
+            if ("--".equals(tok)) {
+                if (i + 1 < args.length) {
+                    subIdx = i + 1;
+                }
+                break;
+            }
+            if (tok.startsWith("--")) {
+                String body = tok.substring(2);
+                if (body.indexOf('=') >= 0 || procBoolFlags.contains(body)) {
+                    continue;
+                }
+                if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                    i++;
+                }
+                continue;
+            }
+            if (tok.startsWith("-") && tok.length() > 1) {
+                continue;
+            }
+            subIdx = i;
+            break;
+        }
+
+        if (subIdx < 0) {
+            writeRedacted(
+                err,
+                "Error: procedures requires a subcommand (search, detail) or --validate-code <code_or_slug>.",
+                collectBaseSecrets(env, null)
+            );
+            return 2;
+        }
+
+        String first = args[subIdx];
+        String[] subArgs = new String[args.length - 1];
+        System.arraycopy(args, 0, subArgs, 0, subIdx);
+        System.arraycopy(args, subIdx + 1, subArgs, subIdx, args.length - subIdx - 1);
+
+        return switch (first) {
+            case "search" -> runProceduresSearch(subArgs, out, err, env);
+            case "detail" -> runProceduresDetail(subArgs, out, err, env);
+            default -> {
+                writeRedacted(
+                    err,
+                    "Error: unknown procedures subcommand \"" + first
+                        + "\". Expected search, detail, or --validate-code <code_or_slug>.",
+                    collectBaseSecrets(env, null)
+                );
+                yield 2;
+            }
+        };
+    }
+
+    private static int runProceduresValidateCode(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, Set.of("validate-code"), Set.of("json"));
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        if (!parsed.positional.isEmpty()) {
+            writeRedacted(
+                err,
+                "Error: --validate-code cannot be combined with subcommand \"" + parsed.positional.get(0) + "\".",
+                secrets
+            );
+            return 2;
+        }
+
+        boolean isJson = parsed.boolFlag("json");
+        String rawCode = parsed.flag("validate-code");
+        if (!isValidProcedureCodeOrSlugCli(rawCode)) {
+            if (isJson) {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("valid", false);
+                payload.put("input", rawCode);
+                payload.put("normalized", null);
+                payload.put("reason", PROCEDURE_INVALID_CODE_REASON);
+                writeRedacted(out, prettyJson(payload), secrets);
+            } else {
+                writeRedacted(
+                    err,
+                    "Error: invalid procedure code or slug \"" + rawCode + "\". " + PROCEDURE_INVALID_CODE_REASON,
+                    secrets
+                );
+            }
+            return 1;
+        }
+
+        String normalized = rawCode.trim();
+        if (isJson) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("valid", true);
+            payload.put("input", rawCode);
+            payload.put("normalized", normalized);
+            writeRedacted(out, prettyJson(payload), secrets);
+        } else {
+            writeRedacted(out, normalized, secrets);
+        }
+        return 0;
+    }
+
+    private static DosLawClient createProceduresRestClient(
+        ParsedArgs parsed,
+        Function<String, String> env,
+        int timeoutMs
+    ) throws ClientSetupException {
+        String baseFlag = parsed.flag("base-url");
+        String endpointFlag = parsed.flag("endpoint");
+        if (baseFlag != null && endpointFlag != null && !baseFlag.trim().equals(endpointFlag.trim())) {
+            throw new ClientSetupException(
+                "Error: conflicting --base-url and --endpoint values supplied; pass only one.",
+                2
+            );
+        }
+        String rawBaseUrl = baseFlag != null ? baseFlag : (endpointFlag != null ? endpointFlag : LawConstants.DEFAULT_BASE_URL);
+        String flagName = baseFlag != null ? "--base-url" : (endpointFlag != null ? "--endpoint" : "--base-url");
+        String baseUrl;
+        try {
+            baseUrl = validateEndpointUrl(rawBaseUrl, flagName);
+        } catch (IllegalArgumentException ex) {
+            throw new ClientSetupException("Error: " + ex.getMessage(), 2);
+        }
+
+        String apiKeyEnv = DEFAULT_API_KEY_ENV;
+        if (parsed.hasFlag("api-key-env")) {
+            String rawEnv = parsed.flag("api-key-env").trim();
+            if (rawEnv.isEmpty()) {
+                throw new ClientSetupException("Error: --api-key-env requires a non-empty environment variable name.", 2);
+            }
+            apiKeyEnv = rawEnv;
+        }
+
+        String apiKey;
+        if (parsed.hasFlag("api-key")) {
+            String rawKey = parsed.flag("api-key").trim();
+            if (rawKey.isEmpty()) {
+                throw new ClientSetupException("Error: --api-key requires a non-empty API key.", 2);
+            }
+            apiKey = rawKey;
+        } else {
+            String envVal = env.apply(apiKeyEnv);
+            apiKey = envVal != null ? envVal.trim() : "";
+            if (apiKey.isEmpty()) {
+                throw new ClientSetupException(
+                    "Error: API key is required. Set " + apiKeyEnv + " or pass --api-key <key> (or pass --mock for offline fixtures).",
+                    1
+                );
+            }
+        }
+
+        return DosLawClient.builder(apiKey)
+            .baseUrl(baseUrl)
+            .timeout(Duration.ofMillis(timeoutMs))
+            .maxRetries(0)
+            .build();
+    }
+
+    private static int runProceduresSearch(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        Set<String> allowedValues = Set.of(
+            "q", "query", "level", "agency-code", "category", "page", "page-size", "limit",
+            "base-url", "endpoint", "api-key", "api-key-env", "timeout-ms"
+        );
+        Set<String> allowedBools = Set.of("mock", "json", "full-process");
+
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, allowedValues, allowedBools);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        boolean isJson = parsed.boolFlag("json");
+        boolean isMock = parsed.boolFlag("mock");
+
+        if (parsed.positional.size() > 1) {
+            writeRedacted(err, "Error: unexpected argument \"" + parsed.positional.get(1) + "\" for procedures search.", secrets);
+            return 2;
+        }
+
+        String posQuery = parsed.positional.isEmpty() ? null : parsed.positional.get(0);
+        String flagQuery = parsed.flag("query");
+        String flagQ = parsed.flag("q");
+        if (flagQuery != null && flagQ != null) {
+            writeRedacted(err, "Error: specify either --query or --q, not both.", secrets);
+            return 2;
+        }
+        if (posQuery != null && (flagQuery != null || flagQ != null)) {
+            writeRedacted(err, "Error: specify search query either positionally or via --query/--q, not both.", secrets);
+            return 2;
+        }
+
+        Map<String, Object> params = new LinkedHashMap<>();
+        String rawQuery = posQuery != null ? posQuery : (flagQuery != null ? flagQuery : flagQ);
+        if (rawQuery != null) {
+            String trimmed = rawQuery.trim();
+            if (trimmed.isEmpty() || trimmed.length() > 200) {
+                writeRedacted(err, "Error: query must be between 1 and 200 non-whitespace characters.", secrets);
+                return 2;
+            }
+            params.put("q", trimmed);
+        }
+
+        if (parsed.hasFlag("level")) {
+            String normalized = parsed.flag("level").trim().toLowerCase(Locale.ROOT);
+            if (!VALID_PROCEDURE_LEVELS.contains(normalized)) {
+                writeRedacted(err, "Error: --level must be one of ministry, province, ward.", secrets);
+                return 2;
+            }
+            params.put("level", normalized);
+        }
+
+        if (parsed.hasFlag("agency-code")) {
+            String trimmed = parsed.flag("agency-code").trim();
+            if (trimmed.isEmpty() || trimmed.length() > 64) {
+                writeRedacted(err, "Error: --agency-code must be between 1 and 64 non-whitespace characters.", secrets);
+                return 2;
+            }
+            params.put("agency_code", trimmed);
+        }
+
+        if (parsed.hasFlag("category")) {
+            String trimmed = parsed.flag("category").trim();
+            if (trimmed.isEmpty() || trimmed.length() > 200) {
+                writeRedacted(err, "Error: --category must be between 1 and 200 non-whitespace characters.", secrets);
+                return 2;
+            }
+            params.put("category", trimmed);
+        }
+
+        if (parsed.boolFlags.containsKey("full-process")) {
+            params.put("full_process", parsed.boolFlags.get("full-process"));
+        }
+
+        if (parsed.hasFlag("page")) {
+            try {
+                params.put("page", parseIntInRange(parsed.flag("page"), 1, 1000, "--page"));
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --page must be an integer between 1 and 1000.", secrets);
+                return 2;
+            }
+        }
+
+        String rawPs = parsed.flag("page-size");
+        String rawLim = parsed.flag("limit");
+        if (rawPs != null && rawLim != null) {
+            writeRedacted(err, "Error: specify either --page-size or --limit, not both.", secrets);
+            return 2;
+        }
+        String rawSize = rawPs != null ? rawPs : rawLim;
+        if (rawSize != null) {
+            String flagName = rawPs != null ? "--page-size" : "--limit";
+            try {
+                params.put("page_size", parseIntInRange(rawSize, 1, 50, flagName));
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: " + flagName + " must be an integer between 1 and 50.", secrets);
+                return 2;
+            }
+        }
+
+        int timeoutMs;
+        try {
+            timeoutMs = parseTimeoutMs(parsed);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+            return 2;
+        }
+
+        if (isMock) {
+            Map<String, Object> mockResult = buildMockProceduresSearchResponse(params);
+            writeRedacted(out, isJson ? prettyJson(mockResult) : formatProceduresSearchSummary(mockResult), secrets);
+            return 0;
+        }
+
+        DosLawClient client;
+        try {
+            client = createProceduresRestClient(parsed, env, timeoutMs);
+        } catch (ClientSetupException ex) {
+            writeRedacted(err, ex.getMessage(), secrets);
+            return ex.exitCode;
+        }
+
+        try {
+            Map<String, Object> result = client.searchProcedures(params);
+            writeRedacted(out, isJson ? prettyJson(result) : formatProceduresSearchSummary(result), secrets);
+            return 0;
+        } catch (Exception ex) {
+            writeRedacted(err, formatCommandError("procedures search", ex), secrets);
+            return 1;
+        }
+    }
+
+    private static int runProceduresDetail(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
+        Set<String> allowedValues = Set.of(
+            "as-of", "as-of-date", "base-url", "endpoint", "api-key", "api-key-env", "timeout-ms"
+        );
+        Set<String> allowedBools = Set.of("mock", "json");
+
+        ParsedArgs parsed;
+        try {
+            parsed = parseArgs(args, allowedValues, allowedBools);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), collectBaseSecrets(env, null));
+            return 2;
+        }
+
+        List<String> secrets = collectBaseSecrets(env, parsed);
+        boolean isJson = parsed.boolFlag("json");
+        boolean isMock = parsed.boolFlag("mock");
+
+        if (parsed.positional.isEmpty()) {
+            writeRedacted(err, "Error: procedures detail requires a <code_or_slug> argument.", secrets);
+            return 2;
+        }
+        if (parsed.positional.size() > 1) {
+            writeRedacted(err, "Error: unexpected argument \"" + parsed.positional.get(1) + "\" for procedures detail.", secrets);
+            return 2;
+        }
+
+        String rawCode = parsed.positional.get(0);
+        if (!isValidProcedureCodeOrSlugCli(rawCode)) {
+            writeRedacted(
+                err,
+                "Error: invalid procedure code or slug \"" + rawCode + "\". " + PROCEDURE_INVALID_CODE_REASON,
+                secrets
+            );
+            return 2;
+        }
+        String codeOrSlug = rawCode.trim();
+
+        String flagAsOf = parsed.flag("as-of");
+        String flagAsOfDate = parsed.flag("as-of-date");
+        if (flagAsOf != null && flagAsOfDate != null) {
+            writeRedacted(err, "Error: specify either --as-of or --as-of-date, not both.", secrets);
+            return 2;
+        }
+        String asOfDate = null;
+        String rawAsOf = flagAsOf != null ? flagAsOf : flagAsOfDate;
+        if (rawAsOf != null) {
+            try {
+                asOfDate = parseIsoDate(rawAsOf, "--as-of");
+            } catch (IllegalArgumentException ex) {
+                writeRedacted(err, "Error: --as-of must be a valid YYYY-MM-DD date.", secrets);
+                return 2;
+            }
+        }
+
+        int timeoutMs;
+        try {
+            timeoutMs = parseTimeoutMs(parsed);
+        } catch (IllegalArgumentException ex) {
+            writeRedacted(err, "Error: " + ex.getMessage(), secrets);
+            return 2;
+        }
+
+        if (isMock) {
+            Map<String, Object> mockDetail = buildMockProcedureDetailResponse(codeOrSlug, asOfDate);
+            writeRedacted(out, isJson ? prettyJson(mockDetail) : formatProcedureDetailSummary(mockDetail), secrets);
+            return 0;
+        }
+
+        DosLawClient client;
+        try {
+            client = createProceduresRestClient(parsed, env, timeoutMs);
+        } catch (ClientSetupException ex) {
+            writeRedacted(err, ex.getMessage(), secrets);
+            return ex.exitCode;
+        }
+
+        try {
+            Map<String, Object> detail = client.getProcedure(codeOrSlug, asOfDate);
+            writeRedacted(out, isJson ? prettyJson(detail) : formatProcedureDetailSummary(detail), secrets);
+            return 0;
+        } catch (Exception ex) {
+            writeRedacted(err, formatCommandError("procedures detail", ex), secrets);
+            return 1;
+        }
+    }
+
+    private static List<Map<String, Object>> mockProceduresCatalog() {
+        List<Map<String, Object>> list = new ArrayList<>();
+
+        Map<String, Object> p1 = new LinkedHashMap<>();
+        p1.put("id", "019d2bfc-e1a1-723a-9dd8-0513fa05b150");
+        p1.put("dvcqg_id", "019d2bfc-e1a1-723a-9dd8-0513fa05b150");
+        p1.put("procedure_code", "2.002043");
+        p1.put("slug", "2-002043-dang-ky-thanh-lap-cong-ty-co-phan");
+        p1.put("name", "Đăng ký thành lập công ty cổ phần");
+        p1.put("formality_type", "STANDARD");
+        p1.put("state", "UPDATED");
+        p1.put("decision_number", "2370/BTC-QĐ");
+        p1.put("decision_date", "2026-08-24");
+        p1.put("publication_date", "2026-08-27");
+        p1.put("promulgating_agency_code", "G12");
+        p1.put("promulgating_agency_name", "Bộ Tài chính");
+        p1.put("executing_agencies", "Sở Tài chính các tỉnh, thành phố");
+        p1.put("is_ministry", false);
+        p1.put("is_province", true);
+        p1.put("is_ward", false);
+        p1.put("is_other_agency", false);
+        p1.put("is_full_process", true);
+        p1.put("is_non_territorial", false);
+        p1.put("is_offline_only", false);
+        p1.put("categories", List.of("Thành lập và hoạt động của doanh nghiệp"));
+        p1.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043");
+        p1.put("source_updated_at", PROCEDURES_MOCK_UPDATED_AT);
+        p1.put("legal_basis_count", 2);
+        p1.put("linked_legal_basis_count", 2);
+        p1.put("has_drift_alert", true);
+        p1.put("executing_agencies_details", List.of(orderedMap("code", "G12.SO", "name", "Cơ quan đăng ký kinh doanh cấp tỉnh (Sở Tài chính)")));
+        p1.put("categories_details", List.of(orderedMap("code", "DN-01", "name", "Thành lập và hoạt động của doanh nghiệp")));
+        p1.put("subject_types", List.of(
+            orderedMap("code", "DT1", "name", "Công dân Việt Nam"),
+            orderedMap("code", "DT2", "name", "Tổ chức, cá nhân trong nước và nước ngoài")
+        ));
+        p1.put("results", List.of(orderedMap("name", "Giấy chứng nhận đăng ký doanh nghiệp")));
+        p1.put("execution_methods", List.of(orderedMap(
+            "submission_method", "ONLINE",
+            "processing_time", 3,
+            "processing_time_unit", "WORKING_DAY",
+            "description", "Nộp hồ sơ qua Cổng Dịch vụ công quốc gia.",
+            "fees", List.of(orderedMap(
+                "type", "FEE",
+                "value", 0,
+                "currency_name", "VNĐ",
+                "description", "Miễn lệ phí đăng ký doanh nghiệp qua mạng điện tử."
+            ))
+        )));
+        p1.put("execution_steps", List.of(
+            orderedMap("step_order", 1, "name", "Chuẩn bị và nộp hồ sơ đăng ký thành lập", "description", "Chuẩn bị hồ sơ và nộp trực tuyến hoặc trực tiếp."),
+            orderedMap("step_order", 2, "name", "Tiếp nhận và trả kết quả", "description", "Trong 03 ngày làm việc cấp Giấy chứng nhận đăng ký doanh nghiệp.")
+        ));
+        p1.put("execution_cases", List.of(orderedMap(
+            "name", "Hồ sơ đăng ký thành lập mới",
+            "profile_components", List.of(orderedMap(
+                "profile_component_id", "019fa6ef-0001-7000-8000-000000000001",
+                "code", "000.00.00.G12-001",
+                "name", "Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định.",
+                "original_qty", 1,
+                "copy_qty", 0,
+                "required", true,
+                "attachments", List.of(orderedMap("id", "019fa6f1-b43a-701e-8301-216a97fa1935", "file_name", "Mau-giay-de-nghi-DKDN.docx"))
+            ))
+        )));
+        p1.put("requirements_and_conditions", "Tên doanh nghiệp không trùng hoặc gây nhầm lẫn; ngành nghề không bị cấm.");
+        Map<String, Object> lb1 = new LinkedHashMap<>();
+        lb1.put("id", "019fa6f0-0001-7000-8000-000000000001");
+        lb1.put("raw_code", "59/2020/QH14");
+        lb1.put("doc_number", "59/2020/QH14");
+        lb1.put("title", "Luật Doanh nghiệp");
+        lb1.put("ordinal", 1);
+        lb1.put("doc_uri", "vn/luat/2020/59-2020-qh14");
+        lb1.put("linked_doc_title", "Luật Doanh nghiệp 2020");
+        lb1.put("effectiveness_status", "amended");
+        lb1.put("is_partially_repealed", false);
+        lb1.put("drift_alert", true);
+        lb1.put("drift_severity", "amended");
+        lb1.put("drift_message", "Văn bản căn cứ pháp lý đã được sửa đổi, bổ sung.");
+        Map<String, Object> lb2 = new LinkedHashMap<>();
+        lb2.put("id", "019fa6f0-0001-7000-8000-000000000002");
+        lb2.put("raw_code", "01/2021/NĐ-CP");
+        lb2.put("doc_number", "01/2021/NĐ-CP");
+        lb2.put("title", "Nghị định về đăng ký doanh nghiệp");
+        lb2.put("ordinal", 2);
+        lb2.put("doc_uri", "vn/nd/2021/01-2021-nd-cp");
+        lb2.put("linked_doc_title", "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp");
+        lb2.put("effectiveness_status", "effective");
+        lb2.put("is_partially_repealed", false);
+        lb2.put("drift_alert", false);
+        lb2.put("drift_severity", null);
+        lb2.put("drift_message", null);
+        p1.put("legal_bases", List.of(lb1, lb2));
+        Map<String, Object> att1 = new LinkedHashMap<>();
+        att1.put("id", "019fa6f1-b43a-701e-8301-216a97fa1935");
+        att1.put("dvcqg_file_id", "file-2002043-01");
+        att1.put("file_name", "Mau-giay-de-nghi-DKDN.docx");
+        att1.put("component_name", "Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định.");
+        att1.put("case_name", "Hồ sơ đăng ký thành lập mới");
+        att1.put("storage_uri", null);
+        att1.put("mime_type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        att1.put("byte_size", 48120);
+        att1.put("ordinal", 1);
+        p1.put("attachments", List.of(att1));
+        p1.put("as_of_date", PROCEDURES_MOCK_AS_OF);
+        p1.put("content_sha256", PROCEDURES_MOCK_SHA256);
+        list.add(p1);
+
+        Map<String, Object> p2 = new LinkedHashMap<>();
+        p2.put("id", "019d2bfc-e1a1-723a-9dd8-0513fa05b151");
+        p2.put("dvcqg_id", "019d2bfc-e1a1-723a-9dd8-0513fa05b151");
+        p2.put("procedure_code", "1.004912");
+        p2.put("slug", "1-004912-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te");
+        p2.put("name", "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế");
+        p2.put("formality_type", "STANDARD");
+        p2.put("state", "PUBLISHED");
+        p2.put("decision_number", "1200/QĐ-BVHTTDL");
+        p2.put("decision_date", "2025-05-12");
+        p2.put("publication_date", "2025-05-15");
+        p2.put("promulgating_agency_code", "G16");
+        p2.put("promulgating_agency_name", "Bộ Văn hóa, Thể thao và Du lịch");
+        p2.put("executing_agencies", "Cục Du lịch Quốc gia Việt Nam");
+        p2.put("is_ministry", true);
+        p2.put("is_province", false);
+        p2.put("is_ward", false);
+        p2.put("is_other_agency", false);
+        p2.put("is_full_process", true);
+        p2.put("is_non_territorial", false);
+        p2.put("is_offline_only", false);
+        p2.put("categories", List.of("Du lịch"));
+        p2.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912");
+        p2.put("source_updated_at", PROCEDURES_MOCK_UPDATED_AT);
+        p2.put("legal_basis_count", 1);
+        p2.put("linked_legal_basis_count", 1);
+        p2.put("has_drift_alert", false);
+        p2.put("executing_agencies_details", List.of(orderedMap("code", "G16.CDL", "name", "Cục Du lịch Quốc gia Việt Nam")));
+        p2.put("categories_details", List.of(orderedMap("code", "DL-01", "name", "Du lịch")));
+        p2.put("subject_types", List.of(orderedMap("code", "DT2", "name", "Doanh nghiệp")));
+        p2.put("results", List.of(orderedMap("name", "Giấy phép kinh doanh dịch vụ lữ hành quốc tế")));
+        p2.put("execution_methods", List.of(orderedMap(
+            "submission_method", "ONLINE",
+            "processing_time", 10,
+            "processing_time_unit", "WORKING_DAY",
+            "description", "Nộp trực tuyến qua Cổng Dịch vụ công quốc gia.",
+            "fees", List.of(orderedMap("type", "FEE", "value", 3000000, "currency_name", "VNĐ", "description", "Phí thẩm định cấp Giấy phép kinh doanh lữ hành quốc tế."))
+        )));
+        p2.put("execution_steps", List.of(orderedMap("step_order", 1, "name", "Nộp hồ sơ đề nghị cấp phép", "description", "Doanh nghiệp nộp hồ sơ đến Cục Du lịch Quốc gia Việt Nam.")));
+        p2.put("execution_cases", List.of());
+        p2.put("requirements_and_conditions", "Ký quỹ kinh doanh dịch vụ lữ hành quốc tế tại ngân hàng theo quy định.");
+        Map<String, Object> lb3 = new LinkedHashMap<>();
+        lb3.put("id", "019fa6f0-0002-7000-8000-000000000001");
+        lb3.put("raw_code", "09/2017/QH14");
+        lb3.put("doc_number", "09/2017/QH14");
+        lb3.put("title", "Luật Du lịch");
+        lb3.put("ordinal", 1);
+        lb3.put("doc_uri", "vn/luat/2017/09-2017-qh14");
+        lb3.put("linked_doc_title", "Luật Du lịch 2017");
+        lb3.put("effectiveness_status", "effective");
+        lb3.put("is_partially_repealed", false);
+        lb3.put("drift_alert", false);
+        lb3.put("drift_severity", null);
+        lb3.put("drift_message", null);
+        p2.put("legal_bases", List.of(lb3));
+        p2.put("attachments", List.of());
+        p2.put("as_of_date", PROCEDURES_MOCK_AS_OF);
+        p2.put("content_sha256", PROCEDURES_MOCK_SHA256);
+        list.add(p2);
+
+        Map<String, Object> p3 = new LinkedHashMap<>();
+        p3.put("id", "019d2bfc-e1a1-723a-9dd8-0513fa05b152");
+        p3.put("dvcqg_id", "019d2bfc-e1a1-723a-9dd8-0513fa05b152");
+        p3.put("procedure_code", "1.007410");
+        p3.put("slug", "1-007410-dang-ky-khai-sinh");
+        p3.put("name", "Đăng ký khai sinh");
+        p3.put("formality_type", "STANDARD");
+        p3.put("state", "PUBLISHED");
+        p3.put("decision_number", "1872/QĐ-BTP");
+        p3.put("decision_date", "2024-09-04");
+        p3.put("publication_date", "2024-09-05");
+        p3.put("promulgating_agency_code", "G18");
+        p3.put("promulgating_agency_name", "Bộ Tư pháp");
+        p3.put("executing_agencies", "Ủy ban nhân dân cấp xã");
+        p3.put("is_ministry", false);
+        p3.put("is_province", false);
+        p3.put("is_ward", true);
+        p3.put("is_other_agency", false);
+        p3.put("is_full_process", false);
+        p3.put("is_non_territorial", false);
+        p3.put("is_offline_only", false);
+        p3.put("categories", List.of("Hộ tịch"));
+        p3.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410");
+        p3.put("source_updated_at", PROCEDURES_MOCK_UPDATED_AT);
+        p3.put("legal_basis_count", 1);
+        p3.put("linked_legal_basis_count", 1);
+        p3.put("has_drift_alert", false);
+        p3.put("executing_agencies_details", List.of(orderedMap("code", "G18.XA", "name", "Ủy ban nhân dân cấp xã")));
+        p3.put("categories_details", List.of(orderedMap("code", "HT-01", "name", "Hộ tịch")));
+        p3.put("subject_types", List.of(orderedMap("code", "DT1", "name", "Công dân Việt Nam")));
+        p3.put("results", List.of(orderedMap("name", "Giấy khai sinh")));
+        p3.put("execution_methods", List.of(orderedMap(
+            "submission_method", "DIRECT",
+            "processing_time", 1,
+            "processing_time_unit", "WORKING_DAY",
+            "description", "Nộp trực tiếp tại UBND cấp xã hoặc trực tuyến.",
+            "fees", List.of(orderedMap("type", "FEE", "value", 0, "currency_name", "VNĐ", "description", "Miễn lệ phí đăng ký khai sinh đúng hạn."))
+        )));
+        p3.put("execution_steps", List.of(orderedMap("step_order", 1, "name", "Nộp tờ khai đăng ký khai sinh", "description", "Người đi đăng ký nộp tờ khai và giấy chứng sinh.")));
+        p3.put("execution_cases", List.of());
+        p3.put("requirements_and_conditions", null);
+        Map<String, Object> lb4 = new LinkedHashMap<>();
+        lb4.put("id", "019fa6f0-0003-7000-8000-000000000001");
+        lb4.put("raw_code", "60/2014/QH13");
+        lb4.put("doc_number", "60/2014/QH13");
+        lb4.put("title", "Luật Hộ tịch");
+        lb4.put("ordinal", 1);
+        lb4.put("doc_uri", "vn/luat/2014/60-2014-qh13");
+        lb4.put("linked_doc_title", "Luật Hộ tịch 2014");
+        lb4.put("effectiveness_status", "effective");
+        lb4.put("is_partially_repealed", false);
+        lb4.put("drift_alert", false);
+        lb4.put("drift_severity", null);
+        lb4.put("drift_message", null);
+        p3.put("legal_bases", List.of(lb4));
+        p3.put("attachments", List.of());
+        p3.put("as_of_date", PROCEDURES_MOCK_AS_OF);
+        p3.put("content_sha256", PROCEDURES_MOCK_SHA256);
+        list.add(p3);
+
+        return list;
+    }
+
+    private static Map<String, Object> procedureDetailToSummary(Map<String, Object> detail) {
+        Set<String> detailOnly = Set.of(
+            "executing_agencies_details", "categories_details", "subject_types", "results",
+            "execution_methods", "execution_steps", "execution_cases", "requirements_and_conditions",
+            "legal_bases", "attachments", "as_of_date", "content_sha256"
+        );
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : detail.entrySet()) {
+            if (!detailOnly.contains(entry.getKey())) {
+                out.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> buildMockProceduresSearchResponse(Map<String, Object> params) {
+        String qLower = params.get("q") != null ? String.valueOf(params.get("q")).toLowerCase(Locale.ROOT) : null;
+        String level = params.get("level") != null ? String.valueOf(params.get("level")) : null;
+        String agencyUpper = params.get("agency_code") != null ? String.valueOf(params.get("agency_code")).toUpperCase(Locale.ROOT) : null;
+        String categoryLower = params.get("category") != null ? String.valueOf(params.get("category")).toLowerCase(Locale.ROOT) : null;
+        Boolean fullProcess = params.get("full_process") instanceof Boolean b ? b : null;
+
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> item : mockProceduresCatalog()) {
+            if ("ministry".equals(level) && !Boolean.TRUE.equals(item.get("is_ministry"))) {
+                continue;
+            }
+            if ("province".equals(level) && !Boolean.TRUE.equals(item.get("is_province"))) {
+                continue;
+            }
+            if ("ward".equals(level) && !Boolean.TRUE.equals(item.get("is_ward"))) {
+                continue;
+            }
+            if (agencyUpper != null) {
+                String code = item.get("promulgating_agency_code") != null
+                    ? String.valueOf(item.get("promulgating_agency_code")).toUpperCase(Locale.ROOT)
+                    : "";
+                if (!agencyUpper.equals(code)) {
+                    continue;
+                }
+            }
+            if (categoryLower != null) {
+                boolean matched = false;
+                if (item.get("categories") instanceof List<?> cats) {
+                    for (Object c : cats) {
+                        if (String.valueOf(c).toLowerCase(Locale.ROOT).contains(categoryLower)) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                }
+                if (!matched) {
+                    continue;
+                }
+            }
+            if (fullProcess != null && !fullProcess.equals(item.get("is_full_process"))) {
+                continue;
+            }
+            if (qLower != null) {
+                StringBuilder hay = new StringBuilder();
+                hay.append(item.getOrDefault("procedure_code", "")).append(' ');
+                hay.append(item.getOrDefault("slug", "")).append(' ');
+                hay.append(item.getOrDefault("name", "")).append(' ');
+                hay.append(item.getOrDefault("promulgating_agency_name", "")).append(' ');
+                if (item.get("categories") instanceof List<?> cats) {
+                    for (Object c : cats) {
+                        hay.append(c).append(' ');
+                    }
+                }
+                if (!hay.toString().toLowerCase(Locale.ROOT).contains(qLower)) {
+                    continue;
+                }
+            }
+            filtered.add(procedureDetailToSummary(item));
+        }
+
+        int page = params.get("page") instanceof Number n ? n.intValue() : 1;
+        int pageSize = params.get("page_size") instanceof Number n ? n.intValue() : 20;
+        int totalItems = filtered.size();
+        int totalPages = totalItems == 0 ? 0 : (totalItems + pageSize - 1) / pageSize;
+        int start = (page - 1) * pageSize;
+        List<Map<String, Object>> pageItems = start < totalItems
+            ? new ArrayList<>(filtered.subList(start, Math.min(start + pageSize, totalItems)))
+            : List.of();
+
+        Map<String, Object> pagination = new LinkedHashMap<>();
+        pagination.put("page", page);
+        pagination.put("page_size", pageSize);
+        pagination.put("total_items", totalItems);
+        pagination.put("total_pages", totalPages);
+
+        Map<String, Object> filters = new LinkedHashMap<>();
+        filters.put("q", params.get("q"));
+        filters.put("level", level);
+        filters.put("agency_code", params.get("agency_code"));
+        filters.put("category", params.get("category"));
+        filters.put("full_process", fullProcess);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("items", pageItems);
+        response.put("pagination", pagination);
+        response.put("filters", filters);
+        return response;
+    }
+
+    private static Map<String, Object> buildMockProcedureDetailResponse(String codeOrSlug, String asOfDate) {
+        String target = codeOrSlug.toLowerCase(Locale.ROOT);
+        String effectiveAsOf = asOfDate != null ? asOfDate : PROCEDURES_MOCK_AS_OF;
+        List<Map<String, Object>> catalog = mockProceduresCatalog();
+        for (Map<String, Object> item : catalog) {
+            String code = String.valueOf(item.getOrDefault("procedure_code", "")).toLowerCase(Locale.ROOT);
+            String slug = String.valueOf(item.getOrDefault("slug", "")).toLowerCase(Locale.ROOT);
+            if (target.equals(code) || target.equals(slug)) {
+                item.put("as_of_date", effectiveAsOf);
+                return item;
+            }
+        }
+        Map<String, Object> fallback = catalog.get(0);
+        fallback.put("procedure_code", codeOrSlug);
+        fallback.put("slug", target.replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", ""));
+        fallback.put("name", "Thủ tục hành chính " + codeOrSlug + " (mock fixture)");
+        fallback.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=" + codeOrSlug);
+        fallback.put("as_of_date", effectiveAsOf);
+        return fallback;
+    }
+
+    private static String formatProceduresSearchSummary(Map<String, Object> output) {
+        List<?> items = output.get("items") instanceof List<?> l ? l : List.of();
+        Map<?, ?> pagination = output.get("pagination") instanceof Map<?, ?> m ? m : Map.of();
+        long page = pagination.get("page") instanceof Number n ? n.longValue() : 1L;
+        long pageSize = pagination.get("page_size") instanceof Number n ? n.longValue() : 20L;
+        long totalItems = pagination.get("total_items") instanceof Number n ? n.longValue() : items.size();
+        long totalPages = Math.max(1L, pagination.get("total_pages") instanceof Number n ? n.longValue() : 1L);
+
+        List<String> lines = new ArrayList<>();
+        lines.add("Vietnam Administrative Procedures (TTHC) — " + totalItems + " matching item(s) (page "
+            + page + "/" + totalPages + ", page_size " + pageSize + ")");
+        if (items.isEmpty()) {
+            lines.add("");
+            lines.add("No matching administrative procedures found.");
+            return String.join("\n", lines);
+        }
+        lines.add("");
+        lines.add("Items:");
+        for (int i = 0; i < items.size(); i++) {
+            if (!(items.get(i) instanceof Map<?, ?> item)) {
+                continue;
+            }
+            List<String> levels = new ArrayList<>();
+            if (Boolean.TRUE.equals(item.get("is_ministry"))) {
+                levels.add("ministry");
+            }
+            if (Boolean.TRUE.equals(item.get("is_province"))) {
+                levels.add("province");
+            }
+            if (Boolean.TRUE.equals(item.get("is_ward"))) {
+                levels.add("ward");
+            }
+            String levelLabel = levels.isEmpty() ? "other" : String.join("/", levels);
+            String drift = Boolean.TRUE.equals(item.get("has_drift_alert")) ? " [DRIFT ALERT]" : "";
+            String agency = item.get("promulgating_agency_name") != null
+                ? String.valueOf(item.get("promulgating_agency_name"))
+                : "n/a";
+            String fullProc = Boolean.TRUE.equals(item.get("is_full_process")) ? "yes" : "no";
+            long linked = item.get("linked_legal_basis_count") instanceof Number n ? n.longValue() : 0L;
+            long total = item.get("legal_basis_count") instanceof Number n ? n.longValue() : 0L;
+            lines.add("  " + (i + 1) + ". " + item.get("procedure_code") + " — " + item.get("name") + drift);
+            lines.add("     Agency: " + agency + " | Level: " + levelLabel + " | Full-process: " + fullProc
+                + " | Legal bases: " + linked + "/" + total);
+        }
+        return String.join("\n", lines);
+    }
+
+    private static String formatProcedureDetailSummary(Map<String, Object> detail) {
+        String agencyName = detail.get("promulgating_agency_name") != null
+            ? String.valueOf(detail.get("promulgating_agency_name"))
+            : "n/a";
+        String agencyCode = detail.get("promulgating_agency_code") != null
+            ? " (" + detail.get("promulgating_agency_code") + ")"
+            : "";
+        String fullProc = Boolean.TRUE.equals(detail.get("is_full_process")) ? "yes" : "no";
+        String driftAlert = Boolean.TRUE.equals(detail.get("has_drift_alert")) ? "YES" : "no";
+        List<String> lines = new ArrayList<>();
+        lines.add("Procedure: " + detail.get("procedure_code") + " — " + detail.get("name"));
+        lines.add("Slug: " + detail.get("slug"));
+        lines.add("Agency: " + agencyName + agencyCode);
+        lines.add("As of: " + detail.get("as_of_date"));
+        lines.add("Full-process online: " + fullProc + " | Drift alert: " + driftAlert);
+        lines.add("Source URL: " + detail.get("source_url"));
+        if (detail.get("legal_bases") instanceof List<?> bases && !bases.isEmpty()) {
+            lines.add("");
+            lines.add("Legal Bases:");
+            for (Object obj : bases) {
+                if (!(obj instanceof Map<?, ?> basis)) {
+                    continue;
+                }
+                String uri = basis.get("doc_uri") != null ? " (" + basis.get("doc_uri") + ")" : "";
+                String drift = Boolean.TRUE.equals(basis.get("drift_alert"))
+                    ? " [DRIFT: " + (basis.get("drift_severity") != null ? basis.get("drift_severity") : "alert") + "]"
+                    : "";
+                lines.add("  - " + basis.get("doc_number") + ": " + basis.get("title") + uri + drift);
+            }
+        }
+        if (detail.get("execution_steps") instanceof List<?> steps && !steps.isEmpty()) {
+            lines.add("");
+            lines.add("Execution Steps:");
+            for (Object obj : steps) {
+                if (!(obj instanceof Map<?, ?> step)) {
+                    continue;
+                }
+                String title = step.get("name") != null ? step.get("name") + ": " : "";
+                lines.add("  " + step.get("step_order") + ". " + title + step.get("description"));
+            }
+        }
+        return String.join("\n", lines);
     }
 }
