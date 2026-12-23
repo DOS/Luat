@@ -35,6 +35,14 @@ export const KNOWLEDGE_READ_ONLY_TOOL_NAMES: readonly LawToolName[] = [
   "get_recent_changes",
   "get_wiki_topic",
   "verify_citation",
+  "search_precedents",
+  "get_precedent",
+  "search_templates",
+  "get_template",
+  "search_hs_codes",
+  "get_hs_tariff",
+  "search_procedures",
+  "get_procedure",
 ];
 
 export const EXECUTION_TOOL_NAMES: readonly LawToolName[] = [
@@ -44,24 +52,55 @@ export const EXECUTION_TOOL_NAMES: readonly LawToolName[] = [
   "get_article",
 ];
 
-const ALL_DOS_LAW_TOOL_NAMES: readonly LawToolName[] = [
-  ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
+export const PAID_EXECUTION_TOOL_NAMES: readonly LawToolName[] = [
   "check_obligations",
   "subscribe_changes",
   "assess_regulatory_impact",
   "check_business_risk",
   "check_invoice_vendor_risk",
 ];
+
+export const ALL_DOS_LAW_TOOL_NAMES: readonly LawToolName[] = [
+  ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
+  ...PAID_EXECUTION_TOOL_NAMES,
+];
 const ALL_DOS_LAW_TOOL_SET: ReadonlySet<string> = new Set(ALL_DOS_LAW_TOOL_NAMES);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE_EXECUTION_WARNING_RE =
   /\b(?:stale|unverified|silver|missing|expired|repealed|replaced|outdated|escalate)\b/i;
+
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER_EN =
+  "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.";
+
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER_VI =
+  "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.";
+
+export function assertNonProfessionalAdviceDisclaimer(disclaimer: {
+  en?: unknown;
+  vi?: unknown;
+}): { en: string; vi: string } {
+  const en = typeof disclaimer?.en === "string" ? disclaimer.en.trim() : "";
+  const vi = typeof disclaimer?.vi === "string" ? disclaimer.vi.trim() : "";
+  if (
+    !en.toLowerCase().includes("not legal advice") ||
+    !en.toLowerCase().includes("not professional advice") ||
+    !vi.toLowerCase().includes("không phải tư vấn pháp lý") ||
+    !vi.toLowerCase().includes("không thay thế tư vấn chuyên môn")
+  ) {
+    throw new CitationGuardError(
+      "Fail-closed disclaimer guard: EN/VI non-professional-advice disclaimer is missing or incomplete.",
+      { code: "MISSING_DISCLAIMER", verdict: null }
+    );
+  }
+  return { en, vi };
+}
 
 export const CLAUDE_AGENT_KNOWLEDGE_PROMPT = [
   "Bạn là trợ lý tra cứu pháp luật Việt Nam (Knowledge Mode) kết nối nền tảng DOS/Luat (api.dos.ai).",
   "1. Luôn gọi search_laws với as_of_date (YYYY-MM-DD), kiểm tra hiệu lực bằng check_effectiveness và xác minh trích dẫn bằng verify_citation.",
   "2. Mọi trích dẫn phải nêu rõ doc_number, node_uri, version_id, effectiveness_at_date và official_url.",
   '3. Nếu confidence là "insufficient_evidence" hoặc verify_citation không đạt verdict "supported", hãy từ chối rõ ràng và tuyệt đối không suy đoán.',
+  `4. Luôn kèm tuyên bố miễn trừ trách nhiệm: ${NON_PROFESSIONAL_ADVICE_DISCLAIMER_VI}`,
 ].join("\n");
 
 export const CLAUDE_AGENT_EXECUTION_PROMPT = [
@@ -69,6 +108,7 @@ export const CLAUDE_AGENT_EXECUTION_PROMPT = [
   '1. Only rely on deterministic rules returned by check_obligations with status "human_approved" linked to immutable Gold source_version_ids.',
   "2. Fail closed and escalate to human review whenever approved rules are missing, stale, or Silver-only.",
   "3. Never pass tenant_org_id in tool arguments (tenant identity is bound strictly server-side from DOS_API_KEY).",
+  `4. Always include the non-professional-advice disclaimer: ${NON_PROFESSIONAL_ADVICE_DISCLAIMER_EN}`,
 ].join("\n");
 
 export interface ClaudeAgentHttpMcpServerConfig {
@@ -179,6 +219,7 @@ export interface ClaudeAgentWorkflowResult {
   verifiedCitationCount: number;
   paidToolBlockedInKnowledgeMode: boolean;
   executionObligationCount: number | null;
+  disclaimer: { en: string; vi: string };
 }
 
 export interface AnthropicMessagesLoopResult {
@@ -334,7 +375,7 @@ export function createClaudeAgentMcpConfig(
     mode === "knowledge"
       ? [...KNOWLEDGE_READ_ONLY_TOOL_NAMES]
       : options.allowSubscribeChanges
-        ? [...KNOWLEDGE_READ_ONLY_TOOL_NAMES, "check_obligations", "subscribe_changes"]
+        ? [...ALL_DOS_LAW_TOOL_NAMES]
         : [...EXECUTION_TOOL_NAMES];
 
   const allowedSet = new Set<LawToolName>(allowedNames);
@@ -494,7 +535,7 @@ export function createModePreToolUseHook(
   mode: ClaudeAgentSafetyMode,
   options: { allowSubscribeChanges?: boolean; serverName?: string } = {}
 ): ClaudeAgentHookCallback {
-  const paidTools = new Set(["check_obligations", "subscribe_changes"]);
+  const paidTools = new Set<string>(PAID_EXECUTION_TOOL_NAMES);
   const expectedPrefix = options.serverName ? `mcp__${options.serverName}__` : null;
 
   return async (input) => {
@@ -517,7 +558,7 @@ export function createModePreToolUseHook(
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: `Knowledge mode permits only the 9 Free read-only tools; "${baseName}" requires Execution mode.`,
+          permissionDecisionReason: `Knowledge mode permits only the 17 Free read-only tools; "${baseName}" requires Execution mode.`,
         },
       };
     }
@@ -1480,6 +1521,11 @@ export async function runClaudeAgentLawWorkflow(
     executionObligationCount = obRes.obligations.length;
   }
 
+  const disclaimer = assertNonProfessionalAdviceDisclaimer({
+    en: NON_PROFESSIONAL_ADVICE_DISCLAIMER_EN,
+    vi: NON_PROFESSIONAL_ADVICE_DISCLAIMER_VI,
+  });
+
   return {
     mode: options.mode,
     agentMode,
@@ -1497,6 +1543,7 @@ export async function runClaudeAgentLawWorkflow(
     verifiedCitationCount: toolbox.ledger.length,
     paidToolBlockedInKnowledgeMode,
     executionObligationCount,
+    disclaimer,
   };
 }
 
@@ -1524,10 +1571,14 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 }
 
 /**
- * Starts a self-contained loopback mock HTTP server (`127.0.0.1:0`) and runs the
- * Claude Agent SDK TypeScript workflow with zero external packages or API keys.
+ * Starts a self-contained loopback mock HTTP server (`127.0.0.1:0`) supporting
+ * core legal search/effectiveness/citation/obligation routes plus HS Code/FTA
+ * and Administrative Procedures (TTHC) routes.
  */
-export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowResult> {
+export async function startClaudeAgentOfflineMockServer(): Promise<{
+  baseUrl: string;
+  close: () => Promise<void>;
+}> {
   const sampleEvidence = {
     node_uri: "vn/nd/2020/123-nd-cp/art-11",
     doc_number: "123/2020/NĐ-CP",
@@ -1547,7 +1598,227 @@ export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowRe
       return;
     }
 
-    if (req.method === "POST" && req.url === "/search") {
+    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    const pathname = parsedUrl.pathname;
+
+    if (req.method === "GET" && pathname === "/hs-codes") {
+      const asOf = parsedUrl.searchParams.get("as_of") ?? "2025-12-31";
+      sendJson(res, 200, {
+        items: [
+          {
+            code: "84713020",
+            code_formatted: "8471.30.20",
+            parent_code: "847130",
+            level: 8,
+            chapter: "84",
+            description_vi: "Máy tính xách tay, kể cả notebook và subnotebook",
+            description_en: "Laptops including notebooks and subnotebooks",
+            unit_vi: "Chiếc",
+            unit_en: "Unit",
+            source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
+            valid_range: ["2023-07-15", null],
+            mfn_rate_pct: 0,
+            mfn_rate_text: "0%",
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+            best_fta_rate_text: "0%",
+            best_fta_co_form: "EUR.1",
+            updated_at: "2026-01-10T00:00:00Z",
+          },
+        ],
+        total: 1,
+        as_of: asOf,
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/hs-codes/")) {
+      const code = decodeURIComponent(pathname.slice("/hs-codes/".length));
+      const asOf = parsedUrl.searchParams.get("as_of") ?? "2025-12-31";
+      const sampleRate = {
+        id: "01960000-0000-7000-8000-000000000001",
+        hs_code: code,
+        regime: "EVFTA",
+        rate_pct: 0,
+        rate_text: "0%",
+        in_quota_rate_pct: null,
+        out_quota_rate_pct: null,
+        co_form: "EUR.1",
+        source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+        source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158301",
+        notes: null,
+        effective_year: 2026,
+        is_overlay: false,
+        valid_range: ["2026-01-01", "2027-01-01"],
+        updated_at: "2026-01-10T00:00:00Z",
+      };
+      sendJson(res, 200, {
+        code,
+        code_formatted: code === "84713020" ? "8471.30.20" : code,
+        parent_code: code.length > 2 ? code.slice(0, -2) : null,
+        level: code.length,
+        chapter: code.slice(0, 2),
+        description_vi: "Máy tính xách tay, kể cả notebook và subnotebook",
+        description_en: "Laptops including notebooks and subnotebooks",
+        unit_vi: "Chiếc",
+        unit_en: "Unit",
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+        source_url: "https://customs.gov.vn/index.jsp?pageId=5281",
+        valid_range: ["2023-07-15", null],
+        updated_at: "2026-01-10T00:00:00Z",
+        mfn_rate_pct: 0,
+        mfn_rate_text: "0%",
+        best_fta_regime: "EVFTA",
+        best_fta_rate_pct: 0,
+        best_fta_rate_text: "0%",
+        best_fta_co_form: "EUR.1",
+        breadcrumb: [
+          {
+            code: code.slice(0, 2),
+            code_formatted: code.slice(0, 2),
+            level: 2,
+            description_vi: "Máy và thiết bị cơ khí",
+            description_en: "Machinery and mechanical appliances",
+          },
+        ],
+        children: [],
+        rates: [sampleRate],
+        best_preferential_rate: sampleRate,
+        as_of: asOf,
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/procedures") {
+      const fullProcessParam = parsedUrl.searchParams.get("full_process");
+      sendJson(res, 200, {
+        items: [
+          {
+            id: "01960000-0000-7000-8000-000000000101",
+            dvcqg_id: "2002043",
+            procedure_code: "2.002043.H26",
+            slug: "dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            formality_type: "TTHC",
+            state: "active",
+            decision_number: "1234/QĐ-BTC",
+            decision_date: "2025-06-01",
+            publication_date: "2025-06-15",
+            promulgating_agency_code: "G12",
+            promulgating_agency_name: "Bộ Tài chính",
+            executing_agencies: "Sở Tài chính",
+            is_ministry: true,
+            is_province: true,
+            is_ward: false,
+            is_other_agency: false,
+            is_full_process: true,
+            is_non_territorial: false,
+            is_offline_only: false,
+            categories: ["Đăng ký doanh nghiệp"],
+            source_url:
+              "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+            source_updated_at: "2026-01-10T00:00:00Z",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            has_drift_alert: false,
+          },
+        ],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_items: 1,
+          total_pages: 1,
+        },
+        filters: {
+          q: parsedUrl.searchParams.get("q"),
+          level: parsedUrl.searchParams.get("level"),
+          agency_code: parsedUrl.searchParams.get("agency_code"),
+          category: parsedUrl.searchParams.get("category"),
+          full_process:
+            fullProcessParam === null ? null : fullProcessParam.toLowerCase() === "true",
+        },
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/procedures/")) {
+      const codeOrSlug = decodeURIComponent(pathname.slice("/procedures/".length));
+      const asOfDate = parsedUrl.searchParams.get("as_of_date") ?? "2025-12-31";
+      sendJson(res, 200, {
+        id: "01960000-0000-7000-8000-000000000101",
+        dvcqg_id: "2002043",
+        procedure_code: codeOrSlug,
+        slug: "dang-ky-thanh-lap-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp",
+        formality_type: "TTHC",
+        state: "active",
+        decision_number: "1234/QĐ-BTC",
+        decision_date: "2025-06-01",
+        publication_date: "2025-06-15",
+        promulgating_agency_code: "G12",
+        promulgating_agency_name: "Bộ Tài chính",
+        executing_agencies: "Sở Tài chính",
+        is_ministry: true,
+        is_province: true,
+        is_ward: false,
+        is_other_agency: false,
+        is_full_process: true,
+        is_non_territorial: false,
+        is_offline_only: false,
+        categories: ["Đăng ký doanh nghiệp"],
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+        source_updated_at: "2026-01-10T00:00:00Z",
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        has_drift_alert: false,
+        executing_agencies_details: [{ code: "STC", name: "Sở Tài chính" }],
+        categories_details: [{ name: "Đăng ký doanh nghiệp" }],
+        subject_types: [{ name: "Doanh nghiệp" }],
+        results: [{ name: "Giấy chứng nhận đăng ký doanh nghiệp" }],
+        execution_methods: [
+          {
+            submission_method: "ONLINE",
+            processing_time: 3,
+            processing_time_unit: "WORKING_DAYS",
+            description: "Nộp hồ sơ trực tuyến",
+            fees: [],
+          },
+        ],
+        execution_steps: [
+          {
+            step_order: 1,
+            name: "Nộp hồ sơ",
+            description: "Nộp hồ sơ trực tuyến trên DVCQG",
+          },
+        ],
+        execution_cases: [],
+        requirements_and_conditions: null,
+        legal_bases: [
+          {
+            id: "01960000-0000-7000-8000-000000000201",
+            raw_code: "01/2021/NĐ-CP",
+            doc_number: "01/2021/NĐ-CP",
+            title: "Nghị định về đăng ký doanh nghiệp",
+            ordinal: 0,
+            doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            linked_doc_title: "Nghị định 01/2021/NĐ-CP",
+            effectiveness_status: "effective",
+            is_partially_repealed: false,
+            drift_alert: false,
+            drift_severity: null,
+            drift_message: null,
+          },
+        ],
+        attachments: [],
+        as_of_date: asOfDate,
+        content_sha256: "a".repeat(64),
+      });
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/search") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
         query_as_of_date: body["as_of_date"] ?? "2025-12-31",
@@ -1560,7 +1831,7 @@ export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowRe
       return;
     }
 
-    if (req.method === "POST" && req.url === "/effectiveness") {
+    if (req.method === "POST" && pathname === "/effectiveness") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
         uri: body["doc_uri_or_node_uri"] ?? sampleEvidence.node_uri,
@@ -1573,7 +1844,7 @@ export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowRe
       return;
     }
 
-    if (req.method === "POST" && req.url === "/citations/verify") {
+    if (req.method === "POST" && pathname === "/citations/verify") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
         verdict: "supported",
@@ -1591,7 +1862,7 @@ export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowRe
       return;
     }
 
-    if (req.method === "POST" && req.url === "/compliance/obligations") {
+    if (req.method === "POST" && pathname === "/compliance/obligations") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
         period_ym: body["period_ym"] ?? "2026-01",
@@ -1619,21 +1890,34 @@ export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowRe
     server.listen(0, "127.0.0.1", resolveListen);
   });
 
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Failed to resolve loopback server port");
+  }
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    close: () =>
+      new Promise<void>((resolveClose) => {
+        server.close(() => resolveClose());
+      }),
+  };
+}
+
+/**
+ * Starts a self-contained loopback mock HTTP server (`127.0.0.1:0`) and runs the
+ * Claude Agent SDK TypeScript workflow with zero external packages or API keys.
+ */
+export async function runClaudeAgentOfflineDemo(): Promise<ClaudeAgentWorkflowResult> {
+  const mockServer = await startClaudeAgentOfflineMockServer();
   try {
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      throw new Error("Failed to resolve loopback server port");
-    }
     const client = new DosLawClient({
       apiKey: OFFLINE_DEMO_API_KEY,
-      baseUrl: `http://127.0.0.1:${address.port}`,
+      baseUrl: mockServer.baseUrl,
       maxRetries: 0,
     });
     return await runClaudeAgentLawWorkflow(client, { mode: "offline" });
   } finally {
-    await new Promise<void>((resolveClose) => {
-      server.close(() => resolveClose());
-    });
+    await mockServer.close();
   }
 }
 

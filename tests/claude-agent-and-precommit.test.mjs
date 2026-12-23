@@ -154,7 +154,22 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       assert.equal(knowledgeMcp.mcpServers["dos-law"].url, "https://api.dos.ai/mcp/law");
       assert.equal(knowledgeMcp.mcpServers["dos-law"].headers["MCP-Protocol-Version"], "2025-03-26");
       assert.equal(knowledgeMcp.mcpServers["dos-law"].headers.Authorization, "Bearer \${DOS_API_KEY}");
-      assert.equal(knowledgeMcp.allowedTools.length, 9);
+      assert.equal(knowledgeMcp.allowedTools.length, 17);
+      for (const toolName of [
+        "search_precedents",
+        "get_precedent",
+        "search_templates",
+        "get_template",
+        "search_hs_codes",
+        "get_hs_tariff",
+        "search_procedures",
+        "get_procedure",
+      ]) {
+        assert.ok(
+          knowledgeMcp.allowedTools.includes("mcp__dos-law__" + toolName),
+          "Expected knowledge MCP allowedTools to include " + toolName
+        );
+      }
       assert.deepEqual(knowledgeMcp.disallowedTools, [
         "mcp__dos-law__check_obligations",
         "mcp__dos-law__subscribe_changes",
@@ -162,6 +177,85 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         "mcp__dos-law__check_business_risk",
         "mcp__dos-law__check_invoice_vendor_risk",
       ]);
+
+      const fullExecMcp = claudeMod.createClaudeAgentMcpConfig({
+        mode: "execution",
+        allowSubscribeChanges: true,
+      });
+      assert.equal(fullExecMcp.allowedTools.length, 22);
+      assert.equal(fullExecMcp.disallowedTools.length, 0);
+
+      // Knowledge PreToolUse hook blocks all 5 paid tools and allows new HS/TTHC tools
+      const preHookKnowledge = claudeMod.createModePreToolUseHook("knowledge", {
+        serverName: "dos-law",
+      });
+      for (const paidTool of claudeMod.PAID_EXECUTION_TOOL_NAMES) {
+        const denied = await preHookKnowledge({
+          hook_event_name: "PreToolUse",
+          tool_name: "mcp__dos-law__" + paidTool,
+          tool_input: {},
+        });
+        assert.equal(
+          denied.hookSpecificOutput?.permissionDecision,
+          "deny",
+          "Expected knowledge PreToolUse hook to deny " + paidTool
+        );
+      }
+      for (const freeTool of [
+        "search_hs_codes",
+        "get_hs_tariff",
+        "search_procedures",
+        "get_procedure",
+      ]) {
+        const allowed = await preHookKnowledge({
+          hook_event_name: "PreToolUse",
+          tool_name: "mcp__dos-law__" + freeTool,
+          tool_input: {},
+        });
+        assert.equal(allowed.decision, undefined);
+      }
+
+      // Bilingual non-professional-advice disclaimer guard fails closed
+      assert.ok(claudeMod.CLAUDE_AGENT_KNOWLEDGE_PROMPT.toLowerCase().includes("không phải tư vấn pháp lý"));
+      assert.ok(claudeMod.CLAUDE_AGENT_EXECUTION_PROMPT.toLowerCase().includes("not legal advice"));
+      assert.throws(
+        () => claudeMod.assertNonProfessionalAdviceDisclaimer({ en: "info", vi: "tham khảo" }),
+        /MISSING_DISCLAIMER|Fail-closed disclaimer guard/
+      );
+
+      // Offline loopback mock executes all 4 new HS/TTHC tools cleanly
+      const mockSrv = await claudeMod.startClaudeAgentOfflineMockServer();
+      try {
+        const offlineClient = new DosLawClient({
+          apiKey: claudeMod.OFFLINE_DEMO_API_KEY,
+          baseUrl: mockSrv.baseUrl,
+          maxRetries: 0,
+        });
+        const knowledgeTb = claudeMod.buildClaudeAgentLawToolbox(offlineClient, { mode: "knowledge" });
+        assert.equal(knowledgeTb.toolNames.length, 17);
+        const hsSearch = await knowledgeTb.executeTool("search_hs_codes", {
+          query: "máy tính xách tay",
+          chapter: "84",
+        });
+        assert.equal(hsSearch.items[0].code, "84713020");
+        const hsDetail = await knowledgeTb.executeTool("get_hs_tariff", {
+          hs_code: "84713020",
+          regime: "EVFTA",
+        });
+        assert.equal(hsDetail.best_fta_regime, "EVFTA");
+        const procSearch = await knowledgeTb.executeTool("search_procedures", {
+          q: "đăng ký doanh nghiệp",
+          level: "province",
+        });
+        assert.equal(procSearch.items[0].procedure_code, "2.002043.H26");
+        const procDetail = await knowledgeTb.executeTool("get_procedure", {
+          code_or_slug: "2.002043.H26",
+          as_of_date: "2025-12-31",
+        });
+        assert.equal(procDetail.legal_bases[0].doc_number, "01/2021/NĐ-CP");
+      } finally {
+        await mockSrv.close();
+      }
 
       const execOpts = claudeMod.createClaudeSdkQueryOptions({
         mode: "execution",

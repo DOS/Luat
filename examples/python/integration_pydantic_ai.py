@@ -44,6 +44,18 @@ DEFAULT_CLAIM_TEXT = (
     "Hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu "
     "điện tử với cơ quan thuế."
 )
+NON_PROFESSIONAL_ADVICE_DISCLAIMER_EN = (
+    "Not legal advice, not tax advice, and not professional advice. For general "
+    "legal and tax information only — always verify against official Vietnamese "
+    "statutory texts and consult a licensed lawyer or certified tax adviser "
+    "before making legal, tax, or filing decisions."
+)
+NON_PROFESSIONAL_ADVICE_DISCLAIMER_VI = (
+    "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, "
+    "không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu "
+    "văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia "
+    "thuế trước khi quyết định."
+)
 EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 
 _JSON_TYPE_MAP: dict[str, Any] = {
@@ -57,7 +69,11 @@ _JSON_TYPE_MAP: dict[str, Any] = {
 
 
 def _resolve_json_type(prop_spec: Mapping[str, Any]) -> Any:
-    raw_type = str(prop_spec.get("type", ""))
+    raw = prop_spec.get("type", "")
+    if isinstance(raw, list):
+        non_null = [t for t in raw if t != "null"]
+        raw = non_null[0] if non_null else ""
+    raw_type = str(raw)
     if raw_type == "array":
         items_spec = prop_spec.get("items")
         if isinstance(items_spec, Mapping):
@@ -154,6 +170,8 @@ class StructuredLegalAnswer:
     warnings: tuple[str, ...]
     paid_tool_blocked: bool
     tool_names: tuple[str, ...]
+    disclaimer_en: str = NON_PROFESSIONAL_ADVICE_DISCLAIMER_EN
+    disclaimer_vi: str = NON_PROFESSIONAL_ADVICE_DISCLAIMER_VI
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the structured legal output into JSON-compatible primitives."""
@@ -169,7 +187,18 @@ def assert_structured_answer_grounded(
     *,
     allow_partial: bool = False,
 ) -> StructuredLegalAnswer:
-    """Fail closed if a non-abstained `StructuredLegalAnswer` lacks verified citations."""
+    """Fail closed if a `StructuredLegalAnswer` lacks disclaimers or verified citations."""
+    en_disclaimer = str(result.disclaimer_en or "").strip().lower()
+    vi_disclaimer = str(result.disclaimer_vi or "").strip().lower()
+    if (
+        "not legal advice" not in en_disclaimer
+        or "not professional advice" not in en_disclaimer
+        or "không phải tư vấn pháp lý" not in vi_disclaimer
+        or "không thay thế tư vấn chuyên môn" not in vi_disclaimer
+    ):
+        raise RuntimeError(
+            "StructuredLegalAnswer failed closed: missing EN/VI non-professional-advice disclaimer"
+        )
     if result.abstained:
         if result.citations:
             raise RuntimeError(
@@ -883,6 +912,237 @@ def _start_offline_mock_server(
                     },
                 )
                 return
+            if parsed.path == "/hs-codes":
+                params = urllib.parse.parse_qs(parsed.query)
+                as_of = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "code": "84713020",
+                                "code_formatted": "8471.30.20",
+                                "parent_code": "847130",
+                                "level": 8,
+                                "chapter": "84",
+                                "description_vi": "Máy tính xách tay, kể cả notebook và subnotebook",
+                                "description_en": "Laptops including notebooks and subnotebooks",
+                                "unit_vi": "Chiếc",
+                                "unit_en": "Unit",
+                                "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                                "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+                                "valid_range": ["2023-07-15", None],
+                                "mfn_rate_pct": 0.0,
+                                "mfn_rate_text": "0%",
+                                "best_fta_regime": "EVFTA",
+                                "best_fta_rate_pct": 0.0,
+                                "best_fta_rate_text": "0%",
+                                "best_fta_co_form": "EUR.1",
+                                "updated_at": "2026-01-10T00:00:00Z",
+                            }
+                        ],
+                        "total": 1,
+                        "as_of": as_of,
+                    },
+                )
+                return
+            if parsed.path.startswith("/hs-codes/"):
+                params = urllib.parse.parse_qs(parsed.query)
+                code = urllib.parse.unquote(parsed.path[len("/hs-codes/") :])
+                as_of = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                sample_rate = {
+                    "id": "01960000-0000-7000-8000-000000000001",
+                    "hs_code": code,
+                    "regime": "EVFTA",
+                    "rate_pct": 0.0,
+                    "rate_text": "0%",
+                    "in_quota_rate_pct": None,
+                    "out_quota_rate_pct": None,
+                    "co_form": "EUR.1",
+                    "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+                    "source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158301",
+                    "notes": None,
+                    "effective_year": 2026,
+                    "is_overlay": False,
+                    "valid_range": ["2026-01-01", "2027-01-01"],
+                    "updated_at": "2026-01-10T00:00:00Z",
+                }
+                self._send_json(
+                    200,
+                    {
+                        "code": code,
+                        "code_formatted": "8471.30.20" if code == "84713020" else code,
+                        "parent_code": code[:-2] if len(code) > 2 else None,
+                        "level": len(code),
+                        "chapter": code[:2],
+                        "description_vi": "Máy tính xách tay, kể cả notebook và subnotebook",
+                        "description_en": "Laptops including notebooks and subnotebooks",
+                        "unit_vi": "Chiếc",
+                        "unit_en": "Unit",
+                        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                        "source_url": "https://customs.gov.vn/index.jsp?pageId=5281",
+                        "valid_range": ["2023-07-15", None],
+                        "updated_at": "2026-01-10T00:00:00Z",
+                        "mfn_rate_pct": 0.0,
+                        "mfn_rate_text": "0%",
+                        "best_fta_regime": "EVFTA",
+                        "best_fta_rate_pct": 0.0,
+                        "best_fta_rate_text": "0%",
+                        "best_fta_co_form": "EUR.1",
+                        "breadcrumb": [
+                            {
+                                "code": code[:2],
+                                "code_formatted": code[:2],
+                                "level": 2,
+                                "description_vi": "Máy và thiết bị cơ khí",
+                                "description_en": "Machinery and mechanical appliances",
+                            }
+                        ],
+                        "children": [],
+                        "rates": [sample_rate],
+                        "best_preferential_rate": sample_rate,
+                        "as_of": as_of,
+                    },
+                )
+                return
+            if parsed.path == "/procedures":
+                params = urllib.parse.parse_qs(parsed.query)
+                q = (params.get("q") or [None])[0]
+                level = (params.get("level") or [None])[0]
+                agency_code = (params.get("agency_code") or [None])[0]
+                category = (params.get("category") or [None])[0]
+                full_process_raw = (params.get("full_process") or [None])[0]
+                full_process = (
+                    full_process_raw.lower() == "true"
+                    if isinstance(full_process_raw, str)
+                    else None
+                )
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "01960000-0000-7000-8000-000000000101",
+                                "dvcqg_id": "2002043",
+                                "procedure_code": "2.002043.H26",
+                                "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                                "name": "Đăng ký thành lập doanh nghiệp",
+                                "formality_type": "TTHC",
+                                "state": "active",
+                                "decision_number": "1234/QĐ-BTC",
+                                "decision_date": "2025-06-01",
+                                "publication_date": "2025-06-15",
+                                "promulgating_agency_code": "G12",
+                                "promulgating_agency_name": "Bộ Tài chính",
+                                "executing_agencies": "Sở Tài chính",
+                                "is_ministry": True,
+                                "is_province": True,
+                                "is_ward": False,
+                                "is_other_agency": False,
+                                "is_full_process": True,
+                                "is_non_territorial": False,
+                                "is_offline_only": False,
+                                "categories": ["Đăng ký doanh nghiệp"],
+                                "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                                "source_updated_at": "2026-01-10T00:00:00Z",
+                                "legal_basis_count": 1,
+                                "linked_legal_basis_count": 1,
+                                "has_drift_alert": False,
+                            }
+                        ],
+                        "pagination": {
+                            "page": 1,
+                            "page_size": 20,
+                            "total_items": 1,
+                            "total_pages": 1,
+                        },
+                        "filters": {
+                            "q": q,
+                            "level": level,
+                            "agency_code": agency_code,
+                            "category": category,
+                            "full_process": full_process,
+                        },
+                    },
+                )
+                return
+            if parsed.path.startswith("/procedures/"):
+                params = urllib.parse.parse_qs(parsed.query)
+                code_or_slug = urllib.parse.unquote(parsed.path[len("/procedures/") :])
+                as_of_date = (params.get("as_of_date") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "id": "01960000-0000-7000-8000-000000000101",
+                        "dvcqg_id": "2002043",
+                        "procedure_code": code_or_slug,
+                        "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                        "name": "Đăng ký thành lập doanh nghiệp",
+                        "formality_type": "TTHC",
+                        "state": "active",
+                        "decision_number": "1234/QĐ-BTC",
+                        "decision_date": "2025-06-01",
+                        "publication_date": "2025-06-15",
+                        "promulgating_agency_code": "G12",
+                        "promulgating_agency_name": "Bộ Tài chính",
+                        "executing_agencies": "Sở Tài chính",
+                        "is_ministry": True,
+                        "is_province": True,
+                        "is_ward": False,
+                        "is_other_agency": False,
+                        "is_full_process": True,
+                        "is_non_territorial": False,
+                        "is_offline_only": False,
+                        "categories": ["Đăng ký doanh nghiệp"],
+                        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                        "source_updated_at": "2026-01-10T00:00:00Z",
+                        "legal_basis_count": 1,
+                        "linked_legal_basis_count": 1,
+                        "has_drift_alert": False,
+                        "executing_agencies_details": [{"code": "STC", "name": "Sở Tài chính"}],
+                        "categories_details": [{"name": "Đăng ký doanh nghiệp"}],
+                        "subject_types": [{"name": "Doanh nghiệp"}],
+                        "results": [{"name": "Giấy chứng nhận đăng ký doanh nghiệp"}],
+                        "execution_methods": [
+                            {
+                                "submission_method": "ONLINE",
+                                "processing_time": 3,
+                                "processing_time_unit": "WORKING_DAYS",
+                                "description": "Nộp hồ sơ trực tuyến",
+                                "fees": [],
+                            }
+                        ],
+                        "execution_steps": [
+                            {
+                                "step_order": 1,
+                                "name": "Nộp hồ sơ",
+                                "description": "Nộp hồ sơ trực tuyến trên DVCQG",
+                            }
+                        ],
+                        "execution_cases": [],
+                        "requirements_and_conditions": None,
+                        "legal_bases": [
+                            {
+                                "id": "01960000-0000-7000-8000-000000000201",
+                                "raw_code": "01/2021/NĐ-CP",
+                                "doc_number": "01/2021/NĐ-CP",
+                                "title": "Nghị định về đăng ký doanh nghiệp",
+                                "ordinal": 0,
+                                "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                                "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
+                                "effectiveness_status": "effective",
+                                "is_partially_repealed": False,
+                                "drift_alert": False,
+                                "drift_severity": None,
+                                "drift_message": None,
+                            }
+                        ],
+                        "attachments": [],
+                        "as_of_date": as_of_date,
+                        "content_sha256": "a" * 64,
+                    },
+                )
+                return
             self._send_json(404, {"error": {"code": "NOT_FOUND"}})
 
         def do_POST(self) -> None:
@@ -1031,7 +1291,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--include-paid",
         action="store_true",
-        help="Include paid/tenant tools (check_obligations, subscribe_changes).",
+        help=(
+            "Include paid/tenant tools (check_obligations, subscribe_changes, "
+            "assess_regulatory_impact, check_business_risk, check_invoice_vendor_risk)."
+        ),
     )
     parser.add_argument(
         "--query",
