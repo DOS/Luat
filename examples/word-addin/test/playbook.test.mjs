@@ -306,6 +306,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên B không thanh toán bị phạt 20% giá trị hợp đồng.",
       "Liquidated damages of 1% per day of delay.",
       "Phạt chậm giao hàng 1%/ngày.",
+      "Penalty of 1% per day for late delivery, and a penalty of 5% for late reporting.",
+      "Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%",
+      "Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -349,6 +352,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Nếu giao thiếu trên 10% số lượng hàng thì bị phạt 5% giá trị phần vi phạm.",
       "A penalty of 8% in addition to 100% of actual damages.",
       "Phạt chậm giao hàng 1%/ngày, nhưng không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "A penalty of 1% per day of delay, but not exceeding 8% of the breached obligation value.",
+      "A penalty of 1% per day of delay, with a maximum of 8% of the contract value.",
+      "A penalty of 5% if the shortfall exceeds 10% of the ordered quantity.",
+      "Phạt vi phạm theo quy định pháp luật, và Bên Mua tạm ứng 30% giá trị hợp đồng.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -696,6 +703,41 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+    );
+
+    // Protective liability exclusions (`shall not be liable`, `neither party shall be liable`, `không chịu trách nhiệm`) must NOT trigger
+    for (const protectiveClause of [
+      "Vendor shall not be liable for all indirect and consequential damages.",
+      "Neither party shall be liable for all indirect and consequential damages.",
+      "Bên bán không chịu trách nhiệm bồi thường toàn bộ thiệt hại gián tiếp.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(protectiveClause, presetPlaybook, {
+          lang: "vi",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Protective exclusion must not trigger unlimited-liability: ${protectiveClause}`
+      );
+    }
+
+    // Negation carried across `or` in NDA definition (`not generally known or publicly available`) must NOT pass exclusions rule
+    assert.ok(
+      evaluatePlaybook(
+        "Confidential Information means information that is not generally known or publicly available.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+
+    // Valid NDA exclusion with trailing `is excluded` passes exclusions rule
+    assert.equal(
+      evaluatePlaybook(
+        "Confidential Information: Information that is publicly available is excluded from Confidential Information.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
     );
 
     // Deadline phrasing (`no later than 72 hours`, `không quá 24 giờ`) is NOT negation

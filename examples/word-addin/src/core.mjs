@@ -1776,10 +1776,15 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "not be obligated",
   "not responsible",
   "not be responsible",
+  "not be liable",
+  "not liable",
+  "neither party shall be liable",
+  "neither party is liable",
   "no obligation",
   "no duty",
   "exempt from",
   "khong co nghia vu",
+  "khong chiu trach nhiem",
   "khong phai",
   "khong bat buoc",
   "mien nghia vu",
@@ -1799,6 +1804,8 @@ const NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC = Object.freeze([
   "discount",
   "đặt cọc",
   "deposit",
+  "tạm ứng",
+  "advance payment",
 ]);
 
 const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
@@ -1815,10 +1822,18 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
   "discount",
   "dat coc",
   "deposit",
+  "tam ung",
+  "advance payment",
 ]);
 
-const PENALTY_CONTINUATION_RE =
-  /^(?:\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)|(?:up\s+to|maximum|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|nhung\s+khong\s+(?:vuot\s+)?qua|khong\s+(?:vuot\s+)?qua)\b)/i;
+const CAP_CONTINUATION_RE =
+  /^(?:(?:but(?:\s+in\s+no\s+event)?|with\s+a|subject\s+to\s+a|nhung)\s+)?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
+
+const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)/i;
+
+const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36}$/i;
+
+const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}\)\s)/i;
 
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
 
@@ -1897,6 +1912,15 @@ function isNegatedAt(
     return true;
   }
 
+const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
+  "is excluded",
+  "does not apply",
+  "do not apply",
+  "shall not apply",
+  "khong ap dung",
+  "khong duoc ap dung",
+]);
+
   // Forward negation check for safeguards (e.g. `a transfer impact assessment is not required`, `không bắt buộc`)
   if (isSafeguard && matchLen > 0) {
     const afterStart = matchIdx + matchLen;
@@ -1907,6 +1931,9 @@ function isNegatedAt(
       afterFolded
         .split(/(?:[,;.]|\b(?:and|but|or|va|nhung|hoac)\b)/i)[0] ?? "";
     for (const trailingNeg of TRAILING_SAFEGUARD_NEGATIONS) {
+      if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_TRAILING.has(trailingNeg)) {
+        continue;
+      }
       if (findWordBoundedPhraseIndex(afterSegment, trailingNeg) !== -1) {
         return true;
       }
@@ -1917,7 +1944,7 @@ function isNegatedAt(
   // Stop at commas, semicolons, periods, and coordinating/contrast conjunctions so an unrelated
   // disclaimer for another clause or subject never suppresses a real risk trigger.
   if (checkDisclaimers) {
-    const maxLookback = isSafeguard ? 90 : 32;
+    const maxLookback = isSafeguard ? 90 : 40;
     const wideStart = Math.max(0, matchIdx - maxLookback);
     const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
     const wideSegment =
@@ -1962,10 +1989,11 @@ function isNegatedAt(
   // Protect `khong phai` before splitting on `phai`
   const protectedBefore = foldedBefore.replace(/\bkhong\s+phai\b/g, "khong_phai");
   // Stop lookback at punctuation, conjunctions, or a new obligation verb
-  const segment =
-    protectedBefore
-      .split(/(?:[,;:()]|\b(?:and|or|but|shall|must|will|va|hoac|nhung|phai|can)\b)/i)
-      .at(-1) ?? "";
+  // (for safeguards, carry negation across `or`/`hoặc` so `not generally known or publicly available` stays negated)
+  const splitRe = isSafeguard
+    ? /(?:[,;:()]|\b(?:and|but|shall|must|will|va|nhung|phai|can)\b)/i
+    : /(?:[,;:()]|\b(?:and|or|but|shall|must|will|va|hoac|nhung|phai|can)\b)/i;
+  const segment = protectedBefore.split(splitRe).at(-1) ?? "";
   if (segment.includes("khong_phai")) {
     return true;
   }
@@ -1997,7 +2025,8 @@ function isNegatedAt(
       const between = cleanedSegment.slice(idx + marker.length).trim();
       if (isSafeguard) {
         const interveningWords = between ? between.split(/\s+/).length : 0;
-        if (interveningWords <= 2) {
+        const maxWords = /\b(?:or|hoac)\b/.test(between) ? 4 : 2;
+        if (interveningWords <= maxWords) {
           return true;
         }
       } else if (STRICT_NEGATION_BRIDGE_RE.test(between)) {
@@ -2163,7 +2192,12 @@ function findNearestFollowingSpan(spans, targetEnd) {
  * @param {number} threshold
  * @returns {{ above: string[], atOrBelow: string[] }}
  */
-function scanBoundPercentages(prepared, contextPhrases, threshold) {
+function scanBoundPercentages(
+  prepared,
+  contextPhrases,
+  threshold,
+  { inheritedPenalty = false } = {}
+) {
   const useDiacritics = prepared.hasDiacritics;
   const fullText = useDiacritics ? prepared.normalized : prepared.folded;
   const nonPenaltyTerms = useDiacritics
@@ -2180,9 +2214,9 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
 
   const above = [];
   const atOrBelow = [];
-  const uncappedAccruing = [];
-  let carriedPenalty = false;
-  let hadPenaltyInClause = false;
+  let pendingAccruing = null;
+  let carriedPenalty = inheritedPenalty;
+  let hadPenaltyInClause = inheritedPenalty;
   for (const sub of subClauses) {
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
     const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics).filter(
@@ -2190,13 +2224,24 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
     const subFolded = foldVietnameseDiacritics(sub);
+    const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
+    const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
+
     if (penaltySpans.length > 0) {
+      // Starting a new penalty obligation flushes any earlier uncapped accruing rate
+      if (pendingAccruing) {
+        above.push(pendingAccruing);
+        pendingAccruing = null;
+      }
       carriedPenalty = true;
       hadPenaltyInClause = true;
-    } else if (hadPenaltyInClause && PENALTY_CONTINUATION_RE.test(subFolded)) {
-      // Cap or tier continuation after an accruing/tiered penalty (e.g. `up to 20%`, `, 20% nếu chậm trên 7 ngày`)
+    } else if (isCapContinuation || isTierContinuation) {
       carriedPenalty = true;
     } else if (nonPenaltySpans.length > 0) {
+      if (pendingAccruing) {
+        above.push(pendingAccruing);
+        pendingAccruing = null;
+      }
       carriedPenalty = false;
     }
     if (penaltySpans.length === 0 && !carriedPenalty) continue;
@@ -2251,13 +2296,17 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
         if (matchedUnit) {
           const val = Number(numStr);
           if (Number.isFinite(val) && val >= 0 && val <= 1000) {
-            // Skip condition-threshold percentages BEFORE the penalty term ONLY when a result marker
-            // (`then` / `thì`) sits between the percentage and the penalty term (never skip `20% penalty`).
-            const isConditionThreshold =
+            // Skip condition-threshold percentages BEFORE the penalty term (`Nếu giao thiếu trên 10% ... thì bị phạt 5%`)
+            // OR AFTER a penalty term inside a trailing condition (`A penalty of 5% if the shortfall exceeds 10%`)
+            const isLeadingCondition =
               penaltySpans.length > 0 &&
               start < penaltySpans[0][0] &&
               penaltySpans[0][0] - unitEnd > 4 &&
               CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0]));
+            const isTrailingCondition =
+              (boundAnyPercentInSub ||
+                (penaltySpans.length > 0 && penaltySpans[0][1] < start)) &&
+              TRAILING_CONDITION_BEFORE_PCT_RE.test(subFolded.slice(0, start));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
             const nextNonPenaltySpan = findNearestFollowingSpan(nonPenaltySpans, unitEnd);
@@ -2274,17 +2323,26 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
             const governedByNonPenalty =
               (prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist) ||
               followingNonPenaltyGoverns;
-            if (!isConditionThreshold && !governedByNonPenalty) {
+            if (!isLeadingCondition && !isTrailingCondition && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
               const isPerPeriod = PER_PERIOD_RATE_RE.test(
                 subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 28))
               );
               if (val > threshold) {
+                if (isCapContinuation) {
+                  pendingAccruing = null;
+                }
                 above.push(formatted);
               } else if (isPerPeriod) {
-                uncappedAccruing.push(formatted);
+                if (pendingAccruing) {
+                  above.push(pendingAccruing);
+                }
+                pendingAccruing = formatted;
               } else {
+                if (isCapContinuation) {
+                  pendingAccruing = null;
+                }
                 atOrBelow.push(formatted);
               }
             }
@@ -2300,10 +2358,8 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
       carriedPenalty = false;
     }
   }
-  // An accruing per-period rate (e.g. `1% per day`, `1%/ngày`) with no explicit total cap <= threshold
-  // can exceed the statutory 8% cap and must be flagged as an unguarded violation.
-  if (uncappedAccruing.length > 0 && above.length === 0 && atOrBelow.length === 0) {
-    above.push(...uncappedAccruing);
+  if (pendingAccruing) {
+    above.push(pendingAccruing);
   }
   return { above, atOrBelow };
 }
@@ -2532,6 +2588,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
 
     // Collect every triggering clause with its matched triggers
     const triggeringClauses = [];
+    let listPenaltyLeadIn = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
@@ -2545,10 +2602,27 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       let allBoundPercentagesCompliant = false;
       if (rule.match.numeric_percent_above) {
         const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
-        const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold);
+        const isListContinuation =
+          listPenaltyLeadIn &&
+          (LIST_ITEM_START_RE.test(clause.raw) ||
+            (ci > 0 && clauses[ci - 1].raw.endsWith(";")) ||
+            (ci > 0 && clauses[ci - 1].raw.endsWith(":")));
+        const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
+          inheritedPenalty: isListContinuation,
+        });
         numericHits = pctScan.above;
         allBoundPercentagesCompliant =
           pctScan.above.length === 0 && pctScan.atOrBelow.length > 0;
+
+        // Track colon/semicolon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`)
+        const hasPenaltyTermHere = ctxPhrases.some((p) =>
+          matchPhraseInPreparedText(clause, p, { rejectNegated: true, checkDisclaimers: true })
+        );
+        if (hasPenaltyTermHere && (clause.raw.endsWith(":") || clause.raw.endsWith(";"))) {
+          listPenaltyLeadIn = true;
+        } else if (!isListContinuation) {
+          listPenaltyLeadIn = false;
+        }
       }
       if (phraseHits.length > 0 || numericHits.length > 0) {
         triggeringClauses.push({
