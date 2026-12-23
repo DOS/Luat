@@ -1903,6 +1903,12 @@ const CONDITION_COMPARATOR_BEFORE_PCT_RE =
 const RATE_INTRODUCER_BEFORE_PCT_RE =
   /(?:\b(?:is|are|be|of|equal\s+to|not\s+exceed(?:ing)?|up\s+to|la|bang|toi\s+da|khong\s+(?:vuot\s+)?qua)|:)\s*$/i;
 
+const ESCALATION_BEFORE_PCT_RE =
+  /\b(?:(?:increasing|rising|escalating)\s+to|tang\s+(?:len|thanh))\s*$/i;
+
+const PERIOD_DELAY_CONTEXT_RE =
+  /\b(?:delay|late|overdue|default|breach|cham|tre|vi\s+pham)\b/i;
+
 const BARE_PHAT_BEFORE_PCT_RE =
   /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
@@ -2335,7 +2341,10 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       const between = cleanedSegment.slice(idx + marker.length).trim();
       if (isSafeguard) {
         const interveningWords = between ? between.split(/\s+/).length : 0;
-        const maxWords = /\b(?:or|hoac)\b/.test(between) ? 4 : 2;
+        const hasPrepOrOr =
+          /\b(?:or|hoac)\b/.test(between) ||
+          /^(?:by|under|through|subject\s+to|pursuant\s+to|theo|tai)\b/.test(between);
+        const maxWords = hasPrepOrOr ? 4 : 2;
         if (interveningWords <= maxWords) {
           return true;
         }
@@ -2559,7 +2568,10 @@ function scanBoundPercentages(
       useDiacritics
     );
     const subFolded = foldVietnameseDiacritics(sub);
-    if (LEADING_PERIOD_RE.test(subFolded)) {
+    if (
+      LEADING_PERIOD_RE.test(subFolded) &&
+      (penaltySpans.length > 0 || PERIOD_DELAY_CONTEXT_RE.test(subFolded))
+    ) {
       leadingPeriodActive = true;
     }
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
@@ -2672,6 +2684,7 @@ function scanBoundPercentages(
             const isTrailingCondition =
               trailingAnchorEnd >= 0 &&
               TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+              !ESCALATION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
               (lastBoundPctEnd >= 0 ||
                 (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
                   !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor)));

@@ -357,6 +357,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt vi phạm một phần trăm mỗi ngày.",
       "Phạt tối đa 20% giá trị hợp đồng.",
       "Phạt đến 20% giá trị hợp đồng.",
+      "A penalty of 5% if delivery is late increasing to 20% after 30 days.",
+      "Phạt vi phạm 5% nếu chậm dưới 7 ngày tăng lên 20% nếu chậm trên 7 ngày.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -435,6 +437,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt vi phạm 5% giá trị hợp đồng nếu chậm thanh toán quá một tháng.",
       "Phạt chậm giao hàng 0,05%/ngày. Bên B phải khắc phục ngay. Tổng mức phạt không vượt quá 8%.",
       "Tổng mức phạt không vượt quá 8%. Phạt chậm giao hàng 0,05%/ngày. Phạt chậm nghiệm thu 0,05%/ngày.",
+      "Customer shall pay fees every month, and a penalty of 5% applies to late payment.",
+      "Khách hàng thanh toán phí mỗi tháng, chậm thanh toán bị phạt vi phạm 5%.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -1008,13 +1012,38 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
     );
 
-    // Inflected auto-renewal wording (`automatically renewed`) triggers medium finding
+    // Inflected auto-renewal wording (`automatically renewed`, `auto-renew`) triggers medium finding
     assert.ok(
       evaluatePlaybook(
         "This Agreement shall be automatically renewed for successive one-year terms.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement shall auto-renew for successive one-year terms.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+    );
+
+    // Prepositional safeguard negation (`not by arbitration under SIAC`) MUST still trigger foreign-court rule
+    assert.ok(
+      evaluatePlaybook(
+        "Disputes shall be resolved by the courts of Singapore and not by arbitration under SIAC.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
+    );
+
+    // Inflected moral-rights waiver (`waives all moral rights`) triggers IP rule
+    assert.ok(
+      evaluatePlaybook(
+        "Contractor hereby irrevocably waives all moral rights.",
+        presetPlaybook,
+        { lang: "en", categories: ["ip_ownership"] }
+      ).findings.some((f) => f.ruleId === "ip-moral-rights-waiver-unenforceable")
     );
 
     // Protective liability exclusions (`shall not be liable`, `neither party shall be liable`, `không chịu trách nhiệm`) must NOT trigger

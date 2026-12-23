@@ -241,6 +241,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "automatically renewed",
           "renew automatically",
           "renews automatically",
+          "auto-renew",
+          "auto-renews",
+          "auto-renewed",
           "auto-renewal",
           "tự động gia hạn",
           "đơn phương thay đổi giá",
@@ -878,6 +881,10 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "match": {
         "any_phrases": [
           "waive all moral rights",
+          "waives all moral rights",
+          "waive any moral rights",
+          "waives any moral rights",
+          "assign all moral rights",
           "assigns all moral rights",
           "transfer of moral rights",
           "từ bỏ toàn bộ quyền nhân thân",
