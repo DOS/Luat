@@ -17,16 +17,18 @@ use dos_law::{
     classify_tax_code_kind, extract_document_uri, headers_map_to_pairs,
     is_consolidated_legal_doc_ref, is_hs_fta_regime, is_loopback_host, is_safe_hs_source_url,
     is_valid_canonical_uri, is_valid_case_law_slug, is_valid_curated_template_id,
-    is_valid_document_uri, is_valid_docx_download_path, is_valid_hs_chapter, is_valid_hs_code,
-    is_valid_tax_code, is_valid_template_id, normalize_hs_code_input, parse_canonical_uri,
-    parse_webhook_event, sanitize_official_gov_download_url, sign_webhook_payload,
-    verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
-    DosLawMcpClientConfig, HsCodeDetailOptions, HttpRequest, HttpResponse, HttpTransport,
-    JsonValue, SignWebhookOptions, StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX,
-    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES,
-    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP,
+    is_valid_document_uri, is_valid_docx_download_path, is_valid_dvcqg_source_url,
+    is_valid_hs_chapter, is_valid_hs_code, is_valid_procedure_code_or_slug, is_valid_tax_code,
+    is_valid_template_id, normalize_hs_code_input, parse_canonical_uri, parse_webhook_event,
+    sanitize_official_gov_download_url, sign_webhook_payload, verify_webhook_signature,
+    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
+    HsCodeDetailOptions, HttpRequest, HttpResponse, HttpTransport, JsonValue, SignWebhookOptions,
+    StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX, CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL,
+    DEFAULT_MCP_URL, DEFAULT_USER_AGENT, DVCQG_SOURCE_URL_PREFIX, HEADER_WEBHOOK_TIMESTAMP,
     HS_CODE_LEVELS, HS_FTA_REGIMES, HS_MCP_TOOL_NAMES, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES,
-    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
+    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, PROCEDURE_DRIFT_SEVERITIES, PROCEDURE_LEVELS,
+    PROCEDURE_MCP_TOOL_NAMES, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
     TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
     TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
     VIETNAM_PROVINCE_CODES,
@@ -41,6 +43,7 @@ struct FeatureFlags {
     curated_docx: bool,
     catalog_query: bool,
     hs_tariff: bool,
+    procedures: bool,
 }
 
 #[derive(Default)]
@@ -211,6 +214,7 @@ fn main() {
         curated_docx: cfg.get_bool("enableCuratedDocx").unwrap_or(false),
         catalog_query: cfg.get_bool("enableCatalogQuery").unwrap_or(false),
         hs_tariff: cfg.get_bool("enableHsTariff").unwrap_or(false),
+        procedures: cfg.get_bool("enableProcedures").unwrap_or(false),
     };
 
     if run_all || modes.contains("mcp") {
@@ -259,6 +263,9 @@ fn main() {
     }
     if flags.hs_tariff {
         verify_hs_validators(&mut rep);
+    }
+    if flags.procedures {
+        verify_procedure_validators(&mut rep);
     }
 
     if executed == 0 {
@@ -627,6 +634,45 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
     rep.check(
         HS_MCP_TOOL_NAMES == ["search_hs_codes", "get_hs_tariff"],
         || format!("HS_MCP_TOOL_NAMES unexpected: {HS_MCP_TOOL_NAMES:?}"),
+    );
+    if let Some(vals) = want.get_array("procedureLevels") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(PROCEDURE_LEVELS.as_slice() == want_vec.as_slice(), || {
+            format!("PROCEDURE_LEVELS diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("procedureDriftSeverities") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(
+            PROCEDURE_DRIFT_SEVERITIES.as_slice() == want_vec.as_slice(),
+            || format!("PROCEDURE_DRIFT_SEVERITIES diverged: want {want_vec:?}"),
+        );
+    }
+    if let Some(prefix) = want.get_str("dvcqgSourceUrlPrefix") {
+        rep.check(DVCQG_SOURCE_URL_PREFIX == prefix, || {
+            format!("DVCQG_SOURCE_URL_PREFIX diverged: want {prefix:?}")
+        });
+    }
+    rep.check(PROCEDURE_LEVELS == ["ministry", "province", "ward"], || {
+        format!("PROCEDURE_LEVELS unexpected: {PROCEDURE_LEVELS:?}")
+    });
+    rep.check(
+        PROCEDURE_DRIFT_SEVERITIES
+            == [
+                "expired",
+                "partially_repealed",
+                "amended",
+                "not_yet_effective",
+            ],
+        || format!("PROCEDURE_DRIFT_SEVERITIES unexpected: {PROCEDURE_DRIFT_SEVERITIES:?}"),
+    );
+    rep.check(
+        DVCQG_SOURCE_URL_PREFIX == "https://dichvucong.gov.vn/",
+        || format!("DVCQG_SOURCE_URL_PREFIX unexpected: {DVCQG_SOURCE_URL_PREFIX:?}"),
+    );
+    rep.check(
+        PROCEDURE_MCP_TOOL_NAMES == ["search_procedures", "get_procedure"],
+        || format!("PROCEDURE_MCP_TOOL_NAMES unexpected: {PROCEDURE_MCP_TOOL_NAMES:?}"),
     );
 }
 
@@ -1149,6 +1195,52 @@ fn verify_hs_validators(rep: &mut Reporter) {
     ] {
         rep.check(!is_safe_hs_source_url(bad_url), || {
             format!("is_safe_hs_source_url({bad_url:?}) = true, want false")
+        });
+    }
+}
+
+fn verify_procedure_validators(rep: &mut Reporter) {
+    for valid in [
+        "1.002044",
+        "2.002043.H26",
+        "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+        "  1.002044  ",
+    ] {
+        rep.check(is_valid_procedure_code_or_slug(valid), || {
+            format!("is_valid_procedure_code_or_slug({valid:?}) = false, want true")
+        });
+    }
+    for bad in [
+        "",
+        "   ",
+        ".",
+        "..",
+        "1..002044",
+        "-1.002044",
+        ".1.002044",
+        "_1.002044",
+        "../1.002044",
+        "1.002044/extra",
+        "1.002044?x=1",
+    ] {
+        rep.check(!is_valid_procedure_code_or_slug(bad), || {
+            format!("is_valid_procedure_code_or_slug({bad:?}) = true, want false")
+        });
+    }
+    rep.check(
+        is_valid_dvcqg_source_url(
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+        ),
+        || "is_valid_dvcqg_source_url(valid) = false, want true".to_string(),
+    );
+    for bad_url in [
+        "http://dichvucong.gov.vn/p/home",
+        "https://dichvucong.gov.vn",
+        "https://dichvucong.gov.vn.evil.com/p/home",
+        "javascript:alert(1)",
+    ] {
+        rep.check(!is_valid_dvcqg_source_url(bad_url), || {
+            format!("is_valid_dvcqg_source_url({bad_url:?}) = true, want false")
         });
     }
 }
@@ -1735,6 +1827,35 @@ fn verify_rest(
         ]);
     }
 
+    if flags.procedures {
+        // 36. SearchProcedures -> GET /procedures
+        let proc_search = client.search_procedures(&obj(vec![
+            ("q", JsonValue::from("công ty cổ phần")),
+            ("level", JsonValue::from("province")),
+            ("agency_code", JsonValue::from("G12")),
+            ("category", JsonValue::from("Doanh nghiệp")),
+            ("full_process", JsonValue::from(true)),
+            ("page", JsonValue::from(1)),
+            ("page_size", JsonValue::from(10)),
+        ]));
+        rep.check(
+            proc_search.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("search_procedures failed: {proc_search:?}"),
+        );
+
+        // 37. GetProcedure -> GET /procedures/{code_or_slug}
+        let proc_detail = client.get_procedure("1.002044", Some("2026-12-20"));
+        rep.check(
+            proc_detail.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("get_procedure failed: {proc_detail:?}"),
+        );
+
+        expected_routes.extend([
+            ("GET", "/v1/law/procedures", false),
+            ("GET", "/v1/law/procedures/1.002044", false),
+        ]);
+    }
+
     let mut catalog_q_idx: Option<usize> = None;
     let mut catalog_q_blank_idx: Option<usize> = None;
     if flags.catalog_query {
@@ -1962,6 +2083,12 @@ fn verify_mcp(
         {
             flags.hs_tariff = true;
         }
+        if got_names
+            .iter()
+            .any(|n| n == "search_procedures" || n == "get_procedure")
+        {
+            flags.procedures = true;
+        }
         if !expected_tools.is_empty() {
             rep.check(got_names == expected_tools, || {
                 format!("MCP tools/list = {got_names:?}, want {expected_tools:?}")
@@ -2144,6 +2271,23 @@ fn verify_mcp(
         );
     }
 
+    if flags.procedures {
+        run_tool(
+            "search_procedures",
+            mcp.search_procedures(&obj(vec![
+                ("q", JsonValue::from("công ty cổ phần")),
+                ("level", JsonValue::from("province")),
+                ("full_process", JsonValue::from(true)),
+                ("page", JsonValue::from(1)),
+                ("page_size", JsonValue::from(10)),
+            ])),
+        );
+        run_tool(
+            "get_procedure",
+            mcp.get_procedure("1.002044", Some("2026-12-20")),
+        );
+    }
+
     let captured = transport.snapshot();
     let mut expected_count = 16usize;
     if flags.business_risk {
@@ -2159,6 +2303,9 @@ fn verify_mcp(
         expected_count += 2;
     }
     if flags.hs_tariff {
+        expected_count += 2;
+    }
+    if flags.procedures {
         expected_count += 2;
     }
     rep.check(captured.len() == expected_count, || {

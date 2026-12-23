@@ -10,18 +10,20 @@ use std::time::Duration;
 
 use dos_law::{
     is_consolidated_legal_doc_ref, is_hs_fta_regime, is_safe_hs_source_url, is_valid_case_law_slug,
-    is_valid_curated_template_id, is_valid_docx_download_path, is_valid_hs_chapter,
-    is_valid_hs_code, is_valid_template_id, normalize_hs_code_input,
-    sanitize_official_gov_download_url, DosLawClient, DosLawClientConfig, DosLawError,
-    DosLawMcpClient, DosLawMcpClientConfig, GetHsTariffInput, GetTemplateInput,
-    HsCodeDetailOptions, HsCodeSearchQuery, HsTariffCalculateRequest, JsonValue, TemplateDetail,
+    is_valid_curated_template_id, is_valid_docx_download_path, is_valid_dvcqg_source_url,
+    is_valid_hs_chapter, is_valid_hs_code, is_valid_procedure_code_or_slug, is_valid_template_id,
+    normalize_hs_code_input, sanitize_official_gov_download_url, DosLawClient, DosLawClientConfig,
+    DosLawError, DosLawMcpClient, DosLawMcpClientConfig, GetHsTariffInput, GetProcedureInput,
+    GetTemplateInput, HsCodeDetailOptions, HsCodeSearchQuery, HsTariffCalculateRequest, JsonValue,
+    ProcedureDetail, ProcedureSearchQuery, ProcedureSearchResponse, TemplateDetail,
     TemplatesListQuery, TemplatesListResponse, ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS,
     CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES,
-    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HS_CODE_LEVELS, HS_FTA_REGIMES,
-    HS_MCP_TOOL_NAMES, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES, LAW_ERROR_CODES,
-    MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SDK_VERSION, TEMPLATE_EFFECTIVENESS_STATUSES,
-    TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES, TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES,
-    TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
+    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, DVCQG_SOURCE_URL_PREFIX, HS_CODE_LEVELS,
+    HS_FTA_REGIMES, HS_MCP_TOOL_NAMES, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES, LAW_ERROR_CODES,
+    MCP_PROTOCOL_VERSION, PROCEDURE_DRIFT_SEVERITIES, PROCEDURE_LEVELS, PROCEDURE_MCP_TOOL_NAMES,
+    REGULATORY_IMPACT_BASES, SDK_VERSION, TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES,
+    TEMPLATE_LANGUAGES, TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
+    VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -2195,4 +2197,450 @@ fn hs_tariff_mcp_tools_loopback_and_validation() {
     assert_eq!(args.get_str("hs_code"), Some("84713020"));
     assert_eq!(args.get_str("regime"), Some("EVFTA"));
     assert_eq!(args.get_str("currency"), Some("USD"));
+}
+
+#[test]
+fn procedure_constants_and_validators() {
+    assert_eq!(PROCEDURE_LEVELS, ["ministry", "province", "ward"]);
+    assert_eq!(
+        PROCEDURE_DRIFT_SEVERITIES,
+        [
+            "expired",
+            "partially_repealed",
+            "amended",
+            "not_yet_effective"
+        ]
+    );
+    assert_eq!(DVCQG_SOURCE_URL_PREFIX, "https://dichvucong.gov.vn/");
+    assert_eq!(
+        PROCEDURE_MCP_TOOL_NAMES,
+        ["search_procedures", "get_procedure"]
+    );
+    // Keep CANONICAL_MCP_TOOLS at 20 until Stage B (#477) flips the manifest.
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
+
+    assert!(is_valid_procedure_code_or_slug("1.002044"));
+    assert!(is_valid_procedure_code_or_slug("2.002043.H26"));
+    assert!(is_valid_procedure_code_or_slug(
+        "2-002043-dang-ky-thanh-lap-cong-ty-co-phan"
+    ));
+    assert!(!is_valid_procedure_code_or_slug(""));
+    assert!(!is_valid_procedure_code_or_slug("1..002044"));
+    assert!(!is_valid_procedure_code_or_slug("../1.002044"));
+    assert!(!is_valid_procedure_code_or_slug("-1.002044"));
+
+    assert!(is_valid_dvcqg_source_url(
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"
+    ));
+    assert!(!is_valid_dvcqg_source_url("https://dichvucong.gov.vn"));
+    assert!(!is_valid_dvcqg_source_url(
+        "http://dichvucong.gov.vn/p/home"
+    ));
+    assert!(!is_valid_dvcqg_source_url(
+        "https://dichvucong.gov.vn.evil.com/p/home"
+    ));
+
+    let input = GetProcedureInput {
+        code_or_slug: "1.002044".to_string(),
+        as_of_date: Some("2026-12-20".to_string()),
+    };
+    let val = input.to_json_value();
+    assert_eq!(val.get_str("code_or_slug"), Some("1.002044"));
+    assert_eq!(val.get_str("as_of_date"), Some("2026-12-20"));
+}
+
+#[test]
+fn rest_procedures_search_detail_typed_parsing_and_validation() {
+    let search_body = r#"{
+        "items": [
+            {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "dvcqg_id": "1002044",
+                "procedure_code": "1.002044",
+                "slug": "1-002044-dang-ky-thanh-lap-cong-ty-co-phan",
+                "name": "Đăng ký thành lập công ty cổ phần",
+                "formality_type": "DVC_TT",
+                "state": "PUBLISHED",
+                "decision_number": "123/QĐ-BTC",
+                "decision_date": "2025-05-01",
+                "publication_date": "2025-05-05",
+                "promulgating_agency_code": "G12",
+                "promulgating_agency_name": "Bộ Tài chính",
+                "executing_agencies": "Sở Tài chính",
+                "is_ministry": false,
+                "is_province": true,
+                "is_ward": false,
+                "is_other_agency": false,
+                "is_full_process": true,
+                "is_non_territorial": false,
+                "is_offline_only": false,
+                "categories": ["Doanh nghiệp"],
+                "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+                "source_updated_at": "2026-12-01T00:00:00Z",
+                "legal_basis_count": 2,
+                "linked_legal_basis_count": 2,
+                "has_drift_alert": true
+            }
+        ],
+        "pagination": {
+            "page": 1,
+            "page_size": 10,
+            "total_items": 1,
+            "total_pages": 1
+        },
+        "filters": {
+            "q": "công ty cổ phần",
+            "level": "province",
+            "agency_code": "G12",
+            "category": "Doanh nghiệp",
+            "full_process": true
+        }
+    }"#;
+
+    let detail_body = r#"{
+        "id": "11111111-1111-4111-8111-111111111111",
+        "dvcqg_id": "1002044",
+        "procedure_code": "1.002044",
+        "slug": "1-002044-dang-ky-thanh-lap-cong-ty-co-phan",
+        "name": "Đăng ký thành lập công ty cổ phần",
+        "formality_type": "DVC_TT",
+        "state": "PUBLISHED",
+        "decision_number": "123/QĐ-BTC",
+        "decision_date": "2025-05-01",
+        "publication_date": "2025-05-05",
+        "promulgating_agency_code": "G12",
+        "promulgating_agency_name": "Bộ Tài chính",
+        "executing_agencies": "Sở Tài chính",
+        "is_ministry": false,
+        "is_province": true,
+        "is_ward": false,
+        "is_other_agency": false,
+        "is_full_process": true,
+        "is_non_territorial": false,
+        "is_offline_only": false,
+        "categories": ["Doanh nghiệp"],
+        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+        "source_updated_at": "2026-12-01T00:00:00Z",
+        "legal_basis_count": 1,
+        "linked_legal_basis_count": 1,
+        "has_drift_alert": true,
+        "executing_agencies_details": [{"id": "a1", "code": "STC", "name": "Sở Tài chính"}],
+        "categories_details": [{"id": null, "code": "DN", "name": "Doanh nghiệp"}],
+        "subject_types": [{"name": "Tổ chức"}],
+        "results": [{"name": "Giấy chứng nhận đăng ký doanh nghiệp"}],
+        "execution_methods": [
+            {
+                "submission_method": "ONLINE",
+                "processing_time": 3,
+                "processing_time_unit": "WORKING_DAY",
+                "description": "Nộp hồ sơ trực tuyến",
+                "fees": [
+                    {
+                        "type": "FEE",
+                        "value": 50000,
+                        "currency_name": "VNĐ",
+                        "description": "Lệ phí đăng ký doanh nghiệp"
+                    }
+                ]
+            }
+        ],
+        "execution_steps": [
+            {"step_order": 1, "name": "Nộp hồ sơ", "description": "Nộp hồ sơ qua Cổng DVCQG"}
+        ],
+        "execution_cases": [
+            {
+                "name": "Trường hợp thông thường",
+                "profile_components": [
+                    {
+                        "profile_component_id": "pc-1",
+                        "code": "GDN",
+                        "name": "Giấy đề nghị đăng ký doanh nghiệp",
+                        "original_qty": 1,
+                        "copy_qty": 0,
+                        "required": true,
+                        "attachments": [{"id": "att-ref-1", "file_name": "phu-luc-I-4.docx"}]
+                    }
+                ]
+            }
+        ],
+        "requirements_and_conditions": "Không thuộc trường hợp bị cấm thành lập doanh nghiệp",
+        "legal_bases": [
+            {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "raw_code": "59/2020/QH14",
+                "doc_number": "59/2020/QH14",
+                "title": "Luật Doanh nghiệp",
+                "ordinal": 1,
+                "doc_uri": "vn/luat/2020/59-2020-qh14",
+                "linked_doc_title": "Luật Doanh nghiệp 2020",
+                "effectiveness_status": "amended",
+                "is_partially_repealed": false,
+                "drift_alert": true,
+                "drift_severity": "amended",
+                "drift_message": "Văn bản căn cứ pháp lý đã được sửa đổi, bổ sung."
+            }
+        ],
+        "attachments": [
+            {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "dvcqg_file_id": "f-999",
+                "file_name": "phu-luc-I-4.docx",
+                "component_name": "Giấy đề nghị đăng ký doanh nghiệp",
+                "case_name": "Trường hợp thông thường",
+                "storage_uri": "https://dichvucong.gov.vn/files/phu-luc-I-4.docx",
+                "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "byte_size": 24576,
+                "ordinal": 1
+            }
+        ],
+        "as_of_date": "2026-12-20",
+        "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }"#;
+
+    let search_body_s = search_body.to_string();
+    let detail_body_s = detail_body.to_string();
+    let (base_url, handle) = spawn_mock_server(3, move |req| {
+        if req.path == "/v1/law/procedures" {
+            (200, vec![], search_body_s.clone(), false)
+        } else {
+            (200, vec![], detail_body_s.clone(), false)
+        }
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_proc_rest")
+            .with_base_url(format!("{base_url}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("client");
+
+    let q = ProcedureSearchQuery {
+        q: Some("  công ty cổ phần  ".to_string()),
+        level: Some("province".to_string()),
+        agency_code: Some("G12".to_string()),
+        category: Some("Doanh nghiệp".to_string()),
+        full_process: Some(true),
+        page: Some(1),
+        page_size: Some(10),
+    };
+    let search_raw = client
+        .search_procedures(&q.to_json_value())
+        .expect("search_procedures");
+    let search_typed = ProcedureSearchResponse::from_json_value(&search_raw).expect("typed search");
+    assert_eq!(search_typed.items.len(), 1);
+    assert_eq!(search_typed.items[0].procedure_code, "1.002044");
+    assert!(search_typed.items[0].is_province);
+    assert!(search_typed.items[0].has_drift_alert);
+    assert_eq!(search_typed.pagination.page_size, 10);
+    assert_eq!(search_typed.filters.full_process, Some(true));
+
+    let detail_raw = client
+        .get_procedure(" 1.002044 ", Some("2026-12-20"))
+        .expect("get_procedure by code");
+    let detail_typed = ProcedureDetail::from_json_value(&detail_raw).expect("typed detail");
+    assert_eq!(detail_typed.procedure_code, "1.002044");
+    assert_eq!(detail_typed.as_of_date, "2026-12-20");
+    assert_eq!(detail_typed.execution_methods.len(), 1);
+    assert_eq!(
+        detail_typed.execution_methods[0].fees[0]
+            .fee_type
+            .as_deref(),
+        Some("FEE")
+    );
+    assert_eq!(
+        detail_typed.execution_methods[0].fees[0].value,
+        Some(50000.0)
+    );
+    assert_eq!(detail_typed.execution_steps[0].step_order, 1);
+    assert_eq!(
+        detail_typed.execution_cases[0].profile_components[0].original_qty,
+        Some(1)
+    );
+    assert!(detail_typed.legal_bases[0].drift_alert);
+    assert_eq!(
+        detail_typed.legal_bases[0].drift_severity.as_deref(),
+        Some("amended")
+    );
+    assert_eq!(detail_typed.attachments[0].byte_size, Some(24576));
+
+    // Also test lookup by slug without as_of_date
+    let _ = client
+        .get_procedure("1-002044-dang-ky-thanh-lap-cong-ty-co-phan", None)
+        .expect("get_procedure by slug");
+
+    // Client-side validation errors (no HTTP requests sent)
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("page_size", JsonValue::from(51))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("page_size", JsonValue::from(0))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("page", JsonValue::from(0))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("page", JsonValue::from(1001))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("level", JsonValue::from("district"))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("full_process", JsonValue::from("true"))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("q", JsonValue::from("   "))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("q", JsonValue::from("a".repeat(201)))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("agency_code", JsonValue::from("A".repeat(65)))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.search_procedures(&obj(vec![("tenant_org_id", JsonValue::from("org-1"))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.get_procedure("../1.002044", None),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.get_procedure("1..002044", None),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.get_procedure("1.002044", Some("2026-02-31")),
+        Err(DosLawError::Validation(_))
+    ));
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(recorded[0].method, "GET");
+    assert_eq!(recorded[0].path, "/v1/law/procedures");
+    assert!(recorded[0].query.contains("level=province"));
+    assert!(recorded[0].query.contains("agency_code=G12"));
+    assert!(recorded[0].query.contains("full_process=true"));
+    assert!(recorded[0].query.contains("page=1"));
+    assert!(recorded[0].query.contains("page_size=10"));
+
+    assert_eq!(recorded[1].method, "GET");
+    assert_eq!(recorded[1].path, "/v1/law/procedures/1.002044");
+    assert_eq!(recorded[1].query, "as_of_date=2026-12-20");
+
+    assert_eq!(recorded[2].method, "GET");
+    assert_eq!(
+        recorded[2].path,
+        "/v1/law/procedures/1-002044-dang-ky-thanh-lap-cong-ty-co-phan"
+    );
+    assert!(recorded[2].query.is_empty());
+}
+
+#[test]
+fn mcp_procedures_tools_retry_and_validation() {
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let call_count_srv = call_count.clone();
+
+    let (base_url, handle) = spawn_mock_server(3, move |req| {
+        let n = call_count_srv.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            return (
+                503,
+                vec![("Retry-After", "0".to_string())],
+                r#"{"error":{"message":"transient"}}"#.to_string(),
+                false,
+            );
+        }
+        let parsed = JsonValue::parse(&req.body).expect("rpc json");
+        let tool_name = parsed
+            .get("params")
+            .and_then(|p| p.get_str("name"))
+            .unwrap_or("unknown");
+        let resp = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":{{"isError":false,"structuredContent":{{"ok":true,"tool":"{tool_name}"}}}}}}"#
+        );
+        (
+            200,
+            vec![("Mcp-Session-Id", "sess-proc-1".to_string())],
+            resp,
+            false,
+        )
+    });
+
+    let mcp = DosLawMcpClient::with_config(
+        DosLawMcpClientConfig::new("dos_sk_proc_mcp")
+            .with_endpoint(format!("{base_url}/mcp"))
+            .with_max_retries(1)
+            .with_retry_delays(Duration::from_millis(1), Duration::from_millis(10)),
+    )
+    .expect("mcp client");
+
+    let res_search = mcp
+        .search_procedures(
+            &ProcedureSearchQuery {
+                q: Some("công ty cổ phần".to_string()),
+                level: Some("province".to_string()),
+                agency_code: Some("G12".to_string()),
+                category: Some("Doanh nghiệp".to_string()),
+                full_process: Some(true),
+                page: Some(1),
+                page_size: Some(20),
+            }
+            .to_json_value(),
+        )
+        .expect("mcp search_procedures");
+    assert_eq!(
+        res_search
+            .get("structuredContent")
+            .and_then(|s| s.get_str("tool")),
+        Some("search_procedures")
+    );
+
+    let res_detail = mcp
+        .get_procedure(" 1.002044 ", Some("2026-12-20"))
+        .expect("mcp get_procedure");
+    assert_eq!(
+        res_detail
+            .get("structuredContent")
+            .and_then(|s| s.get_str("tool")),
+        Some("get_procedure")
+    );
+
+    // Validation errors fail client-side before sending any HTTP request.
+    assert!(matches!(
+        mcp.search_procedures(&obj(vec![("page_size", JsonValue::from(51))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.search_procedures(&obj(vec![("level", JsonValue::from("invalid"))])),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.get_procedure("../bad", None),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        mcp.get_procedure("1.002044", Some("not-a-date")),
+        Err(DosLawError::Validation(_))
+    ));
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(call_count.load(Ordering::SeqCst), 3);
+
+    let rpc_detail = JsonValue::parse(&recorded[2].body).expect("rpc detail json");
+    let args = rpc_detail
+        .get("params")
+        .and_then(|p| p.get("arguments"))
+        .expect("arguments");
+    assert_eq!(args.get_str("code_or_slug"), Some("1.002044"));
+    assert_eq!(args.get_str("as_of_date"), Some("2026-12-20"));
 }

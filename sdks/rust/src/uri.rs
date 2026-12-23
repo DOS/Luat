@@ -1,6 +1,6 @@
 //! Canonical Vietnamese Legal URI (ELI / AKN-inspired) parser, validator, and builder.
 
-use crate::constants::{HS_FTA_REGIMES, LEGAL_DOC_TYPES};
+use crate::constants::{DVCQG_SOURCE_URL_PREFIX, HS_FTA_REGIMES, LEGAL_DOC_TYPES};
 use crate::error::{DosLawError, Result};
 
 /// A single structural segment inside a Canonical Legal URI (e.g. `art-10`, `cl-2`, `pt-a`).
@@ -637,6 +637,54 @@ pub fn is_safe_hs_source_url(raw: &str) -> bool {
     host.split('.').all(is_valid_dns_label)
 }
 
+/// Reports whether `raw` is a valid Administrative Procedure (TTHC) code or slug
+/// (`ProcedureCodeOrSlugSchema`, `DOS/DOS.AI#11643`).
+///
+/// After trimming outer whitespace, strictly matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`
+/// (1..=200 ASCII bytes) and rejects any occurrence of `".."` (preventing path traversal).
+pub fn is_valid_procedure_code_or_slug(raw: &str) -> bool {
+    if raw.bytes().any(|b| b <= 0x1F || b == 0x7F) {
+        return false;
+    }
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() || bytes.len() > 200 {
+        return false;
+    }
+    if !bytes[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    if !bytes[1..]
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    !trimmed.contains("..")
+}
+
+/// Reports whether `raw` is a canonical National Public Service Portal (DVCQG) source URL
+/// (`DvcqgSourceUrlSchema`, `DOS/DOS.AI#11643`).
+///
+/// After rejecting ASCII control characters (`0x00..=0x1F`, `0x7F`) and trimming outer spaces,
+/// strictly requires:
+/// - non-empty and at most 2048 bytes,
+/// - no whitespace or backslashes,
+/// - exact canonical prefix `"https://dichvucong.gov.vn/"` (`DVCQG_SOURCE_URL_PREFIX`).
+pub fn is_valid_dvcqg_source_url(raw: &str) -> bool {
+    if raw.bytes().any(|b| b <= 0x1F || b == 0x7F) {
+        return false;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c == '\\') {
+        return false;
+    }
+    trimmed.starts_with(DVCQG_SOURCE_URL_PREFIX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1126,6 +1174,93 @@ mod tests {
             assert!(
                 !is_safe_hs_source_url(bad_url),
                 "expected unsafe URL: {bad_url:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_procedure_codes_slugs_and_dvcqg_source_urls() {
+        let max_len = "a".repeat(200);
+        let too_long = "a".repeat(201);
+
+        for valid in [
+            "1.002044",
+            "2.002043.H26",
+            "2.002043.h26",
+            "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+            "  1.002044  ",
+            "A_1-2.3",
+            "a",
+            "0",
+            max_len.as_str(),
+        ] {
+            assert!(
+                is_valid_procedure_code_or_slug(valid),
+                "expected valid procedure code/slug: {valid:?}"
+            );
+        }
+
+        for invalid in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "...",
+            ".1.002044",
+            "-1.002044",
+            "_1.002044",
+            "1..002044",
+            "abc..def",
+            "abc..",
+            "../1.002044",
+            "1.002044/extra",
+            "1.002044\\extra",
+            "1.002044?as_of_date=2026-01-01",
+            "1.002044#frag",
+            "1.002044 extra",
+            "1.002044\n",
+            "1.002044\x00",
+            "thủ-tục-01",
+            too_long.as_str(),
+        ] {
+            assert!(
+                !is_valid_procedure_code_or_slug(invalid),
+                "expected invalid procedure code/slug: {invalid:?}"
+            );
+        }
+
+        for good_url in [
+            "https://dichvucong.gov.vn/",
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+            "  https://dichvucong.gov.vn/p/home/dvc-tthc-thu-tuc-hanh-chinh.html  ",
+        ] {
+            assert!(
+                is_valid_dvcqg_source_url(good_url),
+                "expected valid DVCQG URL: {good_url:?}"
+            );
+        }
+
+        let too_long_url = format!("https://dichvucong.gov.vn/{}", "a".repeat(2040));
+        for bad_url in [
+            "",
+            "   ",
+            "https://dichvucong.gov.vn",
+            "http://dichvucong.gov.vn/p/home",
+            "HTTPS://dichvucong.gov.vn/p/home",
+            "https://DICHVUCONG.GOV.VN/p/home",
+            "https://dichvucong.gov.vn:443/p/home",
+            "https://dichvucong.gov.vn.evil.com/p/home",
+            "https://user:pass@dichvucong.gov.vn/p/home",
+            "https://dichvucong.gov.vn/p/home with space",
+            "https://dichvucong.gov.vn/p/home\nnewline",
+            "https://dichvucong.gov.vn/p/home\x00null",
+            "https://dichvucong.gov.vn/p\\home",
+            "javascript:alert(1)",
+            too_long_url.as_str(),
+        ] {
+            assert!(
+                !is_valid_dvcqg_source_url(bad_url),
+                "expected invalid DVCQG URL: {bad_url:?}"
             );
         }
     }

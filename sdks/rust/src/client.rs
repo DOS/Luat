@@ -9,8 +9,9 @@ use crate::constants::{
     BROWSE_CATALOG_SORTS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS,
     CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES,
     ENTITY_TYPES, HS_CODE_LEVELS, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES, INVOICE_TYPES,
-    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, TEMPLATE_SOURCE_FILTERS,
-    TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
+    JURISDICTION_SCOPES, LEGAL_LOCALES, PROCEDURE_LEVELS, SEARCH_IN_SCOPES, TAX_METHODS,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES,
+    WATCH_SUBSCRIPTION_SCOPES,
 };
 use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
@@ -21,7 +22,8 @@ use crate::transport::{
 };
 use crate::uri::{
     is_valid_case_law_slug, is_valid_curated_template_id, is_valid_hs_chapter,
-    is_valid_template_id, normalize_hs_code_input, validate_canonical_uri,
+    is_valid_procedure_code_or_slug, is_valid_template_id, normalize_hs_code_input,
+    validate_canonical_uri,
 };
 use crate::webhooks::is_valid_uuid;
 
@@ -64,6 +66,612 @@ const MAX_HS_CIF_VALUE: f64 = 1e15;
 const MAX_HS_EXCHANGE_RATE_VND: f64 = 1e9;
 const MAX_HS_VAT_RATE_PCT: f64 = 100.0;
 const MAX_HS_SCT_RATE_PCT: f64 = 500.0;
+const MAX_PROCEDURE_QUERY_CHARS: usize = 200;
+const MAX_PROCEDURE_AGENCY_CODE_CHARS: usize = 64;
+const MAX_PROCEDURE_CATEGORY_CHARS: usize = 200;
+const MIN_PROCEDURE_PAGE: i64 = 1;
+const MAX_PROCEDURE_PAGE: i64 = 1000;
+const MIN_PROCEDURE_PAGE_SIZE: i64 = 1;
+const MAX_PROCEDURE_PAGE_SIZE: i64 = 50;
+
+/// Query parameters for `GET /v1/law/procedures` and MCP `search_procedures` (`DOS/DOS.AI#11643`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProcedureSearchQuery {
+    pub q: Option<String>,
+    pub level: Option<String>,
+    pub agency_code: Option<String>,
+    pub category: Option<String>,
+    pub full_process: Option<bool>,
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
+}
+
+impl ProcedureSearchQuery {
+    /// Serializes populated query fields into a [`JsonValue`] object suitable for
+    /// [`DosLawClient::search_procedures`] or [`crate::DosLawMcpClient::search_procedures`].
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        if let Some(ref v) = self.q {
+            out.insert("q".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.level {
+            out.insert("level".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.agency_code {
+            out.insert("agency_code".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.category {
+            out.insert("category".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.full_process {
+            out.insert("full_process".to_string(), JsonValue::Bool(v));
+        }
+        if let Some(v) = self.page {
+            out.insert("page".to_string(), JsonValue::from(i64::from(v)));
+        }
+        if let Some(v) = self.page_size {
+            out.insert("page_size".to_string(), JsonValue::from(i64::from(v)));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Input parameters for `GET /v1/law/procedures/{code_or_slug}` and MCP `get_procedure`
+/// (`DOS/DOS.AI#11643`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetProcedureInput {
+    pub code_or_slug: String,
+    pub as_of_date: Option<String>,
+}
+
+impl GetProcedureInput {
+    /// Creates a new procedure detail input with the required `code_or_slug`.
+    pub fn new(code_or_slug: impl Into<String>) -> Self {
+        Self {
+            code_or_slug: code_or_slug.into(),
+            as_of_date: None,
+        }
+    }
+
+    /// Serializes this input into a [`JsonValue`] object.
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        out.insert(
+            "code_or_slug".to_string(),
+            JsonValue::String(self.code_or_slug.clone()),
+        );
+        if let Some(ref v) = self.as_of_date {
+            out.insert("as_of_date".to_string(), JsonValue::String(v.clone()));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Named reference (agency, category, subject type, or result) attached to a [`ProcedureDetail`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureNamedRef {
+    pub id: Option<String>,
+    pub code: Option<String>,
+    pub name: String,
+}
+
+impl ProcedureNamedRef {
+    /// Parses a [`ProcedureNamedRef`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureNamedRef")?;
+        Ok(Self {
+            id: json_opt_string(map, "id"),
+            code: json_opt_string(map, "code"),
+            name: json_req_string(map, "name", "ProcedureNamedRef")?,
+        })
+    }
+}
+
+/// Statutory fee or charge entry attached to a [`ProcedureExecutionMethod`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcedureFee {
+    pub fee_type: Option<String>,
+    pub value: Option<f64>,
+    pub currency_name: Option<String>,
+    pub description: Option<String>,
+}
+
+impl ProcedureFee {
+    /// Parses a [`ProcedureFee`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureFee")?;
+        Ok(Self {
+            fee_type: json_opt_string(map, "type"),
+            value: json_opt_f64(map, "value"),
+            currency_name: json_opt_string(map, "currency_name"),
+            description: json_opt_string(map, "description"),
+        })
+    }
+}
+
+/// Submission/execution method and processing SLA attached to a [`ProcedureDetail`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcedureExecutionMethod {
+    pub submission_method: String,
+    pub processing_time: Option<f64>,
+    pub processing_time_unit: Option<String>,
+    pub description: Option<String>,
+    pub fees: Vec<ProcedureFee>,
+}
+
+impl ProcedureExecutionMethod {
+    /// Parses a [`ProcedureExecutionMethod`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureExecutionMethod")?;
+        let mut fees = Vec::new();
+        if let Some(arr) = map.get("fees").and_then(JsonValue::as_array) {
+            for fee in arr {
+                fees.push(ProcedureFee::from_json_value(fee)?);
+            }
+        }
+        Ok(Self {
+            submission_method: json_req_string(
+                map,
+                "submission_method",
+                "ProcedureExecutionMethod",
+            )?,
+            processing_time: json_opt_f64(map, "processing_time"),
+            processing_time_unit: json_opt_string(map, "processing_time_unit"),
+            description: json_opt_string(map, "description"),
+            fees,
+        })
+    }
+}
+
+/// Ordered execution step in an administrative procedure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureExecutionStep {
+    pub step_order: u32,
+    pub name: Option<String>,
+    pub description: String,
+}
+
+impl ProcedureExecutionStep {
+    /// Parses a [`ProcedureExecutionStep`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureExecutionStep")?;
+        Ok(Self {
+            step_order: json_u32(map, "step_order")?,
+            name: json_opt_string(map, "name"),
+            description: json_req_string(map, "description", "ProcedureExecutionStep")?,
+        })
+    }
+}
+
+/// Attachment reference inside a [`ProcedureProfileComponent`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureProfileAttachmentRef {
+    pub id: String,
+    pub file_name: String,
+}
+
+impl ProcedureProfileAttachmentRef {
+    /// Parses a [`ProcedureProfileAttachmentRef`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureProfileAttachmentRef")?;
+        Ok(Self {
+            id: json_req_string(map, "id", "ProcedureProfileAttachmentRef")?,
+            file_name: json_req_string(map, "file_name", "ProcedureProfileAttachmentRef")?,
+        })
+    }
+}
+
+/// Dossier component required for an administrative procedure execution case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureProfileComponent {
+    pub profile_component_id: Option<String>,
+    pub code: Option<String>,
+    pub name: String,
+    pub original_qty: Option<u32>,
+    pub copy_qty: Option<u32>,
+    pub required: bool,
+    pub attachments: Vec<ProcedureProfileAttachmentRef>,
+}
+
+impl ProcedureProfileComponent {
+    /// Parses a [`ProcedureProfileComponent`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureProfileComponent")?;
+        let mut attachments = Vec::new();
+        if let Some(arr) = map.get("attachments").and_then(JsonValue::as_array) {
+            for att in arr {
+                attachments.push(ProcedureProfileAttachmentRef::from_json_value(att)?);
+            }
+        }
+        Ok(Self {
+            profile_component_id: json_opt_string(map, "profile_component_id"),
+            code: json_opt_string(map, "code"),
+            name: json_req_string(map, "name", "ProcedureProfileComponent")?,
+            original_qty: json_opt_u32(map, "original_qty")?,
+            copy_qty: json_opt_u32(map, "copy_qty")?,
+            required: json_opt_bool(map, "required").unwrap_or(false),
+            attachments,
+        })
+    }
+}
+
+/// Execution case grouping required dossier components.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureExecutionCase {
+    pub name: String,
+    pub profile_components: Vec<ProcedureProfileComponent>,
+}
+
+impl ProcedureExecutionCase {
+    /// Parses a [`ProcedureExecutionCase`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureExecutionCase")?;
+        let mut profile_components = Vec::new();
+        if let Some(arr) = map.get("profile_components").and_then(JsonValue::as_array) {
+            for comp in arr {
+                profile_components.push(ProcedureProfileComponent::from_json_value(comp)?);
+            }
+        }
+        Ok(Self {
+            name: json_req_string(map, "name", "ProcedureExecutionCase")?,
+            profile_components,
+        })
+    }
+}
+
+/// Official DVCQG form/template attachment linked to a [`ProcedureDetail`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureAttachment {
+    pub id: String,
+    pub dvcqg_file_id: String,
+    pub file_name: String,
+    pub component_name: Option<String>,
+    pub case_name: Option<String>,
+    pub storage_uri: Option<String>,
+    pub mime_type: Option<String>,
+    pub byte_size: Option<u64>,
+    pub ordinal: u32,
+}
+
+impl ProcedureAttachment {
+    /// Parses a [`ProcedureAttachment`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureAttachment")?;
+        Ok(Self {
+            id: json_req_string(map, "id", "ProcedureAttachment")?,
+            dvcqg_file_id: json_req_string(map, "dvcqg_file_id", "ProcedureAttachment")?,
+            file_name: json_req_string(map, "file_name", "ProcedureAttachment")?,
+            component_name: json_opt_string(map, "component_name"),
+            case_name: json_opt_string(map, "case_name"),
+            storage_uri: json_opt_string(map, "storage_uri"),
+            mime_type: json_opt_string(map, "mime_type"),
+            byte_size: json_opt_u64(map, "byte_size")?,
+            ordinal: json_u32(map, "ordinal")?,
+        })
+    }
+}
+
+/// Legal basis citation with point-in-time effectiveness and Legal-Basis Drift Alert metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureLegalBasis {
+    pub id: String,
+    pub raw_code: String,
+    pub doc_number: String,
+    pub title: String,
+    pub ordinal: u32,
+    pub doc_uri: Option<String>,
+    pub linked_doc_title: Option<String>,
+    pub effectiveness_status: Option<String>,
+    pub is_partially_repealed: bool,
+    pub drift_alert: bool,
+    pub drift_severity: Option<String>,
+    pub drift_message: Option<String>,
+}
+
+impl ProcedureLegalBasis {
+    /// Parses a [`ProcedureLegalBasis`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureLegalBasis")?;
+        Ok(Self {
+            id: json_req_string(map, "id", "ProcedureLegalBasis")?,
+            raw_code: json_req_string(map, "raw_code", "ProcedureLegalBasis")?,
+            doc_number: json_req_string(map, "doc_number", "ProcedureLegalBasis")?,
+            title: json_req_string(map, "title", "ProcedureLegalBasis")?,
+            ordinal: json_u32(map, "ordinal")?,
+            doc_uri: json_opt_string(map, "doc_uri"),
+            linked_doc_title: json_opt_string(map, "linked_doc_title"),
+            effectiveness_status: json_opt_string(map, "effectiveness_status"),
+            is_partially_repealed: json_opt_bool(map, "is_partially_repealed").unwrap_or(false),
+            drift_alert: json_opt_bool(map, "drift_alert").unwrap_or(false),
+            drift_severity: json_opt_string(map, "drift_severity"),
+            drift_message: json_opt_string(map, "drift_message"),
+        })
+    }
+}
+
+/// Summary item representing an official DVCQG Administrative Procedure (TTHC).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureSummary {
+    pub id: String,
+    pub dvcqg_id: String,
+    pub procedure_code: String,
+    pub slug: String,
+    pub name: String,
+    pub formality_type: String,
+    pub state: String,
+    pub decision_number: Option<String>,
+    pub decision_date: Option<String>,
+    pub publication_date: Option<String>,
+    pub promulgating_agency_code: Option<String>,
+    pub promulgating_agency_name: Option<String>,
+    pub executing_agencies: Option<String>,
+    pub is_ministry: bool,
+    pub is_province: bool,
+    pub is_ward: bool,
+    pub is_other_agency: bool,
+    pub is_full_process: bool,
+    pub is_non_territorial: bool,
+    pub is_offline_only: bool,
+    pub categories: Vec<String>,
+    pub source_url: String,
+    pub source_updated_at: Option<String>,
+    pub legal_basis_count: u32,
+    pub linked_legal_basis_count: u32,
+    pub has_drift_alert: bool,
+}
+
+impl ProcedureSummary {
+    /// Parses a [`ProcedureSummary`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureSummary")?;
+        Ok(Self {
+            id: json_req_string(map, "id", "ProcedureSummary")?,
+            dvcqg_id: json_req_string(map, "dvcqg_id", "ProcedureSummary")?,
+            procedure_code: json_req_string(map, "procedure_code", "ProcedureSummary")?,
+            slug: json_req_string(map, "slug", "ProcedureSummary")?,
+            name: json_req_string(map, "name", "ProcedureSummary")?,
+            formality_type: json_req_string(map, "formality_type", "ProcedureSummary")?,
+            state: json_req_string(map, "state", "ProcedureSummary")?,
+            decision_number: json_opt_string(map, "decision_number"),
+            decision_date: json_opt_string(map, "decision_date"),
+            publication_date: json_opt_string(map, "publication_date"),
+            promulgating_agency_code: json_opt_string(map, "promulgating_agency_code"),
+            promulgating_agency_name: json_opt_string(map, "promulgating_agency_name"),
+            executing_agencies: json_opt_string(map, "executing_agencies"),
+            is_ministry: json_req_bool(map, "is_ministry", "ProcedureSummary")?,
+            is_province: json_req_bool(map, "is_province", "ProcedureSummary")?,
+            is_ward: json_req_bool(map, "is_ward", "ProcedureSummary")?,
+            is_other_agency: json_req_bool(map, "is_other_agency", "ProcedureSummary")?,
+            is_full_process: json_req_bool(map, "is_full_process", "ProcedureSummary")?,
+            is_non_territorial: json_req_bool(map, "is_non_territorial", "ProcedureSummary")?,
+            is_offline_only: json_req_bool(map, "is_offline_only", "ProcedureSummary")?,
+            categories: json_opt_string_vec(map, "categories"),
+            source_url: json_req_string(map, "source_url", "ProcedureSummary")?,
+            source_updated_at: json_opt_string(map, "source_updated_at"),
+            legal_basis_count: json_u32(map, "legal_basis_count")?,
+            linked_legal_basis_count: json_u32(map, "linked_legal_basis_count")?,
+            has_drift_alert: json_req_bool(map, "has_drift_alert", "ProcedureSummary")?,
+        })
+    }
+}
+
+/// Full detail payload for `GET /v1/law/procedures/{code_or_slug}` (extends [`ProcedureSummary`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcedureDetail {
+    pub id: String,
+    pub dvcqg_id: String,
+    pub procedure_code: String,
+    pub slug: String,
+    pub name: String,
+    pub formality_type: String,
+    pub state: String,
+    pub decision_number: Option<String>,
+    pub decision_date: Option<String>,
+    pub publication_date: Option<String>,
+    pub promulgating_agency_code: Option<String>,
+    pub promulgating_agency_name: Option<String>,
+    pub executing_agencies: Option<String>,
+    pub is_ministry: bool,
+    pub is_province: bool,
+    pub is_ward: bool,
+    pub is_other_agency: bool,
+    pub is_full_process: bool,
+    pub is_non_territorial: bool,
+    pub is_offline_only: bool,
+    pub categories: Vec<String>,
+    pub source_url: String,
+    pub source_updated_at: Option<String>,
+    pub legal_basis_count: u32,
+    pub linked_legal_basis_count: u32,
+    pub has_drift_alert: bool,
+    pub executing_agencies_details: Vec<ProcedureNamedRef>,
+    pub categories_details: Vec<ProcedureNamedRef>,
+    pub subject_types: Vec<ProcedureNamedRef>,
+    pub results: Vec<ProcedureNamedRef>,
+    pub execution_methods: Vec<ProcedureExecutionMethod>,
+    pub execution_steps: Vec<ProcedureExecutionStep>,
+    pub execution_cases: Vec<ProcedureExecutionCase>,
+    pub requirements_and_conditions: Option<String>,
+    pub legal_bases: Vec<ProcedureLegalBasis>,
+    pub attachments: Vec<ProcedureAttachment>,
+    pub as_of_date: String,
+    pub content_sha256: String,
+}
+
+impl ProcedureDetail {
+    /// Parses a [`ProcedureDetail`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let summary = ProcedureSummary::from_json_value(value)?;
+        let map = require_object(value, "ProcedureDetail")?;
+        let parse_named_refs = |field: &str| -> Result<Vec<ProcedureNamedRef>> {
+            let mut items = Vec::new();
+            if let Some(arr) = map.get(field).and_then(JsonValue::as_array) {
+                for item in arr {
+                    items.push(ProcedureNamedRef::from_json_value(item)?);
+                }
+            }
+            Ok(items)
+        };
+        let mut execution_methods = Vec::new();
+        if let Some(arr) = map.get("execution_methods").and_then(JsonValue::as_array) {
+            for item in arr {
+                execution_methods.push(ProcedureExecutionMethod::from_json_value(item)?);
+            }
+        }
+        let mut execution_steps = Vec::new();
+        if let Some(arr) = map.get("execution_steps").and_then(JsonValue::as_array) {
+            for item in arr {
+                execution_steps.push(ProcedureExecutionStep::from_json_value(item)?);
+            }
+        }
+        let mut execution_cases = Vec::new();
+        if let Some(arr) = map.get("execution_cases").and_then(JsonValue::as_array) {
+            for item in arr {
+                execution_cases.push(ProcedureExecutionCase::from_json_value(item)?);
+            }
+        }
+        let mut legal_bases = Vec::new();
+        if let Some(arr) = map.get("legal_bases").and_then(JsonValue::as_array) {
+            for item in arr {
+                legal_bases.push(ProcedureLegalBasis::from_json_value(item)?);
+            }
+        }
+        let mut attachments = Vec::new();
+        if let Some(arr) = map.get("attachments").and_then(JsonValue::as_array) {
+            for item in arr {
+                attachments.push(ProcedureAttachment::from_json_value(item)?);
+            }
+        }
+        Ok(Self {
+            id: summary.id,
+            dvcqg_id: summary.dvcqg_id,
+            procedure_code: summary.procedure_code,
+            slug: summary.slug,
+            name: summary.name,
+            formality_type: summary.formality_type,
+            state: summary.state,
+            decision_number: summary.decision_number,
+            decision_date: summary.decision_date,
+            publication_date: summary.publication_date,
+            promulgating_agency_code: summary.promulgating_agency_code,
+            promulgating_agency_name: summary.promulgating_agency_name,
+            executing_agencies: summary.executing_agencies,
+            is_ministry: summary.is_ministry,
+            is_province: summary.is_province,
+            is_ward: summary.is_ward,
+            is_other_agency: summary.is_other_agency,
+            is_full_process: summary.is_full_process,
+            is_non_territorial: summary.is_non_territorial,
+            is_offline_only: summary.is_offline_only,
+            categories: summary.categories,
+            source_url: summary.source_url,
+            source_updated_at: summary.source_updated_at,
+            legal_basis_count: summary.legal_basis_count,
+            linked_legal_basis_count: summary.linked_legal_basis_count,
+            has_drift_alert: summary.has_drift_alert,
+            executing_agencies_details: parse_named_refs("executing_agencies_details")?,
+            categories_details: parse_named_refs("categories_details")?,
+            subject_types: parse_named_refs("subject_types")?,
+            results: parse_named_refs("results")?,
+            execution_methods,
+            execution_steps,
+            execution_cases,
+            requirements_and_conditions: json_opt_string(map, "requirements_and_conditions"),
+            legal_bases,
+            attachments,
+            as_of_date: json_req_string(map, "as_of_date", "ProcedureDetail")?,
+            content_sha256: json_req_string(map, "content_sha256", "ProcedureDetail")?,
+        })
+    }
+}
+
+/// Pagination metadata returned by `GET /v1/law/procedures`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedurePagination {
+    pub page: u32,
+    pub page_size: u32,
+    pub total_items: u64,
+    pub total_pages: u32,
+}
+
+impl ProcedurePagination {
+    /// Parses a [`ProcedurePagination`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedurePagination")?;
+        Ok(Self {
+            page: json_u32(map, "page")?,
+            page_size: json_u32(map, "page_size")?,
+            total_items: json_u64(map, "total_items")?,
+            total_pages: json_u32(map, "total_pages")?,
+        })
+    }
+}
+
+/// Echoed filter state returned by `GET /v1/law/procedures`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProcedureSearchFilters {
+    pub q: Option<String>,
+    pub level: Option<String>,
+    pub agency_code: Option<String>,
+    pub category: Option<String>,
+    pub full_process: Option<bool>,
+}
+
+impl ProcedureSearchFilters {
+    /// Parses a [`ProcedureSearchFilters`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureSearchFilters")?;
+        Ok(Self {
+            q: json_opt_string(map, "q"),
+            level: json_opt_string(map, "level"),
+            agency_code: json_opt_string(map, "agency_code"),
+            category: json_opt_string(map, "category"),
+            full_process: json_opt_bool(map, "full_process"),
+        })
+    }
+}
+
+/// Paginated response payload for `GET /v1/law/procedures` (`DOS/DOS.AI#11643`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcedureSearchResponse {
+    pub items: Vec<ProcedureSummary>,
+    pub pagination: ProcedurePagination,
+    pub filters: ProcedureSearchFilters,
+}
+
+impl ProcedureSearchResponse {
+    /// Parses a [`ProcedureSearchResponse`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "ProcedureSearchResponse")?;
+        let raw_items = map
+            .get("items")
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| {
+                DosLawError::Validation("ProcedureSearchResponse missing items array".to_string())
+            })?;
+        let mut items = Vec::with_capacity(raw_items.len());
+        for item in raw_items {
+            items.push(ProcedureSummary::from_json_value(item)?);
+        }
+        let pagination = map
+            .get("pagination")
+            .ok_or_else(|| {
+                DosLawError::Validation("ProcedureSearchResponse missing pagination".to_string())
+            })
+            .and_then(ProcedurePagination::from_json_value)?;
+        let filters = map
+            .get("filters")
+            .ok_or_else(|| {
+                DosLawError::Validation("ProcedureSearchResponse missing filters".to_string())
+            })
+            .and_then(ProcedureSearchFilters::from_json_value)?;
+        Ok(Self {
+            items,
+            pagination,
+            filters,
+        })
+    }
+}
 
 /// Query parameters for `GET /v1/law/hs-codes` and MCP `search_hs_codes` (`DOS/DOS.AI#11576`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1551,6 +2159,57 @@ impl DosLawClient {
         self.do_request("POST", "/hs-codes/calculate", &[], Some(&payload), true)
     }
 
+    // 36. GET /procedures
+    /// Searches official DVCQG Administrative Procedures (TTHC) (`GET /v1/law/procedures`, `DOS/DOS.AI#11643`).
+    pub fn search_procedures(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_procedures_payload(params)?;
+        let mut query = Vec::new();
+        if let Some(map) = payload.as_object() {
+            for key in [
+                "q",
+                "level",
+                "agency_code",
+                "category",
+                "full_process",
+                "page",
+                "page_size",
+            ] {
+                if let Some(val) = map.get(key) {
+                    if let Some(s) = val.as_str() {
+                        query.push((key.to_string(), s.to_string()));
+                    } else if let Some(b) = val.as_bool() {
+                        query.push((
+                            key.to_string(),
+                            if b { "true" } else { "false" }.to_string(),
+                        ));
+                    } else if let Some(n) = val.as_i64() {
+                        query.push((key.to_string(), n.to_string()));
+                    }
+                }
+            }
+        }
+        self.do_request("GET", "/procedures", &query, None, true)
+    }
+
+    // 37. GET /procedures/{code_or_slug}
+    /// Retrieves full Administrative Procedure (TTHC) details with point-in-time Legal-Basis Drift
+    /// Alerts (`GET /v1/law/procedures/{code_or_slug}`, `DOS/DOS.AI#11643`).
+    pub fn get_procedure(&self, code_or_slug: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        if !is_valid_procedure_code_or_slug(code_or_slug) {
+            return Err(DosLawError::Validation(format!(
+                "get_procedure requires a valid procedure code or slug, got {code_or_slug:?}"
+            )));
+        }
+        let clean = code_or_slug.trim();
+        let mut query = Vec::new();
+        if let Some(raw_date) = as_of_date {
+            let date = validate_iso_date(raw_date, "as_of_date")?;
+            query.push(("as_of_date".to_string(), date));
+        }
+        let path = format!("/procedures/{}", percent_encode(clean));
+        self.do_request("GET", &path, &query, None, true)
+    }
+
     /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
     pub fn get_openapi_spec(&self) -> Result<JsonValue> {
         self.do_request("GET", "/openapi.json", &[], None, true)
@@ -2606,6 +3265,100 @@ pub(crate) fn build_get_hs_tariff_payload(params: &JsonValue) -> Result<JsonValu
     Ok(JsonValue::Object(out))
 }
 
+pub(crate) fn build_search_procedures_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "search_procedures")?;
+    reject_tenant_org_id(map, "search_procedures")?;
+    let mut out = BTreeMap::new();
+
+    if let Some(q_val) = map.get("q").filter(|v| !v.is_null()) {
+        let q = q_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("q must be a string".to_string()))?;
+        let len = q.chars().count();
+        if len == 0 || len > MAX_PROCEDURE_QUERY_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "q must be between 1 and {MAX_PROCEDURE_QUERY_CHARS} characters"
+            )));
+        }
+        out.insert("q".to_string(), JsonValue::String(q.to_string()));
+    }
+
+    if let Some(level_val) = map.get("level").filter(|v| !v.is_null()) {
+        let raw_level = level_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("level must be a string".to_string()))?;
+        if !PROCEDURE_LEVELS.contains(&raw_level) {
+            return Err(DosLawError::Validation(format!(
+                "invalid procedure level {raw_level:?} (must be ministry, province, or ward)"
+            )));
+        }
+        out.insert(
+            "level".to_string(),
+            JsonValue::String(raw_level.to_string()),
+        );
+    }
+
+    if let Some(agency_val) = map.get("agency_code").filter(|v| !v.is_null()) {
+        let agency = agency_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("agency_code must be a string".to_string()))?;
+        let len = agency.chars().count();
+        if len == 0 || len > MAX_PROCEDURE_AGENCY_CODE_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "agency_code must be between 1 and {MAX_PROCEDURE_AGENCY_CODE_CHARS} characters"
+            )));
+        }
+        out.insert(
+            "agency_code".to_string(),
+            JsonValue::String(agency.to_string()),
+        );
+    }
+
+    if let Some(cat_val) = map.get("category").filter(|v| !v.is_null()) {
+        let cat = cat_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("category must be a string".to_string()))?;
+        let len = cat.chars().count();
+        if len == 0 || len > MAX_PROCEDURE_CATEGORY_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "category must be between 1 and {MAX_PROCEDURE_CATEGORY_CHARS} characters"
+            )));
+        }
+        out.insert("category".to_string(), JsonValue::String(cat.to_string()));
+    }
+
+    if let Some(fp_val) = map.get("full_process").filter(|v| !v.is_null()) {
+        let fp = fp_val
+            .as_bool()
+            .ok_or_else(|| DosLawError::Validation("full_process must be a boolean".to_string()))?;
+        out.insert("full_process".to_string(), JsonValue::Bool(fp));
+    }
+
+    if let Some(page) = optional_i64(map, "page")? {
+        if !(MIN_PROCEDURE_PAGE..=MAX_PROCEDURE_PAGE).contains(&page) {
+            return Err(DosLawError::Validation(format!(
+                "page must be between {MIN_PROCEDURE_PAGE} and {MAX_PROCEDURE_PAGE}"
+            )));
+        }
+        out.insert("page".to_string(), JsonValue::from(page));
+    }
+
+    if let Some(page_size) = optional_i64(map, "page_size")? {
+        if !(MIN_PROCEDURE_PAGE_SIZE..=MAX_PROCEDURE_PAGE_SIZE).contains(&page_size) {
+            return Err(DosLawError::Validation(format!(
+                "page_size must be between {MIN_PROCEDURE_PAGE_SIZE} and {MAX_PROCEDURE_PAGE_SIZE}"
+            )));
+        }
+        out.insert("page_size".to_string(), JsonValue::from(page_size));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
 fn build_api_error(
     resp: &crate::transport::HttpResponse,
     path: &str,
@@ -2768,4 +3521,50 @@ fn json_u64(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<u64> {
         .ok_or_else(|| DosLawError::Validation(format!("missing integer field {field}")))?;
     u64::try_from(raw)
         .map_err(|_| DosLawError::Validation(format!("field {field} out of u64 range: {raw}")))
+}
+
+fn json_req_bool(map: &BTreeMap<String, JsonValue>, field: &str, type_name: &str) -> Result<bool> {
+    map.get(field).and_then(JsonValue::as_bool).ok_or_else(|| {
+        DosLawError::Validation(format!("{type_name} missing boolean field {field}"))
+    })
+}
+
+fn json_opt_bool(map: &BTreeMap<String, JsonValue>, field: &str) -> Option<bool> {
+    map.get(field)
+        .filter(|v| !v.is_null())
+        .and_then(JsonValue::as_bool)
+}
+
+fn json_opt_f64(map: &BTreeMap<String, JsonValue>, field: &str) -> Option<f64> {
+    map.get(field)
+        .filter(|v| !v.is_null())
+        .and_then(JsonValue::as_f64)
+}
+
+fn json_opt_u32(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<Option<u32>> {
+    match map.get(field) {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(v) => {
+            let raw = v.as_i64().ok_or_else(|| {
+                DosLawError::Validation(format!("field {field} must be an integer"))
+            })?;
+            u32::try_from(raw).map(Some).map_err(|_| {
+                DosLawError::Validation(format!("field {field} out of u32 range: {raw}"))
+            })
+        }
+    }
+}
+
+fn json_opt_u64(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<Option<u64>> {
+    match map.get(field) {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(v) => {
+            let raw = v.as_i64().ok_or_else(|| {
+                DosLawError::Validation(format!("field {field} must be an integer"))
+            })?;
+            u64::try_from(raw).map(Some).map_err(|_| {
+                DosLawError::Validation(format!("field {field} out of u64 range: {raw}"))
+            })
+        }
+    }
 }
