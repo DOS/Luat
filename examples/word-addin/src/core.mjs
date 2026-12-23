@@ -47,13 +47,15 @@ const ARTICLE_LIST_RE =
 
 const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n)\s+\d/iu;
 const PRECEDING_ARTICLE_LIST_HINT_RE =
-  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
-const TRAILING_ARTICLE_RE =
-  /^[ \t]*[,(]?[ \t]*(?:t[aạ]i[ \t]+)?((?:[ĐđDd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:[Kk]ho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[ĐđDd]i[eề]u[ \t]+\d+[a-z]?)(?![\p{L}\p{N}])(?![ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
+  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
+const TRAILING_PREFIX_SKIP_RE =
+  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|n[aă]m[ \t]+\d{4})[ \t]*)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
+const TRAILING_ARTICLE_BODY_RE =
+  /^((?:[ĐđDd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:[Kk]ho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[ĐđDd]i[eề]u[ \t]+\d+[a-z]?)(?![\p{L}\p{N}])(?![ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
 const TRAILING_CONTINUATION_RE =
-  /^[ \t]*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d)/iu;
-const TRAILING_ARTICLE_HINT_RE =
-  /^[ \t]*[,(]?[ \t]*(?:t[aạ]i[ \t]+)?(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])(?![ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
+  /^[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d)/iu;
+const TRAILING_ARTICLE_HINT_BODY_RE =
+  /^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])(?![ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
@@ -687,23 +689,45 @@ export function extractContractEntities(rawText) {
       }
     }
 
-    // Check for trailing article right after the document number on the SAME line
-    // (e.g. `59/2020/QH14, Điều 999` or `(Điều 4)`), never stealing another statute's article or a heading on the next line.
-    const afterMatch = text.slice(
-      match.index + match[0].length,
-      match.index + match[0].length + 80
-    );
-    if (citedArticles.length === 1 && citedArticles[0] === null) {
-      const trailingMatch = TRAILING_ARTICLE_RE.exec(afterMatch);
-      if (trailingMatch) {
-        citedArticles = [trailingMatch[1].trim().replace(/\s+/g, " ")];
-        const remainderAfterTrailing = afterMatch.slice(trailingMatch[0].length);
-        if (TRAILING_CONTINUATION_RE.test(remainderAfterTrailing)) {
-          hadUnparsedArticle = true;
-        }
-      } else if (TRAILING_ARTICLE_HINT_RE.test(afterMatch)) {
+    // Guard against doc-type/number suffix mismatch (e.g. `Điều 5 Nghị định ... của Luật ... 59/2020/QH14`)
+    const leadingDocTypeMatch =
+      /(?:^|\s)(ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh)/iu.exec(
+        prefixBeforeDoc
+      );
+    if (leadingDocTypeMatch && citedArticles[0] !== null) {
+      const lt = leadingDocTypeMatch[1].toLowerCase();
+      const mismatch =
+        (/ngh[iị]\s+[đd][iị]nh/.test(lt) && !/\/N[ĐD]-CP\b/i.test(citedDocNumber)) ||
+        (/th[oô]ng\s+t[uư]/.test(lt) && !/\/TT(?:LT)?-/i.test(citedDocNumber)) ||
+        (/quy[eế]t\s+[đd][iị]nh/.test(lt) && !/\/Q[ĐD]-/i.test(citedDocNumber));
+      if (mismatch) {
+        citedArticles = [null];
         hadUnparsedArticle = true;
       }
+    }
+
+    // Always inspect the trailing same-line text after the document number (supporting optional `ngày ...`, `,`, `và`)
+    // whether or not a leading article was found, never stealing another statute's article or a next-line heading.
+    const afterMatch = text.slice(
+      match.index + match[0].length,
+      match.index + match[0].length + 100
+    );
+    const skipMatch = TRAILING_PREFIX_SKIP_RE.exec(afterMatch);
+    const afterPrefix = skipMatch ? afterMatch.slice(skipMatch[0].length) : afterMatch;
+    const trailingMatch = TRAILING_ARTICLE_BODY_RE.exec(afterPrefix);
+    if (trailingMatch) {
+      const trailingArt = trailingMatch[1].trim().replace(/\s+/g, " ");
+      if (citedArticles.length === 1 && citedArticles[0] === null) {
+        citedArticles = [trailingArt];
+      } else {
+        citedArticles.push(trailingArt);
+      }
+      const remainderAfterTrailing = afterPrefix.slice(trailingMatch[0].length);
+      if (TRAILING_CONTINUATION_RE.test(remainderAfterTrailing)) {
+        hadUnparsedArticle = true;
+      }
+    } else if (TRAILING_ARTICLE_HINT_BODY_RE.test(afterPrefix)) {
+      hadUnparsedArticle = true;
     }
 
     const claimText =
@@ -711,13 +735,10 @@ export function extractContractEntities(rawText) {
       rawMatch;
     const isVbhn = isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber);
 
-    // Fail-closed: flag `articleUnresolved` if any segment failed to parse, if no article was attached
-    // despite a preceding `Điều`/`Khoản`, or if a preceding article was joined by `,`/`và`/`hoặc`.
+    // Fail-closed: inspect text before this match (without splitting on `;` or digit-dot-digit `.` like `Điều 5.2`).
+    const rawBefore = text.slice(Math.max(0, match.index - 120), match.index);
     const clauseBeforeMatch =
-      text
-        .slice(Math.max(0, match.index - 120), match.index)
-        .split(/[.;\n/]/g)
-        .at(-1) ?? "";
+      rawBefore.split(/(?:\n|\/|(?<!\d)\.(?!\d))/g).at(-1) ?? "";
     const articleUnresolved =
       hadUnparsedArticle ||
       (citedArticles.length === 1 &&

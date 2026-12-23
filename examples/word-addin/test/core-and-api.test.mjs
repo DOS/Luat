@@ -423,6 +423,40 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["0101234567-0012"]);
   });
 
+  it("handles trailing articles after dates/và/leading-articles, semicolon lists, dotted Điều 5.2, and doc-type mismatch", () => {
+    const text = [
+      "Luật Doanh nghiệp số 59/2020/QH14 ngày 17/06/2020, Điều 999.",
+      "Luật 59/2020/QH14 và Điều 7.",
+      "Điều 5 Luật 59/2020/QH14, Điều 8.",
+      "Khoản 1 Điều 5; Khoản 2 Điều 7 Luật 59/2020/QH14.",
+      "Điều 5.2 Luật Thương mại 36/2005/QH11.",
+      "Điều 5 Nghị định quy định chi tiết một số điều của Luật Doanh nghiệp số 59/2020/QH14.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      [extracted.citations[0].citedDocNumber, extracted.citations[0].citedArticle],
+      ["59/2020/QH14", "Điều 999"]
+    );
+    assert.deepEqual(
+      [extracted.citations[1].citedDocNumber, extracted.citations[1].citedArticle],
+      ["59/2020/QH14", "Điều 7"]
+    );
+    assert.deepEqual(
+      [extracted.citations[2].citedDocNumber, extracted.citations[2].citedArticle],
+      ["59/2020/QH14", "Điều 5"]
+    );
+    assert.deepEqual(
+      [extracted.citations[3].citedDocNumber, extracted.citations[3].citedArticle],
+      ["59/2020/QH14", "Điều 8"]
+    );
+    // Semicolon list, dotted Điều 5.2, and Nghị định-vs-QH mismatch all fail-closed with articleUnresolved=true
+    assert.equal(extracted.citations[4].articleUnresolved, true);
+    assert.equal(extracted.citations[5].articleUnresolved, true);
+    assert.equal(extracted.citations[6].citedArticle, null);
+    assert.equal(extracted.citations[6].articleUnresolved, true);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
