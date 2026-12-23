@@ -1100,6 +1100,61 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected compliant breach notification to pass: ${breachClause}`
       );
     }
+    // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
+    assert.ok(
+      evaluatePlaybook(
+        "Vendor's total liability shall not exceed 12 months' fees, except that Customer's liability shall be unlimited.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Tổng trách nhiệm bồi thường của Bên A không vượt quá 12 tháng phí dịch vụ, ngoại trừ trách nhiệm của Bên B là không giới hạn.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    // `phạt <Party> <N>%` and `or/hoặc` with rate introducer before second tier
+    assert.ok(
+      evaluatePlaybook(
+        "Bên A có quyền phạt Bên B 20% giá trị hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên A có quyền phạt Bên B 5% giá trị hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Mức phạt là 5% nếu chậm dưới 10 ngày hoặc là 20% nếu chậm trên 10 ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    // Standard renewal opt-out via written notice of termination >= 30 days
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives written notice of termination at least 30 days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    // Excluding Vietnamese courts (`to the exclusion of`) must NOT count as a safeguard
+    assert.ok(
+      evaluatePlaybook(
+        "The Singapore courts have exclusive jurisdiction to the exclusion of the courts of Vietnam.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
+    );
     assert.equal(
       evaluatePlaybook(
         "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",

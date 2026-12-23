@@ -298,8 +298,13 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "opt out",
             "opt-out",
             "not to renew",
+            "notice of termination",
+            "unless terminated",
+            "termination notice",
             "từ chối gia hạn",
-            "không gia hạn"
+            "không gia hạn",
+            "thông báo chấm dứt",
+            "chấm dứt hợp đồng"
           ],
           [
             "30 days",

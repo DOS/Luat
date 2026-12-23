@@ -281,7 +281,19 @@
         ],
         "unless_clause_all_groups": [
           ["written notice", "notice", "thông báo bằng văn bản"],
-          ["non-renewal", "opt out", "opt-out", "not to renew", "từ chối gia hạn", "không gia hạn"],
+          [
+            "non-renewal",
+            "opt out",
+            "opt-out",
+            "not to renew",
+            "notice of termination",
+            "unless terminated",
+            "termination notice",
+            "từ chối gia hạn",
+            "không gia hạn",
+            "thông báo chấm dứt",
+            "chấm dứt hợp đồng"
+          ],
           [
             "30 days",
             "45 days",

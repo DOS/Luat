@@ -1918,7 +1918,7 @@ const PERIOD_DELAY_CONTEXT_RE =
   /\b(?:delay|late|overdue|default|breach|cham|tre|vi\s+pham)\b/i;
 
 const BARE_PHAT_BEFORE_PCT_RE =
-  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
+  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
@@ -2073,7 +2073,7 @@ const PARTY_NAMES_LOOKAHEAD =
   "(?:(?:the|each|either)\\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\\s+ty|nhà\\s+thầu|bên\\s+(?:[ab]|bán|mua|cung\\s+cấp|sử\\s+dụng|thuê|cho\\s+thuê)|nhà\\s+cung\\s+cấp|khách\\s+hàng)(?![\\p{L}\\p{N}])";
 
 const PARTY_CONTRAST_SPLIT_RE = new RegExp(
-  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
+  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ngoại\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
   "iu"
 );
 
@@ -2402,6 +2402,15 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     // makes the safeguard mandatory rather than negated.
     cleanedSegment = cleanedSegment.replace(/\b(?:without|khong\s+co|chua\s+co)\b/g, " ");
   }
+  if (
+    isSafeguard &&
+    !allowExclusionSafeguard &&
+    /\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
+      cleanedSegment
+    )
+  ) {
+    return true;
+  }
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (marker === "thieu " && !isSafeguard) {
       continue;
@@ -2605,7 +2614,7 @@ function scanBoundPercentages(
   // or `or`/`hoặc` introducing a tiered percentage rate (e.g. `5% if ... or 20% if ...`).
   const subClauses = fullText
     .split(
-      /(?:(?<!\d),|,(?!\d)|;|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:or|hoặc|hoac)(?=\s+\d+(?:[.,]\d+)?\s*(?:%|percent|per\s+cent|phần\s+trăm|phan\s+tram)))/iu
+      /(?:(?<!\d),|,(?!\d)|;|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:or|hoặc|hoac)(?=\s+(?:(?:là|la|bằng|bang|tối\s+đa|toi\s+da|mức|muc|up\s+to|shall\s+be|is)\s+)?\d+(?:[.,]\d+)?\s*(?:%|percent|per\s+cent|phần\s+trăm|phan\s+tram)))/iu
     )
     .map((s) => s.trim())
     .filter(Boolean);
