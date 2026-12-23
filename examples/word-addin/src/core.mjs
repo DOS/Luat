@@ -1,0 +1,1409 @@
+/**
+ * Zero-dependency ESM core engine for the DOS Legal Microsoft Word Add-in Starter
+ * (`examples/word-addin/`).
+ *
+ * Pure ES module runnable in both Office.js Task Panes and Node 22+.
+ *
+ * @license Apache-2.0
+ */
+
+export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
+export const BETA_API_BASE_URL = "https://beta-api.dos.ai/v1/law";
+export const DEFAULT_TIMEOUT_MS = 15_000;
+export const MAX_URL_LENGTH = 2048;
+export const MAX_SCAN_TEXT_LENGTH = 20_000;
+export const MAX_EXTRACTED_ITEMS_PER_KIND = 20;
+
+export const LEGAL_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin trích dẫn pháp luật, trạng thái hiệu lực, thủ tục hành chính và sàng lọc rủi ro MST chỉ mang tính tham khảo tự động, KHÔNG phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật gốc và tham vấn luật sư/chuyên gia có thẩm quyền trước khi ký kết hợp đồng.",
+  en: "Legal citation verification, effectiveness status, administrative procedure details, and MST risk screening results are automated informational references only and do NOT constitute legal, tax, or professional advice. Always verify against official primary statutes and consult qualified legal/tax counsel before executing contracts.",
+});
+
+export const VBHN_WARNINGS = Object.freeze({
+  vi: "Cảnh báo VBHN (Văn bản hợp nhất): Văn bản hợp nhất chỉ là tài liệu biên tập tham khảo, KHÔNG thay thế văn bản quy phạm pháp luật gốc đang có hiệu lực. Hợp đồng nên trích dẫn trực tiếp Luật/Nghị định/Thông tư gốc và các văn bản sửa đổi, bổ sung liên quan.",
+  en: "VBHN (Consolidated Text) Warning: A consolidated document (Văn bản hợp nhất) is an editorial reference only and does NOT replace operative primary statutes. Contracts should cite the underlying operative Law/Decree/Circular and amending instruments directly.",
+});
+
+const ALLOWED_HTTPS_API_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
+const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
+
+const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const TAX_CODE_RE = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
+const CANONICAL_URI_RE =
+  /^vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*$/;
+const PROCEDURE_CODE_OR_SLUG_RE =
+  /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
+
+// Global extraction patterns for Vietnamese contract text
+const STATUTORY_NUMBER_GLOBAL_RE =
+  /(?:(?:(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?[Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)*\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:[đd]i[eể]m\s+[a-zđ]|kho[aả]n|[đd]i[eề]u\s+\d|b[oộ]\s+lu[aậ]t|lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u\s+\d|(?<!(?:ph[aá]p|b[oổ]\s+sung|c[uủ]a)\s)lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.;:\n()/]){1,160}?)?\s+(?:\(\s*(?:(?:[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Tt]h[oô]ng\s+t[uư]|[Qq]uy[eế]t\s+[đd][iị]nh)\s+)?)?(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,60}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
+
+const ARTICLE_LIST_RE =
+  /((?:(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?[Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)*\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*(?:[ĐđDd]i[eể]m\s+[a-zđ]\s+)?(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
+
+const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n)\s+\d/iu;
+const PRECEDING_ARTICLE_LIST_HINT_RE =
+  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?(?:\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*\d+[a-z]?)*|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
+const TRAILING_PREFIX_SKIP_RE =
+  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|th[uủ][ \t]+t[uư][oớ]ng(?:[ \t]+ch[ií]nh[ \t]+ph[uủ])?|b[oộ][ \t]+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|t[aạ]i|[đd]i[eề]u|kho[aả]n|[đd]i[eể]m)(?![\p{L}\p{N}]))[^.,;(\n]){1,30})[ \t]*)?(?:quy[ \t]+[đd][iị]nh[ \t]+)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
+const TRAILING_NON_STATUTE_TARGET =
+  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|hi[eế]n[ \\t]+ph[aá]p|c[oô]ng[ \\t]+[uư][oớ]c|hi[eệ]p[ \\t]+[đd][iị]nh|(?:blds|bll[đd]|blttds|blhs|bltths|ldn|ltm)(?![\\p{L}\\p{N}])|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
+const POST_ARTICLE_SUBCLAUSE_SRC =
+  "(?:[ \\t]*,?[ \\t]*(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?kho[aả]n[ \\t]+\\d+[a-z]?)?";
+const CONTRACT_OWN_CLAUSE_RE = new RegExp(
+  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*(?:(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}]))`,
+  "giu"
+);
+const NEXT_STATUTE_CLAUSE_RE = new RegExp(
+  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a)?[ \\t]*(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|hi[eế]n[ \\t]+ph[aá]p|c[oô]ng[ \\t]+[uư][oớ]c|hi[eệ]p[ \\t]+[đd][iị]nh|(?:blds|bll[đd]|blttds|blhs|bltths|ldn|ltm)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)`,
+  "giu"
+);
+// Fail-closed allowlist: attach a trailing article ONLY when followed by end-of-clause/closing punctuation
+// (`.`, `,`, `)`, `;`, `:`, `!`, `?`, newline, or end-of-text) or a list continuation (which marks unresolved),
+// so trailing articles belonging to abbreviated statutes (`BLDS`, `BLLĐ`, etc.) or other nouns are NEVER mis-attached.
+const TRAILING_ARTICLE_BODY_RE = new RegExp(
+  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?=[ \\t]*(?:[).,;:\\n!?]|$|\\.(?=\\d)|(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\\p{L}\\p{N}])[ \\t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\\d)|[ \\t]*\\(?(?:[đd]i[eể]m|kho[aả]n)(?![\\p{L}\\p{N}])))(?!(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  "iu"
+);
+const TRAILING_CONTINUATION_RE =
+  /^(?:\.\d|[ \t]*\(?(?:[đd]i[eể]m|kho[aả]n)(?![\p{L}\p{N}])|[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d))/iu;
+const TRAILING_ARTICLE_HINT_BODY_RE = new RegExp(
+  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?!(?:[ \\t]+[a-zđ\\d.]+)?(?:[ \\t]+(?:kho[aả]n|[đd]i[eề]u)[ \\t]+\\d+[a-z]?(?:\\.\\d+)*)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  "iu"
+);
+
+const CANONICAL_URI_GLOBAL_RE =
+  /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+
+const PREFIXED_TAX_TOKEN_SRC =
+  "(?:\\d{10}[-–]\\d{1,6}(?!\\d)|\\d{10}[ \\t]*[-–][ \\t]*0\\d{2}(?![\\d/]|[ \\t.]+\\d)|\\d{10}[ \\t]*[-–][ \\t]*\\d{3}(?!\\d)(?![ \\t]*[\\p{L}/]|[ \\t.]+\\d)|\\d{2,4}(?:[ .]\\d{3,4}){1,3}(?:[-–]\\d{1,6}(?!\\d)|[ \\t]*[-–][ \\t]*0\\d{2}(?![\\d/]|[ \\t.]+\\d))?(?!\\d)|\\d{6,16}(?!\\d))";
+
+const PREFIXED_TAX_LIST_GLOBAL_RE = new RegExp(
+  `(?:(?:m[aã]\\s*s[oố]\\s*thu[eế]|mst)(?:\\s+c[aá]\\s+nh[aâ]n)?|c[aă]n\\s*c[uư][oớ]c(?:\\s+c[oô]ng\\s+d[aâ]n)?|ch[uứ]ng\\s*minh\\s+nh[aâ]n\\s+d[aâ]n|(?:s[oố]\\s+)?[đd][iị]nh\\s+danh\\s+c[aá]\\s+nh[aâ]n|cccd|cmnd|tax\\s*(?:code|id)|m[aã]\\s*s[oố]\\s*doanh\\s*nghi[eệ]p|msdn)(?:\\s*\\((?:mst|msdn|cccd|cmnd)\\))?\\s*(?:s[oố]|l[aà])?\\s*[:#-]?\\s*(${PREFIXED_TAX_TOKEN_SRC}(?:[ \\t]*(?:,|;|v[aà]|&)[ \\t]*${PREFIXED_TAX_TOKEN_SRC})*)`,
+  "giu"
+);
+const PREFIXED_TAX_TOKEN_GLOBAL_RE = new RegExp(`(?<!\\d)${PREFIXED_TAX_TOKEN_SRC}`, "gu");
+
+const BARE_TAX_CODE_GLOBAL_RE =
+  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
+const NON_TAX_CONTEXT_RE =
+  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|(?:h[oó]a|ho[aá])\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng(?:\s+[\p{L}&.-]{2,20})?|s[oố]|vn[dđ]|usd|eur))*\s*[:#-]?\s*)$/iu;
+const NON_TAX_SUFFIX_RE = /^(?:\/|[ \t]*(?:[đd][oồ]ng|vn[dđ]|usd|eur|%)(?![\p{L}\p{N}]))/iu;
+
+const DVCQG_PROCEDURE_GLOBAL_RE =
+  /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
+
+const REFUSE_STATUSES = new Set([
+  "refuse",
+  "refused",
+  "revoked",
+  "seller_not_found",
+  "insufficient_evidence",
+  "not_found",
+]);
+
+const HOLD_STATUSES = new Set([
+  "high",
+  "critical",
+  "hold",
+  "blocked",
+  "adverse",
+  "suspended",
+  "inactive",
+  "ceased",
+  "dissolved",
+  "abandoned",
+  "closed",
+  "terminated",
+  "adverse_bulletin_recorded",
+  "tax_status_abnormal",
+  "status_unverified",
+  "issued_during_adverse_notice_window",
+  "seller_status_abnormal_date_unknown",
+  "seller_status_unverified",
+  "verification_required_unapproved_rule",
+]);
+
+const WARN_STATUSES = new Set([
+  "medium",
+  "moderate",
+  "warn",
+  "warning",
+  "caution",
+  "review",
+  "watch",
+  "partial_coverage",
+  "issued_near_notice_window",
+  "issued_before_notice",
+]);
+
+const ALLOW_STATUSES = new Set([
+  "low",
+  "clear",
+  "clean",
+  "active",
+  "normal",
+  "safe",
+  "allow",
+  "operating",
+  "verified_active",
+  "no_adverse_record",
+  "no_notice_recorded_verify_directly",
+  "no_adverse_notice_on_date",
+]);
+
+const ACTIVE_TAXPAYER_STATUSES = new Set(["active", "operating", "normal", "00"]);
+const ADVERSE_TAX_STATUS_CODES = new Set(["01", "03", "04", "05", "06"]);
+const ADVERSE_NOTICE_TYPES = new Set([
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+  "tax_debt_public",
+  "tax_exit_ban",
+  "bhxh_delinquent",
+  "procurement_ban",
+  "food_safety_violation",
+  "securities_sanction",
+  "ecommerce_violation",
+]);
+
+const NON_ADVERSE_NOTICE_TYPES = new Set(["tax_invoice_suspension_lifted"]);
+
+function isSentenceDelimiter(text, idx) {
+  const ch = text[idx];
+  if (ch === "\n" || ch === ";" || ch === "!" || ch === "?") {
+    return true;
+  }
+  if (ch === ".") {
+    // Do not split on Vietnamese thousands separators or decimal points (e.g. 1.000.000.000)
+    const prevIsDigit = idx > 0 && /\d/.test(text[idx - 1]);
+    const nextIsDigit = idx + 1 < text.length && /\d/.test(text[idx + 1]);
+    return !(prevIsDigit && nextIsDigit);
+  }
+  return false;
+}
+
+function extractEnclosingClause(text, startIdx, endIdx, maxLen = 4000) {
+  let left = startIdx;
+  while (left > 0 && !isSentenceDelimiter(text, left - 1)) {
+    left -= 1;
+  }
+  let right = endIdx;
+  while (right < text.length && !isSentenceDelimiter(text, right)) {
+    right += 1;
+  }
+  if (right < text.length && /[.;!?]/.test(text[right])) {
+    right += 1;
+  }
+  const clause = text.slice(left, right).trim().replace(/\s+/g, " ");
+  if (clause.length <= maxLen) {
+    return clause;
+  }
+  return clause.slice(0, maxLen).trim();
+}
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+
+/**
+ * Validates a strict ISO-8601 calendar date (`YYYY-MM-DD`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidIsoDate(value) {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Normalizes a Vietnamese taxpayer code input:
+ * - Trims whitespace
+ * - Normalizes spaced/en-dash branch MST (`0101234567 - 001` -> `0101234567-001`)
+ * - Normalizes 13-digit unhyphenated branch MST (`0101234567001` -> `0101234567-001`)
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeTaxCodeInput(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const trimmed = value
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
+    .trim()
+    .replace(/[ \t]*[-–][ \t]*/, "-")
+    .replace(/[ .]+/g, "");
+  if (/^\d{13}$/.test(trimmed)) {
+    return `${trimmed.slice(0, 10)}-${trimmed.slice(10)}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Validates a Vietnamese taxpayer code:
+ * - 10-digit enterprise MST (`0101234567`)
+ * - 13-digit branch MST (`0101234567-001`)
+ * - 12-digit personal CCCD (`001090012345`)
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidTaxCode(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return TAX_CODE_RE.test(value.trim());
+}
+
+/**
+ * Validates a canonical Vietnamese ELI/AKN legal URI (`vn/{doc_type}/{year}/{slug}(/...)`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidCanonicalUri(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (
+    !trimmed ||
+    trimmed.length > 240 ||
+    trimmed.includes("..") ||
+    CONTROL_OR_SPACE_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  return CANONICAL_URI_RE.test(trimmed);
+}
+
+/**
+ * Validates a DVCQG procedure code (e.g., `1.000123`, `2.002043.H26`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidDvcqgProcedureCode(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return DVCQG_CODE_EXACT_RE.test(value.trim());
+}
+
+/**
+ * Validates a DVCQG procedure code or slug per `docs/openapi-v1.yaml`.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureCodeOrSlug(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (CONTROL_OR_SPACE_RE.test(trimmed)) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Validates a procedure implementation level (`ministry`, `province`, `ward`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureLevel(value) {
+  return typeof value === "string" && PROCEDURE_LEVEL_SET.has(value);
+}
+
+/**
+ * Strict SSRF guard for DOS Legal API base URLs.
+ * Pinned strictly to `https://api.dos.ai`, `https://beta-api.dos.ai`, or local
+ * loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]` for offline tests.
+ *
+ * @param {unknown} url
+ * @returns {boolean}
+ */
+export function isAllowedApiBaseUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return false;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === "https:") {
+    return (
+      ALLOWED_HTTPS_API_HOSTS.has(host) &&
+      (parsed.port === "" || parsed.port === "443")
+    );
+  }
+
+  if (parsed.protocol === "http:") {
+    return ALLOWED_LOOPBACK_HOSTS.has(host);
+  }
+
+  return false;
+}
+
+/**
+ * Validates and normalizes an API base URL (stripping trailing slashes),
+ * throwing if the URL fails the strict SSRF allowlist.
+ *
+ * @param {unknown} [rawUrl]
+ * @returns {string}
+ */
+export function assertAllowedApiBaseUrl(rawUrl = DEFAULT_API_BASE_URL) {
+  let candidate;
+  if (rawUrl === undefined || rawUrl === null) {
+    candidate = DEFAULT_API_BASE_URL;
+  } else if (typeof rawUrl === "string") {
+    candidate = rawUrl.trim().length > 0 ? rawUrl.trim() : DEFAULT_API_BASE_URL;
+  } else {
+    throw new Error("Disallowed DOS Law API baseUrl: expected a URL string.");
+  }
+
+  if (!isAllowedApiBaseUrl(candidate)) {
+    throw new Error(
+      "Disallowed DOS Law API baseUrl: must target https://api.dos.ai, https://beta-api.dos.ai, or local loopback http://127.0.0.1 / http://localhost / http://[::1]."
+    );
+  }
+
+  const parsed = new URL(candidate);
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+
+/**
+ * Sanitizes an external HTTPS link for safe rendering in the Word Task Pane.
+ * Rejects non-HTTPS, credentials, non-default ports, and control/whitespace characters.
+ *
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function sanitizeExternalHttpsUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+
+  return parsed.href;
+}
+
+/**
+ * Validates and sanitizes an official Vietnamese government URL
+ * (`*.gov.vn`, `vbpl.vn`, or `quochoi.vn`, HTTPS-only, default port, no userinfo).
+ *
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function sanitizeOfficialGovUrl(url) {
+  const safe = sanitizeExternalHttpsUrl(url);
+  if (!safe) {
+    return null;
+  }
+  const host = new URL(safe).hostname.toLowerCase();
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return null;
+  }
+  const isGovVn = host.endsWith(".gov.vn") && host.length > ".gov.vn".length;
+  const isAllowedApex =
+    ALLOWED_GOV_APEX_HOSTS.has(host) ||
+    host.endsWith(".vbpl.vn") ||
+    host.endsWith(".quochoi.vn");
+  return isGovVn || isAllowedApex ? safe : null;
+}
+
+/**
+ * Redacts `dos_sk_...` API keys, `Bearer ...` tokens, webhook secrets,
+ * auth headers, and any caller-supplied secret literals from text.
+ *
+ * @param {unknown} text
+ * @param {string[]} [extraSecrets]
+ * @returns {string}
+ */
+export function redactSecrets(text, extraSecrets = []) {
+  let out = String(text ?? "")
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /((?:authorization|x-api-key)\s*[:=]\s*)(?!Bearer\b)[^\s"',;]+/gi,
+      "$1[REDACTED]"
+    )
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
+
+  const literals = Array.from(
+    new Set(
+      (Array.isArray(extraSecrets) ? extraSecrets : [])
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter((item) => item.length >= 4)
+    )
+  ).sort((a, b) => b.length - a.length);
+
+  for (const secret of literals) {
+    out = out.replaceAll(secret, "[REDACTED]");
+  }
+
+  return out;
+}
+
+/**
+ * Determines whether a document, citation string, or evidence item is a
+ * consolidated VBHN (Văn bản hợp nhất) rather than an operative primary statute.
+ *
+ * @param {unknown} doc
+ * @returns {boolean}
+ */
+export function isConsolidatedVbhn(doc) {
+  if (!doc) {
+    return false;
+  }
+
+  if (typeof doc === "string") {
+    const trimmed = doc.trim();
+    const lower = trimmed.toLowerCase();
+    return (
+      lower.startsWith("vn/vbhn/") ||
+      lower.includes("/vbhn-") ||
+      /\bVBHN\b/i.test(trimmed) ||
+      /\/VBHN-/i.test(trimmed) ||
+      /v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t/i.test(trimmed)
+    );
+  }
+
+  if (typeof doc !== "object") {
+    return false;
+  }
+
+  if (
+    doc.is_consolidated === true ||
+    doc.consolidation_type === "official_consolidated"
+  ) {
+    return true;
+  }
+
+  const docType =
+    typeof doc.doc_type === "string" ? doc.doc_type.trim().toLowerCase() : "";
+  if (docType === "vbhn" || docType === "van_ban_hop_nhat") {
+    return true;
+  }
+
+  const uri =
+    typeof doc.doc_uri === "string"
+      ? doc.doc_uri
+      : typeof doc.node_uri === "string"
+        ? doc.node_uri
+        : typeof doc.uri === "string"
+          ? doc.uri
+          : "";
+  const lowerUri = uri.trim().toLowerCase();
+  if (lowerUri.startsWith("vn/vbhn/") || lowerUri.includes("/vbhn-")) {
+    return true;
+  }
+
+  const docNumber =
+    typeof doc.doc_number === "string"
+      ? doc.doc_number.trim()
+      : typeof doc.cited_doc_number === "string"
+        ? doc.cited_doc_number.trim()
+        : "";
+  if (/\bVBHN\b/i.test(docNumber) || /\/VBHN-/i.test(docNumber)) {
+    return true;
+  }
+
+  const title = typeof doc.title === "string" ? doc.title.trim() : "";
+  if (/v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t/i.test(title)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Separates legal items into operative primary statutes vs consolidated VBHN references.
+ *
+ * @template T
+ * @param {T[]} items
+ * @returns {{ operative: T[], consolidatedVbhn: T[] }}
+ */
+export function partitionOperativeAndVbhn(items) {
+  const operative = [];
+  const consolidatedVbhn = [];
+  if (!Array.isArray(items)) {
+    return { operative, consolidatedVbhn };
+  }
+  for (const item of items) {
+    if (isConsolidatedVbhn(item)) {
+      consolidatedVbhn.push(item);
+    } else {
+      operative.push(item);
+    }
+  }
+  return { operative, consolidatedVbhn };
+}
+
+/**
+ * Extracts legal citations, VBHN consolidated refs, canonical ELI/AKN URIs,
+ * 10/13-digit MST tax codes (plus prefixed 12-digit CCCD), and DVCQG procedure
+ * codes from selected Word contract text.
+ *
+ * @param {unknown} rawText
+ * @returns {{
+ *   citations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string | null, isVbhn: boolean }>,
+ *   vbhnCitations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string | null, isVbhn: true }>,
+ *   canonicalUris: string[],
+ *   taxCodes: string[],
+ *   ambiguousTaxCodes: string[],
+ *   procedureCodes: string[],
+ *   truncated: boolean,
+ * }}
+ */
+export function extractContractEntities(rawText) {
+  if (typeof rawText !== "string" || rawText.trim().length === 0) {
+    return {
+      citations: [],
+      vbhnCitations: [],
+      canonicalUris: [],
+      taxCodes: [],
+      ambiguousTaxCodes: [],
+      procedureCodes: [],
+      truncated: false,
+    };
+  }
+
+  // Normalize Unicode NFC, map Word/Office.js typographic hyphens (U+2010..U+2012, U+2212, U+001E),
+  // strip soft hyphens (U+00AD, U+001F), map Eth (U+00D0 -> Đ), map Word CR/VT breaks to LF,
+  // collapse horizontal whitespace runs, and normalize spaced/en-dash hyphens inside doc-number suffixes.
+  const normalizedInput = rawText
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
+    .replace(/\u00D0/g, "Đ")
+    .replace(/\u00F0/g, "đ")
+    .replace(/\r\n?|[\v\f\u2028\u2029]/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n[ \n]*/g, "\n")
+    .replace(
+      /(\/(?:N[ĐD]|TT|TTLT|Q[ĐD]|NQ|CT|PL|VBHN)) ?[-–] ?(?=[A-ZĐ])/giu,
+      "$1-"
+    );
+  const truncated = normalizedInput.length > MAX_SCAN_TEXT_LENGTH;
+  let text = normalizedInput;
+  if (truncated) {
+    let cut = MAX_SCAN_TEXT_LENGTH;
+    // Move cut back to a whitespace/newline boundary so tokens like `0101234567-001` or `Điều 117` are never split
+    while (cut > 0 && !/\s/.test(normalizedInput[cut - 1])) {
+      cut -= 1;
+    }
+    text = normalizedInput.slice(0, cut > 0 ? cut : MAX_SCAN_TEXT_LENGTH);
+  }
+
+  // 1. Vietnamese statutory citations & VBHN consolidated references
+  const citations = [];
+  const seenCitations = new Map();
+  let prevCitationEnd = -1;
+  STATUTORY_NUMBER_GLOBAL_RE.lastIndex = 0;
+  let match;
+  while (
+    (match = STATUTORY_NUMBER_GLOBAL_RE.exec(text)) !== null &&
+    citations.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const rawMatch = match[0].trim().replace(/\s+/g, " ");
+    const citedDocNumber = match[1].trim().toUpperCase();
+    // Strip trailing statute number before extracting article list so e.g. `Điều 4, 123/2020/NĐ-CP` never creates `Điều 123`
+    const prefixBeforeDoc = match[0]
+      .slice(0, match[0].length - match[1].length)
+      .trim()
+      .replace(/\s+/g, " ");
+    const articleListMatches = Array.from(prefixBeforeDoc.matchAll(ARTICLE_LIST_RE));
+    const lastArticleBlock = articleListMatches.at(-1)?.[1] ?? null;
+
+    let citedArticles = [null];
+    let hadUnparsedArticle = false;
+    if (lastArticleBlock) {
+      // Handle `Khoản X và Khoản Y Điều Z` (multiple clauses targeting one article)
+      const multiClauseMatch =
+        /^([Kk]ho[aả]n\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+)?\d+[a-z]?)+)\s+([ĐđDd]i[eề]u\s+\d+[a-z]?)$/iu.exec(
+          lastArticleBlock
+        );
+      // Handle `Điều X đến Điều Y` / `Điều X - Y` range (expand numeric ranges up to 20 articles)
+      const rangeMatch =
+        /^[ĐđDd]i[eề]u\s+(\d+[a-z]?)\s*(?:[đd][eế]n|-|–)\s*(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
+          lastArticleBlock
+        );
+      if (multiClauseMatch) {
+        const clauseNums = Array.from(multiClauseMatch[1].matchAll(/\d+[a-z]?/gi)).map(
+          (m) => m[0]
+        );
+        const targetArt = multiClauseMatch[2].trim();
+        citedArticles = clauseNums.map((num) => `Khoản ${num} ${targetArt}`);
+      } else if (rangeMatch) {
+        const startNum = /^\d+$/.test(rangeMatch[1]) ? Number(rangeMatch[1]) : NaN;
+        const endNum = /^\d+$/.test(rangeMatch[2]) ? Number(rangeMatch[2]) : NaN;
+        if (
+          Number.isInteger(startNum) &&
+          Number.isInteger(endNum) &&
+          endNum >= startNum &&
+          endNum - startNum <= 20
+        ) {
+          citedArticles = [];
+          for (let n = startNum; n <= endNum; n += 1) {
+            citedArticles.push(`Điều ${n}`);
+          }
+        } else {
+          citedArticles = [`Điều ${rangeMatch[1]}`, `Điều ${rangeMatch[2]}`];
+          hadUnparsedArticle = true;
+        }
+      } else {
+        const segments = lastArticleBlock
+          .split(/\s*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))\s*/iu)
+          .map((seg) => seg.trim())
+          .filter(Boolean);
+        const parsed = [];
+        for (const seg of segments) {
+          const pairMatch =
+            /^(?:([ĐđDd]i[eể]m\s+[a-zđ])\s+)?(?:([Kk]ho[aả]n\s+\d+[a-z]?)\s+)?(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
+              seg
+            );
+          if (pairMatch) {
+            const prefixParts = [pairMatch[1], pairMatch[2]].filter(Boolean);
+            parsed.push(
+              prefixParts.length > 0
+                ? `${prefixParts.join(" ")} Điều ${pairMatch[3]}`
+                : `Điều ${pairMatch[3]}`
+            );
+          } else {
+            hadUnparsedArticle = true;
+          }
+        }
+        if (parsed.length > 0) {
+          citedArticles = parsed;
+        } else {
+          hadUnparsedArticle = true;
+        }
+      }
+    }
+
+    // Guard against doc-type/number suffix mismatch (e.g. `Điều 5 Nghị định ... của Luật ... 59/2020/QH14` or `Điều 10 Luật ... 2020, 01/2021/NĐ-CP`)
+    const leadingDocTypeMatch =
+      /(?:^|\s)(b[oộ]\s+lu[aậ]t|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh)(?![\p{L}\p{N}])/iu.exec(
+        prefixBeforeDoc
+      );
+    if (leadingDocTypeMatch && citedArticles[0] !== null) {
+      const lt = leadingDocTypeMatch[1].toLowerCase();
+      const mismatch =
+        (/(?:b[oộ]\s+)?lu[aậ]t/.test(lt) &&
+          !/\/QH\d+\b/i.test(citedDocNumber) &&
+          !isConsolidatedVbhn(citedDocNumber)) ||
+        (/ngh[iị]\s+[đd][iị]nh/.test(lt) && !/\/N[ĐD]-CP\b/i.test(citedDocNumber)) ||
+        (/th[oô]ng\s+t[uư]/.test(lt) && !/\/TT(?:LT)?-/i.test(citedDocNumber)) ||
+        (/quy[eế]t\s+[đd][iị]nh/.test(lt) && !/\/Q[ĐD]-/i.test(citedDocNumber));
+      if (mismatch) {
+        citedArticles = [null];
+        hadUnparsedArticle = true;
+      } else if (
+        /(?:s[uử]a\s+[đd][oổ]i|b[oổ]\s+sung|c[uủ]a)\s+(?:[^.;\n]{0,40}\s+)?(?<!ph[aá]p\s)(?:b[oộ]\s+)?lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))/iu.test(
+          prefixBeforeDoc
+        )
+      ) {
+        // Amending-law title mentioning another Law (e.g. `Luật sửa đổi, bổ sung ... của Luật Doanh nghiệp số 59/2020/QH14`):
+        // fail-closed by flagging `articleUnresolved` so the reviewer confirms whether the number is the amending or base law.
+        hadUnparsedArticle = true;
+      }
+    }
+
+    // Guard against document-first comma ambiguity: e.g. `Luật 59/2020/QH14 [date/issuer/alias], Điều 10, Nghị định 123/2020/NĐ-CP`
+    // where `Điều 10,` sits in the gap after the previous statute (without `và`/`hoặc`) and before a comma-joined statute.
+    if (
+      prevCitationEnd >= 0 &&
+      citedArticles[0] !== null &&
+      /[đd]i[eề]u\s+\d+[a-z]?\s*,/iu.test(prefixBeforeDoc)
+    ) {
+      const gapFromPrev = text.slice(prevCitationEnd, match.index);
+      const isAmbiguousDocFirstGap =
+        gapFromPrev.length <= 120 &&
+        !/[\n.;!?]/.test(gapFromPrev) &&
+        !/(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}])/iu.test(gapFromPrev);
+      if (isAmbiguousDocFirstGap) {
+        citedArticles = [null];
+        hadUnparsedArticle = true;
+        if (citations.length > 0) {
+          citations[citations.length - 1].articleUnresolved = true;
+        }
+      }
+    }
+    prevCitationEnd = match.index + match[0].length;
+
+    // Always inspect the trailing same-line text after the document number (supporting optional defined-term alias,
+    // `ngày ...`, issuer, `quy định tại`, `,`, `và`) whether or not a leading article was found.
+    let afterMatch = text.slice(
+      match.index + match[0].length,
+      match.index + match[0].length + 160
+    );
+    // Strip a leading parenthetical defined-term alias like `(Luật Doanh nghiệp)` or `(sau đây gọi là "Luật Doanh nghiệp")`
+    // as long as it does NOT contain a doc number `/` or an article reference (`Điều`/`Khoản`/`Điểm`).
+    const aliasParenMatch = /^[ \t]*\(([^()\n/]{1,80})\)/.exec(afterMatch);
+    if (
+      aliasParenMatch &&
+      !/(?<![\p{L}\p{N}])(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])/iu.test(
+        aliasParenMatch[1]
+      )
+    ) {
+      afterMatch = afterMatch.slice(aliasParenMatch[0].length);
+    }
+    const skipMatch = TRAILING_PREFIX_SKIP_RE.exec(afterMatch);
+    const afterPrefix = skipMatch ? afterMatch.slice(skipMatch[0].length) : afterMatch;
+    const trailingMatch = TRAILING_ARTICLE_BODY_RE.exec(afterPrefix);
+    if (trailingMatch) {
+      const trailingArt = trailingMatch[1].trim().replace(/\s+/g, " ");
+      if (citedArticles.length === 1 && citedArticles[0] === null) {
+        citedArticles = [trailingArt];
+      } else {
+        citedArticles.push(trailingArt);
+      }
+      const remainderAfterTrailing = afterPrefix.slice(trailingMatch[0].length);
+      if (TRAILING_CONTINUATION_RE.test(remainderAfterTrailing)) {
+        hadUnparsedArticle = true;
+      }
+    } else if (TRAILING_ARTICLE_HINT_BODY_RE.test(afterPrefix)) {
+      hadUnparsedArticle = true;
+    } else {
+      // Fail-closed same-clause fallback: if any non-contract, non-next-statute `Điều|Khoản \d` appears
+      // later in the same clause before a sentence end or next statute reference, flag `articleUnresolved`.
+      const sameClauseRest = afterMatch
+        .replace(CONTRACT_OWN_CLAUSE_RE, "")
+        .replace(NEXT_STATUTE_CLAUSE_RE, "")
+        .split(
+          /(?:\n|;|(?!(?<=\d)\.(?=\d))\.|\/|(?<![\p{L}\p{N}])(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)(?![\p{L}\p{N}]))/iu
+        )[0];
+      if (UNRESOLVED_ARTICLE_HINT_RE.test(sameClauseRest)) {
+        hadUnparsedArticle = true;
+      }
+    }
+
+    const claimText =
+      extractEnclosingClause(text, match.index, match.index + match[0].length) ||
+      rawMatch;
+    const isVbhn = isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber);
+
+    // Fail-closed: inspect text before this match (without splitting on `;` or digit-dot-digit `.` like `Điều 5.2`),
+    // stripping contract own-clause references so `Theo Điều 8 của Hợp đồng này và Luật ...` does not false-flag.
+    const rawBefore = text.slice(Math.max(0, match.index - 120), match.index);
+    const clauseBeforeMatch = (
+      rawBefore.split(/(?:\n|\/|(?!(?<=\d)\.(?=\d))\.)/g).at(-1) ?? ""
+    ).replace(CONTRACT_OWN_CLAUSE_RE, "");
+    const articleUnresolved =
+      hadUnparsedArticle ||
+      (citedArticles.length === 1 &&
+        citedArticles[0] === null &&
+        UNRESOLVED_ARTICLE_HINT_RE.test(clauseBeforeMatch)) ||
+      PRECEDING_ARTICLE_LIST_HINT_RE.test(clauseBeforeMatch);
+
+    for (const citedArticle of citedArticles) {
+      if (citations.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
+      const dedupKey = `${citedDocNumber}|${(citedArticle ?? "").toLowerCase()}|${claimText.toLowerCase()}`;
+      const existing = seenCitations.get(dedupKey);
+      if (existing) {
+        if (articleUnresolved) {
+          existing.articleUnresolved = true;
+        }
+        continue;
+      }
+      const entry = {
+        raw: rawMatch,
+        claimText,
+        citedDocNumber,
+        citedArticle,
+        articleUnresolved,
+        isVbhn,
+      };
+      seenCitations.set(dedupKey, entry);
+      citations.push(entry);
+    }
+  }
+
+  const vbhnCitations = citations.filter((item) => item.isVbhn);
+
+  // 2. Canonical ELI/AKN URIs
+  const canonicalUris = [];
+  const seenUris = new Set();
+  CANONICAL_URI_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = CANONICAL_URI_GLOBAL_RE.exec(text)) !== null &&
+    canonicalUris.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const uri = match[1].trim().toLowerCase();
+    if (!seenUris.has(uri) && isValidCanonicalUri(uri)) {
+      seenUris.add(uri);
+      canonicalUris.push(uri);
+    }
+  }
+
+  // 3. Vietnamese 10-digit / 13-digit MST tax codes & prefixed 12-digit CCCD
+  // Pass 3a: Explicitly prefixed labels (supports connectors like `(MST):`, `số:`, `là` and comma/`và`-separated lists).
+  const taxCodes = [];
+  const seenTaxCodes = new Set();
+  const ambiguousTaxCodes = [];
+  const seenAmbiguous = new Set();
+  const prefixedSpans = [];
+
+  PREFIXED_TAX_LIST_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = PREFIXED_TAX_LIST_GLOBAL_RE.exec(text)) !== null &&
+    taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    prefixedSpans.push([match.index, match.index + match[0].length]);
+    const listSegment = match[1];
+    const tokens = listSegment.match(PREFIXED_TAX_TOKEN_GLOBAL_RE) ?? [];
+    for (const rawToken of tokens) {
+      if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
+      const normalizedToken = normalizeTaxCodeInput(rawToken);
+      if (!isValidTaxCode(normalizedToken)) {
+        // Malformed labelled code (e.g. 9-digit or 11-digit typo): flag in ambiguousTaxCodes, never truncate!
+        if (
+          !seenAmbiguous.has(normalizedToken) &&
+          ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+        ) {
+          seenAmbiguous.add(normalizedToken);
+          ambiguousTaxCodes.push(normalizedToken);
+        }
+        continue;
+      }
+      if (!seenTaxCodes.has(normalizedToken)) {
+        seenTaxCodes.add(normalizedToken);
+        taxCodes.push(normalizedToken);
+      }
+    }
+  }
+
+  // Pass 3b: Unprefixed 10-digit / 10-3 codes.
+  // 10-digit numbers starting with 03/05/07/08/09 without an explicit tax label could be
+  // either an HCMC/provincial MST (e.g. 03...) or a VN mobile number:
+  // - If immediately preceded by a phone or bank-account label, skip.
+  // - Otherwise record in `ambiguousTaxCodes` so the UI warns the reviewer (fail-closed).
+  BARE_TAX_CODE_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = BARE_TAX_CODE_GLOBAL_RE.exec(text)) !== null &&
+    taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (prefixedSpans.some(([s, e]) => start < e && end > s)) {
+      continue;
+    }
+    const rawBare = match[1];
+    const code = normalizeTaxCodeInput(rawBare);
+    if (seenTaxCodes.has(code)) {
+      continue;
+    }
+    const prefixWindow = text.slice(Math.max(0, match.index - 40), match.index);
+    const suffixWindow = text.slice(end, Math.min(text.length, end + 16));
+    if (NON_TAX_CONTEXT_RE.test(prefixWindow) || NON_TAX_SUFFIX_RE.test(suffixWindow)) {
+      continue;
+    }
+    // Unlabelled 12-digit (potential CCCD) or 13-digit (potential branch MST): flag in ambiguousTaxCodes
+    if (/^\d{12,13}$/.test(rawBare)) {
+      if (
+        !seenAmbiguous.has(code) &&
+        ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+      ) {
+        seenAmbiguous.add(code);
+        ambiguousTaxCodes.push(code);
+      }
+      continue;
+    }
+    const looksLikePhoneOrHcmcMst =
+      code.length === 10 && /^(?:03|05|07|08|09)\d{8}$/.test(code);
+    if (looksLikePhoneOrHcmcMst) {
+      if (
+        !seenAmbiguous.has(code) &&
+        ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+      ) {
+        seenAmbiguous.add(code);
+        ambiguousTaxCodes.push(code);
+      }
+      continue;
+    }
+    if (isValidTaxCode(code)) {
+      seenTaxCodes.add(code);
+      taxCodes.push(code);
+    }
+  }
+
+  // 4. DVCQG Administrative Procedure Codes (e.g. 1.000123, 2.002043.H26)
+  const procedureCodes = [];
+  const seenProcedures = new Set();
+  DVCQG_PROCEDURE_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = DVCQG_PROCEDURE_GLOBAL_RE.exec(text)) !== null &&
+    procedureCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const code = match[1].trim();
+    if (!seenProcedures.has(code) && isValidDvcqgProcedureCode(code)) {
+      seenProcedures.add(code);
+      procedureCodes.push(code);
+    }
+  }
+
+  return {
+    citations,
+    vbhnCitations,
+    canonicalUris,
+    taxCodes,
+    ambiguousTaxCodes,
+    procedureCodes,
+    truncated,
+  };
+}
+
+/**
+ * Fail-closed business/counterparty MST risk gate classifier.
+ * - `REFUSE` on missing/invalid payload, `revoked`, `seller_not_found`, or `insufficient_evidence`.
+ * - `HOLD` on high/critical/suspended/inactive/ceased/adverse status, adverse tax status codes,
+ *   degraded profile, unapproved Gate 4 regime, active/high adverse signals, or unrecognized status.
+ * - `WARN` on medium/moderate/warning status or non-critical warnings/signals.
+ * - `ALLOW` ONLY when explicitly verified low/active/clean with no adverse signals.
+ *
+ * @param {unknown} riskPayload
+ * @returns {{ decision: "ALLOW" | "WARN" | "HOLD" | "REFUSE", status: string, reasons: string[] }}
+ */
+export function classifyRiskGate(riskPayload) {
+  if (!riskPayload || typeof riskPayload !== "object" || Array.isArray(riskPayload)) {
+    return {
+      decision: "REFUSE",
+      status: "missing",
+      reasons: ["Missing or invalid risk payload (fail-closed)."],
+    };
+  }
+
+  const norm = (value) =>
+    typeof value === "string" ? value.trim().toLowerCase() : "";
+
+  const nestedSummary =
+    riskPayload.business_risk_summary &&
+    typeof riskPayload.business_risk_summary === "object" &&
+    !Array.isArray(riskPayload.business_risk_summary)
+      ? riskPayload.business_risk_summary
+      : null;
+
+  const statusFields = [
+    ["overall_status", norm(riskPayload.overall_status)],
+    ["risk_level", norm(riskPayload.risk_level)],
+    ["temporal_verdict", norm(riskPayload.temporal_verdict)],
+    ["status", norm(riskPayload.status)],
+    ["business_risk_summary.overall_status", norm(nestedSummary?.overall_status)],
+  ].filter(([, val]) => val.length > 0);
+
+  const taxpayerStatuses = [
+    norm(riskPayload.entity_profile?.taxpayer_status),
+    norm(riskPayload.taxpayer_status),
+    norm(nestedSummary?.entity_profile?.taxpayer_status),
+  ].filter((val) => val.length > 0);
+
+  const taxStatusCodes = [
+    typeof riskPayload.entity_profile?.tax_status_code === "string"
+      ? riskPayload.entity_profile.tax_status_code.trim()
+      : "",
+    typeof riskPayload.tax_status_code === "string"
+      ? riskPayload.tax_status_code.trim()
+      : "",
+    typeof nestedSummary?.entity_profile?.tax_status_code === "string"
+      ? nestedSummary.entity_profile.tax_status_code.trim()
+      : "",
+  ].filter((val) => val.length > 0);
+
+  const confirmedSignals = [
+    ...(Array.isArray(riskPayload.confirmed_signals)
+      ? riskPayload.confirmed_signals
+      : []),
+    ...(Array.isArray(riskPayload.adverse_signals)
+      ? riskPayload.adverse_signals
+      : []),
+    ...(Array.isArray(nestedSummary?.confirmed_signals)
+      ? nestedSummary.confirmed_signals
+      : []),
+  ];
+
+  const triggeringNotices = Array.isArray(riskPayload.triggering_notices)
+    ? riskPayload.triggering_notices
+    : [];
+  const upcomingNotices = [
+    ...(Array.isArray(riskPayload.upcoming_notices)
+      ? riskPayload.upcoming_notices
+      : []),
+    ...(Array.isArray(nestedSummary?.upcoming_notices)
+      ? nestedSummary.upcoming_notices
+      : []),
+  ];
+  const fuzzyCandidates = [
+    ...(Array.isArray(riskPayload.fuzzy_candidates)
+      ? riskPayload.fuzzy_candidates
+      : []),
+    ...(Array.isArray(nestedSummary?.fuzzy_candidates)
+      ? nestedSummary.fuzzy_candidates
+      : []),
+  ];
+  const warnings = Array.isArray(riskPayload.warnings) ? riskPayload.warnings : [];
+
+  const primaryStatus = statusFields[0]?.[1] ?? taxpayerStatuses[0] ?? "unknown";
+
+  // 1. REFUSE
+  const refuseReasons = [];
+  for (const [field, val] of statusFields) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to ${field}="${val}".`);
+    }
+  }
+  for (const val of taxpayerStatuses) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to taxpayer_status="${val}".`);
+    }
+  }
+  if (refuseReasons.length > 0) {
+    return {
+      decision: "REFUSE",
+      status: primaryStatus,
+      reasons: refuseReasons,
+    };
+  }
+
+  // 2. HOLD (fail-closed)
+  const holdReasons = [];
+  for (const [field, val] of statusFields) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Field ${field} is "${val}".`);
+    }
+  }
+  for (const val of taxpayerStatuses) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Taxpayer status is "${val}".`);
+    }
+  }
+  for (const code of taxStatusCodes) {
+    if (ADVERSE_TAX_STATUS_CODES.has(code)) {
+      holdReasons.push(`Adverse tax registration status code "${code}".`);
+    }
+  }
+  if (
+    riskPayload.entity_profile?.degraded === true ||
+    nestedSummary?.entity_profile?.degraded === true
+  ) {
+    holdReasons.push("Entity profile lookup is degraded/stale (fail-closed).");
+  }
+  if (riskPayload.applicable_regime?.gate4_approved === false) {
+    holdReasons.push("Applicable statutory regime lacks Gate 4 approval (fail-closed).");
+  }
+  if (triggeringNotices.length > 0) {
+    holdReasons.push(
+      `Detected ${triggeringNotices.length} triggering adverse notice(s).`
+    );
+  }
+
+  const highOrActiveAdverseSignals = confirmedSignals.filter((sig) => {
+    if (!sig || typeof sig !== "object") return true;
+    const noticeType = norm(sig.notice_type);
+    if (noticeType && NON_ADVERSE_NOTICE_TYPES.has(noticeType)) {
+      return false;
+    }
+    const sev = norm(sig.severity);
+    if (sev === "high" || sev === "critical" || sev === "adverse") return true;
+    if (sig.is_active === true) return true;
+    if (noticeType && ADVERSE_NOTICE_TYPES.has(noticeType) && sig.is_active !== false) {
+      return true;
+    }
+    return false;
+  });
+  if (highOrActiveAdverseSignals.length > 0) {
+    holdReasons.push(
+      `Detected ${highOrActiveAdverseSignals.length} active or high/critical adverse signal(s).`
+    );
+  }
+
+  if (holdReasons.length > 0) {
+    return {
+      decision: "HOLD",
+      status: primaryStatus,
+      reasons: holdReasons,
+    };
+  }
+
+  // 3. Fail-closed on unrecognized status or non-active taxpayer status / code
+  const unrecognizedFields = statusFields.filter(
+    ([, val]) => !ALLOW_STATUSES.has(val) && !WARN_STATUSES.has(val)
+  );
+  if (unrecognizedFields.length > 0) {
+    return {
+      decision: "HOLD",
+      status: unrecognizedFields[0][1],
+      reasons: unrecognizedFields.map(
+        ([field, val]) =>
+          `Unrecognized or unverified ${field}="${val}" (fail-closed).`
+      ),
+    };
+  }
+  const unrecognizedTaxpayerStatuses = taxpayerStatuses.filter(
+    (val) => !ACTIVE_TAXPAYER_STATUSES.has(val)
+  );
+  const unrecognizedTaxStatusCodes = taxStatusCodes.filter(
+    (code) => code !== "00"
+  );
+  if (
+    unrecognizedTaxpayerStatuses.length > 0 ||
+    unrecognizedTaxStatusCodes.length > 0
+  ) {
+    return {
+      decision: "HOLD",
+      status:
+        unrecognizedTaxpayerStatuses[0] ??
+        unrecognizedTaxStatusCodes[0] ??
+        primaryStatus,
+      reasons: [
+        ...unrecognizedTaxpayerStatuses.map(
+          (val) => `Unrecognized or unverified taxpayer_status="${val}" (fail-closed).`
+        ),
+        ...unrecognizedTaxStatusCodes.map(
+          (code) => `Unrecognized or unverified tax_status_code="${code}" (fail-closed).`
+        ),
+      ],
+    };
+  }
+
+  // 4. WARN
+  const warnReasons = [];
+  for (const [field, val] of statusFields) {
+    if (WARN_STATUSES.has(val)) {
+      warnReasons.push(`Field ${field} is "${val}".`);
+    }
+  }
+  const nonExemptSignals = confirmedSignals.filter((sig) => {
+    if (!sig || typeof sig !== "object") return true;
+    const noticeType = norm(sig.notice_type);
+    return !(noticeType && NON_ADVERSE_NOTICE_TYPES.has(noticeType));
+  });
+  if (nonExemptSignals.length > 0) {
+    warnReasons.push(
+      `Detected ${nonExemptSignals.length} confirmed risk signal(s) requiring review.`
+    );
+  }
+  if (upcomingNotices.length > 0) {
+    warnReasons.push(
+      `Detected ${upcomingNotices.length} upcoming adverse notice(s) requiring review.`
+    );
+  }
+  if (fuzzyCandidates.length > 0) {
+    warnReasons.push(
+      `Detected ${fuzzyCandidates.length} fuzzy match candidate(s) requiring manual verification.`
+    );
+  }
+  if (warnings.length > 0) {
+    warnReasons.push(`Payload includes ${warnings.length} warning(s).`);
+  }
+  if (warnReasons.length > 0) {
+    return {
+      decision: "WARN",
+      status: primaryStatus,
+      reasons: warnReasons,
+    };
+  }
+
+  // 5. ALLOW only when explicitly verified active/clean with taxpayer status or "00" tax_status_code
+  const hasExplicitTaxpayerConfirmation =
+    taxpayerStatuses.length > 0 || taxStatusCodes.length > 0;
+  const allTaxpayerActive =
+    hasExplicitTaxpayerConfirmation &&
+    taxpayerStatuses.every((val) => ACTIVE_TAXPAYER_STATUSES.has(val)) &&
+    taxStatusCodes.every((code) => code === "00");
+
+  if (
+    statusFields.length > 0 &&
+    statusFields.every(([, val]) => ALLOW_STATUSES.has(val)) &&
+    allTaxpayerActive
+  ) {
+    return {
+      decision: "ALLOW",
+      status: primaryStatus,
+      reasons: ["Explicitly verified low/active risk status with no adverse signals."],
+    };
+  }
+
+  return {
+    decision: "HOLD",
+    status: primaryStatus,
+    reasons: ["Unrecognized or unverified risk status (fail-closed)."],
+  };
+}
+
+/**
+ * Classifies a citation verification verdict string into UI severity (`ok` | `warn` | `danger`).
+ *
+ * @param {unknown} verdict
+ * @returns {"ok" | "warn" | "danger"}
+ */
+export function classifyCitationVerdict(verdict) {
+  const norm = typeof verdict === "string" ? verdict.trim().toLowerCase() : "";
+  if (norm === "supported") {
+    return "ok";
+  }
+  if (norm === "partially_supported") {
+    return "warn";
+  }
+  return "danger";
+}
+
+/**
+ * Fail-closed classifier for a full `VerifyCitationResponse` payload.
+ * Returns `ok` ("VERIFIED") ONLY when all four conditions hold:
+ * 1. `verdict === "supported"`
+ * 2. `citation_exists === true`
+ * 3. `effective_on_date === true`
+ * 4. `evidence_pack?.confidence !== "insufficient_evidence"`
+ *
+ * @param {unknown} payload
+ * @returns {{ severity: "ok" | "warn" | "danger", label: string }}
+ */
+export function classifyCitationResult(
+  payload,
+  { articleUnresolved = false } = {}
+) {
+  if (!payload || typeof payload !== "object") {
+    return { severity: "danger", label: "INVALID" };
+  }
+
+  const verdict =
+    typeof payload.verdict === "string" ? payload.verdict.trim().toLowerCase() : "";
+  const confidence =
+    typeof payload.evidence_pack?.confidence === "string"
+      ? payload.evidence_pack.confidence.trim().toLowerCase()
+      : "";
+
+  if (payload.citation_exists !== true) {
+    return { severity: "danger", label: "NOT FOUND" };
+  }
+  if (payload.effective_on_date === false) {
+    return {
+      severity: "danger",
+      label: verdict === "expired" ? "EXPIRED" : "NOT EFFECTIVE ON DATE",
+    };
+  }
+  if (confidence === "insufficient_evidence") {
+    return { severity: "danger", label: "INSUFFICIENT EVIDENCE" };
+  }
+  if (verdict === "supported" && payload.effective_on_date === true) {
+    if (payload.is_vbhn === true) {
+      return { severity: "warn", label: "VBHN REFERENCE ONLY" };
+    }
+    if (articleUnresolved) {
+      return { severity: "warn", label: "ARTICLE UNRESOLVED" };
+    }
+    return { severity: "ok", label: "VERIFIED" };
+  }
+  if (verdict === "supported" && payload.effective_on_date === null) {
+    return { severity: "warn", label: "UNVERIFIED DATE" };
+  }
+  if (verdict === "partially_supported") {
+    return { severity: "warn", label: "PARTIALLY SUPPORTED" };
+  }
+  return {
+    severity: "danger",
+    label: (verdict || "UNVERIFIED").toUpperCase(),
+  };
+}
+
+/**
+ * Classifies an effectiveness status into UI severity (`ok` | `warn` | `danger`).
+ *
+ * @param {unknown} status
+ * @returns {"ok" | "warn" | "danger"}
+ */
+export function classifyEffectivenessStatus(status) {
+  const norm = typeof status === "string" ? status.trim().toLowerCase() : "";
+  if (norm === "effective") {
+    return "ok";
+  }
+  if (norm === "amended" || norm === "not_yet_effective") {
+    return "warn";
+  }
+  return "danger";
+}
+
+/**
+ * Formats a concise, secret-redacted plain-text Word review comment summarizing
+ * verification findings, VBHN warnings, and mandatory non-legal-advice disclaimer.
+ *
+ * @param {{
+ *   lang?: "vi" | "en",
+ *   heading: string,
+ *   lines?: string[],
+ *   hasVbhn?: boolean,
+ * }} options
+ * @returns {string}
+ */
+export function formatWordCommentText({
+  lang = "vi",
+  heading,
+  lines = [],
+  hasVbhn = false,
+} = {}) {
+  const locale = lang === "en" ? "en" : "vi";
+  const parts = [`[Luat.app] ${String(heading ?? "").trim()}`];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const clean = String(line ?? "").trim();
+    if (clean) {
+      parts.push(`- ${clean}`);
+    }
+  }
+  if (hasVbhn) {
+    parts.push(`! ${VBHN_WARNINGS[locale]}`);
+  }
+  parts.push(`* ${LEGAL_DISCLAIMERS[locale]}`);
+  return redactSecrets(parts.join("\n"));
+}

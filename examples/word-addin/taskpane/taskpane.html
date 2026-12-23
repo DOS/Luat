@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self'; img-src 'self' data:; connect-src https://api.dos.ai https://beta-api.dos.ai; object-src 'none'; base-uri 'none'; form-action 'self'"
+  >
+  <title>Luat.app — Word Contract Verification</title>
+  <link rel="stylesheet" href="taskpane.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <div class="brand-copy">
+          <h1 class="brand-title" data-i18n="appTitle">Luat.app</h1>
+          <p class="brand-subtitle" data-i18n="appSubtitle">Word Contract Verification</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button
+          id="btn-lang-toggle"
+          type="button"
+          class="icon-btn lang-btn"
+          aria-label="Chuyển ngôn ngữ VI/EN"
+          data-i18n-aria="langToggleAria"
+        >EN</button>
+        <button
+          id="btn-toggle-settings"
+          type="button"
+          class="icon-btn"
+          aria-expanded="false"
+          aria-controls="settings-drawer"
+          aria-label="Mở cài đặt API"
+          data-i18n-aria="settingsAria"
+        >&#9881;</button>
+      </div>
+    </header>
+
+    <section id="settings-drawer" class="settings-drawer" aria-label="Cài đặt kết nối" data-i18n-aria="settingsAria" hidden>
+      <form id="form-settings" class="lookup-form" novalidate>
+        <div class="field-group">
+          <label for="select-api-host" data-i18n="apiHostLabel">Máy chủ DOS Legal API</label>
+          <select id="select-api-host" name="baseUrl">
+            <option value="https://api.dos.ai/v1/law">Production (https://api.dos.ai/v1/law)</option>
+            <option value="https://beta-api.dos.ai/v1/law">Beta (https://beta-api.dos.ai/v1/law)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="input-api-key" data-i18n="apiKeyLabel">DOS API Key (lưu tạm trong phiên)</label>
+          <input
+            id="input-api-key"
+            name="apiKey"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="apiKeyPlaceholder"
+            placeholder="dos_sk_..."
+          >
+        </div>
+        <p class="field-hint" data-i18n="apiKeyHint">
+          Khóa API chỉ lưu cục bộ trong sessionStorage của phiên Word hiện tại, không bao giờ gửi ra URL hay bên thứ ba.
+        </p>
+        <div class="btn-row">
+          <button type="submit" class="primary-btn" data-i18n="saveSettings">Lưu cài đặt</button>
+          <button id="btn-clear-key" type="button" class="secondary-btn" data-i18n="clearKey">Xóa khóa</button>
+        </div>
+      </form>
+    </section>
+
+    <nav class="tab-bar" role="tablist" aria-label="Quy trình kiểm tra hợp đồng" data-i18n-aria="tabBarAria">
+      <button
+        id="tab-scan"
+        class="tab-btn is-active"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-scan"
+        data-tab="scan"
+        data-i18n="tabScan"
+      >Quét đoạn chọn</button>
+      <button
+        id="tab-citation"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-citation"
+        data-tab="citation"
+        data-i18n="tabCitation"
+      >Trích dẫn &amp; Hiệu lực</button>
+      <button
+        id="tab-risk"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-risk"
+        data-tab="risk"
+        data-i18n="tabRisk"
+      >Rủi ro MST</button>
+      <button
+        id="tab-procedure"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-procedure"
+        data-tab="procedure"
+        data-i18n="tabProcedure"
+      >Thủ tục DVCQG</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- Tab 1: Word Selection Contract Scanner -->
+      <section
+        id="panel-scan"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-scan"
+        data-panel="scan"
+      >
+        <form id="form-scan" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-scan-text" data-i18n="scanTextLabel">Đoạn hợp đồng đang chọn trong Word</label>
+            <textarea
+              id="input-scan-text"
+              name="selectionText"
+              rows="4"
+              required
+              data-i18n-placeholder="scanTextPlaceholder"
+              placeholder="Bấm 'Đọc vùng chọn Word' hoặc dán điều khoản có trích dẫn (VD: Điều 10 Luật 59/2020/QH14, MST 0101234567, 1.000123)..."
+            ></textarea>
+          </div>
+          <div class="field-group">
+            <label for="input-scan-date" data-i18n="asOfDateLabel">Ngày hiệu lực đối chiếu</label>
+            <input id="input-scan-date" name="asOfDate" type="date">
+          </div>
+          <div class="btn-row">
+            <button id="btn-read-selection" type="button" class="secondary-btn" data-i18n="readSelection">Đọc vùng chọn Word</button>
+            <button type="submit" class="primary-btn" data-i18n="submitScan">Quét &amp; Xác minh</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Tab 2: Citation Verification & Effectiveness -->
+      <section
+        id="panel-citation"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-citation"
+        data-panel="citation"
+        hidden
+      >
+        <form id="form-citation" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="select-citation-mode" data-i18n="citationModeLabel">Chế độ kiểm tra</label>
+            <select id="select-citation-mode" name="mode">
+              <option value="verify" data-i18n="modeVerifyCitation">Xác minh trích dẫn (POST /citations/verify)</option>
+              <option value="effectiveness" data-i18n="modeEffectiveness">Kiểm tra hiệu lực URI (POST /effectiveness)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="input-cited-doc" data-i18n="citedDocLabel">Số hiệu văn bản hoặc Canonical URI</label>
+            <input
+              id="input-cited-doc"
+              name="citedDoc"
+              type="text"
+              required
+              data-i18n-placeholder="citedDocPlaceholder"
+              placeholder="VD: 59/2020/QH14 hoặc vn/luat/2020/59-2020-qh14"
+            >
+          </div>
+          <div class="field-group">
+            <label for="input-cited-article" data-i18n="citedArticleLabel">Điều/Khoản trích dẫn (tùy chọn)</label>
+            <input
+              id="input-cited-article"
+              name="citedArticle"
+              type="text"
+              data-i18n-placeholder="citedArticlePlaceholder"
+              placeholder="VD: Điều 10"
+            >
+          </div>
+          <div class="field-group">
+            <label for="input-claim-text" data-i18n="claimTextLabel">Nội dung điều khoản hợp đồng</label>
+            <textarea
+              id="input-claim-text"
+              name="claimText"
+              rows="2"
+              data-i18n-placeholder="claimTextPlaceholder"
+              placeholder="Mô tả nội dung đang viện dẫn trong hợp đồng..."
+            ></textarea>
+          </div>
+          <div class="field-group">
+            <label for="input-citation-date" data-i18n="asOfDateLabel">Ngày hiệu lực đối chiếu</label>
+            <input id="input-citation-date" name="asOfDate" type="date">
+          </div>
+          <button type="submit" class="primary-btn" data-i18n="submitCitation">Xác minh ngay</button>
+        </form>
+      </section>
+
+      <!-- Tab 3: Counterparty MST Risk Lookup -->
+      <section
+        id="panel-risk"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-risk"
+        data-panel="risk"
+        hidden
+      >
+        <form id="form-risk" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-risk-taxcode" data-i18n="riskTaxCodeLabel">Mã số thuế đối tác (MST 10/13 số hoặc CCCD 12 số)</label>
+            <input
+              id="input-risk-taxcode"
+              name="taxCode"
+              type="text"
+              inputmode="numeric"
+              required
+              data-i18n-placeholder="riskTaxCodePlaceholder"
+              placeholder="VD: 0101234567 hoặc 0101234567-001"
+            >
+          </div>
+          <button type="submit" class="primary-btn" data-i18n="submitRisk">Sàng lọc rủi ro MST</button>
+        </form>
+      </section>
+
+      <!-- Tab 4: DVCQG Administrative Procedures -->
+      <section
+        id="panel-procedure"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-procedure"
+        data-panel="procedure"
+        hidden
+      >
+        <form id="form-procedure" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-procedure-query" data-i18n="procedureQueryLabel">Mã thủ tục DVCQG hoặc từ khóa</label>
+            <input
+              id="input-procedure-query"
+              name="query"
+              type="search"
+              required
+              data-i18n-placeholder="procedureQueryPlaceholder"
+              placeholder="VD: 1.000123, 2.002043.H26 hoặc đăng ký doanh nghiệp"
+            >
+          </div>
+          <div class="field-group">
+            <label for="select-procedure-level" data-i18n="procedureLevelLabel">Cấp thực hiện</label>
+            <select id="select-procedure-level" name="level">
+              <option value="" data-i18n="procedureLevelAll">Tất cả các cấp</option>
+              <option value="ministry" data-i18n="procedureLevelMinistry">Cấp Bộ</option>
+              <option value="province" data-i18n="procedureLevelProvince">Cấp Tỉnh</option>
+              <option value="ward" data-i18n="procedureLevelWard">Cấp Xã/Phường</option>
+            </select>
+          </div>
+          <button type="submit" class="primary-btn" data-i18n="submitProcedure">Tra cứu thủ tục DVCQG</button>
+        </form>
+      </section>
+
+      <div id="status-bar" class="status-bar" role="status" aria-live="polite" hidden></div>
+
+      <section id="results-container" class="results-container" aria-live="polite" aria-label="Kết quả kiểm tra" data-i18n-aria="resultsAria">
+        <div class="empty-state">
+          <p data-i18n="emptyStateHint">Chọn một điều khoản hợp đồng trong Word và bấm "Đọc vùng chọn Word" hoặc nhập trực tiếp ở trên để kiểm tra qua DOS Legal Public API v1.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="disclaimer-footer" role="note">
+      <p id="disclaimer-text" data-i18n="legalDisclaimer">
+        Thông tin trích dẫn pháp luật, trạng thái hiệu lực, thủ tục hành chính và sàng lọc rủi ro MST chỉ mang tính tham khảo tự động, KHÔNG phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật gốc và tham vấn luật sư/chuyên gia có thẩm quyền trước khi ký kết hợp đồng.
+      </p>
+    </footer>
+  </div>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="taskpane.js"></script>
+</body>
+</html>
