@@ -268,6 +268,32 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "thông báo bằng văn bản trước ít nhất 90 ngày",
           "được hai bên xác nhận bằng văn bản",
           "sửa đổi theo thỏa thuận bằng văn bản của hai bên"
+        ],
+        "unless_clause_all_groups": [
+          [
+            "written notice",
+            "notice",
+            "thông báo bằng văn bản"
+          ],
+          [
+            "non-renewal",
+            "opt out",
+            "opt-out",
+            "not to renew",
+            "từ chối gia hạn",
+            "không gia hạn"
+          ],
+          [
+            "30 days",
+            "60 days",
+            "90 days",
+            "thirty (30) days",
+            "sixty (60) days",
+            "ninety (90) days",
+            "30 ngày",
+            "60 ngày",
+            "90 ngày"
+          ]
         ]
       },
       "risk_summary": {
@@ -434,7 +460,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "phát hành trò chơi"
         ],
         "unless_any_phrases": [
-          "g1",
+          "g1 license",
+          "giấy phép g1",
+          "g1/g2/g3/g4",
           "g2 license",
           "g3 license",
           "g4 license",
@@ -781,7 +809,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "personal data breaches",
             "vi phạm dữ liệu",
             "sự cố dữ liệu",
-            "vi phạm quy định bảo vệ dữ liệu"
+            "vi phạm quy định bảo vệ dữ liệu",
+            "vi phạm quy định về bảo vệ dữ liệu",
+            "vi phạm bảo vệ dữ liệu"
           ],
           [
             "24 hours",

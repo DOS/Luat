@@ -1831,7 +1831,8 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
 const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with\s+a|subject\s+to\s+a|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
-const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)/i;
+const TIER_CONTINUATION_RE =
+  /^(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36}$/i;
 
@@ -2318,14 +2319,13 @@ function scanBoundPercentages(
 
   const above = [];
   const atOrBelow = [];
-  let pendingAccruing = null;
+  const pendingAccruing = [];
   let carriedPenalty = inheritedPenalty;
   let hadPenaltyInClause = inheritedPenalty;
   let isColonListInClause = false;
   for (const sub of subClauses) {
-    // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`),
-    // passing matchLen so `in no event shall total penalty exceed 20%` is recognized as a cap, not negated.
-    // Also recognize diacritic-exact `phạt <n>%` (without matching `phát triển`).
+    // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
+    // and `penalty-free` / `penalty free`, passing matchLen so `in no event shall total penalty exceed 20%` stays a cap.
     const rawPenaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
     if (useDiacritics) {
       BARE_PHAT_BEFORE_PCT_RE.lastIndex = 0;
@@ -2335,7 +2335,9 @@ function scanBoundPercentages(
       }
     }
     const penaltySpans = rawPenaltySpans.filter(
-      ([s, e]) => !isNegatedAt(sub, s, { matchLen: e - s, checkDisclaimers: true })
+      ([s, e]) =>
+        !/^(?:-free|\s+free)(?![\p{L}\p{N}])/iu.test(sub.slice(e, e + 8)) &&
+        !isNegatedAt(sub, s, { matchLen: e - s, checkDisclaimers: true })
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
     const compensationSpans = collectTermSpans(
@@ -2346,15 +2348,19 @@ function scanBoundPercentages(
     const subFolded = foldVietnameseDiacritics(sub);
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
     const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
-
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
 
     if (penaltySpans.length > 0) {
-      // Starting a new independent penalty obligation flushes any earlier uncapped accruing rate,
-      // UNLESS this sub-clause is an aggregate cap on that accruing rate (e.g. `tổng mức phạt không vượt quá 8%`).
-      if (pendingAccruing && !isCapContinuation && !isAggregateCapSub) {
-        above.push(pendingAccruing);
-        pendingAccruing = null;
+      // Starting a new non-accruing independent penalty obligation flushes earlier uncapped accruing rates,
+      // UNLESS this sub-clause is an aggregate cap OR another accruing rate under a shared cap.
+      if (
+        pendingAccruing.length > 0 &&
+        !isCapContinuation &&
+        !isAggregateCapSub &&
+        !PER_PERIOD_RATE_RE.test(subFolded)
+      ) {
+        above.push(...pendingAccruing);
+        pendingAccruing.length = 0;
       }
       carriedPenalty = true;
       hadPenaltyInClause = true;
@@ -2364,9 +2370,9 @@ function scanBoundPercentages(
     } else if (isCapContinuation || isTierContinuation) {
       carriedPenalty = true;
     } else if (nonPenaltySpans.length > 0 || NEW_OBLIGATION_SUB_RE.test(subFolded)) {
-      if (pendingAccruing) {
-        above.push(pendingAccruing);
-        pendingAccruing = null;
+      if (pendingAccruing.length > 0) {
+        above.push(...pendingAccruing);
+        pendingAccruing.length = 0;
       }
       carriedPenalty = false;
       isColonListInClause = false;
@@ -2496,17 +2502,14 @@ function scanBoundPercentages(
                 );
               if (val > threshold) {
                 if (isCapForPending) {
-                  pendingAccruing = null;
+                  pendingAccruing.length = 0;
                 }
                 above.push(formatted);
               } else if (isPerPeriod) {
-                if (pendingAccruing) {
-                  above.push(pendingAccruing);
-                }
-                pendingAccruing = formatted;
+                pendingAccruing.push(formatted);
               } else {
                 if (isCapForPending) {
-                  pendingAccruing = null;
+                  pendingAccruing.length = 0;
                 }
                 atOrBelow.push(formatted);
               }
@@ -2752,7 +2755,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     const triggeringClauses = [];
     let listPenaltyLeadIn = false;
     let listMarkerStyle = null;
-    let openAccruing = null;
+    const openAccruings = [];
     let prevClauseWasCompliantCap = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
@@ -2782,45 +2785,47 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
           inheritedPenalty: isListContinuation,
         });
-        if (openAccruing) {
-          const isFollowingCap =
-            (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
-              CAP_CONTINUATION_RE.test(clause.folded)) &&
-            pctScan.atOrBelow.length > 0 &&
-            pctScan.above.length === 0;
+        const isFollowingCap =
+          (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
+            CAP_CONTINUATION_RE.test(clause.folded)) &&
+          pctScan.atOrBelow.length > 0 &&
+          pctScan.above.length === 0;
+        if (openAccruings.length > 0) {
           if (isFollowingCap) {
-            for (const prevTrigger of triggeringClauses) {
-              if (prevTrigger.idx === openAccruing.clauseIdx && !prevTrigger.hasNumericHit) {
-                prevTrigger.allBoundPercentagesCompliant = true;
+            for (const acc of openAccruings) {
+              for (const prevTrigger of triggeringClauses) {
+                if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
+                  prevTrigger.allBoundPercentagesCompliant = true;
+                }
               }
             }
-          } else {
-            triggeringClauses.push({
-              idx: openAccruing.clauseIdx,
-              hasNumericHit: true,
-              allBoundPercentagesCompliant: false,
-              phrases: [openAccruing.rate],
-            });
+            openAccruings.length = 0;
+          } else if (pctScan.pendingAccruing.length === 0) {
+            // Flush open accruing rates when a non-accruing, non-cap clause appears
+            for (const acc of openAccruings) {
+              triggeringClauses.push({
+                idx: acc.clauseIdx,
+                hasNumericHit: true,
+                allBoundPercentagesCompliant: false,
+                phrases: [acc.rate],
+              });
+            }
+            openAccruings.length = 0;
           }
-          openAccruing = null;
         }
-        const effectivePendingAccruing =
-          pctScan.pendingAccruing && prevClauseWasCompliantCap ? null : pctScan.pendingAccruing;
-        if (effectivePendingAccruing) {
-          openAccruing = { clauseIdx: ci, rate: effectivePendingAccruing };
+        const effectivePendingList = prevClauseWasCompliantCap ? [] : pctScan.pendingAccruing;
+        for (const rate of effectivePendingList) {
+          openAccruings.push({ clauseIdx: ci, rate });
         }
         numericHits = pctScan.above;
         allBoundPercentagesCompliant =
           pctScan.above.length === 0 &&
-          (pctScan.atOrBelow.length > 0 || (Boolean(pctScan.pendingAccruing) && prevClauseWasCompliantCap)) &&
-          !effectivePendingAccruing;
+          (pctScan.atOrBelow.length > 0 ||
+            (pctScan.pendingAccruing.length > 0 && prevClauseWasCompliantCap)) &&
+          effectivePendingList.length === 0;
 
         prevClauseWasCompliantCap =
-          (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
-            CAP_CONTINUATION_RE.test(clause.folded)) &&
-          pctScan.atOrBelow.length > 0 &&
-          pctScan.above.length === 0 &&
-          !effectivePendingAccruing;
+          isFollowingCap && effectivePendingList.length === 0;
 
         // Track colon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`
         // or `Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.`).
@@ -2849,12 +2854,12 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         });
       }
     }
-    if (openAccruing) {
+    for (const acc of openAccruings) {
       triggeringClauses.push({
-        idx: openAccruing.clauseIdx,
+        idx: acc.clauseIdx,
         hasNumericHit: true,
         allBoundPercentagesCompliant: false,
-        phrases: [openAccruing.rate],
+        phrases: [acc.rate],
       });
     }
 

@@ -339,6 +339,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt vi phạm khi chậm giao hàng 20% giá trị hợp đồng.",
       "Phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
       "Bên B phải nộp phạt 20% giá trị hợp đồng.",
+      "Liquidated damages of 5%, increasing to 20% after 30 days.",
+      "Phạt vi phạm 5% giá trị hợp đồng, tăng lên 20% nếu chậm quá 30 ngày.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -402,6 +404,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Liquidated damages of 0.5% per day but in no event exceeding 8%.",
       "a) Phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm;\nb) Thanh toán 30% giá trị hợp đồng khi ký.",
       "Penalty for late delivery is 5%;\nRevenue share is 30%.",
+      "Liquidated damages of 0.5% per day for late delivery, 0.5% per day for late acceptance, total liquidated damages not exceeding 8%.",
+      "a) Phạt chậm giao hàng 0,05%/ngày;\nb) Phạt chậm nghiệm thu 0,05%/ngày;\nc) Tổng mức phạt không vượt quá 8%.",
+      "Customer may terminate penalty-free if Provider fails to maintain 99.9% uptime.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -847,6 +852,29 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["cross_border_licensing"] }
       ).findings.some((f) => f.ruleId === "game-local-licensing-compliance"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Publisher will launch this mobile game in Vietnam per Appendix G1.",
+        presetPlaybook,
+        { lang: "en", categories: ["cross_border_licensing"] }
+      ).findings.some((f) => f.ruleId === "game-local-licensing-compliance")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên Xử lý dữ liệu cá nhân phải thông báo vi phạm quy định về bảo vệ dữ liệu cá nhân trong vòng 72 giờ.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives written notice of non-renewal at least thirty (30) days prior to the end of the term.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
       false
     );
 
