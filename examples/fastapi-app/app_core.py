@@ -941,7 +941,7 @@ def _handle_risk(raw_body: bytes, config: AppConfig) -> Response:
 
     try:
         parsed = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _error_response(400, "INVALID_JSON", "Request body must be valid UTF-8 JSON.")
 
     if not isinstance(parsed, dict):
@@ -1183,7 +1183,7 @@ _ASCII_INT_RE = re.compile(r"\A[0-9]+\Z")
 
 
 def _parse_ascii_int(raw: str, min_val: int, max_val: int) -> int | None:
-    if not _ASCII_INT_RE.fullmatch(raw):
+    if len(raw) > 10 or not _ASCII_INT_RE.fullmatch(raw):
         return None
     val = int(raw)
     return val if min_val <= val <= max_val else None
@@ -1333,7 +1333,7 @@ def _handle_hs_tariff_calculate(raw_body: bytes, config: AppConfig) -> Response:
         )
     try:
         parsed = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _error_response(400, "INVALID_JSON", "Request body must be valid UTF-8 JSON.")
     if not isinstance(parsed, dict):
         return _error_response(400, "INVALID_PAYLOAD", "Request body must be a JSON object.")

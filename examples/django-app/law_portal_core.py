@@ -1267,7 +1267,7 @@ _ASCII_INT_RE = re.compile(r"\A[0-9]+\Z")
 
 
 def _parse_ascii_int(raw: str, min_val: int, max_val: int) -> int | None:
-    if not _ASCII_INT_RE.fullmatch(raw):
+    if len(raw) > 10 or not _ASCII_INT_RE.fullmatch(raw):
         return None
     val = int(raw)
     return val if min_val <= val <= max_val else None
@@ -1436,7 +1436,7 @@ def _handle_hs_tariff_calculate(
         )
     try:
         parsed = json.loads(body.decode("utf-8")) if body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _error_response(
             400, "INVALID_JSON", "Request body must be valid UTF-8 JSON.", config=config
         )

@@ -659,7 +659,7 @@ async def check_risk(request: Request) -> JSONResponse:
         )
     try:
         payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_JSON", "message": "Invalid JSON body."}}
         )
@@ -786,7 +786,7 @@ async def calculate_hs_tariff(request: Request) -> JSONResponse:
         )
     try:
         payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_JSON", "message": "Invalid JSON body."}}
         )

@@ -933,7 +933,7 @@ async function handleHsTariffCalculateRoute(
   }
 
   let exchangeRateVnd: number | undefined;
-  if (record["exchange_rate_vnd"] !== undefined) {
+  if (record["exchange_rate_vnd"] !== undefined && record["exchange_rate_vnd"] !== null) {
     const rate = record["exchange_rate_vnd"];
     if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 1e9) {
       return errorResponse(
@@ -973,7 +973,7 @@ async function handleHsTariffCalculateRoute(
   }
 
   let vatRatePct: number | undefined;
-  if (record["vat_rate_pct"] !== undefined) {
+  if (record["vat_rate_pct"] !== undefined && record["vat_rate_pct"] !== null) {
     const vat = record["vat_rate_pct"];
     if (typeof vat !== "number" || !Number.isFinite(vat) || vat < 0 || vat > 100) {
       return errorResponse(
@@ -986,7 +986,7 @@ async function handleHsTariffCalculateRoute(
   }
 
   let sctRatePct: number | undefined;
-  if (record["sct_rate_pct"] !== undefined) {
+  if (record["sct_rate_pct"] !== undefined && record["sct_rate_pct"] !== null) {
     const sct = record["sct_rate_pct"];
     if (typeof sct !== "number" || !Number.isFinite(sct) || sct < 0 || sct > 500) {
       return errorResponse(

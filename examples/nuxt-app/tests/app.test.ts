@@ -409,7 +409,7 @@ describe("nuxt-dos-law-app integration suite", () => {
             regime: parsed.regime ?? "MFN",
             currency,
             cif_value: parsed.cif_value,
-            cif_vnd: cifVnd,
+            cif_value_vnd: cifVnd,
             import_duty_rate_pct: parsed.regime === "EVFTA" ? 0 : 5,
             import_duty_vnd: parsed.regime === "EVFTA" ? 0 : Math.round(cifVnd * 0.05),
             vat_rate_pct: 10,
@@ -1111,11 +1111,11 @@ describe("nuxt-dos-law-app integration suite", () => {
     assert.equal(calcRes.headers.get("cache-control"), "no-store");
     const calcJson = (await calcRes.json()) as {
       hs_code: string;
-      cif_vnd: number;
+      cif_value_vnd: number;
       disclaimer: { en: string; vi: string };
     };
     assert.equal(calcJson.hs_code, "84713020");
-    assert.equal(calcJson.cif_vnd, 25400000);
+    assert.equal(calcJson.cif_value_vnd, 25400000);
     assert.match(calcJson.disclaimer.en, /professional advice/i);
     assert.match(calcJson.disclaimer.vi, /tư vấn chuyên môn/i);
   });

@@ -1012,7 +1012,7 @@ export async function handleLawRequest(
     }
 
     let exchangeRateVnd: number | undefined;
-    if (body["exchange_rate_vnd"] !== undefined) {
+    if (body["exchange_rate_vnd"] !== undefined && body["exchange_rate_vnd"] !== null) {
       const rate = body["exchange_rate_vnd"];
       if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 1e9) {
         return jsonError(400, "INVALID_EXCHANGE_RATE", "Field 'exchange_rate_vnd' must be a finite positive number <= 1e9.");
@@ -1032,7 +1032,7 @@ export async function handleLawRequest(
     }
 
     let vatRatePct: number | undefined;
-    if (body["vat_rate_pct"] !== undefined) {
+    if (body["vat_rate_pct"] !== undefined && body["vat_rate_pct"] !== null) {
       const vat = body["vat_rate_pct"];
       if (typeof vat !== "number" || !Number.isFinite(vat) || vat < 0 || vat > 100) {
         return jsonError(400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100.");
@@ -1041,7 +1041,7 @@ export async function handleLawRequest(
     }
 
     let sctRatePct: number | undefined;
-    if (body["sct_rate_pct"] !== undefined) {
+    if (body["sct_rate_pct"] !== undefined && body["sct_rate_pct"] !== null) {
       const sct = body["sct_rate_pct"];
       if (typeof sct !== "number" || !Number.isFinite(sct) || sct < 0 || sct > 500) {
         return jsonError(400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500.");

@@ -308,7 +308,7 @@ def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _Mock
                     return
                 currency = payload.get("currency", "VND")
                 cif_val = payload["cif_value"]
-                cif_vnd = (
+                cif_value_vnd = (
                     cif_val * payload.get("exchange_rate_vnd", 25000)
                     if currency == "USD"
                     else cif_val
@@ -320,9 +320,9 @@ def _start_mock_upstream() -> tuple[ThreadingHTTPServer, threading.Thread, _Mock
                         "regime": payload.get("regime", "MFN"),
                         "currency": currency,
                         "cif_value": cif_val,
-                        "cif_vnd": cif_vnd,
+                        "cif_value_vnd": cif_value_vnd,
                         "import_duty_rate_pct": 0 if payload.get("regime") == "EVFTA" else 5,
-                        "total_tax_vnd": int(cif_vnd * 0.1),
+                        "total_tax_vnd": int(cif_value_vnd * 0.1),
                     },
                 )
                 return
@@ -804,7 +804,7 @@ class DjangoStarterTests(unittest.TestCase):
         self.assertEqual(unicode_page.status, 400)
         self.assertEqual(len(self.upstream_state.calls), 0)
 
-        # Huge JSON integer (10**400) must return 400 (not OverflowError 500)
+        # Huge JSON integer (10**400) and >4300-digit int must return 400 (not 500)
         huge_cif = handle_request(
             "POST",
             "/api/law/hs-codes/calculate",
@@ -812,6 +812,22 @@ class DjangoStarterTests(unittest.TestCase):
             config=self.config,
         )
         self.assertEqual(huge_cif.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        over_4300_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body='{"hs_code": "84713020", "cif_value": ' + ("9" * 5000) + "}",
+            config=self.config,
+        )
+        self.assertEqual(over_4300_cif.status, 400)
+        self.assertEqual(over_4300_cif.json()["error"]["code"], "INVALID_JSON")
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        over_4300_page = handle_request(
+            "GET", "/api/law/hs-codes", query={"page": "9" * 5000}, config=self.config
+        )
+        self.assertEqual(over_4300_page.status, 400)
         self.assertEqual(len(self.upstream_state.calls), 0)
 
         # Non-string as_of must return 400 INVALID_DATE (not silently dropped)
@@ -868,7 +884,7 @@ class DjangoStarterTests(unittest.TestCase):
         self.assertEqual(calc_resp.headers.get("Cache-Control"), "no-store")
         calc_body = calc_resp.json()
         self.assertEqual(calc_body["hs_code"], "84713020")
-        self.assertEqual(calc_body["cif_vnd"], 25400000)
+        self.assertEqual(calc_body["cif_value_vnd"], 25400000)
         self.assertIn("professional advice", calc_body["disclaimer"]["en"].lower())
         self.assertIn("tư vấn chuyên môn", calc_body["disclaimer"]["vi"].lower())
 
