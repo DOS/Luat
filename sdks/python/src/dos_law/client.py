@@ -64,6 +64,10 @@ from .types import (
     LegalLocale,
     ListMstWatchlistResponse,
     PractitionerRole,
+    PROCEDURE_LEVELS,
+    ProcedureDetail,
+    ProcedureLevel,
+    ProcedureSearchResponse,
     QualityTier,
     SearchInScope,
     SubscribeChangesResponse,
@@ -83,6 +87,7 @@ from .uri import (
     is_valid_document_uri,
     is_valid_hs_chapter,
     is_valid_node_uri,
+    is_valid_procedure_code_or_slug,
     is_valid_template_id,
     normalize_hs_code_input,
 )
@@ -300,6 +305,7 @@ _TEMPLATE_SOURCE_FILTER_SET = frozenset(TEMPLATE_SOURCE_FILTERS)
 _TEMPLATE_STATUS_FILTER_SET = frozenset(TEMPLATE_STATUS_FILTERS)
 _HS_TARIFF_REGIME_SET = frozenset(HS_TARIFF_REGIMES)
 _HS_CODE_LEVEL_SET = frozenset(HS_CODE_LEVELS)
+_PROCEDURE_LEVEL_SET = frozenset(PROCEDURE_LEVELS)
 _HS_TARIFF_CURRENCY_SET = frozenset(HS_TARIFF_CURRENCIES)
 
 
@@ -520,6 +526,91 @@ def _build_hs_tariff_mcp_get_args(
     args = _build_hs_code_detail_query(regime=regime, as_of=as_of)
     args["hs_code"] = normalized_code
     return args
+
+
+def _validate_procedure_code_or_slug(
+    code_or_slug: str, *, field_name: str = "code_or_slug"
+) -> str:
+    if not isinstance(code_or_slug, str) or not is_valid_procedure_code_or_slug(
+        code_or_slug
+    ):
+        raise ValueError(
+            f"{field_name} must be a valid procedure code or slug (1..200 ASCII characters [A-Za-z0-9._-], containing at least one alphanumeric character and no '..')."
+        )
+    return code_or_slug.strip()
+
+
+def _build_procedure_search_params(
+    *,
+    q: str | None = None,
+    level: ProcedureLevel | str | None = None,
+    agency_code: str | None = None,
+    category: str | None = None,
+    full_process: bool | None = None,
+    page: int | None = None,
+    page_size: int | None = None,
+) -> dict[str, Any]:
+    """Build and validate query/tool parameters for Administrative Procedures (TTHC) search."""
+    params: dict[str, Any] = {}
+    if q is not None:
+        if not isinstance(q, str):
+            raise ValueError("q must be a string.")
+        cleaned_q = q.strip()
+        if len(cleaned_q) < 1 or len(cleaned_q) > 200:
+            raise ValueError("q must be between 1 and 200 characters after trimming.")
+        params["q"] = cleaned_q
+    if level is not None:
+        if not isinstance(level, str):
+            raise ValueError(
+                f"level must be one of: {', '.join(PROCEDURE_LEVELS)}."
+            )
+        normalized_level = level.strip().lower()
+        if normalized_level not in _PROCEDURE_LEVEL_SET:
+            raise ValueError(
+                f"level must be one of: {', '.join(PROCEDURE_LEVELS)}."
+            )
+        params["level"] = normalized_level
+    if agency_code is not None:
+        if not isinstance(agency_code, str):
+            raise ValueError("agency_code must be a string.")
+        cleaned_agency = agency_code.strip()
+        if len(cleaned_agency) < 1 or len(cleaned_agency) > 64:
+            raise ValueError(
+                "agency_code must be between 1 and 64 characters after trimming."
+            )
+        params["agency_code"] = cleaned_agency
+    if category is not None:
+        if not isinstance(category, str):
+            raise ValueError("category must be a string.")
+        cleaned_category = category.strip()
+        if len(cleaned_category) < 1 or len(cleaned_category) > 200:
+            raise ValueError(
+                "category must be between 1 and 200 characters after trimming."
+            )
+        params["category"] = cleaned_category
+    if full_process is not None:
+        if not isinstance(full_process, bool):
+            raise ValueError("full_process must be a boolean.")
+        params["full_process"] = full_process
+    if page is not None:
+        if (
+            isinstance(page, bool)
+            or not isinstance(page, int)
+            or page < 1
+            or page > 1000
+        ):
+            raise ValueError("page must be an integer between 1 and 1000.")
+        params["page"] = page
+    if page_size is not None:
+        if (
+            isinstance(page_size, bool)
+            or not isinstance(page_size, int)
+            or page_size < 1
+            or page_size > 50
+        ):
+            raise ValueError("page_size must be an integer between 1 and 50.")
+        params["page_size"] = page_size
+    return params
 
 
 def _validate_case_law_slug(slug: str) -> str:
@@ -1623,6 +1714,55 @@ class DosLawClient:
             "POST",
             "/hs-codes/calculate",
             body=payload,
+            retryable=True,
+        )
+
+    def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: ProcedureLevel | str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> ProcedureSearchResponse:
+        query = _build_procedure_search_params(
+            q=q,
+            level=level,
+            agency_code=agency_code,
+            category=category,
+            full_process=full_process,
+            page=page,
+            page_size=page_size,
+        )
+        return self._request(
+            "GET",
+            "/procedures",
+            query=query or None,
+            retryable=True,
+        )
+
+    def get_procedure(
+        self,
+        code_or_slug: str,
+        *,
+        as_of_date: str | None = None,
+    ) -> ProcedureDetail:
+        validated = _validate_procedure_code_or_slug(code_or_slug)
+        query: dict[str, Any] | None = None
+        if as_of_date is not None:
+            query = {
+                "as_of_date": _validate_iso_date(
+                    as_of_date, field_name="as_of_date"
+                )
+            }
+        encoded = urllib.parse.quote(validated, safe="")
+        return self._request(
+            "GET",
+            f"/procedures/{encoded}",
+            query=query,
             retryable=True,
         )
 

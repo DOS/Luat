@@ -40,6 +40,7 @@ from .types import (
     HS_CODE_LEVELS,
     HS_TARIFF_CURRENCIES,
     HS_TARIFF_REGIMES,
+    PROCEDURE_LEVELS,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
@@ -53,6 +54,7 @@ from .uri import (
     is_valid_document_uri,
     is_valid_docx_download_path,
     is_valid_hs_chapter,
+    is_valid_procedure_code_or_slug,
     is_valid_template_id,
     normalize_hs_code_input,
     sanitize_official_gov_download_url,
@@ -3712,6 +3714,615 @@ def _handle_hs(args: argparse.Namespace, runtime: CliRuntime) -> int:
     return 1
 
 
+_PROCEDURES_MOCK_AS_OF = "2026-12-23"
+
+_PROCEDURES_MOCK_ITEMS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "01960000-0000-7000-8000-000000000101",
+        "dvcqg_id": "2002043",
+        "procedure_code": "2.002043.H26",
+        "slug": "dang-ky-thanh-lap-doanh-nghiep",
+        "name": "Đăng ký thành lập doanh nghiệp",
+        "formality_type": "TTHC",
+        "state": "active",
+        "decision_number": "1234/QĐ-BTC",
+        "decision_date": "2025-06-01",
+        "publication_date": "2025-06-15",
+        "promulgating_agency_code": "G12",
+        "promulgating_agency_name": "Bộ Tài chính",
+        "executing_agencies": "Sở Tài chính",
+        "is_ministry": True,
+        "is_province": True,
+        "is_ward": False,
+        "is_other_agency": False,
+        "is_full_process": True,
+        "is_non_territorial": False,
+        "is_offline_only": False,
+        "categories": ["Đăng ký doanh nghiệp"],
+        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+        "source_updated_at": "2026-01-10T00:00:00Z",
+        "legal_basis_count": 1,
+        "linked_legal_basis_count": 1,
+        "has_drift_alert": False,
+    },
+    {
+        "id": "01960000-0000-7000-8000-000000000102",
+        "dvcqg_id": "1004567",
+        "procedure_code": "1.004567",
+        "slug": "dang-ky-khai-sinh",
+        "name": "Đăng ký khai sinh",
+        "formality_type": "TTHC",
+        "state": "active",
+        "decision_number": "1872/QĐ-BTP",
+        "decision_date": "2025-03-10",
+        "publication_date": "2025-03-20",
+        "promulgating_agency_code": "G18",
+        "promulgating_agency_name": "Bộ Tư pháp",
+        "executing_agencies": "Ủy ban nhân dân cấp xã",
+        "is_ministry": False,
+        "is_province": False,
+        "is_ward": True,
+        "is_other_agency": False,
+        "is_full_process": True,
+        "is_non_territorial": True,
+        "is_offline_only": False,
+        "categories": ["Hộ tịch"],
+        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004567",
+        "source_updated_at": "2026-01-10T00:00:00Z",
+        "legal_basis_count": 1,
+        "linked_legal_basis_count": 1,
+        "has_drift_alert": True,
+    },
+)
+
+
+def _build_mock_procedures_search(
+    *,
+    q: str | None = None,
+    level: str | None = None,
+    agency_code: str | None = None,
+    category: str | None = None,
+    full_process: bool | None = None,
+    page: int | None = None,
+    page_size: int | None = None,
+) -> dict[str, Any]:
+    needle = q.strip().lower() if q else None
+    norm_level = level.strip().lower() if level else None
+    norm_agency = agency_code.strip().upper() if agency_code else None
+    norm_cat = category.strip().lower() if category else None
+    filtered: list[dict[str, Any]] = []
+    for item in _PROCEDURES_MOCK_ITEMS:
+        if norm_level == "ministry" and not item["is_ministry"]:
+            continue
+        if norm_level == "province" and not item["is_province"]:
+            continue
+        if norm_level == "ward" and not item["is_ward"]:
+            continue
+        if norm_agency and (item.get("promulgating_agency_code") or "").upper() != norm_agency:
+            continue
+        if norm_cat and not any(norm_cat in str(c).lower() for c in item["categories"]):
+            continue
+        if full_process is not None and item["is_full_process"] is not full_process:
+            continue
+        if needle:
+            haystack = f"{item['procedure_code']} {item['slug']} {item['name']}".lower()
+            if needle not in haystack:
+                continue
+        filtered.append(dict(item))
+    eff_page = page or 1
+    eff_page_size = page_size or 20
+    total_items = len(filtered)
+    total_pages = (total_items + eff_page_size - 1) // eff_page_size if total_items else 0
+    start = (eff_page - 1) * eff_page_size
+    page_items = filtered[start : start + eff_page_size]
+    return {
+        "items": page_items,
+        "pagination": {
+            "page": eff_page,
+            "page_size": eff_page_size,
+            "total_items": total_items,
+            "total_pages": total_pages,
+        },
+        "filters": {
+            "q": q,
+            "level": norm_level,
+            "agency_code": agency_code,
+            "category": category,
+            "full_process": full_process,
+        },
+    }
+
+
+def _build_mock_procedure_detail(
+    code_or_slug: str,
+    *,
+    as_of_date: str | None = None,
+) -> dict[str, Any]:
+    existing = next(
+        (
+            item
+            for item in _PROCEDURES_MOCK_ITEMS
+            if item["procedure_code"] == code_or_slug or item["slug"] == code_or_slug
+        ),
+        None,
+    )
+    base: dict[str, Any] = (
+        dict(existing)
+        if existing is not None
+        else {
+            "id": "01960000-0000-7000-8000-000000000199",
+            "dvcqg_id": "9999999",
+            "procedure_code": code_or_slug,
+            "slug": code_or_slug.lower().replace(".", "-"),
+            "name": f"Thủ tục hành chính {code_or_slug} (mock fixture)",
+            "formality_type": "TTHC",
+            "state": "active",
+            "decision_number": "100/QĐ-BTC",
+            "decision_date": "2025-01-01",
+            "publication_date": "2025-01-15",
+            "promulgating_agency_code": "G12",
+            "promulgating_agency_name": "Bộ Tài chính",
+            "executing_agencies": "Sở Tài chính",
+            "is_ministry": True,
+            "is_province": False,
+            "is_ward": False,
+            "is_other_agency": False,
+            "is_full_process": True,
+            "is_non_territorial": False,
+            "is_offline_only": False,
+            "categories": ["Hành chính công"],
+            "source_url": f"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc={urllib.parse.quote(code_or_slug, safe='')}",
+            "source_updated_at": "2026-01-10T00:00:00Z",
+            "legal_basis_count": 1,
+            "linked_legal_basis_count": 1,
+            "has_drift_alert": False,
+        }
+    )
+    return {
+        **base,
+        "executing_agencies_details": [
+            {"code": "STC", "name": base.get("executing_agencies") or "Cơ quan thực hiện"}
+        ],
+        "categories_details": [{"name": c} for c in base["categories"]],
+        "subject_types": [{"name": "Tổ chức, cá nhân"}],
+        "results": [{"name": "Giấy chứng nhận / Kết quả giải quyết TTHC"}],
+        "execution_methods": [
+            {
+                "submission_method": "ONLINE",
+                "processing_time": 3,
+                "processing_time_unit": "WORKING_DAYS",
+                "description": "Nộp hồ sơ trực tuyến qua Cổng Dịch vụ công Quốc gia.",
+                "fees": [
+                    {
+                        "type": "FEE",
+                        "value": 0,
+                        "currency_name": "VNĐ",
+                        "description": "Miễn phí (mock fixture).",
+                    }
+                ],
+            }
+        ],
+        "execution_steps": [
+            {
+                "step_order": 1,
+                "name": "Nộp hồ sơ",
+                "description": "Người nộp hồ sơ đăng nhập và gửi hồ sơ trực tuyến trên DVCQG.",
+            }
+        ],
+        "execution_cases": [
+            {
+                "name": "Trường hợp tiêu chuẩn",
+                "profile_components": [
+                    {
+                        "profile_component_id": "comp-01",
+                        "code": "HS-01",
+                        "name": "Tờ khai / Giấy đề nghị theo mẫu",
+                        "original_qty": 1,
+                        "copy_qty": 0,
+                        "required": True,
+                        "attachments": [],
+                    }
+                ],
+            }
+        ],
+        "requirements_and_conditions": None,
+        "legal_bases": [
+            {
+                "id": "01960000-0000-7000-8000-000000000201",
+                "raw_code": "01/2021/NĐ-CP",
+                "doc_number": "01/2021/NĐ-CP",
+                "title": "Nghị định về đăng ký doanh nghiệp",
+                "ordinal": 0,
+                "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
+                "effectiveness_status": "effective",
+                "is_partially_repealed": False,
+                "drift_alert": False,
+                "drift_severity": None,
+                "drift_message": None,
+            }
+        ],
+        "attachments": [],
+        "as_of_date": as_of_date or _PROCEDURES_MOCK_AS_OF,
+        "content_sha256": "a" * 64,
+    }
+
+
+def _emit_procedures_search_text(
+    output: Mapping[str, Any], stdout: TextIO, redact: Callable[[str], str]
+) -> None:
+    items = output.get("items") or []
+    pagination = output.get("pagination") if isinstance(output.get("pagination"), Mapping) else {}
+    total_items = pagination.get("total_items", len(items))
+    page = pagination.get("page", 1)
+    page_size = pagination.get("page_size", 20)
+    _emit_line(
+        stdout,
+        f"Vietnam Administrative Procedures (TTHC) — {total_items} matching item(s) (page {page}, page_size {page_size})",
+        redact,
+    )
+    if not items:
+        _emit_line(stdout, "", redact)
+        _emit_line(stdout, "No matching administrative procedures found.", redact)
+        return
+    _emit_line(stdout, "", redact)
+    _emit_line(stdout, "Items:", redact)
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, Mapping):
+            continue
+        levels: list[str] = []
+        if item.get("is_ministry"):
+            levels.append("ministry")
+        if item.get("is_province"):
+            levels.append("province")
+        if item.get("is_ward"):
+            levels.append("ward")
+        level_str = ", ".join(levels) if levels else "other"
+        agency = item.get("promulgating_agency_name") or item.get("promulgating_agency_code") or "n/a"
+        drift = " [DRIFT ALERT]" if item.get("has_drift_alert") else ""
+        full_online = "full-process" if item.get("is_full_process") else "partial/offline"
+        _emit_line(
+            stdout,
+            f"  {idx}. {item.get('procedure_code')} — {item.get('name')}{drift}",
+            redact,
+        )
+        _emit_line(
+            stdout,
+            f"     Slug: {item.get('slug')} | Level: {level_str} | Agency: {agency} | Mode: {full_online}",
+            redact,
+        )
+
+
+def _emit_procedure_detail_text(
+    detail: Mapping[str, Any], stdout: TextIO, redact: Callable[[str], str]
+) -> None:
+    _emit_line(
+        stdout,
+        f"Procedure: {detail.get('procedure_code')} — {detail.get('name')}",
+        redact,
+    )
+    _emit_line(stdout, f"Slug: {detail.get('slug')} | State: {detail.get('state')}", redact)
+    if detail.get("promulgating_agency_name") or detail.get("promulgating_agency_code"):
+        _emit_line(
+            stdout,
+            f"Promulgating Agency: {detail.get('promulgating_agency_name') or ''} ({detail.get('promulgating_agency_code') or '-'})",
+            redact,
+        )
+    if detail.get("as_of_date"):
+        _emit_line(stdout, f"As of: {detail.get('as_of_date')}", redact)
+    if detail.get("source_url"):
+        _emit_line(stdout, f"Source URL: {detail.get('source_url')}", redact)
+    drift_flag = "YES" if detail.get("has_drift_alert") else "NO"
+    _emit_line(
+        stdout,
+        f"Legal Bases: {detail.get('linked_legal_basis_count', 0)}/{detail.get('legal_basis_count', 0)} linked | Drift Alert: {drift_flag}",
+        redact,
+    )
+    legal_bases = detail.get("legal_bases") or []
+    if legal_bases:
+        _emit_line(stdout, "", redact)
+        _emit_line(stdout, "Legal Bases:", redact)
+        for basis in legal_bases:
+            if not isinstance(basis, Mapping):
+                continue
+            status = basis.get("effectiveness_status") or "unknown"
+            uri_part = f" ({basis.get('doc_uri')})" if basis.get("doc_uri") else ""
+            drift_note = f" [DRIFT: {basis.get('drift_severity')}]" if basis.get("drift_alert") else ""
+            _emit_line(
+                stdout,
+                f"  - {basis.get('doc_number')}{uri_part} [{status}]{drift_note} — {basis.get('title')}",
+                redact,
+            )
+
+
+def _parse_cli_optional_bool(raw: str | None) -> tuple[bool, bool | None]:
+    if raw is None:
+        return True, None
+    cleaned = raw.strip().lower()
+    if cleaned in ("true", "1", "yes"):
+        return True, True
+    if cleaned in ("false", "0", "no"):
+        return True, False
+    return False, None
+
+
+def _handle_procedures(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    explicit_api_key = getattr(args, "api_key", None)
+    api_key_env = getattr(args, "api_key_env", DEFAULT_API_KEY_ENV)
+    raw_api_key, _, _ = _resolve_api_key(
+        explicit_api_key=explicit_api_key,
+        api_key_env=api_key_env,
+        env=runtime.env,
+    )
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+    as_json = bool(getattr(args, "json", False))
+
+    if args.validate_code is not None and args.procedures_action is not None:
+        _emit_line(
+            runtime.stderr,
+            f'Error: --validate-code cannot be combined with subcommand "{args.procedures_action}".',
+            redact,
+        )
+        return 1
+
+    # Offline --validate-code mode
+    if args.validate_code is not None:
+        raw_code = str(args.validate_code)
+        if not is_valid_procedure_code_or_slug(raw_code):
+            reason = (
+                "Procedure code or slug must be 1..200 ASCII characters [A-Za-z0-9._-], "
+                "contain at least one alphanumeric character, and not contain '..' or control characters."
+            )
+            if as_json:
+                _emit_json(
+                    runtime.stdout,
+                    {
+                        "valid": False,
+                        "input": raw_code,
+                        "code_or_slug": None,
+                        "reason": reason,
+                    },
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f'Error: invalid procedure code or slug "{raw_code}". {reason}',
+                    redact,
+                )
+            return 1
+        trimmed = raw_code.strip()
+        if as_json:
+            _emit_json(
+                runtime.stdout,
+                {
+                    "valid": True,
+                    "input": raw_code,
+                    "code_or_slug": trimmed,
+                },
+                redact,
+            )
+        else:
+            _emit_line(runtime.stdout, trimmed, redact)
+        return 0
+
+    action = args.procedures_action
+    if action is None:
+        parser = build_parser()
+        for sub_action in parser._actions:
+            if isinstance(sub_action, argparse._SubParsersAction):
+                proc_parser = sub_action.choices.get("procedures")
+                if proc_parser is not None:
+                    proc_parser.print_help(file=runtime.stdout)
+                    return 0
+        parser.print_help(file=runtime.stdout)
+        return 0
+
+    if action == "search":
+        ok_q, cleaned_q = _resolve_optional_query_arg(
+            args.query,
+            args.query_flag,
+            max_length=200,
+            stderr=runtime.stderr,
+            redact=redact,
+        )
+        if not ok_q:
+            return 1
+
+        cleaned_agency: str | None = None
+        if args.agency_code is not None:
+            cleaned_agency = args.agency_code.strip()
+            if not cleaned_agency or len(cleaned_agency) > 64:
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --agency-code must be between 1 and 64 characters after trimming.",
+                    redact,
+                )
+                return 1
+
+        cleaned_category: str | None = None
+        if args.category is not None:
+            cleaned_category = args.category.strip()
+            if not cleaned_category or len(cleaned_category) > 200:
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --category must be between 1 and 200 characters after trimming.",
+                    redact,
+                )
+                return 1
+
+        ok_fp, full_process = _parse_cli_optional_bool(args.full_process)
+        if not ok_fp:
+            _emit_line(
+                runtime.stderr,
+                'Error: --full-process must be "true" or "false".',
+                redact,
+            )
+            return 1
+
+        if args.page is not None and (args.page < 1 or args.page > 1000):
+            _emit_line(
+                runtime.stderr,
+                "Error: --page must be an integer between 1 and 1000.",
+                redact,
+            )
+            return 1
+
+        if args.page_size is not None and (args.page_size < 1 or args.page_size > 50):
+            _emit_line(
+                runtime.stderr,
+                "Error: --page-size must be an integer between 1 and 50.",
+                redact,
+            )
+            return 1
+
+        if args.mock:
+            mock_res = _build_mock_procedures_search(
+                q=cleaned_q,
+                level=args.level,
+                agency_code=cleaned_agency,
+                category=cleaned_category,
+                full_process=full_process,
+                page=args.page,
+                page_size=args.page_size,
+            )
+            if as_json:
+                _emit_json(runtime.stdout, mock_res, redact)
+            else:
+                _emit_procedures_search_text(mock_res, runtime.stdout, redact)
+            return 0
+
+        if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+            return 1
+        if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            output = client.search_procedures(
+                q=cleaned_q,
+                level=args.level,
+                agency_code=cleaned_agency,
+                category=cleaned_category,
+                full_process=full_process,
+                page=args.page,
+                page_size=args.page_size,
+            )
+        except DosLawApiError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: procedures search failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+            return 1
+        except Exception as exc:
+            _emit_line(runtime.stderr, f"Error: procedures search failed: {exc}", redact)
+            return 1
+
+        if as_json:
+            _emit_json(runtime.stdout, output, redact)
+        else:
+            _emit_procedures_search_text(
+                output if isinstance(output, Mapping) else {}, runtime.stdout, redact
+            )
+        return 0
+
+    if action == "detail":
+        raw_code = str(args.code_or_slug)
+        if not is_valid_procedure_code_or_slug(raw_code):
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid procedure code or slug "{raw_code}". Expected 1..200 ASCII characters [A-Za-z0-9._-] with at least one alphanumeric character and no \'..\'.',
+                redact,
+            )
+            return 1
+        cleaned_code = raw_code.strip()
+
+        cleaned_as_of: str | None = None
+        if args.as_of_date is not None:
+            parsed_date = parse_iso_date(str(args.as_of_date))
+            if parsed_date is None:
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --as-of must be a valid ISO date (YYYY-MM-DD).",
+                    redact,
+                )
+                return 1
+            cleaned_as_of = parsed_date
+
+        if args.mock:
+            mock_detail = _build_mock_procedure_detail(
+                cleaned_code, as_of_date=cleaned_as_of
+            )
+            if as_json:
+                _emit_json(runtime.stdout, mock_detail, redact)
+            else:
+                _emit_procedure_detail_text(mock_detail, runtime.stdout, redact)
+            return 0
+
+        if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+            return 1
+        if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            detail = client.get_procedure(cleaned_code, as_of_date=cleaned_as_of)
+        except DosLawApiError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: procedures detail failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+            return 1
+        except Exception as exc:
+            _emit_line(runtime.stderr, f"Error: procedures detail failed: {exc}", redact)
+            return 1
+
+        if as_json:
+            _emit_json(runtime.stdout, detail, redact)
+        else:
+            _emit_procedure_detail_text(
+                detail if isinstance(detail, Mapping) else {}, runtime.stdout, redact
+            )
+        return 0
+
+    _emit_line(
+        runtime.stderr,
+        f'Error: unknown procedures subcommand "{action}". Expected search, detail, or --validate-code <code_or_slug>.',
+        redact,
+    )
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
@@ -4698,6 +5309,165 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit structured JSON output.",
     )
 
+    # 13. procedures
+    p_procedures = subparsers.add_parser(
+        "procedures",
+        help="Search/inspect Vietnamese Administrative Procedures (TTHC) or validate procedure codes/slugs offline (/v1/law/procedures).",
+    )
+    p_procedures.add_argument(
+        "--validate-code",
+        dest="validate_code",
+        default=None,
+        help="Offline zero-network validator for a TTHC procedure code or slug (exit 0 valid, 1 invalid).",
+    )
+    p_procedures.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+    proc_subparsers = p_procedures.add_subparsers(dest="procedures_action")
+
+    # 13a. procedures search
+    p_proc_search = proc_subparsers.add_parser(
+        "search",
+        help="Search Vietnamese Administrative Procedures (GET /procedures or offline --mock).",
+    )
+    p_proc_search.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Optional search query for procedure name or code (1..200 chars).",
+    )
+    p_proc_search.add_argument(
+        "--query",
+        "--q",
+        dest="query_flag",
+        default=None,
+        help="Optional search query (alternative to positional query).",
+    )
+    p_proc_search.add_argument(
+        "--level",
+        choices=PROCEDURE_LEVELS,
+        default=None,
+        help="Implementation level filter (ministry, province, or ward).",
+    )
+    p_proc_search.add_argument(
+        "--agency-code",
+        dest="agency_code",
+        default=None,
+        help="Promulgating agency code filter (1..64 chars, e.g., G12).",
+    )
+    p_proc_search.add_argument(
+        "--category",
+        default=None,
+        help="Procedure domain/category filter (1..200 chars).",
+    )
+    p_proc_search.add_argument(
+        "--full-process",
+        dest="full_process",
+        nargs="?",
+        const="true",
+        default=None,
+        help="Filter for full-process online services (true/false; bare flag means true).",
+    )
+    p_proc_search.add_argument(
+        "--page",
+        type=int,
+        default=None,
+        help="Page number (1..1000).",
+    )
+    p_proc_search.add_argument(
+        "--page-size",
+        "--limit",
+        dest="page_size",
+        type=int,
+        default=None,
+        help="Page size (1..50).",
+    )
+    p_proc_search.add_argument(
+        "--mock",
+        action="store_true",
+        help="Return deterministic offline mock TTHC search results (no API key or network required).",
+    )
+    p_proc_search.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_proc_search.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_proc_search.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_proc_search.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_proc_search.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit structured JSON output.",
+    )
+
+    # 13b. procedures detail
+    p_proc_detail = proc_subparsers.add_parser(
+        "detail",
+        help="Inspect a single Administrative Procedure by code or slug (GET /procedures/{code_or_slug} or offline --mock).",
+    )
+    p_proc_detail.add_argument(
+        "code_or_slug",
+        help="Canonical DVCQG procedure code (e.g., 2.002043.H26) or slug.",
+    )
+    p_proc_detail.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time date for legal-basis drift evaluation (YYYY-MM-DD).",
+    )
+    p_proc_detail.add_argument(
+        "--mock",
+        action="store_true",
+        help="Return deterministic offline mock TTHC detail (no API key or network required).",
+    )
+    p_proc_detail.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_proc_detail.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_proc_detail.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_proc_detail.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_proc_detail.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Emit structured JSON output.",
+    )
+
     return parser
 
 
@@ -4784,6 +5554,7 @@ def run_cli(
         "mcp-proxy": _handle_mcp_proxy,
         "mcp-test": _handle_mcp_test,
         "hs": _handle_hs,
+        "procedures": _handle_procedures,
     }
     handler = handlers.get(args.command)
     if handler is None:

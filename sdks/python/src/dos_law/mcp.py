@@ -20,10 +20,12 @@ from .client import (
     _build_hs_code_mcp_search_args,
     _build_hs_tariff_mcp_get_args,
     _build_list_templates_params,
+    _build_procedure_search_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
+    _validate_procedure_code_or_slug,
     _validate_retry_config,
     _validate_template_id,
 )
@@ -40,6 +42,7 @@ from .types import (
     InvoiceType,
     JurisdictionScope,
     LegalLocale,
+    ProcedureLevel,
     QualityTier,
     SearchInScope,
     TemplateSourceFilter,
@@ -62,6 +65,10 @@ TEMPLATE_MCP_TOOL_NAMES: tuple[str, ...] = (
 HS_MCP_TOOL_NAMES: tuple[str, ...] = (
     "search_hs_codes",
     "get_hs_tariff",
+)
+PROCEDURES_MCP_TOOL_NAMES: tuple[str, ...] = (
+    "search_procedures",
+    "get_procedure",
 )
 
 
@@ -574,3 +581,39 @@ class DosLawMcpClient:
             as_of=as_of,
         )
         return self.call_tool("get_hs_tariff", args)
+
+    def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: ProcedureLevel | str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> Any:
+        args = _build_procedure_search_params(
+            q=q,
+            level=level,
+            agency_code=agency_code,
+            category=category,
+            full_process=full_process,
+            page=page,
+            page_size=page_size,
+        )
+        return self.call_tool("search_procedures", args)
+
+    def get_procedure(
+        self,
+        code_or_slug: str,
+        *,
+        as_of_date: str | None = None,
+    ) -> Any:
+        validated = _validate_procedure_code_or_slug(code_or_slug)
+        args: dict[str, Any] = {"code_or_slug": validated}
+        if as_of_date is not None:
+            args["as_of_date"] = _validate_iso_date(
+                as_of_date, field_name="as_of_date"
+            )
+        return self.call_tool("get_procedure", args)

@@ -83,6 +83,10 @@ _HS_CODE_NORMALIZED_RE = re.compile(
 _HS_CODE_INPUT_RE = re.compile(r"\A[0-9. ]+\Z", re.ASCII)
 _HS_CODE_SEP_RE = re.compile(r"[. ]+", re.ASCII)
 _HS_CHAPTER_RE = re.compile(r"\A[0-9]{2}\Z", re.ASCII)
+DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/"
+_PROCEDURE_CODE_OR_SLUG_RE = re.compile(
+    r"\A(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}\Z", re.ASCII
+)
 
 
 @dataclass(frozen=True)
@@ -353,5 +357,49 @@ def is_safe_hs_source_url(raw: str) -> bool:
         return False
     hostname = parsed.hostname
     if not hostname or len(hostname) > 253:
+        return False
+    return True
+
+
+def is_valid_procedure_code_or_slug(raw: str) -> bool:
+    """Validate an Administrative Procedure (TTHC) code or slug (1..200 ASCII chars, >=1 alnum, no path traversal)."""
+    if not isinstance(raw, str):
+        return False
+    if _ASCII_CONTROL_RE.search(raw):
+        return False
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > 200 or ".." in trimmed:
+        return False
+    return bool(_PROCEDURE_CODE_OR_SLUG_RE.fullmatch(trimmed))
+
+
+def is_valid_dvcqg_source_url(raw: str) -> bool:
+    """Validate that a TTHC source_url points canonically to https://dichvucong.gov.vn/."""
+    if not isinstance(raw, str):
+        return False
+    if _ASCII_CONTROL_RE.search(raw):
+        return False
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > _MAX_DOWNLOAD_URL_LENGTH:
+        return False
+    if _CONTROL_OR_WHITESPACE_RE.search(trimmed):
+        return False
+    if not trimmed.startswith(DVCQG_SOURCE_URL_PREFIX):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(trimmed)
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if "@" in parsed.netloc or "\\" in parsed.netloc:
+        return False
+    if port not in (None, 443):
+        return False
+    hostname = parsed.hostname
+    if not hostname or hostname.lower() != "dichvucong.gov.vn":
         return False
     return True

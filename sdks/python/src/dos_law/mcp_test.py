@@ -427,6 +427,94 @@ def _build_mock_tool_fixture(name: str, arguments: Mapping[str, Any]) -> dict[st
             "rates": [],
             "as_of": str(arguments.get("as_of") or "2026-12-21"),
         }
+    if name == "search_procedures":
+        return {
+            "items": [
+                {
+                    "id": "01960000-0000-7000-8000-000000000101",
+                    "dvcqg_id": "2002043",
+                    "procedure_code": "2.002043.H26",
+                    "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                    "name": "Đăng ký thành lập doanh nghiệp",
+                    "formality_type": "TTHC",
+                    "state": "active",
+                    "decision_number": "1234/QĐ-BTC",
+                    "decision_date": "2025-06-01",
+                    "publication_date": "2025-06-15",
+                    "promulgating_agency_code": "G12",
+                    "promulgating_agency_name": "Bộ Tài chính",
+                    "executing_agencies": "Sở Tài chính",
+                    "is_ministry": True,
+                    "is_province": True,
+                    "is_ward": False,
+                    "is_other_agency": False,
+                    "is_full_process": True,
+                    "is_non_territorial": False,
+                    "is_offline_only": False,
+                    "categories": ["Đăng ký doanh nghiệp"],
+                    "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                    "source_updated_at": "2026-01-10T00:00:00Z",
+                    "legal_basis_count": 1,
+                    "linked_legal_basis_count": 1,
+                    "has_drift_alert": False,
+                }
+            ],
+            "pagination": {
+                "page": int(arguments.get("page") or 1),
+                "page_size": int(arguments.get("page_size") or 20),
+                "total_items": 1,
+                "total_pages": 1,
+            },
+            "filters": {
+                "q": arguments.get("q"),
+                "level": arguments.get("level"),
+                "agency_code": arguments.get("agency_code"),
+                "category": arguments.get("category"),
+                "full_process": arguments.get("full_process"),
+            },
+        }
+    if name == "get_procedure":
+        code_or_slug = str(arguments.get("code_or_slug") or "2.002043.H26")
+        return {
+            "id": "01960000-0000-7000-8000-000000000101",
+            "dvcqg_id": "2002043",
+            "procedure_code": code_or_slug,
+            "slug": "dang-ky-thanh-lap-doanh-nghiep",
+            "name": "Đăng ký thành lập doanh nghiệp",
+            "formality_type": "TTHC",
+            "state": "active",
+            "decision_number": "1234/QĐ-BTC",
+            "decision_date": "2025-06-01",
+            "publication_date": "2025-06-15",
+            "promulgating_agency_code": "G12",
+            "promulgating_agency_name": "Bộ Tài chính",
+            "executing_agencies": "Sở Tài chính",
+            "is_ministry": True,
+            "is_province": True,
+            "is_ward": False,
+            "is_other_agency": False,
+            "is_full_process": True,
+            "is_non_territorial": False,
+            "is_offline_only": False,
+            "categories": ["Đăng ký doanh nghiệp"],
+            "source_url": f"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc={code_or_slug}",
+            "source_updated_at": "2026-01-10T00:00:00Z",
+            "legal_basis_count": 1,
+            "linked_legal_basis_count": 1,
+            "has_drift_alert": False,
+            "executing_agencies_details": [{"code": "STC", "name": "Sở Tài chính"}],
+            "categories_details": [{"name": "Đăng ký doanh nghiệp"}],
+            "subject_types": [{"name": "Doanh nghiệp"}],
+            "results": [{"name": "Giấy chứng nhận đăng ký doanh nghiệp"}],
+            "execution_methods": [],
+            "execution_steps": [],
+            "execution_cases": [],
+            "requirements_and_conditions": None,
+            "legal_bases": [],
+            "attachments": [],
+            "as_of_date": str(arguments.get("as_of_date") or "2026-12-23"),
+            "content_sha256": "a" * 64,
+        }
     return {"tool": name, "ok": True}
 
 
@@ -438,11 +526,12 @@ class _DaemonThreadingHTTPServer(ThreadingHTTPServer):
 class MockMcpServer:
     """Ephemeral loopback Streamable HTTP MCP 2025-03-26 mock server for offline `--mock` testing."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, enable_procedures: bool = False) -> None:
         self._server: _DaemonThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.called_tools: list[tuple[str, dict[str, Any]]] = []
         self._lock = threading.Lock()
+        self._enable_procedures = bool(enable_procedures)
 
     @property
     def endpoint(self) -> str:
@@ -456,14 +545,17 @@ class MockMcpServer:
             return self.endpoint
 
         parent = self
-        canonical_set = frozenset(EXPECTED_MCP_TOOL_NAMES)
+        active_defs = get_law_tool_definitions(
+            include_procedures=self._enable_procedures
+        )
+        canonical_set = frozenset(defn["name"] for defn in active_defs)
         mcp_tools_payload = [
             {
                 "name": defn["name"],
                 "description": defn["description"],
                 "inputSchema": defn["input_schema"],
             }
-            for defn in _ALL_LAW_TOOL_DEFINITIONS
+            for defn in active_defs
         ]
 
         class Handler(BaseHTTPRequestHandler):
@@ -707,6 +799,7 @@ def run_mcp_test(
     tool_args: Mapping[str, Any] | None = None,
     run_all: bool = False,
     mock: bool = False,
+    enable_procedures: bool = False,
     timeout_ms: float = DEFAULT_MCP_TEST_TIMEOUT_MS,
     transport: HttpTransport | None = None,
     extra_secrets: tuple[str | None, ...] = (),
@@ -737,11 +830,19 @@ def run_mcp_test(
     timeout_s = float(timeout_ms) / 1000.0
     mode: Literal["mock", "live"] = "mock" if mock else "live"
 
+    expected_tool_names: tuple[str, ...] = (
+        tuple(
+            defn["name"]
+            for defn in get_law_tool_definitions(include_procedures=True)
+        )
+        if enable_procedures
+        else EXPECTED_MCP_TOOL_NAMES
+    )
     total_start = time.perf_counter()
     steps: list[McpTestStepResult] = []
     protocol_version: str | None = None
     tool_count = 0
-    missing_tools: list[str] = list(EXPECTED_MCP_TOOL_NAMES)
+    missing_tools: list[str] = list(expected_tool_names)
 
     mock_server: MockMcpServer | None = None
     target_endpoint = endpoint
@@ -750,7 +851,7 @@ def run_mcp_test(
 
     try:
         if mock:
-            mock_server = MockMcpServer()
+            mock_server = MockMcpServer(enable_procedures=enable_procedures)
             target_endpoint = mock_server.start()
 
         client = DosLawMcpClient(
@@ -809,6 +910,7 @@ def run_mcp_test(
                 endpoint=target_endpoint,
                 protocol_version=protocol_version,
                 tool_count=tool_count,
+                expected_tool_count=len(expected_tool_names),
                 missing_tools=missing_tools,
                 steps=steps,
                 total_start=total_start,
@@ -832,13 +934,13 @@ def run_mcp_test(
             discovered_set = set(discovered_names)
             tool_count = len(discovered_names)
             missing_tools = [
-                name for name in EXPECTED_MCP_TOOL_NAMES if name not in discovered_set
+                name for name in expected_tool_names if name not in discovered_set
             ]
             extra_tools = [
-                name for name in discovered_names if name not in EXPECTED_MCP_TOOL_NAMES
+                name for name in discovered_names if name not in expected_tool_names
             ]
 
-            expected_count = len(EXPECTED_MCP_TOOL_NAMES)
+            expected_count = len(expected_tool_names)
             detail_parts = [f"{tool_count}/{expected_count} canonical tools found"]
             if extra_tools:
                 detail_parts.append(f"extra={','.join(extra_tools)}")
@@ -881,6 +983,7 @@ def run_mcp_test(
                 endpoint=target_endpoint,
                 protocol_version=protocol_version,
                 tool_count=tool_count,
+                expected_tool_count=len(expected_tool_names),
                 missing_tools=missing_tools,
                 steps=steps,
                 total_start=total_start,
@@ -937,6 +1040,7 @@ def run_mcp_test(
             endpoint=target_endpoint,
             protocol_version=protocol_version,
             tool_count=tool_count,
+            expected_tool_count=len(expected_tool_names),
             missing_tools=missing_tools,
             steps=steps,
             total_start=total_start,
@@ -953,6 +1057,7 @@ def _finalize_report(
     endpoint: str,
     protocol_version: str | None,
     tool_count: int,
+    expected_tool_count: int = len(EXPECTED_MCP_TOOL_NAMES),
     missing_tools: list[str],
     steps: list[McpTestStepResult],
     total_start: float,
@@ -969,7 +1074,7 @@ def _finalize_report(
         "endpoint": redact(endpoint),
         "protocol_version": redact(protocol_version) if protocol_version else None,
         "tool_count": tool_count,
-        "expected_tool_count": len(EXPECTED_MCP_TOOL_NAMES),
+        "expected_tool_count": expected_tool_count,
         "missing_tools": list(missing_tools),
         "steps": steps,
         "total_duration_ms": _round_ms(time.perf_counter() - total_start),
