@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_WEBHOOK_SECRET,
   MAX_CATALOG_Q_LENGTH,
+  MAX_PROCEDURE_PAGE_SIZE,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
   signLegalWatchWebhook,
   startDemoServer,
 } from "./demo-server.mjs";
@@ -70,7 +72,7 @@ async function executeScenario(id, title, scriptFile, stepRunners) {
 
 /**
  * Starts demo-server.mjs on an ephemeral loopback port (127.0.0.1:0), executes
- * all 4 walkthrough scenarios end-to-end, and cleanly shuts down in `finally`.
+ * all 5 walkthrough scenarios end-to-end, and cleanly shuts down in `finally`.
  */
 export async function runWalkthroughScenarios(options = {}) {
   const webhookSecret = options.webhookSecret ?? DEFAULT_WEBHOOK_SECRET;
@@ -393,7 +395,149 @@ export async function runWalkthroughScenarios(options = {}) {
       ]
     );
 
-    const scenarios = [scenario01, scenario02, scenario03, scenario04];
+    // Scenario 05: HS Tariff & TTHC Drift Walkthrough
+    const scenario05 = await executeScenario(
+      "05-hs-and-tthc",
+      "HS Tariff & TTHC Drift Walkthrough",
+      "scenarios/05-hs-and-tthc.spec.mjs.example",
+      [
+        [
+          "GET /api/law/hs-codes returns Vietnam HS nomenclature with MFN & EVFTA tariff highlights",
+          async () => {
+            const res = await fetch(
+              `${baseUrl}/api/law/hs-codes?q=${encodeURIComponent("cà phê")}&chapter=09&as_of=2026-01-15`
+            );
+            assert.equal(res.status, 200);
+            assert.equal(res.headers.get("cache-control"), "no-store");
+            const data = await res.json();
+            assert.ok(Array.isArray(data.items) && data.items.length >= 1);
+            assert.equal(data.items[0].code, "09012110");
+            assert.equal(data.items[0].best_fta_regime, "EVFTA");
+            assert.equal(data.items[0].best_fta_rate_pct, 0);
+            return { http_status: res.status, hs_code: data.items[0].code };
+          },
+        ],
+        [
+          "GET /api/law/hs-codes/09012110 returns full tariff schedule with C/O form and EN/VI disclaimer",
+          async () => {
+            const res = await fetch(
+              `${baseUrl}/api/law/hs-codes/09012110?regime=EVFTA&as_of=2026-01-15`
+            );
+            assert.equal(res.status, 200);
+            const data = await res.json();
+            assert.equal(data.code, "09012110");
+            const evfta = data.rates.find((r) => r.regime === "EVFTA");
+            assert.equal(evfta?.rate_pct, 0);
+            assert.equal(evfta?.co_form, "EUR.1");
+            assert.ok(typeof data.disclaimer?.en === "string" && /not legal/i.test(data.disclaimer.en));
+            assert.ok(
+              typeof data.disclaimer?.vi === "string" && data.disclaimer.vi.includes("tư vấn pháp lý")
+            );
+            return { http_status: res.status, co_form: evfta.co_form };
+          },
+        ],
+        [
+          "POST /api/law/hs-codes/calculate compares MFN (default) vs EVFTA landed cost in VND",
+          async () => {
+            const mfnRes = await fetch(`${baseUrl}/api/law/hs-codes/calculate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                hs_code: "09012110",
+                cif_value: 10_000,
+                currency: "USD",
+                exchange_rate_vnd: 25_000,
+                as_of: "2026-01-15",
+              }),
+            });
+            assert.equal(mfnRes.status, 200);
+            const mfn = await mfnRes.json();
+            assert.equal(mfn.regime, "MFN");
+            assert.equal(mfn.cif_value_vnd, 250_000_000);
+            assert.equal(mfn.import_duty_vnd, 37_500_000);
+            assert.equal(mfn.vat_vnd, 28_750_000);
+            assert.equal(mfn.total_tax_vnd, 66_250_000);
+            assert.equal(mfn.landed_cost_vnd, 316_250_000);
+            assert.equal(mfn.source_doc_uri, "vn/nd/2023/26-2023-nd-cp");
+
+            const evftaRes = await fetch(`${baseUrl}/api/law/hs-codes/calculate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                hs_code: "09012110",
+                cif_value: 10_000,
+                currency: "USD",
+                exchange_rate_vnd: 25_000,
+                regime: "EVFTA",
+                as_of: "2026-01-15",
+              }),
+            });
+            assert.equal(evftaRes.status, 200);
+            const evfta = await evftaRes.json();
+            assert.equal(evfta.regime, "EVFTA");
+            assert.equal(evfta.co_form, "EUR.1");
+            assert.equal(evfta.import_duty_vnd, 0);
+            assert.equal(evfta.vat_vnd, 25_000_000);
+            assert.equal(evfta.total_tax_vnd, 25_000_000);
+            assert.equal(evfta.landed_cost_vnd, 275_000_000);
+            assert.ok(evfta.landed_cost_vnd < mfn.landed_cost_vnd);
+            return {
+              http_status: evftaRes.status,
+              mfn_total_tax_vnd: mfn.total_tax_vnd,
+              evfta_total_tax_vnd: evfta.total_tax_vnd,
+            };
+          },
+        ],
+        [
+          "GET /api/law/procedures enforces page_size <= 50 guardrail and lists DVCQG TTHC records",
+          async () => {
+            const overflowRes = await fetch(
+              `${baseUrl}/api/law/procedures?page_size=${MAX_PROCEDURE_PAGE_SIZE + 1}`
+            );
+            assert.equal(overflowRes.status, 400);
+            assert.equal(overflowRes.headers.get("cache-control"), "no-store");
+
+            const listRes = await fetch(
+              `${baseUrl}/api/law/procedures?q=${encodeURIComponent("doanh nghiệp")}&page_size=5`
+            );
+            assert.equal(listRes.status, 200);
+            const data = await listRes.json();
+            assert.ok(Array.isArray(data.items) && data.items.length >= 1);
+            assert.equal(data.items[0].procedure_code, "1.000123");
+            assert.equal(data.items[0].has_drift_alert, true);
+            return { http_status: listRes.status, total_items: data.pagination.total_items };
+          },
+        ],
+        [
+          "GET /api/law/procedures/1.000123 exposes deterministic legal-basis drift alert and EN/VI disclaimer",
+          async () => {
+            const res = await fetch(
+              `${baseUrl}/api/law/procedures/1.000123?as_of_date=2026-01-15`
+            );
+            assert.equal(res.status, 200);
+            const data = await res.json();
+            assert.equal(data.procedure_code, "1.000123");
+            assert.equal(data.has_drift_alert, true);
+            assert.ok(Array.isArray(data.legal_bases) && data.legal_bases.length >= 1);
+            const drifted = data.legal_bases.filter((b) => b.drift_alert === true);
+            assert.ok(drifted.length >= 1);
+            assert.equal(drifted[0].effectiveness_status, "amended");
+            assert.equal(drifted[0].drift_severity, "warning");
+            assert.ok(typeof drifted[0].drift_message === "string" && drifted[0].drift_message.length > 0);
+            assert.ok(typeof data.disclaimer?.en === "string" && /not legal/i.test(data.disclaimer.en));
+            assert.ok(
+              typeof data.disclaimer?.vi === "string" && data.disclaimer.vi.includes("tư vấn pháp lý")
+            );
+            return {
+              http_status: res.status,
+              drifted_legal_bases: drifted.length,
+            };
+          },
+        ],
+      ]
+    );
+
+    const scenarios = [scenario01, scenario02, scenario03, scenario04, scenario05];
     const passedCount = scenarios.filter((s) => s.status === "passed").length;
 
     const rawReport = {
@@ -406,6 +550,7 @@ export async function runWalkthroughScenarios(options = {}) {
       failed_scenarios: scenarios.length - passedCount,
       all_passed: passedCount === scenarios.length,
       duration_ms: Number((performance.now() - startedAt).toFixed(2)),
+      disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
       scenarios,
     };
 
@@ -447,6 +592,15 @@ export function formatMarkdownReport(report) {
     }
     lines.push("");
   }
+
+  lines.push("");
+  if (report.disclaimer?.en) {
+    lines.push(`> **Disclaimer (EN):** ${report.disclaimer.en}`);
+  }
+  if (report.disclaimer?.vi) {
+    lines.push(`> **Miễn trừ (VI):** ${report.disclaimer.vi}`);
+  }
+  lines.push("");
 
   return redactSecrets(lines.join("\n"));
 }

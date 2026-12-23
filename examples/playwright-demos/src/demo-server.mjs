@@ -8,9 +8,44 @@ const MODULE_DIR = fileURLToPath(new URL(".", import.meta.url));
 export const DEFAULT_SITE_DIR = resolve(MODULE_DIR, "../../../site");
 export const DEFAULT_WEBHOOK_SECRET = "dos-law-local-demo-webhook-secret-v1";
 export const MAX_CATALOG_Q_LENGTH = 160;
+export const MAX_HS_QUERY_LENGTH = 200;
+export const MAX_PROCEDURE_PAGE_SIZE = 50;
 export const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
 export const DEFAULT_REPLAY_WINDOW_SECONDS = 300; // +-5 minutes
 export const DEFAULT_MAX_REPLAY_ENTRIES = 1_000;
+
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
+  en: "Informational reference only — not legal, customs, tax, or professional advice. Verify official tariff schedules, administrative procedures (DVCQG), and legal texts with competent authorities or licensed counsel before acting.",
+  vi: "Chỉ mang tính tham khảo thông tin — không phải tư vấn pháp lý, hải quan, thuế hay tư vấn chuyên môn. Vui lòng đối chiếu biểu thuế, thủ tục hành chính (DVCQG) và văn bản gốc với cơ quan có thẩm quyền hoặc luật sư hành nghề trước khi áp dụng.",
+});
+
+const HS_CODE_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const PROCEDURE_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const HS_TARIFF_REGIMES = new Set([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+const NON_IMPORT_DUTY_REGIMES = new Set(["VAT", "SCT", "EXPORT"]);
+const ALLOWED_HS_CURRENCIES = new Set(["VND", "USD"]);
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -141,6 +176,158 @@ const MOCK_TEMPLATES = Object.freeze([
     legal_basis: ["vn/bl/2015/91-2015-qh13/art-513"],
     updated_at: "2026-01-15",
     download_path: "/api/law/templates/tpl-bien-ban-thanh-ly-2026/download",
+  },
+]);
+
+const MOCK_HS_CODES = Object.freeze([
+  {
+    code: "09012110",
+    code_formatted: "0901.21.10",
+    level: 8,
+    chapter: "09",
+    description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+    description_en: "Coffee, roasted, not decaffeinated, unground",
+    mfn_rate_pct: 15,
+    vat_rate_pct: 10,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    rates: [
+      {
+        regime: "MFN",
+        rate_pct: 15,
+        co_form: null,
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+      },
+      {
+        regime: "EVFTA",
+        rate_pct: 0,
+        co_form: "EUR.1",
+        source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+      },
+      {
+        regime: "VAT",
+        rate_pct: 10,
+        co_form: null,
+        source_doc_uri: "vn/luat/2024/48-2024-qh15",
+      },
+    ],
+  },
+  {
+    code: "84713020",
+    code_formatted: "8471.30.20",
+    level: 8,
+    chapter: "84",
+    description_vi: "Máy tính xách tay kể cả máy tính notebook và subnotebook",
+    description_en: "Laptops including notebooks and subnotebooks",
+    mfn_rate_pct: 0,
+    vat_rate_pct: 10,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 0,
+    rates: [
+      {
+        regime: "MFN",
+        rate_pct: 0,
+        co_form: null,
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+      },
+      {
+        regime: "ATIGA",
+        rate_pct: 0,
+        co_form: "Form D",
+        source_doc_uri: "vn/nd/2022/126-2022-nd-cp",
+      },
+      {
+        regime: "VAT",
+        rate_pct: 10,
+        co_form: null,
+        source_doc_uri: "vn/luat/2024/48-2024-qh15",
+      },
+    ],
+  },
+]);
+
+const MOCK_PROCEDURES = Object.freeze([
+  {
+    id: "11111111-1111-4111-8111-111111111111",
+    dvcqg_id: "1000123",
+    procedure_code: "1.000123",
+    slug: "dang-ky-thanh-lap-doanh-nghiep",
+    name: "Đăng ký thành lập doanh nghiệp",
+    formality_type: "TTHC",
+    level: "province",
+    agency_code: "G07",
+    state: "active",
+    is_full_process: true,
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+    has_drift_alert: true,
+    legal_basis_count: 2,
+    linked_legal_basis_count: 2,
+    content_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    legal_bases: [
+      {
+        id: "33333333-3333-4333-8333-333333333331",
+        raw_code: "59/2020/QH14",
+        doc_number: "59/2020/QH14",
+        title: "Luật Doanh nghiệp",
+        ordinal: 1,
+        doc_uri: "vn/luat/2020/59-2020-qh14",
+        effectiveness_status: "effective",
+        is_partially_repealed: false,
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333332",
+        raw_code: "01/2021/NĐ-CP",
+        doc_number: "01/2021/NĐ-CP",
+        title: "Nghị định về đăng ký doanh nghiệp",
+        ordinal: 2,
+        doc_uri: "vn/nd/2021/01-2021-nd-cp",
+        effectiveness_status: "amended",
+        is_partially_repealed: false,
+        drift_alert: true,
+        drift_severity: "warning",
+        drift_message:
+          "Cited enterprise registration decree has subsequent amendments; verify latest DVCQG dossier forms.",
+      },
+    ],
+    attachments: [],
+  },
+  {
+    id: "22222222-2222-4222-8222-222222222222",
+    dvcqg_id: "2002043",
+    procedure_code: "2.002043.H26",
+    slug: "cap-giay-chung-nhan-xuat-xu-hang-hoa-co-form-eur1",
+    name: "Cấp Giấy chứng nhận xuất xứ hàng hóa (C/O mẫu EUR.1)",
+    formality_type: "TTHC",
+    level: "ministry",
+    agency_code: "G06",
+    state: "active",
+    is_full_process: true,
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    has_drift_alert: false,
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    content_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    legal_bases: [
+      {
+        id: "33333333-3333-4333-8333-333333333333",
+        raw_code: "11/2020/TT-BCT",
+        doc_number: "11/2020/TT-BCT",
+        title: "Thông tư quy định Quy tắc xuất xứ hàng hóa trong Hiệp định EVFTA",
+        ordinal: 1,
+        doc_uri: "vn/tt/2020/11-2020-tt-bct",
+        effectiveness_status: "effective",
+        is_partially_repealed: false,
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+    attachments: [],
   },
 ]);
 
@@ -875,7 +1062,501 @@ export function createDemoServer(options = {}) {
       return;
     }
 
-    // 7. Unknown /api/* route
+    // 7. Mock DOS Legal API: /api/law/hs-codes (search, detail, tariff calculate)
+    if (pathname === "/api/law/hs-codes" && method === "GET") {
+      const hasQ = parsedUrl.searchParams.has("q");
+      const q = (parsedUrl.searchParams.get("q") ?? "").trim();
+      if (hasQ && (q.length === 0 || q.length > MAX_HS_QUERY_LENGTH)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: `Query parameter 'q' must be 1..${MAX_HS_QUERY_LENGTH} characters when provided.`,
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const rawPage = parsedUrl.searchParams.get("page");
+      const page = rawPage === null ? 1 : Number(rawPage);
+      if (!Number.isInteger(page) || page < 1 || page > 1000) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'page' must be an integer between 1 and 1000.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const rawLimit = parsedUrl.searchParams.get("limit");
+      const limit = rawLimit === null ? 10 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'limit' must be an integer between 1 and 50.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const chapter = parsedUrl.searchParams.get("chapter");
+      const rawLevel = parsedUrl.searchParams.get("level");
+      const level = rawLevel === null ? null : Number(rawLevel);
+      const regime = parsedUrl.searchParams.get("regime")?.toUpperCase() ?? null;
+      const asOf = parsedUrl.searchParams.get("as_of") ?? "2026-01-15";
+      const qLower = q.toLowerCase();
+      const filtered = MOCK_HS_CODES.filter((item) => {
+        if (chapter && item.chapter !== chapter) return false;
+        if (level !== null && item.level !== level) return false;
+        if (regime && !item.rates.some((r) => r.regime === regime)) return false;
+        if (!hasQ) return true;
+        return (
+          item.code.includes(qLower) ||
+          item.code_formatted.includes(qLower) ||
+          item.description_vi.toLowerCase().includes(qLower) ||
+          item.description_en.toLowerCase().includes(qLower)
+        );
+      });
+
+      const offset = (page - 1) * limit;
+      const pageItems = filtered.slice(offset, offset + limit);
+
+      writeJson(
+        res,
+        200,
+        {
+          items: pageItems.map(({ rates: _rates, ...summary }) => summary),
+          total: filtered.length,
+          page,
+          limit,
+          as_of: asOf,
+          disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    if (pathname === "/api/law/hs-codes/calculate" && method === "POST") {
+      let rawBody;
+      try {
+        rawBody = await readRawBodyWithLimit(req, maxBodyBytes);
+      } catch (err) {
+        if (err?.code === "PAYLOAD_TOO_LARGE") {
+          writeJson(
+            res,
+            413,
+            { error: { code: "PAYLOAD_TOO_LARGE", message: "Request body exceeds 1 MiB limit." } },
+            { "Cache-Control": "no-store" }
+          );
+          return;
+        }
+        writeJson(
+          res,
+          400,
+          { error: { code: "BAD_REQUEST", message: "Failed to read request body." } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      let payload;
+      try {
+        payload = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        writeJson(
+          res,
+          400,
+          { error: { code: "INVALID_JSON", message: "Request body must be valid JSON." } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_JSON",
+              message: "Request body must be a JSON object.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const hsCode = typeof payload.hs_code === "string" ? payload.hs_code.trim() : "";
+      const cifValue = payload.cif_value;
+      const currency =
+        payload.currency === undefined
+          ? "VND"
+          : typeof payload.currency === "string"
+            ? payload.currency.trim().toUpperCase()
+            : "";
+      const exchangeRateVnd =
+        currency === "VND"
+          ? null
+          : payload.exchange_rate_vnd !== undefined
+            ? payload.exchange_rate_vnd
+            : 25_000;
+      const requestedRegime =
+        payload.regime === undefined
+          ? "MFN"
+          : typeof payload.regime === "string"
+            ? payload.regime.trim().toUpperCase()
+            : "";
+      const asOf =
+        typeof payload.as_of === "string" && payload.as_of.trim()
+          ? payload.as_of.trim()
+          : "2026-01-15";
+
+      if (!HS_TARIFF_REGIMES.has(requestedRegime) || NON_IMPORT_DUTY_REGIMES.has(requestedRegime)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_TARIFF_REGIME",
+              message:
+                "Parameter 'regime' must be a valid import-duty HsTariffRegime (MFN, NORMAL, or preferential FTA; VAT/SCT/EXPORT are not import-duty regimes).",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const validSct =
+        payload.sct_rate_pct === undefined ||
+        (typeof payload.sct_rate_pct === "number" &&
+          Number.isFinite(payload.sct_rate_pct) &&
+          payload.sct_rate_pct >= 0 &&
+          payload.sct_rate_pct <= 500);
+      const validVat =
+        payload.vat_rate_pct === undefined ||
+        (typeof payload.vat_rate_pct === "number" &&
+          Number.isFinite(payload.vat_rate_pct) &&
+          payload.vat_rate_pct >= 0 &&
+          payload.vat_rate_pct <= 100);
+
+      if (
+        !HS_CODE_RE.test(hsCode) ||
+        typeof cifValue !== "number" ||
+        !Number.isFinite(cifValue) ||
+        cifValue <= 0 ||
+        cifValue > 1_000_000_000_000_000 ||
+        !ALLOWED_HS_CURRENCIES.has(currency) ||
+        (currency !== "VND" &&
+          (typeof exchangeRateVnd !== "number" ||
+            !Number.isFinite(exchangeRateVnd) ||
+            exchangeRateVnd <= 0 ||
+            exchangeRateVnd > 1_000_000_000)) ||
+        !validSct ||
+        !validVat
+      ) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_TARIFF_CALC_INPUT",
+              message:
+                "Valid 2/4/6/8-digit hs_code, numeric cif_value (0..1e15), currency (VND|USD), exchange_rate_vnd, and bounded sct_rate_pct/vat_rate_pct are required.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const entry = MOCK_HS_CODES.find((item) => item.code === hsCode);
+      if (!entry) {
+        writeJson(
+          res,
+          404,
+          { error: { code: "HS_CODE_NOT_FOUND", message: `HS code '${hsCode}' not found.` } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const matchedRate = entry.rates.find(
+        (r) => r.regime === requestedRegime && !NON_IMPORT_DUTY_REGIMES.has(r.regime)
+      );
+      const mfnFallback = entry.rates.find((r) => r.regime === "MFN");
+      const selectedRate = matchedRate ?? mfnFallback;
+      const fallbackNote = matchedRate
+        ? ""
+        : `Requested regime ${requestedRegime} has no published rate for HS ${entry.code}; applied MFN fallback. `;
+      const cifValueVnd =
+        currency === "VND" ? Math.round(cifValue) : Math.round(cifValue * exchangeRateVnd);
+      const importDutyRatePct = selectedRate.rate_pct;
+      const importDutyVnd = Math.round((cifValueVnd * importDutyRatePct) / 100);
+      const sctRatePct = payload.sct_rate_pct ?? 0;
+      const sctVnd = Math.round(((cifValueVnd + importDutyVnd) * sctRatePct) / 100);
+      const vatRatePct = payload.vat_rate_pct ?? entry.vat_rate_pct;
+      const vatVnd = Math.round(((cifValueVnd + importDutyVnd + sctVnd) * vatRatePct) / 100);
+      const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
+      const landedCostVnd = cifValueVnd + totalTaxVnd;
+
+      writeJson(
+        res,
+        200,
+        {
+          hs_code: entry.code,
+          code_formatted: entry.code_formatted,
+          description_vi: entry.description_vi,
+          regime: selectedRate.regime,
+          co_form: selectedRate.co_form,
+          as_of: asOf,
+          cif_value: cifValue,
+          currency,
+          exchange_rate_vnd: exchangeRateVnd,
+          cif_value_vnd: cifValueVnd,
+          import_duty_rate_pct: importDutyRatePct,
+          import_duty_rate_text: `${importDutyRatePct}%`,
+          import_duty_vnd: importDutyVnd,
+          sct_rate_pct: sctRatePct,
+          sct_vnd: sctVnd,
+          vat_rate_pct: vatRatePct,
+          vat_rate_text: `${vatRatePct}%`,
+          vat_vnd: vatVnd,
+          total_tax_vnd: totalTaxVnd,
+          landed_cost_vnd: landedCostVnd,
+          source_doc_uri: selectedRate.source_doc_uri,
+          notes: `${fallbackNote}${NON_PROFESSIONAL_ADVICE_DISCLAIMER.en} | ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi}`,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    const hsDetailMatch = pathname.match(/^\/api\/law\/hs-codes\/([^/]+)$/);
+    if (hsDetailMatch && method === "GET") {
+      let rawCode;
+      try {
+        rawCode = decodeURIComponent(hsDetailMatch[1]);
+      } catch {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_HS_CODE",
+              message: "Malformed percent-encoding in HS code path parameter.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+      const code = rawCode.replace(/\./g, "");
+      if (!HS_CODE_RE.test(code)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_HS_CODE",
+              message: "HS code must be 2, 4, 6, or 8 digits.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const entry = MOCK_HS_CODES.find((item) => item.code === code);
+      if (!entry) {
+        writeJson(
+          res,
+          404,
+          { error: { code: "HS_CODE_NOT_FOUND", message: `HS code '${code}' not found.` } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const regime = parsedUrl.searchParams.get("regime")?.toUpperCase();
+      const asOf = parsedUrl.searchParams.get("as_of") ?? "2026-01-15";
+      const rates = regime
+        ? entry.rates.filter((r) => r.regime === regime || r.regime === "MFN" || r.regime === "VAT")
+        : entry.rates;
+
+      writeJson(
+        res,
+        200,
+        {
+          ...entry,
+          rates,
+          as_of: asOf,
+          disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 8. Mock DOS Legal API: /api/law/procedures (TTHC search + legal-basis drift detail)
+    if (pathname === "/api/law/procedures" && method === "GET") {
+      const rawPage = parsedUrl.searchParams.get("page");
+      const page = rawPage === null ? 1 : Number(rawPage);
+      if (!Number.isInteger(page) || page < 1 || page > 1000) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'page' must be an integer between 1 and 1000.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const rawPageSize = parsedUrl.searchParams.get("page_size");
+      const pageSize = rawPageSize === null ? 20 : Number(rawPageSize);
+      if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PROCEDURE_PAGE_SIZE) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: `Query parameter 'page_size' must be an integer between 1 and ${MAX_PROCEDURE_PAGE_SIZE}.`,
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const q = (parsedUrl.searchParams.get("q") ?? "").trim().toLowerCase();
+      const level = parsedUrl.searchParams.get("level");
+      const items = MOCK_PROCEDURES.filter((proc) => {
+        if (level && proc.level !== level) return false;
+        if (!q) return true;
+        return (
+          proc.procedure_code.toLowerCase().includes(q) ||
+          proc.slug.toLowerCase().includes(q) ||
+          proc.name.toLowerCase().includes(q)
+        );
+      });
+
+      const offset = (page - 1) * pageSize;
+      const pageItems = items.slice(offset, offset + pageSize);
+      const totalPages = items.length === 0 ? 0 : Math.ceil(items.length / pageSize);
+
+      writeJson(
+        res,
+        200,
+        {
+          items: pageItems.map(({ legal_bases: _lb, attachments: _att, ...summary }) => summary),
+          pagination: {
+            page,
+            page_size: pageSize,
+            total_items: items.length,
+            total_pages: totalPages,
+          },
+          filters: {
+            q: q || null,
+            level: level ?? null,
+            agency_code: parsedUrl.searchParams.get("agency_code") ?? null,
+            category: parsedUrl.searchParams.get("category") ?? null,
+            full_process: parsedUrl.searchParams.has("full_process")
+              ? parsedUrl.searchParams.get("full_process") === "true"
+              : null,
+          },
+          disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    const procDetailMatch = pathname.match(/^\/api\/law\/procedures\/([^/]+)$/);
+    if (procDetailMatch && method === "GET") {
+      let codeOrSlug;
+      try {
+        codeOrSlug = decodeURIComponent(procDetailMatch[1]);
+      } catch {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_PROCEDURE_ID",
+              message: "Malformed percent-encoding in procedure path parameter.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+      if (!PROCEDURE_SLUG_RE.test(codeOrSlug)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_PROCEDURE_ID",
+              message: "Invalid DVCQG procedure code or slug.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const proc = MOCK_PROCEDURES.find(
+        (item) => item.procedure_code === codeOrSlug || item.slug === codeOrSlug
+      );
+      if (!proc) {
+        writeJson(
+          res,
+          404,
+          { error: { code: "PROCEDURE_NOT_FOUND", message: `Procedure '${codeOrSlug}' not found.` } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const asOfDate = parsedUrl.searchParams.get("as_of_date") ?? "2026-01-15";
+      writeJson(
+        res,
+        200,
+        {
+          ...proc,
+          as_of_date: asOfDate,
+          disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 9. Unknown /api/* route
     if (pathname.startsWith("/api/")) {
       writeJson(
         res,

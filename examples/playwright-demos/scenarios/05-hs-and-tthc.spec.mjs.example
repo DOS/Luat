@@ -1,0 +1,102 @@
+/**
+ * Scenario 05: HS Tariff & TTHC Drift Walkthrough.
+ *
+ * Verifies Vietnam HS nomenclature search, point-in-time MFN vs preferential
+ * FTA tariff schedules (EVFTA with C/O EUR.1), landed tariff calculation,
+ * bounded `page_size <= 50` DVCQG TTHC search, deterministic legal-basis drift
+ * alerts, and explicit EN/VI non-professional-advice disclaimers.
+ */
+
+import { expect, test } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+
+test.describe("05 - HS Tariff & TTHC Drift Walkthrough", () => {
+  test("verifies HS/FTA tariff lookup, landed calculation, TTHC drift alerts, and EN/VI disclaimers", async ({
+    request,
+  }) => {
+    // 1. Search HS codes by Vietnamese product description
+    const searchRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/hs-codes?q=${encodeURIComponent("cà phê")}&chapter=09&as_of=2026-01-15`
+    );
+    expect(searchRes.status()).toBe(200);
+    expect(searchRes.headers()["cache-control"]).toBe("no-store");
+    const searchData = await searchRes.json();
+    expect(searchData.items.length).toBeGreaterThanOrEqual(1);
+    expect(searchData.items[0].code).toBe("09012110");
+    expect(searchData.items[0].best_fta_regime).toBe("EVFTA");
+    expect(searchData.items[0].best_fta_rate_pct).toBe(0);
+
+    // 2. Fetch HS tariff detail with EVFTA C/O form and bilingual disclaimer
+    const detailRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/hs-codes/09012110?regime=EVFTA&as_of=2026-01-15`
+    );
+    expect(detailRes.status()).toBe(200);
+    const detailData = await detailRes.json();
+    const evftaRate = detailData.rates.find((r) => r.regime === "EVFTA");
+    expect(evftaRate?.rate_pct).toBe(0);
+    expect(evftaRate?.co_form).toBe("EUR.1");
+    expect(detailData.disclaimer?.en).toMatch(/not legal/i);
+    expect(detailData.disclaimer?.vi).toContain("tư vấn pháp lý");
+
+    // 3. Calculate landed tariff comparison (MFN default vs EVFTA 0%) using published HsTariffCalculateRequest/Response
+    const mfnCalcRes = await request.post(`${DEMO_BASE_URL}/api/law/hs-codes/calculate`, {
+      data: {
+        hs_code: "09012110",
+        cif_value: 10000,
+        currency: "USD",
+        exchange_rate_vnd: 25000,
+        as_of: "2026-01-15",
+      },
+    });
+    expect(mfnCalcRes.status()).toBe(200);
+    const mfnCalcData = await mfnCalcRes.json();
+    expect(mfnCalcData.regime).toBe("MFN");
+    expect(mfnCalcData.import_duty_vnd).toBe(37500000);
+    expect(mfnCalcData.total_tax_vnd).toBe(66250000);
+
+    const evftaCalcRes = await request.post(`${DEMO_BASE_URL}/api/law/hs-codes/calculate`, {
+      data: {
+        hs_code: "09012110",
+        cif_value: 10000,
+        currency: "USD",
+        exchange_rate_vnd: 25000,
+        regime: "EVFTA",
+        as_of: "2026-01-15",
+      },
+    });
+    expect(evftaCalcRes.status()).toBe(200);
+    const evftaCalcData = await evftaCalcRes.json();
+    expect(evftaCalcData.regime).toBe("EVFTA");
+    expect(evftaCalcData.co_form).toBe("EUR.1");
+    expect(evftaCalcData.import_duty_vnd).toBe(0);
+    expect(evftaCalcData.total_tax_vnd).toBe(25000000);
+    expect(evftaCalcData.landed_cost_vnd).toBeLessThan(mfnCalcData.landed_cost_vnd);
+
+    // 4. Enforce TTHC page_size <= 50 guardrail and list DVCQG procedures
+    const overflowRes = await request.get(`${DEMO_BASE_URL}/api/law/procedures?page_size=51`);
+    expect(overflowRes.status()).toBe(400);
+
+    const procListRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/procedures?q=${encodeURIComponent("doanh nghiệp")}&page_size=5`
+    );
+    expect(procListRes.status()).toBe(200);
+    const procListData = await procListRes.json();
+    expect(procListData.items[0].procedure_code).toBe("1.000123");
+    expect(procListData.items[0].has_drift_alert).toBe(true);
+
+    // 5. Fetch TTHC detail with deterministic legal-basis drift alert on legal_bases[]
+    const procDetailRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/procedures/1.000123?as_of_date=2026-01-15`
+    );
+    expect(procDetailRes.status()).toBe(200);
+    const procDetailData = await procDetailRes.json();
+    expect(procDetailData.has_drift_alert).toBe(true);
+    expect(procDetailData.legal_bases.some((b) => b.drift_alert)).toBe(true);
+    const driftedBasis = procDetailData.legal_bases.find((b) => b.drift_alert);
+    expect(driftedBasis?.effectiveness_status).toBe("amended");
+    expect(driftedBasis?.drift_severity).toBe("warning");
+    expect(procDetailData.disclaimer?.en).toMatch(/not legal/i);
+    expect(procDetailData.disclaimer?.vi).toContain("tư vấn pháp lý");
+  });
+});
