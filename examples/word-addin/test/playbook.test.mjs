@@ -1155,6 +1155,91 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["governing_law_arbitration"] }
       ).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
     );
+    // Uncapped periodic penalties (`for each full week`, `a day`, long `/ngày` sub-clause)
+    for (const uncappedPeriodic of [
+      "Liquidated damages of 1% of the contract value for each full week of delay.",
+      "A penalty of 1% a day applies to late delivery.",
+      "Phạt vi phạm 0,5% tổng giá trị phần nghĩa vụ hợp đồng bị chậm thực hiện/ngày.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(uncappedPeriodic, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected uncapped periodic penalty trigger for: ${uncappedPeriodic}`
+      );
+    }
+    // `chậm nhất` ("at the latest") must NOT trigger false periodic penalty, and aggregate cap clears periodic rate past flat penalty
+    assert.equal(
+      evaluatePlaybook(
+        "Khách hàng thanh toán phí mỗi tháng chậm nhất vào ngày 05, nếu quá hạn bị phạt vi phạm 5%.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Phạt chậm giao hàng 0,05%/ngày. Phạt vi phạm nghĩa vụ bảo hành 5%. Tổng mức phạt không vượt quá 8%.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    // Passive / interposed-owner cross-border transfer wording must trigger TIA, while outright bans must pass
+    for (const transferRisk of [
+      "Personal data will be transferred outside Vietnam to Singapore.",
+      "Bên B được chuyển dữ liệu cá nhân của khách hàng ra nước ngoài để lưu trữ.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(transferRisk, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger for: ${transferRisk}`
+      );
+    }
+    for (const transferBan of [
+      "No cross-border transfer of personal data is permitted.",
+      "Vendor shall not use an offshore server.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(transferBan, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected outright transfer ban to pass: ${transferBan}`
+      );
+    }
+    // Unrelated 24h outage deadline must NOT satisfy 72h data-breach safeguard
+    assert.ok(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of service outages within 24 hours and of any personal data breach within 30 days.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h")
+    );
+    // Plural `tax receipts` satisfies FCT certificate safeguard
+    assert.equal(
+      evaluatePlaybook(
+        "Buyer shall withhold withholding tax and provide official tax receipts.",
+        presetPlaybook,
+        { lang: "en", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-missing-tax-allocation-certificate"),
+      false
+    );
+    // Centered excerpt preserves Vietnamese decimal comma (`12,5%`) in long clauses (>320 chars)
+    const longCommaClause = `${"Các bên cam kết tuân thủ quy trình nghiệm thu và bàn giao sản phẩm đúng tiến độ. ".repeat(5)}Bên vi phạm chịu phạt vi phạm 12,5% giá trị hợp đồng.`;
+    const commaRes = evaluatePlaybook(longCommaClause, presetPlaybook, {
+      lang: "vi",
+      categories: ["governing_law_arbitration"],
+    });
+    const commaFinding = commaRes.findings.find(
+      (f) => f.ruleId === "commercial-penalty-cap-8-percent"
+    );
+    assert.ok(commaFinding);
+    assert.ok(commaFinding.matchedExcerpt.includes("12,5%"));
     assert.equal(
       evaluatePlaybook(
         "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",

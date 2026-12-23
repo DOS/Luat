@@ -1915,7 +1915,7 @@ const ESCALATION_BEFORE_PCT_RE =
   /\b(?:(?:increasing|rising|escalating)\s+to|tang\s+(?:len|thanh))\s*$/i;
 
 const PERIOD_DELAY_CONTEXT_RE =
-  /\b(?:delay|late|overdue|default|breach|cham|tre|vi\s+pham)\b/i;
+  /\b(?:delay|late|overdue|default|breach|cham(?!\s+nhat)|tre|vi\s+pham)\b/i;
 
 const BARE_PHAT_BEFORE_PCT_RE =
   /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
@@ -1962,10 +1962,10 @@ const COMPENSATION_ONLY_FOLDED = Object.freeze([
 ]);
 
 const PER_PERIOD_RATE_RE =
-  /^(?:\s*mot\s+(?:ngay|tuan|thang)\b|[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
+  /^(?:\s*mot\s+(?:ngay|tuan|thang)\b|[^%;.]{0,120}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:(?:calendar|business|working|full|additional|such|late|mot|01)\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s+a\s+(?:day|week|month)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
 
 const LEADING_PERIOD_RE =
-  /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:ngay|tuan|thang))\b/i;
+  /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:(?:calendar|business|working|full|additional|such|late)\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:(?:mot|01)\s+)?(?:ngay|tuan|thang))\b/i;
 
 const EN_UNITS = Object.freeze({
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -2101,10 +2101,19 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
 ]);
 
 const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
+  "no",
   "shall not transfer",
   "must not transfer",
   "may not transfer",
+  "shall not use",
+  "must not use",
+  "may not use",
+  "shall not make",
+  "must not make",
+  "may not make",
   "khong duoc chuyen",
+  "khong su dung",
+  "khong duoc su dung",
 ]);
 
 const NDA_EXCEPTION_AFTER_PROHIBITION_RE =
@@ -2327,7 +2336,17 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     const matchedSliceFolded = foldVietnameseDiacritics(
       haystack.slice(matchIdx, matchIdx + matchLen)
     );
-    const isTransferTrigger = /transfer|chuyen/i.test(matchedSliceFolded);
+    const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
+      matchedSliceFolded
+    );
+    if (
+      isTransferTrigger &&
+      /\b(?:is\s+(?:strictly\s+)?prohibited|is\s+not\s+permitted|bi\s+cam|khong\s+duoc\s+phep)\b/.test(
+        afterTopic
+      )
+    ) {
+      return true;
+    }
     const markersToCheck = isTransferTrigger
       ? [...TOPIC_ABSENCE_MARKERS, ...TRANSFER_ONLY_ABSENCE_MARKERS]
       : TOPIC_ABSENCE_MARKERS;
@@ -2671,17 +2690,6 @@ function scanBoundPercentages(
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
 
     if (penaltySpans.length > 0) {
-      // Starting a new non-accruing independent penalty obligation flushes earlier uncapped accruing rates,
-      // UNLESS this sub-clause is an aggregate cap OR another accruing rate under a shared cap.
-      if (
-        pendingAccruing.length > 0 &&
-        !isCapContinuation &&
-        !isAggregateCapSub &&
-        !PER_PERIOD_RATE_RE.test(subFolded)
-      ) {
-        above.push(...pendingAccruing);
-        pendingAccruing.length = 0;
-      }
       carriedPenalty = true;
       hadPenaltyInClause = true;
       if (sub.indexOf(":", penaltySpans[0][1]) !== -1) {
@@ -2724,7 +2732,8 @@ function scanBoundPercentages(
             i += 1;
           }
         }
-        const numStr = sub.slice(start, i).replace(",", ".");
+        const rawNumStr = sub.slice(start, i);
+        const numStr = rawNumStr.replace(",", ".");
         let afterNum = i;
         if (afterNum < sub.length && sub[afterNum] === ")") {
           afterNum += 1;
@@ -2829,19 +2838,25 @@ function scanBoundPercentages(
                 prevNonPenaltyDist < anyPenaltyDist) ||
               followingCompGoverns;
             if (!isLeadingCondition && !isTrailingCondition && !governedByNonPenalty) {
+              const hadPrevPctInSub = lastBoundPctEnd >= 0;
               boundAnyPercentInSub = true;
               lastBoundPctEnd = unitEnd;
-              const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
+              const formatted = `${rawNumStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
+              const isInlineCap = INLINE_CAP_BEFORE_PCT_RE.test(
+                subFolded.slice(Math.max(0, start - 36), start)
+              );
               const isCapForPending =
                 isCapContinuation ||
                 isAggregateCapSub ||
-                INLINE_CAP_BEFORE_PCT_RE.test(
-                  subFolded.slice(Math.max(0, start - 36), start)
-                );
+                (isInlineCap &&
+                  (penaltySpans.length === 0 ||
+                    AGGREGATE_CAP_SUB_RE.test(subFolded) ||
+                    pendingAccruing.length === 0 ||
+                    hadPrevPctInSub));
               const isPerPeriod =
                 !isCapForPending &&
                 (PER_PERIOD_RATE_RE.test(
-                  subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 64))
+                  subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 160))
                 ) ||
                   leadingPeriodActive);
               if (val > threshold) {
@@ -3152,32 +3167,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             CAP_CONTINUATION_RE.test(clause.folded)) &&
           pctScan.atOrBelow.length > 0 &&
           pctScan.above.length === 0;
-        if (openAccruings.length > 0) {
-          if (isFollowingCap) {
-            for (const acc of openAccruings) {
-              for (const prevTrigger of triggeringClauses) {
-                if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
-                  prevTrigger.allBoundPercentagesCompliant = true;
-                }
+        if (openAccruings.length > 0 && isFollowingCap) {
+          for (const acc of openAccruings) {
+            for (const prevTrigger of triggeringClauses) {
+              if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
+                prevTrigger.allBoundPercentagesCompliant = true;
               }
             }
-            openAccruings.length = 0;
-          } else if (
-            pctScan.pendingAccruing.length === 0 &&
-            (pctScan.above.length > 0 || pctScan.atOrBelow.length > 0)
-          ) {
-            // Flush open accruing rates only when a new independent non-accruing penalty rate appears
-            // (keep pending across intervening non-penalty filler sentences before an aggregate cap).
-            for (const acc of openAccruings) {
-              triggeringClauses.push({
-                idx: acc.clauseIdx,
-                hasNumericHit: true,
-                allBoundPercentagesCompliant: false,
-                phrases: [acc.rate],
-              });
-            }
-            openAccruings.length = 0;
           }
+          openAccruings.length = 0;
         }
         const effectivePendingList = prevClauseWasCompliantCap ? [] : pctScan.pendingAccruing;
         for (const rate of effectivePendingList) {
@@ -3253,13 +3251,40 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
 
     const matchClauseGroups = (clause) => {
       if (unlessGroups.length === 0) return [];
-      const groupHits = [];
-      for (const group of unlessGroups) {
-        const hit = group.find((p) => matchPhraseInPreparedText(clause, p, safeguardOpts));
-        if (!hit) return [];
-        groupHits.push(hit);
+      const firstHit = unlessGroups[0].find((p) =>
+        matchPhraseInPreparedText(clause, p, safeguardOpts)
+      );
+      if (!firstHit) return [];
+      if (unlessGroups.length === 1) return [firstHit];
+      // Require groups 1..N (e.g. `personal data breach` + `24/48/72 hours`) to co-occur within the
+      // same conjunction-delimited sub-clause so an unrelated deadline (`service outages within 24 hours
+      // and personal data breach within 30 days`) cannot satisfy the safeguard.
+      const subParts = clause.raw
+        .split(
+          /(?:;|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)\b))/i
+        )
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const preparedSubs =
+        subParts.length > 1 ? subParts.map((s) => preparePlaybookText(s)) : [clause];
+      for (const subPrepared of preparedSubs) {
+        const restHits = [];
+        let allMatched = true;
+        for (let gi = 1; gi < unlessGroups.length; gi += 1) {
+          const hit = unlessGroups[gi].find((p) =>
+            matchPhraseInPreparedText(subPrepared, p, safeguardOpts)
+          );
+          if (!hit) {
+            allMatched = false;
+            break;
+          }
+          restHits.push(hit);
+        }
+        if (allMatched) {
+          return [firstHit, ...restHits];
+        }
       }
-      return groupHits;
+      return [];
     };
 
     if (rule.mode === "missing_safeguard") {
