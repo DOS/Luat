@@ -1605,6 +1605,47 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-auto-renewal")
     );
+    // Unrelated "no proof of loss" (`not required to prove actual loss`, `không có nghĩa vụ chứng minh thiệt hại`) must NOT suppress >8% penalty
+    for (const noProofLoss of [
+      "The Buyer is not required to prove actual loss to claim liquidated damages of 20% of the contract value.",
+      "Bên A không có nghĩa vụ chứng minh thiệt hại khi áp dụng phạt vi phạm 20% giá trị hợp đồng.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(noProofLoss, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger despite no-proof-of-loss phrasing: ${noProofLoss}`
+      );
+    }
+    // Coordinated mutual renewal opt-out (`Customer or Provider` / `Provider or Customer`) passes
+    for (const coordOptOut of [
+      "This Agreement automatically renews unless Customer or Provider gives written notice of non-renewal at least 30 days prior to expiry.",
+      "This Agreement automatically renews unless Provider or Customer gives written notice of non-renewal at least 30 days prior to expiry.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(coordOptOut, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected coordinated renewal opt-out to pass: ${coordOptOut}`
+      );
+    }
+    // Protective `Neither party shall have unlimited liability` / `Neither party's liability shall be unlimited` passes
+    for (const neitherUnlim of [
+      "Neither party shall have unlimited liability under this Agreement.",
+      "Neither party's liability shall be unlimited.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(neitherUnlim, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected protective neither-party clause to pass: ${neitherUnlim}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

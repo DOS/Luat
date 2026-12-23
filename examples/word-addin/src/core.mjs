@@ -2279,6 +2279,27 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     }
   }
 
+const DIRECT_WAIVER_DISCLAIMERS = new Set([
+  "not required",
+  "not be required",
+  "not obligated",
+  "not be obligated",
+  "not obliged",
+  "not be obliged",
+  "not responsible",
+  "not be responsible",
+  "no obligation",
+  "no duty",
+  "exempt from",
+  "khong co nghia vu",
+  "khong phai",
+  "khong can",
+  "khong bat buoc",
+  "mien nghia vu",
+]);
+
+const DIRECT_WAIVER_BRIDGE_RE =
+  /^(?:\s+(?:to|for|of|any|a|an|the|pay|bear|accept|incur|assume|be|subject|liable|chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong|ap\s+dung|moi|bat\s+ky))*\s*$/i;
 const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   "no obligation",
   "no duty",
@@ -2327,17 +2348,15 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       ) {
         continue;
       }
-      if ((disclaimer === "khong phai" || disclaimer === "khong can") && !isSafeguard) {
-        if (
-          /\bkhong\s+(?:phai|can)(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
-            cleanedWide
-          )
-        ) {
-          return true;
+      const discIdx = findWordBoundedPhraseIndex(cleanedWide, disclaimer);
+      if (discIdx !== -1) {
+        if (!isSafeguard && DIRECT_WAIVER_DISCLAIMERS.has(disclaimer)) {
+          const afterDisc = cleanedWide.slice(discIdx + disclaimer.length);
+          if (DIRECT_WAIVER_BRIDGE_RE.test(afterDisc)) {
+            return true;
+          }
+          continue;
         }
-        continue;
-      }
-      if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
         return true;
       }
     }
@@ -2364,7 +2383,8 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       const listFolded = foldVietnameseDiacritics(partyScopedWindow)
         .split(/[;.]/)
         .at(-1) ?? "";
-      const exclMatch = LIABILITY_EXCLUSION_LIST_RE.exec(listFolded);
+      const exclMatch =
+        LIABILITY_EXCLUSION_LIST_RE.exec(listFolded) ?? /\bneither\s+party(?:'s)?\b/i.exec(listFolded);
       if (exclMatch) {
         const afterExcl =
           listFolded.slice(exclMatch.index + exclMatch[0].length) +
@@ -3573,7 +3593,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               );
             if (!hasProviderSubject) return false;
             const hasCustomerOrMutualSubject =
-              /\b(?:either\s+party|both\s+parties|each\s+party|the\s+parties|(?:the\s+)?(?:customer|client|buyer|licensee|subscriber|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben|cac\s+ben))\s+(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
+              /\b(?:either\s+party|both\s+parties|each\s+party|the\s+parties|(?:the\s+)?(?:customer|client|buyer|licensee|subscriber|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben|cac\s+ben))\s+(?:(?:or|and|hoac|va)\s+(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|licensee|subscriber|nha\s+cung\s+cap|khach\s+hang)\s+)?(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
                 foldedText
               );
             return !hasCustomerOrMutualSubject;
