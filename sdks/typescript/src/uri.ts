@@ -455,3 +455,66 @@ export function isSafeHsSourceUrl(raw: string): boolean {
   }
   return true;
 }
+
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+export const PROCEDURE_CODE_OR_SLUG_RE =
+  /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+
+/**
+ * Returns `true` when `raw` is a valid Vietnamese Administrative Procedure (TTHC)
+ * code (e.g. `2.002043`) or canonical slug (e.g. `2-002043-dang-ky-thanh-lap-cong-ty-co-phan`).
+ * Strictly allows 1..200 ASCII alphanumeric, `.`, `_`, or `-` characters with at least one
+ * alphanumeric character, and rejects `..`, slashes, whitespace, and ASCII control chars.
+ */
+export function isValidProcedureCodeOrSlug(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Returns `true` when `raw` is a canonical `https://dichvucong.gov.vn/...` source URL:
+ * strict `https:` scheme, exact hostname `dichvucong.gov.vn`, default port (empty or 443),
+ * no embedded credentials, no ASCII control chars or whitespace, and length <= 2048.
+ */
+export function isValidDvcqgSourceUrl(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return false;
+  }
+  return parsed.toString().startsWith(DVCQG_SOURCE_URL_PREFIX);
+}

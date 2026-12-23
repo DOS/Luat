@@ -20,6 +20,11 @@ import {
   runHsCommand,
 } from "./cli-hs.js";
 import {
+  PROCEDURES_HELP_TEXT,
+  getProceduresBooleanFlags,
+  runProceduresCommand,
+} from "./cli-procedures.js";
+import {
   PRECEDENTS_HELP_TEXT,
   TEMPLATES_HELP_TEXT,
   runPrecedentsCommand,
@@ -78,6 +83,9 @@ Usage:
   dos-law-check hs search [query] [--chapter <01-97>] [--level <2|4|6|8>] [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check hs detail <code> [--regime <MFN|EVFTA|...>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check hs calc <code> --cif <amount> [--currency <VND|USD>] [--exchange-rate <vnd>] [--regime <MFN|EVFTA|...>] [--vat <pct>] [--sct <pct>] [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check procedures --validate-code <code_or_slug> [--json]
+  dos-law-check procedures search [query] [--level <ministry|province|ward>] [--agency-code <code>] [--category <text>] [--full-process] [--page <n>] [--page-size <1..50>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check procedures detail <code_or_slug> [--as-of <YYYY-MM-DD>] [--mock] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://api.dos.ai/v1/law] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
   dos-law-check mcp-test [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--tool <name>] [--args <json>] [--all] [--mock] [--json] [--timeout-ms 15000]
@@ -180,6 +188,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stdout(HS_HELP_TEXT);
     return 0;
   }
+  if (
+    argv[0] === "procedures" &&
+    (argv.includes("--help") || argv.includes("-h"))
+  ) {
+    io.stdout(PROCEDURES_HELP_TEXT);
+    return 0;
+  }
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
     io.stdout(HELP_TEXT);
     return 0;
@@ -203,7 +218,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
               ? getMcpTestBooleanFlags()
               : command === "hs"
                 ? getHsBooleanFlags()
-                : undefined;
+                : command === "procedures"
+                  ? getProceduresBooleanFlags()
+                  : undefined;
   const parsedArgs = parseFlags(rest, booleanFlags);
   const { positional, flags, missingValueFlags } = parsedArgs;
 
@@ -233,6 +250,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   if (command === "hs") {
     return runHsCommand(parsedArgs, io);
+  }
+
+  if (command === "procedures") {
+    return runProceduresCommand(parsedArgs, io);
   }
 
   if (command === "doctor") {

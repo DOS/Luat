@@ -5,6 +5,7 @@ import {
   isValidCuratedTemplateId,
   isValidDocumentUri,
   isValidHsChapter,
+  isValidProcedureCodeOrSlug,
   isValidTemplateId,
   normalizeHsCodeInput,
 } from "./uri.js";
@@ -16,6 +17,7 @@ import {
   HS_TARIFF_CURRENCIES,
   HS_TARIFF_REGIMES,
   INVOICE_TYPES,
+  PROCEDURE_LEVELS,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_STATUS_FILTERS,
   WATCH_DELIVERY_MODES,
@@ -60,6 +62,8 @@ import {
   type GetCaseLawPrecedentInput,
   type GetHsTariffMcpInput,
   type GetLawAsOfParams,
+  type GetProcedureOptions,
+  type GetProcedureParams,
   type GetRecentChangesParams,
   type GetRecentChangesResponse,
   type GetRelatedLawsParams,
@@ -85,9 +89,13 @@ import {
   type ListMstWatchlistResponse,
   type ListTemplatesParams,
   type ListWatchSubscriptionsResponse,
+  type ProcedureDetail,
+  type ProcedureLevel,
   type SearchHsCodesMcpInput,
   type SearchInScope,
   type SearchLawsParams,
+  type SearchProceduresParams,
+  type SearchProceduresResponse,
   type SubscribeChangesParams,
   type SubscribeChangesResponse,
   type TemplateDetail,
@@ -138,6 +146,7 @@ const HS_CODE_LEVEL_SET: ReadonlySet<number> = new Set(HS_CODE_LEVELS);
 const HS_TARIFF_CURRENCY_SET: ReadonlySet<string> = new Set(
   HS_TARIFF_CURRENCIES
 );
+const PROCEDURE_LEVEL_SET: ReadonlySet<string> = new Set(PROCEDURE_LEVELS);
 const TEMPLATE_STATUS_FILTER_SET: ReadonlySet<string> = new Set(
   TEMPLATE_STATUS_FILTERS
 );
@@ -1345,6 +1354,167 @@ export function buildGetHsTariffMcpPayload(
   };
 }
 
+function validateProcedureCodeOrSlug(
+  raw: string,
+  fieldName = "codeOrSlug"
+): string {
+  if (typeof raw !== "string" || !isValidProcedureCodeOrSlug(raw)) {
+    throw new RangeError(
+      `${fieldName} must be a valid procedure code or slug (1..200 ASCII alphanumeric/dot/underscore/hyphen characters, rejecting '..' and slashes).`
+    );
+  }
+  return raw.trim();
+}
+
+function validateProcedureLevel(level: ProcedureLevel): ProcedureLevel {
+  if (typeof level !== "string" || !PROCEDURE_LEVEL_SET.has(level)) {
+    throw new RangeError(
+      `Invalid level: ${String(level)}. Expected one of ${PROCEDURE_LEVELS.join(", ")}.`
+    );
+  }
+  return level;
+}
+
+/**
+ * Validates and constructs a normalized `SearchProceduresParams` payload for REST
+ * `GET /v1/law/procedures` and MCP `search_procedures` (bounded `page_size <= 50`).
+ */
+export function buildSearchProceduresPayload(
+  params?: SearchProceduresParams
+): SearchProceduresParams {
+  if (params === undefined) {
+    return {};
+  }
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    throw new RangeError("searchProcedures requires a params object.");
+  }
+
+  let q: string | undefined;
+  if (params.q !== undefined) {
+    if (typeof params.q !== "string") {
+      throw new RangeError("q must be a non-empty string of length 1..200.");
+    }
+    const trimmedQ = params.q.trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+      throw new RangeError(
+        "q must be between 1 and 200 non-whitespace characters."
+      );
+    }
+    q = trimmedQ;
+  }
+
+  const level =
+    params.level !== undefined
+      ? validateProcedureLevel(params.level)
+      : undefined;
+
+  let agencyCode: string | undefined;
+  if (params.agency_code !== undefined) {
+    if (typeof params.agency_code !== "string") {
+      throw new RangeError(
+        "agency_code must be a non-empty string of length 1..64."
+      );
+    }
+    const trimmedAgency = params.agency_code.trim();
+    if (trimmedAgency.length < 1 || trimmedAgency.length > 64) {
+      throw new RangeError(
+        "agency_code must be between 1 and 64 non-whitespace characters."
+      );
+    }
+    agencyCode = trimmedAgency;
+  }
+
+  let category: string | undefined;
+  if (params.category !== undefined) {
+    if (typeof params.category !== "string") {
+      throw new RangeError(
+        "category must be a non-empty string of length 1..200."
+      );
+    }
+    const trimmedCategory = params.category.trim();
+    if (trimmedCategory.length < 1 || trimmedCategory.length > 200) {
+      throw new RangeError(
+        "category must be between 1 and 200 non-whitespace characters."
+      );
+    }
+    category = trimmedCategory;
+  }
+
+  let fullProcess: boolean | undefined;
+  if (params.full_process !== undefined) {
+    if (typeof params.full_process !== "boolean") {
+      throw new RangeError("full_process must be a boolean.");
+    }
+    fullProcess = params.full_process;
+  }
+
+  let page: number | undefined;
+  if (params.page !== undefined) {
+    if (
+      typeof params.page !== "number" ||
+      !Number.isInteger(params.page) ||
+      params.page < 1 ||
+      params.page > 1000
+    ) {
+      throw new RangeError("page must be an integer between 1 and 1000.");
+    }
+    page = params.page;
+  }
+
+  let pageSize: number | undefined;
+  if (params.page_size !== undefined) {
+    if (
+      typeof params.page_size !== "number" ||
+      !Number.isInteger(params.page_size) ||
+      params.page_size < 1 ||
+      params.page_size > 50
+    ) {
+      throw new RangeError("page_size must be an integer between 1 and 50.");
+    }
+    pageSize = params.page_size;
+  }
+
+  return {
+    ...(q !== undefined ? { q } : {}),
+    ...(level !== undefined ? { level } : {}),
+    ...(agencyCode !== undefined ? { agency_code: agencyCode } : {}),
+    ...(category !== undefined ? { category } : {}),
+    ...(fullProcess !== undefined ? { full_process: fullProcess } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(pageSize !== undefined ? { page_size: pageSize } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `GetProcedureParams` payload for MCP `get_procedure`.
+ */
+export function buildGetProcedureMcpPayload(
+  payload: GetProcedureParams
+): GetProcedureParams {
+  if (
+    payload === null ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    throw new RangeError(
+      "getProcedure requires an input object with code_or_slug."
+    );
+  }
+  const codeOrSlug = validateProcedureCodeOrSlug(
+    payload.code_or_slug,
+    "code_or_slug"
+  );
+  const asOfDate =
+    payload.as_of_date !== undefined
+      ? validateIsoDate(payload.as_of_date, "as_of_date")
+      : undefined;
+
+  return {
+    code_or_slug: codeOrSlug,
+    ...(asOfDate !== undefined ? { as_of_date: asOfDate } : {}),
+  };
+}
+
 export class DosLawApiError extends Error {
   readonly status: number;
   readonly code?: LawErrorCode | string;
@@ -2150,6 +2320,43 @@ export class DosLawClient {
       "/hs-codes/calculate",
       {
         body: payload,
+        retryable: true,
+      }
+    );
+  }
+
+  async searchProcedures(
+    params?: SearchProceduresParams
+  ): Promise<SearchProceduresResponse> {
+    const payload = buildSearchProceduresPayload(params);
+    return this.request<SearchProceduresResponse>("GET", "/procedures", {
+      query: { ...payload },
+      retryable: true,
+    });
+  }
+
+  async getProcedure(
+    codeOrSlug: string,
+    options?: GetProcedureOptions
+  ): Promise<ProcedureDetail> {
+    const normalized = validateProcedureCodeOrSlug(codeOrSlug, "codeOrSlug");
+    if (
+      options !== undefined &&
+      (options === null ||
+        typeof options !== "object" ||
+        Array.isArray(options))
+    ) {
+      throw new RangeError("getProcedure options must be an object.");
+    }
+    const asOfDate =
+      options?.as_of_date !== undefined
+        ? validateIsoDate(options.as_of_date, "as_of_date")
+        : undefined;
+    return this.request<ProcedureDetail>(
+      "GET",
+      `/procedures/${encodeURIComponent(normalized)}`,
+      {
+        query: asOfDate !== undefined ? { as_of_date: asOfDate } : undefined,
         retryable: true,
       }
     );
