@@ -1263,6 +1263,36 @@ def _handle_risk(
     )
 
 
+_ASCII_INT_RE = re.compile(r"\A[0-9]+\Z")
+
+
+def _parse_ascii_int(raw: str, min_val: int, max_val: int) -> int | None:
+    if not _ASCII_INT_RE.fullmatch(raw):
+        return None
+    val = int(raw)
+    return val if min_val <= val <= max_val else None
+
+
+def _is_valid_finite_number(
+    value: Any,
+    *,
+    min_val: float,
+    max_val: float,
+    strictly_positive: bool = False,
+) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        as_float = float(value)
+    except OverflowError:
+        return False
+    if not math.isfinite(as_float):
+        return False
+    if strictly_positive:
+        return value > 0 and value <= max_val
+    return min_val <= value <= max_val
+
+
 def _sanitize_procedure_item(item: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(item)
     raw_url = out.get("source_url")
@@ -1310,14 +1340,15 @@ def _handle_hs_codes_search(
     raw_level = (params.get("level") or "").strip()
     level: int | None = None
     if raw_level:
-        if not raw_level.isdigit() or int(raw_level) not in HS_CODE_LEVELS:
+        parsed_level = _parse_ascii_int(raw_level, 2, 8)
+        if parsed_level is None or parsed_level not in HS_CODE_LEVELS:
             return _error_response(
                 400,
                 "INVALID_HS_LEVEL",
                 "Query parameter 'level' must be one of 2, 4, 6, or 8.",
                 config=config,
             )
-        level = int(raw_level)
+        level = parsed_level
 
     raw_regime = (params.get("regime") or "").strip()
     regime: str | None = None
@@ -1341,23 +1372,29 @@ def _handle_hs_codes_search(
     raw_page = (params.get("page") or "").strip()
     page: int | None = None
     if raw_page:
-        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 200):
+        page = _parse_ascii_int(raw_page, 1, 200)
+        if page is None:
             return _error_response(
                 400, "INVALID_PAGE", "Query parameter 'page' must be 1..200.", config=config
             )
-        page = int(raw_page)
 
     raw_limit = (params.get("limit") or "").strip()
     limit: int | None = None
     if raw_limit:
-        if not raw_limit.isdigit() or not (1 <= int(raw_limit) <= 50):
+        limit = _parse_ascii_int(raw_limit, 1, 50)
+        if limit is None:
             return _error_response(
                 400, "INVALID_LIMIT", "Query parameter 'limit' must be 1..50.", config=config
             )
-        limit = int(raw_limit)
 
     try:
         client = config.build_client()
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         result = client.search_hs_codes(
             q=cleaned_q,
             chapter=chapter,
@@ -1369,6 +1406,8 @@ def _handle_hs_codes_search(
         )
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config
@@ -1376,10 +1415,14 @@ def _handle_hs_codes_search(
     except ValueError as exc:
         return _error_response(400, "INVALID_PARAMETER", str(exc), config=config)
 
-    raw_items = result.get("items") if isinstance(result, Mapping) else []
+    raw_items = result.get("items") if isinstance(result, Mapping) else None
     payload = dict(result) if isinstance(result, Mapping) else {}
     payload["ok"] = True
-    payload["items"] = [_sanitize_hs_item(it) for it in raw_items if isinstance(it, Mapping)]
+    payload["items"] = [
+        _sanitize_hs_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, Mapping)
+    ]
     payload["disclaimer"] = HS_TARIFF_DISCLAIMER
     return _json_response(200, payload, config=config)
 
@@ -1417,13 +1460,7 @@ def _handle_hs_tariff_calculate(
         )
 
     cif_value = parsed.get("cif_value")
-    if (
-        isinstance(cif_value, bool)
-        or not isinstance(cif_value, (int, float))
-        or not math.isfinite(cif_value)
-        or cif_value <= 0
-        or cif_value > 1e15
-    ):
+    if not _is_valid_finite_number(cif_value, min_val=0.0, max_val=1e15, strictly_positive=True):
         return _error_response(
             400,
             "INVALID_CIF_VALUE",
@@ -1440,12 +1477,8 @@ def _handle_hs_tariff_calculate(
 
     exchange_rate_vnd = parsed.get("exchange_rate_vnd")
     if exchange_rate_vnd is not None:
-        if (
-            isinstance(exchange_rate_vnd, bool)
-            or not isinstance(exchange_rate_vnd, (int, float))
-            or not math.isfinite(exchange_rate_vnd)
-            or exchange_rate_vnd <= 0
-            or exchange_rate_vnd > 1e9
+        if not _is_valid_finite_number(
+            exchange_rate_vnd, min_val=0.0, max_val=1e9, strictly_positive=True
         ):
             return _error_response(
                 400,
@@ -1472,41 +1505,42 @@ def _handle_hs_tariff_calculate(
     regime = raw_regime.strip().upper()
 
     vat_rate_pct = parsed.get("vat_rate_pct")
-    if vat_rate_pct is not None and (
-        isinstance(vat_rate_pct, bool)
-        or not isinstance(vat_rate_pct, (int, float))
-        or not math.isfinite(vat_rate_pct)
-        or vat_rate_pct < 0
-        or vat_rate_pct > 100
+    if vat_rate_pct is not None and not _is_valid_finite_number(
+        vat_rate_pct, min_val=0.0, max_val=100.0
     ):
         return _error_response(
             400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100.", config=config
         )
 
     sct_rate_pct = parsed.get("sct_rate_pct")
-    if sct_rate_pct is not None and (
-        isinstance(sct_rate_pct, bool)
-        or not isinstance(sct_rate_pct, (int, float))
-        or not math.isfinite(sct_rate_pct)
-        or sct_rate_pct < 0
-        or sct_rate_pct > 500
+    if sct_rate_pct is not None and not _is_valid_finite_number(
+        sct_rate_pct, min_val=0.0, max_val=500.0
     ):
         return _error_response(
             400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500.", config=config
         )
 
     raw_as_of = parsed.get("as_of")
-    try:
-        as_of = (
-            _validate_iso_date_str(raw_as_of.strip(), field_name="as_of")
-            if isinstance(raw_as_of, str) and raw_as_of.strip()
-            else None
-        )
-    except ValueError as exc:
-        return _error_response(400, "INVALID_DATE", str(exc), config=config)
+    as_of: str | None = None
+    if raw_as_of is not None:
+        if not isinstance(raw_as_of, str):
+            return _error_response(
+                400, "INVALID_DATE", "Field 'as_of' must be a valid YYYY-MM-DD string.", config=config
+            )
+        if raw_as_of.strip():
+            try:
+                as_of = _validate_iso_date_str(raw_as_of.strip(), field_name="as_of")
+            except ValueError as exc:
+                return _error_response(400, "INVALID_DATE", str(exc), config=config)
 
     try:
         client = config.build_client()
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         result = client.calculate_hs_tariff(
             hs_code=normalized_hs,
             cif_value=cif_value,
@@ -1519,6 +1553,8 @@ def _handle_hs_tariff_calculate(
         )
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config
@@ -1586,23 +1622,29 @@ def _handle_procedures_search(
     raw_page = (params.get("page") or "").strip()
     page: int | None = None
     if raw_page:
-        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 1000):
+        page = _parse_ascii_int(raw_page, 1, 1000)
+        if page is None:
             return _error_response(
                 400, "INVALID_PAGE", "Query parameter 'page' must be 1..1000.", config=config
             )
-        page = int(raw_page)
 
     raw_ps = (params.get("page_size") or params.get("limit") or "").strip()
     page_size: int | None = None
     if raw_ps:
-        if not raw_ps.isdigit() or not (1 <= int(raw_ps) <= 50):
+        page_size = _parse_ascii_int(raw_ps, 1, 50)
+        if page_size is None:
             return _error_response(
                 400, "INVALID_PAGE_SIZE", "Query parameter 'page_size' must be 1..50.", config=config
             )
-        page_size = int(raw_ps)
 
     try:
         client = config.build_client()
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         result = client.search_procedures(
             q=cleaned_q,
             level=level,
@@ -1614,6 +1656,8 @@ def _handle_procedures_search(
         )
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config
@@ -1621,10 +1665,14 @@ def _handle_procedures_search(
     except ValueError as exc:
         return _error_response(400, "INVALID_PARAMETER", str(exc), config=config)
 
-    raw_items = result.get("items") if isinstance(result, Mapping) else []
+    raw_items = result.get("items") if isinstance(result, Mapping) else None
     payload = dict(result) if isinstance(result, Mapping) else {}
     payload["ok"] = True
-    payload["items"] = [_sanitize_procedure_item(it) for it in raw_items if isinstance(it, Mapping)]
+    payload["items"] = [
+        _sanitize_procedure_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, Mapping)
+    ]
     payload["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
     payload["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
     return _json_response(200, payload, config=config)
@@ -1654,9 +1702,17 @@ def _handle_procedure_detail(
 
     try:
         client = config.build_client()
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
+    except ValueError as exc:
+        return _error_response(500, "SERVER_CONFIG_ERROR", str(exc), config=config)
+
+    try:
         detail = client.get_procedure(decoded, as_of_date=as_of_date)
     except DosLawApiError as exc:
         return _map_upstream_api_error(exc, config=config)
+    except SsrfGuardError as exc:
+        return _error_response(502, "UPSTREAM_SSRF_BLOCKED", str(exc), config=config)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return _error_response(
             503, "UPSTREAM_NETWORK_ERROR", f"Upstream request failed: {exc}", config=config

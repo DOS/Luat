@@ -797,6 +797,46 @@ class DjangoStarterTests(unittest.TestCase):
         self.assertEqual(missing_rate.status, 400)
         self.assertEqual(len(self.upstream_state.calls), 0)
 
+        # Unicode superscript digit '²' must return 400 (not 500)
+        unicode_page = handle_request(
+            "GET", "/api/law/hs-codes", query={"page": "²"}, config=self.config
+        )
+        self.assertEqual(unicode_page.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        # Huge JSON integer (10**400) must return 400 (not OverflowError 500)
+        huge_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body='{"hs_code": "84713020", "cif_value": ' + ("1" + "0" * 400) + "}",
+            config=self.config,
+        )
+        self.assertEqual(huge_cif.status, 400)
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        # Non-string as_of must return 400 INVALID_DATE (not silently dropped)
+        non_str_as_of = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            body=json.dumps({"hs_code": "84713020", "cif_value": 1000000, "as_of": 20260101}),
+            config=self.config,
+        )
+        self.assertEqual(non_str_as_of.status, 400)
+        self.assertEqual(non_str_as_of.json()["error"]["code"], "INVALID_DATE")
+        self.assertEqual(len(self.upstream_state.calls), 0)
+
+        # Missing DOS_API_KEY must return 500 SERVER_CONFIG_ERROR (not 400)
+        missing_key_cfg = LawPortalConfig(
+            api_key="",
+            base_url=self.base_url,
+            webhook_secret=TEST_WEBHOOK_SECRET,
+        )
+        no_key_resp = handle_request(
+            "GET", "/api/law/hs-codes", query={"q": "laptop"}, config=missing_key_cfg
+        )
+        self.assertEqual(no_key_resp.status, 500)
+        self.assertEqual(no_key_resp.json()["error"]["code"], "SERVER_CONFIG_ERROR")
+
         search_resp = handle_request(
             "GET",
             "/api/law/hs-codes",

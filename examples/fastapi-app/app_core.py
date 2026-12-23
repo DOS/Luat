@@ -1179,6 +1179,36 @@ def render_home_html(
     )
 
 
+_ASCII_INT_RE = re.compile(r"\A[0-9]+\Z")
+
+
+def _parse_ascii_int(raw: str, min_val: int, max_val: int) -> int | None:
+    if not _ASCII_INT_RE.fullmatch(raw):
+        return None
+    val = int(raw)
+    return val if min_val <= val <= max_val else None
+
+
+def _is_valid_finite_number(
+    value: Any,
+    *,
+    min_val: float,
+    max_val: float,
+    strictly_positive: bool = False,
+) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        as_float = float(value)
+    except OverflowError:
+        return False
+    if not math.isfinite(as_float):
+        return False
+    if strictly_positive:
+        return value > 0 and value <= max_val
+    return min_val <= value <= max_val
+
+
 def _sanitize_procedure_item(item: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(item)
     raw_url = out.get("source_url")
@@ -1223,13 +1253,14 @@ def _handle_hs_codes_search(params: Mapping[str, str], config: AppConfig) -> Res
     raw_level = (params.get("level") or "").strip()
     level: int | None = None
     if raw_level:
-        if not raw_level.isdigit() or int(raw_level) not in HS_CODE_LEVELS:
+        parsed_level = _parse_ascii_int(raw_level, 2, 8)
+        if parsed_level is None or parsed_level not in HS_CODE_LEVELS:
             return _error_response(
                 400,
                 "INVALID_HS_LEVEL",
                 "Query parameter 'level' must be one of 2, 4, 6, or 8.",
             )
-        level = int(raw_level)
+        level = parsed_level
 
     raw_regime = (params.get("regime") or "").strip()
     regime: str | None = None
@@ -1251,20 +1282,20 @@ def _handle_hs_codes_search(params: Mapping[str, str], config: AppConfig) -> Res
     raw_page = (params.get("page") or "").strip()
     page: int | None = None
     if raw_page:
-        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 200):
+        page = _parse_ascii_int(raw_page, 1, 200)
+        if page is None:
             return _error_response(
                 400, "INVALID_PAGE", "Query parameter 'page' must be an integer between 1 and 200."
             )
-        page = int(raw_page)
 
     raw_limit = (params.get("limit") or "").strip()
     limit: int | None = None
     if raw_limit:
-        if not raw_limit.isdigit() or not (1 <= int(raw_limit) <= 50):
+        limit = _parse_ascii_int(raw_limit, 1, 50)
+        if limit is None:
             return _error_response(
                 400, "INVALID_LIMIT", "Query parameter 'limit' must be an integer between 1 and 50."
             )
-        limit = int(raw_limit)
 
     try:
         client = config.get_client()
@@ -1280,8 +1311,12 @@ def _handle_hs_codes_search(params: Mapping[str, str], config: AppConfig) -> Res
     except Exception as exc:  # noqa: BLE001
         return _map_upstream_error(exc)
 
-    raw_items = result.get("items") if isinstance(result, Mapping) else []
-    items = [_sanitize_hs_item(it) for it in raw_items if isinstance(it, Mapping)]
+    raw_items = result.get("items") if isinstance(result, Mapping) else None
+    items = [
+        _sanitize_hs_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, Mapping)
+    ]
     payload = dict(result) if isinstance(result, Mapping) else {}
     payload["ok"] = True
     payload["items"] = items
@@ -1317,13 +1352,7 @@ def _handle_hs_tariff_calculate(raw_body: bytes, config: AppConfig) -> Response:
         )
 
     cif_value = parsed.get("cif_value")
-    if (
-        isinstance(cif_value, bool)
-        or not isinstance(cif_value, (int, float))
-        or not math.isfinite(cif_value)
-        or cif_value <= 0
-        or cif_value > 1e15
-    ):
+    if not _is_valid_finite_number(cif_value, min_val=0.0, max_val=1e15, strictly_positive=True):
         return _error_response(
             400,
             "INVALID_CIF_VALUE",
@@ -1337,12 +1366,8 @@ def _handle_hs_tariff_calculate(raw_body: bytes, config: AppConfig) -> Response:
 
     exchange_rate_vnd = parsed.get("exchange_rate_vnd")
     if exchange_rate_vnd is not None:
-        if (
-            isinstance(exchange_rate_vnd, bool)
-            or not isinstance(exchange_rate_vnd, (int, float))
-            or not math.isfinite(exchange_rate_vnd)
-            or exchange_rate_vnd <= 0
-            or exchange_rate_vnd > 1e9
+        if not _is_valid_finite_number(
+            exchange_rate_vnd, min_val=0.0, max_val=1e9, strictly_positive=True
         ):
             return _error_response(
                 400,
@@ -1364,40 +1389,33 @@ def _handle_hs_tariff_calculate(raw_body: bytes, config: AppConfig) -> Response:
     regime = raw_regime.strip().upper()
 
     vat_rate_pct = parsed.get("vat_rate_pct")
-    if vat_rate_pct is not None:
-        if (
-            isinstance(vat_rate_pct, bool)
-            or not isinstance(vat_rate_pct, (int, float))
-            or not math.isfinite(vat_rate_pct)
-            or vat_rate_pct < 0
-            or vat_rate_pct > 100
-        ):
-            return _error_response(
-                400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100."
-            )
+    if vat_rate_pct is not None and not _is_valid_finite_number(
+        vat_rate_pct, min_val=0.0, max_val=100.0
+    ):
+        return _error_response(
+            400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100."
+        )
 
     sct_rate_pct = parsed.get("sct_rate_pct")
-    if sct_rate_pct is not None:
-        if (
-            isinstance(sct_rate_pct, bool)
-            or not isinstance(sct_rate_pct, (int, float))
-            or not math.isfinite(sct_rate_pct)
-            or sct_rate_pct < 0
-            or sct_rate_pct > 500
-        ):
-            return _error_response(
-                400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500."
-            )
+    if sct_rate_pct is not None and not _is_valid_finite_number(
+        sct_rate_pct, min_val=0.0, max_val=500.0
+    ):
+        return _error_response(
+            400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500."
+        )
 
     raw_as_of = parsed.get("as_of")
-    try:
-        as_of = (
-            _validate_optional_iso_date(raw_as_of, field_name="as_of")
-            if raw_as_of is not None and raw_as_of != ""
-            else None
-        )
-    except ValueError as exc:
-        return _error_response(400, "INVALID_DATE", str(exc))
+    as_of: str | None = None
+    if raw_as_of is not None:
+        if not isinstance(raw_as_of, str):
+            return _error_response(
+                400, "INVALID_DATE", "Field 'as_of' must be a valid YYYY-MM-DD string."
+            )
+        if raw_as_of.strip():
+            try:
+                as_of = _validate_optional_iso_date(raw_as_of, field_name="as_of")
+            except ValueError as exc:
+                return _error_response(400, "INVALID_DATE", str(exc))
 
     try:
         client = config.get_client()
@@ -1473,20 +1491,20 @@ def _handle_procedures_search(params: Mapping[str, str], config: AppConfig) -> R
     raw_page = (params.get("page") or "").strip()
     page: int | None = None
     if raw_page:
-        if not raw_page.isdigit() or not (1 <= int(raw_page) <= 1000):
+        page = _parse_ascii_int(raw_page, 1, 1000)
+        if page is None:
             return _error_response(
                 400, "INVALID_PAGE", "Query parameter 'page' must be between 1 and 1000."
             )
-        page = int(raw_page)
 
     raw_ps = (params.get("page_size") or params.get("limit") or "").strip()
     page_size: int | None = None
     if raw_ps:
-        if not raw_ps.isdigit() or not (1 <= int(raw_ps) <= 50):
+        page_size = _parse_ascii_int(raw_ps, 1, 50)
+        if page_size is None:
             return _error_response(
                 400, "INVALID_PAGE_SIZE", "Query parameter 'page_size' must be between 1 and 50."
             )
-        page_size = int(raw_ps)
 
     try:
         client = config.get_client()
@@ -1502,8 +1520,12 @@ def _handle_procedures_search(params: Mapping[str, str], config: AppConfig) -> R
     except Exception as exc:  # noqa: BLE001
         return _map_upstream_error(exc)
 
-    raw_items = result.get("items") if isinstance(result, Mapping) else []
-    items = [_sanitize_procedure_item(it) for it in raw_items if isinstance(it, Mapping)]
+    raw_items = result.get("items") if isinstance(result, Mapping) else None
+    items = [
+        _sanitize_procedure_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, Mapping)
+    ]
     payload = dict(result) if isinstance(result, Mapping) else {}
     payload["ok"] = True
     payload["items"] = items

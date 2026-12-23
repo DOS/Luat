@@ -908,6 +908,38 @@ class TestFastApiStarter(unittest.TestCase):
         self.assertEqual(missing_rate.status, 400)
         self.assertEqual(len(self.mock_api.requests), 0)
 
+        # Unicode superscript digit '²' must return 400 (not 500)
+        unicode_page = handle_request(
+            "GET", "/api/law/hs-codes", {"page": "²"}, {}, None, self.config
+        )
+        self.assertEqual(unicode_page.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        # Huge JSON integer (10**400) must return 400 (not OverflowError 500)
+        huge_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            '{"hs_code": "84713020", "cif_value": ' + ("1" + "0" * 400) + "}",
+            self.config,
+        )
+        self.assertEqual(huge_cif.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        # Non-string as_of must return 400 INVALID_DATE (not AttributeError 500)
+        non_str_as_of = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "84713020", "cif_value": 1000000, "as_of": 20260101}),
+            self.config,
+        )
+        self.assertEqual(non_str_as_of.status, 400)
+        self.assertEqual(non_str_as_of.json_body()["error"]["code"], "INVALID_DATE")
+        self.assertEqual(len(self.mock_api.requests), 0)
+
         search_resp = handle_request(
             "GET",
             "/api/law/hs-codes",

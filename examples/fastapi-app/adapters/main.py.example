@@ -48,6 +48,7 @@ from app_core import (  # noqa: E402
     _annotate_template_item,
     _annotate_vbhn_item,
     _base_security_headers,
+    _is_valid_finite_number,
     _parse_truthy_flag,
     _safe_transport,
     _sanitize_hs_item,
@@ -762,10 +763,14 @@ async def search_hs_codes(
     except Exception as exc:  # noqa: BLE001
         return _map_adapter_error(exc)
 
-    raw_items = result.get("items") if isinstance(result, dict) else []
+    raw_items = result.get("items") if isinstance(result, dict) else None
     payload = dict(result) if isinstance(result, dict) else {}
     payload["ok"] = True
-    payload["items"] = [_sanitize_hs_item(it) for it in raw_items if isinstance(it, dict)]
+    payload["items"] = [
+        _sanitize_hs_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, dict)
+    ]
     payload["disclaimer"] = HS_TARIFF_DISCLAIMER
     return _security_json(200, payload)
 
@@ -801,13 +806,7 @@ async def calculate_hs_tariff(request: Request) -> JSONResponse:
             400, {"ok": False, "error": {"code": "INVALID_HS_CODE", "message": "Invalid 2-, 4-, 6-, or 8-digit HS code."}}
         )
     cif_value = payload.get("cif_value")
-    if (
-        isinstance(cif_value, bool)
-        or not isinstance(cif_value, (int, float))
-        or not math.isfinite(cif_value)
-        or cif_value <= 0
-        or cif_value > 1e15
-    ):
+    if not _is_valid_finite_number(cif_value, min_val=0.0, max_val=1e15, strictly_positive=True):
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_CIF_VALUE", "message": "cif_value must be a finite positive number <= 1e15."}}
         )
@@ -818,12 +817,8 @@ async def calculate_hs_tariff(request: Request) -> JSONResponse:
         )
     currency = raw_currency.strip().upper()
     exchange_rate_vnd = payload.get("exchange_rate_vnd")
-    if exchange_rate_vnd is not None and (
-        isinstance(exchange_rate_vnd, bool)
-        or not isinstance(exchange_rate_vnd, (int, float))
-        or not math.isfinite(exchange_rate_vnd)
-        or exchange_rate_vnd <= 0
-        or exchange_rate_vnd > 1e9
+    if exchange_rate_vnd is not None and not _is_valid_finite_number(
+        exchange_rate_vnd, min_val=0.0, max_val=1e9, strictly_positive=True
     ):
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_EXCHANGE_RATE", "message": "exchange_rate_vnd must be a finite positive number <= 1e9."}}
@@ -839,11 +834,21 @@ async def calculate_hs_tariff(request: Request) -> JSONResponse:
         )
     regime = raw_regime.strip().upper()
 
+    raw_as_of = payload.get("as_of")
+    if raw_as_of is not None and not isinstance(raw_as_of, str):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_DATE", "message": "as_of must be a valid YYYY-MM-DD string."}}
+        )
+
     client = _get_client(request)
     if client is None:
         return _client_missing_response()
     try:
-        validated_as_of = _validate_optional_iso_date(payload.get("as_of"), field_name="as_of")
+        validated_as_of = (
+            _validate_optional_iso_date(raw_as_of, field_name="as_of")
+            if isinstance(raw_as_of, str) and raw_as_of.strip()
+            else None
+        )
         result = await client.calculate_hs_tariff(
             hs_code=normalized_hs,
             cif_value=cif_value,
@@ -873,12 +878,14 @@ async def search_procedures(
     full_process: bool | None = Query(default=None),
     page: int | None = Query(default=None, ge=1, le=1000),
     page_size: int | None = Query(default=None, ge=1, le=50),
+    limit: int | None = Query(default=None, ge=1, le=50),
 ) -> JSONResponse:
     cleaned_level = (level or "").strip() or None
     if cleaned_level is not None and cleaned_level not in PROCEDURE_LEVELS:
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_PROCEDURE_LEVEL", "message": "level must be ministry, province, or ward."}}
         )
+    resolved_page_size = page_size if page_size is not None else limit
     client = _get_client(request)
     if client is None:
         return _client_missing_response()
@@ -890,15 +897,19 @@ async def search_procedures(
             category=(category or "").strip() or None,
             full_process=full_process,
             page=page,
-            page_size=page_size,
+            page_size=resolved_page_size,
         )
     except Exception as exc:  # noqa: BLE001
         return _map_adapter_error(exc)
 
-    raw_items = result.get("items") if isinstance(result, dict) else []
+    raw_items = result.get("items") if isinstance(result, dict) else None
     payload = dict(result) if isinstance(result, dict) else {}
     payload["ok"] = True
-    payload["items"] = [_sanitize_procedure_item(it) for it in raw_items if isinstance(it, dict)]
+    payload["items"] = [
+        _sanitize_procedure_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, dict)
+    ]
     payload["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
     payload["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
     return _security_json(200, payload)
@@ -909,6 +920,7 @@ async def get_procedure(
     request: Request,
     code_or_slug: str,
     as_of_date: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
 ) -> JSONResponse:
     decoded = urllib.parse.unquote(code_or_slug).strip()
     if not is_valid_procedure_code_or_slug(decoded):
@@ -926,7 +938,8 @@ async def get_procedure(
     if client is None:
         return _client_missing_response()
     try:
-        validated_as_of = _validate_optional_iso_date(as_of_date, field_name="as_of_date")
+        resolved_as_of = as_of_date if as_of_date is not None else as_of
+        validated_as_of = _validate_optional_iso_date(resolved_as_of, field_name="as_of_date")
         detail = await client.get_procedure(decoded, as_of_date=validated_as_of)
     except Exception as exc:  # noqa: BLE001
         return _map_adapter_error(exc)
