@@ -2572,12 +2572,20 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
           .replace(/\bkhong\s+phai\s+(?:do|vi|la|tai|boi)\b/gi, " ")
           .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";")
       : foldedBefore;
-    const topicSeg = topicBeforeFolded.split(/[,;:()]/).at(-1) ?? "";
-    const topicWithMatch = foldVietnameseDiacritics(
-      haystack.slice(topicStart, Math.min(haystack.length, matchIdx + matchLen))
-    )
-      .split(/[,;:()]/)
-      .at(-1) ?? "";
+    const AFFIRMATIVE_CONJ_CUT_RE =
+      /\b(?:and|but|va|nhung)\s+(?:(?:(?:the|each|either)\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|cong\s+ty|nha\s+thau|ben\s+(?:[ab]|ban|mua|cung\s+cap|su\s+dung|thue|cho\s+thue)|nha\s+cung\s+cap|khach\s+hang)\s+)?(?=(?:may|shall|will|can|must|duoc|se|co\s+quyen|co\s+the)\b(?!\s+(?:not|khong)\b))/i;
+    const topicSeg =
+      (topicBeforeFolded.split(/[,;:()]/).at(-1) ?? "").split(AFFIRMATIVE_CONJ_CUT_RE).at(-1) ?? "";
+    const topicWithMatch =
+      (
+        foldVietnameseDiacritics(
+          haystack.slice(topicStart, Math.min(haystack.length, matchIdx + matchLen))
+        )
+          .split(/[,;:()]/)
+          .at(-1) ?? ""
+      )
+        .split(AFFIRMATIVE_CONJ_CUT_RE)
+        .at(-1) ?? "";
     // Never treat qualified processing restrictions (`except`, `without`, `outside`, `ngoài`, `khi chưa`, etc.) as topic absence
     const afterTopic = foldVietnameseDiacritics(
       haystack.slice(matchIdx + matchLen).split(/[.;]/)[0] ?? ""
@@ -3210,14 +3218,22 @@ function scanBoundPercentages(
             const trailingAnchorEnd = Math.max(lastBoundPctEnd, prevPenaltyEnd);
             const sliceAfterAnchor =
               trailingAnchorEnd >= 0 ? subFolded.slice(trailingAnchorEnd, start) : "";
-            const isTrailingCondition =
-              trailingAnchorEnd >= 0 &&
-              TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+            const isBreachThresholdAfterBoundRate =
+              lastBoundPctEnd >= 0 &&
+              /\b(?:for|on|doi\s+voi|khi)\b[^%]{0,64}(?<!\bnot\s)(?<!\bnot\s+to\s)(?<!\bkhong\s)\b(?:exceeding|exceeds?|over|above|more\s+than|vuot(?:\s+qua)?|tren|qua)\s*$/i.test(
+                sliceAfterAnchor
+              ) &&
               !ESCALATION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
-              !INLINE_CAP_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
-              (lastBoundPctEnd >= 0 ||
-                (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
-                  !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor)));
+              !INLINE_CAP_BEFORE_PCT_RE.test(sliceAfterAnchor);
+            const isTrailingCondition =
+              isBreachThresholdAfterBoundRate ||
+              (trailingAnchorEnd >= 0 &&
+                TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+                !ESCALATION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+                !INLINE_CAP_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+                (lastBoundPctEnd >= 0 ||
+                  (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+                    !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor))));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             // When a penalty term already precedes the percentage in this sub-clause, base-value/breach-object
             // nouns (`đặt cọc`, `deposit`, `tạm ứng`, `advance payment`) describe the breach rather than overriding
@@ -4016,30 +4032,35 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           return true;
         }
         if (!allowExclusionSafeguard) return true;
-        if (EXCLUSION_CONTEXT_RE.test(clauses[ci].folded)) return true;
-        for (let k = ci - 1; k >= 0; k -= 1) {
-          const prevRaw = clauses[k].raw;
-          const isListOrLeadIn =
-            prevRaw.endsWith(":") ||
-            prevRaw.endsWith(";") ||
-            detectListMarkerStyle(prevRaw) !== null;
-          if (!isListOrLeadIn) {
-            break;
-          }
-          if (EXCLUSION_CONTEXT_RE.test(clauses[k].folded)) {
-            return true;
-          }
-          if (prevRaw.endsWith(":")) {
-            break;
-          }
-        }
-        return false;
+        return exclusionContextByClause[ci] === true;
       };
+      const exclusionContextByClause = allowExclusionSafeguard
+        ? (() => {
+            const flags = new Array(clauses.length);
+            let carryFromPrev = false;
+            for (let i = 0; i < clauses.length; i += 1) {
+              const selfMatch = EXCLUSION_CONTEXT_RE.test(clauses[i].folded);
+              const hasCtx = selfMatch || carryFromPrev;
+              flags[i] = hasCtx;
+              const raw = clauses[i].raw;
+              const isListOrLeadIn =
+                raw.endsWith(":") || raw.endsWith(";") || detectListMarkerStyle(raw) !== null;
+              if (!isListOrLeadIn) {
+                carryFromPrev = false;
+              } else if (raw.endsWith(":")) {
+                carryFromPrev = selfMatch;
+              } else {
+                carryFromPrev = hasCtx;
+              }
+            }
+            return flags;
+          })()
+        : null;
       const safeguardMatches = unlessPhrases.filter((phrase) =>
         clauses.some(
           (clause, ci) =>
-            clauseHasExclusionContext(ci) &&
-            matchPhraseInPreparedText(clause, phrase, safeguardOpts)
+            matchPhraseInPreparedText(clause, phrase, safeguardOpts) &&
+            clauseHasExclusionContext(ci)
         )
       );
       if (safeguardMatches.length === 0 && unlessGroups.length > 0) {

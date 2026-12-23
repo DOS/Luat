@@ -1194,6 +1194,36 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected NDA return+delete with deadline to pass: ${ndaReturnDelete}`
       );
     }
+    // Unrelated prohibition before an affirmative transfer permission must NOT suppress PDPA TIA
+    for (const unrelatedProhibition of [
+      "Provider shall not use subcontractors and may transfer personal data overseas.",
+      "Bên B không lưu trữ dữ liệu thẻ và được chuyển dữ liệu cá nhân ra nước ngoài.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(unrelatedProhibition, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected affirmative cross-border transfer after unrelated prohibition to trigger TIA: ${unrelatedProhibition}`
+      );
+    }
+    assert.equal(
+      evaluatePlaybook(
+        "Vendor shall not store or transfer personal data overseas.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
+    );
+    // Breach-size threshold introduced by `exceeding` after a compliant 5% penalty rate must NOT trigger >8%
+    assert.equal(
+      evaluatePlaybook(
+        "A penalty of 5% for quantity shortfalls exceeding 10% of the order.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(
@@ -3081,6 +3111,16 @@ describe("ReDoS Safety & Bounded Linear-Time Performance", () => {
     assert.ok(
       elapsedMs < 250,
       `Expected linear-time evaluation (<250ms), took ${elapsedMs.toFixed(2)}ms`
+    );
+
+    // Adversarial semicolon-separated clauses must also run in linear time (no quadratic exclusion-context lookback)
+    const manySemicolons = `${"a;".repeat(9_900)} confidential information`;
+    const semiStart = performance.now();
+    evaluatePlaybook(manySemicolons, presetPlaybook, { lang: "en" });
+    const semiElapsedMs = performance.now() - semiStart;
+    assert.ok(
+      semiElapsedMs < 1500,
+      `Expected linear-time evaluation on 9,900 semicolon clauses (<1500ms), took ${semiElapsedMs.toFixed(2)}ms`
     );
   });
 });
