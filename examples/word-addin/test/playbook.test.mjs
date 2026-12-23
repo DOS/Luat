@@ -1373,6 +1373,61 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected outer section to close penalty list: ${nestedSchedule}`
       );
     }
+    // Unrelated 30-day fee-increase notice must NOT suppress auto-renewal; next-sentence opt-out DOES pass
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews for successive one-year terms and Provider may increase fees upon at least 30 days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews for one-year terms. Either party may opt out by giving written notice of non-renewal at least 30 days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    // Passive Vietnamese transfer wording triggers TIA; passive EN/VI bans pass
+    assert.ok(
+      evaluatePlaybook(
+        "Dữ liệu cá nhân của người dùng được chuyển ra nước ngoài để lưu trữ.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    for (const passiveBan of [
+      "Dữ liệu cá nhân của người dùng không được chuyển ra nước ngoài.",
+      "Personal data shall not be transferred outside Vietnam.",
+      "No personal data shall be transferred overseas.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(passiveBan, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected passive transfer ban to pass: ${passiveBan}`
+      );
+    }
+    // Digit-first parenthesized English durations (`72 (seventy-two) hours`, `30 (thirty) days`) pass
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach within 72 (seventy-two) hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives written notice of non-renewal at least 30 (thirty) days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

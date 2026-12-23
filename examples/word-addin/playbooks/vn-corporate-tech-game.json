@@ -294,39 +294,9 @@
           "tự động gia hạn"
         ],
         "unless_any_phrases": [
-          "at least 30 days prior written notice",
-          "at least 30 days' prior written notice",
-          "thirty (30) days prior written notice",
-          "thirty (30) days' prior written notice",
-          "at least 45 days prior written notice",
-          "at least 45 days' prior written notice",
-          "forty-five (45) days prior written notice",
-          "forty-five (45) days' prior written notice",
-          "at least 60 days prior written notice",
-          "at least 60 days' prior written notice",
-          "sixty (60) days prior written notice",
-          "sixty (60) days' prior written notice",
-          "at least 90 days prior written notice",
-          "at least 90 days' prior written notice",
-          "ninety (90) days prior written notice",
-          "ninety (90) days' prior written notice",
-          "at least 120 days prior written notice",
-          "at least 120 days' prior written notice",
-          "one hundred twenty (120) days prior written notice",
-          "one hundred twenty (120) days' prior written notice",
-          "at least 180 days prior written notice",
-          "at least 180 days' prior written notice",
-          "one hundred eighty (180) days prior written notice",
-          "one hundred eighty (180) days' prior written notice",
           "renew only by mutual written agreement",
           "shall not auto-renew",
-          "không tự động gia hạn",
-          "thông báo bằng văn bản trước ít nhất 30 ngày",
-          "thông báo bằng văn bản trước ít nhất 45 ngày",
-          "thông báo bằng văn bản trước ít nhất 60 ngày",
-          "thông báo bằng văn bản trước ít nhất 90 ngày",
-          "thông báo bằng văn bản trước ít nhất 120 ngày",
-          "thông báo bằng văn bản trước ít nhất 180 ngày"
+          "không tự động gia hạn"
         ],
         "unless_clause_all_groups": [
           ["written notice", "notice", "thông báo bằng văn bản"],
@@ -338,10 +308,12 @@
             "notice of termination",
             "unless terminated",
             "termination notice",
+            "unless",
             "từ chối gia hạn",
             "không gia hạn",
             "thông báo chấm dứt",
-            "chấm dứt hợp đồng"
+            "chấm dứt hợp đồng",
+            "trừ khi"
           ],
           [
             "30 days",
@@ -794,6 +766,14 @@
           "chuyển dữ liệu cá nhân của người dùng ra nước ngoài",
           "chuyển dữ liệu cá nhân của nhân viên ra nước ngoài",
           "máy chủ đặt tại nước ngoài"
+        ],
+        "trigger_clause_all_groups": [
+          ["dữ liệu cá nhân"],
+          [
+            "chuyển ra nước ngoài",
+            "chuyển ra khỏi việt nam",
+            "chuyển ra khỏi lãnh thổ việt nam"
+          ]
         ],
         "unless_any_phrases": [
           "transfer impact assessment",

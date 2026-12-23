@@ -1787,6 +1787,10 @@ function normalizePlaybookString(value) {
     .replace(/[\u2018\u2019\u02BC]/g, "'")
     .toLowerCase()
     .replace(VN_TONE_VARIANT_RE, (m) => VN_TONE_CANONICAL_MAP[m] ?? m)
+    .replace(
+      /(?<![\p{L}\p{N}])(\d{1,3})\s*\([\p{L}\s-]{2,32}\)\s*(?=(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
+      "$1 "
+    )
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -2129,10 +2133,17 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
 
 const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
   "no",
+  "no personal data shall be",
+  "no personal data may be",
+  "no personal data will be",
   "shall not transfer",
   "must not transfer",
   "may not transfer",
   "will not transfer",
+  "shall not be",
+  "must not be",
+  "may not be",
+  "will not be",
   "shall not use",
   "must not use",
   "may not use",
@@ -3511,6 +3522,21 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           if (localSafeguards.length === 0 && unlessGroups.length > 0) {
             const coHits = matchClauseGroups(seg);
             if (coHits.length > 0) localSafeguards.push(coHits.join(" + "));
+          }
+          if (
+            localSafeguards.length === 0 &&
+            rule.id === "saas-auto-renewal" &&
+            unlessGroups.length > 0 &&
+            trigger.idx + 1 < clauses.length
+          ) {
+            const nextCoHits = matchClauseGroups(clauses[trigger.idx + 1]);
+            if (
+              nextCoHits.length > 0 &&
+              nextCoHits[1] !== "unless" &&
+              nextCoHits[1] !== "trừ khi"
+            ) {
+              localSafeguards.push(nextCoHits.join(" + "));
+            }
           }
           if (localSafeguards.length === 0 && trigger.allBoundPercentagesCompliant) {
             localSafeguards.push(`<= ${rule.match.numeric_percent_above.threshold}%`);
