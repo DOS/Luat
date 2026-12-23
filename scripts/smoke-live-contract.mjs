@@ -58,6 +58,14 @@ export const SAFE_READ_ONLY_MCP_PROBES = Object.freeze([
     name: "get_recent_changes",
     arguments: Object.freeze({ since_date: "2026-01-01" }),
   }),
+  Object.freeze({
+    name: "verify_citation",
+    arguments: Object.freeze({
+      claim_text: "Nghị định 13/2023/NĐ-CP quy định về bảo vệ dữ liệu cá nhân.",
+      cited_doc_number: "13/2023/NĐ-CP",
+      as_of_date: "2026-12-23",
+    }),
+  }),
 ]);
 
 const EVIDENCE_PACK_REQUIRED_FIELDS = Object.freeze([
@@ -1662,6 +1670,112 @@ function assertReadOnlyMcpTool(toolName) {
   }
 }
 
+function isHttp5xxCode(value) {
+  return Number.isInteger(value) && value >= 500 && value <= 599;
+}
+
+function isInternalOr5xxCode(value) {
+  if (isHttp5xxCode(value)) return true;
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return /^(?:INTERNAL_ERROR|ERR_INTERNAL(?:_[A-Z0-9_]+)?|HTTP_5\d{2}|5\d{2})$/i.test(
+    trimmed
+  );
+}
+
+function detectErrorObjectReason(obj, secrets = []) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    return null;
+  }
+
+  if (typeof obj.error === "string" && obj.error.trim().length > 0) {
+    if (
+      /\bINTERNAL_ERROR\b/.test(obj.error) ||
+      /\b(?:HTTP|status(?:\s+code)?)\s*[:=]?\s*5\d{2}\b/i.test(obj.error) ||
+      /\b50[0234]\s+(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i.test(
+        obj.error
+      )
+    ) {
+      return summarizeErrorSnippet(obj.error, secrets);
+    }
+  } else if (obj.error && typeof obj.error === "object" && !Array.isArray(obj.error)) {
+    const nested = obj.error;
+    const nestedCode = nested.code ?? nested.error_code ?? nested.errorCode;
+    const nestedStatus =
+      nested.status ?? nested.statusCode ?? nested.httpStatus ?? nested.http_status;
+    if (isInternalOr5xxCode(nestedCode) || isHttp5xxCode(nestedStatus)) {
+      const label = nestedCode ?? `HTTP ${nestedStatus}`;
+      const detail =
+        typeof nested.message === "string" && nested.message.trim().length > 0
+          ? `: ${nested.message}`
+          : "";
+      return summarizeErrorSnippet(`${label}${detail}`, secrets);
+    }
+    if (typeof nested.message === "string" && /\bINTERNAL_ERROR\b/.test(nested.message)) {
+      return summarizeErrorSnippet(nested.message, secrets);
+    }
+  }
+
+  const topCode = obj.code ?? obj.error_code ?? obj.errorCode;
+  const topStatus =
+    obj.status ?? obj.statusCode ?? obj.httpStatus ?? obj.http_status;
+  if (isInternalOr5xxCode(topCode) || isHttp5xxCode(topStatus)) {
+    const label = topCode ?? `HTTP ${topStatus}`;
+    const detail =
+      typeof obj.message === "string" && obj.message.trim().length > 0
+        ? `: ${obj.message}`
+        : "";
+    return summarizeErrorSnippet(`${label}${detail}`, secrets);
+  }
+
+  return null;
+}
+
+export function detectMcpToolPayloadError(result, secrets = []) {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+
+  if (result.structuredContent !== undefined) {
+    const structuredReason = detectErrorObjectReason(result.structuredContent, secrets);
+    if (structuredReason) {
+      return structuredReason;
+    }
+  }
+
+  if (Array.isArray(result.content)) {
+    for (const item of result.content) {
+      if (typeof item?.text !== "string") continue;
+      const trimmed = item.text.trim();
+      if (!trimmed) continue;
+
+      if (trimmed.startsWith("{")) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          const parsedReason = detectErrorObjectReason(parsed, secrets);
+          if (parsedReason) {
+            return parsedReason;
+          }
+        } catch {
+          // Fall through to raw text inspection for non-JSON text.
+        }
+      }
+
+      if (
+        /\bINTERNAL_ERROR\b/.test(trimmed) ||
+        /\b(?:HTTP|status(?:\s+code)?)\s*[:=]?\s*5\d{2}\b/i.test(trimmed) ||
+        /\b50[0234]\s+(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i.test(
+          trimmed
+        )
+      ) {
+        return summarizeErrorSnippet(trimmed, secrets);
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function checkMcpDiscovery({
   mcpUrl,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -1791,13 +1905,14 @@ export async function checkMcpDiscovery({
     let deepProbesOk = true;
     if (deepMcp) {
       const liveToolSet = new Set(liveTools);
+      const maxProbes = SAFE_READ_ONLY_MCP_PROBES.length;
       const selectedProbes = [];
       for (const probe of mcpProbes) {
         assertReadOnlyMcpTool(probe.name);
         if (liveToolSet.has(probe.name)) {
           selectedProbes.push(probe);
         }
-        if (selectedProbes.length >= 6) break;
+        if (selectedProbes.length >= maxProbes) break;
       }
 
       const probeResults = [];
@@ -1851,7 +1966,11 @@ export async function checkMcpDiscovery({
             const firstText = Array.isArray(result.content)
               ? result.content.find((c) => typeof c?.text === "string")?.text ?? ""
               : "";
-            const snippet = summarizeErrorSnippet(firstText, secrets);
+            const fallbackStructured =
+              !firstText && result.structuredContent !== undefined
+                ? JSON.stringify(result.structuredContent)
+                : "";
+            const snippet = summarizeErrorSnippet(firstText || fallbackStructured, secrets);
             probeResults.push({
               name: probe.name,
               ok: false,
@@ -1862,15 +1981,28 @@ export async function checkMcpDiscovery({
               error: `MCP tools/call(${probe.name}) returned isError=true${snippet ? `: ${snippet}` : ""}`,
             });
           } else {
-            probeResults.push({
-              name: probe.name,
-              ok: true,
-              status: "pass",
-              httpStatus: callStep.httpStatus,
-              duration_ms: measureDurationMs(probeStartMs),
-              isError: false,
-              error: null,
-            });
+            const payloadError = detectMcpToolPayloadError(result, secrets);
+            if (payloadError) {
+              probeResults.push({
+                name: probe.name,
+                ok: false,
+                status: "fail",
+                httpStatus: callStep.httpStatus,
+                duration_ms: measureDurationMs(probeStartMs),
+                isError: false,
+                error: `MCP tools/call(${probe.name}) returned error payload: ${payloadError}`,
+              });
+            } else {
+              probeResults.push({
+                name: probe.name,
+                ok: true,
+                status: "pass",
+                httpStatus: callStep.httpStatus,
+                duration_ms: measureDurationMs(probeStartMs),
+                isError: false,
+                error: null,
+              });
+            }
           }
         } catch (probeErr) {
           probeResults.push({
@@ -2462,6 +2594,16 @@ export function formatTextReport(report, extraSecrets = []) {
   if (report.mcp.extra.length > 0) {
     lines.push(`  Extra live tools (${report.mcp.extra.length}): ${report.mcp.extra.join(", ")}`);
   }
+  if (report.mcp.deepProbes?.enabled) {
+    lines.push(
+      `  MCP Deep Calls: ${report.mcp.deepProbes.ok ? "PASS" : "FAIL"} (${report.mcp.deepProbes.passedCount}/${report.mcp.deepProbes.totalCount})`
+    );
+    for (const p of report.mcp.deepProbes.probes ?? []) {
+      if (!p.ok) {
+        lines.push(`    - ${p.name}: ${p.error ?? "failed"}`);
+      }
+    }
+  }
 
   return redactSecrets(lines.join("\n"), extraSecrets);
 }
@@ -2507,6 +2649,15 @@ export function formatMarkdownSummary(report, extraSecrets = []) {
       `- **MCP extra live tools (${report.mcp.extra.length}):** ${report.mcp.extra.map((t) => `\`${t}\``).join(", ")}`
     );
   }
+  if (report.mcp.deepProbes?.probes) {
+    for (const p of report.mcp.deepProbes.probes) {
+      if (!p.ok) {
+        details.push(
+          `- **MCP tools/call(${p.name}):** \`${p.error ?? "failed"}\``
+        );
+      }
+    }
+  }
 
   if (details.length > 0) {
     lines.push("", "### Drift & Error Details", "", ...details);
@@ -2541,7 +2692,7 @@ Options:
   --env-matrix <list>       Comma-separated environments to probe (prod, beta)
   --targets <json>          JSON array of { name, baseUrl, mcpUrl } matrix targets
   --deep                    Run strictly read-only deep REST probes (default on in matrix mode)
-  --deep-mcp                Run up to 6 safe read-only MCP tools/call probes (default on in matrix mode)
+  --deep-mcp                Run up to ${SAFE_READ_ONLY_MCP_PROBES.length} safe read-only MCP tools/call probes (default on in matrix mode)
   --timeout-ms <n>          Per-request timeout in ms (default: ${DEFAULT_TIMEOUT_MS})
   --allow-custom-auth-host  Allow sending DOS_API_KEY to non-default custom hosts
   --json                    Emit machine-readable JSON report to stdout
