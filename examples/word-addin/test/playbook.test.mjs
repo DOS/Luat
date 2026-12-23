@@ -1139,6 +1139,61 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
     );
+    // Unlimited-liability carve-outs introduced by `other than` or bare `, trừ` must trigger HIGH
+    for (const carveOutClause of [
+      "Tổng trách nhiệm bồi thường không vượt quá giá trị hợp đồng, trừ trách nhiệm do vi phạm bảo mật là không giới hạn.",
+      "Vendor's total liability shall not exceed the fees paid, other than for data breaches, for which liability is unlimited.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(carveOutClause, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited-liability carve-out to trigger: ${carveOutClause}`
+      );
+    }
+    // Clauses prohibiting offshore storage must NOT trigger cross-border transfer TIA
+    for (const offshoreBan of [
+      "Bên B không được lưu trữ dữ liệu cá nhân trên máy chủ đặt tại nước ngoài.",
+      "Vendor shall not store personal data on an offshore server.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(offshoreBan, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected offshore storage prohibition NOT to trigger TIA: ${offshoreBan}`
+      );
+    }
+    // Clauses denying unilateral modification rights must NOT trigger saas-unilateral-terms-modification
+    for (const unilateralBan of [
+      "Nhà cung cấp không có quyền đơn phương thay đổi giá.",
+      "Provider shall not have the right to unilaterally modify pricing.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(unilateralBan, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification"),
+        false,
+        `Expected unilateral right denial NOT to trigger: ${unilateralBan}`
+      );
+    }
+    // Valid NDA return-and-delete clauses with an intervening deadline must pass
+    for (const ndaReturnDelete of [
+      "Recipient shall return all Confidential Information within 30 days and delete all copies.",
+      "Bên nhận phải hoàn trả toàn bộ thông tin mật trong vòng 15 ngày và xóa mọi bản sao.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(ndaReturnDelete, presetPlaybook, {
+          lang: "en",
+          categories: ["nda"],
+        }).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+        false,
+        `Expected NDA return+delete with deadline to pass: ${ndaReturnDelete}`
+      );
+    }
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

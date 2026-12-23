@@ -1897,8 +1897,12 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "under no circumstances",
   "no obligation",
   "no duty",
+  "no right to",
+  "not have the right to",
+  "not have any right to",
   "exempt from",
   "khong co nghia vu",
+  "khong co quyen",
   "khong chiu trach nhiem",
   "khong phai",
   "khong can",
@@ -2150,7 +2154,7 @@ const PARTY_NAMES_LOOKAHEAD =
   "(?:(?:the|each|either)\\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\\s+ty|nhà\\s+thầu|bên\\s+(?:[ab]|bán|mua|cung\\s+cấp|sử\\s+dụng|thuê|cho\\s+thuê)|nhà\\s+cung\\s+cấp|khách\\s+hàng)(?![\\p{L}\\p{N}])";
 
 const PARTY_CONTRAST_SPLIT_RE = new RegExp(
-  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ng(?:oại|ọai)\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+(?:${PARTY_NAMES_LOOKAHEAD}|(?:(?:its|their|the|such)\\s+)?(?!total\\s+|aggregate\\s+|tổng\\s+)(?:liability|trách\\s+nhiệm)(?![\\p{L}\\p{N}])))|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
+  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+(?:that|for)|other\\s+than|excluding|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ng(?:oại|ọai)\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+(?:${PARTY_NAMES_LOOKAHEAD}|(?:(?:its|their|the|such)\\s+)?(?!total\\s+|aggregate\\s+|tổng\\s+)(?:liability|trách\\s+nhiệm)(?![\\p{L}\\p{N}])))|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*trừ(?!\\s+đi)(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
   "iu"
 );
 
@@ -2198,10 +2202,34 @@ const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
   "must not make",
   "may not make",
   "will not make",
+  "does not store",
+  "do not store",
+  "shall not store",
+  "must not store",
+  "may not store",
+  "will not store",
+  "does not host",
+  "do not host",
+  "shall not host",
+  "must not host",
+  "may not host",
+  "will not host",
+  "does not process",
+  "do not process",
+  "shall not process",
+  "must not process",
+  "may not process",
+  "will not process",
   "khong chuyen",
   "khong duoc chuyen",
   "khong su dung",
   "khong duoc su dung",
+  "khong luu tru",
+  "khong duoc luu tru",
+  "khong dat",
+  "khong duoc dat",
+  "khong xu ly",
+  "khong duoc xu ly",
 ]);
 
 const NDA_EXCEPTION_AFTER_PROHIBITION_RE =
@@ -2367,8 +2395,12 @@ const DIRECT_WAIVER_DISCLAIMERS = new Set([
   "not be responsible",
   "no obligation",
   "no duty",
+  "no right to",
+  "not have the right to",
+  "not have any right to",
   "exempt from",
   "khong co nghia vu",
+  "khong co quyen",
   "khong phai",
   "khong can",
   "khong bat buoc",
@@ -2524,9 +2556,25 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";");
 
   if (isTopicTrigger) {
-    const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
+    const matchedSliceFolded = foldVietnameseDiacritics(
+      haystack.slice(matchIdx, matchIdx + matchLen)
+    );
+    const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
+      matchedSliceFolded
+    );
+    const topicStart = isTransferTrigger ? Math.max(0, matchIdx - 64) : windowStart;
+    const topicBeforeFolded = isTransferTrigger
+      ? foldVietnameseDiacritics(
+          haystack
+            .slice(topicStart, matchIdx)
+            .replace(/(?<![\p{L}\p{N}])nợ(?![\p{L}\p{N}])/giu, "debt")
+        )
+          .replace(/\bkhong\s+phai\s+(?:do|vi|la|tai|boi)\b/gi, " ")
+          .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";")
+      : foldedBefore;
+    const topicSeg = topicBeforeFolded.split(/[,;:()]/).at(-1) ?? "";
     const topicWithMatch = foldVietnameseDiacritics(
-      haystack.slice(windowStart, Math.min(haystack.length, matchIdx + matchLen))
+      haystack.slice(topicStart, Math.min(haystack.length, matchIdx + matchLen))
     )
       .split(/[,;:()]/)
       .at(-1) ?? "";
@@ -2541,9 +2589,6 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     ) {
       return false;
     }
-    const matchedSliceFolded = foldVietnameseDiacritics(
-      haystack.slice(matchIdx, matchIdx + matchLen)
-    );
     if (
       matchedSliceFolded === "personal data" &&
       /\bno$/i.test(topicSeg.trimEnd()) &&
@@ -2562,9 +2607,6 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     ) {
       return true;
     }
-    const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
-      matchedSliceFolded
-    );
     if (
       isTransferTrigger &&
       /\b(?:without|except|unless|subject\s+to|tru\s+khi|tru\s+truong\s+hop|ngoai\s+tru|neu\s+khong\s+co|khi\s+chua\s+co|neu\s+chua\s+co)\b/.test(
@@ -2611,7 +2653,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
           continue;
         }
         const interveningWords = between ? between.split(/\s+/).length : 0;
-        const maxGap = marker === "no" ? 1 : 2;
+        const maxGap = marker === "no" ? 1 : isTransferTrigger ? 6 : 2;
         if (interveningWords <= maxGap) {
           return true;
         }
@@ -3872,6 +3914,9 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       const groupPhraseSet = new Set(
         unlessGroups.flat().map((p) => getPreparedPhrase(p).folded)
       );
+      const ruleHasDurationGroup = unlessGroups.some((g) =>
+        g.some((p) => /\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(getPreparedPhrase(p).folded))
+      );
       for (const part of rawSubs) {
         const foldedPart = foldVietnameseDiacritics(part);
         const leadingVerb = foldedPart
@@ -3885,9 +3930,10 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         if (
           subEntries.length > 0 &&
           !startsNewAction &&
-          !/\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
-            foldVietnameseDiacritics(subEntries[subEntries.length - 1].text)
-          )
+          (!ruleHasDurationGroup ||
+            !/\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
+              foldVietnameseDiacritics(subEntries[subEntries.length - 1].text)
+            ))
         ) {
           subEntries[subEntries.length - 1].text = `${subEntries[subEntries.length - 1].text} and ${part}`;
         } else {
