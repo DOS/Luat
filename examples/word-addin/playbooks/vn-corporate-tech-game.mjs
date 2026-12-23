@@ -790,9 +790,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "do bên mua chịu",
             "do khách hàng chịu",
             "do bên sử dụng chịu",
-            "bên a chịu",
-            "bên mua chịu",
-            "khách hàng chịu"
+            "bên a chịu thuế",
+            "bên a chịu toàn bộ",
+            "bên mua chịu thuế",
+            "bên mua chịu toàn bộ",
+            "khách hàng chịu thuế",
+            "khách hàng chịu toàn bộ"
           ]
         ],
         "unless_any_phrases": [

@@ -1523,6 +1523,60 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected NDA carve-out to satisfy nda-missing-standard-exclusions: ${ndaCarveOut}`
       );
     }
+    // Mutual prohibitions (`Neither party may/shall`, `Không bên nào được`) must NOT trigger unilateral-modification or PDPA transfer
+    for (const mutualBan of [
+      "Neither party may unilaterally modify the terms of this Agreement.",
+      "Neither party shall unilaterally amend pricing.",
+      "Không bên nào được đơn phương sửa đổi điều khoản của Hợp đồng.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(mutualBan, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification"),
+        false,
+        `Expected mutual prohibition NOT to trigger unilateral modification: ${mutualBan}`
+      );
+    }
+    assert.equal(
+      evaluatePlaybook(
+        "Neither party may transfer personal data outside Vietnam.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
+    );
+    // Standard FCT withholding duty (`chịu trách nhiệm khấu trừ và nộp thuế nhà thầu`) must NOT trigger gross-up,
+    // whereas bearing the tax (`Bên A chịu thuế nhà thầu`) MUST still trigger
+    assert.equal(
+      evaluatePlaybook(
+        "Bên A chịu trách nhiệm khấu trừ và nộp thuế nhà thầu thay cho Bên B theo quy định.",
+        presetPlaybook,
+        { lang: "vi", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Bên A chịu thuế nhà thầu phát sinh theo Hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
+    );
+    // Legal-extent qualifiers on moral rights waivers (with no comma) must satisfy ip-moral-rights-waiver-unenforceable
+    for (const qualifiedMoralWaiver of [
+      "Contractor waives all moral rights to the fullest extent permitted by applicable law.",
+      "Từ bỏ toàn bộ quyền nhân thân trong phạm vi tối đa pháp luật cho phép.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(qualifiedMoralWaiver, presetPlaybook, {
+          lang: "en",
+          categories: ["ip_ownership"],
+        }).findings.some((f) => f.ruleId === "ip-moral-rights-waiver-unenforceable"),
+        false,
+        `Expected qualified moral-rights waiver to pass: ${qualifiedMoralWaiver}`
+      );
+    }
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

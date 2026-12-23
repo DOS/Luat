@@ -2181,6 +2181,16 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
 
 const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
   "no",
+  "neither party may",
+  "neither party shall",
+  "neither party will",
+  "neither party can",
+  "no party may",
+  "no party shall",
+  "no party will",
+  "no party can",
+  "khong ben nao duoc",
+  "khong ben nao co quyen",
   "does not transfer",
   "do not transfer",
   "no personal data shall be",
@@ -2683,7 +2693,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   // (for safeguards, carry negation across `or`/`hoặc` so `not generally known or publicly available` stays negated)
   const splitRe = isSafeguard
     ? /(?:[,;:()]|\b(?:and|but|then|shall|must|will|va|nhung|thi|phai|can)\b)/i
-    : /(?:[,;:()]|\b(?:and|or|but|then|(?:shall|must|will)(?!\s+not\b)|va|hoac|nhung|thi|phai|can)\b)/i;
+    : /(?:[,;:()]|\b(?:and|or|but|then|(?<!\b(?:neither|no)\s+party\s+)(?:shall|must|will)(?!\s+not\b)|va|hoac|nhung|thi|phai|can)\b)/i;
   const segment = protectedBefore.split(splitRe).at(-1) ?? "";
   if (
     (segment.includes("khong_phai") || segment.includes("khong_can")) &&
@@ -2781,13 +2791,20 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   ) {
     return true;
   }
+  const isLegalExtentQualifier =
+    isSafeguard &&
+    matchLen > 0 &&
+    /\b(?:extent\s+permitted\s+by\s+(?:applicable\s+)?law|pham\s+vi\s+(?:toi\s+da\s+)?phap\s+luat\s+cho\s+phep)\b/i.test(
+      foldVietnameseDiacritics(haystack.slice(matchIdx, matchIdx + matchLen))
+    );
   if (
     isSafeguard &&
     !allowExclusionSafeguard &&
     (/\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
       cleanedSegment
     ) ||
-      /\b(?:waives?|disclaims?|disclaiming|tu\s+bo)\b/i.test(cleanedSegment) ||
+      (!isLegalExtentQualifier &&
+        /\b(?:waives?|disclaims?|disclaiming|tu\s+bo)\b/i.test(cleanedSegment)) ||
       /\b(?:shall|must|may|will)\s+not\s+be\s+[a-z]+\s+to\b/i.test(
         foldVietnameseDiacritics(
           haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
@@ -2804,6 +2821,24 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       ))
   ) {
     return true;
+  }
+  if (!isSafeguard) {
+    const mutMatch =
+      /(?:\b(?:neither\s+party|no\s+party)\s+(?:may|shall|will|can)|\bkhong\s+ben\s+nao\s+(?:duoc|co\s+quyen))\b(.*)$/i.exec(
+        cleanedSegment
+      );
+    if (mutMatch) {
+      const afterMut = mutMatch[1].trim();
+      if (
+        afterMut === "" ||
+        (/^[a-z]+(?:\s+[a-z]+){0,5}$/i.test(afterMut) &&
+          !/\b(?:if|unless|except|until|when|where|because|as|since|so|neu|vi|boi|tru|khi)\b/i.test(
+            afterMut
+          ))
+      ) {
+        return true;
+      }
+    }
   }
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (marker === "thieu " && !isSafeguard) {
