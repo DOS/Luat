@@ -555,7 +555,7 @@ export const SCENARIOS_GROUP = {
   name: "Scenarios",
   seq: 7,
   description:
-    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, and Import/Export HS Code & FTA Tariff comparison).",
+    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, Import/Export HS Code & FTA Tariff comparison, and Administrative Procedures & Legal-Basis Drift Audit).",
 };
 
 export const SCENARIO_PACKS = [
@@ -904,6 +904,66 @@ export const SCENARIO_PACKS = [
             "Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi, Danh mục hàng hóa và mức thuế tuyệt đối, thuế hỗn hợp, thuế nhập khẩu ngoài hạn ngạch thuế quan được ban hành kèm theo Nghị định 26/2023/NĐ-CP.",
           cited_doc_number: "26/2023/NĐ-CP",
           cited_article: "Điều 1",
+          as_of_date: "2026-01-01",
+        },
+      },
+    ],
+  },
+  {
+    key: "admin-procedures-drift-audit",
+    dirSlug: "07-admin-procedures-drift-audit",
+    seq: 7,
+    name: "Scenario 7 — Administrative Procedures & Legal-Basis Drift Audit (Thủ tục hành chính TTHC)",
+    description:
+      "End-to-end Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) compliance workflow: search DVCQG procedures (https://dichvucong.gov.vn/), inspect dossier checklists, fees, and deterministic point-in-time legal-basis drift alerts, check linked statutory VBQPPL effectiveness, and verify statutory provenance. Not legal advice, not tax advice, and not professional advice.",
+    steps: [
+      {
+        operationId: "searchProcedures",
+        slug: "01-search-procedures",
+        displayName: "01. Search Administrative Procedures (Business Registration — Province)",
+        note: "Step 1/4 (Thủ tục hành chính TTHC): Search Vietnam DVCQG administrative procedures for enterprise registration at provincial level (https://dichvucong.gov.vn/) to identify candidate procedure codes and drift-alert indicators.",
+        queryOverrides: {
+          q: { value: "đăng ký doanh nghiệp", enabled: true },
+          level: { value: "province", enabled: true },
+          agency_code: { value: "G12", enabled: false },
+          category: { value: "Đăng ký doanh nghiệp", enabled: false },
+          full_process: { value: "true", enabled: false },
+          page: { value: "1", enabled: true },
+          page_size: { value: "10", enabled: true },
+        },
+      },
+      {
+        operationId: "getProcedure",
+        slug: "02-get-procedure-detail",
+        displayName: "02. Get Procedure Detail & Legal-Basis Drift Audit (1.000123)",
+        note: "Step 2/4 (Thủ tục hành chính TTHC): Fetch full DVCQG procedure detail (dossier profile components, execution methods, fees, attachments, and point-in-time legal-basis drift alerts) as of 2026-01-01. Not legal advice, not tax advice, and not professional advice.",
+        pathOverrides: {
+          codeOrSlug: "1.000123",
+        },
+        queryOverrides: {
+          as_of_date: { value: "2026-01-01", enabled: true },
+        },
+      },
+      {
+        operationId: "checkEffectiveness",
+        slug: "03-check-legal-basis-effectiveness",
+        displayName: "03. Check Linked Legal Basis Effectiveness (59/2020/QH14)",
+        note: "Step 3/4 (Thủ tục hành chính TTHC): Deterministically verify point-in-time effectiveness of the linked statutory legal basis (Law on Enterprises 59/2020/QH14, vn/luat/2020/59-2020-qh14) as of 2026-01-01 to confirm or investigate drift alerts.",
+        bodyOverride: {
+          doc_uri_or_node_uri: "vn/luat/2020/59-2020-qh14",
+          as_of_date: "2026-01-01",
+        },
+      },
+      {
+        operationId: "verifyCitation",
+        slug: "04-verify-procedure-legal-basis-citation",
+        displayName: "04. Verify Procedure Legal-Basis Citation (59/2020/QH14 Art. 26)",
+        note: "Step 4/4 (Thủ tục hành chính TTHC): Anti-hallucination citation verification for enterprise registration procedure legal basis under Law on Enterprises 59/2020/QH14 Điều 26 as of 2026-01-01.",
+        bodyOverride: {
+          claim_text:
+            "Người thành lập doanh nghiệp hoặc người được ủy quyền thực hiện đăng ký doanh nghiệp với Cơ quan đăng ký kinh doanh theo quy định của Luật Doanh nghiệp.",
+          cited_doc_number: "59/2020/QH14",
+          cited_article: "Điều 26",
           as_of_date: "2026-01-01",
         },
       },
@@ -1880,9 +1940,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   if (operations.length !== 38) {
     errors.push(`Expected 38 total operations (37 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
-  if (scenarios.length !== 6 || expectedScenarioRequestCount !== 24) {
+  if (scenarios.length !== 7 || expectedScenarioRequestCount !== 28) {
     errors.push(
-      `Expected 6 scenario packs with 24 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
+      `Expected 7 scenario packs with 28 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
     );
   }
 

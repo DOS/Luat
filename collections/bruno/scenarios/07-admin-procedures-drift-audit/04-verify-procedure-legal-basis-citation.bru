@@ -1,0 +1,38 @@
+meta {
+  name: 04. Verify Procedure Legal-Basis Citation (59/2020/QH14 Art. 26)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Người thành lập doanh nghiệp hoặc người được ủy quyền thực hiện đăng ký doanh nghiệp với Cơ quan đăng ký kinh doanh theo quy định của Luật Doanh nghiệp.",
+    "cited_doc_number": "59/2020/QH14",
+    "cited_article": "Điều 26",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 4/4 (Thủ tục hành chính TTHC): Anti-hallucination citation verification for enterprise registration procedure legal basis under Law on Enterprises 59/2020/QH14 Điều 26 as of 2026-01-01.
+
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}

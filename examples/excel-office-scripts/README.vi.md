@@ -10,7 +10,7 @@ Tra cứu văn bản, kiểm tra hiệu lực theo thời điểm và xác minh 
 
 | Tệp / Quy trình | Endpoint | Chức năng |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Mã Office Script chuẩn cho Excel Web / M365 Desktop gồm `main(workbook, apiKey, action, ...)`, `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, `traCuuHopDongMau`, `traCuuMaHs`, `chiTietMaHs`, `tinhThueNhapKhauHs` và `lookupHsTariffBatch`. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Mã Office Script chuẩn cho Excel Web / M365 Desktop gồm `main(workbook, apiKey, action, ...)`, `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, `traCuuHopDongMau`, `traCuuMaHs`, `chiTietMaHs`, `tinhThueNhapKhauHs`, `lookupHsTariffBatch`, `traCuuThuTucHanhChinh`, `chiTietThuTucHanhChinh` và `lookupProceduresBatch`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Module Node.js không phụ thuộc ngoài, đồng bộ logic chuẩn hóa URI, kiểm tra ngày `YYYY-MM-DD`, ánh xạ trạng thái tiếng Việt, định dạng kết quả Power Automate và kiểm thử HTTP loopback (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Các chế độ (`action`) trong `dos-law-excel.osts`
@@ -30,6 +30,9 @@ Tra cứu văn bản, kiểm tra hiệu lực theo thời điểm và xác minh 
 | `hs_detail` *(chạy trong Excel)* | `chiTietMaHs` | `GET /v1/law/hs-codes/{code}` | Xem chi tiết mã HS và toàn bộ biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O (kiểm tra chặt bằng `normalizeHsCodeInput`). |
 | `hs_calculate` *(chạy trong Excel)* | `tinhThueNhapKhauHs` | `POST /v1/law/hs-codes/calculate` | Ước tính tất định thuế nhập khẩu, TTĐB (SCT), GTGT (VAT), tổng thuế và giá vốn nhập khẩu (Landed Cost VND); bắt buộc có `exchange_rate_vnd > 0` khi `currency="USD"`. |
 | `hs_tariff_batch` *(chạy trong Excel)* | `lookupHsTariffBatch` | `/hs-codes`, `/hs-codes/{code}` hoặc `/hs-codes/calculate` từng dòng | Tra cứu và tính thuế HS/FTA hàng loạt trên Excel Table đang mở (tự nhận diện cột `CIF`, `Tiền tệ`, `Tỷ giá`, `Biểu thuế`). |
+| `procedures_search` *(chạy trong Excel)* | `traCuuThuTucHanhChinh` | `GET /v1/law/procedures` | Tra cứu Thủ tục hành chính (TTHC) từ Cổng DVCQG (`https://dichvucong.gov.vn/`) kèm chỉ báo biến động căn cứ pháp lý (drift). |
+| `procedure_detail` *(chạy trong Excel)* | `chiTietThuTucHanhChinh` | `GET /v1/law/procedures/{codeOrSlug}` | Xem chi tiết TTHC, thành phần hồ sơ và cảnh báo biến động căn cứ pháp lý theo mốc `as_of_date`. |
+| `procedures_batch` *(chạy trong Excel)* | `lookupProceduresBatch` | `/procedures` hoặc `/procedures/{codeOrSlug}` từng dòng | Tra cứu hàng loạt TTHC & kiểm toán cảnh báo drift trên bảng Excel đang mở, kiểm duyệt liên kết `https://dichvucong.gov.vn/`. |
 
 > **Miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn (*Not legal advice, not tax advice, and not professional advice*). Luôn đối chiếu phân loại mã HS, điều kiện C/O và tờ khai hải quan với đại lý hải quan hoặc cơ quan Hải quan Việt Nam.
 

@@ -1,0 +1,470 @@
+{
+  "name": "DOS Law — Vietnam Administrative Procedures (TTHC) Lookup & Legal-Basis Drift Alert (Webhook)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "80000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-tthc-procedure-audit",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "80000000-0000-4000-8000-000000000002",
+      "name": "Compliance / Ops TTHC Audit Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        440
+      ],
+      "webhookId": "dos-tthc-procedure-audit-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const PROCEDURE_LEVELS = new Set(['ministry', 'province', 'ward']);\nconst CODE_OR_SLUG_RE = /^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst CONTROL_RE = /[\\x00-\\x1f\\x7f]/;\n\nconst DISCLAIMER_EN = 'Not legal advice, not tax advice, and not professional advice. Verify Administrative Procedure (TTHC) dossier requirements, fees, and linked legal-basis updates directly on Vietnam National Public Service Portal (https://dichvucong.gov.vn/) or with the competent authority before submission.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu thành phần hồ sơ TTHC, phí/lệ phí và hiệu lực văn bản căn cứ trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan có thẩm quyền trước khi nộp hồ sơ.';\n\nfunction fail(code, messageVi) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n    },\n  }];\n}\n\nfunction isValidCalendarDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nlet asOfDate;\nif (payload.as_of_date !== undefined && payload.as_of_date !== null && String(payload.as_of_date).trim() !== '') {\n  const d = String(payload.as_of_date).trim();\n  if (!isValidCalendarDate(d)) {\n    return fail('INVALID_AS_OF_DATE', 'Ngày tra cứu as_of_date phải là ngày lịch hợp lệ YYYY-MM-DD.');\n  }\n  asOfDate = d;\n}\n\nconst rawCode = payload.code_or_slug ?? payload.procedure_code ?? payload.codeOrSlug;\nconst hasCode = rawCode !== undefined && rawCode !== null && String(rawCode).trim() !== '';\n\nif (hasCode) {\n  let codeStr = '';\n  if (typeof rawCode === 'number') {\n    if (!Number.isFinite(rawCode) || rawCode <= 0 || Number.isInteger(rawCode) || rawCode >= 100) {\n      return fail('INVALID_PROCEDURE_CODE', 'Mã TTHC dạng số không hợp lệ. Vui lòng truyền dạng chuỗi (vd: \"1.000120\").');\n    }\n    codeStr = rawCode.toFixed(6);\n  } else {\n    codeStr = String(rawCode).trim();\n  }\n  if (CONTROL_RE.test(codeStr) || !CODE_OR_SLUG_RE.test(codeStr)) {\n    return fail('INVALID_PROCEDURE_CODE', 'Mã TTHC (code_or_slug) không hợp lệ. Chỉ chấp nhận 1..200 ký tự ASCII [A-Za-z0-9._-] và không chứa \"..\".');\n  }\n  const detailQuery = {};\n  if (asOfDate) detailQuery.as_of_date = asOfDate;\n  return [{\n    json: {\n      valid_input: true,\n      mode: 'detail',\n      code_or_slug: codeStr,\n      detail_query: detailQuery,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n    },\n  }];\n}\n\nconst searchQuery = {};\nif (payload.q !== undefined && payload.q !== null) {\n  const qStr = String(payload.q);\n  if (CONTROL_RE.test(qStr)) return fail('INVALID_TTHC_QUERY', 'Từ khóa q chứa ký tự điều khiển không hợp lệ.');\n  const trimmedQ = qStr.trim();\n  if (trimmedQ.length > 200) return fail('TTHC_QUERY_TOO_LONG', 'Từ khóa q tối đa 200 ký tự.');\n  if (trimmedQ.length > 0) searchQuery.q = trimmedQ;\n}\nif (payload.level !== undefined && payload.level !== null && String(payload.level).trim() !== '') {\n  const lv = String(payload.level).trim().toLowerCase();\n  if (!PROCEDURE_LEVELS.has(lv)) return fail('INVALID_TTHC_LEVEL', 'Cấp thực hiện level chỉ chấp nhận ministry, province hoặc ward.');\n  searchQuery.level = lv;\n}\nif (payload.agency_code !== undefined && payload.agency_code !== null && String(payload.agency_code).trim() !== '') {\n  const ac = String(payload.agency_code).trim();\n  if (CONTROL_RE.test(ac) || ac.length > 64) return fail('INVALID_AGENCY_CODE', 'Mã cơ quan agency_code tối đa 64 ký tự và không chứa ký tự điều khiển.');\n  searchQuery.agency_code = ac;\n}\nif (payload.category !== undefined && payload.category !== null && String(payload.category).trim() !== '') {\n  const cat = String(payload.category).trim();\n  if (CONTROL_RE.test(cat) || cat.length > 200) return fail('INVALID_CATEGORY', 'Lĩnh vực category tối đa 200 ký tự và không chứa ký tự điều khiển.');\n  searchQuery.category = cat;\n}\nif (payload.full_process !== undefined && payload.full_process !== null && String(payload.full_process).trim() !== '') {\n  const fp = String(payload.full_process).trim().toLowerCase();\n  if (fp === 'true' || fp === '1') searchQuery.full_process = 'true';\n  else if (fp === 'false' || fp === '0') searchQuery.full_process = 'false';\n  else return fail('INVALID_FULL_PROCESS', 'Tham số full_process chỉ chấp nhận true hoặc false.');\n}\nif (payload.page_size !== undefined && payload.page_size !== null && String(payload.page_size).trim() !== '') {\n  const ps = Number(payload.page_size);\n  if (!Number.isInteger(ps) || ps < 1 || ps > 50) return fail('INVALID_PAGE_SIZE', 'page_size phải là số nguyên từ 1 đến 50.');\n  searchQuery.page_size = ps;\n} else {\n  searchQuery.page_size = 10;\n}\n\nif (!searchQuery.q && !searchQuery.level && !searchQuery.agency_code && !searchQuery.category && searchQuery.full_process === undefined) {\n  return fail('MISSING_TTHC_INPUT', 'Vui lòng cung cấp code_or_slug (xem chi tiết & kiểm toán drift) hoặc ít nhất một bộ lọc (q, level, agency_code, category, full_process).');\n}\n\nreturn [{\n  json: {\n    valid_input: true,\n    mode: 'search',\n    code_or_slug: null,\n    search_query: searchQuery,\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n  },\n}];"
+      },
+      "id": "80000000-0000-4000-8000-000000000003",
+      "name": "Validate TTHC Input & Route Mode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-tthc-valid-input",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "80000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Invalid TTHC Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        940,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-tthc-detail",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "detail",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80000000-0000-4000-8000-000000000006",
+      "name": "IF Procedure Detail Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        940,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/procedures/{{ $json.code_or_slug }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($json.detail_query || {}) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "80000000-0000-4000-8000-000000000007",
+      "name": "Get Procedure Detail (GET /procedures/{codeOrSlug})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/procedures",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($json.search_query || {}) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "80000000-0000-4000-8000-000000000008",
+      "name": "Search Procedures (GET /procedures)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        340
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal advice, not tax advice, and not professional advice. Verify Administrative Procedure (TTHC) dossier requirements, fees, and linked legal-basis updates directly on Vietnam National Public Service Portal (https://dichvucong.gov.vn/) or with the competent authority before submission.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu thành phần hồ sơ TTHC, phí/lệ phí và hiệu lực văn bản căn cứ trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan có thẩm quyền trước khi nộp hồ sơ.';\n\nfunction redactSecrets(text) {\n  return String(text || '')\n    .replace(/\\bBearer\\s+[A-Za-z0-9._~+/=-]{6,}\\b/gi, 'Bearer [REDACTED]')\n    .replace(/\\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_-]{4,}\\b/g, '[REDACTED_DOS_KEY]');\n}\n\nfunction sanitizeDvcqgUrl(rawUrl) {\n  if (typeof rawUrl !== 'string') return '';\n  const trimmed = rawUrl.trim();\n  if (!trimmed || trimmed.length > 2048 || /[\\x00-\\x1f\\x7f\\s]/.test(trimmed)) return '';\n  const m = trimmed.match(/^https:\\/\\/([^/?#\\\\]+)((?:\\/[^?#\\\\]*)?(?:\\?[^#\\\\]*)?(?:#[^\\\\]*)?)$/i);\n  if (!m) return '';\n  const authority = m[1];\n  const rest = m[2] || '/';\n  if (authority.indexOf('@') !== -1) return '';\n  let hostPart = authority;\n  const colonIdx = authority.indexOf(':');\n  if (colonIdx !== -1) {\n    if (authority.slice(colonIdx + 1) !== '443') return '';\n    hostPart = authority.slice(0, colonIdx);\n  }\n  if (hostPart.toLowerCase() !== 'dichvucong.gov.vn') return '';\n  return 'https://dichvucong.gov.vn' + (rest.charAt(0) === '/' ? rest : '/' + rest);\n}\n\nconst ctx = $('Validate TTHC Input & Route Mode').first()?.json ?? {};\nconst rawResp = $input.first()?.json ?? {};\nconst hasFullResp = typeof rawResp.statusCode === 'number';\nconst statusCode = hasFullResp ? rawResp.statusCode : (rawResp.error ? 502 : 200);\nconst body = hasFullResp ? rawResp.body : rawResp;\nconst isNon2xx = statusCode < 200 || statusCode >= 300;\n\nif (isNon2xx || !body || typeof body !== 'object' || body.error) {\n  const reason = isNon2xx ? `upstream_http_${statusCode}` : redactSecrets(body?.error?.code || 'upstream_error');\n  return [{\n    json: {\n      ok: false,\n      mode: ctx.mode || 'unknown',\n      upstream_status: statusCode,\n      has_drift_alert: false,\n      human_review_required: true,\n      error_code: reason,\n      summary_vi: `⚠️ Không thể tra cứu Thủ tục hành chính / kiểm toán drift (${reason}). Vui lòng kiểm tra trực tiếp trên https://dichvucong.gov.vn/.`,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    },\n  }];\n}\n\nlet rejectedNonDvcqgUrls = 0;\nif (ctx.mode === 'detail') {\n  if (typeof body.procedure_code !== 'string' || !body.procedure_code.trim()) {\n    return [{\n      json: {\n        ok: false,\n        mode: 'detail',\n        upstream_status: 502,\n        has_drift_alert: false,\n        human_review_required: true,\n        error_code: 'UPSTREAM_MALFORMED_RESPONSE',\n        summary_vi: '⚠️ Phản hồi /procedures/{codeOrSlug} không hợp lệ (thiếu procedure_code). Vui lòng kiểm tra trực tiếp trên https://dichvucong.gov.vn/.',\n        disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      },\n    }];\n  }\n  const rawUrl = typeof body.source_url === 'string' ? body.source_url : '';\n  const verifiedUrl = sanitizeDvcqgUrl(rawUrl);\n  if (rawUrl && !verifiedUrl) rejectedNonDvcqgUrls += 1;\n\n  const legalBases = Array.isArray(body.legal_bases) ? body.legal_bases : [];\n  const driftedBases = legalBases.filter((lb) => lb && lb.drift_alert === true).map((lb) => ({\n    doc_number: lb.doc_number || lb.raw_code || '',\n    doc_uri: lb.doc_uri || null,\n    drift_severity: lb.drift_severity || null,\n    drift_message: lb.drift_message || null,\n  }));\n  const hasDrift = Boolean(body.has_drift_alert) || driftedBases.length > 0;\n\n  const lines = [\n    `${hasDrift ? '🚨 CẢNH BÁO BIẾN ĐỘNG CĂN CỨ PHÁP LÝ TTHC' : '✅ TTHC ỔN ĐỊNH'}: ${body.procedure_code} — ${body.name || ''}`,\n    `• Cơ quan ban hành: ${body.promulgating_agency_name || body.promulgating_agency_code || 'N/A'}`,\n    `• Mốc ngày kiểm tra: ${body.as_of_date || 'N/A'} | Căn cứ liên kết: ${body.linked_legal_basis_count ?? 0}/${body.legal_basis_count ?? legalBases.length}`,\n  ];\n  if (driftedBases.length > 0) {\n    lines.push(`• Số căn cứ biến động (drift): ${driftedBases.length}`);\n    for (const db of driftedBases.slice(0, 5)) {\n      lines.push(`  - ${db.doc_number} [${db.drift_severity || 'review'}]${db.doc_uri ? ` (${db.doc_uri})` : ''}${db.drift_message ? `: ${db.drift_message}` : ''}`);\n    }\n  }\n  if (verifiedUrl) lines.push(`• Nguồn DVCQG: ${verifiedUrl}`);\n  lines.push(`• Lưu ý (VI): ${DISCLAIMER_VI}`);\n  lines.push(`• Disclaimer (EN): ${DISCLAIMER_EN}`);\n\n  return [{\n    json: {\n      ok: true,\n      mode: 'detail',\n      upstream_status: statusCode,\n      procedure_code: body.procedure_code,\n      name: body.name || '',\n      has_drift_alert: hasDrift,\n      drift_count: driftedBases.length,\n      drifted_legal_bases: driftedBases,\n      source_url: verifiedUrl,\n      rejected_non_dvcqg_urls: rejectedNonDvcqgUrls,\n      human_review_required: true,\n      summary_vi: lines.join('\\n'),\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    },\n  }];\n}\n\nif (!Array.isArray(body.items)) {\n  return [{\n    json: {\n      ok: false,\n      mode: 'search',\n      upstream_status: 502,\n      has_drift_alert: false,\n      human_review_required: true,\n      error_code: 'UPSTREAM_MALFORMED_RESPONSE',\n      summary_vi: '⚠️ Phản hồi /procedures không hợp lệ (thiếu mảng items). Vui lòng kiểm tra trực tiếp trên https://dichvucong.gov.vn/.',\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    },\n  }];\n}\nconst rawItems = body.items;\nconst safeItems = rawItems.map((it) => {\n  const rawUrl = typeof it?.source_url === 'string' ? it.source_url : '';\n  const verifiedUrl = sanitizeDvcqgUrl(rawUrl);\n  if (rawUrl && !verifiedUrl) rejectedNonDvcqgUrls += 1;\n  return {\n    procedure_code: it?.procedure_code || '',\n    name: it?.name || '',\n    has_drift_alert: Boolean(it?.has_drift_alert),\n    source_url: verifiedUrl,\n  };\n});\nconst driftedItems = safeItems.filter((it) => it.has_drift_alert);\nconst hasDrift = driftedItems.length > 0;\nconst totalItems = body.pagination?.total_items ?? safeItems.length;\n\nconst summaryVi = [\n  `🔎 KẾT QUẢ TRA CỨU TTHC: tìm thấy ${totalItems} thủ tục (${driftedItems.length} thủ tục có cảnh báo drift trong trang này).`,\n  ...safeItems.slice(0, 5).map((it, idx) => `  [${idx + 1}] ${it.procedure_code} — ${it.name} (${it.has_drift_alert ? 'CẢNH BÁO DRIFT' : 'Ổn định'})`),\n  `• Lưu ý (VI): ${DISCLAIMER_VI}`,\n  `• Disclaimer (EN): ${DISCLAIMER_EN}`,\n].join('\\n');\n\nreturn [{\n  json: {\n    ok: true,\n    mode: 'search',\n    upstream_status: statusCode,\n    total_items: totalItems,\n    has_drift_alert: hasDrift,\n    drift_count: driftedItems.length,\n    items: safeItems,\n    rejected_non_dvcqg_urls: rejectedNonDvcqgUrls,\n    human_review_required: true,\n    summary_vi: summaryVi,\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n  },\n}];"
+      },
+      "id": "80000000-0000-4000-8000-000000000009",
+      "name": "Audit TTHC Legal-Basis Drift & Format Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status === 400 ? 400 : ($json.upstream_status === 404 ? 404 : 502)) }}"
+        }
+      },
+      "id": "80000000-0000-4000-8000-000000000010",
+      "name": "Respond TTHC Drift Audit Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-tthc-drift-alert",
+              "leftValue": "={{ $json.has_drift_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80000000-0000-4000-8000-000000000011",
+      "name": "IF Legal-Basis Drift Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary_vi }) }}",
+        "options": {}
+      },
+      "id": "80000000-0000-4000-8000-000000000012",
+      "name": "Compliance Slack Drift Alert (Disabled Placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2260,
+        160
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate TTHC Input & Route Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compliance / Ops TTHC Audit Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate TTHC Input & Route Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate TTHC Input & Route Mode": {
+      "main": [
+        [
+          {
+            "node": "IF Valid Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [
+          {
+            "node": "IF Procedure Detail Mode",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Invalid TTHC Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Procedure Detail Mode": {
+      "main": [
+        [
+          {
+            "node": "Get Procedure Detail (GET /procedures/{codeOrSlug})",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Procedures (GET /procedures)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Procedure Detail (GET /procedures/{codeOrSlug})": {
+      "main": [
+        [
+          {
+            "node": "Audit TTHC Legal-Basis Drift & Format Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Procedures (GET /procedures)": {
+      "main": [
+        [
+          {
+            "node": "Audit TTHC Legal-Basis Drift & Format Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit TTHC Legal-Basis Drift & Format Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond TTHC Drift Audit Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond TTHC Drift Audit Result": {
+      "main": [
+        [
+          {
+            "node": "IF Legal-Basis Drift Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Legal-Basis Drift Alert": {
+      "main": [
+        [
+          {
+            "node": "Compliance Slack Drift Alert (Disabled Placeholder)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "80000000-0000-4000-8000-000000000099",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "dos-law"
+    },
+    {
+      "name": "tthc"
+    },
+    {
+      "name": "procedures"
+    },
+    {
+      "name": "drift-alert"
+    },
+    {
+      "name": "webhook"
+    }
+  ]
+}

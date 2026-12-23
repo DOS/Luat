@@ -182,8 +182,8 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const result = verifyCollections({ repoRoot: REPO_ROOT });
     assert.equal(result.ok, true, `verifyCollections failed: ${result.errors.join("; ")}`);
     assert.equal(result.operationCount, 38);
-    assert.equal(result.scenarioCount, 6);
-    assert.equal(result.scenarioRequestCount, 24);
+    assert.equal(result.scenarioCount, 7);
+    assert.equal(result.scenarioRequestCount, 28);
   });
 
   it("preserves all 6 domain folders and 38 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
@@ -247,11 +247,11 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.ok(brunoDocx.includes(`Accept: ${expectedDocxAccept}`));
   });
 
-  it("includes all 6 ordered scenario folders and 24 equivalent requests across Postman, Insomnia, and Bruno", () => {
+  it("includes all 7 ordered scenario folders and 28 equivalent requests across Postman, Insomnia, and Bruno", () => {
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const postmanScenariosRoot = postman.item.find((f) => f.name === SCENARIOS_GROUP.name);
     assert.ok(postmanScenariosRoot, "Postman collection missing Scenarios folder");
-    assert.equal(postmanScenariosRoot.item.length, 6);
+    assert.equal(postmanScenariosRoot.item.length, 7);
 
     const insomnia = JSON.parse(readFileSync(INSOMNIA_PATH, "utf8"));
     const workspace = insomnia.resources.find((r) => r._type === "workspace");
@@ -265,7 +265,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const insomniaScenarioGroups = insomnia.resources
       .filter((r) => r._type === "request_group" && r.parentId === insomniaScenariosRoot._id)
       .sort((a, b) => a.metaSortKey - b.metaSortKey);
-    assert.equal(insomniaScenarioGroups.length, 6);
+    assert.equal(insomniaScenarioGroups.length, 7);
 
     const brunoScenariosRoot = join(BRUNO_ROOT, SCENARIOS_GROUP.key);
     assert.ok(
@@ -325,6 +325,15 @@ describe("collections scenario packs & OpenAPI parity", () => {
           ["GET", "/hs-codes"],
           ["GET", "/hs-codes/:code"],
           ["POST", "/hs-codes/calculate"],
+          ["POST", "/citations/verify"],
+        ],
+      },
+      {
+        label: "Thủ tục hành chính TTHC",
+        steps: [
+          ["GET", "/procedures"],
+          ["GET", "/procedures/:codeOrSlug"],
+          ["POST", "/effectiveness"],
           ["POST", "/citations/verify"],
         ],
       },
@@ -397,7 +406,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     });
 
     // Domain-specific workflow assertions (using Postman parsed payloads; cross-client parity already proven)
-    const [s1, s2, s3, s4, _s5, s6] = postmanScenariosRoot.item.map((folder) =>
+    const [s1, s2, s3, s4, _s5, s6, s7] = postmanScenariosRoot.item.map((folder) =>
       folder.item.map(normalizePostmanRequest)
     );
 
@@ -456,6 +465,20 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.equal(s6[2].body.as_of, "2026-01-01");
     assert.equal(s6[3].body.cited_doc_number, "26/2023/NĐ-CP");
     assert.equal(s6[3].body.as_of_date, "2026-01-01");
+
+    // Scenario 7: Administrative Procedures & Legal-Basis Drift Audit (TTHC)
+    assert.equal(s7[0].enabledQuery.q, "đăng ký doanh nghiệp");
+    assert.equal(s7[0].enabledQuery.level, "province");
+    assert.equal(s7[0].enabledQuery.page, "1");
+    assert.equal(s7[0].enabledQuery.page_size, "10");
+    assert.equal(s7[1].pathParams.codeOrSlug, "1.000123");
+    assert.equal(s7[1].enabledQuery.as_of_date, "2026-01-01");
+    assert.equal(CANONICAL_URI_RE.test(s7[2].body.doc_uri_or_node_uri), true);
+    assert.equal(s7[2].body.doc_uri_or_node_uri, "vn/luat/2020/59-2020-qh14");
+    assert.equal(s7[2].body.as_of_date, "2026-01-01");
+    assert.equal(s7[3].body.cited_doc_number, "59/2020/QH14");
+    assert.equal(s7[3].body.cited_article, "Điều 26");
+    assert.equal(s7[3].body.as_of_date, "2026-01-01");
 
     // Verify Scenario 4 subscription_id variable chaining & default UUID across all 3 clients
     const pmVars = Object.fromEntries(postman.variable.map((v) => [v.key, v.value]));
@@ -543,6 +566,8 @@ describe("collections scenario packs & OpenAPI parity", () => {
         "Lao động & BHXH",
         "Theo dõi biến động pháp luật",
         "https://example.com/webhooks/dos-law",
+        "Thủ tục hành chính TTHC",
+        "https://dichvucong.gov.vn/",
       ]) {
         assert.ok(doc.includes(marker), `README missing scenario marker '${marker}'`);
       }

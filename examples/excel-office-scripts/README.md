@@ -10,7 +10,7 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 
 | File / Workflow | Endpoint | What It Does |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, `traCuuHopDongMau`, `traCuuMaHs`, `chiTietMaHs`, `tinhThueNhapKhauHs`, and `lookupHsTariffBatch`. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, `traCuuHopDongMau`, `traCuuMaHs`, `chiTietMaHs`, `tinhThueNhapKhauHs`, `lookupHsTariffBatch`, `traCuuThuTucHanhChinh`, `chiTietThuTucHanhChinh`, and `lookupProceduresBatch`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Zero-dependency Node.js mirror used for offline unit & loopback HTTP verification (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Actions in `dos-law-excel.osts`
@@ -30,6 +30,9 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 | `hs_detail` *(Excel interactive)* | `chiTietMaHs` | `GET /v1/law/hs-codes/{code}` | Fetches full HS code detail and active MFN/FTA/VAT/SCT tariff rates with C/O form metadata (strictly validated via `normalizeHsCodeInput`). |
 | `hs_calculate` *(Excel interactive)* | `tinhThueNhapKhauHs` | `POST /v1/law/hs-codes/calculate` | Deterministic import duty, SCT, VAT, total tax, and VND landed-cost estimator (strictly requires `exchange_rate_vnd > 0` when `currency="USD"`). |
 | `hs_tariff_batch` *(Excel interactive)* | `lookupHsTariffBatch` | `/hs-codes`, `/hs-codes/{code}`, or `/hs-codes/calculate` per row | Batch HS lookup & landed-cost calculator over the active Excel Table (auto-detects `CIF`, `Currency`, `Exchange Rate`, `Regime` columns). |
+| `procedures_search` *(Excel interactive)* | `traCuuThuTucHanhChinh` | `GET /v1/law/procedures` | Searches Vietnam Administrative Procedures (TTHC) from DVCQG (`https://dichvucong.gov.vn/`) with drift indicators. |
+| `procedure_detail` *(Excel interactive)* | `chiTietThuTucHanhChinh` | `GET /v1/law/procedures/{codeOrSlug}` | Fetches full TTHC detail, dossier counts, and point-in-time legal-basis drift alerts (`as_of_date`). |
+| `procedures_batch` *(Excel interactive)* | `lookupProceduresBatch` | `/procedures` or `/procedures/{codeOrSlug}` per row | Batch TTHC lookup & legal-basis drift audit over the active Excel Table with `https://dichvucong.gov.vn/` URL allowlist. |
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Always verify HS classification, C/O eligibility, and customs declarations with a licensed customs broker or Vietnamese customs authorities.
 

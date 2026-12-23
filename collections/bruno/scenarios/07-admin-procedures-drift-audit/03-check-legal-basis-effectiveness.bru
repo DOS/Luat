@@ -1,0 +1,36 @@
+meta {
+  name: 03. Check Linked Legal Basis Effectiveness (59/2020/QH14)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/effectiveness
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri_or_node_uri": "vn/luat/2020/59-2020-qh14",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 3/4 (Thủ tục hành chính TTHC): Deterministically verify point-in-time effectiveness of the linked statutory legal basis (Law on Enterprises 59/2020/QH14, vn/luat/2020/59-2020-qh14) as of 2026-01-01 to confirm or investigate drift alerts.
+
+  Deterministic point-in-time legal effectiveness check
+
+  Operation ID: checkEffectiveness
+  Access: Free & Paid tiers
+}

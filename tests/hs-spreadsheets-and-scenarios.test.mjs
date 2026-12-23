@@ -10,13 +10,18 @@ import vm from "node:vm";
 import {
   buildHsTariffCalculatePayload,
   chiTietMaHs,
+  chiTietThuTucHanhChinh,
   HS_TARIFF_CURRENCIES,
   HS_TARIFF_REGIMES,
   lookupHsTariffBatch,
+  lookupProceduresBatch,
   NON_ADVICE_DISCLAIMER,
   normalizeHsCodeInput,
+  normalizeProcedureCodeOrSlug,
+  sanitizeDvcqgSourceUrl,
   tinhThueNhapKhauHs,
   traCuuMaHs,
+  traCuuThuTucHanhChinh,
 } from "../examples/excel-office-scripts/dos-law-excel-core.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -127,6 +132,7 @@ function createGoogleSheetsSandbox(fetchImpl) {
 
 function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 0) {
   const grid = [headers.slice(), ...dataRows.map((r) => r.slice())];
+  const numberFormats = [];
   const ensureCell = (r, c) => {
     while (grid.length <= r) grid.push([]);
     while (grid[r].length <= c) grid[r].push("");
@@ -136,6 +142,9 @@ function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 
     getColumnIndex: () => c0,
     getRowCount: () => rCount,
     getColumnCount: () => cCount,
+    setNumberFormat: (fmt) => {
+      numberFormats.push({ r0, c0, rCount, cCount, fmt });
+    },
     getTexts: () => {
       const out = [];
       for (let r = 0; r < rCount; r += 1) {
@@ -207,11 +216,12 @@ function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 
       getRowIndex: () => activeCellRow,
       getColumnIndex: () => activeCellCol,
       getText: () => String(grid[activeCellRow]?.[activeCellCol] ?? ""),
+      getValue: () => grid[activeCellRow]?.[activeCellCol],
       getWorksheet: () => sheet,
     }),
   };
 
-  return { workbook, grid };
+  return { workbook, grid, numberFormats };
 }
 
 describe("Scenario 6 — Import/Export HS Code & FTA Tariff Comparison across Postman, Insomnia & Bruno", () => {
@@ -219,7 +229,7 @@ describe("Scenario 6 — Import/Export HS Code & FTA Tariff Comparison across Po
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const pmScenarios = postman.item.find((f) => f.name === "Scenarios");
     assert.ok(pmScenarios, "Postman missing Scenarios folder");
-    assert.equal(pmScenarios.item.length, 6);
+    assert.equal(pmScenarios.item.length, 7);
     const pmS6 = pmScenarios.item[5];
     assert.ok(pmS6.name.includes("Import/Export HS Code & FTA Tariff Comparison"));
     assert.ok(pmS6.description.includes(DISCLAIMER_TEXT));
@@ -1150,5 +1160,369 @@ describe("Excel Office Scripts HS/FTA tariff core & .osts execution", () => {
     assert.equal(rlWb.grid[3][1], "preserved-uri-3");
     assert.equal(rlWb.grid[3][2], "preserved-status-3");
     assert.equal(rlWb.grid[3][5], "preserved-note-3");
+  });
+});
+
+describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures helpers", () => {
+  it("validates Google Sheets DOS_LAW_PROCEDURES & DOS_LAW_PROCEDURE_DETAIL with DVCQG URL allowlist and drift alerts", () => {
+    const { sandbox, fetchCalls } = createGoogleSheetsSandbox((url) => {
+      if (url.includes("/procedures/1.000123")) {
+        return {
+          getResponseCode: () => 200,
+          getAllHeaders: () => ({}),
+          getContentText: () =>
+            JSON.stringify({
+              procedure_code: "1.000123",
+              slug: "dang-ky-thanh-lap-doanh-nghiep",
+              name: "=Đăng ký thành lập doanh nghiệp",
+              promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+              executing_agencies: "Sở Kế hoạch và Đầu tư",
+              is_province: true,
+              is_full_process: true,
+              as_of_date: "2026-01-01",
+              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+              legal_basis_count: 2,
+              linked_legal_basis_count: 2,
+              has_drift_alert: true,
+              execution_methods: [
+                {
+                  submission_method: "Trực tuyến",
+                  processing_time: 3,
+                  processing_time_unit: "Ngày làm việc",
+                  fees: [{ value: 50000, currency_name: "VND" }],
+                },
+              ],
+              execution_cases: [
+                {
+                  name: "Hồ sơ đăng ký",
+                  profile_components: [{ name: "Giấy đề nghị đăng ký doanh nghiệp", required: true }],
+                },
+              ],
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                  drift_alert: true,
+                  drift_severity: "amended",
+                  drift_message: "Đã được sửa đổi một phần",
+                },
+              ],
+              attachments: [{ id: "att-1", file_name: "mau-01.docx" }],
+            }),
+        };
+      }
+      if (url.includes("/procedures?")) {
+        return {
+          getResponseCode: () => 200,
+          getAllHeaders: () => ({}),
+          getContentText: () =>
+            JSON.stringify({
+              items: [
+                {
+                  procedure_code: "1.000123",
+                  name: "Đăng ký doanh nghiệp",
+                  promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                  is_province: true,
+                  is_full_process: true,
+                  legal_basis_count: 2,
+                  linked_legal_basis_count: 2,
+                  has_drift_alert: true,
+                  source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+                },
+                {
+                  procedure_code: "2.000999",
+                  name: "Thủ tục URL giả mạo",
+                  promulgating_agency_name: "Cơ quan X",
+                  is_ministry: true,
+                  is_full_process: false,
+                  legal_basis_count: 1,
+                  linked_legal_basis_count: 1,
+                  has_drift_alert: false,
+                  source_url: "https://evil.example.com/fake-dvcqg",
+                },
+              ],
+            }),
+        };
+      }
+      return { getResponseCode: () => 404, getAllHeaders: () => ({}), getContentText: () => "{}" };
+    });
+
+    // Reject path traversal and invalid codes; preserve trailing zero for numeric 1.00012 -> 1.000120
+    assert.equal(sandbox.normalizeProcedureCodeOrSlug("../etc/passwd").ok, false);
+    assert.equal(sandbox.normalizeProcedureCodeOrSlug("1.000123/../../x").ok, false);
+    assert.equal(sandbox.normalizeProcedureCodeOrSlug("2.002043.H26").ok, true);
+    assert.deepEqual({ ...sandbox.normalizeProcedureCodeOrSlug(1.00012) }, { ok: true, value: "1.000120" });
+    assert.equal(sandbox.normalizeProcedureCodeOrSlug(1).ok, false);
+
+    const searchRows = sandbox.DOS_LAW_PROCEDURES("đăng ký doanh nghiệp", "province", "", "", true, 10);
+    assert.ok(Array.isArray(searchRows));
+    assert.equal(searchRows[1][0], "1.000123");
+    assert.ok(searchRows[1][6].includes("CẢNH BÁO BIẾN ĐỘNG"));
+    assert.ok(searchRows[1][7].startsWith("https://dichvucong.gov.vn/"));
+    // Non-DVCQG URL must be stripped
+    assert.equal(searchRows[2][7], "");
+    assert.ok(searchRows[searchRows.length - 1][1].includes(DISCLAIMER_TEXT));
+
+    const detailRows = sandbox.DOS_LAW_PROCEDURE_DETAIL("1.000123", "2026-01-01");
+    assert.ok(Array.isArray(detailRows));
+    // Formula injection neutralized
+    assert.equal(detailRows[2][1], "'=Đăng ký thành lập doanh nghiệp");
+    assert.ok(detailRows.some((r) => r[0].includes("Drift") && r[1].includes("CẢNH BÁO BIẾN ĐỘNG")));
+    assert.ok(detailRows.some((r) => r[0].includes("DVCQG") && r[1].startsWith("https://dichvucong.gov.vn/")));
+    assert.ok(detailRows[detailRows.length - 1][1].includes(DISCLAIMER_TEXT));
+    assert.equal(fetchCalls.length, 2);
+  });
+
+  it("executes Excel core traCuuThuTucHanhChinh, chiTietThuTucHanhChinh, and lookupProceduresBatch over loopback HTTP", async () => {
+    assert.equal(normalizeProcedureCodeOrSlug("1.000123").ok, true);
+    assert.deepEqual(normalizeProcedureCodeOrSlug(1.00012), { ok: true, value: "1.000120" });
+    assert.equal(normalizeProcedureCodeOrSlug("../bad").ok, false);
+    assert.equal(sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home"), "https://dichvucong.gov.vn/p/home");
+    assert.equal(sanitizeDvcqgSourceUrl("https://evil.example.com/p/home"), "");
+    assert.equal(sanitizeDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), "");
+
+    const srv = await startLoopbackServer((req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      if (url.pathname === "/v1/law/procedures/1.000123" || url.pathname === "/v1/law/procedures/1.000120") {
+        const matchedCode = url.pathname.split("/").pop();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            procedure_code: matchedCode,
+            slug: "dang-ky-doanh-nghiep",
+            name: "Đăng ký doanh nghiệp",
+            as_of_date: "2026-01-01",
+            has_drift_alert: true,
+            source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${matchedCode}`,
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            execution_cases: [{ name: "Default", profile_components: [{ name: "Đơn đăng ký", required: true }] }],
+            attachments: [],
+            legal_bases: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                drift_alert: true,
+                drift_severity: "expired",
+                drift_message: "Văn bản đã hết hiệu lực",
+              },
+            ],
+          })
+        );
+        return;
+      }
+      if (url.pathname === "/v1/law/procedures") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                procedure_code: "1.000123",
+                slug: "dang-ky-doanh-nghiep",
+                name: "Đăng ký doanh nghiệp",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                is_full_process: true,
+                legal_basis_count: 1,
+                linked_legal_basis_count: 1,
+                has_drift_alert: false,
+                source_url: "https://dichvucong.gov.vn/p/home/1.000123",
+              },
+              {
+                procedure_code: "1.000456",
+                slug: "thay-doi-noi-dung-dang-ky-doanh-nghiep",
+                name: "Thay đổi nội dung đăng ký doanh nghiệp",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                is_full_process: true,
+                legal_basis_count: 2,
+                linked_legal_basis_count: 2,
+                has_drift_alert: true,
+                source_url: "https://dichvucong.gov.vn/p/home/1.000456",
+              },
+            ],
+            pagination: { page: 1, page_size: 10, total_items: 2, total_pages: 1 },
+          })
+        );
+        return;
+      }
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "NOT_FOUND" } }));
+    });
+
+    try {
+      const searchRes = await traCuuThuTucHanhChinh({
+        query: "đăng ký doanh nghiệp",
+        level: "province",
+        apiKey: "test-key-123",
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(searchRes.ok, true);
+      assert.equal(searchRes.procedureCode, "1.000123");
+      assert.equal(searchRes.hasDriftAlert, true);
+      assert.equal(searchRes.driftCount, 1);
+      assert.equal(searchRes.statusVi, "CẢNH BÁO BIẾN ĐỘNG (1/2 TTHC)");
+      assert.ok(searchRes.notes.includes("1.000456"));
+      assert.equal(searchRes.sourceUrl, "https://dichvucong.gov.vn/p/home/1.000123");
+      assert.equal(searchRes.disclaimer, NON_ADVICE_DISCLAIMER);
+
+      const detailRes = await chiTietThuTucHanhChinh({
+        codeOrSlug: "1.000123",
+        asOfDate: "2026-01-01",
+        apiKey: "test-key-123",
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(detailRes.ok, true);
+      assert.equal(detailRes.hasDriftAlert, true);
+      assert.equal(detailRes.driftCount, 1);
+      assert.ok(detailRes.notes.includes("Hết hiệu lực"));
+
+      const batchRes = await lookupProceduresBatch(
+        [
+          { procedureCode: 1.00012, asOfDate: "2026-01-01" },
+          { procedureCode: 1, asOfDate: "2026-01-01" },
+          { query: "đăng ký doanh nghiệp", level: "province" },
+          {},
+        ],
+        { apiKey: "test-key-123", baseUrl: srv.baseUrl }
+      );
+      assert.equal(batchRes.length, 4);
+      assert.equal(batchRes[0].ok, true);
+      assert.equal(batchRes[0].procedureCode, "1.000120");
+      assert.equal(batchRes[0].hasDriftAlert, true);
+      assert.equal(batchRes[1].ok, false);
+      assert.equal(batchRes[2].ok, true);
+      assert.equal(batchRes[2].procedureCode, "1.000123");
+      assert.equal(batchRes[3].skipped, true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("executes dos-law-excel.osts procedures_batch action directly via stripTypeScriptTypes", async () => {
+    const ostsSource = readFileSync(join(EXCEL_DIR, "dos-law-excel.osts"), "utf8");
+    const jsCode = stripTypeScriptTypes(ostsSource);
+    const requestedUrls = [];
+    const sandbox = vm.createContext({
+      fetch: async (url) => {
+        requestedUrls.push(String(url));
+        if (String(url).includes("/procedures/1.000120")) {
+          return {
+            status: 200,
+            headers: { get: () => null },
+            text: async () =>
+              JSON.stringify({
+                procedure_code: "1.000120",
+                name: "Đăng ký doanh nghiệp",
+                as_of_date: "2026-01-01",
+                has_drift_alert: true,
+                source_url: "https://dichvucong.gov.vn/p/home/1.000120",
+                legal_basis_count: 1,
+                linked_legal_basis_count: 1,
+                legal_bases: [
+                  {
+                    doc_number: "01/2021/NĐ-CP",
+                    doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                    drift_alert: true,
+                    drift_severity: "amended",
+                  },
+                ],
+              }),
+          };
+        }
+        return {
+          status: 200,
+          headers: { get: () => null },
+          text: async () =>
+            JSON.stringify({
+              items: [
+                {
+                  procedure_code: "2.002043.H26",
+                  name: "Cấp đổi thẻ CCCD",
+                  has_drift_alert: false,
+                  legal_basis_count: 2,
+                  linked_legal_basis_count: 2,
+                  source_url: "https://dichvucong.gov.vn/p/home/2.002043.H26",
+                },
+              ],
+            }),
+        };
+      },
+      URL,
+      Intl,
+      RegExp,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      JSON,
+      Promise,
+      Math,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(jsCode, sandbox);
+
+    // Table with ["STT", "Mã TTHC", "Ngày tra cứu"]: must NOT use STT col 0, must pad numeric 1.00012 -> 1.000120,
+    // and must route single-word keyword "CCCD" to search (/procedures?...) rather than detail.
+    const wb = makeMockWorkbook(
+      ["STT", "Mã TTHC", "Ngày tra cứu"],
+      [
+        [1, 1.00012, "2026-01-01"],
+        [2, "CCCD", "2026-01-01"],
+      ]
+    );
+    const res = await sandbox.main(wb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
+    assert.equal(res.ok, true);
+    assert.equal(res.action, "procedures_batch");
+    assert.equal(res.processedRows, 2);
+    assert.equal(res.succeededRows, 2);
+    assert.ok(res.message.includes(DISCLAIMER_TEXT));
+    assert.ok(requestedUrls[0].includes("/procedures/1.000120"), `Expected 1.000120 detail call, got ${requestedUrls[0]}`);
+    assert.ok(requestedUrls[1].includes("/procedures?") && requestedUrls[1].includes("q=CCCD"), `Expected CCCD search call, got ${requestedUrls[1]}`);
+    assert.equal(wb.grid[1][3], "1.000120");
+    assert.ok(wb.grid[1][4].includes("CẢNH BÁO BIẾN ĐỘNG"));
+    assert.equal(wb.grid[1][6], "https://dichvucong.gov.vn/p/home/1.000120");
+    assert.equal(wb.grid[2][3], "2.002043.H26");
+    assert.ok(wb.numberFormats.some((nf) => nf.c0 === 3 && nf.fmt === "@"), "Must set Text format '@' on code output column");
+
+    // procedure_detail single-cell action reads numeric 1.00012 via getValue() and pads to 1.000120
+    const singleWb = makeMockWorkbook(["Mã TTHC"], [[1.00012]], 1, 0);
+    const singleRes = await sandbox.main(singleWb.workbook, "runtime-key-123", "procedure_detail", "", "2026-01-01");
+    assert.equal(singleRes.ok, true);
+    assert.equal(singleRes.canonicalUri, "1.000120");
+
+    // Zero-row table returns cleanly without mutating headers
+    const emptyWb = makeMockWorkbook(["STT", "Mã TTHC"], []);
+    const emptyRes = await sandbox.main(emptyWb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
+    assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.processedRows, 0);
+    assert.equal(emptyWb.grid[0].length, 2);
+
+    // Date column first: ["Ngày tra cứu", "Mã TTHC"] must resolve date from column 0, not drop it
+    const dateFirstWb = makeMockWorkbook(
+      ["Ngày tra cứu", "Mã TTHC"],
+      [["2025-07-01", "1.000120"]]
+    );
+    const dateFirstRes = await sandbox.main(dateFirstWb.workbook, "runtime-key-123", "procedures_batch", "", "");
+    assert.equal(dateFirstRes.ok, true);
+    assert.ok(
+      requestedUrls[requestedUrls.length - 1].includes("as_of_date=2025-07-01"),
+      `Expected row as_of_date=2025-07-01 from col 0, got ${requestedUrls[requestedUrls.length - 1]}`
+    );
+
+    // Unrelated business date column ("Ngày nộp hồ sơ") must NOT override explicit asOfDate
+    const bizDateWb = makeMockWorkbook(
+      ["Mã TTHC", "Ngày nộp hồ sơ"],
+      [["1.000120", "15/03/2026"]]
+    );
+    const bizDateRes = await sandbox.main(bizDateWb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
+    assert.equal(bizDateRes.ok, true);
+    assert.ok(
+      requestedUrls[requestedUrls.length - 1].includes("as_of_date=2026-01-01"),
+      `Expected explicit as_of_date=2026-01-01, got ${requestedUrls[requestedUrls.length - 1]}`
+    );
   });
 });

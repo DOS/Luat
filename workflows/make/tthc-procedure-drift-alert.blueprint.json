@@ -1,0 +1,583 @@
+{
+  "name": "DOS Law — Vietnam Administrative Procedures (TTHC) Lookup & Legal-Basis Drift Alert",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Compliance / Ops TTHC Audit Webhook Trigger"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS TTHC Lookup & Drift Audit Webhook (POST JSON)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "code_present",
+            "value": "{{if(length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "code_clean",
+            "value": "{{trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))}}"
+          },
+          {
+            "name": "code_valid",
+            "value": "{{if(and(length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) >= 1; length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) <= 200; not(contains(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"..\")); length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/^[A-Za-z0-9._-]+$/\"; emptystring)) = 0; length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/[^A-Za-z0-9]/g\"; emptystring)) > 0; length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/^[0-9]{1,2}\\.[0-9]{1,5}$/\"; emptystring)) > 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "as_of_present",
+            "value": "{{if(length(trim(toString(1.as_of_date))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "as_of_ok",
+            "value": "{{if(length(trim(toString(1.as_of_date))) = 0; \"true\"; if(and(length(trim(toString(1.as_of_date))) = 10; length(replace(trim(toString(1.as_of_date)); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(1.as_of_date)); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(1.as_of_date))); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "detail_as_of_qs",
+            "value": "?as_of_date={{encodeURL(trim(toString(1.as_of_date)))}}"
+          },
+          {
+            "name": "search_q",
+            "value": "{{trim(toString(1.q))}}"
+          },
+          {
+            "name": "level_present",
+            "value": "{{if(length(trim(toString(1.level))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "level_ok",
+            "value": "{{if(length(trim(toString(1.level))) = 0; \"true\"; if(length(replace(lower(trim(toString(1.level))); \"/^(ministry|province|ward)$/\"; emptystring)) = 0; \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "search_level_qs",
+            "value": "&level={{encodeURL(lower(trim(toString(1.level))))}}"
+          },
+          {
+            "name": "agency_present",
+            "value": "{{if(length(trim(toString(1.agency_code))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "agency_ok",
+            "value": "{{if(length(trim(toString(1.agency_code))) <= 64; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "search_agency_qs",
+            "value": "&agency_code={{encodeURL(trim(toString(1.agency_code)))}}"
+          },
+          {
+            "name": "category_present",
+            "value": "{{if(length(trim(toString(1.category))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "category_ok",
+            "value": "{{if(length(trim(toString(1.category))) <= 200; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "search_category_qs",
+            "value": "&category={{encodeURL(trim(toString(1.category)))}}"
+          },
+          {
+            "name": "full_process_present",
+            "value": "{{if(length(trim(toString(1.full_process))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "full_process_ok",
+            "value": "{{if(length(trim(toString(1.full_process))) = 0; \"true\"; if(or(lower(trim(toString(1.full_process))) = \"true\"; lower(trim(toString(1.full_process))) = \"false\"); \"true\"; \"false\"))}}"
+          },
+          {
+            "name": "search_fp_qs",
+            "value": "&full_process={{encodeURL(lower(trim(toString(1.full_process))))}}"
+          },
+          {
+            "name": "disclaimer_en",
+            "value": "Not legal advice, not tax advice, and not professional advice. Verify Administrative Procedure (TTHC) dossier requirements, fees, and linked legal-basis updates directly on Vietnam National Public Service Portal (https://dichvucong.gov.vn/) or with the competent authority before submission."
+          },
+          {
+            "name": "disclaimer_vi",
+            "value": "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu thành phần hồ sơ TTHC, phí/lệ phí và hiệu lực văn bản căn cứ trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan có thẩm quyền trước khi nộp hồ sơ."
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Validate TTHC Code/Slug, as_of_date, Level & Filters"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Route Mode (Procedure Detail & Drift Audit vs Search TTHC vs 400 Fail-Closed)"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Valid Procedure Code/Slug + as_of_date (Detail & Drift Audit Mode)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.code_present}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.code_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/procedures/{{encodeURL(2.code_clean)}}{{if(2.as_of_present = \"true\"; 2.detail_as_of_qs; emptystring)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer dos_sk_<your_key>"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": -200,
+                  "name": "Get TTHC Detail & Drift Alerts (GET /v1/law/procedures/{codeOrSlug})"
+                }
+              }
+            },
+            {
+              "id": 5,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(4.data.legal_bases; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1180,
+                  "y": -200,
+                  "name": "Serialize Linked Legal Bases to JSON"
+                }
+              }
+            },
+            {
+              "id": 6,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1440,
+                  "y": -200,
+                  "name": "Respond Detail Result (200 vs Upstream Fail-Closed)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 Procedure Detail & Drift Audit (non-empty procedure_code)",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{length(trim(toString(4.data.procedure_code)))}}",
+                              "o": "number:greater",
+                              "b": "0"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"mode\": \"detail\", \"procedure_code\": \"{{escapeJSON(4.data.procedure_code)}}\", \"name\": \"{{escapeJSON(4.data.name)}}\", \"as_of_date\": \"{{escapeJSON(ifempty(4.data.as_of_date; \"\"))}}\", \"has_drift_alert\": {{if(4.data.has_drift_alert = true; \"true\"; \"false\")}}, \"human_review_required\": true, \"source_url\": \"{{escapeJSON(if(startsWith(toString(4.data.source_url); \"https://dichvucong.gov.vn/\"); toString(4.data.source_url); \"\")) }}\", \"legal_bases\": {{ifempty(5.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -280,
+                          "name": "Respond 200 TTHC Drift Audit"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 8,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "Upstream Error Fail-Closed",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"mode\": \"detail\", \"upstream_status\": {{ifempty(4.statusCode; 502)}}, \"human_review_required\": true, \"error\": \"UPSTREAM_TTHC_DETAIL_FAILED\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -100,
+                          "name": "Respond 502 TTHC Detail Fail-Closed"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 9,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Search Mode (no code_or_slug, q provided, valid level & full_process)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.code_present}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
+                    {
+                      "a": "{{length(2.search_q)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    },
+                    {
+                      "a": "{{length(2.search_q)}}",
+                      "o": "number:lessorequal",
+                      "b": "200"
+                    },
+                    {
+                      "a": "{{2.level_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.agency_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.category_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.full_process_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/procedures?q={{encodeURL(2.search_q)}}&page=1&page_size=10{{if(2.level_present = \"true\"; 2.search_level_qs; emptystring)}}{{if(2.agency_present = \"true\"; 2.search_agency_qs; emptystring)}}{{if(2.category_present = \"true\"; 2.search_category_qs; emptystring)}}{{if(2.full_process_present = \"true\"; 2.search_fp_qs; emptystring)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer dos_sk_<your_key>"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 60,
+                  "name": "Search Vietnam TTHC Procedures (GET /v1/law/procedures)"
+                }
+              }
+            },
+            {
+              "id": 10,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(9.data.items; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1240,
+                  "y": 60,
+                  "name": "Serialize Matching TTHC Items to JSON"
+                }
+              }
+            },
+            {
+              "id": 11,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1520,
+                  "y": 60,
+                  "name": "Respond Search Result (200 with items vs Malformed/Upstream 502)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 13,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 Valid TTHC Search Response (items exists)",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{9.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{9.data.items}}",
+                              "o": "exist"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"mode\": \"search\", \"total_items\": {{ifempty(9.data.pagination.total_items; 0)}}, \"human_review_required\": true, \"items\": {{ifempty(10.json; \"[]\")}}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1820,
+                          "y": 0,
+                          "name": "Respond 200 TTHC Search Results"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 14,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "Upstream Error or Malformed Search Response Fail-Closed",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"mode\": \"search\", \"upstream_status\": {{ifempty(9.statusCode; 502)}}, \"human_review_required\": true, \"error\": \"UPSTREAM_TTHC_SEARCH_FAILED\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1820,
+                          "y": 140,
+                          "name": "Respond 502 TTHC Search Fail-Closed"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 12,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Invalid TTHC Code/Slug, as_of_date, Level, or Missing Query (400)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 400,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  },
+                  {
+                    "name": "Cache-Control",
+                    "value": "no-store"
+                  }
+                ],
+                "body": "{\"ok\": false, \"error\": \"INVALID_TTHC_INPUT\", \"human_review_required\": true, \"message_vi\": \"Yêu cầu không hợp lệ (HTTP 400). Kiểm tra mã TTHC (code_or_slug gồm 1..200 ký tự ASCII [A-Za-z0-9._-], không chứa '..'), ngày as_of_date (YYYY-MM-DD), cấp thực hiện level (ministry/province/ward), full_process (true/false), hoặc cung cấp từ khóa q để tìm kiếm.\", \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 260,
+                  "name": "Respond 400 Invalid TTHC Payload"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}

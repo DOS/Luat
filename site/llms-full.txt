@@ -150,15 +150,18 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `workflows/n8n/law-search-and-verify.workflow.json`
   - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
   - `workflows/n8n/regulatory-impact-and-precedents-watch.workflow.json`
+  - `workflows/n8n/tthc-procedure-drift-alert.workflow.json`
   - `workflows/make/hs-code-fta-tariff-lookup.blueprint.json`
   - `workflows/make/invoice-vendor-risk-check.blueprint.json`
   - `workflows/make/law-search-and-verify.blueprint.json`
   - `workflows/make/legal-watch-webhook-alert.blueprint.json`
   - `workflows/make/regulatory-impact-and-precedents-watch.blueprint.json`
+  - `workflows/make/tthc-procedure-drift-alert.blueprint.json`
   - `workflows/zapier/dos-law-zapier-cli-schema.json`
   - `workflows/zapier/hs-code-fta-tariff-zap.json`
   - `workflows/zapier/invoice-vendor-risk-zap.json`
   - `workflows/zapier/legal-watch-precedents-zap.json`
+  - `workflows/zapier/tthc-procedure-drift-alert-zap.json`
   - `workflows/zapier/code-steps/verify-webhook-and-enrich.js` & `workflows/zapier/code-steps/check-invoice-vendor-risk.js`
   - `workflows/github-actions/pr-vendor-risk-and-citation-gate.yml`
   - `workflows/github-actions/weekly-legal-watch-digest.yml`

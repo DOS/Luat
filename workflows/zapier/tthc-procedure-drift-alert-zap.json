@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "dos-law-zapier-tthc-procedure-drift-alert",
+  "title": "DOS Law — Vietnam Administrative Procedures (TTHC) Lookup & Legal-Basis Drift Alert",
+  "description": "Triggers on a Compliance/Ops webhook or Google Sheets row, validates DVCQG procedure code/slug, level (ministry/province/ward), full_process, and calendar-valid as_of_date pre-HTTP, routes across GET /v1/law/procedures and GET /v1/law/procedures/{codeOrSlug}, enforces strict https://dichvucong.gov.vn/ URL allowlist, audits linked VBQPPL legal-basis drift alerts, and returns bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers.",
+  "api_base_url": "https://api.dos.ai/v1/law",
+  "authentication": {
+    "type": "bearer",
+    "header": "Authorization",
+    "value_placeholder": "Bearer dos_sk_<your_key>"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "type": "trigger",
+      "app": "Webhooks by Zapier",
+      "app_slug": "webhooks",
+      "event": "catch_hook",
+      "title": "Receive Compliance / Ops TTHC Audit Request (or swap with Google Sheets New Row)",
+      "notes": "Accepts JSON payload with code_or_slug (detail & drift audit mode) or q/level/agency_code/category/full_process (search mode).",
+      "sample_payload": {
+        "code_or_slug": "1.000123",
+        "as_of_date": "2026-01-01"
+      }
+    },
+    {
+      "id": 2,
+      "type": "action",
+      "app": "Code by Zapier",
+      "app_slug": "code",
+      "event": "run_javascript",
+      "title": "Validate TTHC Input, Audit Legal-Basis Drift & Filter DVCQG URLs",
+      "code_step_ref": "./code-steps/audit-tthc-procedure-drift.js",
+      "params": {
+        "input_data": {
+          "code_or_slug": "{{1__code_or_slug}}",
+          "as_of_date": "{{1__as_of_date}}",
+          "q": "{{1__q}}",
+          "level": "{{1__level}}",
+          "agency_code": "{{1__agency_code}}",
+          "category": "{{1__category}}",
+          "full_process": "{{1__full_process}}",
+          "page_size": "{{1__page_size}}",
+          "api_key": "dos_sk_<your_key>",
+          "api_base_url": "https://api.dos.ai/v1/law"
+        }
+      },
+      "outputs": [
+        "ok",
+        "code",
+        "reason",
+        "mode",
+        "endpoint_used",
+        "procedure_code",
+        "name",
+        "has_drift_alert",
+        "drift_count",
+        "drift_severities",
+        "drifted_legal_bases_summary",
+        "source_url",
+        "rejected_non_dvcqg_urls",
+        "human_review_required",
+        "total_items",
+        "summary_vi",
+        "disclaimer_en",
+        "disclaimer_vi"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "action",
+      "app": "Paths by Zapier",
+      "app_slug": "paths",
+      "event": "branch",
+      "title": "Route TTHC Result (Legal-Basis Drift Alert vs Clean Lookup vs Validation/Upstream Error)",
+      "branches": [
+        {
+          "name": "Path A — Alert Compliance Team on TTHC Legal-Basis Drift",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__ok}}",
+                  "operator": "boolean_is_true"
+                },
+                {
+                  "field": "{{2__has_drift_alert}}",
+                  "operator": "boolean_is_true"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 4,
+              "type": "action",
+              "app": "Slack",
+              "app_slug": "slack",
+              "event": "channel_message",
+              "title": "Notify Compliance Team — TTHC Legal-Basis Drift Detected",
+              "params": {
+                "channel": "#tthc-compliance-alerts",
+                "text": "{{2__summary_vi}}\n• Nguồn DVCQG: {{2__source_url}}\n• Lưu ý (VI): {{2__disclaimer_vi}}\n• Disclaimer (EN): {{2__disclaimer_en}}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Path B — Log Clean TTHC Audit to Compliance Sheet",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__ok}}",
+                  "operator": "boolean_is_true"
+                },
+                {
+                  "field": "{{2__has_drift_alert}}",
+                  "operator": "boolean_is_false"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 5,
+              "type": "action",
+              "app": "Google Sheets",
+              "app_slug": "google_sheets",
+              "event": "create_spreadsheet_row",
+              "title": "Append TTHC Audit Row",
+              "enabled": false,
+              "params": {
+                "spreadsheet": "<TTHC_COMPLIANCE_SPREADSHEET_ID>",
+                "worksheet": "TthcAuditLog",
+                "columns": {
+                  "procedure_code": "{{2__procedure_code}}",
+                  "name": "{{2__name}}",
+                  "has_drift_alert": "{{2__has_drift_alert}}",
+                  "drift_count": "{{2__drift_count}}",
+                  "source_url": "{{2__source_url}}",
+                  "disclaimer_vi": "{{2__disclaimer_vi}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Path C — Alert Ops on Invalid Input or Upstream Error",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__ok}}",
+                  "operator": "boolean_is_false"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 6,
+              "type": "action",
+              "app": "Slack",
+              "app_slug": "slack",
+              "event": "channel_message",
+              "title": "Notify Ops Team — TTHC Audit Failed",
+              "params": {
+                "channel": "#tthc-compliance-alerts",
+                "text": "{{2__summary_vi}}\n• Lưu ý (VI): {{2__disclaimer_vi}}\n• Disclaimer (EN): {{2__disclaimer_en}}"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "security_controls": {
+    "code_or_slug_regex": "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+    "dvcqg_url_allowlist": "Only https://dichvucong.gov.vn/ URLs are accepted for source_url; untrusted URLs are stripped and counted in rejected_non_dvcqg_urls",
+    "ssrf_guard": "Only https://api.dos.ai/v1/law is permitted in production (redirect: 'error')",
+    "secret_redaction": "Bearer tokens and dos_sk_ API keys are redacted from all error outputs",
+    "non_advice_disclaimer": "Bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers attached to every output"
+  }
+}
