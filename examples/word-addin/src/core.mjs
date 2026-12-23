@@ -2444,6 +2444,17 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       ) {
         return true;
       }
+      if (
+        matchLen > 0 &&
+        foldVietnameseDiacritics(haystack.slice(matchIdx, matchIdx + matchLen)).startsWith(
+          "khong gioi han"
+        ) &&
+        /\b(?:bao\s+gom|ke\s+ca)(?:\s+(?:va|nhung|ma))?\s*$/i.test(
+          foldVietnameseDiacritics(haystack.slice(Math.max(0, matchIdx - 28), matchIdx))
+        )
+      ) {
+        return true;
+      }
       const listStart = Math.max(0, matchIdx - 110);
       const rawListWindow = haystack.slice(listStart, matchIdx);
       const partyScopedWindow = rawListWindow.split(PARTY_CONTRAST_SPLIT_RE).at(-1) ?? "";
@@ -2535,6 +2546,14 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
       matchedSliceFolded
     );
+    if (
+      isTransferTrigger &&
+      /\b(?:without|except|unless|subject\s+to|tru\s+khi|tru\s+truong\s+hop|ngoai\s+tru|neu\s+khong\s+co|khi\s+chua\s+co|neu\s+chua\s+co)\b/.test(
+        foldVietnameseDiacritics(haystack.slice(0, matchIdx).split(/[.;]/).at(-1) ?? "")
+      )
+    ) {
+      return false;
+    }
     const afterTopicDirect =
       afterTopic
         .split(/(?:,|\b(?:and|but|however|while|whereas|va|nhung|con|tuy\s+nhien)\b)/i)[0] ?? "";
@@ -3826,6 +3845,16 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         }
         if (allMatched) {
           if (
+            rule.id === "pdpa-breach-notification-72h" &&
+            (restHits[0] === "security incident" ||
+              restHits[0] === "security breach" ||
+              restHits[0] === "sự cố bảo mật" ||
+              restHits[0] === "sự cố an ninh") &&
+            !/\b(?:personal\s+data|du\s+lieu\s+ca\s+nhan)\b/i.test(clause.folded)
+          ) {
+            continue;
+          }
+          if (
             rule.id === "saas-auto-renewal" &&
             (restHits[0] === "unless" || restHits[0] === "trừ khi") &&
             !/\b(?:auto(?:matically)?[\s-](?:be\s+)?(?:renew(?:s|ed|al)?|extend(?:s|ed)?)|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
@@ -3848,6 +3877,21 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       const EXCLUSION_CONTEXT_RE =
         /\b(?:confidential|non-disclosure|exclud(?:e|es|ed|ing)|exclusions?|does\s+not\s+include|not\s+apply|carve[\s-]out|except|thong\s+tin\s+mat|bao\s+mat|khong\s+bao\s+gom|ngoai\s+tru|loai\s+tru)\b/i;
       const clauseHasExclusionContext = (ci) => {
+        if (rule.id === "nda-perpetual-or-missing-return") {
+          const cf = clauses[ci].folded;
+          const mentionsConf =
+            /\b(?:confidential|non-disclosure|thong\s+tin\s+mat|tai\s+lieu\s+mat|bao\s+mat)\b/i.test(
+              cf
+            );
+          const mentionsNonNdaObject =
+            /\b(?:software|program|application|game|hardware|equipment|devices?|phan\s+mem|thiet\s+bi|phan\s+cung)\b/i.test(
+              cf
+            );
+          if (!mentionsConf && mentionsNonNdaObject) {
+            return false;
+          }
+          return true;
+        }
         if (!allowExclusionSafeguard) return true;
         if (EXCLUSION_CONTEXT_RE.test(clauses[ci].folded)) return true;
         for (let k = ci - 1; k >= 0; k -= 1) {

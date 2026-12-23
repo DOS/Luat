@@ -980,8 +980,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "breach of personal data",
             "breaches of personal data",
             "breach of data",
+            "security incident",
+            "security breach",
             "vi phạm dữ liệu",
             "sự cố dữ liệu",
+            "sự cố bảo mật",
+            "sự cố an ninh",
             "vi phạm quy định bảo vệ dữ liệu",
             "vi phạm quy định về bảo vệ dữ liệu",
             "vi phạm bảo vệ dữ liệu"

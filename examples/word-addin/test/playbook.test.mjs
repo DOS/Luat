@@ -2498,6 +2498,45 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-missing-data-export"),
       false
     );
+    // Fronted transfer exceptions (`Without Customer's prior written consent, ...`, `Trừ khi có sự đồng ý..., Bên B không được chuyển...`) MUST still trigger TIA
+    for (const frontedExceptionTransfer of [
+      "Without Customer's prior written consent, Provider shall not transfer personal data outside Vietnam.",
+      "Trừ khi có sự đồng ý của Khách hàng, Bên B không được chuyển dữ liệu cá nhân ra nước ngoài.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(frontedExceptionTransfer, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger on fronted transfer exception: ${frontedExceptionTransfer}`
+      );
+    }
+    // Software-only destruction (`destroy all copies of the Software`) must NOT satisfy NDA confidential-info return/destroy safeguard
+    assert.ok(
+      evaluatePlaybook(
+        "Each party shall protect Confidential Information. Upon termination, Licensee shall destroy all copies of the Software.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
+    );
+    // Enumerative `bao gồm nhưng không giới hạn trách nhiệm` must NOT trigger unlimited liability
+    assert.equal(
+      evaluatePlaybook(
+        "Nghĩa vụ của Bên B bao gồm nhưng không giới hạn trách nhiệm bảo mật thông tin.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+      false
+    );
+    // `Security Incident affecting Personal Data within 24 hours` passes 72h breach notification
+    assert.equal(
+      evaluatePlaybook(
+        "Processor shall notify Controller of any Security Incident affecting Personal Data within 24 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
