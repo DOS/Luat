@@ -2132,11 +2132,14 @@ const PAYMENT_OBLIGATION_NO_BREACH_RE =
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider|licensor|licensee|publisher|contractor|company)\s+(?:thanh\s+toan|tra|hoan\s+tra|nhan|huong|pay|pays|shall\s+pay|refund|shall\s+refund|receives?|retains?|earns?|shares?|gets?)\b/i;
 
+const NEW_ACTION_OBLIGATION_RE =
+  /^(?:(?:phai|se|can|shall|must|will)\s+)?(?:hoan\s+thanh|thuc\s+hien|ban\s+giao|cung\s+cap|dat|duy\s+tri|complete|deliver|perform|achieve|maintain|provide|supply)\b/i;
+
 const PARTY_NAMES_LOOKAHEAD =
   "(?:(?:the|each|either)\\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\\s+ty|nhà\\s+thầu|bên\\s+(?:[ab]|bán|mua|cung\\s+cấp|sử\\s+dụng|thuê|cho\\s+thuê)|nhà\\s+cung\\s+cấp|khách\\s+hàng)(?![\\p{L}\\p{N}])";
 
 const PARTY_CONTRAST_SPLIT_RE = new RegExp(
-  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ng(?:oại|ọai)\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
+  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ng(?:oại|ọai)\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+(?:${PARTY_NAMES_LOOKAHEAD}|(?:(?:its|their|the|such)\\s+)?(?!total\\s+|aggregate\\s+|tổng\\s+)(?:liability|trách\\s+nhiệm)(?![\\p{L}\\p{N}])))|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
   "iu"
 );
 
@@ -2700,6 +2703,25 @@ function findWordBoundedMatchInString(
   return -1;
 }
 
+const PHRASE_NORM_CACHE = new Map();
+const MAX_PHRASE_CACHE_SIZE = 2000;
+
+function getPreparedPhrase(rawPhrase) {
+  const key = String(rawPhrase ?? "");
+  let cached = PHRASE_NORM_CACHE.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const normalized = normalizePlaybookString(key);
+  const folded = normalized ? foldVietnameseDiacritics(normalized) : "";
+  cached = { normalized, folded };
+  if (PHRASE_NORM_CACHE.size >= MAX_PHRASE_CACHE_SIZE) {
+    PHRASE_NORM_CACHE.clear();
+  }
+  PHRASE_NORM_CACHE.set(key, cached);
+  return cached;
+}
+
 function findPhraseMatchInPreparedText(
   prepared,
   rawPhrase,
@@ -2712,7 +2734,7 @@ function findPhraseMatchInPreparedText(
     allowLiabilityListCarry = false,
   } = {}
 ) {
-  const normPhrase = normalizePlaybookString(rawPhrase);
+  const { normalized: normPhrase, folded: foldedPhrase } = getPreparedPhrase(rawPhrase);
   if (!normPhrase) return -1;
   const idx = findWordBoundedMatchInString(prepared.normalized, normPhrase, {
     rejectNegated,
@@ -2728,7 +2750,6 @@ function findPhraseMatchInPreparedText(
   // Only fall back to diacritic-folded matching when the source text itself has no diacritics,
   // preventing distinct Vietnamese words (e.g. `phát` vs `phạt`, `thuê` vs `thuế`) from colliding.
   if (!prepared.hasDiacritics) {
-    const foldedPhrase = foldVietnameseDiacritics(normPhrase);
     return findWordBoundedMatchInString(prepared.folded, foldedPhrase, {
       rejectNegated,
       checkDisclaimers,
@@ -2748,8 +2769,8 @@ function matchPhraseInPreparedText(prepared, rawPhrase, options) {
 function collectTermSpans(sourceText, terms, useDiacritics) {
   const spans = [];
   for (const rawTerm of terms) {
-    const normTerm = normalizePlaybookString(rawTerm);
-    const needle = useDiacritics ? normTerm : foldVietnameseDiacritics(normTerm);
+    const { normalized: normTerm, folded: foldedTerm } = getPreparedPhrase(rawTerm);
+    const needle = useDiacritics ? normTerm : foldedTerm;
     if (!needle) continue;
     const checkStart = isWordChar(needle[0]);
     const checkEnd = isWordChar(needle[needle.length - 1]);
@@ -2901,7 +2922,11 @@ function scanBoundPercentages(
       }
     } else if (isCapContinuation || isTierContinuation) {
       carriedPenalty = true;
-    } else if (nonPenaltySpans.length > 0 || NEW_OBLIGATION_SUB_RE.test(subFolded)) {
+    } else if (
+      nonPenaltySpans.length > 0 ||
+      NEW_OBLIGATION_SUB_RE.test(subFolded) ||
+      NEW_ACTION_OBLIGATION_RE.test(subFolded)
+    ) {
       if (pendingAccruing.length > 0) {
         above.push(...pendingAccruing);
         pendingAccruing.length = 0;
@@ -3049,23 +3074,23 @@ function scanBoundPercentages(
               boundAnyPercentInSub = true;
               lastBoundPctEnd = unitEnd;
               const formatted = `${rawNumStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
+              const hasTrailingPerPeriod = PER_PERIOD_RATE_RE.test(
+                subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 160))
+              );
               const isInlineCap = INLINE_CAP_BEFORE_PCT_RE.test(
                 subFolded.slice(Math.max(0, start - 36), start)
               );
               const isCapForPending =
-                isCapContinuation ||
-                isAggregateCapSub ||
-                (isInlineCap &&
-                  (penaltySpans.length === 0 ||
-                    AGGREGATE_CAP_SUB_RE.test(subFolded) ||
-                    pendingAccruing.length === 0 ||
-                    hadPrevPctInSub));
+                !hasTrailingPerPeriod &&
+                (isCapContinuation ||
+                  isAggregateCapSub ||
+                  (isInlineCap &&
+                    (penaltySpans.length === 0 ||
+                      AGGREGATE_CAP_SUB_RE.test(subFolded) ||
+                      pendingAccruing.length === 0 ||
+                      hadPrevPctInSub)));
               const isPerPeriod =
-                !isCapForPending &&
-                (PER_PERIOD_RATE_RE.test(
-                  subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 160))
-                ) ||
-                  leadingPeriodActive);
+                hasTrailingPerPeriod || (!isCapForPending && leadingPeriodActive);
               if (val > threshold) {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;
@@ -3446,7 +3471,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
             CAP_CONTINUATION_RE.test(clause.folded)) &&
           pctScan.atOrBelow.length > 0 &&
-          pctScan.above.length === 0;
+          pctScan.above.length === 0 &&
+          pctScan.pendingAccruing.length === 0;
         if (openAccruings.length > 0 && isFollowingCap) {
           const capBreachMatch =
             /\b(?:penalt(?:y|ies)|liquidated\s+damages)\s+for\s+(?!breach\b|any\s+breach\b|all\s+breaches\b|violations?\b|non-performance\b)([a-z0-9\s]{3,32}?)\s+(?:shall|will|is|are|may|not|capped)\b/i.exec(
@@ -3723,6 +3749,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               );
             return !hasCustomerOrMutualSubject && !hasCustomerOrMutualPassive;
           };
+          const RENEWAL_EXPIRY_LINK_RE =
+            /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i;
           const RENEWAL_EXPLICIT_OPTOUT_TERMS = new Set([
             "non-renewal",
             "opt out",
@@ -3737,6 +3765,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               rule.id === "saas-auto-renewal" &&
               coHits.length > 0 &&
               !RENEWAL_EXPLICIT_OPTOUT_TERMS.has(coHits[1]) &&
+              !RENEWAL_EXPIRY_LINK_RE.test(seg.folded) &&
               /\b(?:for\s+(?:any\s+)?(?:material\s+|uncured\s+)?(?:breach|default|cause)|do\s+vi\s+pham|vi\s+pham\s+nghiem\s+trong)\b/i.test(
                 seg.folded
               );
@@ -3759,9 +3788,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             const isRenewalSpecificNext =
               nextCoHits.length > 0 &&
               (RENEWAL_EXPLICIT_OPTOUT_TERMS.has(nextCoHits[1]) ||
-                /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
-                  nextClause.folded
-                ));
+                RENEWAL_EXPIRY_LINK_RE.test(nextClause.folded));
             if (
               isRenewalSpecificNext &&
               nextCoHits[1] !== "unless" &&

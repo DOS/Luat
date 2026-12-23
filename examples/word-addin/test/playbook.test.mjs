@@ -1896,6 +1896,59 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected gross-up refusal to pass: ${grossUpRefusal}`
       );
     }
+    // Recurring monthly cap (`up to 5% per month`, `tối đa 5%/tháng`) is NOT an overall 8% cap and MUST flag
+    for (const recurringCap of [
+      "A penalty of 1% per day of delay, up to 5% per month.",
+      "Phạt chậm giao hàng 1%/ngày, tối đa 5%/tháng.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(recurringCap, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected recurring cap to flag: ${recurringCap}`
+      );
+    }
+    // General liability cap followed by `and its liability for data breach is unlimited` / `và trách nhiệm ... là không giới hạn` MUST flag
+    for (const capThenCarveOut of [
+      "Provider's total liability shall not exceed the fees paid, and its liability for data breach is unlimited.",
+      "Tổng trách nhiệm bồi thường của Nhà cung cấp không vượt quá phí dịch vụ, và trách nhiệm đối với rò rỉ dữ liệu là không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(capThenCarveOut, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected cap-then-carve-out unlimited liability trigger: ${capThenCarveOut}`
+      );
+    }
+    // Valid renewal opt-out before expiry paired with `or terminates for material breach` passes
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives 60 days' written notice before expiry or terminates for material breach.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    // Unrelated completion percentage (`phải hoàn thành 100% khối lượng công việc`) after penalty reference must NOT flag
+    assert.equal(
+      evaluatePlaybook(
+        "Bên B chịu phạt vi phạm theo Điều 5, và phải hoàn thành 100% khối lượng công việc.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    // Multi-clause table-like input (500 short newline-separated clauses) completes rapidly via phrase cache
+    const multiClauseInput = Array.from(
+      { length: 500 },
+      (_, idx) => `Row ${idx + 1}: Standard service delivery item`
+    ).join("\n");
+    const tMultiStart = performance.now();
+    evaluatePlaybook(multiClauseInput, presetPlaybook, { lang: "en" });
+    const tMultiMs = performance.now() - tMultiStart;
+    assert.ok(tMultiMs < 500, `Expected <500ms for 500 short clauses, got ${tMultiMs.toFixed(1)}ms`);
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
