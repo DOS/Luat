@@ -1035,6 +1035,71 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
       false
     );
+    // Liability-list carry-over must reset on `and`/`và` + new affirmative predicate
+    assert.ok(
+      evaluatePlaybook(
+        "Vendor shall not be liable for Customer errors, and has unlimited liability for data breaches.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Bên B không chịu trách nhiệm về lỗi của khách hàng, và phải bồi thường không giới hạn đối với vi phạm dữ liệu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    // Protective damage exclusions with disclaims/excludes/waives must NOT trigger unlimited liability
+    for (const protectiveClause of [
+      "Vendor disclaims all indirect and consequential damages.",
+      "Each party excludes liability for all indirect and consequential damages.",
+      "Vendor waives all indirect and consequential damages.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(protectiveClause, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected protective clause to pass: ${protectiveClause}`
+      );
+    }
+    // Condition-first and copula-led penalty tier continuations (comma & semicolon) + spelled-out decimals + parenthesized word numbers
+    for (const penaltyClause of [
+      "Phạt vi phạm 5% nếu chậm dưới 7 ngày, nếu chậm trên 7 ngày thì 20%.",
+      "Phạt vi phạm 5% nếu chậm dưới 7 ngày; nếu chậm trên 7 ngày thì 20%.",
+      "The penalty is 5% for delays up to 7 days and shall be 20% for longer delays.",
+      "The penalty is 5% for delays up to 7 days; shall be 20% for longer delays.",
+      "Phạt vi phạm mười hai phẩy năm phần trăm giá trị hợp đồng.",
+      "Breaching party shall pay a penalty of twelve point five percent of the contract value.",
+      "Phạt vi phạm 20 (hai mươi) phần trăm giá trị hợp đồng.",
+      "Breaching party shall pay a penalty of 20 (twenty) percent of the contract value.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(penaltyClause, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for: ${penaltyClause}`
+      );
+    }
+    // Compliant `not exceeding` / `not to exceed` 72h & stricter 12h/36h breach notification deadlines
+    for (const breachClause of [
+      "Processor processes personal data and shall notify Controller of any personal data breach within a period not exceeding 72 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach within a period not to exceed 72 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach within 12 hours.",
+      "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân trong vòng 36 giờ.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(breachClause, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected compliant breach notification to pass: ${breachClause}`
+      );
+    }
     assert.equal(
       evaluatePlaybook(
         "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",

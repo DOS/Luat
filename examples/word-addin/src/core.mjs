@@ -1901,7 +1901,7 @@ const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with(?:\s+a)?|subject\s+to(?:\s+a)?|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|cap\s+of|(?:(?:which\s+)?shall\s+)?(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
-  /^(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
+  /^(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,64}$/i;
 
@@ -1979,11 +1979,22 @@ const VI_DIGITS = Object.freeze({
   mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9,
 });
 
-const EN_WORD_PCT_RE =
-  /(?<![a-z0-9])(one\s+hundred|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)(?=\s+(?:percent|per\s+cent)(?![a-z0-9]))/gi;
+const EN_WORD_NUM_SRC =
+  "(?:one\\s+hundred|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+
+const EN_WORD_DEC_PCT_RE = new RegExp(
+  `(?<![a-z0-9])(${EN_WORD_NUM_SRC})\\s+point\\s+(zero|one|two|three|four|five|six|seven|eight|nine)(?=\\s+(?:percent|per\\s+cent)(?![a-z0-9]))`,
+  "gi"
+);
+
+const EN_WORD_PCT_RE = new RegExp(
+  `(?<![a-z0-9])(${EN_WORD_NUM_SRC})(?=\\s+(?:percent|per\\s+cent)(?![a-z0-9]))`,
+  "gi"
+);
 
 function parseEnWordNumber(phrase) {
   const clean = phrase.toLowerCase().replace(/-/g, " ").trim();
+  if (clean === "zero") return "0";
   if (clean === "one hundred") return "100";
   if (clean in EN_UNITS) return String(EN_UNITS[clean]);
   const parts = clean.split(/\s+/);
@@ -1996,6 +2007,7 @@ function parseEnWordNumber(phrase) {
 
 function parseViWordNumber(phrase) {
   const clean = phrase.toLowerCase().trim();
+  if (clean === "khong") return "0";
   if (clean === "mot tram") return "100";
   if (clean === "muoi") return "10";
   if (clean in VI_DIGITS) return String(VI_DIGITS[clean]);
@@ -2011,18 +2023,36 @@ function parseViWordNumber(phrase) {
   return phrase;
 }
 
+const VI_WORD_NUM_SRC =
+  "(?:m[oộ]t\\s+tr[aă]m|m[uư][oờ]i(?:\\s+(?:m[oộ]t|hai|ba|b[oố]n|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|(?:hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)\\s+m[uư][oơ]i(?:\\s+(?:m[oố]t|m[oộ]t|hai|ba|b[oố]n|t[uư]|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|kh[oô]ng|m[oộ]t|hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)";
+
+const VI_WORD_DEC_PCT_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(${VI_WORD_NUM_SRC})\\s+ph[aẩ]y\\s+(kh[oô]ng|m[oộ]t|hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)(?=\\s+ph[aầ]n\\s+tr[aă]m(?![\\p{L}\\p{N}]))`,
+  "giu"
+);
+
+const VI_WORD_INT_PCT_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${VI_WORD_NUM_SRC})(?=\\s+ph[aầ]n\\s+tr[aă]m(?![\\p{L}\\p{N}]))`,
+  "giu"
+);
+
 function normalizeWordPercentages(subText) {
   const folded = foldVietnameseDiacritics(subText);
   if (!/(?:percent|per\s+cent|phan\s+tram)/i.test(folded)) {
     return subText;
   }
-  let out = subText.replace(EN_WORD_PCT_RE, (m) => parseEnWordNumber(m));
+  let out = subText
+    .replace(EN_WORD_DEC_PCT_RE, (_m, whole, frac) => `${parseEnWordNumber(whole)}.${parseEnWordNumber(frac)}`)
+    .replace(EN_WORD_PCT_RE, (m) => parseEnWordNumber(m));
   if (/ph[aầ]n\s+tr[aă]m/i.test(out)) {
-    // Match Vietnamese spelled-out number words (1..100) directly before `phần trăm` while preserving diacritics elsewhere
-    out = out.replace(
-      /(?<![\p{L}\p{N}])(?:m[oộ]t\s+tr[aă]m|m[uư][oờ]i(?:\s+(?:m[oộ]t|hai|ba|b[oố]n|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|(?:hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)\s+m[uư][oơ]i(?:\s+(?:m[oố]t|m[oộ]t|hai|ba|b[oố]n|t[uư]|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|m[oộ]t|hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)(?=\s+ph[aầ]n\s+tr[aă]m(?![\p{L}\p{N}]))/giu,
-      (m) => parseViWordNumber(foldVietnameseDiacritics(m))
-    );
+    // Match Vietnamese spelled-out decimals and integers (0..100) directly before `phần trăm` while preserving diacritics elsewhere
+    out = out
+      .replace(
+        VI_WORD_DEC_PCT_RE,
+        (_m, whole, frac) =>
+          `${parseViWordNumber(foldVietnameseDiacritics(whole))}.${parseViWordNumber(foldVietnameseDiacritics(frac))}`
+      )
+      .replace(VI_WORD_INT_PCT_RE, (m) => parseViWordNumber(foldVietnameseDiacritics(m)));
   }
   return out;
 }
@@ -2110,7 +2140,7 @@ const LIABILITY_EXCLUSION_LIST_RE =
   /\b(?:neither\s+party\s+(?:shall\s+be|is)\s+liable|in\s+no\s+event\s+shall\s+[^;]{0,30}\bbe\s+liable|under\s+no\s+circumstances\s+shall\s+[^;]{0,30}\bbe\s+liable|shall\s+not\s+be\s+liable\s+for|khong\s+chiu\s+trach\s+nhiem)\b/i;
 
 const LIABILITY_AFFIRMATIVE_RESET_RE =
-  /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem)\b/i;
+  /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem|(?:and|va)\s+(?:has|have|shall|will|must|agrees|phai|se|co))\b/i;
 
 /**
  * Checks whether a phrase match at `matchIdx` (length `matchLen`) in a normalized/folded
@@ -2221,6 +2251,19 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     // Carry protective liability exclusions across comma-separated noun lists ONLY for
     // liability rules (`allowLiabilityListCarry`) and within the same party/contrast segment.
     if (!isSafeguard && allowLiabilityListCarry) {
+      const directExclSeg =
+        foldVietnameseDiacritics(
+          haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
+        )
+          .split(/(?:[,;.]|\b(?:and|but|however|while|whereas|va|nhung|con)\b)/i)
+          .at(-1) ?? "";
+      if (
+        /\b(?:disclaims?|excludes?|waives?|loai\s+tru)(?:\s+(?:any|all|moi))?(?:\s+(?:liability|trach\s+nhiem))?(?:\s+(?:for|doi\s+voi|ve|cho))?\s*$/i.test(
+          directExclSeg
+        )
+      ) {
+        return true;
+      }
       const listStart = Math.max(0, matchIdx - 110);
       const rawListWindow = haystack.slice(listStart, matchIdx);
       const partyScopedWindow = rawListWindow.split(PARTY_CONTRAST_SPLIT_RE).at(-1) ?? "";
@@ -2325,6 +2368,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/g,
       " "
     )
+    .replace(/\bnot\s+(?:to\s+)?exceed(?:ing)?\b/g, " ")
     .replace(/\b(?:no|not)\s+(?:later|more|less|fewer)\s+than\b/g, " ")
     .replace(
       /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|(?:vuot\s+)?qua)\b/g,
@@ -2610,7 +2654,11 @@ function scanBoundPercentages(
       leadingPeriodActive = true;
     }
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
-    const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
+    const isTierContinuation =
+      hadPenaltyInClause &&
+      nonPenaltySpans.length === 0 &&
+      !NEW_OBLIGATION_SUB_RE.test(subFolded) &&
+      TIER_CONTINUATION_RE.test(subFolded);
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
 
     if (penaltySpans.length > 0) {
@@ -2674,6 +2722,20 @@ function scanBoundPercentages(
         }
         if (afterNum < sub.length && sub[afterNum] === " ") {
           afterNum += 1;
+        }
+        // Skip one short parenthesized spelled-out form between digits and unit (e.g. `20 (hai mươi) phần trăm`, `20 (twenty) percent`)
+        if (afterNum < sub.length && sub[afterNum] === "(") {
+          const closeParen = sub.indexOf(")", afterNum + 1);
+          if (
+            closeParen !== -1 &&
+            closeParen - afterNum <= 36 &&
+            !/[(;.]/.test(sub.slice(afterNum + 1, closeParen))
+          ) {
+            afterNum = closeParen + 1;
+            if (afterNum < sub.length && sub[afterNum] === " ") {
+              afterNum += 1;
+            }
+          }
         }
         let matchedUnit = null;
         let unitEnd = afterNum;
