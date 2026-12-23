@@ -781,6 +781,318 @@ Future<void> main() async {
     },
   );
 
+  await runTest(
+    '9. HS Code/FTA search, detail & tariff calculation enforce pre-HTTP guards, cache bypass & EN/VI disclaimers',
+    () async {
+      var degradedMode = false;
+      final harness = await _MockServerHarness.start((HttpRequest req) async {
+        if (req.uri.path == '/api/law/hs-codes') {
+          await _writeJson(req.response, <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{
+                'code': '84713020',
+                'code_formatted': '8471.30.20',
+                'chapter': '84',
+                'level': 8,
+                'description_vi': 'Máy tính xách tay',
+                'description_en': 'Laptops including notebooks',
+                'mfn_rate_pct': 0,
+                'mfn_rate_text': '0%',
+                'best_fta_regime': 'EVFTA',
+                'best_fta_rate_pct': 0,
+                'best_fta_rate_text': '0%',
+                'best_fta_co_form': 'EUR.1',
+                'source_url': 'https://customs.gov.vn/bieu-thue/84713020',
+              },
+            ],
+            'total': 1,
+            'page': 1,
+            'limit': 20,
+            'as_of': '2026-01-01',
+            if (degradedMode) 'degraded': true,
+          });
+        } else if (req.uri.path == '/api/law/hs-codes/84713020') {
+          await _writeJson(req.response, <String, Object?>{
+            'code': '84713020',
+            'code_formatted': '8471.30.20',
+            'chapter': '84',
+            'level': 8,
+            'description_vi': 'Máy tính xách tay',
+            'as_of': '2026-01-01',
+            'rates': <Map<String, Object?>>[
+              <String, Object?>{
+                'id': 'rate-1',
+                'hs_code': '84713020',
+                'regime': 'EVFTA',
+                'rate_pct': 0,
+                'rate_text': '0%',
+                'co_form': 'EUR.1',
+              },
+            ],
+            'children': const <Map<String, Object?>>[],
+          });
+        } else if (req.uri.path == '/api/law/hs-codes/calculate' &&
+            req.method == 'POST') {
+          req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+          await _writeJson(req.response, <String, Object?>{
+            'hs_code': '84713020',
+            'code_formatted': '8471.30.20',
+            'description_vi': 'Máy tính xách tay',
+            'regime': 'EVFTA',
+            'co_form': 'EUR.1',
+            'as_of': '2026-01-01',
+            'cif_value': 1000,
+            'currency': 'USD',
+            'exchange_rate_vnd': 25000,
+            'cif_value_vnd': 25000000,
+            'import_duty_vnd': 0,
+            'sct_vnd': 0,
+            'vat_vnd': 2500000,
+            'total_tax_vnd': 2500000,
+            'landed_cost_vnd': 27500000,
+            'source_doc_uri': 'vn/nd/2023/26-2023-nd-cp',
+          });
+        }
+      });
+
+      final client = DosLawMobileClient(
+        DosLawMobileClientConfig.bff(
+          baseUrl: harness.bffBaseUrl,
+          sessionTokenProvider: () async => 'hs_session_tok',
+        ),
+      );
+      try {
+        // Pre-HTTP invalid inputs rejected before any HTTP call
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.getHsCodeDetail('123'),
+          'invalid 3-digit HS code rejected pre-HTTP',
+        );
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.searchHsCodes(chapter: '8A'),
+          'invalid HS chapter rejected pre-HTTP',
+        );
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.calculateHsTariff(
+            hsCode: '84713020',
+            cifValue: 1000,
+            currency: 'USD',
+          ),
+          'USD calculation without exchangeRateVnd rejected pre-HTTP',
+        );
+        _expectEquals(harness.requestCount, 0, 'zero HTTP calls on invalid HS input');
+
+        final list = await client.searchHsCodes(
+          q: 'máy tính xách tay',
+          chapter: '84',
+          level: 8,
+          regime: 'EVFTA',
+        );
+        _expectEquals(list.items.length, 1, 'hs search item count');
+        _expectEquals(list.items[0].bestFtaRegime, 'EVFTA', 'best FTA regime');
+        _expectEquals(
+          list.items[0].sourceUrl,
+          'https://customs.gov.vn/bieu-thue/84713020',
+          'official customs.gov.vn sourceUrl preserved',
+        );
+        _expectEquals(
+          isSafeHttpsSourceUrl('https://customs.gov.vn.evil.test/phish'),
+          false,
+          'spoofed HS sourceUrl host rejected',
+        );
+        _expect(
+          list.disclaimerEn.contains('not a binding customs ruling'),
+          'EN customs disclaimer present',
+        );
+        _expect(
+          list.disclaimerVi.contains('tham khảo'),
+          'VI customs disclaimer present',
+        );
+
+        final detail = await client.getHsCodeDetail(
+          '8471.30.20',
+          regime: 'EVFTA',
+          asOf: '2026-01-01',
+        );
+        _expectEquals(detail.summary.code, '84713020', 'dotted HS code normalized');
+        _expectEquals(detail.rates.length, 1, 'tariff rate parsed');
+
+        final calc1 = await client.calculateHsTariff(
+          hsCode: '8471.30.20',
+          cifValue: 1000,
+          currency: 'USD',
+          exchangeRateVnd: 25000,
+          regime: 'EVFTA',
+        );
+        _expectEquals(calc1.landedCostVnd, 27500000.0, 'landed cost parsed');
+        // Cache-Control: no-store must bypass cache
+        final beforeSecondCalc = harness.requestCount;
+        await client.calculateHsTariff(
+          hsCode: '8471.30.20',
+          cifValue: 1000,
+          currency: 'USD',
+          exchangeRateVnd: 25000,
+          regime: 'EVFTA',
+        );
+        _expectEquals(
+          harness.requestCount,
+          beforeSecondCalc + 1,
+          'no-store calculation not cached',
+        );
+
+        // Degraded HS search must bypass cache
+        degradedMode = true;
+        final beforeDeg = harness.requestCount;
+        await client.searchHsCodes(q: 'degraded-hs');
+        await client.searchHsCodes(q: 'degraded-hs');
+        _expectEquals(
+          harness.requestCount,
+          beforeDeg + 2,
+          'degraded HS search not cached',
+        );
+      } finally {
+        client.close(force: true);
+        await harness.close();
+      }
+    },
+  );
+
+  await runTest(
+    '10. TTHC searchProcedures & getProcedure enforce https://dichvucong.gov.vn/ allowlist, pre-HTTP guards & EN/VI disclaimers',
+    () async {
+      final harness = await _MockServerHarness.start((HttpRequest req) async {
+        if (req.uri.path == '/api/law/procedures') {
+          await _writeJson(req.response, <String, Object?>{
+            'pagination': <String, Object?>{
+              'page': 1,
+              'page_size': 20,
+              'total_items': 2,
+            },
+            'items': <Map<String, Object?>>[
+              <String, Object?>{
+                'id': 'proc-1',
+                'procedure_code': '2.002043',
+                'slug': '2-002043-dang-ky-thanh-lap-cong-ty-co-phan',
+                'name': 'Đăng ký thành lập công ty cổ phần',
+                'promulgating_agency_name': 'Bộ Kế hoạch và Đầu tư',
+                'is_full_process': true,
+                'has_drift_alert': false,
+                'legal_basis_count': 2,
+                'source_url':
+                    'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043',
+              },
+              <String, Object?>{
+                'id': 'proc-2',
+                'procedure_code': '2.999999',
+                'slug': '2-999999-spoofed',
+                'name': 'Thủ tục URL giả mạo',
+                'is_full_process': false,
+                'has_drift_alert': true,
+                'legal_basis_count': 0,
+                'source_url': 'https://dichvucong.gov.vn.evil.example/phish',
+              },
+            ],
+          });
+        } else if (req.uri.path == '/api/law/procedures/2.002043') {
+          await _writeJson(req.response, <String, Object?>{
+            'id': 'proc-1',
+            'procedure_code': '2.002043',
+            'slug': '2-002043-dang-ky-thanh-lap-cong-ty-co-phan',
+            'name': 'Đăng ký thành lập công ty cổ phần',
+            'is_full_process': true,
+            'has_drift_alert': false,
+            'legal_basis_count': 1,
+            'as_of_date': '2026-01-01',
+            'requirements_and_conditions': 'Theo Luật Doanh nghiệp 2020.',
+            'source_url':
+                'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043',
+            'legal_bases': <Map<String, Object?>>[
+              <String, Object?>{
+                'doc_uri': 'vn/luat/2020/59-2020-qh14',
+                'doc_number': '59/2020/QH14',
+              },
+            ],
+          });
+        }
+      });
+
+      final client = DosLawMobileClient(
+        DosLawMobileClientConfig.bff(
+          baseUrl: harness.bffBaseUrl,
+          sessionTokenProvider: () async => 'tthc_session_tok',
+        ),
+      );
+      try {
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.getProcedure('../etc/passwd'),
+          'path traversal procedure code rejected pre-HTTP',
+        );
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.searchProcedures(pageSize: 51),
+          'pageSize > 50 rejected pre-HTTP',
+        );
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.searchProcedures(page: 1001),
+          'page > 1000 rejected pre-HTTP',
+        );
+        _expectEquals(harness.requestCount, 0, 'zero HTTP calls on invalid TTHC input');
+
+        final page201 = await client.searchProcedures(page: 201);
+        _expectEquals(page201.items.length, 2, 'page=201 accepted');
+        final page1000 = await client.searchProcedures(page: 1000);
+        _expectEquals(page1000.items.length, 2, 'page=1000 accepted');
+
+        final list = await client.searchProcedures(
+          q: 'đăng ký doanh nghiệp',
+          level: 'province',
+          fullProcess: true,
+        );
+        _expectEquals(list.items.length, 2, 'procedure list count');
+        _expectEquals(
+          list.items[0].isOfficialDvcqgSource,
+          true,
+          'official dichvucong.gov.vn URL allowed',
+        );
+        _expect(
+          list.items[0].sourceUrl!.startsWith(dvcqgSourceUrlPrefix),
+          'official DVCQG URL preserved',
+        );
+        _expectEquals(
+          list.items[1].isOfficialDvcqgSource,
+          false,
+          'spoofed DVCQG suffix rejected',
+        );
+        _expectEquals(
+          list.items[1].sourceUrl,
+          null,
+          'spoofed DVCQG URL stripped fail-closed',
+        );
+        _expect(
+          list.disclaimerEn.contains('https://dichvucong.gov.vn/'),
+          'EN TTHC disclaimer references dichvucong.gov.vn',
+        );
+        _expect(
+          list.disclaimerVi.contains('https://dichvucong.gov.vn/'),
+          'VI TTHC disclaimer references dichvucong.gov.vn',
+        );
+
+        _expectThrowsSync<MobileSecurityException>(
+          () => validateDvcqgPortalUrl('http://dichvucong.gov.vn/insecure'),
+          'http DVCQG URL rejected',
+        );
+
+        final detail = await client.getProcedure(
+          '2.002043',
+          asOfDate: '2026-01-01',
+        );
+        _expectEquals(detail.summary.procedureCode, '2.002043', 'detail code');
+        _expectEquals(detail.legalBases.length, 1, 'legal basis parsed');
+      } finally {
+        client.close(force: true);
+        await harness.close();
+      }
+    },
+  );
+
   stdout.writeln('\nSummary: $passed passed, $failed failed.');
   if (failed > 0) {
     exitCode = 1;

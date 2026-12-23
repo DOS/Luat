@@ -19,15 +19,19 @@ Mobile binaries (iOS `.ipa` / Android `.apk`) and `EXPO_PUBLIC_*` environment va
 - **Strict URL & Secret Hardening**:
   - Allows `https://` for remote endpoints and exact loopback `http://127.0.0.1`, `http://localhost`, `http://[::1]` only (blocks non-loopback `http://`, DNS-suffix bypasses like `localhost.evil.com`, and embedded credentials).
   - Automatic secret redaction (`dos_sk_...`, `Authorization`, `X-API-Key`, `Bearer`, and active session tokens) across all thrown error messages.
-- **5 Mobile-Safe Legal Operations**:
+- **7 Mobile-Safe Legal Operations**:
   1. `searchLaws` — Grounded Vietnamese legal search returning `EvidencePack` citations.
   2. `browseCatalog` — Catalog browsing with pre-HTTP trimmed `q` (`1..160` chars) validation and `degraded` boolean + warning propagation.
   3. `checkEffectiveness` — Canonical Vietnamese ELI/AKN URI pre-validation and point-in-time effectiveness lookup with **VBHN** (`isConsolidatedLegalDocRef`) editorial consolidation badge metadata.
   4. `searchPrecedents` — Supreme People's Court Precedents (Án lệ TANDTC) with strict `https://anle.toaan.gov.vn/` portal URL allowlist guard.
   5. `listTemplates` & `getTemplate` — Official legal forms and curated contract templates with `.docx` export URL validation.
+  6. `searchHsCodes`, `getHsCodeDetail`, & `calculateHsTariff` — HS Code / FTA tariff lookup and landed-cost estimation with pre-HTTP HS code/chapter/regime validation and `degraded` / `no-store` cache bypass.
+  7. `searchProcedures` & `getProcedure` — Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) with strict `https://dichvucong.gov.vn/` portal URL allowlist guard and `degraded` / `no-store` cache bypass.
 - **Bounded TTL LRU Cache**: Configurable `maxEntries` & `ttlMs` cache that **never caches** responses where `degraded === true` or HTTP `Cache-Control` includes `no-store`.
 - **`AbortSignal` Cancellation**: Cancels in-flight requests cleanly on debounced keystrokes or mobile screen transitions.
-- **UI View-Model Mappers (`src/view-models.ts`)**: `formatEvidenceCard`, `formatDegradedBanner`, `formatVbhnBadge`, `formatPrecedentCard`, `formatTemplateCard`, and `isSafeExternalLegalUrl`.
+- **UI View-Model Mappers (`src/view-models.ts`)**: `formatEvidenceCard`, `formatDegradedBanner`, `formatVbhnBadge`, `formatPrecedentCard`, `formatTemplateCard`, `formatHsCodeCard`, `formatHsTariffCalculation`, `formatProcedureCard`, and `isSafeExternalLegalUrl`.
+
+> **Disclaimer (Non-Professional Advice):** HS customs tariff / FTA estimates and TTHC administrative procedure summaries are informational only and do not constitute legal advice, a binding customs ruling, or licensed customs broker advice. Always verify official tariff schedules, C/O rules of origin, and current TTHC requirements on `https://dichvucong.gov.vn/` or with the competent Vietnamese authority.
 
 ## Drop-In Expo / React Native Integration
 

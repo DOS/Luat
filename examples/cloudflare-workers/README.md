@@ -23,7 +23,12 @@ Browser SPAs, React Native, Flutter, iOS, and Android apps should never embed `D
 | `GET /api/law/templates?q=&category=&docx=` | Legal template discovery with `.docx` filter. |
 | `GET /api/law/templates/:id` & `/docx` | Template detail and streaming `.docx` binary export (`response.body` streamed directly without buffering in Worker memory). |
 | `POST /api/law/risk` | Vietnamese business risk (`/risk/lookup`) and invoice vendor risk (`/risk/invoice-check`) using server-side `env.DOS_API_KEY` with clean `401` / `402` / `503` handling. |
+| `GET /api/law/hs-codes` & `GET /api/law/hs-codes/:code` | HS Code & FTA tariff lookup with pre-HTTP HS code/chapter/regime validation, `degraded` -> `Cache-Control: no-store`, and EN/VI non-professional-advice disclaimers. |
+| `POST /api/law/hs-codes/calculate` | Vietnam import duty, SCT, VAT & landed-cost estimator (`Cache-Control: no-store`, 64 KiB body cap, EN/VI customs disclaimer). |
+| `GET /api/law/procedures` & `GET /api/law/procedures/:codeOrSlug` | Vietnamese Administrative Procedures (TTHC) lookup with strict `https://dichvucong.gov.vn/` URL allowlist, `degraded` -> `Cache-Control: no-store`, and EN/VI disclaimers. |
 | `POST /api/law/webhooks/legal-watch` | Streaming bounded 1 MiB body reader (`413` before buffering), pure Web Crypto HMAC-SHA256 verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`), constant-time XOR byte comparison, and KV-compatible/TTL replay deduplication with rollback on handler failure. |
+
+> **Disclaimer (Non-Professional Advice):** HS customs tariff / FTA estimates and TTHC procedure summaries returned by this Edge BFF are informational only and do not constitute legal advice, a binding customs ruling, or licensed customs broker advice. Always verify official tariff schedules, C/O rules of origin, and current TTHC requirements on `https://dichvucong.gov.vn/`.
 
 ## Local Development (`wrangler dev`)
 

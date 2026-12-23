@@ -8,8 +8,64 @@ const String defaultDirectFreeBaseUrl = 'https://api.dos.ai/v1/law';
 /// Canonical Vietnamese Supreme People's Court Precedent portal prefix.
 const String anleSourceUrlPrefix = 'https://anle.toaan.gov.vn/';
 
+/// Canonical Vietnamese National Public Service Portal (DVCQG) prefix.
+const String dvcqgSourceUrlPrefix = 'https://dichvucong.gov.vn/';
+
 /// Maximum length of trimmed catalog `q` search query.
 const int catalogQueryMaxLength = 160;
+
+/// Maximum length of trimmed HS Code search query.
+const int hsCodeQueryMaxLength = 200;
+
+/// Maximum length of trimmed TTHC Procedure search query.
+const int procedureQueryMaxLength = 200;
+
+/// Explicit EN/VI non-professional-advice disclaimers for HS customs & TTHC lookups.
+const String hsCustomsDisclaimerEn =
+    'Informational customs tariff & FTA estimate only — not a binding customs ruling '
+    'or licensed customs broker advice. Verify HS classification, C/O '
+    'rules of origin, and official tariff schedules before filing customs declarations.';
+const String hsCustomsDisclaimerVi =
+    'Thông tin ước tính thuế suất HS và ưu đãi FTA chỉ mang tính tham khảo, '
+    'không phải thông báo xác định trước mã số hay tư vấn pháp lý/hải quan chính thức. '
+    'Vui lòng đối chiếu Biểu thuế hiện hành và quy tắc xuất xứ C/O trước khi khai báo hải quan.';
+const String tthcProcedureDisclaimerEn =
+    'Informational administrative procedure (TTHC) summary only — not legal advice. '
+    'Verify current dossier requirements, fees, and legal bases on '
+    'https://dichvucong.gov.vn/ or with the competent Vietnamese authority.';
+const String tthcProcedureDisclaimerVi =
+    'Thông tin thủ tục hành chính (TTHC) chỉ mang tính tham khảo, không phải '
+    'tư vấn pháp lý chính thức. Vui lòng đối chiếu thành phần hồ sơ, phí/lệ phí '
+    'và căn cứ pháp lý mới nhất tại https://dichvucong.gov.vn/ hoặc cơ quan có thẩm quyền.';
+
+/// Supported HS tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 Vietnam FTAs).
+const Set<String> hsTariffRegimes = <String>{
+  'MFN',
+  'NORMAL',
+  'EXPORT',
+  'VAT',
+  'SCT',
+  'ATIGA',
+  'ACFTA',
+  'AJCEP',
+  'VJEPA',
+  'AKFTA',
+  'AANZFTA',
+  'AIFTA',
+  'VKFTA',
+  'VCFTA',
+  'VN_EAEU',
+  'CPTPP',
+  'EVFTA',
+  'UKVFTA',
+  'RCEP',
+  'AHKFTA',
+  'VIFTA',
+};
+
+const Set<int> hsCodeLevels = <int>{2, 4, 6, 8};
+const Set<String> hsTariffCurrencies = <String>{'VND', 'USD'};
+const Set<String> procedureLevels = <String>{'ministry', 'province', 'ward'};
 
 /// Maximum length of trimmed full-text legal search query.
 const int searchQueryMaxLength = 500;
@@ -97,6 +153,16 @@ final RegExp _bearerSecretPattern =
 final RegExp _headerSecretPattern = RegExp(
   r'(authorization|x-api-key)\s*:\s*[^\s,;]+',
   caseSensitive: false,
+);
+final RegExp _hsCodeRawAllowedPattern = RegExp(r'^[0-9. ]+$');
+final RegExp _hsCodeNormalizedPattern =
+    RegExp(r'^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$');
+final RegExp _hsChapterPattern = RegExp(r'^[0-9]{2}$');
+final RegExp _procedureCodeOrSlugPattern =
+    RegExp(r'^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$');
+final RegExp _onlyDotsPattern = RegExp(r'^\.+$');
+final RegExp _officialLegalHostnamePattern = RegExp(
+  r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn|api\.dos\.ai)$',
 );
 
 /// Operating mode for [DosLawMobileClient].
@@ -405,6 +471,120 @@ Uri validateAnlePortalUrl(String rawUrl) {
     );
   }
   return Uri.parse(rawUrl.trim());
+}
+
+/// Normalizes a 2-, 4-, 6-, or 8-digit ASCII HS code (stripping `.` or space
+/// separators). Returns `null` if invalid.
+String? normalizeHsCodeInput(String raw) {
+  if (_asciiControlPattern.hasMatch(raw)) {
+    return null;
+  }
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty ||
+      trimmed.length > 24 ||
+      trimmed.contains('..') ||
+      !_hsCodeRawAllowedPattern.hasMatch(trimmed)) {
+    return null;
+  }
+  final digits = trimmed.replaceAll(RegExp(r'[. ]+'), '');
+  if (!_hsCodeNormalizedPattern.hasMatch(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+/// Returns `true` when [raw] is a valid 2-, 4-, 6-, or 8-digit HS code.
+bool isValidHsCode(String raw) => normalizeHsCodeInput(raw) != null;
+
+/// Returns `true` when [raw] is a 2-digit ASCII HS chapter (`00`..`99`).
+bool isValidHsChapter(String raw) {
+  if (_asciiControlPattern.hasMatch(raw)) {
+    return false;
+  }
+  return _hsChapterPattern.hasMatch(raw.trim());
+}
+
+/// Returns `true` when [raw] is a valid TTHC procedure code or slug
+/// (`1..200` ASCII `[A-Za-z0-9._-]`, rejecting `..`, slashes, and control chars).
+bool isValidProcedureCodeOrSlug(String raw) {
+  if (_asciiControlPattern.hasMatch(raw)) {
+    return false;
+  }
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty ||
+      trimmed.length > 200 ||
+      trimmed == '.' ||
+      trimmed == '..' ||
+      trimmed.contains('..') ||
+      _onlyDotsPattern.hasMatch(trimmed)) {
+    return false;
+  }
+  return _procedureCodeOrSlugPattern.hasMatch(trimmed);
+}
+
+/// Validates that [rawUrl] is an official National Public Service Portal (DVCQG)
+/// URL strictly under `https://dichvucong.gov.vn/`.
+bool isAllowedDvcqgPortalUrl(String? rawUrl) {
+  if (rawUrl == null) {
+    return false;
+  }
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty ||
+      trimmed.length > 2048 ||
+      _asciiControlPattern.hasMatch(trimmed) ||
+      _whitespacePattern.hasMatch(trimmed) ||
+      !trimmed.startsWith(dvcqgSourceUrlPrefix)) {
+    return false;
+  }
+  final parsed = Uri.tryParse(trimmed);
+  if (parsed == null) {
+    return false;
+  }
+  if (parsed.scheme.toLowerCase() != 'https' ||
+      parsed.host.toLowerCase() != 'dichvucong.gov.vn' ||
+      parsed.userInfo.isNotEmpty) {
+    return false;
+  }
+  if (parsed.hasPort && parsed.port != 443) {
+    return false;
+  }
+  return true;
+}
+
+/// Validates and parses an official DVCQG portal URL, throwing
+/// [MobileSecurityException] if the URL is outside `https://dichvucong.gov.vn/`.
+Uri validateDvcqgPortalUrl(String rawUrl) {
+  if (!isAllowedDvcqgPortalUrl(rawUrl)) {
+    throw MobileSecurityException(
+      'Untrusted DVCQG portal URL rejected. Only $dvcqgSourceUrlPrefix URLs are permitted.',
+    );
+  }
+  return Uri.parse(rawUrl.trim());
+}
+
+/// Validates an official Vietnamese legal `https://` source URL (`*.gov.vn`,
+/// `vbpl.vn`, `quochoi.vn`, `api.dos.ai`) on default port 443 with no credentials,
+/// control chars, or whitespace.
+bool isSafeHttpsSourceUrl(String? rawUrl) {
+  if (rawUrl == null) {
+    return false;
+  }
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty ||
+      trimmed.length > 2048 ||
+      _asciiControlPattern.hasMatch(trimmed) ||
+      _whitespacePattern.hasMatch(trimmed)) {
+    return false;
+  }
+  final parsed = Uri.tryParse(trimmed);
+  if (parsed == null ||
+      parsed.scheme.toLowerCase() != 'https' ||
+      parsed.host.isEmpty ||
+      parsed.userInfo.isNotEmpty ||
+      (parsed.hasPort && parsed.port != 443)) {
+    return false;
+  }
+  return _officialLegalHostnamePattern.hasMatch(parsed.host.toLowerCase());
 }
 
 /// Returns `true` when [id] is a valid `curated:*` template identifier.
@@ -1240,6 +1420,439 @@ final class LegalTemplateDetail {
   }
 }
 
+/// Summary item returned by [DosLawMobileClient.searchHsCodes] and [HsCodeDetail.children].
+final class HsCodeSummary {
+  const HsCodeSummary({
+    required this.code,
+    required this.codeFormatted,
+    required this.chapter,
+    required this.level,
+    required this.descriptionVi,
+    required this.descriptionEn,
+    required this.mfnRatePct,
+    required this.mfnRateText,
+    required this.bestFtaRegime,
+    required this.bestFtaRatePct,
+    required this.bestFtaRateText,
+    required this.bestFtaCoForm,
+    required this.sourceDocUri,
+    required this.sourceUrl,
+  });
+
+  factory HsCodeSummary.fromJson(Map<String, Object?> json) {
+    final rawSourceUrl = _asString(json['source_url']);
+    return HsCodeSummary(
+      code: _asString(json['code']) ?? '',
+      codeFormatted:
+          _asString(json['code_formatted']) ?? _asString(json['code']) ?? '',
+      chapter: _asString(json['chapter']) ?? '',
+      level: _asInt(json['level']) ?? 8,
+      descriptionVi: _asString(json['description_vi']) ?? '',
+      descriptionEn: _asString(json['description_en']),
+      mfnRatePct: _asDouble(json['mfn_rate_pct']),
+      mfnRateText: _asString(json['mfn_rate_text']),
+      bestFtaRegime: _asString(json['best_fta_regime']),
+      bestFtaRatePct: _asDouble(json['best_fta_rate_pct']),
+      bestFtaRateText: _asString(json['best_fta_rate_text']),
+      bestFtaCoForm: _asString(json['best_fta_co_form']),
+      sourceDocUri: _asString(json['source_doc_uri']),
+      sourceUrl:
+          isSafeHttpsSourceUrl(rawSourceUrl) ? rawSourceUrl!.trim() : null,
+    );
+  }
+
+  final String code;
+  final String codeFormatted;
+  final String chapter;
+  final int level;
+  final String descriptionVi;
+  final String? descriptionEn;
+  final double? mfnRatePct;
+  final String? mfnRateText;
+  final String? bestFtaRegime;
+  final double? bestFtaRatePct;
+  final String? bestFtaRateText;
+  final String? bestFtaCoForm;
+  final String? sourceDocUri;
+  final String? sourceUrl;
+}
+
+/// Tariff rate entry inside [HsCodeDetail.rates].
+final class HsTariffRate {
+  const HsTariffRate({
+    required this.id,
+    required this.hsCode,
+    required this.regime,
+    required this.ratePct,
+    required this.rateText,
+    required this.coForm,
+    required this.sourceDocUri,
+    required this.sourceUrl,
+    required this.notes,
+  });
+
+  factory HsTariffRate.fromJson(Map<String, Object?> json) {
+    final rawSourceUrl = _asString(json['source_url']);
+    return HsTariffRate(
+      id: _asString(json['id']) ?? '',
+      hsCode: _asString(json['hs_code']) ?? '',
+      regime: _asString(json['regime']) ?? '',
+      ratePct: _asDouble(json['rate_pct']),
+      rateText: _asString(json['rate_text']),
+      coForm: _asString(json['co_form']),
+      sourceDocUri: _asString(json['source_doc_uri']),
+      sourceUrl:
+          isSafeHttpsSourceUrl(rawSourceUrl) ? rawSourceUrl!.trim() : null,
+      notes: _asString(json['notes']),
+    );
+  }
+
+  final String id;
+  final String hsCode;
+  final String regime;
+  final double? ratePct;
+  final String? rateText;
+  final String? coForm;
+  final String? sourceDocUri;
+  final String? sourceUrl;
+  final String? notes;
+}
+
+/// Response payload for [DosLawMobileClient.searchHsCodes].
+final class HsCodeSearchResult {
+  const HsCodeSearchResult({
+    required this.items,
+    required this.total,
+    required this.page,
+    required this.limit,
+    required this.asOf,
+    required this.disclaimerEn,
+    required this.disclaimerVi,
+    this.fromCache = false,
+  });
+
+  factory HsCodeSearchResult.fromJson(Map<String, Object?> json) {
+    final items = _asObjectList(json['items'])
+        .map(HsCodeSummary.fromJson)
+        .toList(growable: false);
+    return HsCodeSearchResult(
+      items: items,
+      total: _asInt(json['total']) ?? items.length,
+      page: _asInt(json['page']) ?? 1,
+      limit: _asInt(json['limit']) ?? items.length,
+      asOf: _asString(json['as_of']),
+      disclaimerEn: hsCustomsDisclaimerEn,
+      disclaimerVi: hsCustomsDisclaimerVi,
+    );
+  }
+
+  final List<HsCodeSummary> items;
+  final int total;
+  final int page;
+  final int limit;
+  final String? asOf;
+  final String disclaimerEn;
+  final String disclaimerVi;
+  final bool fromCache;
+
+  HsCodeSearchResult copyWith({bool? fromCache}) {
+    return HsCodeSearchResult(
+      items: items,
+      total: total,
+      page: page,
+      limit: limit,
+      asOf: asOf,
+      disclaimerEn: disclaimerEn,
+      disclaimerVi: disclaimerVi,
+      fromCache: fromCache ?? this.fromCache,
+    );
+  }
+}
+
+/// Detailed HS Code & tariff schedule returned by [DosLawMobileClient.getHsCodeDetail].
+final class HsCodeDetail {
+  const HsCodeDetail({
+    required this.summary,
+    required this.asOf,
+    required this.rates,
+    required this.children,
+    required this.disclaimerEn,
+    required this.disclaimerVi,
+    this.fromCache = false,
+  });
+
+  factory HsCodeDetail.fromJson(Map<String, Object?> json) {
+    return HsCodeDetail(
+      summary: HsCodeSummary.fromJson(json),
+      asOf: _asString(json['as_of']),
+      rates: _asObjectList(json['rates'])
+          .map(HsTariffRate.fromJson)
+          .toList(growable: false),
+      children: _asObjectList(json['children'])
+          .map(HsCodeSummary.fromJson)
+          .toList(growable: false),
+      disclaimerEn: hsCustomsDisclaimerEn,
+      disclaimerVi: hsCustomsDisclaimerVi,
+    );
+  }
+
+  final HsCodeSummary summary;
+  final String? asOf;
+  final List<HsTariffRate> rates;
+  final List<HsCodeSummary> children;
+  final String disclaimerEn;
+  final String disclaimerVi;
+  final bool fromCache;
+
+  HsCodeDetail copyWith({bool? fromCache}) {
+    return HsCodeDetail(
+      summary: summary,
+      asOf: asOf,
+      rates: rates,
+      children: children,
+      disclaimerEn: disclaimerEn,
+      disclaimerVi: disclaimerVi,
+      fromCache: fromCache ?? this.fromCache,
+    );
+  }
+}
+
+/// Tariff & landed cost estimate returned by [DosLawMobileClient.calculateHsTariff].
+final class HsTariffCalculationResult {
+  const HsTariffCalculationResult({
+    required this.hsCode,
+    required this.codeFormatted,
+    required this.descriptionVi,
+    required this.regime,
+    required this.coForm,
+    required this.asOf,
+    required this.cifValue,
+    required this.currency,
+    required this.exchangeRateVnd,
+    required this.cifValueVnd,
+    required this.importDutyVnd,
+    required this.sctVnd,
+    required this.vatVnd,
+    required this.totalTaxVnd,
+    required this.landedCostVnd,
+    required this.sourceDocUri,
+    required this.disclaimerEn,
+    required this.disclaimerVi,
+    this.fromCache = false,
+  });
+
+  factory HsTariffCalculationResult.fromJson(Map<String, Object?> json) {
+    return HsTariffCalculationResult(
+      hsCode: _asString(json['hs_code']) ?? '',
+      codeFormatted: _asString(json['code_formatted']) ?? '',
+      descriptionVi: _asString(json['description_vi']) ?? '',
+      regime: _asString(json['regime']) ?? '',
+      coForm: _asString(json['co_form']),
+      asOf: _asString(json['as_of']) ?? '',
+      cifValue: _asDouble(json['cif_value']) ?? 0,
+      currency: _asString(json['currency']) ?? 'VND',
+      exchangeRateVnd: _asDouble(json['exchange_rate_vnd']),
+      cifValueVnd: _asDouble(json['cif_value_vnd']) ?? 0,
+      importDutyVnd: _asDouble(json['import_duty_vnd']) ?? 0,
+      sctVnd: _asDouble(json['sct_vnd']) ?? 0,
+      vatVnd: _asDouble(json['vat_vnd']) ?? 0,
+      totalTaxVnd: _asDouble(json['total_tax_vnd']) ?? 0,
+      landedCostVnd: _asDouble(json['landed_cost_vnd']) ?? 0,
+      sourceDocUri: _asString(json['source_doc_uri']),
+      disclaimerEn: hsCustomsDisclaimerEn,
+      disclaimerVi: hsCustomsDisclaimerVi,
+    );
+  }
+
+  final String hsCode;
+  final String codeFormatted;
+  final String descriptionVi;
+  final String regime;
+  final String? coForm;
+  final String asOf;
+  final double cifValue;
+  final String currency;
+  final double? exchangeRateVnd;
+  final double cifValueVnd;
+  final double importDutyVnd;
+  final double sctVnd;
+  final double vatVnd;
+  final double totalTaxVnd;
+  final double landedCostVnd;
+  final String? sourceDocUri;
+  final String disclaimerEn;
+  final String disclaimerVi;
+  final bool fromCache;
+
+  HsTariffCalculationResult copyWith({bool? fromCache}) {
+    return HsTariffCalculationResult(
+      hsCode: hsCode,
+      codeFormatted: codeFormatted,
+      descriptionVi: descriptionVi,
+      regime: regime,
+      coForm: coForm,
+      asOf: asOf,
+      cifValue: cifValue,
+      currency: currency,
+      exchangeRateVnd: exchangeRateVnd,
+      cifValueVnd: cifValueVnd,
+      importDutyVnd: importDutyVnd,
+      sctVnd: sctVnd,
+      vatVnd: vatVnd,
+      totalTaxVnd: totalTaxVnd,
+      landedCostVnd: landedCostVnd,
+      sourceDocUri: sourceDocUri,
+      disclaimerEn: disclaimerEn,
+      disclaimerVi: disclaimerVi,
+      fromCache: fromCache ?? this.fromCache,
+    );
+  }
+}
+
+/// Summary item for a Vietnamese Administrative Procedure (TTHC) with strict
+/// `https://dichvucong.gov.vn/` portal URL allowlist enforcement.
+final class ProcedureSummary {
+  const ProcedureSummary({
+    required this.id,
+    required this.procedureCode,
+    required this.slug,
+    required this.name,
+    required this.promulgatingAgencyName,
+    required this.isFullProcess,
+    required this.hasDriftAlert,
+    required this.legalBasisCount,
+    required this.sourceUrl,
+    required this.isOfficialDvcqgSource,
+  });
+
+  factory ProcedureSummary.fromJson(Map<String, Object?> json) {
+    final rawSourceUrl = _asString(json['source_url']);
+    final allowed = isAllowedDvcqgPortalUrl(rawSourceUrl);
+    return ProcedureSummary(
+      id: _asString(json['id']) ?? '',
+      procedureCode: _asString(json['procedure_code']) ?? '',
+      slug: _asString(json['slug']) ?? '',
+      name: _asString(json['name']) ?? '',
+      promulgatingAgencyName: _asString(json['promulgating_agency_name']),
+      isFullProcess: json['is_full_process'] == true,
+      hasDriftAlert: json['has_drift_alert'] == true,
+      legalBasisCount: _asInt(json['legal_basis_count']) ?? 0,
+      sourceUrl: allowed ? rawSourceUrl!.trim() : null,
+      isOfficialDvcqgSource: allowed,
+    );
+  }
+
+  final String id;
+  final String procedureCode;
+  final String slug;
+  final String name;
+  final String? promulgatingAgencyName;
+  final bool isFullProcess;
+  final bool hasDriftAlert;
+  final int legalBasisCount;
+
+  /// Only populated when upstream `source_url` passes [isAllowedDvcqgPortalUrl]
+  /// (`https://dichvucong.gov.vn/`).
+  final String? sourceUrl;
+  final bool isOfficialDvcqgSource;
+}
+
+/// Response payload for [DosLawMobileClient.searchProcedures].
+final class ProcedureSearchResult {
+  const ProcedureSearchResult({
+    required this.items,
+    required this.page,
+    required this.pageSize,
+    required this.totalItems,
+    required this.disclaimerEn,
+    required this.disclaimerVi,
+    this.fromCache = false,
+  });
+
+  factory ProcedureSearchResult.fromJson(Map<String, Object?> json) {
+    final items = _asObjectList(json['items'])
+        .map(ProcedureSummary.fromJson)
+        .toList(growable: false);
+    final pagination = _asJsonMap(json['pagination']);
+    return ProcedureSearchResult(
+      items: items,
+      page: _asInt(pagination?['page']) ?? _asInt(json['page']) ?? 1,
+      pageSize: _asInt(pagination?['page_size']) ??
+          _asInt(json['page_size']) ??
+          items.length,
+      totalItems: _asInt(pagination?['total_items']) ??
+          _asInt(json['total']) ??
+          items.length,
+      disclaimerEn: tthcProcedureDisclaimerEn,
+      disclaimerVi: tthcProcedureDisclaimerVi,
+    );
+  }
+
+  final List<ProcedureSummary> items;
+  final int page;
+  final int pageSize;
+  final int totalItems;
+  final String disclaimerEn;
+  final String disclaimerVi;
+  final bool fromCache;
+
+  ProcedureSearchResult copyWith({bool? fromCache}) {
+    return ProcedureSearchResult(
+      items: items,
+      page: page,
+      pageSize: pageSize,
+      totalItems: totalItems,
+      disclaimerEn: disclaimerEn,
+      disclaimerVi: disclaimerVi,
+      fromCache: fromCache ?? this.fromCache,
+    );
+  }
+}
+
+/// Detailed TTHC payload returned by [DosLawMobileClient.getProcedure].
+final class ProcedureDetail {
+  const ProcedureDetail({
+    required this.summary,
+    required this.asOfDate,
+    required this.requirementsAndConditions,
+    required this.legalBases,
+    required this.disclaimerEn,
+    required this.disclaimerVi,
+    this.fromCache = false,
+  });
+
+  factory ProcedureDetail.fromJson(Map<String, Object?> json) {
+    return ProcedureDetail(
+      summary: ProcedureSummary.fromJson(json),
+      asOfDate: _asString(json['as_of_date']),
+      requirementsAndConditions: _asString(json['requirements_and_conditions']),
+      legalBases: _asLegalBasisList(json['legal_bases']),
+      disclaimerEn: tthcProcedureDisclaimerEn,
+      disclaimerVi: tthcProcedureDisclaimerVi,
+    );
+  }
+
+  final ProcedureSummary summary;
+  final String? asOfDate;
+  final String? requirementsAndConditions;
+  final List<String> legalBases;
+  final String disclaimerEn;
+  final String disclaimerVi;
+  final bool fromCache;
+
+  ProcedureDetail copyWith({bool? fromCache}) {
+    return ProcedureDetail(
+      summary: summary,
+      asOfDate: asOfDate,
+      requirementsAndConditions: requirementsAndConditions,
+      legalBases: legalBases,
+      disclaimerEn: disclaimerEn,
+      disclaimerVi: disclaimerVi,
+      fromCache: fromCache ?? this.fromCache,
+    );
+  }
+}
+
 final class _JsonHttpResponse {
   const _JsonHttpResponse({
     required this.body,
@@ -1731,6 +2344,426 @@ final class DosLawMobileClient {
       response.body,
       allowedBaseUri: _baseUri,
     );
+    _putIfCurrentSession(
+      session.generation,
+      cacheKey,
+      detail,
+      isDegraded: response.body['degraded'] == true,
+      cacheControlHeader: response.cacheControl,
+    );
+    return detail;
+  }
+
+  /// 6a. Search Vietnamese HS Codes & FTA tariff summaries (`GET /hs-codes`).
+  Future<HsCodeSearchResult> searchHsCodes({
+    String? q,
+    String? chapter,
+    int? level,
+    String? regime,
+    String? asOf,
+    int? page,
+    int? limit,
+  }) async {
+    _ensureOpen();
+    String? normalizedQ;
+    if (q != null) {
+      final trimmed = q.trim();
+      if (trimmed.isEmpty || trimmed.length > hsCodeQueryMaxLength) {
+        throw ArgumentError.value(
+          q,
+          'q',
+          'Trimmed q must be between 1 and $hsCodeQueryMaxLength characters.',
+        );
+      }
+      normalizedQ = trimmed;
+    }
+    if (chapter != null && !isValidHsChapter(chapter)) {
+      throw ArgumentError.value(
+        chapter,
+        'chapter',
+        'chapter must be a 2-digit ASCII HS chapter (00..99).',
+      );
+    }
+    if (level != null && !hsCodeLevels.contains(level)) {
+      throw ArgumentError.value(
+        level,
+        'level',
+        'level must be one of 2, 4, 6, or 8.',
+      );
+    }
+    if (regime != null && !hsTariffRegimes.contains(regime)) {
+      throw ArgumentError.value(
+        regime,
+        'regime',
+        'Invalid HS tariff regime.',
+      );
+    }
+    if (asOf != null && asOf.trim().isNotEmpty && !isValidIsoDate(asOf)) {
+      throw ArgumentError.value(
+        asOf,
+        'asOf',
+        'asOf must be a valid YYYY-MM-DD date.',
+      );
+    }
+    if (page != null && (page < 1 || page > 200)) {
+      throw ArgumentError.value(page, 'page', 'page must be between 1 and 200.');
+    }
+    if (limit != null && (limit < 1 || limit > 50)) {
+      throw ArgumentError.value(limit, 'limit', 'limit must be between 1 and 50.');
+    }
+
+    final queryParams = <String, String>{
+      if (normalizedQ != null) 'q': normalizedQ,
+      if (chapter != null) 'chapter': chapter.trim(),
+      if (level != null) 'level': '$level',
+      if (regime != null) 'regime': regime,
+      if (asOf != null && asOf.trim().isNotEmpty) 'as_of': asOf.trim(),
+      if (page != null) 'page': '$page',
+      if (limit != null) 'limit': '$limit',
+    };
+
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/hs-codes:${_canonicalQueryKey(queryParams)}';
+    final cached = _cache.get(cacheKey);
+    if (cached is HsCodeSearchResult) {
+      return cached.copyWith(fromCache: true);
+    }
+
+    final response = await _sendJson(
+      method: 'GET',
+      endpointPath: '/hs-codes',
+      queryParameters: queryParams,
+      sessionToken: session.token,
+    );
+    final result = HsCodeSearchResult.fromJson(response.body);
+    _putIfCurrentSession(
+      session.generation,
+      cacheKey,
+      result,
+      isDegraded: response.body['degraded'] == true,
+      cacheControlHeader: response.cacheControl,
+    );
+    return result;
+  }
+
+  /// 6b. Fetch HS Code detail and MFN/FTA tariff rates (`GET /hs-codes/{code}`).
+  Future<HsCodeDetail> getHsCodeDetail(
+    String code, {
+    String? regime,
+    String? asOf,
+  }) async {
+    _ensureOpen();
+    final normalizedCode = normalizeHsCodeInput(code);
+    if (normalizedCode == null) {
+      throw ArgumentError.value(
+        code,
+        'code',
+        'code must be a valid 2-, 4-, 6-, or 8-digit HS code.',
+      );
+    }
+    if (regime != null && !hsTariffRegimes.contains(regime)) {
+      throw ArgumentError.value(regime, 'regime', 'Invalid HS tariff regime.');
+    }
+    if (asOf != null && asOf.trim().isNotEmpty && !isValidIsoDate(asOf)) {
+      throw ArgumentError.value(
+        asOf,
+        'asOf',
+        'asOf must be a valid YYYY-MM-DD date.',
+      );
+    }
+
+    final queryParams = <String, String>{
+      if (regime != null) 'regime': regime,
+      if (asOf != null && asOf.trim().isNotEmpty) 'as_of': asOf.trim(),
+    };
+
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/hs-codes/$normalizedCode:${_canonicalQueryKey(queryParams)}';
+    final cached = _cache.get(cacheKey);
+    if (cached is HsCodeDetail) {
+      return cached.copyWith(fromCache: true);
+    }
+
+    final response = await _sendJson(
+      method: 'GET',
+      endpointPath: '/hs-codes/$normalizedCode',
+      queryParameters: queryParams,
+      sessionToken: session.token,
+    );
+    final detail = HsCodeDetail.fromJson(response.body);
+    _putIfCurrentSession(
+      session.generation,
+      cacheKey,
+      detail,
+      isDegraded: response.body['degraded'] == true,
+      cacheControlHeader: response.cacheControl,
+    );
+    return detail;
+  }
+
+  /// 6c. Calculate Vietnam import duty, SCT, VAT, and landed cost
+  /// (`POST /hs-codes/calculate`).
+  Future<HsTariffCalculationResult> calculateHsTariff({
+    required String hsCode,
+    required double cifValue,
+    String? currency,
+    double? exchangeRateVnd,
+    String? regime,
+    double? vatRatePct,
+    double? sctRatePct,
+    String? asOf,
+  }) async {
+    _ensureOpen();
+    final normalizedCode = normalizeHsCodeInput(hsCode);
+    if (normalizedCode == null) {
+      throw ArgumentError.value(
+        hsCode,
+        'hsCode',
+        'hsCode must be a valid 2-, 4-, 6-, or 8-digit HS code.',
+      );
+    }
+    if (!cifValue.isFinite || cifValue <= 0 || cifValue > 1e15) {
+      throw ArgumentError.value(
+        cifValue,
+        'cifValue',
+        'cifValue must be a finite positive number <= 1e15.',
+      );
+    }
+    if (currency != null && !hsTariffCurrencies.contains(currency)) {
+      throw ArgumentError.value(
+        currency,
+        'currency',
+        'currency must be VND or USD.',
+      );
+    }
+    if (exchangeRateVnd != null &&
+        (!exchangeRateVnd.isFinite ||
+            exchangeRateVnd <= 0 ||
+            exchangeRateVnd > 1e9)) {
+      throw ArgumentError.value(
+        exchangeRateVnd,
+        'exchangeRateVnd',
+        'exchangeRateVnd must be a finite positive number <= 1e9.',
+      );
+    }
+    if (currency == 'USD' && exchangeRateVnd == null) {
+      throw ArgumentError.value(
+        exchangeRateVnd,
+        'exchangeRateVnd',
+        'exchangeRateVnd is required when currency is USD.',
+      );
+    }
+    if (regime != null && !hsTariffRegimes.contains(regime)) {
+      throw ArgumentError.value(regime, 'regime', 'Invalid HS tariff regime.');
+    }
+    if (vatRatePct != null &&
+        (!vatRatePct.isFinite || vatRatePct < 0 || vatRatePct > 100)) {
+      throw ArgumentError.value(
+        vatRatePct,
+        'vatRatePct',
+        'vatRatePct must be between 0 and 100.',
+      );
+    }
+    if (sctRatePct != null &&
+        (!sctRatePct.isFinite || sctRatePct < 0 || sctRatePct > 500)) {
+      throw ArgumentError.value(
+        sctRatePct,
+        'sctRatePct',
+        'sctRatePct must be between 0 and 500.',
+      );
+    }
+    if (asOf != null && asOf.trim().isNotEmpty && !isValidIsoDate(asOf)) {
+      throw ArgumentError.value(
+        asOf,
+        'asOf',
+        'asOf must be a valid YYYY-MM-DD date.',
+      );
+    }
+
+    final payload = <String, Object?>{
+      'hs_code': normalizedCode,
+      'cif_value': cifValue,
+      if (currency != null) 'currency': currency,
+      if (exchangeRateVnd != null) 'exchange_rate_vnd': exchangeRateVnd,
+      if (regime != null) 'regime': regime,
+      if (vatRatePct != null) 'vat_rate_pct': vatRatePct,
+      if (sctRatePct != null) 'sct_rate_pct': sctRatePct,
+      if (asOf != null && asOf.trim().isNotEmpty) 'as_of': asOf.trim(),
+    };
+
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:POST:/hs-codes/calculate:${jsonEncode(payload)}';
+    final cached = _cache.get(cacheKey);
+    if (cached is HsTariffCalculationResult) {
+      return cached.copyWith(fromCache: true);
+    }
+
+    final response = await _sendJson(
+      method: 'POST',
+      endpointPath: '/hs-codes/calculate',
+      body: payload,
+      sessionToken: session.token,
+    );
+    final result = HsTariffCalculationResult.fromJson(response.body);
+    _putIfCurrentSession(
+      session.generation,
+      cacheKey,
+      result,
+      isDegraded: response.body['degraded'] == true,
+      cacheControlHeader: response.cacheControl,
+    );
+    return result;
+  }
+
+  /// 7a. Search Vietnamese Administrative Procedures (TTHC) with strict
+  /// `https://dichvucong.gov.vn/` portal URL allowlist enforcement
+  /// (`GET /procedures`).
+  Future<ProcedureSearchResult> searchProcedures({
+    String? q,
+    String? level,
+    String? agencyCode,
+    String? category,
+    bool? fullProcess,
+    int? page,
+    int? pageSize,
+  }) async {
+    _ensureOpen();
+    String? normalizedQ;
+    if (q != null) {
+      final trimmed = q.trim();
+      if (trimmed.isEmpty || trimmed.length > procedureQueryMaxLength) {
+        throw ArgumentError.value(
+          q,
+          'q',
+          'Trimmed q must be between 1 and $procedureQueryMaxLength characters.',
+        );
+      }
+      normalizedQ = trimmed;
+    }
+    if (level != null && !procedureLevels.contains(level)) {
+      throw ArgumentError.value(
+        level,
+        'level',
+        'level must be ministry, province, or ward.',
+      );
+    }
+    if (agencyCode != null) {
+      final trimmed = agencyCode.trim();
+      if (trimmed.isEmpty || trimmed.length > 64) {
+        throw ArgumentError.value(
+          agencyCode,
+          'agencyCode',
+          'agencyCode must be between 1 and 64 characters.',
+        );
+      }
+    }
+    if (category != null) {
+      final trimmed = category.trim();
+      if (trimmed.isEmpty || trimmed.length > 200) {
+        throw ArgumentError.value(
+          category,
+          'category',
+          'category must be between 1 and 200 characters.',
+        );
+      }
+    }
+    if (page != null && (page < 1 || page > 1000)) {
+      throw ArgumentError.value(page, 'page', 'page must be between 1 and 1000.');
+    }
+    if (pageSize != null && (pageSize < 1 || pageSize > 50)) {
+      throw ArgumentError.value(
+        pageSize,
+        'pageSize',
+        'pageSize must be between 1 and 50.',
+      );
+    }
+
+    final queryParams = <String, String>{
+      if (normalizedQ != null) 'q': normalizedQ,
+      if (level != null) 'level': level,
+      if (agencyCode != null && agencyCode.trim().isNotEmpty)
+        'agency_code': agencyCode.trim(),
+      if (category != null && category.trim().isNotEmpty)
+        'category': category.trim(),
+      if (fullProcess != null) 'full_process': fullProcess ? 'true' : 'false',
+      if (page != null) 'page': '$page',
+      if (pageSize != null) 'page_size': '$pageSize',
+    };
+
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/procedures:${_canonicalQueryKey(queryParams)}';
+    final cached = _cache.get(cacheKey);
+    if (cached is ProcedureSearchResult) {
+      return cached.copyWith(fromCache: true);
+    }
+
+    final response = await _sendJson(
+      method: 'GET',
+      endpointPath: '/procedures',
+      queryParameters: queryParams,
+      sessionToken: session.token,
+    );
+    final result = ProcedureSearchResult.fromJson(response.body);
+    _putIfCurrentSession(
+      session.generation,
+      cacheKey,
+      result,
+      isDegraded: response.body['degraded'] == true,
+      cacheControlHeader: response.cacheControl,
+    );
+    return result;
+  }
+
+  /// 7b. Fetch a single TTHC Administrative Procedure detail by code or slug
+  /// with strict `https://dichvucong.gov.vn/` portal URL allowlist enforcement
+  /// (`GET /procedures/{codeOrSlug}`).
+  Future<ProcedureDetail> getProcedure(
+    String codeOrSlug, {
+    String? asOfDate,
+  }) async {
+    _ensureOpen();
+    final trimmed = codeOrSlug.trim();
+    if (!isValidProcedureCodeOrSlug(trimmed)) {
+      throw ArgumentError.value(
+        codeOrSlug,
+        'codeOrSlug',
+        'codeOrSlug must be a valid TTHC procedure code or slug.',
+      );
+    }
+    if (asOfDate != null &&
+        asOfDate.trim().isNotEmpty &&
+        !isValidIsoDate(asOfDate)) {
+      throw ArgumentError.value(
+        asOfDate,
+        'asOfDate',
+        'asOfDate must be a valid YYYY-MM-DD date.',
+      );
+    }
+
+    final queryParams = <String, String>{
+      if (asOfDate != null && asOfDate.trim().isNotEmpty)
+        'as_of_date': asOfDate.trim(),
+    };
+
+    final session = await _resolveSession();
+    final cacheKey =
+        'g${session.generation}:GET:/procedures/$trimmed:${_canonicalQueryKey(queryParams)}';
+    final cached = _cache.get(cacheKey);
+    if (cached is ProcedureDetail) {
+      return cached.copyWith(fromCache: true);
+    }
+
+    final response = await _sendJson(
+      method: 'GET',
+      endpointPath: '/procedures/${Uri.encodeComponent(trimmed)}',
+      queryParameters: queryParams,
+      sessionToken: session.token,
+    );
+    final detail = ProcedureDetail.fromJson(response.body);
     _putIfCurrentSession(
       session.generation,
       cacheKey,

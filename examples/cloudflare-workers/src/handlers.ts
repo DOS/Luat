@@ -12,6 +12,9 @@ import {
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const WORKER_VERSION = "0.38.0";
 export const CATALOG_QUERY_MAX_LEN = 160;
+export const HS_CODE_QUERY_MAX_LEN = 200;
+export const PROCEDURE_QUERY_MAX_LEN = 200;
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const MAX_RISK_BODY_BYTES = 64 * 1024; // 64 KiB
 export const MAX_UPSTREAM_JSON_BYTES = 4 * 1024 * 1024; // 4 MiB
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 15_000;
@@ -20,6 +23,14 @@ export const DEGRADED_CATALOG_WARNING =
   "Catalog search is currently operating in degraded mode; results may be partial and are not cached.";
 export const VBHN_EDITORIAL_BADGE =
   "VBHN — Văn bản hợp nhất (editorial consolidation; verify original amending acts)";
+export const HS_CUSTOMS_DISCLAIMER_EN =
+  "Informational customs tariff & FTA estimate only — not a binding customs ruling or licensed customs broker advice. Verify HS classification, C/O rules of origin, and official tariff schedules before filing customs declarations.";
+export const HS_CUSTOMS_DISCLAIMER_VI =
+  "Thông tin ước tính thuế suất HS và ưu đãi FTA chỉ mang tính tham khảo, không phải thông báo xác định trước mã số hay tư vấn pháp lý/hải quan chính thức. Vui lòng đối chiếu Biểu thuế hiện hành và quy tắc xuất xứ C/O trước khi khai báo hải quan.";
+export const TTHC_PROCEDURE_DISCLAIMER_EN =
+  "Informational administrative procedure (TTHC) summary only — not legal advice. Verify current dossier requirements, fees, and legal bases on https://dichvucong.gov.vn/ or with the competent Vietnamese authority.";
+export const TTHC_PROCEDURE_DISCLAIMER_VI =
+  "Thông tin thủ tục hành chính (TTHC) chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức. Vui lòng đối chiếu thành phần hồ sơ, phí/lệ phí và căn cứ pháp lý mới nhất tại https://dichvucong.gov.vn/ hoặc cơ quan có thẩm quyền.";
 
 const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "x-content-type-options": "nosniff",
@@ -79,6 +90,42 @@ const VIETNAM_TAX_CODE_RE = /^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$/;
 const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TEMPLATE_ID_RE =
   /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CHAPTER_RE = /^[0-9]{2}$/;
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const WHITESPACE_RE = /\s/;
+
+const VALID_HS_TARIFF_REGIMES: ReadonlySet<string> = new Set([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+const VALID_HS_CODE_LEVELS: ReadonlySet<number> = new Set([2, 4, 6, 8]);
+const VALID_HS_TARIFF_CURRENCIES: ReadonlySet<string> = new Set(["VND", "USD"]);
+const VALID_PROCEDURE_LEVELS: ReadonlySet<string> = new Set([
+  "ministry",
+  "province",
+  "ward",
+]);
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: false });
@@ -353,6 +400,89 @@ export function isValidTemplateId(id: string): boolean {
     trimmed.length <= 200 &&
     TEMPLATE_ID_RE.test(trimmed)
   );
+}
+
+export function normalizeHsCodeInput(raw: string): string | null {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 24 ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  return HS_CODE_NORMALIZED_RE.test(digits) ? digits : null;
+}
+
+export function isValidHsChapter(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  return HS_CHAPTER_RE.test(raw.trim());
+}
+
+export function isValidProcedureCodeOrSlug(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+export function sanitizeDvcqgPortalUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 2048 ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    (parsed.port !== "" && parsed.port !== "443") ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  if (
+    !normalized.startsWith(DVCQG_SOURCE_URL_PREFIX) ||
+    normalized.length > 2048 ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
 }
 
 function defaultLogJson(
@@ -745,7 +875,10 @@ async function handleSearchRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1091,7 +1224,10 @@ async function handleTemplateDetailRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1338,6 +1474,656 @@ async function handleRiskRoute(
       { mode: "business_risk", ...result },
       requestId,
       { "cache-control": "no-store" }
+    );
+  } catch (err) {
+    return mapErrorToResponse(err, env, requestId, logger, url.pathname);
+  }
+}
+
+function annotateDvcqgProcedureItem(item: unknown): unknown {
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    return item;
+  }
+  const rec = item as Record<string, unknown>;
+  const rawSourceUrl =
+    typeof rec["source_url"] === "string" ? rec["source_url"] : null;
+  const safeSourceUrl = sanitizeDvcqgPortalUrl(rawSourceUrl);
+  return {
+    ...rec,
+    safe_source_url: safeSourceUrl,
+    source_url_verified: safeSourceUrl !== null,
+  };
+}
+
+async function handleHsCodesListRoute(
+  url: URL,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  const rawQ = url.searchParams.get("q");
+  let normalizedQ: string | undefined;
+  if (rawQ !== null) {
+    const trimmedQ = rawQ.trim();
+    if (trimmedQ.length > HS_CODE_QUERY_MAX_LEN) {
+      return errorResponse(
+        400,
+        "HS_QUERY_TOO_LONG",
+        `Query parameter 'q' must be at most ${HS_CODE_QUERY_MAX_LEN} characters.`,
+        requestId
+      );
+    }
+    if (trimmedQ.length > 0) {
+      normalizedQ = trimmedQ;
+    }
+  }
+
+  const chapter = url.searchParams.get("chapter")?.trim();
+  if (chapter && !isValidHsChapter(chapter)) {
+    return errorResponse(
+      400,
+      "INVALID_HS_CHAPTER",
+      "Query parameter 'chapter' must be a 2-digit ASCII HS chapter (00..99).",
+      requestId
+    );
+  }
+
+  const levelParsed = parseOptionalInt(
+    url.searchParams.get("level"),
+    2,
+    8,
+    "level"
+  );
+  if (
+    !levelParsed.ok ||
+    (levelParsed.value !== undefined && !VALID_HS_CODE_LEVELS.has(levelParsed.value))
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_HS_LEVEL",
+      "Query parameter 'level' must be one of 2, 4, 6, or 8.",
+      requestId
+    );
+  }
+
+  const regime = url.searchParams.get("regime")?.trim();
+  if (regime && !VALID_HS_TARIFF_REGIMES.has(regime)) {
+    return errorResponse(
+      400,
+      "INVALID_TARIFF_REGIME",
+      "Query parameter 'regime' is not a recognized HS tariff regime.",
+      requestId
+    );
+  }
+
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
+  if (asOf && !isValidIsoDate(asOf)) {
+    return errorResponse(
+      400,
+      "INVALID_DATE",
+      "Query parameter 'as_of' must be a valid YYYY-MM-DD date.",
+      requestId
+    );
+  }
+
+  const pageParsed = parseOptionalInt(
+    url.searchParams.get("page"),
+    1,
+    200,
+    "page"
+  );
+  if (!pageParsed.ok) {
+    return errorResponse(400, "INVALID_PAGE", pageParsed.message, requestId);
+  }
+
+  const limitParsed = parseOptionalInt(
+    url.searchParams.get("limit"),
+    1,
+    50,
+    "limit"
+  );
+  if (!limitParsed.ok) {
+    return errorResponse(400, "INVALID_LIMIT", limitParsed.message, requestId);
+  }
+
+  try {
+    const result = await callUpstreamJson(
+      env,
+      options,
+      requestId,
+      "GET",
+      "/hs-codes",
+      {
+        query: {
+          q: normalizedQ,
+          chapter: chapter || undefined,
+          level: levelParsed.value,
+          regime: regime || undefined,
+          as_of: asOf || undefined,
+          page: pageParsed.value,
+          limit: limitParsed.value,
+        },
+      }
+    );
+    const isDegraded = result["degraded"] === true;
+    return jsonResponse(
+      200,
+      {
+        ...result,
+        disclaimer: {
+          en: HS_CUSTOMS_DISCLAIMER_EN,
+          vi: HS_CUSTOMS_DISCLAIMER_VI,
+        },
+      },
+      requestId,
+      isDegraded ? { "cache-control": "no-store" } : undefined
+    );
+  } catch (err) {
+    return mapErrorToResponse(err, env, requestId, logger, url.pathname);
+  }
+}
+
+async function handleHsCodeDetailRoute(
+  rawCode: string,
+  url: URL,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  const normalizedCode = normalizeHsCodeInput(rawCode);
+  if (normalizedCode === null) {
+    return errorResponse(
+      400,
+      "INVALID_HS_CODE",
+      "HS code must be 2, 4, 6, or 8 ASCII digits (optional '.' or space separators).",
+      requestId
+    );
+  }
+
+  const regime = url.searchParams.get("regime")?.trim();
+  if (regime && !VALID_HS_TARIFF_REGIMES.has(regime)) {
+    return errorResponse(
+      400,
+      "INVALID_TARIFF_REGIME",
+      "Query parameter 'regime' is not a recognized HS tariff regime.",
+      requestId
+    );
+  }
+
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
+  if (asOf && !isValidIsoDate(asOf)) {
+    return errorResponse(
+      400,
+      "INVALID_DATE",
+      "Query parameter 'as_of' must be a valid YYYY-MM-DD date.",
+      requestId
+    );
+  }
+
+  try {
+    const detail = await callUpstreamJson(
+      env,
+      options,
+      requestId,
+      "GET",
+      `/hs-codes/${encodeURIComponent(normalizedCode)}`,
+      {
+        query: {
+          regime: regime || undefined,
+          as_of: asOf || undefined,
+        },
+      }
+    );
+    const isDegraded = detail["degraded"] === true;
+    return jsonResponse(
+      200,
+      {
+        ...detail,
+        disclaimer: {
+          en: HS_CUSTOMS_DISCLAIMER_EN,
+          vi: HS_CUSTOMS_DISCLAIMER_VI,
+        },
+      },
+      requestId,
+      isDegraded ? { "cache-control": "no-store" } : undefined
+    );
+  } catch (err) {
+    return mapErrorToResponse(err, env, requestId, logger, url.pathname);
+  }
+}
+
+async function handleHsTariffCalculateRoute(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  let rawBytes: Uint8Array;
+  try {
+    rawBytes = await readBoundedRequestBody(request, MAX_RISK_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return errorResponse(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        "Tariff calculation request body exceeds 64 KiB limit.",
+        requestId
+      );
+    }
+    return errorResponse(
+      400,
+      "BODY_READ_FAILED",
+      "Failed to read request body.",
+      requestId
+    );
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(TEXT_DECODER.decode(rawBytes));
+  } catch {
+    return errorResponse(
+      400,
+      "INVALID_JSON",
+      "Request body must be valid JSON.",
+      requestId
+    );
+  }
+
+  if (
+    parsedBody === null ||
+    typeof parsedBody !== "object" ||
+    Array.isArray(parsedBody)
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_PAYLOAD",
+      "Request body must be a JSON object.",
+      requestId
+    );
+  }
+
+  const record = parsedBody as Record<string, unknown>;
+  const hsCode =
+    typeof record["hs_code"] === "string"
+      ? normalizeHsCodeInput(record["hs_code"])
+      : null;
+  if (hsCode === null) {
+    return errorResponse(
+      400,
+      "INVALID_HS_CODE",
+      "Field 'hs_code' must be a valid 2-, 4-, 6-, or 8-digit HS code.",
+      requestId
+    );
+  }
+
+  const cifValue = record["cif_value"];
+  if (
+    typeof cifValue !== "number" ||
+    !Number.isFinite(cifValue) ||
+    cifValue <= 0 ||
+    cifValue > 1e15
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_CIF_VALUE",
+      "Field 'cif_value' must be a finite positive number <= 1e15.",
+      requestId
+    );
+  }
+
+  const rawCurrency = record["currency"];
+  let currency: string | undefined;
+  if (rawCurrency !== undefined) {
+    if (
+      typeof rawCurrency !== "string" ||
+      !VALID_HS_TARIFF_CURRENCIES.has(rawCurrency)
+    ) {
+      return errorResponse(
+        400,
+        "INVALID_CURRENCY",
+        "Field 'currency' must be 'VND' or 'USD'.",
+        requestId
+      );
+    }
+    currency = rawCurrency;
+  }
+
+  const exchangeRateVnd = record["exchange_rate_vnd"];
+  if (exchangeRateVnd !== undefined) {
+    if (
+      typeof exchangeRateVnd !== "number" ||
+      !Number.isFinite(exchangeRateVnd) ||
+      exchangeRateVnd <= 0 ||
+      exchangeRateVnd > 1e9
+    ) {
+      return errorResponse(
+        400,
+        "INVALID_EXCHANGE_RATE",
+        "Field 'exchange_rate_vnd' must be a finite positive number <= 1e9.",
+        requestId
+      );
+    }
+  }
+  if (currency === "USD" && exchangeRateVnd === undefined) {
+    return errorResponse(
+      400,
+      "MISSING_EXCHANGE_RATE",
+      "Field 'exchange_rate_vnd' is required when currency is 'USD'.",
+      requestId
+    );
+  }
+
+  const rawRegime = record["regime"];
+  let regime: string | undefined;
+  if (rawRegime !== undefined) {
+    if (
+      typeof rawRegime !== "string" ||
+      !VALID_HS_TARIFF_REGIMES.has(rawRegime)
+    ) {
+      return errorResponse(
+        400,
+        "INVALID_TARIFF_REGIME",
+        "Field 'regime' is not a recognized HS tariff regime.",
+        requestId
+      );
+    }
+    regime = rawRegime;
+  }
+
+  const vatRatePct = record["vat_rate_pct"];
+  if (
+    vatRatePct !== undefined &&
+    (typeof vatRatePct !== "number" ||
+      !Number.isFinite(vatRatePct) ||
+      vatRatePct < 0 ||
+      vatRatePct > 100)
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_VAT_RATE",
+      "Field 'vat_rate_pct' must be between 0 and 100.",
+      requestId
+    );
+  }
+
+  const sctRatePct = record["sct_rate_pct"];
+  if (
+    sctRatePct !== undefined &&
+    (typeof sctRatePct !== "number" ||
+      !Number.isFinite(sctRatePct) ||
+      sctRatePct < 0 ||
+      sctRatePct > 500)
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_SCT_RATE",
+      "Field 'sct_rate_pct' must be between 0 and 500.",
+      requestId
+    );
+  }
+
+  const rawAsOf = record["as_of"];
+  let asOf: string | undefined;
+  if (rawAsOf !== undefined) {
+    if (typeof rawAsOf !== "string" || !isValidIsoDate(rawAsOf.trim())) {
+      return errorResponse(
+        400,
+        "INVALID_DATE",
+        "Field 'as_of' must be a valid YYYY-MM-DD date.",
+        requestId
+      );
+    }
+    asOf = rawAsOf.trim();
+  }
+
+  try {
+    const result = await callUpstreamJson(
+      env,
+      options,
+      requestId,
+      "POST",
+      "/hs-codes/calculate",
+      {
+        body: {
+          hs_code: hsCode,
+          cif_value: cifValue,
+          ...(currency !== undefined ? { currency } : {}),
+          ...(typeof exchangeRateVnd === "number"
+            ? { exchange_rate_vnd: exchangeRateVnd }
+            : {}),
+          ...(regime !== undefined ? { regime } : {}),
+          ...(typeof vatRatePct === "number"
+            ? { vat_rate_pct: vatRatePct }
+            : {}),
+          ...(typeof sctRatePct === "number"
+            ? { sct_rate_pct: sctRatePct }
+            : {}),
+          ...(asOf ? { as_of: asOf } : {}),
+        },
+      }
+    );
+    return jsonResponse(
+      200,
+      {
+        ...result,
+        disclaimer: {
+          en: HS_CUSTOMS_DISCLAIMER_EN,
+          vi: HS_CUSTOMS_DISCLAIMER_VI,
+        },
+      },
+      requestId,
+      { "cache-control": "no-store" }
+    );
+  } catch (err) {
+    return mapErrorToResponse(err, env, requestId, logger, url.pathname);
+  }
+}
+
+async function handleProceduresListRoute(
+  url: URL,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  const rawQ = url.searchParams.get("q");
+  let normalizedQ: string | undefined;
+  if (rawQ !== null) {
+    const trimmedQ = rawQ.trim();
+    if (trimmedQ.length > PROCEDURE_QUERY_MAX_LEN) {
+      return errorResponse(
+        400,
+        "PROCEDURE_QUERY_TOO_LONG",
+        `Query parameter 'q' must be at most ${PROCEDURE_QUERY_MAX_LEN} characters.`,
+        requestId
+      );
+    }
+    if (trimmedQ.length > 0) {
+      normalizedQ = trimmedQ;
+    }
+  }
+
+  const level = url.searchParams.get("level")?.trim();
+  if (level && !VALID_PROCEDURE_LEVELS.has(level)) {
+    return errorResponse(
+      400,
+      "INVALID_PROCEDURE_LEVEL",
+      "Query parameter 'level' must be 'ministry', 'province', or 'ward'.",
+      requestId
+    );
+  }
+
+  const agencyCode = url.searchParams.get("agency_code")?.trim();
+  if (agencyCode && agencyCode.length > 64) {
+    return errorResponse(
+      400,
+      "INVALID_AGENCY_CODE",
+      "Query parameter 'agency_code' must be at most 64 characters.",
+      requestId
+    );
+  }
+
+  const category = url.searchParams.get("category")?.trim();
+  if (category && category.length > 200) {
+    return errorResponse(
+      400,
+      "INVALID_CATEGORY",
+      "Query parameter 'category' must be at most 200 characters.",
+      requestId
+    );
+  }
+
+  const rawFullProcess = url.searchParams.get("full_process")?.trim().toLowerCase();
+  let fullProcess: string | undefined;
+  if (rawFullProcess && rawFullProcess.length > 0) {
+    if (rawFullProcess === "true" || rawFullProcess === "1") {
+      fullProcess = "true";
+    } else if (rawFullProcess === "false" || rawFullProcess === "0") {
+      fullProcess = "false";
+    } else {
+      return errorResponse(
+        400,
+        "INVALID_FULL_PROCESS",
+        "Query parameter 'full_process' must be a boolean.",
+        requestId
+      );
+    }
+  }
+
+  const pageParsed = parseOptionalInt(
+    url.searchParams.get("page"),
+    1,
+    1000,
+    "page"
+  );
+  if (!pageParsed.ok) {
+    return errorResponse(400, "INVALID_PAGE", pageParsed.message, requestId);
+  }
+
+  const pageSizeParsed = parseOptionalInt(
+    url.searchParams.get("page_size"),
+    1,
+    50,
+    "page_size"
+  );
+  if (!pageSizeParsed.ok) {
+    return errorResponse(
+      400,
+      "INVALID_PAGE_SIZE",
+      pageSizeParsed.message,
+      requestId
+    );
+  }
+
+  try {
+    const result = await callUpstreamJson(
+      env,
+      options,
+      requestId,
+      "GET",
+      "/procedures",
+      {
+        query: {
+          q: normalizedQ,
+          level: level || undefined,
+          agency_code: agencyCode || undefined,
+          category: category || undefined,
+          full_process: fullProcess,
+          page: pageParsed.value,
+          page_size: pageSizeParsed.value,
+        },
+      }
+    );
+    const rawItems = Array.isArray(result["items"]) ? result["items"] : [];
+    const items = rawItems.map((item) => annotateDvcqgProcedureItem(item));
+    const isDegraded = result["degraded"] === true;
+
+    return jsonResponse(
+      200,
+      {
+        ...result,
+        items,
+        disclaimer: {
+          en: TTHC_PROCEDURE_DISCLAIMER_EN,
+          vi: TTHC_PROCEDURE_DISCLAIMER_VI,
+        },
+      },
+      requestId,
+      isDegraded ? { "cache-control": "no-store" } : undefined
+    );
+  } catch (err) {
+    return mapErrorToResponse(err, env, requestId, logger, url.pathname);
+  }
+}
+
+async function handleProcedureDetailRoute(
+  codeOrSlug: string,
+  url: URL,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  if (!isValidProcedureCodeOrSlug(codeOrSlug)) {
+    return errorResponse(
+      400,
+      "INVALID_PROCEDURE_ID",
+      "Procedure code or slug must be 1..200 ASCII alphanumeric/dot/underscore/hyphen characters.",
+      requestId
+    );
+  }
+
+  const asOfDate =
+    url.searchParams.get("as_of_date")?.trim() ||
+    url.searchParams.get("as_of")?.trim() ||
+    undefined;
+  if (asOfDate && !isValidIsoDate(asOfDate)) {
+    return errorResponse(
+      400,
+      "INVALID_DATE",
+      "Query parameter 'as_of_date' must be a valid YYYY-MM-DD date.",
+      requestId
+    );
+  }
+
+  try {
+    const detail = await callUpstreamJson(
+      env,
+      options,
+      requestId,
+      "GET",
+      `/procedures/${encodeURIComponent(codeOrSlug.trim())}`,
+      {
+        query: asOfDate ? { as_of_date: asOfDate } : undefined,
+      }
+    );
+    const annotated = annotateDvcqgProcedureItem(detail) as Record<
+      string,
+      unknown
+    >;
+    const isDegraded = detail["degraded"] === true;
+    return jsonResponse(
+      200,
+      {
+        ...annotated,
+        disclaimer: {
+          en: TTHC_PROCEDURE_DISCLAIMER_EN,
+          vi: TTHC_PROCEDURE_DISCLAIMER_VI,
+        },
+      },
+      requestId,
+      isDegraded ? { "cache-control": "no-store" } : undefined
     );
   } catch (err) {
     return mapErrorToResponse(err, env, requestId, logger, url.pathname);
@@ -1680,6 +2466,92 @@ async function dispatchRoute(
           requestId
         )
       : handleRiskRoute(request, url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/hs-codes") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/hs-codes.",
+          requestId
+        )
+      : handleHsCodesListRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/hs-codes/calculate") {
+    return method !== "POST"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use POST for /api/law/hs-codes/calculate.",
+          requestId
+        )
+      : handleHsTariffCalculateRoute(request, url, env, options, requestId, logger);
+  }
+
+  if (pathname.startsWith("/api/law/hs-codes/")) {
+    if (method !== "GET") {
+      return errorResponse(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Use GET for /api/law/hs-codes/:code.",
+        requestId
+      );
+    }
+    const remainder = pathname.slice("/api/law/hs-codes/".length);
+    if (remainder.length === 0 || remainder.includes("/")) {
+      return errorResponse(404, "NOT_FOUND", "Route not found.", requestId);
+    }
+    let decodedCode: string;
+    try {
+      decodedCode = decodeURIComponent(remainder);
+    } catch {
+      decodedCode = "";
+    }
+    return decodedCode
+      ? handleHsCodeDetailRoute(decodedCode, url, env, options, requestId, logger)
+      : errorResponse(400, "INVALID_HS_CODE", "Malformed HS code.", requestId);
+  }
+
+  if (pathname === "/api/law/procedures") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/procedures.",
+          requestId
+        )
+      : handleProceduresListRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname.startsWith("/api/law/procedures/")) {
+    if (method !== "GET") {
+      return errorResponse(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Use GET for /api/law/procedures/:codeOrSlug.",
+        requestId
+      );
+    }
+    const remainder = pathname.slice("/api/law/procedures/".length);
+    if (remainder.length === 0 || remainder.includes("/")) {
+      return errorResponse(404, "NOT_FOUND", "Route not found.", requestId);
+    }
+    let decodedId: string;
+    try {
+      decodedId = decodeURIComponent(remainder);
+    } catch {
+      decodedId = "";
+    }
+    return decodedId
+      ? handleProcedureDetailRoute(decodedId, url, env, options, requestId, logger)
+      : errorResponse(
+          400,
+          "INVALID_PROCEDURE_ID",
+          "Malformed procedure code or slug.",
+          requestId
+        );
   }
 
   if (pathname === "/api/law/webhooks/legal-watch") {

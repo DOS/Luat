@@ -203,6 +203,132 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
           return;
         }
 
+        if (req.method === "GET" && parsed.pathname === "/v1/law/hs-codes") {
+          const isDegraded = parsed.searchParams.get("q") === "degraded-hs";
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  code: "84713020",
+                  code_formatted: "8471.30.20",
+                  chapter: "84",
+                  level: 8,
+                  description_vi: "Máy tính xách tay",
+                  best_fta_regime: "EVFTA",
+                },
+              ],
+              total: 1,
+              page: 1,
+              limit: 20,
+              as_of: "2026-01-01",
+              ...(isDegraded ? { degraded: true } : {}),
+            })
+          );
+          return;
+        }
+
+        if (
+          req.method === "GET" &&
+          parsed.pathname === "/v1/law/hs-codes/84713020"
+        ) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              chapter: "84",
+              level: 8,
+              description_vi: "Máy tính xách tay",
+              rates: [{ id: "r1", hs_code: "84713020", regime: "EVFTA", rate_pct: 0 }],
+              children: [],
+            })
+          );
+          return;
+        }
+
+        if (
+          req.method === "POST" &&
+          parsed.pathname === "/v1/law/hs-codes/calculate"
+        ) {
+          const payload = JSON.parse(body) as {
+            hs_code: string;
+            cif_value: number;
+            currency?: string;
+            exchange_rate_vnd?: number;
+          };
+          const cifVnd =
+            payload.currency === "USD"
+              ? payload.cif_value * (payload.exchange_rate_vnd ?? 1)
+              : payload.cif_value;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              hs_code: payload.hs_code,
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay",
+              regime: "EVFTA",
+              cif_value: payload.cif_value,
+              currency: payload.currency ?? "VND",
+              cif_value_vnd: cifVnd,
+              import_duty_vnd: 0,
+              sct_vnd: 0,
+              vat_vnd: Math.round(cifVnd * 0.1),
+              total_tax_vnd: Math.round(cifVnd * 0.1),
+              landed_cost_vnd: Math.round(cifVnd * 1.1),
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" && parsed.pathname === "/v1/law/procedures") {
+          const isDegraded = parsed.searchParams.get("q") === "degraded-proc";
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  id: "proc-1",
+                  procedure_code: "2.002043",
+                  slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                  name: "Đăng ký thành lập công ty cổ phần",
+                  source_url:
+                    "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                },
+                {
+                  id: "proc-2",
+                  procedure_code: "2.999999",
+                  slug: "2-999999-spoofed",
+                  name: "Spoofed URL",
+                  source_url: "https://dichvucong.gov.vn.evil.test/phish",
+                },
+              ],
+              pagination: { page: 1, page_size: 20, total_items: 2, total_pages: 1 },
+              ...(isDegraded ? { degraded: true } : {}),
+            })
+          );
+          return;
+        }
+
+        if (
+          req.method === "GET" &&
+          parsed.pathname === "/v1/law/procedures/2.002043"
+        ) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id: "proc-1",
+              procedure_code: "2.002043",
+              slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+              name: "Đăng ký thành lập công ty cổ phần",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              as_of_date: "2026-01-01",
+            })
+          );
+          return;
+        }
+
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { code: "NOT_FOUND" } }));
       });
@@ -878,5 +1004,195 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
       "DOS Legal API is temporarily unavailable."
     );
     assert.equal(netErrBody.error.message.includes("10.0.0.42"), false);
+  });
+
+  it("handles GET /api/law/hs-codes, /:code, and POST /api/law/hs-codes/calculate with pre-HTTP guards, degraded no-store & EN/VI disclaimers", async () => {
+    upstreamRequests.length = 0;
+    const handler = createWorkerHandler({ logger: () => {} });
+
+    // Pre-HTTP validation rejects bad chapter and bad HS code
+    const badChapter = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes?chapter=8A"),
+      makeEnv()
+    );
+    assert.equal(badChapter.status, 400);
+    const badCode = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/123"),
+      makeEnv()
+    );
+    assert.equal(badCode.status, 400);
+    const badCalc = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: "USD",
+        }),
+      }),
+      makeEnv()
+    );
+    assert.equal(badCalc.status, 400);
+    const badCalcType = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: ["USD"],
+        }),
+      }),
+      makeEnv()
+    );
+    assert.equal(badCalcType.status, 400);
+    assert.equal(upstreamRequests.length, 0);
+
+    // GET /api/law/hs-codes (normal + as_of_date alias + degraded)
+    const listRes = await handler.fetch(
+      new Request(
+        "https://edge.example.com/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA&as_of_date=2026-01-01"
+      ),
+      makeEnv()
+    );
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ code: string }>;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.equal(listBody.items[0]?.code, "84713020");
+    assert.ok(listBody.disclaimer.en.includes("not a binding customs ruling"));
+    assert.ok(listBody.disclaimer.vi.includes("tham khảo"));
+
+    const degRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes?q=degraded-hs"),
+      makeEnv()
+    );
+    assert.equal(degRes.status, 200);
+    assert.equal(degRes.headers.get("cache-control"), "no-store");
+
+    // GET /api/law/hs-codes/:code normalizes dotted HS code
+    const detailRes = await handler.fetch(
+      new Request(
+        "https://edge.example.com/api/law/hs-codes/8471.30.20?regime=EVFTA"
+      ),
+      makeEnv()
+    );
+    assert.equal(detailRes.status, 200);
+    const detailBody = (await detailRes.json()) as { code: string };
+    assert.equal(detailBody.code, "84713020");
+
+    // POST /api/law/hs-codes/calculate
+    const calcRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "8471.30.20",
+          cif_value: 1000,
+          currency: "USD",
+          exchange_rate_vnd: 25_000,
+          regime: "EVFTA",
+        }),
+      }),
+      makeEnv()
+    );
+    assert.equal(calcRes.status, 200);
+    assert.equal(calcRes.headers.get("cache-control"), "no-store");
+    const calcBody = (await calcRes.json()) as { landed_cost_vnd: number };
+    assert.equal(calcBody.landed_cost_vnd, 27_500_000);
+
+    // Wrong method on /calculate returns 405
+    const methodRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/calculate", {
+        method: "GET",
+      }),
+      makeEnv()
+    );
+    assert.equal(methodRes.status, 405);
+  });
+
+  it("handles GET /api/law/procedures and /:codeOrSlug with https://dichvucong.gov.vn/ allowlist, degraded no-store & EN/VI disclaimers", async () => {
+    upstreamRequests.length = 0;
+    const handler = createWorkerHandler({ logger: () => {} });
+
+    // Pre-HTTP rejection of path traversal and invalid page_size
+    const badId = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures/bad..id"),
+      makeEnv()
+    );
+    assert.equal(badId.status, 400);
+    const badPageSize = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page_size=51"),
+      makeEnv()
+    );
+    assert.equal(badPageSize.status, 400);
+    const badPage = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=1001"),
+      makeEnv()
+    );
+    assert.equal(badPage.status, 400);
+    assert.equal(upstreamRequests.length, 0);
+
+    // Boundary pages 201 and 1000 are accepted
+    const p201 = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=201"),
+      makeEnv()
+    );
+    assert.equal(p201.status, 200);
+    const p1000 = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=1000"),
+      makeEnv()
+    );
+    assert.equal(p1000.status, 200);
+
+    // GET /api/law/procedures
+    const listRes = await handler.fetch(
+      new Request(
+        "https://edge.example.com/api/law/procedures?q=doanh+nghiep&level=province&full_process=true"
+      ),
+      makeEnv()
+    );
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{
+        procedure_code: string;
+        safe_source_url: string | null;
+        source_url_verified: boolean;
+      }>;
+      disclaimer: { en: string; vi: string };
+    };
+    assert.equal(listBody.items[0]?.source_url_verified, true);
+    assert.ok(
+      listBody.items[0]?.safe_source_url?.startsWith("https://dichvucong.gov.vn/")
+    );
+    assert.equal(listBody.items[1]?.source_url_verified, false);
+    assert.equal(listBody.items[1]?.safe_source_url, null);
+    assert.ok(listBody.disclaimer.en.includes("https://dichvucong.gov.vn/"));
+    assert.ok(listBody.disclaimer.vi.includes("https://dichvucong.gov.vn/"));
+
+    // Degraded TTHC list returns Cache-Control: no-store
+    const degRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?q=degraded-proc"),
+      makeEnv()
+    );
+    assert.equal(degRes.status, 200);
+    assert.equal(degRes.headers.get("cache-control"), "no-store");
+
+    // GET /api/law/procedures/:codeOrSlug
+    const detailRes = await handler.fetch(
+      new Request(
+        "https://edge.example.com/api/law/procedures/2.002043?as_of_date=2026-01-01"
+      ),
+      makeEnv()
+    );
+    assert.equal(detailRes.status, 200);
+    const detailBody = (await detailRes.json()) as {
+      procedure_code: string;
+      source_url_verified: boolean;
+    };
+    assert.equal(detailBody.procedure_code, "2.002043");
+    assert.equal(detailBody.source_url_verified, true);
   });
 });

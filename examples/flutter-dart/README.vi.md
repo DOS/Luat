@@ -23,7 +23,7 @@ Các lớp bảo vệ di động tích hợp sẵn:
    - Liên kết Án lệ TANDTC được lọc fail-closed theo tiền tố chính thức `https://anle.toaan.gov.vn/`.
    - Liên kết xuất biểu mẫu `.docx` được xác thực theo đường dẫn chuẩn `/v1/law/templates/curated:<slug>/docx` hoặc `/api/law/templates/curated:<slug>/docx`.
 
-## 5 Tác vụ Pháp lý An toàn cho Di động
+## 7 Tác vụ Pháp lý An toàn cho Di động
 
 | Tác vụ | Phương thức | Điểm nổi bật |
 | --- | --- | --- |
@@ -32,6 +32,10 @@ Các lớp bảo vệ di động tích hợp sẵn:
 | 3. Kiểm tra hiệu lực | `checkEffectiveness(...)` | Xác thực URI chuẩn ELI/AKN (`vn/<docType>/<year>/<number>`) trước HTTP + nhãn biên tập **VBHN** |
 | 4. Tra cứu Án lệ TANDTC | `searchPrecedents(...)` | Án lệ Tòa án nhân dân tối cao kèm chốt chặn tên miền `https://anle.toaan.gov.vn/` |
 | 5. Biểu mẫu pháp lý (`.docx`) | `listTemplates(...)` & `getTemplate(...)` | Xác thực mã biểu mẫu (`curated:*`, `proc:*`, `app:*`) và đường dẫn xuất `.docx` chuẩn |
+| 6. Mã HS & Biểu thuế FTA | `searchHsCodes(...)`, `getHsCodeDetail(...)`, `calculateHsTariff(...)` | Kiểm tra mã HS/chương/hiệp định trước HTTP, ước tính thuế nhập khẩu/TTĐB/VAT (MFN & 16 FTA Việt Nam), bỏ qua cache khi `degraded` / `no-store` |
+| 7. Thủ tục hành chính (TTHC) | `searchProcedures(...)` & `getProcedure(...)` | Kiểm tra mã/slug TTHC trước HTTP, chốt chặn tên miền `https://dichvucong.gov.vn/`, bỏ qua cache khi `degraded` / `no-store` |
+
+> **Miễn trừ trách nhiệm (Không phải tư vấn chuyên môn):** Thông tin ước tính thuế suất HS/FTA và tóm tắt thủ tục hành chính (TTHC) chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức hay thông báo xác định trước mã số hải quan. Luôn đối chiếu Biểu thuế hiện hành, quy tắc xuất xứ C/O và thành phần hồ sơ TTHC mới nhất tại `https://dichvucong.gov.vn/` hoặc cơ quan nhà nước có thẩm quyền.
 
 ## Bộ nhớ đệm TTL giới hạn dung lượng
 

@@ -202,6 +202,103 @@ function startMockDosLawServer(): MockServerContext {
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes") {
+        const isDegraded = url.searchParams.get("q") === "degraded-hs";
+        return Response.json({
+          items: [
+            {
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              chapter: "84",
+              level: 8,
+              description_vi: "Máy tính xách tay",
+              best_fta_regime: "EVFTA",
+            },
+          ],
+          total: 1,
+          page: 1,
+          limit: 20,
+          as_of: "2026-01-01",
+          ...(isDegraded ? { degraded: true } : {}),
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/84713020") {
+        return Response.json({
+          code: "84713020",
+          code_formatted: "8471.30.20",
+          chapter: "84",
+          level: 8,
+          description_vi: "Máy tính xách tay",
+          rates: [{ id: "r1", hs_code: "84713020", regime: "EVFTA", rate_pct: 0 }],
+          children: [],
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+        const parsed = JSON.parse(bodyText) as {
+          hs_code: string;
+          cif_value: number;
+          currency?: string;
+          exchange_rate_vnd?: number;
+        };
+        const cifVnd =
+          parsed.currency === "USD"
+            ? parsed.cif_value * (parsed.exchange_rate_vnd ?? 1)
+            : parsed.cif_value;
+        return Response.json({
+          hs_code: parsed.hs_code,
+          code_formatted: "8471.30.20",
+          description_vi: "Máy tính xách tay",
+          regime: "EVFTA",
+          cif_value: parsed.cif_value,
+          currency: parsed.currency ?? "VND",
+          cif_value_vnd: cifVnd,
+          import_duty_vnd: 0,
+          sct_vnd: 0,
+          vat_vnd: Math.round(cifVnd * 0.1),
+          total_tax_vnd: Math.round(cifVnd * 0.1),
+          landed_cost_vnd: Math.round(cifVnd * 1.1),
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures") {
+        const isDegraded = url.searchParams.get("q") === "degraded-proc";
+        return Response.json({
+          items: [
+            {
+              id: "proc-1",
+              procedure_code: "2.002043",
+              slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+              name: "Đăng ký thành lập công ty cổ phần",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+            },
+            {
+              id: "proc-2",
+              procedure_code: "2.999999",
+              slug: "2-999999-spoofed",
+              name: "Spoofed URL",
+              source_url: "https://dichvucong.gov.vn.evil.test/phish",
+            },
+          ],
+          pagination: { page: 1, page_size: 20, total_items: 2, total_pages: 1 },
+          ...(isDegraded ? { degraded: true } : {}),
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043") {
+        return Response.json({
+          id: "proc-1",
+          procedure_code: "2.002043",
+          slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+          name: "Đăng ký thành lập công ty cổ phần",
+          source_url:
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+          as_of_date: "2026-01-01",
+        });
+      }
+
       return Response.json(
         { error: { code: "NOT_FOUND", message: "Unknown mock path" } },
         { status: 404 }
@@ -819,4 +916,194 @@ Deno.test("Security helpers: validateLawBaseUrl, redactSecrets, VBHN/URI checks,
   assertEquals(await kvStore.claim(id, 60_000), false);
   await kvStore.release(id);
   assertEquals(await kvStore.claim(id, 60_000), true);
+});
+
+Deno.test("GET /api/law/hs-codes, /:code, and POST /api/law/hs-codes/calculate enforce pre-HTTP guards, degraded no-store & EN/VI disclaimers", async () => {
+  const mock = startMockDosLawServer();
+  const { config } = createTestConfig(mock.baseUrl);
+  try {
+    const badChapter = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes?chapter=8A"),
+      config
+    );
+    assertEquals(badChapter.status, 400);
+
+    const badCode = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/123"),
+      config
+    );
+    assertEquals(badCode.status, 400);
+
+    const badCalc = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: "USD",
+        }),
+      }),
+      config
+    );
+    assertEquals(badCalc.status, 400);
+    const badCalcType = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: ["USD"],
+        }),
+      }),
+      config
+    );
+    assertEquals(badCalcType.status, 400);
+    assertEquals(mock.requests.length, 0, "Invalid HS inputs must fail pre-HTTP");
+
+    const listRes = await handleLawRequest(
+      new Request(
+        "http://127.0.0.1:8000/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA&as_of_date=2026-01-01"
+      ),
+      config
+    );
+    assertEquals(listRes.status, 200);
+    const listBody = await listRes.json();
+    assertEquals(listBody.items[0].code, "84713020");
+    assert(
+      listBody.disclaimer.en.includes("not a binding customs ruling"),
+      "EN customs disclaimer present"
+    );
+    assert(
+      listBody.disclaimer.vi.includes("tham khảo"),
+      "VI customs disclaimer present"
+    );
+
+    const degRes = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes?q=degraded-hs"),
+      config
+    );
+    assertEquals(degRes.status, 200);
+    assertEquals(degRes.headers.get("cache-control"), "no-store");
+
+    const detailRes = await handleLawRequest(
+      new Request(
+        "http://127.0.0.1:8000/api/law/hs-codes/8471.30.20?regime=EVFTA"
+      ),
+      config
+    );
+    assertEquals(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assertEquals(detailBody.code, "84713020");
+
+    const calcRes = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "8471.30.20",
+          cif_value: 1000,
+          currency: "USD",
+          exchange_rate_vnd: 25_000,
+          regime: "EVFTA",
+        }),
+      }),
+      config
+    );
+    assertEquals(calcRes.status, 200);
+    assertEquals(calcRes.headers.get("cache-control"), "no-store");
+    const calcBody = await calcRes.json();
+    assertEquals(calcBody.landed_cost_vnd, 27_500_000);
+
+    const badMethod = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/calculate", {
+        method: "GET",
+      }),
+      config
+    );
+    assertEquals(badMethod.status, 405);
+  } finally {
+    await mock.shutdown();
+  }
+});
+
+Deno.test("GET /api/law/procedures and /:codeOrSlug enforce https://dichvucong.gov.vn/ allowlist, degraded no-store & EN/VI disclaimers", async () => {
+  const mock = startMockDosLawServer();
+  const { config } = createTestConfig(mock.baseUrl);
+  try {
+    const badId = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures/bad..id"),
+      config
+    );
+    assertEquals(badId.status, 400);
+
+    const badPageSize = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page_size=51"),
+      config
+    );
+    assertEquals(badPageSize.status, 400);
+
+    const badPage = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=1001"),
+      config
+    );
+    assertEquals(badPage.status, 400);
+    assertEquals(mock.requests.length, 0, "Invalid TTHC inputs must fail pre-HTTP");
+
+    const p201 = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=201"),
+      config
+    );
+    assertEquals(p201.status, 200);
+    const p1000 = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=1000"),
+      config
+    );
+    assertEquals(p1000.status, 200);
+
+    const listRes = await handleLawRequest(
+      new Request(
+        "http://127.0.0.1:8000/api/law/procedures?q=doanh+nghiep&level=province&full_process=true"
+      ),
+      config
+    );
+    assertEquals(listRes.status, 200);
+    const listBody = await listRes.json();
+    assertEquals(listBody.items[0].source_url_verified, true);
+    assert(
+      listBody.items[0].safe_source_url.startsWith("https://dichvucong.gov.vn/"),
+      "Official DVCQG URL preserved"
+    );
+    assertEquals(listBody.items[1].source_url_verified, false);
+    assertEquals(listBody.items[1].safe_source_url, null);
+    assert(
+      listBody.disclaimer.en.includes("https://dichvucong.gov.vn/"),
+      "EN TTHC disclaimer present"
+    );
+    assert(
+      listBody.disclaimer.vi.includes("https://dichvucong.gov.vn/"),
+      "VI TTHC disclaimer present"
+    );
+
+    const degRes = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?q=degraded-proc"),
+      config
+    );
+    assertEquals(degRes.status, 200);
+    assertEquals(degRes.headers.get("cache-control"), "no-store");
+
+    const detailRes = await handleLawRequest(
+      new Request(
+        "http://127.0.0.1:8000/api/law/procedures/2.002043?as_of_date=2026-01-01"
+      ),
+      config
+    );
+    assertEquals(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assertEquals(detailBody.procedure_code, "2.002043");
+    assertEquals(detailBody.source_url_verified, true);
+  } finally {
+    await mock.shutdown();
+  }
 });

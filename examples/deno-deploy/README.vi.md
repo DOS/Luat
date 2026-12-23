@@ -24,7 +24,12 @@ Mẫu khởi tạo **Deno Deploy Edge BFF & Legal Watch Webhook Gateway** chuẩ
 | `GET /api/law/effectiveness?uri=&as_of=` | Kiểm tra URI chuẩn ELI/AKN và gắn nhãn biên tập VBHN (`editorial_badge`) qua `isConsolidatedLegalDocRef` |
 | `GET /api/law/templates?q=&category=&docx=` & `GET /api/law/templates/:id` | Lọc biểu mẫu `.docx`, xem chi tiết và tải tệp nhị phân `.docx` (`?docx=1` hoặc `/docx`) |
 | `POST /api/law/risk` | Kiểm tra MST Việt Nam (`tax_code`), hỗ trợ tra cứu rủi ro doanh nghiệp & hóa đơn nhà cung cấp, ánh xạ sạch `401`/`402`/`503` không rò rỉ khóa |
+| `GET /api/law/hs-codes` & `GET /api/law/hs-codes/:code` | Tra cứu mã HS và thuế suất MFN/FTA có kiểm tra trước HTTP, `Cache-Control: no-store` khi `degraded === true`, kèm miễn trừ trách nhiệm EN/VI |
+| `POST /api/law/hs-codes/calculate` | Ước tính thuế nhập khẩu, TTĐB, GTGT và tổng chi phí (`Cache-Control: no-store`, giới hạn body 64 KiB, miễn trừ trách nhiệm hải quan EN/VI) |
+| `GET /api/law/procedures` & `GET /api/law/procedures/:codeOrSlug` | Tra cứu Thủ tục hành chính (TTHC) với danh sách trắng tên miền `https://dichvucong.gov.vn/`, `Cache-Control: no-store` khi `degraded === true`, và miễn trừ trách nhiệm EN/VI |
 | `POST /api/law/webhooks/legal-watch` | Giới hạn luồng 1 MiB (`413`), xác thực Web Crypto HMAC-SHA256 (`401` khi sai/hết hạn), chống phát lại idempotent (`200 { ok: true, duplicate: true, processed: false }`) có rollback khi lỗi xử lý |
+
+> **Miễn trừ trách nhiệm (Không phải tư vấn chuyên môn):** Thông tin ước tính thuế suất HS/FTA và tóm tắt thủ tục hành chính (TTHC) do Edge BFF trả về chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức hay thông báo xác định trước mã số hải quan. Luôn đối chiếu Biểu thuế hiện hành, quy tắc xuất xứ C/O và yêu cầu TTHC mới nhất tại `https://dichvucong.gov.vn/`.
 
 ## Chạy nhanh (Không cần cài gói bên thứ ba)
 

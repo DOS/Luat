@@ -20,10 +20,23 @@ import type {
   CheckEffectivenessParams,
   CheckEffectivenessResponse,
   EvidencePack,
+  GetProcedureOptions,
   GetTemplateOptions,
+  HsCodeDetail,
+  HsCodeSearchQuery,
+  HsCodeSearchResponse,
+  HsCodeSummary,
+  HsTariffCalculateRequest,
+  HsTariffCalculateResponse,
+  HsTariffRate,
+  HsTariffRegime,
   LawErrorCode,
   ListTemplatesParams,
+  ProcedureDetail,
+  ProcedureSummary,
   SearchLawsParams,
+  SearchProceduresParams,
+  SearchProceduresResponse,
   TemplateDetail,
   TemplateItem,
   TemplatesListResponse,
@@ -31,13 +44,27 @@ import type {
 import {
   CASE_LAW_QUERY_MAX_LENGTH,
   CATALOG_QUERY_MAX_LENGTH,
+  HS_CODE_QUERY_MAX_LENGTH,
+  HS_CUSTOMS_DISCLAIMER_EN,
+  HS_CUSTOMS_DISCLAIMER_VI,
+  PROCEDURE_QUERY_MAX_LENGTH,
   TEMPLATE_QUERY_MAX_LENGTH,
+  TTHC_PROCEDURE_DISCLAIMER_EN,
+  TTHC_PROCEDURE_DISCLAIMER_VI,
+  VALID_HS_CODE_LEVELS,
+  VALID_HS_TARIFF_CURRENCIES,
+  VALID_HS_TARIFF_REGIMES,
+  VALID_PROCEDURE_LEVELS,
   isConsolidatedLegalDocRef,
   isValidCanonicalUri,
   isValidDocumentUri,
+  isValidHsChapter,
+  isValidProcedureCodeOrSlug,
   isValidTemplateId,
+  normalizeHsCodeInput,
   resolveSafeDocxExportUrl,
   sanitizeAnlePortalUrl,
+  sanitizeDvcqgPortalUrl,
   sanitizeExternalLegalUrl,
   validateIsoDate,
 } from "./legal-validators.ts";
@@ -121,6 +148,56 @@ export interface MobileTemplatesListResult
 export interface MobileTemplateDetail extends TemplateDetail {
   safe_docx_url: string | null;
   safe_download_url: string | null;
+}
+
+export interface MobileBilingualDisclaimer {
+  en: string;
+  vi: string;
+}
+
+export interface MobileHsCodeSummary extends HsCodeSummary {
+  safe_source_url: string | null;
+}
+
+export interface MobileHsCodeSearchResult
+  extends Omit<HsCodeSearchResponse, "items"> {
+  items: MobileHsCodeSummary[];
+  disclaimer: MobileBilingualDisclaimer;
+}
+
+export interface MobileHsTariffRate extends HsTariffRate {
+  safe_source_url: string | null;
+}
+
+export interface MobileHsCodeDetail
+  extends Omit<HsCodeDetail, "children" | "rates" | "best_preferential_rate"> {
+  safe_source_url: string | null;
+  children: MobileHsCodeSummary[];
+  rates: MobileHsTariffRate[];
+  best_preferential_rate?: MobileHsTariffRate | null;
+  disclaimer: MobileBilingualDisclaimer;
+}
+
+export interface MobileHsTariffCalculateResult
+  extends HsTariffCalculateResponse {
+  disclaimer: MobileBilingualDisclaimer;
+}
+
+export interface MobileProcedureSummary extends ProcedureSummary {
+  safe_source_url: string | null;
+  source_url_verified: boolean;
+}
+
+export interface MobileProcedureSearchResult
+  extends Omit<SearchProceduresResponse, "items"> {
+  items: MobileProcedureSummary[];
+  disclaimer: MobileBilingualDisclaimer;
+}
+
+export interface MobileProcedureDetail extends ProcedureDetail {
+  safe_source_url: string | null;
+  source_url_verified: boolean;
+  disclaimer: MobileBilingualDisclaimer;
 }
 
 const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set([
@@ -1019,6 +1096,459 @@ export class MobileDosLawClient {
       ...item,
       safe_docx_url: safeDocxUrl,
       safe_download_url: safeDownloadUrl,
+    };
+  }
+
+  /**
+   * 6a. Search Vietnamese HS Codes & FTA preferential tariff summaries (`GET /hs-codes`).
+   */
+  async searchHsCodes(
+    params?: HsCodeSearchQuery,
+    options?: MobileRequestOptions
+  ): Promise<MobileHsCodeSearchResult> {
+    const query: Record<string, string | number | undefined> = {};
+
+    if (params !== undefined) {
+      if (params === null || typeof params !== "object" || Array.isArray(params)) {
+        throw new RangeError("searchHsCodes requires a params object.");
+      }
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string between 1 and ${HS_CODE_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (trimmedQ.length < 1 || trimmedQ.length > HS_CODE_QUERY_MAX_LENGTH) {
+          throw new RangeError(
+            `q must be between 1 and ${HS_CODE_QUERY_MAX_LENGTH} non-whitespace characters.`
+          );
+        }
+        query["q"] = trimmedQ;
+      }
+      if (params.chapter !== undefined) {
+        if (typeof params.chapter !== "string" || !isValidHsChapter(params.chapter)) {
+          throw new RangeError("chapter must be a 2-digit ASCII HS chapter (00..99).");
+        }
+        query["chapter"] = params.chapter.trim();
+      }
+      if (params.level !== undefined) {
+        if (typeof params.level !== "number" || !VALID_HS_CODE_LEVELS.has(params.level)) {
+          throw new RangeError("level must be one of 2, 4, 6, or 8.");
+        }
+        query["level"] = params.level;
+      }
+      if (params.regime !== undefined) {
+        if (
+          typeof params.regime !== "string" ||
+          !VALID_HS_TARIFF_REGIMES.has(params.regime)
+        ) {
+          throw new RangeError(`Invalid tariff regime: ${String(params.regime)}.`);
+        }
+        query["regime"] = params.regime;
+      }
+      if (params.as_of !== undefined) {
+        query["as_of"] = validateIsoDate(params.as_of, "as_of");
+      }
+      if (params.page !== undefined) {
+        if (
+          typeof params.page !== "number" ||
+          !Number.isInteger(params.page) ||
+          params.page < 1 ||
+          params.page > 200
+        ) {
+          throw new RangeError("page must be an integer between 1 and 200.");
+        }
+        query["page"] = params.page;
+      }
+      if (params.limit !== undefined) {
+        if (
+          typeof params.limit !== "number" ||
+          !Number.isInteger(params.limit) ||
+          params.limit < 1 ||
+          params.limit > 50
+        ) {
+          throw new RangeError("limit must be an integer between 1 and 50.");
+        }
+        query["limit"] = params.limit;
+      }
+    }
+
+    const raw = await this.requestJson<HsCodeSearchResponse>("GET", "/hs-codes", {
+      query,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
+
+    const items: MobileHsCodeSummary[] = (raw.items ?? []).map((item) => ({
+      ...item,
+      safe_source_url: sanitizeExternalLegalUrl(item.source_url),
+    }));
+
+    return {
+      ...raw,
+      items,
+      disclaimer: {
+        en: HS_CUSTOMS_DISCLAIMER_EN,
+        vi: HS_CUSTOMS_DISCLAIMER_VI,
+      },
+    };
+  }
+
+  /**
+   * 6b. Fetch HS Code detail with MFN & FTA tariff schedule (`GET /hs-codes/{code}`).
+   */
+  async getHsCodeDetail(
+    code: string,
+    options?: { regime?: HsTariffRegime; as_of?: string } & MobileRequestOptions
+  ): Promise<MobileHsCodeDetail> {
+    const normalizedCode = normalizeHsCodeInput(code);
+    if (normalizedCode === null) {
+      throw new RangeError(
+        "code must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators)."
+      );
+    }
+
+    const query: Record<string, string | undefined> = {};
+    if (options?.regime !== undefined) {
+      if (
+        typeof options.regime !== "string" ||
+        !VALID_HS_TARIFF_REGIMES.has(options.regime)
+      ) {
+        throw new RangeError(`Invalid tariff regime: ${String(options.regime)}.`);
+      }
+      query["regime"] = options.regime;
+    }
+    if (options?.as_of !== undefined) {
+      query["as_of"] = validateIsoDate(options.as_of, "as_of");
+    }
+
+    const raw = await this.requestJson<HsCodeDetail>(
+      "GET",
+      `/hs-codes/${encodeURIComponent(normalizedCode)}`,
+      {
+        query,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    const children: MobileHsCodeSummary[] = (raw.children ?? []).map((child) => ({
+      ...child,
+      safe_source_url: sanitizeExternalLegalUrl(child.source_url),
+    }));
+    const rates: MobileHsTariffRate[] = (raw.rates ?? []).map((rate) => ({
+      ...rate,
+      safe_source_url: sanitizeExternalLegalUrl(rate.source_url),
+    }));
+    const bestPreferentialRate: MobileHsTariffRate | null =
+      raw.best_preferential_rate
+        ? {
+            ...raw.best_preferential_rate,
+            safe_source_url: sanitizeExternalLegalUrl(
+              raw.best_preferential_rate.source_url
+            ),
+          }
+        : null;
+
+    return {
+      ...raw,
+      safe_source_url: sanitizeExternalLegalUrl(raw.source_url),
+      children,
+      rates,
+      best_preferential_rate: bestPreferentialRate,
+      disclaimer: {
+        en: HS_CUSTOMS_DISCLAIMER_EN,
+        vi: HS_CUSTOMS_DISCLAIMER_VI,
+      },
+    };
+  }
+
+  /**
+   * 6c. Calculate Vietnam import duty, SCT, VAT, and landed cost (`POST /hs-codes/calculate`).
+   */
+  async calculateHsTariff(
+    request: HsTariffCalculateRequest,
+    options?: MobileRequestOptions
+  ): Promise<MobileHsTariffCalculateResult> {
+    if (request === null || typeof request !== "object" || Array.isArray(request)) {
+      throw new RangeError("calculateHsTariff requires a request object.");
+    }
+
+    const hsCode = normalizeHsCodeInput(request.hs_code);
+    if (hsCode === null) {
+      throw new RangeError(
+        "hs_code must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators)."
+      );
+    }
+
+    if (
+      typeof request.cif_value !== "number" ||
+      !Number.isFinite(request.cif_value) ||
+      request.cif_value <= 0 ||
+      request.cif_value > 1e15
+    ) {
+      throw new RangeError(
+        "cif_value must be a finite positive number less than or equal to 1e15."
+      );
+    }
+
+    if (
+      request.currency !== undefined &&
+      (typeof request.currency !== "string" ||
+        !VALID_HS_TARIFF_CURRENCIES.has(request.currency))
+    ) {
+      throw new RangeError("currency must be either 'VND' or 'USD'.");
+    }
+
+    if (request.exchange_rate_vnd !== undefined) {
+      if (
+        typeof request.exchange_rate_vnd !== "number" ||
+        !Number.isFinite(request.exchange_rate_vnd) ||
+        request.exchange_rate_vnd <= 0 ||
+        request.exchange_rate_vnd > 1e9
+      ) {
+        throw new RangeError(
+          "exchange_rate_vnd must be a finite positive number less than or equal to 1e9."
+        );
+      }
+    }
+    if (request.currency === "USD" && request.exchange_rate_vnd === undefined) {
+      throw new RangeError("exchange_rate_vnd is required when currency is 'USD'.");
+    }
+
+    if (
+      request.regime !== undefined &&
+      (typeof request.regime !== "string" ||
+        !VALID_HS_TARIFF_REGIMES.has(request.regime))
+    ) {
+      throw new RangeError(`Invalid tariff regime: ${String(request.regime)}.`);
+    }
+
+    if (request.vat_rate_pct !== undefined) {
+      if (
+        typeof request.vat_rate_pct !== "number" ||
+        !Number.isFinite(request.vat_rate_pct) ||
+        request.vat_rate_pct < 0 ||
+        request.vat_rate_pct > 100
+      ) {
+        throw new RangeError(
+          "vat_rate_pct must be a finite number between 0 and 100."
+        );
+      }
+    }
+
+    if (request.sct_rate_pct !== undefined) {
+      if (
+        typeof request.sct_rate_pct !== "number" ||
+        !Number.isFinite(request.sct_rate_pct) ||
+        request.sct_rate_pct < 0 ||
+        request.sct_rate_pct > 500
+      ) {
+        throw new RangeError(
+          "sct_rate_pct must be a finite number between 0 and 500."
+        );
+      }
+    }
+
+    const asOf =
+      request.as_of !== undefined
+        ? validateIsoDate(request.as_of, "as_of")
+        : undefined;
+
+    const payload: HsTariffCalculateRequest = {
+      hs_code: hsCode,
+      cif_value: request.cif_value,
+      ...(request.currency !== undefined ? { currency: request.currency } : {}),
+      ...(request.exchange_rate_vnd !== undefined
+        ? { exchange_rate_vnd: request.exchange_rate_vnd }
+        : {}),
+      ...(request.regime !== undefined ? { regime: request.regime } : {}),
+      ...(request.vat_rate_pct !== undefined
+        ? { vat_rate_pct: request.vat_rate_pct }
+        : {}),
+      ...(request.sct_rate_pct !== undefined
+        ? { sct_rate_pct: request.sct_rate_pct }
+        : {}),
+      ...(asOf !== undefined ? { as_of: asOf } : {}),
+    };
+
+    const raw = await this.requestJson<HsTariffCalculateResponse>(
+      "POST",
+      "/hs-codes/calculate",
+      {
+        body: payload,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    return {
+      ...raw,
+      disclaimer: {
+        en: HS_CUSTOMS_DISCLAIMER_EN,
+        vi: HS_CUSTOMS_DISCLAIMER_VI,
+      },
+    };
+  }
+
+  /**
+   * 7a. Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC)
+   * with strict `https://dichvucong.gov.vn/` portal URL allowlist enforcement (`GET /procedures`).
+   */
+  async searchProcedures(
+    params?: SearchProceduresParams,
+    options?: MobileRequestOptions
+  ): Promise<MobileProcedureSearchResult> {
+    const query: Record<string, string | number | boolean | undefined> = {};
+
+    if (params !== undefined) {
+      if (params === null || typeof params !== "object" || Array.isArray(params)) {
+        throw new RangeError("searchProcedures requires a params object.");
+      }
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string between 1 and ${PROCEDURE_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (trimmedQ.length < 1 || trimmedQ.length > PROCEDURE_QUERY_MAX_LENGTH) {
+          throw new RangeError(
+            `q must be between 1 and ${PROCEDURE_QUERY_MAX_LENGTH} non-whitespace characters.`
+          );
+        }
+        query["q"] = trimmedQ;
+      }
+      if (params.level !== undefined) {
+        if (
+          typeof params.level !== "string" ||
+          !VALID_PROCEDURE_LEVELS.has(params.level)
+        ) {
+          throw new RangeError(
+            "level must be one of 'ministry', 'province', or 'ward'."
+          );
+        }
+        query["level"] = params.level;
+      }
+      if (params.agency_code !== undefined) {
+        const trimmedAgency =
+          typeof params.agency_code === "string" ? params.agency_code.trim() : "";
+        if (trimmedAgency.length < 1 || trimmedAgency.length > 64) {
+          throw new RangeError(
+            "agency_code must be between 1 and 64 non-whitespace characters."
+          );
+        }
+        query["agency_code"] = trimmedAgency;
+      }
+      if (params.category !== undefined) {
+        const trimmedCategory =
+          typeof params.category === "string" ? params.category.trim() : "";
+        if (trimmedCategory.length < 1 || trimmedCategory.length > 200) {
+          throw new RangeError(
+            "category must be between 1 and 200 non-whitespace characters."
+          );
+        }
+        query["category"] = trimmedCategory;
+      }
+      if (params.full_process !== undefined) {
+        if (typeof params.full_process !== "boolean") {
+          throw new RangeError("full_process must be a boolean.");
+        }
+        query["full_process"] = params.full_process;
+      }
+      if (params.page !== undefined) {
+        if (
+          typeof params.page !== "number" ||
+          !Number.isInteger(params.page) ||
+          params.page < 1 ||
+          params.page > 1000
+        ) {
+          throw new RangeError("page must be an integer between 1 and 1000.");
+        }
+        query["page"] = params.page;
+      }
+      if (params.page_size !== undefined) {
+        if (
+          typeof params.page_size !== "number" ||
+          !Number.isInteger(params.page_size) ||
+          params.page_size < 1 ||
+          params.page_size > 50
+        ) {
+          throw new RangeError("page_size must be an integer between 1 and 50.");
+        }
+        query["page_size"] = params.page_size;
+      }
+    }
+
+    const raw = await this.requestJson<SearchProceduresResponse>(
+      "GET",
+      "/procedures",
+      {
+        query,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    const items: MobileProcedureSummary[] = (raw.items ?? []).map((item) => {
+      const safeSourceUrl = sanitizeDvcqgPortalUrl(item.source_url);
+      return {
+        ...item,
+        safe_source_url: safeSourceUrl,
+        source_url_verified: safeSourceUrl !== null,
+      };
+    });
+
+    return {
+      ...raw,
+      items,
+      disclaimer: {
+        en: TTHC_PROCEDURE_DISCLAIMER_EN,
+        vi: TTHC_PROCEDURE_DISCLAIMER_VI,
+      },
+    };
+  }
+
+  /**
+   * 7b. Fetch a single Vietnamese Administrative Procedure (TTHC) detail by code or slug
+   * with strict `https://dichvucong.gov.vn/` portal URL allowlist enforcement
+   * (`GET /procedures/{codeOrSlug}`).
+   */
+  async getProcedure(
+    codeOrSlug: string,
+    options?: GetProcedureOptions & MobileRequestOptions
+  ): Promise<MobileProcedureDetail> {
+    if (!isValidProcedureCodeOrSlug(codeOrSlug)) {
+      throw new RangeError(
+        "codeOrSlug must be a valid TTHC procedure code or slug (1..200 ASCII alphanumeric/dot/underscore/hyphen characters, rejecting '..' and slashes)."
+      );
+    }
+    const normalized = codeOrSlug.trim();
+    const asOfDate =
+      options?.as_of_date !== undefined
+        ? validateIsoDate(options.as_of_date, "as_of_date")
+        : undefined;
+
+    const raw = await this.requestJson<ProcedureDetail>(
+      "GET",
+      `/procedures/${encodeURIComponent(normalized)}`,
+      {
+        query: asOfDate !== undefined ? { as_of_date: asOfDate } : undefined,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    const safeSourceUrl = sanitizeDvcqgPortalUrl(raw.source_url);
+    return {
+      ...raw,
+      safe_source_url: safeSourceUrl,
+      source_url_verified: safeSourceUrl !== null,
+      disclaimer: {
+        en: TTHC_PROCEDURE_DISCLAIMER_EN,
+        vi: TTHC_PROCEDURE_DISCLAIMER_VI,
+      },
     };
   }
 }
