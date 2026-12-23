@@ -8389,7 +8389,7 @@
               as_of: "2026-01-15",
               best_fta_regime: "EVFTA",
               best_fta_rate_pct: 0,
-              co_form: "EUR.1",
+              best_fta_co_form: "EUR.1",
               disclaimer: {
                 vi: "Thông tin tham khảo — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn.",
                 en: "For reference only — Not legal advice, not tax advice, and not professional advice.",
@@ -8427,7 +8427,7 @@
             },
             payload: {
               hs_code: "09012110",
-              cif_vnd: 250000000,
+              cif_value_vnd: 250000000,
               mfn: { regime: "MFN", import_duty_vnd: 37500000, total_tax_vnd: 66250000 },
               evfta: { regime: "EVFTA", co_form: "EUR.1", import_duty_vnd: 0, total_tax_vnd: 25000000 },
               tax_savings_vnd: 41250000,
@@ -8449,12 +8449,15 @@
             en: "Enforce page_size <= 50 (HTTP 400 on overflow), inspect procedure 1.000123 as_of_date=2026-01-15 for deterministic legal-basis drift alerts (has_drift_alert: true, drift_severity: warning), and verify via 05-hs-and-tthc.spec.mjs.example.",
           },
           code: [
+            "// Enforce bounded page_size <= 50 before HTTP (page_size: 51 throws/returns 400):",
+            "await client.searchProcedures({ q: \"doanh nghiệp\", page_size: 5 });",
             'const proc = await client.getProcedure("1.000123", { as_of_date: "2026-01-15" });',
             "console.log(proc.procedure_code, proc.has_drift_alert, proc.legal_bases.filter((b) => b.drift_alert));",
             "",
-            "# Playwright HS Tariff & TTHC Drift walkthrough scenario:",
-            "npx playwright test \\",
-            "  examples/playwright-demos/scenarios/05-hs-and-tthc.spec.mjs.example",
+            "# Activate & run Playwright HS Tariff & TTHC Drift walkthrough scenario:",
+            "cd examples/playwright-demos && cp playwright.config.mjs.example playwright.config.mjs",
+            "cp scenarios/05-hs-and-tthc.spec.mjs.example scenarios/05-hs-and-tthc.spec.mjs",
+            "npx playwright test scenarios/05-hs-and-tthc.spec.mjs",
           ].join("\n"),
           dryRun: {
             httpStatus: 200,

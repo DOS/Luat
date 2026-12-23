@@ -150,8 +150,10 @@ test("CHROMEWEBSTORE.md covers Permissions Justification, Privacy & Data Use, Ed
   assert.match(cws, /1280×800/);
   assert.match(cws, /package-extension\.mjs/);
 
-  // Edge Add-ons & Version History 0.39.0
+  // Edge Add-ons & Version History (current manifest.version + historical 0.24.0)
   assert.match(cws, /Microsoft Edge Add-ons/i);
+  const manifest = JSON.parse(readFileSync(join(EXT_DIR, "manifest.json"), "utf8"));
+  assert.match(cws, new RegExp(`\\|\\s*${manifest.version.replaceAll(".", "\\.")}\\s*\\|`));
   assert.match(cws, /\|\s*0\.24\.0\s*\|/);
 });
 
