@@ -1627,6 +1627,12 @@ export function validatePlaybook(playbook) {
         ) {
           errors.push(`${prefix}.match.allow_exclusion_safeguard must be a boolean.`);
         }
+        if (
+          rule.match.party_scoped_safeguard !== undefined &&
+          typeof rule.match.party_scoped_safeguard !== "boolean"
+        ) {
+          errors.push(`${prefix}.match.party_scoped_safeguard must be a boolean.`);
+        }
         if (rule.match.numeric_percent_above !== undefined) {
           const npa = rule.match.numeric_percent_above;
           if (!npa || typeof npa !== "object" || Array.isArray(npa) || hasOwnForbiddenKey(npa)) {
@@ -1811,8 +1817,14 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
   "deposit",
 ]);
 
-const CAP_CONTINUATION_RE =
-  /^(?:up\s+to|maximum|max\b|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|nhung\s+khong\s+(?:vuot\s+)?qua|khong\s+(?:vuot\s+)?qua)\b/i;
+const PENALTY_CONTINUATION_RE =
+  /^(?:\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)|(?:up\s+to|maximum|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|nhung\s+khong\s+(?:vuot\s+)?qua|khong\s+(?:vuot\s+)?qua)\b)/i;
+
+const CONDITION_PREFIX_RE = /\b(?:if|when|where|neu|truong\s+hop|khi)\b/i;
+const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
+
+const PARTY_CONTRAST_SPLIT_RE =
+  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+[ab]|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
 
 function preparePlaybookText(raw) {
   const normalized = normalizePlaybookString(raw);
@@ -2115,6 +2127,17 @@ function minPrecedingSpanDistance(spans, targetStart) {
   return best;
 }
 
+function minFollowingSpanDistance(spans, targetEnd) {
+  let best = Infinity;
+  for (const [s] of spans) {
+    if (s >= targetEnd) {
+      const dist = s - targetEnd;
+      if (dist < best) best = dist;
+    }
+  }
+  return best;
+}
+
 /**
  * Strictly linear-time scanner for numeric percentages bound to a penalty context
  * phrase in the SAME sub-clause (or carried into an immediately following continuation
@@ -2147,14 +2170,17 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
   let carriedPenalty = false;
   let hadPenaltyInClause = false;
   for (const sub of subClauses) {
-    const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
+    // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
+    const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics).filter(
+      ([s]) => !isNegatedAt(sub, s, { checkDisclaimers: true })
+    );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
     const subFolded = foldVietnameseDiacritics(sub);
     if (penaltySpans.length > 0) {
       carriedPenalty = true;
       hadPenaltyInClause = true;
-    } else if (hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded)) {
-      // Cap continuation after an accruing penalty (e.g. `1% per week, up to a maximum of 20%`)
+    } else if (hadPenaltyInClause && PENALTY_CONTINUATION_RE.test(subFolded)) {
+      // Cap or tier continuation after an accruing/tiered penalty (e.g. `up to 20%`, `, 20% nếu chậm trên 7 ngày`)
       carriedPenalty = true;
     } else if (nonPenaltySpans.length > 0) {
       carriedPenalty = false;
@@ -2211,12 +2237,21 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
         if (matchedUnit) {
           const val = Number(numStr);
           if (Number.isFinite(val) && val >= 0 && val <= 1000) {
+            // Skip condition-threshold percentages that appear BEFORE the penalty term (e.g. `Nếu giao thiếu trên 10% ... thì bị phạt 5%`)
+            const isConditionThreshold =
+              penaltySpans.length > 0 &&
+              start < penaltySpans[0][0] &&
+              (CONDITION_PREFIX_RE.test(subFolded.slice(0, start)) ||
+                CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0])));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
+            const nextNonPenaltyDist = minFollowingSpanDistance(nonPenaltySpans, unitEnd);
             const anyPenaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
+            // Exclude if directly governed by a non-penalty head before OR immediately after (`100% of actual damages`, `100% thiệt hại`)
             const governedByNonPenalty =
-              prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist;
-            if (!governedByNonPenalty) {
+              (prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist) ||
+              nextNonPenaltyDist <= 12;
+            if (!isConditionThreshold && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
               if (val > threshold) {
@@ -2574,39 +2609,36 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       continue;
     }
 
-    // `risk_pattern`: evaluate EVERY triggering clause strictly within that clause (and split on
-    // contrast conjunctions like `but`/`while`/`nhưng`/`còn` so a cap for Party A never hides
-    // unlimited liability for Party B in the same sentence).
+    // `risk_pattern`: evaluate EVERY triggering clause strictly within that clause itself.
+    // For party-scoped rules (e.g. `saas-unlimited-liability`), split on party-contrast boundaries
+    // so Party A's cap never hides Party B's unlimited liability in the same sentence.
+    const partyScopedSafeguard = rule.match.party_scoped_safeguard === true;
     const allSafeguardsFound = new Set();
     let firstUnguarded = null;
     for (const trigger of triggeringClauses) {
       const triggerClause = clauses[trigger.idx];
-      const contrastParts = triggerClause.raw
-        .split(/(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|còn|tuy nhiên)(?![\p{L}\p{N}])/iu)
-        .map((part) => part.trim())
-        .filter(Boolean);
-      const segmentsToCheck =
-        contrastParts.length > 1
-          ? contrastParts
-              .map((rawPart) => ({ raw: rawPart, ...preparePlaybookText(rawPart) }))
-              .filter(
-                (seg) =>
-                  rule.match.any_phrases.some((p) =>
-                    matchPhraseInPreparedText(seg, p, {
-                      rejectNegated: true,
-                      checkDisclaimers: true,
-                    })
-                  ) ||
-                  (rule.match.numeric_percent_above &&
-                    scanBoundPercentages(
-                      seg,
-                      rule.match.numeric_percent_above.context_any_phrases,
-                      rule.match.numeric_percent_above.threshold
-                    ).above.length > 0)
+      let effectiveSegments = [triggerClause];
+      if (partyScopedSafeguard) {
+        const contrastParts = triggerClause.raw
+          .split(PARTY_CONTRAST_SPLIT_RE)
+          .map((part) => part.trim())
+          .filter(Boolean);
+        if (contrastParts.length > 1) {
+          const triggeredParts = contrastParts
+            .map((rawPart) => ({ raw: rawPart, ...preparePlaybookText(rawPart) }))
+            .filter((seg) =>
+              rule.match.any_phrases.some((p) =>
+                matchPhraseInPreparedText(seg, p, {
+                  rejectNegated: true,
+                  checkDisclaimers: true,
+                })
               )
-          : [triggerClause];
-
-      const effectiveSegments = segmentsToCheck.length > 0 ? segmentsToCheck : [triggerClause];
+            );
+          if (triggeredParts.length > 0) {
+            effectiveSegments = triggeredParts;
+          }
+        }
+      }
       let clauseUnguarded = false;
       for (const seg of effectiveSegments) {
         let localSafeguards = [];

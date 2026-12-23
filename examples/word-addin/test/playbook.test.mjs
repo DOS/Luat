@@ -298,6 +298,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt chậm giao hàng 1%/tuần, tối đa 20% giá trị hợp đồng.",
       "The penalty for breach of the uptime commitment is 20% of monthly fees.",
       "Mức phạt đối với vi phạm nghĩa vụ thuế là 20%.",
+      "Phạt vi phạm 5% nếu chậm dưới 7 ngày, 20% nếu chậm trên 7 ngày.",
+      "Liquidated damages of 5% for minor delay, 20% for material delay.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -337,6 +339,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Liquidated damages shall not exceed 5% of the breached obligation value.",
       "Phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm, và đặt cọc 30% giá trị hợp đồng.",
       "Phạt vi phạm 5%, lãi suất chậm thanh toán 12%, và chiết khấu 10%.",
+      "Either party may terminate without penalty, and Provider shall refund 50% of prepaid fees.",
+      "Nếu giao thiếu trên 10% số lượng hàng thì bị phạt 5% giá trị phần vi phạm.",
+      "A penalty of 8% in addition to 100% of actual damages.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -624,13 +629,48 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
     );
 
-    // One party's cap before `but` must NOT suppress the other party's unlimited liability
+    // One party's cap before `but` or `and Vendor` must NOT suppress the other party's unlimited liability
     assert.ok(
       evaluatePlaybook(
         "Customer's total liability shall not exceed the fees paid, but Vendor assumes unlimited liability.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Customer's total liability shall not exceed the fees paid and Vendor assumes unlimited liability.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+
+    // Non-party-scoped contrast safeguard (`automatically renew, but Customer may opt out...`) MUST pass
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew, but Customer may opt out upon at least 30 days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+
+    // Spelled-out legal breach deadlines (`seventy-two (72) hours`, `72 (bảy mươi hai) giờ`) pass
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach within seventy-two (72) hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên xử lý dữ liệu cá nhân thông báo vi phạm dữ liệu trong 72 (bảy mươi hai) giờ.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
     );
 
     // Deadline phrasing (`no later than 72 hours`, `không quá 24 giờ`) is NOT negation

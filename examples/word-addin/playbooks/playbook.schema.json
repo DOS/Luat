@@ -211,6 +211,9 @@
             "allow_exclusion_safeguard": {
               "type": "boolean"
             },
+            "party_scoped_safeguard": {
+              "type": "boolean"
+            },
             "numeric_percent_above": {
               "type": "object",
               "additionalProperties": false,

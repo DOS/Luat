@@ -178,7 +178,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "liability is capped at",
           "tổng trách nhiệm bồi thường không vượt quá",
           "giới hạn trách nhiệm tối đa bằng"
-        ]
+        ],
+        "party_scoped_safeguard": true
       },
       "risk_summary": {
         "vi": "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS và rủi ro thương mại tiêu chuẩn.",
@@ -754,9 +755,14 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "48 hours",
             "72 hours",
             "twenty-four (24) hours",
+            "forty-eight (48) hours",
+            "seventy-two (72) hours",
             "24 giờ",
             "48 giờ",
-            "72 giờ"
+            "72 giờ",
+            "24 (hai mươi tư) giờ",
+            "48 (bốn mươi tám) giờ",
+            "72 (bảy mươi hai) giờ"
           ]
         ]
       },
