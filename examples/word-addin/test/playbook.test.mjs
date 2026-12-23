@@ -938,6 +938,50 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["pdpa"] }
       ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
     );
+    assert.ok(
+      evaluatePlaybook(
+        "Processor shall not sell personal data and will transfer personal data outside Vietnam without a transfer impact assessment.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "In no event shall the penalty payable by the Vendor exceed 20% of the contract value.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Phạt vi phạm 5% nếu chậm dưới 7 ngày; 20% nếu chậm trên 7 ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Penalty for late delivery is 5% for the first week; 20% thereafter.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Tổng mức phạt không vượt quá 8%, phạt chậm giao hàng 0,05%/ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives at least 45 days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
     assert.equal(
       evaluatePlaybook(
         "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",

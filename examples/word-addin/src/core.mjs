@@ -2186,12 +2186,14 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/gi,
       " "
     );
+    const afterPenaltySubClause =
+      haystack
+        .slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 160))
+        .split(/[,;.]/)[0] ?? "";
     const hasCapExceedAfter =
       matchLen > 0 &&
       /\b(?:exceed(?:ing)?|be\s+(?:more|less|lower)\s+than|fall\s+below)\b/i.test(
-        foldVietnameseDiacritics(
-          haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 28))
-        )
+        foldVietnameseDiacritics(afterPenaltySubClause)
       );
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
       if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS.has(disclaimer)) {
@@ -2335,7 +2337,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
             haystack.slice(Math.max(0, matchIdx - 96), matchIdx)
           )
             .split(
-              /(?:[;.]|\b(?:but|however|nhung|tuy\s+nhien)\b|\bmay\s+(?!not\b)|(?<!\bkhong\s)\bduoc\b)/i
+              /(?:[;.]|\b(?:but|however|nhung|tuy\s+nhien)\b|\b(?:shall|will|may)\s+(?!not\b)|(?<!\bkhong\s)\b(?:se|duoc)\b)/i
             )
             .at(-1) ?? ""
         )
@@ -2563,6 +2565,7 @@ function scanBoundPercentages(
   let hadPenaltyInClause = inheritedPenalty;
   let isColonListInClause = false;
   let leadingPeriodActive = false;
+  let hadCompliantCapInClause = false;
   for (const rawSub of subClauses) {
     const sub = normalizeWordPercentages(rawSub);
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
@@ -2754,14 +2757,20 @@ function scanBoundPercentages(
               if (val > threshold) {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;
+                  hadCompliantCapInClause = false;
                 }
                 above.push(formatted);
               } else if (isPerPeriod) {
-                pendingAccruing.push(formatted);
+                if (hadCompliantCapInClause) {
+                  atOrBelow.push(formatted);
+                } else {
+                  pendingAccruing.push(formatted);
+                }
                 leadingPeriodActive = false;
               } else {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;
+                  hadCompliantCapInClause = true;
                 }
                 atOrBelow.push(formatted);
               }
@@ -3009,6 +3018,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     let listMarkerStyle = null;
     const openAccruings = [];
     let prevClauseWasCompliantCap = false;
+    let prevClauseBoundPenaltySemi = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
@@ -3035,9 +3045,16 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         if (isListContinuation && listMarkerStyle === null && currentMarkerStyle !== null) {
           listMarkerStyle = currentMarkerStyle;
         }
+        const isSemicolonTierContinuation =
+          prevClauseBoundPenaltySemi && TIER_CONTINUATION_RE.test(clause.folded);
         const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
-          inheritedPenalty: isListContinuation,
+          inheritedPenalty: isListContinuation || isSemicolonTierContinuation,
         });
+        prevClauseBoundPenaltySemi =
+          clause.raw.endsWith(";") &&
+          (pctScan.above.length > 0 ||
+            pctScan.atOrBelow.length > 0 ||
+            pctScan.pendingAccruing.length > 0);
         const isFollowingCap =
           (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
             CAP_CONTINUATION_RE.test(clause.folded)) &&
