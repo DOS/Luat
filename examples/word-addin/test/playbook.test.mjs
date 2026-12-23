@@ -319,6 +319,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Mức phạt vi phạm:\n1. Chậm giao hàng: 5%\n2. Chậm nghiệm thu: 20%",
       "The penalty for late refund of the deposit is 20% of the contract value.",
       "Phạt vi phạm do chậm hoàn trả tiền đặt cọc là 20%.",
+      "Phạt vi phạm 1% giá trị hợp đồng cho mỗi ngày chậm giao hàng.",
+      "Liquidated damages of 1% of the contract value per day of delay.",
+      "A penalty of 20% of the deposit.",
+      "Phạt vi phạm 20% giá trị đặt cọc.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -371,6 +375,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt chậm giao hàng 0,05%/ngày. Tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
       "Liquidated damages of 0.5% per day. Total liquidated damages shall not exceed 8%.",
       "Bên vi phạm chịu phạt vi phạm theo Điều 5, và Bên Mua thanh toán 50% giá trị hợp đồng.",
+      "Phạt vi phạm 1% giá trị hợp đồng cho mỗi ngày chậm giao hàng, tổng mức phạt không vượt quá 8%.",
+      "Liquidated damages of 1% of the contract value per day of delay, not exceeding 8%.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -601,14 +607,20 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
     );
 
-    // Standard DPA restriction (`shall not process Personal Data except...`) and NDA (`No Confidential Information may be disclosed`) MUST still trigger
-    assert.ok(
-      evaluatePlaybook(
-        "Processor shall not process Personal Data except on Controller's documented instructions.",
-        presetPlaybook,
-        { lang: "en", categories: ["pdpa"] }
-      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h")
-    );
+    // Qualified DPA processing restrictions MUST still trigger pdpa-breach-notification-72h
+    for (const qualifiedDpa of [
+      "Processor shall not process Personal Data except on Controller's documented instructions.",
+      "Processor does not transfer Personal Data to third parties without prior consent.",
+      "Bên Xử lý không xử lý dữ liệu cá nhân ngoài phạm vi chỉ dẫn của Bên Kiểm soát.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(qualifiedDpa, presetPlaybook, {
+          lang: "vi",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected breach-notification finding for qualified DPA clause: ${qualifiedDpa}`
+      );
+    }
     assert.ok(
       evaluatePlaybook(
         "No Confidential Information may be disclosed to third parties.",
@@ -685,6 +697,20 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Tổng trách nhiệm bồi thường không vượt quá phí dịch vụ của Khách hàng, và Bên Bán chịu trách nhiệm không giới hạn.",
         presetPlaybook,
         { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Tổng trách nhiệm bồi thường không vượt quá phí dịch vụ của Bên Cho Thuê, và Bên Thuê chịu trách nhiệm không giới hạn.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Company's total liability shall not exceed fees paid, and Contractor assumes unlimited liability.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
     );
 

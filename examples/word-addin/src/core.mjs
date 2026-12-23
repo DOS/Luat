@@ -1841,8 +1841,24 @@ const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
 
+const COMPENSATION_ONLY_DIACRITIC = Object.freeze([
+  "bồi thường",
+  "thiệt hại",
+  "compensation",
+  "actual damages",
+  "direct damages",
+]);
+
+const COMPENSATION_ONLY_FOLDED = Object.freeze([
+  "boi thuong",
+  "thiet hai",
+  "compensation",
+  "actual damages",
+  "direct damages",
+]);
+
 const PER_PERIOD_RATE_RE =
-  /^(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:per|each|every|moi)\s+(?:calendar\s+|business\s+)?(?:day|week|month|ngay|tuan|thang)\b)/i;
+  /^(?:[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?moi|per|each|every)\s+(?:calendar\s+|business\s+)?(?:day|week|month|ngay|tuan|thang)\b))/i;
 
 const STRICT_NEGATION_BRIDGE_RE =
   /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
@@ -1857,7 +1873,7 @@ const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider)\s+(?:thanh\s+toan|tra|hoan\s+tra|pay|pays|shall\s+pay|refund|shall\s+refund)\b/i;
 
 const PARTY_CONTRAST_SPLIT_RE =
-  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:(?:the|each|either)\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+(?:[ab]|bán|mua|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê)|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
+  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:(?:the|each|either)\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\s+ty|nhà\s+thầu|bên\s+(?:[ab]|bán|mua|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê)|nhà\s+cung\s+cấp|khách\s+hàng)(?![\p{L}\p{N}]))|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
 
 function preparePlaybookText(raw) {
   const normalized = normalizePlaybookString(raw);
@@ -1984,11 +2000,15 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     )
       .split(/[,;:()]/)
       .at(-1) ?? "";
-    // Never treat conditional restrictions (`except`, `other than`, `unless`) as topic absence
+    // Never treat qualified processing restrictions (`except`, `without`, `outside`, `ngoài`, `khi chưa`, etc.) as topic absence
     const afterTopic = foldVietnameseDiacritics(
-      haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 30))
+      haystack.slice(matchIdx + matchLen).split(/[.;]/)[0] ?? ""
     );
-    if (/\b(?:except|other\s+than|unless|ngoai\s+tru|tru\s+khi)\b/.test(afterTopic)) {
+    if (
+      /\b(?:except|other\s+than|unless|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|tru\s+khi|khi\s+chua|neu\s+khong|cho\s+muc\s+dich\s+khac)\b/.test(
+        afterTopic
+      )
+    ) {
       return false;
     }
     for (const marker of TOPIC_ABSENCE_MARKERS) {
@@ -2246,6 +2266,11 @@ function scanBoundPercentages(
       ([s]) => !isNegatedAt(sub, s, { checkDisclaimers: true })
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
+    const compensationSpans = collectTermSpans(
+      sub,
+      useDiacritics ? COMPENSATION_ONLY_DIACRITIC : COMPENSATION_ONLY_FOLDED,
+      useDiacritics
+    );
     const subFolded = foldVietnameseDiacritics(sub);
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
     const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
@@ -2343,11 +2368,13 @@ function scanBoundPercentages(
               !(lastBoundPctEnd < 0 && RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
-            const nextNonPenaltySpan = findNearestFollowingSpan(nonPenaltySpans, unitEnd);
-            const betweenAfter = nextNonPenaltySpan
-              ? subFolded.slice(unitEnd, nextNonPenaltySpan[0]).trim()
+            // Apply following-noun exemption ONLY to compensation nouns (`100% of actual damages`, `100% thiệt hại`),
+            // NOT base-value nouns (`20% of the deposit`, `20% giá trị đặt cọc`).
+            const nextCompSpan = findNearestFollowingSpan(compensationSpans, unitEnd);
+            const betweenAfter = nextCompSpan
+              ? subFolded.slice(unitEnd, nextCompSpan[0]).trim()
               : null;
-            const followingNonPenaltyGoverns =
+            const followingCompGoverns =
               betweenAfter !== null &&
               (betweenAfter === "" ||
                 betweenAfter === "of" ||
@@ -2366,13 +2393,13 @@ function scanBoundPercentages(
               (!introducedAsPenaltyRate &&
                 prevNonPenaltyDist < prevPenaltyDist &&
                 prevNonPenaltyDist < anyPenaltyDist) ||
-              followingNonPenaltyGoverns;
+              followingCompGoverns;
             if (!isLeadingCondition && !isTrailingCondition && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
               lastBoundPctEnd = unitEnd;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
               const isPerPeriod = PER_PERIOD_RATE_RE.test(
-                subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 28))
+                subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 64))
               );
               const isCapForPending =
                 isCapContinuation ||
