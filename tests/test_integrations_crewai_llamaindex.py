@@ -343,6 +343,73 @@ class CrewAiIntegrationTests(unittest.TestCase):
                     bad_payload, cited_doc_number="123/2020/NĐ-CP"
                 )
 
+    def test_crewai_hs_tthc_22_tools_offline_mocks_and_disclaimer_guard(self) -> None:
+        self.assertEqual(
+            len(
+                set(integration_crewai.KNOWLEDGE_RESEARCHER_TOOLS)
+                | set(integration_crewai.CITATION_VERIFIER_TOOLS)
+            ),
+            17,
+        )
+        for tool_name in (
+            "search_hs_codes",
+            "get_hs_tariff",
+            "search_procedures",
+            "get_procedure",
+        ):
+            self.assertIn(tool_name, integration_crewai.KNOWLEDGE_RESEARCHER_TOOLS)
+
+        result = integration_crewai.run_offline_demo()
+        self.assertIn("disclaimer", result)
+        self.assertIn("not legal advice", result["disclaimer"]["en"].lower())
+        self.assertIn("không phải tư vấn pháp lý", result["disclaimer"]["vi"].lower())
+
+        with self.assertRaises(RuntimeError):
+            integration_crewai.assert_non_professional_advice_disclaimer(
+                {"en": "informational only", "vi": "tham khảo"}
+            )
+
+        server = integration_crewai._start_offline_mock_server()
+        try:
+            port = server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_crewai.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            tools, _ = integration_crewai.build_crewai_law_tools(
+                client, include_paid=False, prefer_crewai=False
+            )
+            by_name = {t.name: t for t in tools}
+
+            hs_search = json.loads(
+                by_name["search_hs_codes"].run(query="máy tính xách tay", chapter="84")
+            )
+            self.assertEqual(hs_search["total"], 1)
+            self.assertEqual(hs_search["items"][0]["code"], "84713020")
+
+            hs_detail = json.loads(
+                by_name["get_hs_tariff"].run(hs_code="84713020", regime="EVFTA")
+            )
+            self.assertEqual(hs_detail["code"], "84713020")
+            self.assertEqual(hs_detail["best_fta_regime"], "EVFTA")
+
+            proc_search = json.loads(
+                by_name["search_procedures"].run(q="đăng ký doanh nghiệp", level="province")
+            )
+            self.assertEqual(proc_search["items"][0]["procedure_code"], "2.002043.H26")
+
+            proc_detail = json.loads(
+                by_name["get_procedure"].run(
+                    code_or_slug="2.002043.H26", as_of_date="2025-12-31"
+                )
+            )
+            self.assertEqual(proc_detail["procedure_code"], "2.002043.H26")
+            self.assertEqual(proc_detail["legal_bases"][0]["doc_number"], "01/2021/NĐ-CP")
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_crewai_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         script = str(EXAMPLES_PYTHON_DIR / "integration_crewai.py")
 
@@ -785,6 +852,70 @@ class LlamaIndexIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 integration_llamaindex.validate_citation_verdict(
                     bad_payload, cited_doc_number="123/2020/NĐ-CP"
                 )
+
+    async def test_llamaindex_hs_tthc_22_tools_offline_mocks_and_disclaimer_guard(
+        self,
+    ) -> None:
+        result = await integration_llamaindex.run_offline_demo()
+        self.assertIn("disclaimer", result)
+        self.assertIn("not legal advice", result["disclaimer"]["en"].lower())
+        self.assertIn("không phải tư vấn pháp lý", result["disclaimer"]["vi"].lower())
+
+        with self.assertRaises(RuntimeError):
+            integration_llamaindex.assert_non_professional_advice_disclaimer(
+                {"en": "", "vi": ""}
+            )
+
+        server = integration_llamaindex._start_offline_mock_server()
+        try:
+            port = server.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_llamaindex.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                tools, _ = integration_llamaindex.build_llamaindex_law_tools(
+                    client, include_paid=False, prefer_llama_index=False
+                )
+                by_name = {t.name: t for t in tools}
+
+                hs_search = json.loads(
+                    await by_name["search_hs_codes"].acall(
+                        query="máy tính xách tay", chapter="84"
+                    )
+                )
+                self.assertEqual(hs_search["total"], 1)
+                self.assertEqual(hs_search["items"][0]["code"], "84713020")
+
+                hs_detail = json.loads(
+                    await by_name["get_hs_tariff"].acall(
+                        hs_code="84713020", regime="EVFTA"
+                    )
+                )
+                self.assertEqual(hs_detail["code"], "84713020")
+                self.assertEqual(hs_detail["best_fta_regime"], "EVFTA")
+
+                proc_search = json.loads(
+                    await by_name["search_procedures"].acall(
+                        q="đăng ký doanh nghiệp", level="province"
+                    )
+                )
+                self.assertEqual(
+                    proc_search["items"][0]["procedure_code"], "2.002043.H26"
+                )
+
+                proc_detail = json.loads(
+                    await by_name["get_procedure"].acall(
+                        code_or_slug="2.002043.H26", as_of_date="2025-12-31"
+                    )
+                )
+                self.assertEqual(proc_detail["procedure_code"], "2.002043.H26")
+                self.assertEqual(
+                    proc_detail["legal_bases"][0]["doc_number"], "01/2021/NĐ-CP"
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_llamaindex_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         script = str(EXAMPLES_PYTHON_DIR / "integration_llamaindex.py")

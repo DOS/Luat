@@ -739,6 +739,71 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
             partial_server.shutdown()
             partial_server.server_close()
 
+    def test_google_adk_hs_tthc_22_tools_offline_mocks_and_disclaimer_guard(self) -> None:
+        self.assertEqual(
+            len(
+                set(integration_google_adk.KNOWLEDGE_RESEARCHER_TOOLS)
+                | set(integration_google_adk.CITATION_VERIFIER_TOOLS)
+            ),
+            17,
+        )
+        for tool_name in (
+            "search_hs_codes",
+            "get_hs_tariff",
+            "search_procedures",
+            "get_procedure",
+        ):
+            self.assertIn(tool_name, integration_google_adk.KNOWLEDGE_RESEARCHER_TOOLS)
+
+        result = integration_google_adk.run_offline_demo()
+        self.assertIn("disclaimer", result)
+        self.assertIn("not legal advice", result["disclaimer"]["en"].lower())
+        self.assertIn("không phải tư vấn pháp lý", result["disclaimer"]["vi"].lower())
+
+        with self.assertRaises(RuntimeError):
+            integration_google_adk.assert_non_professional_advice_disclaimer(
+                {"en": "not advice", "vi": ""}
+            )
+
+        server = integration_google_adk._start_offline_mock_server()
+        try:
+            port = server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_google_adk.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            tools, _ = integration_google_adk.build_google_adk_law_tools(
+                client, include_paid=False, prefer_google_adk=False
+            )
+            by_name = {t.name: t for t in tools}
+
+            hs_search = by_name["search_hs_codes"].run(
+                query="máy tính xách tay", chapter="84"
+            )
+            self.assertEqual(hs_search["total"], 1)
+            self.assertEqual(hs_search["items"][0]["code"], "84713020")
+
+            hs_detail = by_name["get_hs_tariff"].run(
+                hs_code="84713020", regime="EVFTA"
+            )
+            self.assertEqual(hs_detail["code"], "84713020")
+            self.assertEqual(hs_detail["best_fta_regime"], "EVFTA")
+
+            proc_search = by_name["search_procedures"].run(
+                q="đăng ký doanh nghiệp", level="province"
+            )
+            self.assertEqual(proc_search["items"][0]["procedure_code"], "2.002043.H26")
+
+            proc_detail = by_name["get_procedure"].run(
+                code_or_slug="2.002043.H26", as_of_date="2025-12-31"
+            )
+            self.assertEqual(proc_detail["procedure_code"], "2.002043.H26")
+            self.assertEqual(proc_detail["legal_bases"][0]["doc_number"], "01/2021/NĐ-CP")
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_google_adk_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         _assert_cli_offline_env_and_missing_key(
             self,
@@ -1434,6 +1499,84 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(RuntimeError):
                 integration_pydantic_ai.assert_structured_answer_grounded(bad_output)
+
+    async def test_pydantic_ai_hs_tthc_22_tools_offline_mocks_and_disclaimer_guard(
+        self,
+    ) -> None:
+        result = await integration_pydantic_ai.run_offline_demo()
+        self.assertIn("not legal advice", result.disclaimer_en.lower())
+        self.assertIn("không phải tư vấn pháp lý", result.disclaimer_vi.lower())
+
+        missing_disclaimer = integration_pydantic_ai.StructuredLegalAnswer(
+            mode="offline",
+            backend="zero-dep",
+            as_of_date="2025-12-31",
+            abstained=True,
+            confidence="insufficient_evidence",
+            answer="Abstained",
+            citations=(),
+            warnings=(),
+            paid_tool_blocked=True,
+            tool_names=(),
+            disclaimer_en="",
+            disclaimer_vi="",
+        )
+        with self.assertRaises(RuntimeError):
+            integration_pydantic_ai.assert_structured_answer_grounded(missing_disclaimer)
+
+        server = integration_pydantic_ai._start_offline_mock_server()
+        try:
+            port = server.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_pydantic_ai.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                tools, _ = integration_pydantic_ai.build_pydantic_ai_law_tools(
+                    include_paid=False, prefer_pydantic_ai=False
+                )
+                by_name = {t.name: t for t in tools}
+                ctx = integration_pydantic_ai.PydanticAiRunContext(
+                    deps=integration_pydantic_ai.DosLawDeps(client=client)
+                )
+
+                hs_search = json.loads(
+                    await by_name["search_hs_codes"].run(
+                        ctx, query="máy tính xách tay", chapter="84"
+                    )
+                )
+                self.assertEqual(hs_search["total"], 1)
+                self.assertEqual(hs_search["items"][0]["code"], "84713020")
+
+                hs_detail = json.loads(
+                    await by_name["get_hs_tariff"].run(
+                        ctx, hs_code="84713020", regime="EVFTA"
+                    )
+                )
+                self.assertEqual(hs_detail["code"], "84713020")
+                self.assertEqual(hs_detail["best_fta_regime"], "EVFTA")
+
+                proc_search = json.loads(
+                    await by_name["search_procedures"].run(
+                        ctx, q="đăng ký doanh nghiệp", level="province"
+                    )
+                )
+                self.assertEqual(
+                    proc_search["items"][0]["procedure_code"], "2.002043.H26"
+                )
+
+                proc_detail = json.loads(
+                    await by_name["get_procedure"].run(
+                        ctx, code_or_slug="2.002043.H26", as_of_date="2025-12-31"
+                    )
+                )
+                self.assertEqual(proc_detail["procedure_code"], "2.002043.H26")
+                self.assertEqual(
+                    proc_detail["legal_bases"][0]["doc_number"], "01/2021/NĐ-CP"
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_pydantic_ai_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         _assert_cli_offline_env_and_missing_key(
