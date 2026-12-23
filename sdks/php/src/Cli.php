@@ -169,6 +169,7 @@ final class Cli
             'templates' => self::runTemplates($rest, $out, $err, $getEnv),
             'catalog' => self::runCatalog($rest, $out, $err, $getEnv),
             'hs' => self::runHs($rest, $out, $err, $getEnv),
+            'procedures' => self::runProcedures($rest, $out, $err, $getEnv),
             default => self::handleUnknownCommand($command, $err, $getEnv),
         };
     }
@@ -190,6 +191,7 @@ Commands:
   templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
   catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
   hs           Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+  procedures   Search/inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts & offline code validation (/v1/law/procedures)
 
 Examples:
   dos-law-check doctor --mock --json
@@ -4146,5 +4148,966 @@ PHP;
         }
 
         return ['ok' => true, 'error' => ''];
+    }
+
+    // -----------------------------------------------------------------------
+    // Subcommand: procedures
+    // -----------------------------------------------------------------------
+
+    private const PROCEDURES_MOCK_AS_OF = '2026-12-23';
+    private const PROCEDURES_MOCK_UPDATED_AT = '2026-12-20T00:00:00.000Z';
+    private const PROCEDURES_MOCK_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    private const PROCEDURE_INVALID_CODE_REASON =
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+
+    public static function proceduresHelpText(): string
+    {
+        return <<<TEXT
+dos-law-check procedures — Search & inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts (/v1/law/procedures)
+
+Usage:
+  dos-law-check procedures --validate-code <code_or_slug> [--json]
+  dos-law-check procedures search [query] [--query <text> | --q <text>] [--level <ministry|province|ward>] [--agency-code <code>] [--category <text>] [--full-process[=true|false]] [--page <n>] [--page-size <1..50>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+  dos-law-check procedures detail <code_or_slug> [--as-of <YYYY-MM-DD>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+
+Offline Modes (zero network, no API key required):
+  --validate-code <val>    Validate a procedure code (e.g. 2.002043) or slug offline (exit 0 valid, 1 invalid)
+  --mock                   Return deterministic offline TTHC fixtures for search or detail
+
+Levels:
+  ministry, province, ward
+
+Security:
+  --base-url / --endpoint enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].
+  API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).
+TEXT;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runProcedures(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['json', 'mock', 'full-process'];
+        $parsed = self::parseArgs($args, $boolFlags);
+
+        if ($parsed['help']) {
+            self::writeRaw($out, self::proceduresHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        $hasValidate = array_key_exists('validate-code', $parsed['flags'])
+            || in_array('validate-code', $parsed['missing_values'], true);
+        if ($hasValidate) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf(
+                    'Error: --validate-code cannot be combined with subcommand "%s".',
+                    $parsed['positional'][0]
+                ));
+                return 2;
+            }
+            if (!self::validateParsedFlags('procedures --validate-code', $parsed, ['validate-code', 'json'], $writeErr)) {
+                return 2;
+            }
+            $isJson = self::hasBoolFlag($parsed, 'json');
+            $rawCode = (string) self::getFlag($parsed, 'validate-code');
+            if (!Uri::isValidProcedureCodeOrSlug($rawCode)) {
+                if ($isJson) {
+                    $writeOut(self::encodeJson([
+                        'valid' => false,
+                        'input' => $rawCode,
+                        'normalized' => null,
+                        'reason' => self::PROCEDURE_INVALID_CODE_REASON,
+                    ]));
+                } else {
+                    $writeErr(sprintf(
+                        'Error: invalid procedure code or slug "%s". %s',
+                        $rawCode,
+                        self::PROCEDURE_INVALID_CODE_REASON
+                    ));
+                }
+                return 1;
+            }
+
+            $normalized = trim($rawCode);
+            if ($isJson) {
+                $writeOut(self::encodeJson([
+                    'valid' => true,
+                    'input' => $rawCode,
+                    'normalized' => $normalized,
+                ]));
+            } else {
+                $writeOut($normalized);
+            }
+            return 0;
+        }
+
+        if ($parsed['positional'] === []) {
+            if (
+                $parsed['flags'] !== []
+                || $parsed['missing_values'] !== []
+                || $parsed['invalid_booleans'] !== []
+                || $parsed['unknown_short'] !== []
+            ) {
+                $writeErr('Error: procedures requires a subcommand (search, detail) or --validate-code <code_or_slug>.');
+                return 2;
+            }
+            self::writeRaw($out, self::proceduresHelpText() . "\n");
+            return 0;
+        }
+
+        $subcommand = $parsed['positional'][0];
+        if ($subcommand === 'search') {
+            return self::runProceduresSearch($parsed, $writeOut, $writeErr, $getEnv);
+        }
+        if ($subcommand === 'detail') {
+            return self::runProceduresDetail($parsed, $writeOut, $writeErr, $getEnv);
+        }
+
+        $writeErr(sprintf(
+            'Error: unknown procedures subcommand "%s". Expected search, detail, or --validate-code <code_or_slug>.',
+            $subcommand
+        ));
+        return 2;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): ?string $getEnv
+     * @return array{ok: bool, client: ?DosLawClient, error: string, exit_code: int}
+     */
+    private static function createProceduresRestClient(array $parsed, callable $getEnv): array
+    {
+        $baseFlag = self::getFlag($parsed, 'base-url');
+        $endpointFlag = self::getFlag($parsed, 'endpoint');
+        if ($baseFlag !== null && $endpointFlag !== null && trim($baseFlag) !== trim($endpointFlag)) {
+            return [
+                'ok' => false,
+                'client' => null,
+                'error' => 'Error: conflicting --base-url and --endpoint values supplied; pass only one.',
+                'exit_code' => 2,
+            ];
+        }
+        $rawBaseUrl = $baseFlag ?? $endpointFlag ?? Version::DEFAULT_BASE_URL;
+        $flagName = $baseFlag !== null ? '--base-url' : ($endpointFlag !== null ? '--endpoint' : '--base-url');
+        $urlCheck = self::validateEndpointUrl($rawBaseUrl, $flagName);
+        if (!$urlCheck['ok']) {
+            return [
+                'ok' => false,
+                'client' => null,
+                'error' => 'Error: ' . $urlCheck['error'],
+                'exit_code' => 2,
+            ];
+        }
+
+        $keyRes = self::resolveApiKey($parsed, $getEnv);
+        if (!$keyRes['ok']) {
+            return [
+                'ok' => false,
+                'client' => null,
+                'error' => $keyRes['error'],
+                'exit_code' => 1,
+            ];
+        }
+
+        $client = new DosLawClient(
+            apiKey: $keyRes['api_key'],
+            baseUrl: $urlCheck['url'],
+            maxRetries: 0,
+        );
+        return [
+            'ok' => true,
+            'client' => $client,
+            'error' => '',
+            'exit_code' => 0,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): void $writeOut
+     * @param callable(string): void $writeErr
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runProceduresSearch(array $parsed, callable $writeOut, callable $writeErr, callable $getEnv): int
+    {
+        $allowedFlags = [
+            'q',
+            'query',
+            'level',
+            'agency-code',
+            'category',
+            'full-process',
+            'page',
+            'page-size',
+            'limit',
+            'mock',
+            'json',
+            'base-url',
+            'endpoint',
+            'api-key',
+            'api-key-env',
+        ];
+        if (!self::validateParsedFlags('procedures search', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+
+        if (count($parsed['positional']) > 2) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for procedures search.', $parsed['positional'][2]));
+            return 2;
+        }
+
+        $posQuery = $parsed['positional'][1] ?? null;
+        $flagQuery = self::getFlag($parsed, 'query');
+        $flagQ = self::getFlag($parsed, 'q');
+        if ($flagQuery !== null && $flagQ !== null) {
+            $writeErr('Error: specify either --query or --q, not both.');
+            return 2;
+        }
+        if ($posQuery !== null && ($flagQuery !== null || $flagQ !== null)) {
+            $writeErr('Error: specify search query either positionally or via --query/--q, not both.');
+            return 2;
+        }
+
+        $params = [];
+        $rawQuery = $posQuery ?? $flagQuery ?? $flagQ;
+        if ($rawQuery !== null) {
+            $trimmed = trim($rawQuery);
+            $len = mb_strlen($trimmed, 'UTF-8');
+            if ($len < 1 || $len > 200) {
+                $writeErr('Error: query must be between 1 and 200 non-whitespace characters.');
+                return 2;
+            }
+            $params['q'] = $trimmed;
+        }
+
+        $rawLevel = self::getFlag($parsed, 'level');
+        if ($rawLevel !== null) {
+            $normalized = strtolower(trim($rawLevel));
+            if (!in_array($normalized, ['ministry', 'province', 'ward'], true)) {
+                $writeErr('Error: --level must be one of ministry, province, ward.');
+                return 2;
+            }
+            $params['level'] = $normalized;
+        }
+
+        $rawAgency = self::getFlag($parsed, 'agency-code');
+        if ($rawAgency !== null) {
+            $trimmed = trim($rawAgency);
+            $len = mb_strlen($trimmed, 'UTF-8');
+            if ($len < 1 || $len > 64) {
+                $writeErr('Error: --agency-code must be between 1 and 64 non-whitespace characters.');
+                return 2;
+            }
+            $params['agency_code'] = $trimmed;
+        }
+
+        $rawCategory = self::getFlag($parsed, 'category');
+        if ($rawCategory !== null) {
+            $trimmed = trim($rawCategory);
+            $len = mb_strlen($trimmed, 'UTF-8');
+            if ($len < 1 || $len > 200) {
+                $writeErr('Error: --category must be between 1 and 200 non-whitespace characters.');
+                return 2;
+            }
+            $params['category'] = $trimmed;
+        }
+
+        if (array_key_exists('full-process', $parsed['flags'])) {
+            $params['full_process'] = $parsed['flags']['full-process'] === 'true';
+        }
+
+        $rawPage = self::getFlag($parsed, 'page');
+        if ($rawPage !== null) {
+            $page = self::parseIntInRange($rawPage, 1, 1000);
+            if ($page === null) {
+                $writeErr('Error: --page must be an integer between 1 and 1000.');
+                return 2;
+            }
+            $params['page'] = $page;
+        }
+
+        $rawPageSize = self::getFlag($parsed, 'page-size');
+        $rawLimit = self::getFlag($parsed, 'limit');
+        if ($rawPageSize !== null && $rawLimit !== null) {
+            $writeErr('Error: specify either --page-size or --limit, not both.');
+            return 2;
+        }
+        $rawSize = $rawPageSize ?? $rawLimit;
+        if ($rawSize !== null) {
+            $flagName = $rawPageSize !== null ? '--page-size' : '--limit';
+            $size = self::parseIntInRange($rawSize, 1, 50);
+            if ($size === null) {
+                $writeErr(sprintf('Error: %s must be an integer between 1 and 50.', $flagName));
+                return 2;
+            }
+            $params['page_size'] = $size;
+        }
+
+        if ($isMock) {
+            $mockResult = self::buildMockProceduresSearchResponse($params);
+            $writeOut($isJson ? self::encodeJson($mockResult) : self::formatProceduresSearchSummary($mockResult));
+            return 0;
+        }
+
+        $clientRes = self::createProceduresRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $result = $client->searchProcedures($params);
+            $writeOut($isJson ? self::encodeJson($result) : self::formatProceduresSearchSummary($result));
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('procedures search', $e));
+            return 1;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): void $writeOut
+     * @param callable(string): void $writeErr
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runProceduresDetail(array $parsed, callable $writeOut, callable $writeErr, callable $getEnv): int
+    {
+        $allowedFlags = [
+            'as-of',
+            'as-of-date',
+            'mock',
+            'json',
+            'base-url',
+            'endpoint',
+            'api-key',
+            'api-key-env',
+        ];
+        if (!self::validateParsedFlags('procedures detail', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+
+        if (count($parsed['positional']) < 2) {
+            $writeErr('Error: procedures detail requires a <code_or_slug> argument.');
+            return 2;
+        }
+        if (count($parsed['positional']) > 2) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for procedures detail.', $parsed['positional'][2]));
+            return 2;
+        }
+
+        $rawCode = $parsed['positional'][1];
+        if (!Uri::isValidProcedureCodeOrSlug($rawCode)) {
+            $writeErr(sprintf(
+                'Error: invalid procedure code or slug "%s". %s',
+                $rawCode,
+                self::PROCEDURE_INVALID_CODE_REASON
+            ));
+            return 2;
+        }
+        $codeOrSlug = trim($rawCode);
+
+        $flagAsOf = self::getFlag($parsed, 'as-of');
+        $flagAsOfDate = self::getFlag($parsed, 'as-of-date');
+        if ($flagAsOf !== null && $flagAsOfDate !== null) {
+            $writeErr('Error: specify either --as-of or --as-of-date, not both.');
+            return 2;
+        }
+        $asOfDate = null;
+        $rawAsOf = $flagAsOf ?? $flagAsOfDate;
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr('Error: --as-of must be a valid YYYY-MM-DD date.');
+                return 2;
+            }
+            $asOfDate = trim($rawAsOf);
+        }
+
+        if ($isMock) {
+            $mockDetail = self::buildMockProcedureDetailResponse($codeOrSlug, $asOfDate);
+            $writeOut($isJson ? self::encodeJson($mockDetail) : self::formatProcedureDetailSummary($mockDetail));
+            return 0;
+        }
+
+        $clientRes = self::createProceduresRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $options = $asOfDate !== null ? ['as_of_date' => $asOfDate] : [];
+            $detail = $client->getProcedure($codeOrSlug, $options);
+            $writeOut($isJson ? self::encodeJson($detail) : self::formatProcedureDetailSummary($detail));
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('procedures detail', $e));
+            return 1;
+        }
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function mockProceduresCatalog(): array
+    {
+        return [
+            [
+                'id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b150',
+                'dvcqg_id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b150',
+                'procedure_code' => '2.002043',
+                'slug' => '2-002043-dang-ky-thanh-lap-cong-ty-co-phan',
+                'name' => 'Đăng ký thành lập công ty cổ phần',
+                'formality_type' => 'STANDARD',
+                'state' => 'UPDATED',
+                'decision_number' => '2370/BTC-QĐ',
+                'decision_date' => '2026-08-24',
+                'publication_date' => '2026-08-27',
+                'promulgating_agency_code' => 'G12',
+                'promulgating_agency_name' => 'Bộ Tài chính',
+                'executing_agencies' => 'Sở Tài chính các tỉnh, thành phố',
+                'is_ministry' => false,
+                'is_province' => true,
+                'is_ward' => false,
+                'is_other_agency' => false,
+                'is_full_process' => true,
+                'is_non_territorial' => false,
+                'is_offline_only' => false,
+                'categories' => ['Thành lập và hoạt động của doanh nghiệp'],
+                'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043',
+                'source_updated_at' => self::PROCEDURES_MOCK_UPDATED_AT,
+                'legal_basis_count' => 2,
+                'linked_legal_basis_count' => 2,
+                'has_drift_alert' => true,
+                'executing_agencies_details' => [
+                    ['code' => 'G12.SO', 'name' => 'Cơ quan đăng ký kinh doanh cấp tỉnh (Sở Tài chính)'],
+                ],
+                'categories_details' => [
+                    ['code' => 'DN-01', 'name' => 'Thành lập và hoạt động của doanh nghiệp'],
+                ],
+                'subject_types' => [
+                    ['code' => 'DT1', 'name' => 'Công dân Việt Nam'],
+                    ['code' => 'DT2', 'name' => 'Tổ chức, cá nhân trong nước và nước ngoài'],
+                ],
+                'results' => [
+                    ['name' => 'Giấy chứng nhận đăng ký doanh nghiệp'],
+                ],
+                'execution_methods' => [
+                    [
+                        'submission_method' => 'ONLINE',
+                        'processing_time' => 3,
+                        'processing_time_unit' => 'WORKING_DAY',
+                        'description' => 'Nộp hồ sơ qua Cổng Dịch vụ công quốc gia.',
+                        'fees' => [
+                            [
+                                'type' => 'FEE',
+                                'value' => 0,
+                                'currency_name' => 'VNĐ',
+                                'description' => 'Miễn lệ phí đăng ký doanh nghiệp qua mạng điện tử.',
+                            ],
+                        ],
+                    ],
+                ],
+                'execution_steps' => [
+                    [
+                        'step_order' => 1,
+                        'name' => 'Chuẩn bị và nộp hồ sơ đăng ký thành lập',
+                        'description' => 'Chuẩn bị hồ sơ và nộp trực tuyến hoặc trực tiếp.',
+                    ],
+                    [
+                        'step_order' => 2,
+                        'name' => 'Tiếp nhận và trả kết quả',
+                        'description' => 'Trong 03 ngày làm việc cấp Giấy chứng nhận đăng ký doanh nghiệp.',
+                    ],
+                ],
+                'execution_cases' => [
+                    [
+                        'name' => 'Hồ sơ đăng ký thành lập mới',
+                        'profile_components' => [
+                            [
+                                'profile_component_id' => '019fa6ef-0001-7000-8000-000000000001',
+                                'code' => '000.00.00.G12-001',
+                                'name' => 'Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định.',
+                                'original_qty' => 1,
+                                'copy_qty' => 0,
+                                'required' => true,
+                                'attachments' => [
+                                    [
+                                        'id' => '019fa6f1-b43a-701e-8301-216a97fa1935',
+                                        'file_name' => 'Mau-giay-de-nghi-DKDN.docx',
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+                'requirements_and_conditions' => 'Tên doanh nghiệp không trùng hoặc gây nhầm lẫn; ngành nghề không bị cấm.',
+                'legal_bases' => [
+                    [
+                        'id' => '019fa6f0-0001-7000-8000-000000000001',
+                        'raw_code' => '59/2020/QH14',
+                        'doc_number' => '59/2020/QH14',
+                        'title' => 'Luật Doanh nghiệp',
+                        'ordinal' => 1,
+                        'doc_uri' => 'vn/luat/2020/59-2020-qh14',
+                        'linked_doc_title' => 'Luật Doanh nghiệp 2020',
+                        'effectiveness_status' => 'amended',
+                        'is_partially_repealed' => false,
+                        'drift_alert' => true,
+                        'drift_severity' => 'amended',
+                        'drift_message' => 'Văn bản căn cứ pháp lý đã được sửa đổi, bổ sung.',
+                    ],
+                    [
+                        'id' => '019fa6f0-0001-7000-8000-000000000002',
+                        'raw_code' => '01/2021/NĐ-CP',
+                        'doc_number' => '01/2021/NĐ-CP',
+                        'title' => 'Nghị định về đăng ký doanh nghiệp',
+                        'ordinal' => 2,
+                        'doc_uri' => 'vn/nd/2021/01-2021-nd-cp',
+                        'linked_doc_title' => 'Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp',
+                        'effectiveness_status' => 'effective',
+                        'is_partially_repealed' => false,
+                        'drift_alert' => false,
+                        'drift_severity' => null,
+                        'drift_message' => null,
+                    ],
+                ],
+                'attachments' => [
+                    [
+                        'id' => '019fa6f1-b43a-701e-8301-216a97fa1935',
+                        'dvcqg_file_id' => 'file-2002043-01',
+                        'file_name' => 'Mau-giay-de-nghi-DKDN.docx',
+                        'component_name' => 'Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định.',
+                        'case_name' => 'Hồ sơ đăng ký thành lập mới',
+                        'storage_uri' => null,
+                        'mime_type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'byte_size' => 48120,
+                        'ordinal' => 1,
+                    ],
+                ],
+                'as_of_date' => self::PROCEDURES_MOCK_AS_OF,
+                'content_sha256' => self::PROCEDURES_MOCK_SHA256,
+            ],
+            [
+                'id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b151',
+                'dvcqg_id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b151',
+                'procedure_code' => '1.004912',
+                'slug' => '1-004912-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te',
+                'name' => 'Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế',
+                'formality_type' => 'STANDARD',
+                'state' => 'PUBLISHED',
+                'decision_number' => '1200/QĐ-BVHTTDL',
+                'decision_date' => '2025-05-12',
+                'publication_date' => '2025-05-15',
+                'promulgating_agency_code' => 'G16',
+                'promulgating_agency_name' => 'Bộ Văn hóa, Thể thao và Du lịch',
+                'executing_agencies' => 'Cục Du lịch Quốc gia Việt Nam',
+                'is_ministry' => true,
+                'is_province' => false,
+                'is_ward' => false,
+                'is_other_agency' => false,
+                'is_full_process' => true,
+                'is_non_territorial' => false,
+                'is_offline_only' => false,
+                'categories' => ['Du lịch'],
+                'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912',
+                'source_updated_at' => self::PROCEDURES_MOCK_UPDATED_AT,
+                'legal_basis_count' => 1,
+                'linked_legal_basis_count' => 1,
+                'has_drift_alert' => false,
+                'executing_agencies_details' => [['code' => 'G16.CDL', 'name' => 'Cục Du lịch Quốc gia Việt Nam']],
+                'categories_details' => [['code' => 'DL-01', 'name' => 'Du lịch']],
+                'subject_types' => [['code' => 'DT2', 'name' => 'Doanh nghiệp']],
+                'results' => [['name' => 'Giấy phép kinh doanh dịch vụ lữ hành quốc tế']],
+                'execution_methods' => [
+                    [
+                        'submission_method' => 'ONLINE',
+                        'processing_time' => 10,
+                        'processing_time_unit' => 'WORKING_DAY',
+                        'description' => 'Nộp trực tuyến qua Cổng Dịch vụ công quốc gia.',
+                        'fees' => [
+                            [
+                                'type' => 'FEE',
+                                'value' => 3000000,
+                                'currency_name' => 'VNĐ',
+                                'description' => 'Phí thẩm định cấp Giấy phép kinh doanh lữ hành quốc tế.',
+                            ],
+                        ],
+                    ],
+                ],
+                'execution_steps' => [
+                    [
+                        'step_order' => 1,
+                        'name' => 'Nộp hồ sơ đề nghị cấp phép',
+                        'description' => 'Doanh nghiệp nộp hồ sơ đến Cục Du lịch Quốc gia Việt Nam.',
+                    ],
+                ],
+                'execution_cases' => [],
+                'requirements_and_conditions' => 'Ký quỹ kinh doanh dịch vụ lữ hành quốc tế tại ngân hàng theo quy định.',
+                'legal_bases' => [
+                    [
+                        'id' => '019fa6f0-0002-7000-8000-000000000001',
+                        'raw_code' => '09/2017/QH14',
+                        'doc_number' => '09/2017/QH14',
+                        'title' => 'Luật Du lịch',
+                        'ordinal' => 1,
+                        'doc_uri' => 'vn/luat/2017/09-2017-qh14',
+                        'linked_doc_title' => 'Luật Du lịch 2017',
+                        'effectiveness_status' => 'effective',
+                        'is_partially_repealed' => false,
+                        'drift_alert' => false,
+                        'drift_severity' => null,
+                        'drift_message' => null,
+                    ],
+                ],
+                'attachments' => [],
+                'as_of_date' => self::PROCEDURES_MOCK_AS_OF,
+                'content_sha256' => self::PROCEDURES_MOCK_SHA256,
+            ],
+            [
+                'id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b152',
+                'dvcqg_id' => '019d2bfc-e1a1-723a-9dd8-0513fa05b152',
+                'procedure_code' => '1.007410',
+                'slug' => '1-007410-dang-ky-khai-sinh',
+                'name' => 'Đăng ký khai sinh',
+                'formality_type' => 'STANDARD',
+                'state' => 'PUBLISHED',
+                'decision_number' => '1872/QĐ-BTP',
+                'decision_date' => '2024-09-04',
+                'publication_date' => '2024-09-05',
+                'promulgating_agency_code' => 'G18',
+                'promulgating_agency_name' => 'Bộ Tư pháp',
+                'executing_agencies' => 'Ủy ban nhân dân cấp xã',
+                'is_ministry' => false,
+                'is_province' => false,
+                'is_ward' => true,
+                'is_other_agency' => false,
+                'is_full_process' => false,
+                'is_non_territorial' => false,
+                'is_offline_only' => false,
+                'categories' => ['Hộ tịch'],
+                'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410',
+                'source_updated_at' => self::PROCEDURES_MOCK_UPDATED_AT,
+                'legal_basis_count' => 1,
+                'linked_legal_basis_count' => 1,
+                'has_drift_alert' => false,
+                'executing_agencies_details' => [['code' => 'G18.XA', 'name' => 'Ủy ban nhân dân cấp xã']],
+                'categories_details' => [['code' => 'HT-01', 'name' => 'Hộ tịch']],
+                'subject_types' => [['code' => 'DT1', 'name' => 'Công dân Việt Nam']],
+                'results' => [['name' => 'Giấy khai sinh']],
+                'execution_methods' => [
+                    [
+                        'submission_method' => 'DIRECT',
+                        'processing_time' => 1,
+                        'processing_time_unit' => 'WORKING_DAY',
+                        'description' => 'Nộp trực tiếp tại UBND cấp xã hoặc trực tuyến.',
+                        'fees' => [
+                            [
+                                'type' => 'FEE',
+                                'value' => 0,
+                                'currency_name' => 'VNĐ',
+                                'description' => 'Miễn lệ phí đăng ký khai sinh đúng hạn.',
+                            ],
+                        ],
+                    ],
+                ],
+                'execution_steps' => [
+                    [
+                        'step_order' => 1,
+                        'name' => 'Nộp tờ khai đăng ký khai sinh',
+                        'description' => 'Người đi đăng ký nộp tờ khai và giấy chứng sinh.',
+                    ],
+                ],
+                'execution_cases' => [],
+                'requirements_and_conditions' => null,
+                'legal_bases' => [
+                    [
+                        'id' => '019fa6f0-0003-7000-8000-000000000001',
+                        'raw_code' => '60/2014/QH13',
+                        'doc_number' => '60/2014/QH13',
+                        'title' => 'Luật Hộ tịch',
+                        'ordinal' => 1,
+                        'doc_uri' => 'vn/luat/2014/60-2014-qh13',
+                        'linked_doc_title' => 'Luật Hộ tịch 2014',
+                        'effectiveness_status' => 'effective',
+                        'is_partially_repealed' => false,
+                        'drift_alert' => false,
+                        'drift_severity' => null,
+                        'drift_message' => null,
+                    ],
+                ],
+                'attachments' => [],
+                'as_of_date' => self::PROCEDURES_MOCK_AS_OF,
+                'content_sha256' => self::PROCEDURES_MOCK_SHA256,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     * @return array<string, mixed>
+     */
+    private static function procedureDetailToSummary(array $detail): array
+    {
+        $detailOnly = [
+            'executing_agencies_details',
+            'categories_details',
+            'subject_types',
+            'results',
+            'execution_methods',
+            'execution_steps',
+            'execution_cases',
+            'requirements_and_conditions',
+            'legal_bases',
+            'attachments',
+            'as_of_date',
+            'content_sha256',
+        ];
+        foreach ($detailOnly as $key) {
+            unset($detail[$key]);
+        }
+        return $detail;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private static function buildMockProceduresSearchResponse(array $params): array
+    {
+        $qLower = isset($params['q']) ? mb_strtolower((string) $params['q'], 'UTF-8') : null;
+        $level = $params['level'] ?? null;
+        $agencyUpper = isset($params['agency_code']) ? strtoupper((string) $params['agency_code']) : null;
+        $categoryLower = isset($params['category']) ? mb_strtolower((string) $params['category'], 'UTF-8') : null;
+        $fullProcess = array_key_exists('full_process', $params) ? (bool) $params['full_process'] : null;
+
+        $filtered = [];
+        foreach (self::mockProceduresCatalog() as $item) {
+            if ($level === 'ministry' && !($item['is_ministry'] ?? false)) {
+                continue;
+            }
+            if ($level === 'province' && !($item['is_province'] ?? false)) {
+                continue;
+            }
+            if ($level === 'ward' && !($item['is_ward'] ?? false)) {
+                continue;
+            }
+            if ($agencyUpper !== null && strtoupper((string) ($item['promulgating_agency_code'] ?? '')) !== $agencyUpper) {
+                continue;
+            }
+            if ($categoryLower !== null) {
+                $matched = false;
+                foreach (($item['categories'] ?? []) as $cat) {
+                    if (str_contains(mb_strtolower((string) $cat, 'UTF-8'), $categoryLower)) {
+                        $matched = true;
+                        break;
+                    }
+                }
+                if (!$matched) {
+                    continue;
+                }
+            }
+            if ($fullProcess !== null && (bool) ($item['is_full_process'] ?? false) !== $fullProcess) {
+                continue;
+            }
+            if ($qLower !== null) {
+                $hayParts = array_merge(
+                    [
+                        (string) ($item['procedure_code'] ?? ''),
+                        (string) ($item['slug'] ?? ''),
+                        (string) ($item['name'] ?? ''),
+                        (string) ($item['promulgating_agency_name'] ?? ''),
+                    ],
+                    $item['categories'] ?? []
+                );
+                $hay = mb_strtolower(implode(' ', $hayParts), 'UTF-8');
+                if (!str_contains($hay, $qLower)) {
+                    continue;
+                }
+            }
+            $filtered[] = self::procedureDetailToSummary($item);
+        }
+
+        $page = isset($params['page']) ? (int) $params['page'] : 1;
+        $pageSize = isset($params['page_size']) ? (int) $params['page_size'] : 20;
+        $totalItems = count($filtered);
+        $totalPages = $totalItems === 0 ? 0 : (int) ceil($totalItems / $pageSize);
+        $start = ($page - 1) * $pageSize;
+        $items = array_slice($filtered, $start, $pageSize);
+
+        return [
+            'items' => array_values($items),
+            'pagination' => [
+                'page' => $page,
+                'page_size' => $pageSize,
+                'total_items' => $totalItems,
+                'total_pages' => $totalPages,
+            ],
+            'filters' => [
+                'q' => $params['q'] ?? null,
+                'level' => $level,
+                'agency_code' => $params['agency_code'] ?? null,
+                'category' => $params['category'] ?? null,
+                'full_process' => $fullProcess,
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function buildMockProcedureDetailResponse(string $codeOrSlug, ?string $asOfDate): array
+    {
+        $target = strtolower($codeOrSlug);
+        $effectiveAsOf = $asOfDate ?? self::PROCEDURES_MOCK_AS_OF;
+        $catalog = self::mockProceduresCatalog();
+        foreach ($catalog as $item) {
+            if (
+                strtolower((string) $item['procedure_code']) === $target
+                || strtolower((string) $item['slug']) === $target
+            ) {
+                $item['as_of_date'] = $effectiveAsOf;
+                return $item;
+            }
+        }
+        $fallback = $catalog[0];
+        $fallback['procedure_code'] = $codeOrSlug;
+        $fallback['slug'] = trim((string) preg_replace('/[^a-z0-9]+/', '-', $target), '-');
+        $fallback['name'] = sprintf('Thủ tục hành chính %s (mock fixture)', $codeOrSlug);
+        $fallback['source_url'] = 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=' . rawurlencode($codeOrSlug);
+        $fallback['as_of_date'] = $effectiveAsOf;
+        return $fallback;
+    }
+
+    /**
+     * @param array<string, mixed> $output
+     */
+    private static function formatProceduresSearchSummary(array $output): string
+    {
+        $items = is_array($output['items'] ?? null) ? $output['items'] : [];
+        $pagination = is_array($output['pagination'] ?? null) ? $output['pagination'] : [];
+        $page = (int) ($pagination['page'] ?? 1);
+        $pageSize = (int) ($pagination['page_size'] ?? 20);
+        $totalItems = (int) ($pagination['total_items'] ?? count($items));
+        $totalPages = max(1, (int) ($pagination['total_pages'] ?? 1));
+
+        $lines = [
+            sprintf(
+                'Vietnam Administrative Procedures (TTHC) — %d matching item(s) (page %d/%d, page_size %d)',
+                $totalItems,
+                $page,
+                $totalPages,
+                $pageSize
+            ),
+        ];
+        if ($items === []) {
+            $lines[] = '';
+            $lines[] = 'No matching administrative procedures found.';
+            return implode("\n", $lines);
+        }
+        $lines[] = '';
+        $lines[] = 'Items:';
+        foreach ($items as $idx => $item) {
+            $levels = [];
+            if (!empty($item['is_ministry'])) {
+                $levels[] = 'ministry';
+            }
+            if (!empty($item['is_province'])) {
+                $levels[] = 'province';
+            }
+            if (!empty($item['is_ward'])) {
+                $levels[] = 'ward';
+            }
+            $levelLabel = $levels !== [] ? implode('/', $levels) : 'other';
+            $drift = !empty($item['has_drift_alert']) ? ' [DRIFT ALERT]' : '';
+            $agency = !empty($item['promulgating_agency_name']) ? (string) $item['promulgating_agency_name'] : 'n/a';
+            $fullProc = !empty($item['is_full_process']) ? 'yes' : 'no';
+            $linked = (int) ($item['linked_legal_basis_count'] ?? 0);
+            $total = (int) ($item['legal_basis_count'] ?? 0);
+            $lines[] = sprintf('  %d. %s — %s%s', $idx + 1, (string) ($item['procedure_code'] ?? ''), (string) ($item['name'] ?? ''), $drift);
+            $lines[] = sprintf(
+                '     Agency: %s | Level: %s | Full-process: %s | Legal bases: %d/%d',
+                $agency,
+                $levelLabel,
+                $fullProc,
+                $linked,
+                $total
+            );
+        }
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     */
+    private static function formatProcedureDetailSummary(array $detail): string
+    {
+        $agencyName = !empty($detail['promulgating_agency_name']) ? (string) $detail['promulgating_agency_name'] : 'n/a';
+        $agencyCode = !empty($detail['promulgating_agency_code']) ? sprintf(' (%s)', (string) $detail['promulgating_agency_code']) : '';
+        $fullProc = !empty($detail['is_full_process']) ? 'yes' : 'no';
+        $driftAlert = !empty($detail['has_drift_alert']) ? 'YES' : 'no';
+        $lines = [
+            sprintf('Procedure: %s — %s', (string) ($detail['procedure_code'] ?? ''), (string) ($detail['name'] ?? '')),
+            sprintf('Slug: %s', (string) ($detail['slug'] ?? '')),
+            sprintf('Agency: %s%s', $agencyName, $agencyCode),
+            sprintf('As of: %s', (string) ($detail['as_of_date'] ?? '')),
+            sprintf('Full-process online: %s | Drift alert: %s', $fullProc, $driftAlert),
+            sprintf('Source URL: %s', (string) ($detail['source_url'] ?? '')),
+        ];
+        $bases = is_array($detail['legal_bases'] ?? null) ? $detail['legal_bases'] : [];
+        if ($bases !== []) {
+            $lines[] = '';
+            $lines[] = 'Legal Bases:';
+            foreach ($bases as $basis) {
+                $uri = !empty($basis['doc_uri']) ? sprintf(' (%s)', (string) $basis['doc_uri']) : '';
+                $drift = !empty($basis['drift_alert'])
+                    ? sprintf(' [DRIFT: %s]', (string) ($basis['drift_severity'] ?? 'alert'))
+                    : '';
+                $lines[] = sprintf(
+                    '  - %s: %s%s%s',
+                    (string) ($basis['doc_number'] ?? ''),
+                    (string) ($basis['title'] ?? ''),
+                    $uri,
+                    $drift
+                );
+            }
+        }
+        $steps = is_array($detail['execution_steps'] ?? null) ? $detail['execution_steps'] : [];
+        if ($steps !== []) {
+            $lines[] = '';
+            $lines[] = 'Execution Steps:';
+            foreach ($steps as $step) {
+                $title = !empty($step['name']) ? sprintf('%s: ', (string) $step['name']) : '';
+                $lines[] = sprintf(
+                    '  %d. %s%s',
+                    (int) ($step['step_order'] ?? 0),
+                    $title,
+                    (string) ($step['description'] ?? '')
+                );
+            }
+        }
+        return implode("\n", $lines);
     }
 }

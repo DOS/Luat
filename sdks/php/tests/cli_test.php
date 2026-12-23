@@ -752,5 +752,172 @@ PHP;
     }
 });
 
+runTest('procedures: --validate-code, --mock search/detail, validation & live loopback with redaction', static function (): void {
+    // 1. Help lists procedures
+    $helpRes = runCliSubprocess(['--help']);
+    assertSame(0, $helpRes['exit_code'], '--help exit 0');
+    assertTrue(str_contains($helpRes['stdout'], 'procedures'), '--help lists procedures');
+
+    $procHelp = runCliSubprocess(['procedures']);
+    assertSame(0, $procHelp['exit_code'], 'procedures help exit 0');
+    assertTrue(str_contains($procHelp['stdout'], '--validate-code'), 'procedures help lists --validate-code');
+
+    // 2. Offline --validate-code valid & invalid
+    $valOk = runCliSubprocess(['procedures', '--validate-code', '2.002043']);
+    assertSame(0, $valOk['exit_code'], 'validate-code valid exit 0');
+    assertSame('2.002043', trim($valOk['stdout']), 'validate-code text output');
+
+    $valJson = runCliSubprocess(['procedures', '--validate-code', '2-002043-dang-ky-thanh-lap-cong-ty-co-phan', '--json']);
+    assertSame(0, $valJson['exit_code'], 'validate-code json exit 0');
+    $valData = json_decode($valJson['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame(true, $valData['valid'] ?? null, 'validate-code valid=true');
+    assertSame('2-002043-dang-ky-thanh-lap-cong-ty-co-phan', $valData['normalized'] ?? null, 'validate-code normalized');
+
+    $valBad = runCliSubprocess(['procedures', '--validate-code', '../etc/passwd', '--json']);
+    assertSame(1, $valBad['exit_code'], 'validate-code invalid exit 1');
+    $badData = json_decode($valBad['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame(false, $badData['valid'] ?? null, 'validate-code valid=false');
+    assertTrue(array_key_exists('normalized', $badData) && $badData['normalized'] === null, 'validate-code normalized=null');
+
+    // 3. Offline --mock search & detail
+    $sMock = runCliSubprocess(['procedures', 'search', 'công ty', '--level', 'province', '--full-process', '--mock', '--json']);
+    assertSame(0, $sMock['exit_code'], 'mock search exit 0: ' . $sMock['stderr']);
+    $sData = json_decode($sMock['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame(1, count($sData['items'] ?? []), 'mock search 1 item');
+    assertSame('2.002043', $sData['items'][0]['procedure_code'] ?? null, 'mock search code');
+
+    $fpFalse = runCliSubprocess(['procedures', 'search', '--full-process=false', '--mock']);
+    assertSame(0, $fpFalse['exit_code'], 'mock search full-process=false exit 0');
+    assertTrue(str_contains($fpFalse['stdout'], '1.007410'), 'ward item present');
+    assertTrue(!str_contains($fpFalse['stdout'], '2.002043'), 'full-process item filtered out');
+
+    $dMock = runCliSubprocess(['procedures', 'detail', '2.002043', '--as-of', '2026-06-01', '--mock', '--json']);
+    assertSame(0, $dMock['exit_code'], 'mock detail exit 0: ' . $dMock['stderr']);
+    $dData = json_decode($dMock['stdout'], true, 64, JSON_THROW_ON_ERROR);
+    assertSame('2.002043', $dData['procedure_code'] ?? null, 'mock detail code');
+    assertSame('2026-06-01', $dData['as_of_date'] ?? null, 'mock detail as_of_date');
+
+    // 4. Invalid args
+    assertSame(2, runCliSubprocess(['procedures', 'search', '--level', 'nope', '--mock'])['exit_code'], 'invalid level exit 2');
+    assertSame(2, runCliSubprocess(['procedures', 'detail', '2.002043', '--as-of', '2026-02-30', '--mock'])['exit_code'], 'invalid date exit 2');
+    assertSame(2, runCliSubprocess(['procedures', 'search', '--base-url', 'http://api.example.com/v1/law', '--api-key', FAKE_SECRET])['exit_code'], 'non-loopback http exit 2');
+
+    // 5. Live loopback search, detail & 401 secret redaction
+    $routerCode = <<<'PHP'
+<?php
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$path = parse_url($uri, PHP_URL_PATH) ?: '/';
+header('Content-Type: application/json');
+if ($path === '/procedures' || str_ends_with($path, '/procedures')) {
+    echo json_encode([
+        'items' => [[
+            'id' => 'id1',
+            'dvcqg_id' => 'id1',
+            'procedure_code' => '2.002043',
+            'slug' => '2-002043-test',
+            'name' => 'Đăng ký doanh nghiệp',
+            'formality_type' => 'STANDARD',
+            'state' => 'UPDATED',
+            'decision_number' => null,
+            'decision_date' => null,
+            'publication_date' => null,
+            'promulgating_agency_code' => 'G12',
+            'promulgating_agency_name' => 'Bộ Tài chính',
+            'executing_agencies' => null,
+            'is_ministry' => false,
+            'is_province' => true,
+            'is_ward' => false,
+            'is_other_agency' => false,
+            'is_full_process' => true,
+            'is_non_territorial' => false,
+            'is_offline_only' => false,
+            'categories' => ['Doanh nghiệp'],
+            'source_url' => 'https://dichvucong.gov.vn/p/home/test',
+            'source_updated_at' => null,
+            'legal_basis_count' => 1,
+            'linked_legal_basis_count' => 1,
+            'has_drift_alert' => false,
+        ]],
+        'pagination' => ['page' => 1, 'page_size' => 10, 'total_items' => 1, 'total_pages' => 1],
+        'filters' => ['q' => 'doanh nghiệp', 'level' => 'province', 'agency_code' => 'G12', 'category' => null, 'full_process' => true],
+    ]);
+    exit;
+}
+if ($path === '/procedures/2.002043' || str_ends_with($path, '/procedures/2.002043')) {
+    echo json_encode([
+        'id' => 'id1',
+        'dvcqg_id' => 'id1',
+        'procedure_code' => '2.002043',
+        'slug' => '2-002043-test',
+        'name' => 'Đăng ký doanh nghiệp',
+        'formality_type' => 'STANDARD',
+        'state' => 'UPDATED',
+        'decision_number' => null,
+        'decision_date' => null,
+        'publication_date' => null,
+        'promulgating_agency_code' => 'G12',
+        'promulgating_agency_name' => 'Bộ Tài chính',
+        'executing_agencies' => null,
+        'is_ministry' => false,
+        'is_province' => true,
+        'is_ward' => false,
+        'is_other_agency' => false,
+        'is_full_process' => true,
+        'is_non_territorial' => false,
+        'is_offline_only' => false,
+        'categories' => ['Doanh nghiệp'],
+        'source_url' => 'https://dichvucong.gov.vn/p/home/test',
+        'source_updated_at' => null,
+        'legal_basis_count' => 1,
+        'linked_legal_basis_count' => 1,
+        'has_drift_alert' => true,
+        'executing_agencies_details' => [],
+        'categories_details' => [],
+        'subject_types' => [],
+        'results' => [],
+        'execution_methods' => [],
+        'execution_steps' => [],
+        'execution_cases' => [],
+        'requirements_and_conditions' => null,
+        'legal_bases' => [],
+        'attachments' => [],
+        'as_of_date' => '2026-07-01',
+        'content_sha256' => 'abc',
+    ]);
+    exit;
+}
+http_response_code(401);
+$auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+echo json_encode(['error' => ['code' => 'UNAUTHORIZED', 'message' => 'Rejected ' . $auth]]);
+PHP;
+    $srv = startCustomLoopbackServer($routerCode);
+    try {
+        $baseUrl = $srv['base_url'] . '/v1/law';
+        $ls = runCliSubprocess(
+            ['procedures', 'search', 'doanh nghiệp', '--level', 'province', '--agency-code', 'G12', '--full-process', '--page-size', '10', '--base-url', $baseUrl, '--json'],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(0, $ls['exit_code'], 'live search exit 0: ' . $ls['stderr']);
+        assertTrue(str_contains($ls['stdout'], '2.002043'), 'live search contains 2.002043');
+
+        $ld = runCliSubprocess(
+            ['procedures', 'detail', '2.002043', '--as-of', '2026-07-01', '--endpoint', $baseUrl, '--json'],
+            ['DOS_API_KEY' => FAKE_SECRET]
+        );
+        assertSame(0, $ld['exit_code'], 'live detail exit 0: ' . $ld['stderr']);
+        assertTrue(str_contains($ld['stdout'], '2026-07-01'), 'live detail contains as_of_date');
+
+        $le = runCliSubprocess(
+            ['procedures', 'detail', '9.999999', '--base-url', $baseUrl, '--api-key', FAKE_SECRET],
+            []
+        );
+        assertSame(1, $le['exit_code'], 'live 401 exit 1');
+        assertTrue(!str_contains($le['stderr'], FAKE_SECRET), 'stderr redacts secret');
+        assertTrue(!str_contains($le['stdout'], FAKE_SECRET), 'stdout redacts secret');
+    } finally {
+        stopCustomLoopbackServer($srv);
+    }
+});
+
 echo sprintf("\nCLI Test Summary: %d passed, %d failed\n", $passed, $failed);
 exit($failed === 0 ? 0 : 1);

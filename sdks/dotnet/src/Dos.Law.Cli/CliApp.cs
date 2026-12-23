@@ -20,6 +20,7 @@ public static class CliApp
           templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
           catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
           hs           Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+          procedures   Search/inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts & offline code validation (/v1/law/procedures)
 
         Examples:
           dos-law-check doctor --mock --json
@@ -59,6 +60,7 @@ public static class CliApp
             "templates" => await TemplatesCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             "catalog" => await CatalogCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             "hs" => await HsCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
+            "procedures" => await ProceduresCommand.RunAsync(rest, io, cancellationToken).ConfigureAwait(false),
             _ => HandleUnknownCommand(command, io),
         };
     }

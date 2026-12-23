@@ -504,6 +504,7 @@ Subcommands:
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates (--validate-id, --check-url)
   catalog     Browse and filter the legal document catalog (/v1/law/catalog) with query validation and degraded warnings
   hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+  procedures  Search/inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts & offline code validation (/v1/law/procedures)
 
 Security:
   API keys (dos_sk_...) and Bearer tokens are never printed. Prefer DOS_API_KEY / --api-key-env over --api-key.
@@ -2346,6 +2347,8 @@ func run(ctx context.Context, args []string, ioCtx cliIO) int {
 		return runCatalog(ctx, rest, ioCtx)
 	case "hs":
 		return runHS(ctx, rest, ioCtx)
+	case "procedures":
+		return runProcedures(ctx, rest, ioCtx)
 	default:
 		rio := makeRedactingIO(ioCtx, nil)
 		rio.Err(fmt.Sprintf("Error: unknown subcommand %q. Run '%s --help' for usage.", cmd, cliName))

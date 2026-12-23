@@ -18,14 +18,15 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use dos_law::{
-    is_hs_fta_regime, is_valid_curated_template_id, is_valid_hs_chapter, is_valid_template_id,
-    normalize_hs_code_input, sanitize_official_gov_download_url, validate_endpoint_url,
-    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
-    HsCodeDetailOptions, HsCodeSearchQuery, HsTariffCalculateRequest, HttpRequest, HttpTransport,
-    JsonValue, StdHttpTransport, BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS,
-    CATALOG_DOC_TYPE_INPUTS, CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
-    DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES, HS_CODE_LEVELS, HS_TARIFF_CURRENCIES,
-    HS_TARIFF_REGIMES, JURISDICTION_SCOPES, MCP_PROTOCOL_VERSION, SDK_VERSION,
+    is_hs_fta_regime, is_valid_curated_template_id, is_valid_hs_chapter,
+    is_valid_procedure_code_or_slug, is_valid_template_id, normalize_hs_code_input, percent_encode,
+    sanitize_official_gov_download_url, validate_endpoint_url, DosLawClient, DosLawClientConfig,
+    DosLawError, DosLawMcpClient, DosLawMcpClientConfig, HsCodeDetailOptions, HsCodeSearchQuery,
+    HsTariffCalculateRequest, HttpRequest, HttpTransport, JsonValue, ProcedureSearchQuery,
+    StdHttpTransport, BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS, CATALOG_DOC_TYPE_INPUTS,
+    CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    EFFECTIVENESS_STATUSES, HS_CODE_LEVELS, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES,
+    JURISDICTION_SCOPES, MCP_PROTOCOL_VERSION, PROCEDURE_LEVELS, SDK_VERSION,
     TEMPLATE_SOURCE_FILTERS, TEMPLATE_STATUS_FILTERS,
 };
 
@@ -52,6 +53,7 @@ Commands:
   templates   Search, inspect, export .docx, and offline-validate Vietnamese legal templates
   catalog     Browse & search the Vietnamese legal document catalog (/v1/law/catalog)
   hs          Search/inspect Vietnam HS codes & tariff rates, calculate landed tax, and normalize HS codes offline (/v1/law/hs-codes)
+  procedures  Search/inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts & offline code validation (/v1/law/procedures)
 
 Run `dos-law-check <command> --help` for subcommand options.
 
@@ -162,6 +164,7 @@ fn run_cli(args: &[String]) -> i32 {
         "templates" => run_templates(&args[1..]),
         "catalog" => run_catalog(&args[1..]),
         "hs" => run_hs(&args[1..]),
+        "procedures" => run_procedures(&args[1..]),
         other => {
             build_redactor_from_raw_args(args).stderr(&format!(
                 "Error: unknown command {other:?}. Run `dos-law-check --help` for usage."
@@ -324,6 +327,7 @@ struct ParsedArgs {
     positional: Vec<String>,
     flag_values: BTreeMap<String, Vec<String>>,
     bool_flags: BTreeSet<String>,
+    bool_values: BTreeMap<String, bool>,
 }
 
 impl ParsedArgs {
@@ -336,6 +340,10 @@ impl ParsedArgs {
 
     fn has_bool(&self, name: &str) -> bool {
         self.bool_flags.contains(name)
+    }
+
+    fn bool_opt(&self, name: &str) -> Option<bool> {
+        self.bool_values.get(name).copied()
     }
 
     fn has_flag(&self, name: &str) -> bool {
@@ -364,6 +372,7 @@ fn parse_args(
     let mut positional = Vec::new();
     let mut flag_values: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut bool_flags: BTreeSet<String> = BTreeSet::new();
+    let mut bool_values: BTreeMap<String, bool> = BTreeMap::new();
 
     let mut i = 0;
     let mut after_double_dash = false;
@@ -385,9 +394,11 @@ fn parse_args(
                     match val {
                         "true" => {
                             bool_flags.insert(key.to_string());
+                            bool_values.insert(key.to_string(), true);
                         }
                         "false" => {
                             bool_flags.remove(key);
+                            bool_values.insert(key.to_string(), false);
                         }
                         _ => {
                             return Err(format!("Error: --{key} does not accept value {val:?}."));
@@ -404,6 +415,7 @@ fn parse_args(
                 i += 1;
             } else if allowed_bool_flags.contains(&rest) {
                 bool_flags.insert(rest.to_string());
+                bool_values.insert(rest.to_string(), true);
                 i += 1;
             } else if allowed_value_flags.contains(&rest) {
                 if i + 1 >= args.len() || args[i + 1].starts_with("--") {
@@ -429,6 +441,7 @@ fn parse_args(
         positional,
         flag_values,
         bool_flags,
+        bool_values,
     })
 }
 
@@ -4197,6 +4210,1307 @@ fn format_hs_calc_summary(res: &JsonValue) -> String {
     }
     if let Some(notes) = res.get_str("notes") {
         lines.push(format!("Notes: {notes}"));
+    }
+    lines.join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Subcommand: procedures
+// ---------------------------------------------------------------------------
+
+const PROCEDURES_MOCK_AS_OF: &str = "2026-12-23";
+const PROCEDURES_MOCK_UPDATED_AT: &str = "2026-12-20T00:00:00.000Z";
+const PROCEDURES_MOCK_SHA256: &str =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const PROCEDURE_INVALID_CODE_REASON: &str = "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+
+const PROCEDURES_HELP: &str = r#"dos-law-check procedures — Search & inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts (/v1/law/procedures)
+
+Usage:
+  dos-law-check procedures --validate-code <code_or_slug> [--json]
+  dos-law-check procedures search [query] [--query <text> | --q <text>] [--level <ministry|province|ward>] [--agency-code <code>] [--category <text>] [--full-process[=true|false]] [--page <n>] [--page-size <1..50>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+  dos-law-check procedures detail <code_or_slug> [--as-of <YYYY-MM-DD>] [--mock] [--base-url <url> | --endpoint <url>] [--api-key <key>] [--api-key-env <var>] [--json]
+
+Offline Modes (zero network, no API key required):
+  --validate-code <val>    Validate a procedure code (e.g. 2.002043) or slug offline (exit 0 valid, 1 invalid)
+  --mock                   Return deterministic offline TTHC fixtures for search or detail
+
+Levels:
+  ministry, province, ward
+
+Security:
+  --base-url / --endpoint enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].
+  API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key)."#;
+
+fn has_validate_code_flag(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--validate-code" || arg.starts_with("--validate-code=") {
+            return true;
+        }
+    }
+    false
+}
+
+fn run_procedures(args: &[String]) -> i32 {
+    if args.is_empty() || wants_help(args) || args[0] == "help" {
+        println!("{PROCEDURES_HELP}");
+        return EXIT_OK;
+    }
+
+    if has_validate_code_flag(args) {
+        return run_procedures_validate_code(args);
+    }
+
+    let subcommand = args[0].as_str();
+    if subcommand.starts_with('-') {
+        build_redactor_from_raw_args(args).stderr(
+            "Error: procedures requires a subcommand (search, detail) or --validate-code <code_or_slug>.",
+        );
+        return EXIT_USAGE;
+    }
+
+    match subcommand {
+        "search" => run_procedures_search(&args[1..]),
+        "detail" => run_procedures_detail(&args[1..]),
+        other => {
+            build_redactor_from_raw_args(args).stderr(&format!(
+                "Error: unknown procedures subcommand {other:?}. Expected search, detail, or --validate-code <code_or_slug>."
+            ));
+            EXIT_USAGE
+        }
+    }
+}
+
+fn run_procedures_validate_code(args: &[String]) -> i32 {
+    let parsed = match parse_args(
+        args,
+        "procedures --validate-code",
+        &["validate-code"],
+        &["json"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_raw_args(args);
+    if !parsed.positional.is_empty() {
+        io.stderr(&format!(
+            "Error: --validate-code cannot be combined with subcommand {:?}.",
+            parsed.positional[0]
+        ));
+        return EXIT_USAGE;
+    }
+    let raw_code = parsed.last_flag("validate-code").unwrap_or("");
+    let as_json = parsed.has_bool("json");
+
+    if !is_valid_procedure_code_or_slug(raw_code) {
+        if as_json {
+            let payload = json_obj(vec![
+                ("valid", JsonValue::Bool(false)),
+                ("input", JsonValue::from(raw_code)),
+                ("normalized", JsonValue::Null),
+                ("reason", JsonValue::from(PROCEDURE_INVALID_CODE_REASON)),
+            ]);
+            io.stdout(&to_pretty_json(&payload));
+        } else {
+            io.stderr(&format!(
+                "Error: invalid procedure code or slug {raw_code:?}. {PROCEDURE_INVALID_CODE_REASON}"
+            ));
+        }
+        return EXIT_FAILURE;
+    }
+
+    let normalized = raw_code.trim();
+    if as_json {
+        let payload = json_obj(vec![
+            ("valid", JsonValue::Bool(true)),
+            ("input", JsonValue::from(raw_code)),
+            ("normalized", JsonValue::from(normalized)),
+        ]);
+        io.stdout(&to_pretty_json(&payload));
+    } else {
+        io.stdout(normalized);
+    }
+    EXIT_OK
+}
+
+fn run_procedures_search(args: &[String]) -> i32 {
+    if wants_help(args) {
+        println!("{PROCEDURES_HELP}");
+        return EXIT_OK;
+    }
+
+    let parsed = match parse_args(
+        args,
+        "procedures search",
+        &[
+            "query",
+            "q",
+            "level",
+            "agency-code",
+            "category",
+            "page",
+            "page-size",
+            "limit",
+            "base-url",
+            "endpoint",
+            "api-key",
+            "api-key-env",
+        ],
+        &["json", "mock", "full-process"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_parsed(&parsed);
+
+    if parsed.positional.len() > 1 {
+        io.stderr(&format!(
+            "Error: unexpected argument {:?} for procedures search.",
+            parsed.positional[1]
+        ));
+        return EXIT_USAGE;
+    }
+
+    let pos_query = parsed.positional.first().map(String::as_str);
+    let flag_query = parsed.last_flag("query");
+    let flag_q = parsed.last_flag("q");
+    if flag_query.is_some() && flag_q.is_some() {
+        io.stderr("Error: specify either --query or --q, not both.");
+        return EXIT_USAGE;
+    }
+    if pos_query.is_some() && (flag_query.is_some() || flag_q.is_some()) {
+        io.stderr("Error: specify search query either positionally or via --query/--q, not both.");
+        return EXIT_USAGE;
+    }
+
+    let mut query = ProcedureSearchQuery::default();
+    if let Some(raw_q) = pos_query.or(flag_query).or(flag_q) {
+        let trimmed = raw_q.trim();
+        let count = trimmed.chars().count();
+        if count == 0 || count > 200 {
+            io.stderr("Error: query must be between 1 and 200 non-whitespace characters.");
+            return EXIT_USAGE;
+        }
+        query.q = Some(trimmed.to_string());
+    }
+
+    if let Some(raw_level) = parsed.last_flag("level") {
+        let normalized = raw_level.trim().to_ascii_lowercase();
+        if !PROCEDURE_LEVELS.contains(&normalized.as_str()) {
+            io.stderr("Error: --level must be one of ministry, province, ward.");
+            return EXIT_USAGE;
+        }
+        query.level = Some(normalized);
+    }
+
+    if let Some(raw_agency) = parsed.last_flag("agency-code") {
+        let trimmed = raw_agency.trim();
+        let count = trimmed.chars().count();
+        if count == 0 || count > 64 {
+            io.stderr("Error: --agency-code must be between 1 and 64 non-whitespace characters.");
+            return EXIT_USAGE;
+        }
+        query.agency_code = Some(trimmed.to_string());
+    }
+
+    if let Some(raw_category) = parsed.last_flag("category") {
+        let trimmed = raw_category.trim();
+        let count = trimmed.chars().count();
+        if count == 0 || count > 200 {
+            io.stderr("Error: --category must be between 1 and 200 non-whitespace characters.");
+            return EXIT_USAGE;
+        }
+        query.category = Some(trimmed.to_string());
+    }
+
+    query.full_process = parsed.bool_opt("full-process");
+
+    if let Some(raw_page) = parsed.last_flag("page") {
+        match parse_int_in_range(raw_page, 1, 1000, "page") {
+            Ok(v) => query.page = Some(v as u32),
+            Err(_) => {
+                io.stderr("Error: --page must be an integer between 1 and 1000.");
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let flag_ps = parsed.last_flag("page-size");
+    let flag_limit = parsed.last_flag("limit");
+    if flag_ps.is_some() && flag_limit.is_some() {
+        io.stderr("Error: specify either --page-size or --limit, not both.");
+        return EXIT_USAGE;
+    }
+    if let Some(raw_size) = flag_ps.or(flag_limit) {
+        let flag_name = if flag_ps.is_some() {
+            "page-size"
+        } else {
+            "limit"
+        };
+        match parse_int_in_range(raw_size, 1, 50, flag_name) {
+            Ok(v) => query.page_size = Some(v as u32),
+            Err(_) => {
+                io.stderr(&format!(
+                    "Error: --{flag_name} must be an integer between 1 and 50."
+                ));
+                return EXIT_USAGE;
+            }
+        }
+    }
+
+    let as_json = parsed.has_bool("json");
+    if parsed.has_bool("mock") {
+        let resp = build_mock_procedures_search(&query);
+        if as_json {
+            io.stdout(&to_pretty_json(&resp));
+        } else {
+            io.stdout(&format_procedures_search_summary(&resp));
+        }
+        return EXIT_OK;
+    }
+
+    let base_url = match resolve_hs_base_url(&parsed) {
+        Ok(u) => u,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let api_key = match require_api_key(&parsed) {
+        Ok(k) => k,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_FAILURE;
+        }
+    };
+
+    let client = match DosLawClient::with_config(
+        DosLawClientConfig::new(&api_key)
+            .with_base_url(&base_url)
+            .with_max_retries(0),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            io.stderr(&format!("Error: {e}"));
+            return EXIT_USAGE;
+        }
+    };
+
+    let resp = match client.search_procedures(&query.to_json_value()) {
+        Ok(r) => r,
+        Err(e) => {
+            io.stderr(&format_dos_error("procedures search", &e));
+            return EXIT_FAILURE;
+        }
+    };
+
+    if as_json {
+        io.stdout(&to_pretty_json(&resp));
+    } else {
+        io.stdout(&format_procedures_search_summary(&resp));
+    }
+    EXIT_OK
+}
+
+fn run_procedures_detail(args: &[String]) -> i32 {
+    if wants_help(args) {
+        println!("{PROCEDURES_HELP}");
+        return EXIT_OK;
+    }
+
+    let parsed = match parse_args(
+        args,
+        "procedures detail",
+        &[
+            "as-of",
+            "as-of-date",
+            "base-url",
+            "endpoint",
+            "api-key",
+            "api-key-env",
+        ],
+        &["json", "mock"],
+    ) {
+        Ok(p) => p,
+        Err(msg) => {
+            build_redactor_from_raw_args(args).stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let io = build_redactor_from_parsed(&parsed);
+
+    if parsed.positional.is_empty() {
+        io.stderr("Error: procedures detail requires a <code_or_slug> argument.");
+        return EXIT_USAGE;
+    }
+    if parsed.positional.len() > 1 {
+        io.stderr(&format!(
+            "Error: unexpected argument {:?} for procedures detail.",
+            parsed.positional[1]
+        ));
+        return EXIT_USAGE;
+    }
+
+    let raw_code = &parsed.positional[0];
+    if !is_valid_procedure_code_or_slug(raw_code) {
+        io.stderr(&format!(
+            "Error: invalid procedure code or slug {raw_code:?}. {PROCEDURE_INVALID_CODE_REASON}"
+        ));
+        return EXIT_USAGE;
+    }
+    let code_or_slug = raw_code.trim();
+
+    let flag_as_of = parsed.last_flag("as-of");
+    let flag_as_of_date = parsed.last_flag("as-of-date");
+    if flag_as_of.is_some() && flag_as_of_date.is_some() {
+        io.stderr("Error: specify either --as-of or --as-of-date, not both.");
+        return EXIT_USAGE;
+    }
+    let as_of_date = if let Some(raw_date) = flag_as_of.or(flag_as_of_date) {
+        match validate_iso_date(raw_date, "as-of") {
+            Ok(v) => Some(v),
+            Err(_) => {
+                io.stderr("Error: --as-of must be a valid YYYY-MM-DD date.");
+                return EXIT_USAGE;
+            }
+        }
+    } else {
+        None
+    };
+
+    let as_json = parsed.has_bool("json");
+    if parsed.has_bool("mock") {
+        let detail = build_mock_procedure_detail(code_or_slug, as_of_date.as_deref());
+        if as_json {
+            io.stdout(&to_pretty_json(&detail));
+        } else {
+            io.stdout(&format_procedure_detail_summary(&detail));
+        }
+        return EXIT_OK;
+    }
+
+    let base_url = match resolve_hs_base_url(&parsed) {
+        Ok(u) => u,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_USAGE;
+        }
+    };
+    let api_key = match require_api_key(&parsed) {
+        Ok(k) => k,
+        Err(msg) => {
+            io.stderr(&msg);
+            return EXIT_FAILURE;
+        }
+    };
+
+    let client = match DosLawClient::with_config(
+        DosLawClientConfig::new(&api_key)
+            .with_base_url(&base_url)
+            .with_max_retries(0),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            io.stderr(&format!("Error: {e}"));
+            return EXIT_USAGE;
+        }
+    };
+
+    let detail = match client.get_procedure(code_or_slug, as_of_date.as_deref()) {
+        Ok(d) => d,
+        Err(e) => {
+            io.stderr(&format_dos_error("procedures detail", &e));
+            return EXIT_FAILURE;
+        }
+    };
+
+    if as_json {
+        io.stdout(&to_pretty_json(&detail));
+    } else {
+        io.stdout(&format_procedure_detail_summary(&detail));
+    }
+    EXIT_OK
+}
+
+fn mock_procedures_catalog() -> Vec<JsonValue> {
+    vec![
+        json_obj(vec![
+            ("id", JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b150")),
+            (
+                "dvcqg_id",
+                JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b150"),
+            ),
+            ("procedure_code", JsonValue::from("2.002043")),
+            (
+                "slug",
+                JsonValue::from("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"),
+            ),
+            (
+                "name",
+                JsonValue::from("Đăng ký thành lập công ty cổ phần"),
+            ),
+            ("formality_type", JsonValue::from("STANDARD")),
+            ("state", JsonValue::from("UPDATED")),
+            ("decision_number", JsonValue::from("2370/BTC-QĐ")),
+            ("decision_date", JsonValue::from("2026-08-24")),
+            ("publication_date", JsonValue::from("2026-08-27")),
+            ("promulgating_agency_code", JsonValue::from("G12")),
+            ("promulgating_agency_name", JsonValue::from("Bộ Tài chính")),
+            (
+                "executing_agencies",
+                JsonValue::from("Sở Tài chính các tỉnh, thành phố"),
+            ),
+            ("is_ministry", JsonValue::Bool(false)),
+            ("is_province", JsonValue::Bool(true)),
+            ("is_ward", JsonValue::Bool(false)),
+            ("is_other_agency", JsonValue::Bool(false)),
+            ("is_full_process", JsonValue::Bool(true)),
+            ("is_non_territorial", JsonValue::Bool(false)),
+            ("is_offline_only", JsonValue::Bool(false)),
+            (
+                "categories",
+                JsonValue::Array(vec![JsonValue::from(
+                    "Thành lập và hoạt động của doanh nghiệp",
+                )]),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"),
+            ),
+            ("source_updated_at", JsonValue::from(PROCEDURES_MOCK_UPDATED_AT)),
+            ("legal_basis_count", JsonValue::from(2_i64)),
+            ("linked_legal_basis_count", JsonValue::from(2_i64)),
+            ("has_drift_alert", JsonValue::Bool(true)),
+            (
+                "executing_agencies_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("G12.SO")),
+                    (
+                        "name",
+                        JsonValue::from("Cơ quan đăng ký kinh doanh cấp tỉnh (Sở Tài chính)"),
+                    ),
+                ])]),
+            ),
+            (
+                "categories_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("DN-01")),
+                    (
+                        "name",
+                        JsonValue::from("Thành lập và hoạt động của doanh nghiệp"),
+                    ),
+                ])]),
+            ),
+            (
+                "subject_types",
+                JsonValue::Array(vec![
+                    json_obj(vec![
+                        ("code", JsonValue::from("DT1")),
+                        ("name", JsonValue::from("Công dân Việt Nam")),
+                    ]),
+                    json_obj(vec![
+                        ("code", JsonValue::from("DT2")),
+                        (
+                            "name",
+                            JsonValue::from("Tổ chức, cá nhân trong nước và nước ngoài"),
+                        ),
+                    ]),
+                ]),
+            ),
+            (
+                "results",
+                JsonValue::Array(vec![json_obj(vec![(
+                    "name",
+                    JsonValue::from("Giấy chứng nhận đăng ký doanh nghiệp"),
+                )])]),
+            ),
+            (
+                "execution_methods",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("submission_method", JsonValue::from("ONLINE")),
+                    ("processing_time", JsonValue::from(3_i64)),
+                    ("processing_time_unit", JsonValue::from("WORKING_DAY")),
+                    (
+                        "description",
+                        JsonValue::from("Nộp hồ sơ qua Cổng Dịch vụ công quốc gia."),
+                    ),
+                    (
+                        "fees",
+                        JsonValue::Array(vec![json_obj(vec![
+                            ("type", JsonValue::from("FEE")),
+                            ("value", JsonValue::from(0_i64)),
+                            ("currency_name", JsonValue::from("VNĐ")),
+                            (
+                                "description",
+                                JsonValue::from(
+                                    "Miễn lệ phí đăng ký doanh nghiệp qua mạng điện tử.",
+                                ),
+                            ),
+                        ])]),
+                    ),
+                ])]),
+            ),
+            (
+                "execution_steps",
+                JsonValue::Array(vec![
+                    json_obj(vec![
+                        ("step_order", JsonValue::from(1_i64)),
+                        (
+                            "name",
+                            JsonValue::from("Chuẩn bị và nộp hồ sơ đăng ký thành lập"),
+                        ),
+                        (
+                            "description",
+                            JsonValue::from("Chuẩn bị hồ sơ và nộp trực tuyến hoặc trực tiếp."),
+                        ),
+                    ]),
+                    json_obj(vec![
+                        ("step_order", JsonValue::from(2_i64)),
+                        ("name", JsonValue::from("Tiếp nhận và trả kết quả")),
+                        (
+                            "description",
+                            JsonValue::from(
+                                "Trong 03 ngày làm việc cấp Giấy chứng nhận đăng ký doanh nghiệp.",
+                            ),
+                        ),
+                    ]),
+                ]),
+            ),
+            (
+                "execution_cases",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("name", JsonValue::from("Hồ sơ đăng ký thành lập mới")),
+                    (
+                        "profile_components",
+                        JsonValue::Array(vec![json_obj(vec![
+                            (
+                                "profile_component_id",
+                                JsonValue::from("019fa6ef-0001-7000-8000-000000000001"),
+                            ),
+                            ("code", JsonValue::from("000.00.00.G12-001")),
+                            (
+                                "name",
+                                JsonValue::from(
+                                    "Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định.",
+                                ),
+                            ),
+                            ("original_qty", JsonValue::from(1_i64)),
+                            ("copy_qty", JsonValue::from(0_i64)),
+                            ("required", JsonValue::Bool(true)),
+                            (
+                                "attachments",
+                                JsonValue::Array(vec![json_obj(vec![
+                                    (
+                                        "id",
+                                        JsonValue::from("019fa6f1-b43a-701e-8301-216a97fa1935"),
+                                    ),
+                                    (
+                                        "file_name",
+                                        JsonValue::from("Mau-giay-de-nghi-DKDN.docx"),
+                                    ),
+                                ])]),
+                            ),
+                        ])]),
+                    ),
+                ])]),
+            ),
+            (
+                "requirements_and_conditions",
+                JsonValue::from(
+                    "Tên doanh nghiệp không trùng hoặc gây nhầm lẫn; ngành nghề không bị cấm.",
+                ),
+            ),
+            (
+                "legal_bases",
+                JsonValue::Array(vec![
+                    json_obj(vec![
+                        ("id", JsonValue::from("019fa6f0-0001-7000-8000-000000000001")),
+                        ("raw_code", JsonValue::from("59/2020/QH14")),
+                        ("doc_number", JsonValue::from("59/2020/QH14")),
+                        ("title", JsonValue::from("Luật Doanh nghiệp")),
+                        ("ordinal", JsonValue::from(1_i64)),
+                        ("doc_uri", JsonValue::from("vn/luat/2020/59-2020-qh14")),
+                        ("linked_doc_title", JsonValue::from("Luật Doanh nghiệp 2020")),
+                        ("effectiveness_status", JsonValue::from("amended")),
+                        ("is_partially_repealed", JsonValue::Bool(false)),
+                        ("drift_alert", JsonValue::Bool(true)),
+                        ("drift_severity", JsonValue::from("amended")),
+                        (
+                            "drift_message",
+                            JsonValue::from("Văn bản căn cứ pháp lý đã được sửa đổi, bổ sung."),
+                        ),
+                    ]),
+                    json_obj(vec![
+                        ("id", JsonValue::from("019fa6f0-0001-7000-8000-000000000002")),
+                        ("raw_code", JsonValue::from("01/2021/NĐ-CP")),
+                        ("doc_number", JsonValue::from("01/2021/NĐ-CP")),
+                        (
+                            "title",
+                            JsonValue::from("Nghị định về đăng ký doanh nghiệp"),
+                        ),
+                        ("ordinal", JsonValue::from(2_i64)),
+                        ("doc_uri", JsonValue::from("vn/nd/2021/01-2021-nd-cp")),
+                        (
+                            "linked_doc_title",
+                            JsonValue::from("Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp"),
+                        ),
+                        ("effectiveness_status", JsonValue::from("effective")),
+                        ("is_partially_repealed", JsonValue::Bool(false)),
+                        ("drift_alert", JsonValue::Bool(false)),
+                        ("drift_severity", JsonValue::Null),
+                        ("drift_message", JsonValue::Null),
+                    ]),
+                ]),
+            ),
+            (
+                "attachments",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("id", JsonValue::from("019fa6f1-b43a-701e-8301-216a97fa1935")),
+                    ("dvcqg_file_id", JsonValue::from("file-2002043-01")),
+                    ("file_name", JsonValue::from("Mau-giay-de-nghi-DKDN.docx")),
+                    (
+                        "component_name",
+                        JsonValue::from("Giấy đề nghị đăng ký doanh nghiệp theo mẫu quy định."),
+                    ),
+                    ("case_name", JsonValue::from("Hồ sơ đăng ký thành lập mới")),
+                    ("storage_uri", JsonValue::Null),
+                    (
+                        "mime_type",
+                        JsonValue::from(
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        ),
+                    ),
+                    ("byte_size", JsonValue::from(48120_i64)),
+                    ("ordinal", JsonValue::from(1_i64)),
+                ])]),
+            ),
+            ("as_of_date", JsonValue::from(PROCEDURES_MOCK_AS_OF)),
+            ("content_sha256", JsonValue::from(PROCEDURES_MOCK_SHA256)),
+        ]),
+        json_obj(vec![
+            ("id", JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b151")),
+            (
+                "dvcqg_id",
+                JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b151"),
+            ),
+            ("procedure_code", JsonValue::from("1.004912")),
+            (
+                "slug",
+                JsonValue::from("1-004912-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te"),
+            ),
+            (
+                "name",
+                JsonValue::from("Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"),
+            ),
+            ("formality_type", JsonValue::from("STANDARD")),
+            ("state", JsonValue::from("PUBLISHED")),
+            ("decision_number", JsonValue::from("1200/QĐ-BVHTTDL")),
+            ("decision_date", JsonValue::from("2025-05-12")),
+            ("publication_date", JsonValue::from("2025-05-15")),
+            ("promulgating_agency_code", JsonValue::from("G16")),
+            (
+                "promulgating_agency_name",
+                JsonValue::from("Bộ Văn hóa, Thể thao và Du lịch"),
+            ),
+            (
+                "executing_agencies",
+                JsonValue::from("Cục Du lịch Quốc gia Việt Nam"),
+            ),
+            ("is_ministry", JsonValue::Bool(true)),
+            ("is_province", JsonValue::Bool(false)),
+            ("is_ward", JsonValue::Bool(false)),
+            ("is_other_agency", JsonValue::Bool(false)),
+            ("is_full_process", JsonValue::Bool(true)),
+            ("is_non_territorial", JsonValue::Bool(false)),
+            ("is_offline_only", JsonValue::Bool(false)),
+            (
+                "categories",
+                JsonValue::Array(vec![JsonValue::from("Du lịch")]),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912"),
+            ),
+            ("source_updated_at", JsonValue::from(PROCEDURES_MOCK_UPDATED_AT)),
+            ("legal_basis_count", JsonValue::from(1_i64)),
+            ("linked_legal_basis_count", JsonValue::from(1_i64)),
+            ("has_drift_alert", JsonValue::Bool(false)),
+            (
+                "executing_agencies_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("G16.CDL")),
+                    ("name", JsonValue::from("Cục Du lịch Quốc gia Việt Nam")),
+                ])]),
+            ),
+            (
+                "categories_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("DL-01")),
+                    ("name", JsonValue::from("Du lịch")),
+                ])]),
+            ),
+            (
+                "subject_types",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("DT2")),
+                    ("name", JsonValue::from("Doanh nghiệp")),
+                ])]),
+            ),
+            (
+                "results",
+                JsonValue::Array(vec![json_obj(vec![(
+                    "name",
+                    JsonValue::from("Giấy phép kinh doanh dịch vụ lữ hành quốc tế"),
+                )])]),
+            ),
+            (
+                "execution_methods",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("submission_method", JsonValue::from("ONLINE")),
+                    ("processing_time", JsonValue::from(10_i64)),
+                    ("processing_time_unit", JsonValue::from("WORKING_DAY")),
+                    (
+                        "description",
+                        JsonValue::from("Nộp trực tuyến qua Cổng Dịch vụ công quốc gia."),
+                    ),
+                    (
+                        "fees",
+                        JsonValue::Array(vec![json_obj(vec![
+                            ("type", JsonValue::from("FEE")),
+                            ("value", JsonValue::from(3_000_000_i64)),
+                            ("currency_name", JsonValue::from("VNĐ")),
+                            (
+                                "description",
+                                JsonValue::from(
+                                    "Phí thẩm định cấp Giấy phép kinh doanh lữ hành quốc tế.",
+                                ),
+                            ),
+                        ])]),
+                    ),
+                ])]),
+            ),
+            (
+                "execution_steps",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("step_order", JsonValue::from(1_i64)),
+                    ("name", JsonValue::from("Nộp hồ sơ đề nghị cấp phép")),
+                    (
+                        "description",
+                        JsonValue::from(
+                            "Doanh nghiệp nộp hồ sơ đến Cục Du lịch Quốc gia Việt Nam.",
+                        ),
+                    ),
+                ])]),
+            ),
+            ("execution_cases", JsonValue::Array(Vec::new())),
+            (
+                "requirements_and_conditions",
+                JsonValue::from(
+                    "Ký quỹ kinh doanh dịch vụ lữ hành quốc tế tại ngân hàng theo quy định.",
+                ),
+            ),
+            (
+                "legal_bases",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("id", JsonValue::from("019fa6f0-0002-7000-8000-000000000001")),
+                    ("raw_code", JsonValue::from("09/2017/QH14")),
+                    ("doc_number", JsonValue::from("09/2017/QH14")),
+                    ("title", JsonValue::from("Luật Du lịch")),
+                    ("ordinal", JsonValue::from(1_i64)),
+                    ("doc_uri", JsonValue::from("vn/luat/2017/09-2017-qh14")),
+                    ("linked_doc_title", JsonValue::from("Luật Du lịch 2017")),
+                    ("effectiveness_status", JsonValue::from("effective")),
+                    ("is_partially_repealed", JsonValue::Bool(false)),
+                    ("drift_alert", JsonValue::Bool(false)),
+                    ("drift_severity", JsonValue::Null),
+                    ("drift_message", JsonValue::Null),
+                ])]),
+            ),
+            ("attachments", JsonValue::Array(Vec::new())),
+            ("as_of_date", JsonValue::from(PROCEDURES_MOCK_AS_OF)),
+            ("content_sha256", JsonValue::from(PROCEDURES_MOCK_SHA256)),
+        ]),
+        json_obj(vec![
+            ("id", JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b152")),
+            (
+                "dvcqg_id",
+                JsonValue::from("019d2bfc-e1a1-723a-9dd8-0513fa05b152"),
+            ),
+            ("procedure_code", JsonValue::from("1.007410")),
+            ("slug", JsonValue::from("1-007410-dang-ky-khai-sinh")),
+            ("name", JsonValue::from("Đăng ký khai sinh")),
+            ("formality_type", JsonValue::from("STANDARD")),
+            ("state", JsonValue::from("PUBLISHED")),
+            ("decision_number", JsonValue::from("1872/QĐ-BTP")),
+            ("decision_date", JsonValue::from("2024-09-04")),
+            ("publication_date", JsonValue::from("2024-09-05")),
+            ("promulgating_agency_code", JsonValue::from("G18")),
+            ("promulgating_agency_name", JsonValue::from("Bộ Tư pháp")),
+            ("executing_agencies", JsonValue::from("Ủy ban nhân dân cấp xã")),
+            ("is_ministry", JsonValue::Bool(false)),
+            ("is_province", JsonValue::Bool(false)),
+            ("is_ward", JsonValue::Bool(true)),
+            ("is_other_agency", JsonValue::Bool(false)),
+            ("is_full_process", JsonValue::Bool(false)),
+            ("is_non_territorial", JsonValue::Bool(false)),
+            ("is_offline_only", JsonValue::Bool(false)),
+            (
+                "categories",
+                JsonValue::Array(vec![JsonValue::from("Hộ tịch")]),
+            ),
+            (
+                "source_url",
+                JsonValue::from("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410"),
+            ),
+            ("source_updated_at", JsonValue::from(PROCEDURES_MOCK_UPDATED_AT)),
+            ("legal_basis_count", JsonValue::from(1_i64)),
+            ("linked_legal_basis_count", JsonValue::from(1_i64)),
+            ("has_drift_alert", JsonValue::Bool(false)),
+            (
+                "executing_agencies_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("G18.XA")),
+                    ("name", JsonValue::from("Ủy ban nhân dân cấp xã")),
+                ])]),
+            ),
+            (
+                "categories_details",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("HT-01")),
+                    ("name", JsonValue::from("Hộ tịch")),
+                ])]),
+            ),
+            (
+                "subject_types",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("code", JsonValue::from("DT1")),
+                    ("name", JsonValue::from("Công dân Việt Nam")),
+                ])]),
+            ),
+            (
+                "results",
+                JsonValue::Array(vec![json_obj(vec![(
+                    "name",
+                    JsonValue::from("Giấy khai sinh"),
+                )])]),
+            ),
+            (
+                "execution_methods",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("submission_method", JsonValue::from("DIRECT")),
+                    ("processing_time", JsonValue::from(1_i64)),
+                    ("processing_time_unit", JsonValue::from("WORKING_DAY")),
+                    (
+                        "description",
+                        JsonValue::from("Nộp trực tiếp tại UBND cấp xã hoặc trực tuyến."),
+                    ),
+                    (
+                        "fees",
+                        JsonValue::Array(vec![json_obj(vec![
+                            ("type", JsonValue::from("FEE")),
+                            ("value", JsonValue::from(0_i64)),
+                            ("currency_name", JsonValue::from("VNĐ")),
+                            (
+                                "description",
+                                JsonValue::from("Miễn lệ phí đăng ký khai sinh đúng hạn."),
+                            ),
+                        ])]),
+                    ),
+                ])]),
+            ),
+            (
+                "execution_steps",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("step_order", JsonValue::from(1_i64)),
+                    ("name", JsonValue::from("Nộp tờ khai đăng ký khai sinh")),
+                    (
+                        "description",
+                        JsonValue::from("Người đi đăng ký nộp tờ khai và giấy chứng sinh."),
+                    ),
+                ])]),
+            ),
+            ("execution_cases", JsonValue::Array(Vec::new())),
+            ("requirements_and_conditions", JsonValue::Null),
+            (
+                "legal_bases",
+                JsonValue::Array(vec![json_obj(vec![
+                    ("id", JsonValue::from("019fa6f0-0003-7000-8000-000000000001")),
+                    ("raw_code", JsonValue::from("60/2014/QH13")),
+                    ("doc_number", JsonValue::from("60/2014/QH13")),
+                    ("title", JsonValue::from("Luật Hộ tịch")),
+                    ("ordinal", JsonValue::from(1_i64)),
+                    ("doc_uri", JsonValue::from("vn/luat/2014/60-2014-qh13")),
+                    ("linked_doc_title", JsonValue::from("Luật Hộ tịch 2014")),
+                    ("effectiveness_status", JsonValue::from("effective")),
+                    ("is_partially_repealed", JsonValue::Bool(false)),
+                    ("drift_alert", JsonValue::Bool(false)),
+                    ("drift_severity", JsonValue::Null),
+                    ("drift_message", JsonValue::Null),
+                ])]),
+            ),
+            ("attachments", JsonValue::Array(Vec::new())),
+            ("as_of_date", JsonValue::from(PROCEDURES_MOCK_AS_OF)),
+            ("content_sha256", JsonValue::from(PROCEDURES_MOCK_SHA256)),
+        ]),
+    ]
+}
+
+fn procedure_detail_to_summary(detail: &JsonValue) -> JsonValue {
+    let detail_only = [
+        "executing_agencies_details",
+        "categories_details",
+        "subject_types",
+        "results",
+        "execution_methods",
+        "execution_steps",
+        "execution_cases",
+        "requirements_and_conditions",
+        "legal_bases",
+        "attachments",
+        "as_of_date",
+        "content_sha256",
+    ];
+    let mut out = BTreeMap::new();
+    if let Some(map) = detail.as_object() {
+        for (k, v) in map {
+            if !detail_only.contains(&k.as_str()) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    JsonValue::Object(out)
+}
+
+fn build_mock_procedures_search(query: &ProcedureSearchQuery) -> JsonValue {
+    let q_lower = query.q.as_deref().map(str::to_lowercase);
+    let agency_upper = query.agency_code.as_deref().map(str::to_uppercase);
+    let category_lower = query.category.as_deref().map(str::to_lowercase);
+
+    let catalog = mock_procedures_catalog();
+    let filtered: Vec<JsonValue> = catalog
+        .iter()
+        .filter(|item| {
+            if let Some(lvl) = query.level.as_deref() {
+                if lvl == "ministry" && item.get_bool("is_ministry") != Some(true) {
+                    return false;
+                }
+                if lvl == "province" && item.get_bool("is_province") != Some(true) {
+                    return false;
+                }
+                if lvl == "ward" && item.get_bool("is_ward") != Some(true) {
+                    return false;
+                }
+            }
+            if let Some(ref ag) = agency_upper {
+                let code = item
+                    .get_str("promulgating_agency_code")
+                    .unwrap_or("")
+                    .to_uppercase();
+                if &code != ag {
+                    return false;
+                }
+            }
+            if let Some(ref cat) = category_lower {
+                let matched = item
+                    .get_array("categories")
+                    .map(|arr| {
+                        arr.iter().any(|c| {
+                            c.as_str()
+                                .map(|s| s.to_lowercase().contains(cat.as_str()))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .unwrap_or(false);
+                if !matched {
+                    return false;
+                }
+            }
+            if let Some(fp) = query.full_process {
+                if item.get_bool("is_full_process") != Some(fp) {
+                    return false;
+                }
+            }
+            if let Some(ref q) = q_lower {
+                let mut hay = String::new();
+                for k in ["procedure_code", "slug", "name", "promulgating_agency_name"] {
+                    if let Some(s) = item.get_str(k) {
+                        hay.push_str(s);
+                        hay.push(' ');
+                    }
+                }
+                if let Some(arr) = item.get_array("categories") {
+                    for c in arr {
+                        if let Some(s) = c.as_str() {
+                            hay.push_str(s);
+                            hay.push(' ');
+                        }
+                    }
+                }
+                if !hay.to_lowercase().contains(q.as_str()) {
+                    return false;
+                }
+            }
+            true
+        })
+        .map(procedure_detail_to_summary)
+        .collect();
+
+    let page = query.page.unwrap_or(1) as usize;
+    let page_size = query.page_size.unwrap_or(20) as usize;
+    let total_items = filtered.len();
+    let total_pages = if total_items == 0 {
+        0
+    } else {
+        total_items.div_ceil(page_size)
+    };
+    let start = (page - 1).saturating_mul(page_size);
+    let items = if start < total_items {
+        filtered[start..(start + page_size).min(total_items)].to_vec()
+    } else {
+        Vec::new()
+    };
+
+    json_obj(vec![
+        ("items", JsonValue::Array(items)),
+        (
+            "pagination",
+            json_obj(vec![
+                ("page", JsonValue::from(page as i64)),
+                ("page_size", JsonValue::from(page_size as i64)),
+                ("total_items", JsonValue::from(total_items as i64)),
+                ("total_pages", JsonValue::from(total_pages as i64)),
+            ]),
+        ),
+        (
+            "filters",
+            json_obj(vec![
+                (
+                    "q",
+                    query
+                        .q
+                        .as_deref()
+                        .map(JsonValue::from)
+                        .unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "level",
+                    query
+                        .level
+                        .as_deref()
+                        .map(JsonValue::from)
+                        .unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "agency_code",
+                    query
+                        .agency_code
+                        .as_deref()
+                        .map(JsonValue::from)
+                        .unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "category",
+                    query
+                        .category
+                        .as_deref()
+                        .map(JsonValue::from)
+                        .unwrap_or(JsonValue::Null),
+                ),
+                (
+                    "full_process",
+                    query
+                        .full_process
+                        .map(JsonValue::Bool)
+                        .unwrap_or(JsonValue::Null),
+                ),
+            ]),
+        ),
+    ])
+}
+
+fn build_mock_procedure_detail(code_or_slug: &str, as_of_date: Option<&str>) -> JsonValue {
+    let target = code_or_slug.to_lowercase();
+    let effective_as_of = as_of_date.unwrap_or(PROCEDURES_MOCK_AS_OF);
+    let catalog = mock_procedures_catalog();
+    for item in &catalog {
+        let code_match = item
+            .get_str("procedure_code")
+            .map(|s| s.to_lowercase() == target)
+            .unwrap_or(false);
+        let slug_match = item
+            .get_str("slug")
+            .map(|s| s.to_lowercase() == target)
+            .unwrap_or(false);
+        if code_match || slug_match {
+            if let JsonValue::Object(mut map) = item.clone() {
+                map.insert("as_of_date".to_string(), JsonValue::from(effective_as_of));
+                return JsonValue::Object(map);
+            }
+        }
+    }
+    let mut map = match catalog.into_iter().next() {
+        Some(JsonValue::Object(m)) => m,
+        _ => BTreeMap::new(),
+    };
+    let slug: String = target
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    map.insert("procedure_code".to_string(), JsonValue::from(code_or_slug));
+    map.insert("slug".to_string(), JsonValue::from(slug));
+    map.insert(
+        "name".to_string(),
+        JsonValue::from(format!("Thủ tục hành chính {code_or_slug} (mock fixture)")),
+    );
+    map.insert(
+        "source_url".to_string(),
+        JsonValue::from(format!(
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc={}",
+            percent_encode(code_or_slug)
+        )),
+    );
+    map.insert("as_of_date".to_string(), JsonValue::from(effective_as_of));
+    JsonValue::Object(map)
+}
+
+fn format_procedures_search_summary(resp: &JsonValue) -> String {
+    let items = resp.get_array("items").unwrap_or(&[]);
+    let pagination = resp.get("pagination");
+    let total_items = pagination
+        .and_then(|p| p.get_i64("total_items"))
+        .unwrap_or(items.len() as i64);
+    let page = pagination.and_then(|p| p.get_i64("page")).unwrap_or(1);
+    let page_size = pagination
+        .and_then(|p| p.get_i64("page_size"))
+        .unwrap_or(20);
+    let total_pages = pagination
+        .and_then(|p| p.get_i64("total_pages"))
+        .unwrap_or(1)
+        .max(1);
+
+    let mut lines = vec![format!(
+        "Vietnam Administrative Procedures (TTHC) — {total_items} matching item(s) (page {page}/{total_pages}, page_size {page_size})"
+    )];
+    if items.is_empty() {
+        lines.push(String::new());
+        lines.push("No matching administrative procedures found.".to_string());
+        return lines.join("\n");
+    }
+    lines.push(String::new());
+    lines.push("Items:".to_string());
+    for (idx, item) in items.iter().enumerate() {
+        let mut levels = Vec::new();
+        if item.get_bool("is_ministry") == Some(true) {
+            levels.push("ministry");
+        }
+        if item.get_bool("is_province") == Some(true) {
+            levels.push("province");
+        }
+        if item.get_bool("is_ward") == Some(true) {
+            levels.push("ward");
+        }
+        let level_label = if levels.is_empty() {
+            "other".to_string()
+        } else {
+            levels.join("/")
+        };
+        let drift = if item.get_bool("has_drift_alert") == Some(true) {
+            " [DRIFT ALERT]"
+        } else {
+            ""
+        };
+        let code = item.get_str("procedure_code").unwrap_or("");
+        let name = item.get_str("name").unwrap_or("");
+        let agency = item.get_str("promulgating_agency_name").unwrap_or("n/a");
+        let full_proc = if item.get_bool("is_full_process") == Some(true) {
+            "yes"
+        } else {
+            "no"
+        };
+        let linked = item.get_i64("linked_legal_basis_count").unwrap_or(0);
+        let total = item.get_i64("legal_basis_count").unwrap_or(0);
+        lines.push(format!("  {}. {code} — {name}{drift}", idx + 1));
+        lines.push(format!(
+            "     Agency: {agency} | Level: {level_label} | Full-process: {full_proc} | Legal bases: {linked}/{total}"
+        ));
+    }
+    lines.join("\n")
+}
+
+fn format_procedure_detail_summary(detail: &JsonValue) -> String {
+    let code = detail.get_str("procedure_code").unwrap_or("");
+    let name = detail.get_str("name").unwrap_or("");
+    let slug = detail.get_str("slug").unwrap_or("");
+    let agency_name = detail.get_str("promulgating_agency_name").unwrap_or("n/a");
+    let agency_code = detail
+        .get_str("promulgating_agency_code")
+        .map(|c| format!(" ({c})"))
+        .unwrap_or_default();
+    let as_of = detail.get_str("as_of_date").unwrap_or("");
+    let full_proc = if detail.get_bool("is_full_process") == Some(true) {
+        "yes"
+    } else {
+        "no"
+    };
+    let drift_alert = if detail.get_bool("has_drift_alert") == Some(true) {
+        "YES"
+    } else {
+        "no"
+    };
+    let source_url = detail.get_str("source_url").unwrap_or("");
+
+    let mut lines = vec![
+        format!("Procedure: {code} — {name}"),
+        format!("Slug: {slug}"),
+        format!("Agency: {agency_name}{agency_code}"),
+        format!("As of: {as_of}"),
+        format!("Full-process online: {full_proc} | Drift alert: {drift_alert}"),
+        format!("Source URL: {source_url}"),
+    ];
+    if let Some(bases) = detail.get_array("legal_bases") {
+        if !bases.is_empty() {
+            lines.push(String::new());
+            lines.push("Legal Bases:".to_string());
+            for basis in bases {
+                let doc_num = basis.get_str("doc_number").unwrap_or("");
+                let title = basis.get_str("title").unwrap_or("");
+                let uri = basis
+                    .get_str("doc_uri")
+                    .map(|u| format!(" ({u})"))
+                    .unwrap_or_default();
+                let drift = if basis.get_bool("drift_alert") == Some(true) {
+                    let sev = basis.get_str("drift_severity").unwrap_or("alert");
+                    format!(" [DRIFT: {sev}]")
+                } else {
+                    String::new()
+                };
+                lines.push(format!("  - {doc_num}: {title}{uri}{drift}"));
+            }
+        }
+    }
+    if let Some(steps) = detail.get_array("execution_steps") {
+        if !steps.is_empty() {
+            lines.push(String::new());
+            lines.push("Execution Steps:".to_string());
+            for step in steps {
+                let order = step.get_i64("step_order").unwrap_or(0);
+                let title = step
+                    .get_str("name")
+                    .map(|n| format!("{n}: "))
+                    .unwrap_or_default();
+                let desc = step.get_str("description").unwrap_or("");
+                lines.push(format!("  {order}. {title}{desc}"));
+            }
+        }
     }
     lines.join("\n")
 }

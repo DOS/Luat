@@ -916,3 +916,216 @@ fn hs_pre_http_validation_loopback_and_secret_redaction() {
     assert!(!stderr_str(&err_out).contains(secret));
     assert!(stderr_str(&err_out).contains("[REDACTED]"));
 }
+
+#[test]
+fn cli_procedures_validate_code_mock_and_live_loopback() {
+    // 1. Help lists procedures
+    let help = run_cmd(&["--help"], &[]);
+    assert_eq!(help.status.code(), Some(0));
+    assert!(stdout_str(&help).contains("procedures"));
+
+    let proc_help = run_cmd(&["procedures"], &[]);
+    assert_eq!(proc_help.status.code(), Some(0));
+    assert!(stdout_str(&proc_help).contains("--validate-code"));
+
+    // 2. Offline --validate-code valid & invalid
+    let val_ok = run_cmd(&["procedures", "--validate-code", "2.002043"], &[]);
+    assert_eq!(val_ok.status.code(), Some(0));
+    assert_eq!(stdout_str(&val_ok).trim(), "2.002043");
+
+    let val_json = run_cmd(
+        &[
+            "procedures",
+            "--validate-code",
+            "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(val_json.status.code(), Some(0));
+    let val_parsed = JsonValue::parse(&stdout_str(&val_json)).expect("valid json");
+    assert_eq!(val_parsed.get_bool("valid"), Some(true));
+    assert_eq!(
+        val_parsed.get_str("normalized"),
+        Some("2-002043-dang-ky-thanh-lap-cong-ty-co-phan")
+    );
+
+    let val_bad = run_cmd(
+        &["procedures", "--validate-code", "../etc/passwd", "--json"],
+        &[],
+    );
+    assert_eq!(val_bad.status.code(), Some(1));
+    let bad_parsed = JsonValue::parse(&stdout_str(&val_bad)).expect("invalid json");
+    assert_eq!(bad_parsed.get_bool("valid"), Some(false));
+    assert!(bad_parsed.get_str("reason").is_some());
+
+    // 3. Offline --mock search & detail
+    let search_mock = run_cmd(
+        &[
+            "procedures",
+            "search",
+            "công ty",
+            "--level",
+            "province",
+            "--full-process",
+            "--mock",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(search_mock.status.code(), Some(0));
+    let search_json = JsonValue::parse(&stdout_str(&search_mock)).expect("search json");
+    let items = search_json.get_array("items").expect("items array");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].get_str("procedure_code"), Some("2.002043"));
+
+    let search_fp_false = run_cmd(
+        &["procedures", "search", "--full-process=false", "--mock"],
+        &[],
+    );
+    assert_eq!(search_fp_false.status.code(), Some(0));
+    assert!(stdout_str(&search_fp_false).contains("1.007410"));
+    assert!(!stdout_str(&search_fp_false).contains("2.002043"));
+
+    let detail_mock = run_cmd(
+        &[
+            "procedures",
+            "detail",
+            "2.002043",
+            "--as-of",
+            "2026-06-01",
+            "--mock",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(detail_mock.status.code(), Some(0));
+    let detail_json = JsonValue::parse(&stdout_str(&detail_mock)).expect("detail json");
+    assert_eq!(detail_json.get_str("procedure_code"), Some("2.002043"));
+    assert_eq!(detail_json.get_str("as_of_date"), Some("2026-06-01"));
+
+    // 4. Invalid args rejected
+    let bad_level = run_cmd(&["procedures", "search", "--level", "nope", "--mock"], &[]);
+    assert_eq!(bad_level.status.code(), Some(2));
+    let bad_date = run_cmd(
+        &[
+            "procedures",
+            "detail",
+            "2.002043",
+            "--as-of",
+            "2026-02-30",
+            "--mock",
+        ],
+        &[],
+    );
+    assert_eq!(bad_date.status.code(), Some(2));
+    let non_loopback = run_cmd(
+        &[
+            "procedures",
+            "search",
+            "--base-url",
+            "http://api.example.com/v1/law",
+            "--api-key",
+            "dos_sk_test_12345678",
+        ],
+        &[],
+    );
+    assert_eq!(non_loopback.status.code(), Some(2));
+
+    // 5. Live loopback search, detail, and secret redaction on 401
+    let secret = "dos_sk_rust_proc_secret_987654321";
+    let secret_for_srv = secret.to_string();
+    let server = StubHttpServer::start(move |method, target| {
+        if method == "GET" && target.starts_with("/v1/law/procedures?") {
+            let body = r#"{"items":[{"id":"id1","dvcqg_id":"id1","procedure_code":"2.002043","slug":"2-002043-test","name":"Đăng ký doanh nghiệp","formality_type":"STANDARD","state":"UPDATED","decision_number":null,"decision_date":null,"publication_date":null,"promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":null,"is_ministry":false,"is_province":true,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Doanh nghiệp"],"source_url":"https://dichvucong.gov.vn/p/home/test","source_updated_at":null,"legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":false}],"pagination":{"page":1,"page_size":10,"total_items":1,"total_pages":1},"filters":{"q":"doanh nghiệp","level":"province","agency_code":"G12","category":null,"full_process":true}}"#;
+            return (
+                200,
+                "OK",
+                vec![("Content-Type", "application/json".to_string())],
+                body.as_bytes().to_vec(),
+            );
+        }
+        if method == "GET" && target.starts_with("/v1/law/procedures/2.002043") {
+            let body = r#"{"id":"id1","dvcqg_id":"id1","procedure_code":"2.002043","slug":"2-002043-test","name":"Đăng ký doanh nghiệp","formality_type":"STANDARD","state":"UPDATED","decision_number":null,"decision_date":null,"publication_date":null,"promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":null,"is_ministry":false,"is_province":true,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Doanh nghiệp"],"source_url":"https://dichvucong.gov.vn/p/home/test","source_updated_at":null,"legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":true,"executing_agencies_details":[],"categories_details":[],"subject_types":[],"results":[],"execution_methods":[],"execution_steps":[],"execution_cases":[],"requirements_and_conditions":null,"legal_bases":[],"attachments":[],"as_of_date":"2026-07-01","content_sha256":"abc"}"#;
+            return (
+                200,
+                "OK",
+                vec![("Content-Type", "application/json".to_string())],
+                body.as_bytes().to_vec(),
+            );
+        }
+        let body = format!(
+            r#"{{"error":{{"code":"UNAUTHORIZED","message":"Rejected key {secret_for_srv}"}}}}"#
+        );
+        (
+            401,
+            "Unauthorized",
+            vec![("Content-Type", "application/json".to_string())],
+            body.into_bytes(),
+        )
+    });
+    let base_url = server.base_url();
+
+    let live_search = run_cmd(
+        &[
+            "procedures",
+            "search",
+            "doanh nghiệp",
+            "--level",
+            "province",
+            "--agency-code",
+            "G12",
+            "--full-process",
+            "--page-size",
+            "10",
+            "--base-url",
+            &base_url,
+            "--json",
+        ],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(
+        live_search.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&live_search)
+    );
+    assert!(stdout_str(&live_search).contains("2.002043"));
+
+    let live_detail = run_cmd(
+        &[
+            "procedures",
+            "detail",
+            "2.002043",
+            "--as-of",
+            "2026-07-01",
+            "--endpoint",
+            &base_url,
+            "--json",
+        ],
+        &[("DOS_API_KEY", secret)],
+    );
+    assert_eq!(
+        live_detail.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_str(&live_detail)
+    );
+    assert!(stdout_str(&live_detail).contains("2026-07-01"));
+
+    let live_err = run_cmd(
+        &[
+            "procedures",
+            "detail",
+            "9.999999",
+            "--base-url",
+            &base_url,
+            "--api-key",
+            secret,
+        ],
+        &[],
+    );
+    assert_eq!(live_err.status.code(), Some(1));
+    assert!(!stderr_str(&live_err).contains(secret));
+    assert!(stderr_str(&live_err).contains("[REDACTED]"));
+}

@@ -18,6 +18,7 @@ runner.RunAsync("TestTemplatesRestAndDocxLoopbackAsync", TestTemplatesRestAndDoc
 runner.RunAsync("TestCatalogPreHttpValidationAndDegradedWarningAsync", TestCatalogPreHttpValidationAndDegradedWarningAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestHsNormalizeAndMockModesAsync", TestHsNormalizeAndMockModesAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestHsPreHttpValidationLoopbackAndRedactionAsync", TestHsPreHttpValidationLoopbackAndRedactionAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestProceduresValidateMockAndLoopbackAsync", TestProceduresValidateMockAndLoopbackAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -47,7 +48,7 @@ static async Task TestVersionHelpAndUnknownCommandAsync()
     Assert.True(hOut.Contains("templates", StringComparison.Ordinal), "--help lists templates");
     Assert.True(hOut.Contains("catalog", StringComparison.Ordinal), "--help lists catalog");
 
-    foreach (var sub in new[] { "doctor", "mcp-test", "templates", "catalog", "hs" })
+    foreach (var sub in new[] { "doctor", "mcp-test", "templates", "catalog", "hs", "procedures" })
     {
         var (subCode, subOut, _) = await RunCliAsync([sub, "--help"]);
         Assert.Equal(0, subCode, $"{sub} --help exit code");
@@ -660,6 +661,102 @@ static async Task TestHsPreHttpValidationLoopbackAndRedactionAsync()
     Assert.False(eOut.Contains(secret, StringComparison.Ordinal), "no secret in stdout");
     Assert.False(eErr.Contains(secret, StringComparison.Ordinal), "no secret in stderr");
     Assert.True(eErr.Contains("[REDACTED]", StringComparison.Ordinal), "[REDACTED] present in stderr");
+}
+
+static async Task TestProceduresValidateMockAndLoopbackAsync()
+{
+    // 1. Offline --validate-code valid & invalid
+    var (vOkCode, vOkOut, vOkErr) = await RunCliAsync(["procedures", "--validate-code", "2.002043"]);
+    Assert.Equal(0, vOkCode, "validate-code valid exit 0");
+    Assert.Equal("2.002043", vOkOut.Trim(), "validate-code text output");
+    Assert.Equal(string.Empty, vOkErr, "validate-code valid stderr empty");
+
+    var (vJsonCode, vJsonOut, _) = await RunCliAsync(["procedures", "--validate-code", "2-002043-dang-ky-thanh-lap-cong-ty-co-phan", "--json"]);
+    Assert.Equal(0, vJsonCode, "validate-code json exit 0");
+    using (var doc = JsonDocument.Parse(vJsonOut))
+    {
+        Assert.True(doc.RootElement.GetProperty("valid").GetBoolean(), "validate-code json valid=true");
+        Assert.Equal("2-002043-dang-ky-thanh-lap-cong-ty-co-phan", doc.RootElement.GetProperty("normalized").GetString(), "normalized slug");
+    }
+
+    var (vBadCode, vBadOut, _) = await RunCliAsync(["procedures", "--validate-code", "../etc/passwd", "--json"]);
+    Assert.Equal(1, vBadCode, "validate-code invalid exit 1");
+    using (var doc = JsonDocument.Parse(vBadOut))
+    {
+        Assert.False(doc.RootElement.GetProperty("valid").GetBoolean(), "validate-code json valid=false");
+        Assert.True(doc.RootElement.GetProperty("normalized").ValueKind == JsonValueKind.Null, "normalized null");
+    }
+
+    // 2. Offline --mock search & detail
+    var (sCode, sOut, sErr) = await RunCliAsync(["procedures", "search", "công ty", "--level", "province", "--full-process", "--mock", "--json"]);
+    Assert.Equal(0, sCode, $"mock search exit 0 (err={sErr})");
+    using (var doc = JsonDocument.Parse(sOut))
+    {
+        var items = doc.RootElement.GetProperty("items");
+        Assert.Equal(1, items.GetArrayLength(), "mock search 1 matching item");
+        Assert.Equal("2.002043", items[0].GetProperty("procedure_code").GetString(), "mock search procedure_code");
+    }
+
+    var (fpFalseCode, fpFalseOut, _) = await RunCliAsync(["procedures", "search", "--full-process=false", "--mock"]);
+    Assert.Equal(0, fpFalseCode, "mock search full-process=false exit 0");
+    Assert.True(fpFalseOut.Contains("1.007410", StringComparison.Ordinal), "ward non-full-process item present");
+    Assert.False(fpFalseOut.Contains("2.002043", StringComparison.Ordinal), "full-process item filtered out");
+
+    var (dCode, dOut, dErr) = await RunCliAsync(["procedures", "detail", "2.002043", "--as-of", "2026-06-01", "--mock", "--json"]);
+    Assert.Equal(0, dCode, $"mock detail exit 0 (err={dErr})");
+    using (var doc = JsonDocument.Parse(dOut))
+    {
+        Assert.Equal("2.002043", doc.RootElement.GetProperty("procedure_code").GetString(), "mock detail procedure_code");
+        Assert.Equal("2026-06-01", doc.RootElement.GetProperty("as_of_date").GetString(), "mock detail as_of_date");
+    }
+
+    // 3. Invalid args rejected
+    var (badLvlCode, _, _) = await RunCliAsync(["procedures", "search", "--level", "nope", "--mock"]);
+    Assert.Equal(2, badLvlCode, "invalid level exit 2");
+    var (badDateCode, _, _) = await RunCliAsync(["procedures", "detail", "2.002043", "--as-of", "2026-02-30", "--mock"]);
+    Assert.Equal(2, badDateCode, "invalid date exit 2");
+    var (badUrlCode, _, _) = await RunCliAsync(["procedures", "search", "--base-url", "http://api.example.com/v1/law", "--api-key", "dos_sk_test_12345678"]);
+    Assert.Equal(2, badUrlCode, "non-loopback http exit 2");
+
+    // 4. Live loopback search, detail, and secret redaction on 401
+    const string secret = "dos_sk_dotnet_proc_secret_987654321";
+    await using var server = CustomLoopbackServer.Start((method, path) =>
+    {
+        if (method == "GET" && path.StartsWith("/v1/law/procedures?", StringComparison.Ordinal))
+        {
+            var body = """{"items":[{"id":"id1","dvcqg_id":"id1","procedure_code":"2.002043","slug":"2-002043-test","name":"Đăng ký doanh nghiệp","formality_type":"STANDARD","state":"UPDATED","decision_number":null,"decision_date":null,"publication_date":null,"promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":null,"is_ministry":false,"is_province":true,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Doanh nghiệp"],"source_url":"https://dichvucong.gov.vn/p/home/test","source_updated_at":null,"legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":false}],"pagination":{"page":1,"page_size":10,"total_items":1,"total_pages":1},"filters":{"q":"doanh nghiệp","level":"province","agency_code":"G12","category":null,"full_process":true}}""";
+            return (200, "application/json", [], Encoding.UTF8.GetBytes(body));
+        }
+
+        if (method == "GET" && path.StartsWith("/v1/law/procedures/2.002043", StringComparison.Ordinal))
+        {
+            var body = """{"id":"id1","dvcqg_id":"id1","procedure_code":"2.002043","slug":"2-002043-test","name":"Đăng ký doanh nghiệp","formality_type":"STANDARD","state":"UPDATED","decision_number":null,"decision_date":null,"publication_date":null,"promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":null,"is_ministry":false,"is_province":true,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Doanh nghiệp"],"source_url":"https://dichvucong.gov.vn/p/home/test","source_updated_at":null,"legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":true,"executing_agencies_details":[],"categories_details":[],"subject_types":[],"results":[],"execution_methods":[],"execution_steps":[],"execution_cases":[],"requirements_and_conditions":null,"legal_bases":[],"attachments":[],"as_of_date":"2026-07-01","content_sha256":"abc"}""";
+            return (200, "application/json", [], Encoding.UTF8.GetBytes(body));
+        }
+
+        var errBody = "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"Rejected key " + secret + "\"}}";
+        return (401, "application/json", [], Encoding.UTF8.GetBytes(errBody));
+    });
+
+    var env = new Dictionary<string, string?>(StringComparer.Ordinal) { ["DOS_API_KEY"] = secret };
+    var (lsCode, lsOut, lsErr) = await RunCliAsync(
+        ["procedures", "search", "doanh nghiệp", "--level", "province", "--agency-code", "G12", "--full-process", "--page-size", "10", "--base-url", server.BaseUrl, "--json"],
+        env);
+    Assert.Equal(0, lsCode, $"live search exit 0 (err={lsErr})");
+    Assert.True(lsOut.Contains("2.002043", StringComparison.Ordinal), "live search contains 2.002043");
+
+    var (ldCode, ldOut, ldErr) = await RunCliAsync(
+        ["procedures", "detail", "2.002043", "--as-of", "2026-07-01", "--endpoint", server.BaseUrl, "--json"],
+        env);
+    Assert.Equal(0, ldCode, $"live detail exit 0 (err={ldErr})");
+    Assert.True(ldOut.Contains("2026-07-01", StringComparison.Ordinal), "live detail contains as_of_date");
+
+    var (leCode, leOut, leErr) = await RunCliAsync(
+        ["procedures", "detail", "9.999999", "--base-url", server.BaseUrl, "--api-key", secret]);
+    Assert.Equal(1, leCode, "live 401 exit 1");
+    Assert.False(leOut.Contains(secret, StringComparison.Ordinal), "no secret in stdout");
+    Assert.False(leErr.Contains(secret, StringComparison.Ordinal), "no secret in stderr");
+    Assert.True(leErr.Contains("[REDACTED]", StringComparison.Ordinal), "[REDACTED] present in stderr");
 }
 
 sealed class CustomLoopbackServer : IAsyncDisposable
