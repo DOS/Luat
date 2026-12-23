@@ -15,6 +15,7 @@ import {
   DEFAULT_DOS_LAW_MCP_URL,
   DEFAULT_VERCEL_AI_MODEL,
   GROUNDED_LEGAL_ANSWER_SCHEMA,
+  NON_PROFESSIONAL_ADVICE_DISCLAIMER,
   OFFLINE_DEMO_API_KEY,
   SubscribeChangesApprovalError,
   VERCEL_AI_SYSTEM_PROMPT,
@@ -26,7 +27,11 @@ import {
   isConsolidatedLegalDocRef,
   isOfficialLegalSourceUrl,
   isOfficialPrecedentUrl,
+  isSafeHsSourceUrl,
   isValidCuratedDocxPath,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidProcedureCodeOrSlug,
   isValidTemplateId,
   runVercelAiLawWorkflow,
   runVercelAiOfflineDemo,
@@ -49,8 +54,8 @@ function makeDummyClient(baseUrl = "http://127.0.0.1:1") {
   });
 }
 
-describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
-  it("exposes exact 13 Free read-only, 17 Read-Only, and 18 Full canonical MCP tools matching mcp/tools.json", () => {
+describe("Vercel AI SDK v6+ integration (DOS/Luat#361, DOS/Luat#511)", () => {
+  it("exposes exact 17 Free read-only, 21 Read-Only, and 22 Full canonical MCP tools matching mcp/tools.json", () => {
     const client = makeDummyClient();
 
     assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 22);
@@ -62,6 +67,15 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.equal(freeBox.paidToolCount, 0);
     assert.deepEqual(Object.keys(freeBox.tools), expectedFreeNames);
     assert.equal(freeBox.openAiCompatibleCount, 17);
+
+    for (const newFreeName of [
+      "search_hs_codes",
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure",
+    ]) {
+      assert.equal(Object.prototype.hasOwnProperty.call(freeBox.tools, newFreeName), true);
+    }
 
     for (const paidName of [
       "check_obligations",
@@ -107,7 +121,13 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.match(VERCEL_AI_SYSTEM_PROMPT, /verify_citation/);
     assert.match(VERCEL_AI_SYSTEM_PROMPT, /VBHN/);
     assert.match(VERCEL_AI_SYSTEM_PROMPT, /anle\.toaan\.gov\.vn/);
+    assert.match(VERCEL_AI_SYSTEM_PROMPT, /dichvucong\.gov\.vn/);
+    assert.match(VERCEL_AI_SYSTEM_PROMPT, /search_hs_codes/);
+    assert.match(VERCEL_AI_SYSTEM_PROMPT, /get_hs_tariff/);
+    assert.match(VERCEL_AI_SYSTEM_PROMPT, /search_procedures/);
+    assert.match(VERCEL_AI_SYSTEM_PROMPT, /get_procedure/);
     assert.match(VERCEL_AI_SYSTEM_PROMPT, /subscribe_changes/);
+    assert.ok(VERCEL_AI_SYSTEM_PROMPT.includes(NON_PROFESSIONAL_ADVICE_DISCLAIMER));
 
     const client = makeDummyClient();
     const bound = bindVercelAiSdkTools(
@@ -151,6 +171,21 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     });
     assert.equal(fullCfg.allowedTools.length, 22);
     assert.deepEqual(fullCfg.disallowedTools, []);
+
+    const noHsOrProcCfg = createVercelAiMcpConfig({
+      apiKey: OFFLINE_DEMO_API_KEY,
+      includePaid: true,
+      allowSubscribeChanges: true,
+      includeHsTariff: false,
+      includeProcedures: false,
+    });
+    assert.equal(noHsOrProcCfg.allowedTools.length, 18);
+    assert.deepEqual([...noHsOrProcCfg.disallowedTools].sort(), [
+      "get_hs_tariff",
+      "get_procedure",
+      "search_hs_codes",
+      "search_procedures",
+    ]);
 
     assert.equal(isAllowedEndpointUrl("https://api.dos.ai/mcp/law"), true);
     assert.equal(isAllowedEndpointUrl("http://127.0.0.1:8787/mcp/law"), true);
@@ -426,6 +461,58 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       true
     );
     assert.equal(isValidCuratedDocxPath("/v1/law/templates/curated:a/docx", "curated:b"), false);
+
+    // HS/FTA tariff, DVCQG TTHC, drift alert, and disclaimer fail-closed guards
+    assert.equal(isValidHsCode("09012110"), true);
+    assert.equal(isValidHsCode("INVALID"), false);
+    assert.equal(isSafeHsSourceUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900"), true);
+    assert.equal(isSafeHsSourceUrl("http://vbpl.vn/doc"), false);
+    assert.equal(isValidProcedureCodeOrSlug("2.002043.H26"), true);
+    assert.equal(isValidProcedureCodeOrSlug("../bad"), false);
+    assert.equal(isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc.html"), true);
+    assert.equal(isValidDvcqgSourceUrl("https://dichvucong.gov.vn.evil.example/dvc"), false);
+    assert.equal(isValidDvcqgSourceUrl("https://vbpl.vn/dvc"), false);
+
+    const validWithHsAndProc = validateGroundedLegalAnswer({
+      ...validAnswer,
+      hs_tariffs: [
+        {
+          code: "09012110",
+          source_doc_uri: "vn/nd/2023/26-nd-cp",
+          source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+        },
+      ],
+      procedures: [
+        {
+          procedure_code: "2.002043.H26",
+          source_url:
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+          has_drift_alert: false,
+        },
+      ],
+      disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+    });
+    assert.deepEqual(validWithHsAndProc, { valid: true, errors: [] });
+
+    const badHsProcAndDisclaimer = validateGroundedLegalAnswer({
+      ...validAnswer,
+      hs_tariffs: [{ code: "BAD", source_url: "http://evil.example/hs" }],
+      procedures: [
+        {
+          procedure_code: "2.002043.H26",
+          source_url: "https://dichvucong.gov.vn.evil.example/tthc",
+          has_drift_alert: true,
+        },
+      ],
+      human_review_required: false,
+      disclaimer: "   ",
+    });
+    assert.equal(badHsProcAndDisclaimer.valid, false);
+    assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("hs_tariffs[0].code")));
+    assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("hs_tariffs[0].source_url")));
+    assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("dichvucong.gov.vn")));
+    assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("has_drift_alert")));
+    assert.ok(badHsProcAndDisclaimer.errors.some((e) => e.includes("disclaimer")));
   });
 
   it("gates subscribe_changes behind explicit approval and rejects tenant_org_id or non-HTTPS webhooks", async () => {
@@ -604,11 +691,16 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.equal(res.groundedAnswerValid, true);
     assert.equal(res.precedentUrlVerified, true);
     assert.equal(res.templateIdVerified, true);
+    assert.equal(res.hsTariffVerified, true);
+    assert.equal(res.procedureUrlVerified, true);
+    assert.equal(res.disclaimer, NON_PROFESSIONAL_ADVICE_DISCLAIMER);
     assert.equal(res.subscribeChangesApprovalBlocked, true);
 
     const paidRes = await runVercelAiOfflineDemo({ includePaid: true });
     assert.equal(paidRes.toolNames.length, 22);
     assert.equal(paidRes.paidToolBlockedWhenFreeOnly, false);
+    assert.equal(paidRes.hsTariffVerified, true);
+    assert.equal(paidRes.procedureUrlVerified, true);
     assert.equal(paidRes.subscribeChangesApprovalBlocked, true);
 
     const stdout = execFileSync(
@@ -620,7 +712,10 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.match(stdout, /Vercel AI v6 Tools \(17\)/);
     assert.match(stdout, /MCP Streamable HTTP: https:\/\/api\.dos\.ai\/mcp\/law \(protocol 2025-03-26\)/);
     assert.match(stdout, /Grounded answer valid: true/);
+    assert.match(stdout, /HS tariff verified: true/);
+    assert.match(stdout, /Procedure DVCQG host verified: true/);
     assert.match(stdout, /subscribe_changes approval gate active: true/);
+    assert.match(stdout, /Disclaimer:/);
   });
 
   it("degrades fail-closed on VBHN-only hits, missing citation provenance, out-of-enum effectiveness, and non-effective statuses", async () => {

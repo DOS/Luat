@@ -1,4 +1,4 @@
-"""Unit tests for the deepset Haystack 2.x 18-tool legal GraphRAG & MCPToolset template."""
+"""Unit tests for the deepset Haystack 2.x 22-tool legal GraphRAG & MCPToolset template."""
 
 from __future__ import annotations
 
@@ -78,8 +78,8 @@ def _fake_framework_modules(
 class HaystackIntegrationTests(unittest.TestCase):
     def test_tool_counts_and_names_match_canonical_mcp_manifest(self) -> None:
         manifest = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
-        canonical_18 = [tool["name"] for tool in manifest["tools"]]
-        self.assertEqual(len(canonical_18), 22)
+        canonical_22 = [tool["name"] for tool in manifest["tools"]]
+        self.assertEqual(len(canonical_22), 22)
 
         client = DosLawClient("dos_sk_haystack_test")
 
@@ -90,6 +90,13 @@ class HaystackIntegrationTests(unittest.TestCase):
         expected_free = [d["name"] for d in get_law_tool_definitions(include_paid=False)]
         self.assertEqual(len(free_toolset), 17)
         self.assertEqual(free_toolset.tool_names(), expected_free)
+        for new_free_name in (
+            "search_hs_codes",
+            "get_hs_tariff",
+            "search_procedures",
+            "get_procedure",
+        ):
+            self.assertIn(new_free_name, free_toolset.tool_names())
         self.assertNotIn("check_obligations", free_toolset.tool_names())
         self.assertNotIn("assess_regulatory_impact", free_toolset.tool_names())
         self.assertNotIn("subscribe_changes", free_toolset.tool_names())
@@ -104,7 +111,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             client, include_paid=True, read_only_only=False, prefer_haystack=False
         )
         self.assertEqual(len(full_toolset), 22)
-        self.assertEqual(full_toolset.tool_names(), canonical_18)
+        self.assertEqual(full_toolset.tool_names(), canonical_22)
         self.assertEqual(full_toolset.approval_required_tools, ("subscribe_changes",))
 
     def test_subscribe_changes_out_of_band_approval_gate_and_tenant_org_id_strip(self) -> None:
@@ -208,9 +215,9 @@ class HaystackIntegrationTests(unittest.TestCase):
 
     def test_mcp_toolset_config_and_auto_upgrade(self) -> None:
         manifest = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
-        canonical_18 = [tool["name"] for tool in manifest["tools"]]
+        canonical_22 = [tool["name"] for tool in manifest["tools"]]
 
-        # Safe default (approve_mutations=False) withholds subscribe_changes (17 read-only tools).
+        # Safe default (approve_mutations=False) withholds subscribe_changes (21 read-only tools).
         safe_cfg = integration_haystack.build_haystack_mcp_toolset_config(
             api_key="dos_sk_haystack_test",
             include_paid=True,
@@ -220,7 +227,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertNotIn("subscribe_changes", safe_cfg["tool_names"])
         self.assertEqual(safe_cfg["blocked_mutation_tools"], ["subscribe_changes"])
 
-        # Explicit out-of-band approve_mutations=True exposes all 18 canonical MCP tools.
+        # Explicit out-of-band approve_mutations=True exposes all 22 canonical MCP tools.
         cfg = integration_haystack.build_haystack_mcp_toolset_config(
             api_key="dos_sk_haystack_test",
             include_paid=True,
@@ -236,7 +243,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             cfg["server_info"]["headers"]["Authorization"],
             "Bearer dos_sk_haystack_test",
         )
-        self.assertEqual(cfg["tool_names"], canonical_18)
+        self.assertEqual(cfg["tool_names"], canonical_22)
         self.assertEqual(cfg["approval_required_tools"], ["subscribe_changes"])
         self.assertEqual(cfg["blocked_mutation_tools"], [])
 
@@ -259,7 +266,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             prefer_haystack_mcp=False,
         )
         self.assertIsInstance(fallback, integration_haystack.HaystackMcpToolset)
-        self.assertEqual(list(fallback.tool_names), canonical_18)
+        self.assertEqual(list(fallback.tool_names), canonical_22)
 
         # Auto-upgrade to haystack_integrations.tools.mcp.MCPToolset when installed.
         hi_mod = types.ModuleType("haystack_integrations")
@@ -300,7 +307,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             self.assertEqual(
                 upgraded.server_info.headers["MCP-Protocol-Version"], "2025-03-26"
             )
-            self.assertEqual(upgraded.tool_names, canonical_18)
+            self.assertEqual(upgraded.tool_names, canonical_22)
 
     def test_auto_upgrades_to_haystack_tools_and_documents(self) -> None:
         haystack_mod = types.ModuleType("haystack")
@@ -418,6 +425,16 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertEqual(
             res["template_ref"]["docx_download_path"],
             "/v1/law/templates/curated:hop-dong-dich-vu-tu-van/docx",
+        )
+        self.assertEqual(res["hs_tariff"]["code"], "09012110")
+        self.assertTrue(
+            res["procedure"]["verified_procedure_ref"]["verified_source_url"].startswith(
+                "https://dichvucong.gov.vn/"
+            )
+        )
+        self.assertEqual(
+            res["disclaimer"],
+            integration_haystack.NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         )
 
     def test_abstains_fail_closed_on_insufficient_evidence(self) -> None:
@@ -738,6 +755,73 @@ class HaystackIntegrationTests(unittest.TestCase):
             bad_server.shutdown()
             bad_server.server_close()
 
+        # HS & DVCQG TTHC provenance guards (strict https://dichvucong.gov.vn/)
+        hs_ref = integration_haystack.validate_hs_tariff_reference(
+            "09012110",
+            source_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+        )
+        self.assertEqual(hs_ref["hs_code"], "09012110")
+        with self.assertRaises(ValueError):
+            integration_haystack.validate_hs_tariff_reference("INVALID")
+        with self.assertRaises(ValueError):
+            integration_haystack.validate_hs_tariff_reference(
+                "09012110", source_url="http://vbpl.vn/doc"
+            )
+
+        proc_ref = integration_haystack.validate_procedure_reference(
+            "2.002043.H26",
+            source_url="https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html",
+        )
+        self.assertTrue(
+            proc_ref["verified_source_url"].startswith("https://dichvucong.gov.vn/")
+        )
+        for bad_proc_url in (
+            "https://dichvucong.gov.vn.evil.example/dvc",
+            "https://vbpl.vn/dvc",
+            "http://dichvucong.gov.vn/dvc",
+            None,
+        ):
+            with self.assertRaises(ValueError):
+                integration_haystack.validate_procedure_reference(
+                    "2.002043.H26", source_url=bad_proc_url
+                )
+
+        bad_proc_server = integration_haystack._start_offline_mock_server(
+            procedure_source_url="https://dichvucong.gov.vn.evil.example/fake"
+        )
+        try:
+            port = bad_proc_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_haystack.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            with self.assertRaises(ValueError):
+                integration_haystack.run_haystack_legal_pipeline(
+                    client, mode="offline", include_paid=False
+                )
+        finally:
+            bad_proc_server.shutdown()
+            bad_proc_server.server_close()
+
+        drift_server = integration_haystack._start_offline_mock_server(
+            procedure_has_drift_alert=True
+        )
+        try:
+            port = drift_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_haystack.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            res = integration_haystack.run_haystack_legal_pipeline(
+                client, mode="offline", include_paid=False
+            )
+            self.assertTrue(any("drift alert" in w for w in res["warnings"]))
+        finally:
+            drift_server.shutdown()
+            drift_server.server_close()
+
     def test_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         script = str(EXAMPLES_PYTHON_DIR / "integration_haystack.py")
 
@@ -764,6 +848,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertIn("MCP Endpoint: https://api.dos.ai/mcp/law", proc_flag.stdout)
         self.assertIn("Haystack Tools (22):", proc_flag.stdout)
         self.assertIn("Citation verdict: supported", proc_flag.stdout)
+        self.assertIn("Disclaimer:", proc_flag.stdout)
 
         proc_env = subprocess.run(
             [sys.executable, "-W", "error", script],

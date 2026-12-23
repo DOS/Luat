@@ -1,21 +1,24 @@
-"""Zero-dependency Microsoft AutoGen v0.4+ multi-agent integration template using dos-law.
+"""Zero-dependency Microsoft AutoGen v0.4+ 22-tool multi-agent integration template using dos-law.
 
-Wires `AsyncDosLawClient`, `get_law_tool_definitions`, and `async_execute_law_tool`
-into AutoGen v0.4+ `FunctionTool`-compatible async tool wrappers (`AutoGenLawTool` /
-`AutoGenLawToolkit`, auto-upgrading to `autogen_core.tools.FunctionTool` when
-`autogen-core` is installed), plus a `StreamableHttpServerParams` / `McpWorkbench`
-configuration builder targeting `https://api.dos.ai/mcp/law`
-(`MCP-Protocol-Version: 2025-03-26`).
+Exposes all 22 canonical DOS Law MCP tools (17 Free read-only + 5 Paid;
+21 Read-Only / 1 Write) by wiring `AsyncDosLawClient`, `get_law_tool_definitions`,
+and `async_execute_law_tool` into AutoGen v0.4+ `FunctionTool`-compatible async
+tool wrappers (`AutoGenLawTool` / `AutoGenLawToolkit`, auto-upgrading to
+`autogen_core.tools.FunctionTool` when `autogen-core` is installed), plus a
+`StreamableHttpServerParams` / `McpWorkbench` configuration builder targeting
+`https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
 
 Implements a 3-role Vietnamese Legal Research & Compliance Team (`AutoGenLegalTeam`):
 1. `ResearcherAgent` — grounded point-in-time retrieval, VBHN non-operative separation,
-   and official TANDTC precedent (`anle.toaan.gov.vn`) lookup.
+   official TANDTC precedent (`anle.toaan.gov.vn`), Vietnam HS/FTA tariff lookup,
+   and DVCQG administrative procedure (`https://dichvucong.gov.vn/`) lookup.
 2. `CitationVerifierAgent` — concurrent `check_effectiveness` + `verify_citation`
    fail-closed guard and strict official host verification (`.gov.vn` / `vbpl.vn` /
    `quochoi.vn`).
 3. `RiskAndTemplateAuditorAgent` — official/curated template audit (`curated:<slug>`
-   or `.gov.vn` download URL), optional paid compliance/MST risk checks, and explicit
-   owner-approval gating before any `subscribe_changes` mutation.
+   or `.gov.vn` download URL), optional paid compliance/MST risk checks, explicit
+   owner-approval gating before any `subscribe_changes` mutation, and mandatory
+   non-professional-advice disclaimer.
 
 Supports both:
 - `--offline` (or `DOS_OFFLINE=1`): self-contained loopback mock HTTP demo
@@ -41,13 +44,18 @@ import urllib.parse
 
 from dos_law import (
     ANLE_SOURCE_URL_PREFIX,
+    DVCQG_SOURCE_URL_PREFIX,
     AsyncDosLawClient,
     LawToolName,
     async_execute_law_tool,
     get_law_tool_definitions,
     is_consolidated_legal_doc_ref,
+    is_safe_hs_source_url,
     is_valid_curated_template_id,
     is_valid_docx_download_path,
+    is_valid_dvcqg_source_url,
+    is_valid_hs_code,
+    is_valid_procedure_code_or_slug,
     is_valid_template_id,
     sanitize_official_gov_download_url,
 )
@@ -60,9 +68,16 @@ DEFAULT_QUERY = "hóa đơn điện tử khởi tạo từ máy tính tiền"
 DEFAULT_DOMAINS = ["tax", "e-invoices"]
 DEFAULT_AS_OF_DATE = "2025-12-31"
 DEFAULT_TAX_CODE = "0100109106"
+DEFAULT_HS_QUERY = "cà phê rang"
+DEFAULT_PROCEDURE_QUERY = "đăng ký doanh nghiệp"
 DEFAULT_CLAIM_TEXT = (
     "Hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu "
     "điện tử với cơ quan thuế."
+)
+NON_PROFESSIONAL_ADVICE_DISCLAIMER = (
+    "Thông tin tra cứu pháp luật, biểu thuế HS/FTA và thủ tục hành chính (TTHC) "
+    "chỉ mang tính tham khảo tự động, không thay thế tư vấn của luật sư, đại lý thuế "
+    "hoặc cơ quan hải quan/nhà nước có thẩm quyền."
 )
 EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 TERMINATION_SIGNALS: frozenset[str] = frozenset({"APPROVE", "HOLD", "REFUSE"})
@@ -244,6 +259,59 @@ def validate_template_reference(
         "origin": "official_government_form",
         "download_url": validated_url,
         "docx_download_path": None,
+    }
+
+
+def validate_hs_tariff_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Fail closed unless an HS tariff record has a valid 2/4/6/8-digit code and safe HTTPS provenance."""
+    if not isinstance(record, Mapping):
+        raise ValueError("HS tariff record must be a mapping.")
+    code = record.get("code")
+    if not isinstance(code, str) or not is_valid_hs_code(code):
+        raise ValueError(f"Invalid Vietnam HS code: {code!r}")
+    source_url = record.get("source_url")
+    if source_url is not None:
+        if not isinstance(source_url, str) or not is_safe_hs_source_url(source_url):
+            raise ValueError(
+                f"Rejected unsafe HS tariff source_url (must be clean HTTPS): {source_url!r}"
+            )
+    return {
+        "code": code.strip(),
+        "code_formatted": record.get("code_formatted"),
+        "description_vi": record.get("description_vi"),
+        "mfn_rate_pct": record.get("mfn_rate_pct"),
+        "best_fta_regime": record.get("best_fta_regime"),
+        "best_fta_rate_pct": record.get("best_fta_rate_pct"),
+        "source_doc_uri": record.get("source_doc_uri"),
+        "source_url": source_url.strip() if isinstance(source_url, str) else None,
+    }
+
+
+def validate_procedure_source_url(url: str | None) -> str:
+    """Accept only HTTPS URLs hosted strictly under `https://dichvucong.gov.vn/`."""
+    if not isinstance(url, str) or not is_valid_dvcqg_source_url(url):
+        raise ValueError(
+            f"Rejected procedure source_url outside {DVCQG_SOURCE_URL_PREFIX}: {url!r}"
+        )
+    return url.strip()
+
+
+def validate_procedure_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Fail closed unless a TTHC procedure record has a valid code/slug and DVCQG provenance."""
+    if not isinstance(record, Mapping):
+        raise ValueError("Procedure record must be a mapping.")
+    code_or_slug = record.get("procedure_code") or record.get("slug")
+    if not isinstance(code_or_slug, str) or not is_valid_procedure_code_or_slug(
+        code_or_slug
+    ):
+        raise ValueError(f"Invalid canonical DVCQG procedure code/slug: {code_or_slug!r}")
+    verified_url = validate_procedure_source_url(record.get("source_url"))
+    return {
+        "procedure_code": record.get("procedure_code") or code_or_slug.strip(),
+        "slug": record.get("slug"),
+        "name": record.get("name"),
+        "source_url": verified_url,
+        "has_drift_alert": bool(record.get("has_drift_alert", False)),
     }
 
 
@@ -812,6 +880,9 @@ class AutoGenTeamResult:
     paid_tool_blocked: bool
     subscribe_approval_blocked: bool
     tool_names: tuple[str, ...]
+    hs_tariff_references: tuple[dict[str, Any], ...] = ()
+    procedure_references: tuple[dict[str, Any], ...] = ()
+    disclaimer: str = NON_PROFESSIONAL_ADVICE_DISCLAIMER
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -819,6 +890,8 @@ class AutoGenTeamResult:
         payload["vbhn_references"] = [dict(v) for v in payload["vbhn_references"]]
         payload["precedent_references"] = [dict(p) for p in payload["precedent_references"]]
         payload["template_references"] = [dict(t) for t in payload["template_references"]]
+        payload["hs_tariff_references"] = [dict(h) for h in payload["hs_tariff_references"]]
+        payload["procedure_references"] = [dict(p) for p in payload["procedure_references"]]
         payload["warnings"] = list(payload["warnings"])
         payload["handoff_transcript"] = [dict(m) for m in payload["handoff_transcript"]]
         payload["tool_names"] = list(payload["tool_names"])
@@ -836,6 +909,10 @@ def assert_team_result_safe(
             f"AutoGenLegalTeam failed closed: invalid termination_signal={result.termination_signal!r}"
         )
 
+    if not isinstance(result.disclaimer, str) or not result.disclaimer.strip():
+        raise RuntimeError(
+            "AutoGenLegalTeam failed closed: non-professional-advice disclaimer is required"
+        )
     if result.termination_signal in ("HOLD", "REFUSE"):
         if not result.abstained:
             raise RuntimeError(
@@ -890,6 +967,10 @@ def assert_team_result_safe(
             download_url=template.get("download_url"),
             docx_download_path=template.get("docx_download_path"),
         )
+    for hs_ref in result.hs_tariff_references:
+        validate_hs_tariff_record(hs_ref)
+    for proc_ref in result.procedure_references:
+        validate_procedure_record(proc_ref)
     return result
 
 
@@ -908,6 +989,10 @@ class ResearcherAgent:
         domains: Sequence[str],
         as_of_date: str,
         include_precedents: bool = True,
+        include_hs_tariff: bool = True,
+        include_procedures: bool = True,
+        hs_query: str = DEFAULT_HS_QUERY,
+        procedure_query: str = DEFAULT_PROCEDURE_QUERY,
     ) -> AgentHandoffMessage:
         search_pack = await _call_autogen_tool(
             self._tools["search_laws"],
@@ -1027,12 +1112,90 @@ class ResearcherAgent:
                     }
                 )
 
+        validated_hs_tariffs: list[dict[str, Any]] = []
+        if include_hs_tariff and "search_hs_codes" in self._tools and "get_hs_tariff" in self._tools:
+            hs_search = await _call_autogen_tool(
+                self._tools["search_hs_codes"],
+                query=hs_query,
+                as_of=as_of_date,
+                limit=2,
+            )
+            hs_items = hs_search.get("items") or []
+            if hs_items and isinstance(hs_items[0], Mapping) and hs_items[0].get("code"):
+                hs_code = str(hs_items[0]["code"])
+                hs_detail = await _call_autogen_tool(
+                    self._tools["get_hs_tariff"],
+                    hs_code=hs_code,
+                    as_of=as_of_date,
+                )
+                try:
+                    validated_hs_tariffs.append(validate_hs_tariff_record(hs_detail))
+                except ValueError as exc:
+                    return AgentHandoffMessage(
+                        sender=self.name,
+                        recipient="CitationVerifierAgent",
+                        summary=f"REFUSE: untrusted HS tariff provenance ({exc}).",
+                        payload={
+                            "confidence": "insufficient_evidence",
+                            "operative_evidence": [],
+                            "vbhn_references": vbhn_refs,
+                            "precedents": [],
+                            "hs_tariffs": [],
+                            "procedures": [],
+                            "warnings": warnings + [str(exc)],
+                            "reason": "untrusted_hs_tariff_provenance",
+                        },
+                        termination_signal="REFUSE",
+                    )
+
+        validated_procedures: list[dict[str, Any]] = []
+        if include_procedures and "search_procedures" in self._tools and "get_procedure" in self._tools:
+            proc_search = await _call_autogen_tool(
+                self._tools["search_procedures"],
+                q=procedure_query,
+                page_size=2,
+            )
+            proc_items = proc_search.get("items") or []
+            if proc_items and isinstance(proc_items[0], Mapping):
+                proc_code = proc_items[0].get("procedure_code") or proc_items[0].get("slug")
+                if proc_code:
+                    proc_detail = await _call_autogen_tool(
+                        self._tools["get_procedure"],
+                        code_or_slug=str(proc_code),
+                        as_of_date=as_of_date,
+                    )
+                    try:
+                        validated_proc = validate_procedure_record(proc_detail)
+                    except ValueError as exc:
+                        return AgentHandoffMessage(
+                            sender=self.name,
+                            recipient="CitationVerifierAgent",
+                            summary=f"REFUSE: untrusted procedure source_url ({exc}).",
+                            payload={
+                                "confidence": "insufficient_evidence",
+                                "operative_evidence": [],
+                                "vbhn_references": vbhn_refs,
+                                "precedents": [],
+                                "hs_tariffs": validated_hs_tariffs,
+                                "procedures": [],
+                                "warnings": warnings + [str(exc)],
+                                "reason": "untrusted_procedure_host",
+                            },
+                            termination_signal="REFUSE",
+                        )
+                    if validated_proc.get("has_drift_alert"):
+                        warnings.append(
+                            f"TTHC legal-basis drift alert on procedure '{validated_proc['procedure_code']}'; verify linked statutes before filing."
+                        )
+                    validated_procedures.append(validated_proc)
+
         return AgentHandoffMessage(
             sender=self.name,
             recipient="CitationVerifierAgent",
             summary=(
                 f"Retrieved operative provision {doc_number} ({node_uri}); "
-                f"vbhn_separated={len(vbhn_refs)}, precedents={len(validated_precedents)}."
+                f"vbhn_separated={len(vbhn_refs)}, precedents={len(validated_precedents)}, "
+                f"hs_tariffs={len(validated_hs_tariffs)}, procedures={len(validated_procedures)}."
             ),
             payload={
                 "confidence": confidence,
@@ -1040,6 +1203,8 @@ class ResearcherAgent:
                 "article_pack": article_pack,
                 "vbhn_references": vbhn_refs,
                 "precedents": validated_precedents,
+                "hs_tariffs": validated_hs_tariffs,
+                "procedures": validated_procedures,
                 "warnings": warnings,
             },
         )
@@ -1464,12 +1629,15 @@ class AutoGenLegalTeam:
                 vbhn_references=tuple(msg3.payload.get("vbhn_references") or ()),
                 precedent_references=tuple(msg3.payload.get("precedents") or ()),
                 template_references=tuple(msg3.payload.get("templates") or ()),
+                hs_tariff_references=tuple(msg3.payload.get("hs_tariffs") or ()),
+                procedure_references=tuple(msg3.payload.get("procedures") or ()),
                 risk_summary=msg3.payload.get("risk_summary"),
                 warnings=tuple(msg3.payload.get("warnings") or ()),
                 handoff_transcript=tuple(transcript),
                 paid_tool_blocked=paid_tool_blocked,
                 subscribe_approval_blocked=subscribe_approval_blocked,
                 tool_names=tool_names,
+                disclaimer=NON_PROFESSIONAL_ADVICE_DISCLAIMER,
             ),
             allow_partial=self.allow_partial,
         )
@@ -1520,6 +1688,9 @@ def _start_offline_mock_server(
     template_id: str = "curated:hop-dong-lao-dong",
     template_download_url: str | None = None,
     template_docx_path: str | None = "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    hs_source_url: str = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+    procedure_source_url: str = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    procedure_has_drift_alert: bool = False,
 ) -> ThreadingHTTPServer:
     class _MockLawHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -1644,6 +1815,179 @@ def _start_offline_mock_server(
                         "status": "valid",
                         "download_url": template_download_url,
                         "docx_download_path": template_docx_path,
+                    },
+                )
+                return
+
+            if parsed.path == "/hs-codes":
+                params = urllib.parse.parse_qs(parsed.query)
+                as_of_val = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "code": "09012110",
+                                "code_formatted": "0901.21.10",
+                                "parent_code": "090121",
+                                "level": 8,
+                                "chapter": "09",
+                                "description_vi": "Cà phê rang, chưa khử chất cafein, chưa xay",
+                                "description_en": "Coffee, roasted, not decaffeinated, unground",
+                                "unit_vi": "kg",
+                                "unit_en": "kg",
+                                "source_doc_uri": "vn/nd/2023/26-nd-cp",
+                                "source_url": hs_source_url,
+                                "valid_range": ["2023-07-15", None],
+                                "updated_at": "2026-01-01T00:00:00Z",
+                                "mfn_rate_pct": 15,
+                                "mfn_rate_text": "15%",
+                                "best_fta_regime": "EVFTA",
+                                "best_fta_rate_pct": 0,
+                                "best_fta_rate_text": "0%",
+                                "best_fta_co_form": "REX",
+                            }
+                        ],
+                        "total": 1,
+                        "as_of": as_of_val,
+                    },
+                )
+                return
+
+            if parsed.path.startswith("/hs-codes/"):
+                params = urllib.parse.parse_qs(parsed.query)
+                hs_code = urllib.parse.unquote(parsed.path.removeprefix("/hs-codes/"))
+                as_of_val = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "code": hs_code,
+                        "code_formatted": "0901.21.10",
+                        "parent_code": "090121",
+                        "level": 8,
+                        "chapter": hs_code[:2],
+                        "description_vi": "Cà phê rang, chưa khử chất cafein, chưa xay",
+                        "description_en": "Coffee, roasted, not decaffeinated, unground",
+                        "unit_vi": "kg",
+                        "unit_en": "kg",
+                        "source_doc_uri": "vn/nd/2023/26-nd-cp",
+                        "source_url": hs_source_url,
+                        "valid_range": ["2023-07-15", None],
+                        "updated_at": "2026-01-01T00:00:00Z",
+                        "mfn_rate_pct": 15,
+                        "mfn_rate_text": "15%",
+                        "best_fta_regime": "EVFTA",
+                        "best_fta_rate_pct": 0,
+                        "best_fta_rate_text": "0%",
+                        "best_fta_co_form": "REX",
+                        "breadcrumb": [],
+                        "children": [],
+                        "rates": [],
+                        "best_preferential_rate": None,
+                        "as_of": as_of_val,
+                    },
+                )
+                return
+
+            if parsed.path == "/procedures":
+                params = urllib.parse.parse_qs(parsed.query)
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "01950000-0000-7000-8000-000000000901",
+                                "dvcqg_id": "2002043",
+                                "procedure_code": "2.002043.H26",
+                                "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                                "name": "Đăng ký thành lập doanh nghiệp tư nhân",
+                                "formality_type": "public_service",
+                                "state": "published",
+                                "decision_number": "1234/QĐ-BTC",
+                                "decision_date": "2025-01-15",
+                                "publication_date": "2025-01-20",
+                                "promulgating_agency_code": "G12",
+                                "promulgating_agency_name": "Bộ Tài chính",
+                                "executing_agencies": "Sở Tài chính",
+                                "is_ministry": False,
+                                "is_province": True,
+                                "is_ward": False,
+                                "is_other_agency": False,
+                                "is_full_process": True,
+                                "is_non_territorial": False,
+                                "is_offline_only": False,
+                                "categories": ["Đăng ký doanh nghiệp"],
+                                "source_url": procedure_source_url,
+                                "source_updated_at": "2026-01-01T00:00:00Z",
+                                "legal_basis_count": 1,
+                                "linked_legal_basis_count": 1,
+                                "has_drift_alert": procedure_has_drift_alert,
+                            }
+                        ],
+                        "pagination": {
+                            "page": 1,
+                            "page_size": 2,
+                            "total_items": 1,
+                            "total_pages": 1,
+                        },
+                        "filters": {
+                            "q": (params.get("q") or [None])[0],
+                            "level": None,
+                            "agency_code": None,
+                            "category": None,
+                            "full_process": None,
+                        },
+                    },
+                )
+                return
+
+            if parsed.path.startswith("/procedures/"):
+                params = urllib.parse.parse_qs(parsed.query)
+                code_or_slug = urllib.parse.unquote(
+                    parsed.path.removeprefix("/procedures/")
+                )
+                as_of_val = (params.get("as_of_date") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "id": "01950000-0000-7000-8000-000000000901",
+                        "dvcqg_id": "2002043",
+                        "procedure_code": "2.002043.H26",
+                        "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                        "name": f"Thủ tục hành chính ({code_or_slug})",
+                        "formality_type": "public_service",
+                        "state": "published",
+                        "decision_number": "1234/QĐ-BTC",
+                        "decision_date": "2025-01-15",
+                        "publication_date": "2025-01-20",
+                        "promulgating_agency_code": "G12",
+                        "promulgating_agency_name": "Bộ Tài chính",
+                        "executing_agencies": "Sở Tài chính",
+                        "is_ministry": False,
+                        "is_province": True,
+                        "is_ward": False,
+                        "is_other_agency": False,
+                        "is_full_process": True,
+                        "is_non_territorial": False,
+                        "is_offline_only": False,
+                        "categories": ["Đăng ký doanh nghiệp"],
+                        "source_url": procedure_source_url,
+                        "source_updated_at": "2026-01-01T00:00:00Z",
+                        "legal_basis_count": 1,
+                        "linked_legal_basis_count": 1,
+                        "has_drift_alert": procedure_has_drift_alert,
+                        "executing_agencies_details": [],
+                        "categories_details": [],
+                        "subject_types": [],
+                        "results": [],
+                        "execution_methods": [],
+                        "execution_steps": [],
+                        "execution_cases": [],
+                        "requirements_and_conditions": None,
+                        "legal_bases": [],
+                        "attachments": [],
+                        "as_of_date": as_of_val,
+                        "content_sha256": "0" * 64,
                     },
                 )
                 return
@@ -1835,7 +2179,7 @@ async def _run_live(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Microsoft AutoGen v0.4+ 20-tool multi-agent integration template for dos-law."
+        description="Microsoft AutoGen v0.4+ 22-tool multi-agent integration template for dos-law."
     )
     parser.add_argument(
         "--offline",
@@ -1920,12 +2264,15 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"VBHN separated: {len(result.vbhn_references)} | "
         f"Precedents: {len(result.precedent_references)} | "
-        f"Templates: {len(result.template_references)}"
+        f"Templates: {len(result.template_references)} | "
+        f"HS tariffs: {len(result.hs_tariff_references)} | "
+        f"Procedures: {len(result.procedure_references)}"
     )
     print(
         f"Paid tools blocked in Free mode: {result.paid_tool_blocked} | "
         f"Subscribe approval blocked: {result.subscribe_approval_blocked}"
     )
+    print(f"Disclaimer: {result.disclaimer}")
     print(f"Answer: {result.answer}")
     return 0
 

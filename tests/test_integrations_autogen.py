@@ -1,4 +1,4 @@
-"""Unit tests for Microsoft AutoGen v0.4+ 18-tool multi-agent integration template."""
+"""Unit tests for Microsoft AutoGen v0.4+ 22-tool multi-agent integration template."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def _fake_framework_modules(
 
 
 class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_canonical_18_tools_and_filters_match_mcp_tools_json(self) -> None:
+    async def test_canonical_22_tools_and_filters_match_mcp_tools_json(self) -> None:
         mcp_spec = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
         canonical_names = [t["name"] for t in mcp_spec["tools"]]
         self.assertEqual(len(canonical_names), 22)
@@ -96,7 +96,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         client = AsyncDosLawClient("dos_sk_autogen_test", transport=transport)
 
-        # Free mode: exact canonical Free count from dos_law (13 Free tools)
+        # Free mode: exact canonical Free count from dos_law (17 Free tools)
         free_tools, backend = integration_autogen.build_autogen_law_tools(
             client, include_paid=False, prefer_autogen=False
         )
@@ -106,6 +106,13 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("AutoGenLawTool", backend)
         self.assertEqual(len(free_tools), 17)
         self.assertEqual([t.name for t in free_tools], expected_free)
+        for new_free_name in (
+            "search_hs_codes",
+            "get_hs_tariff",
+            "search_procedures",
+            "get_procedure",
+        ):
+            self.assertIn(new_free_name, [t.name for t in free_tools])
         for paid_name in (
             "check_obligations",
             "assess_regulatory_impact",
@@ -115,21 +122,21 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertNotIn(paid_name, [t.name for t in free_tools])
 
-        # Read-only mode: 17 tools (excludes mutating subscribe_changes)
+        # Read-only mode: 21 tools (excludes mutating subscribe_changes)
         ro_tools, _ = integration_autogen.build_autogen_law_tools(
             client, include_paid=True, read_only_only=True, prefer_autogen=False
         )
         self.assertEqual(len(ro_tools), 21)
         self.assertNotIn("subscribe_changes", [t.name for t in ro_tools])
 
-        # Full mode: all 18 canonical MCP tools matching mcp/tools.json exactly
+        # Full mode: all 22 canonical MCP tools matching mcp/tools.json exactly
         toolkit = integration_autogen.build_autogen_law_toolkit(
             client, include_paid=True, prefer_autogen=False
         )
         self.assertEqual(len(toolkit), 22)
         self.assertEqual([t.name for t in toolkit], canonical_names)
 
-        # Role tool union covers all 18 canonical MCP tools
+        # Role tool union covers all 22 canonical MCP tools
         role_union = (
             set(integration_autogen.RESEARCHER_TOOLS)
             | set(integration_autogen.CITATION_VERIFIER_TOOLS)
@@ -434,12 +441,26 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result.template_references[0]["id"], "curated:hop-dong-lao-dong"
         )
+        self.assertEqual(len(result.hs_tariff_references), 1)
+        self.assertEqual(result.hs_tariff_references[0]["code"], "09012110")
+        self.assertEqual(len(result.procedure_references), 1)
+        self.assertTrue(
+            result.procedure_references[0]["source_url"].startswith(
+                "https://dichvucong.gov.vn/"
+            )
+        )
+        self.assertEqual(
+            result.disclaimer,
+            integration_autogen.NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+        )
         self.assertEqual(
             [m.sender for m in result.handoff_transcript],
             ["ResearcherAgent", "CitationVerifierAgent", "RiskAndTemplateAuditorAgent"],
         )
         serialized = result.to_dict()
         self.assertEqual(serialized["termination_signal"], "APPROVE")
+        self.assertEqual(len(serialized["hs_tariff_references"]), 1)
+        self.assertEqual(len(serialized["procedure_references"]), 1)
 
     async def test_fail_closed_hold_on_insufficient_evidence_vbhn_only_and_expired(self) -> None:
         # 1. insufficient_evidence -> HOLD
@@ -611,6 +632,46 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
             bad_tpl.shutdown()
             bad_tpl.server_close()
 
+        # Untrusted DVCQG procedure host -> REFUSE
+        bad_proc = integration_autogen._start_offline_mock_server(
+            procedure_source_url="https://dichvucong.gov.vn.evil.example/tthc/2.002043.H26"
+        )
+        try:
+            port = bad_proc.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_autogen.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                res = await integration_autogen.run_autogen_legal_team(
+                    client, mode="offline", include_paid=False
+                )
+                self.assertEqual(res.termination_signal, "REFUSE")
+                self.assertTrue(res.abstained)
+        finally:
+            bad_proc.shutdown()
+            bad_proc.server_close()
+
+        # Unsafe HS tariff source URL -> REFUSE
+        bad_hs = integration_autogen._start_offline_mock_server(
+            hs_source_url="http://evil.example/hs"
+        )
+        try:
+            port = bad_hs.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_autogen.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                res = await integration_autogen.run_autogen_legal_team(
+                    client, mode="offline", include_paid=False
+                )
+                self.assertEqual(res.termination_signal, "REFUSE")
+                self.assertTrue(res.abstained)
+        finally:
+            bad_hs.shutdown()
+            bad_hs.server_close()
+
     def test_host_template_and_safety_guard_helpers(self) -> None:
         # Official hosts accepted
         for ok_url in (
@@ -664,6 +725,40 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             integration_autogen.validate_template_reference(
                 "curated:../etc/passwd",
+            )
+
+        # HS & DVCQG TTHC provenance validators
+        valid_hs = integration_autogen.validate_hs_tariff_record(
+            {
+                "code": "09012110",
+                "source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+            }
+        )
+        self.assertEqual(valid_hs["code"], "09012110")
+        with self.assertRaises(ValueError):
+            integration_autogen.validate_hs_tariff_record({"code": "INVALID"})
+        with self.assertRaises(ValueError):
+            integration_autogen.validate_hs_tariff_record(
+                {"code": "09012110", "source_url": "http://vbpl.vn/doc"}
+            )
+
+        valid_proc = integration_autogen.validate_procedure_record(
+            {
+                "procedure_code": "2.002043.H26",
+                "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html",
+            }
+        )
+        self.assertEqual(valid_proc["procedure_code"], "2.002043.H26")
+        with self.assertRaises(ValueError):
+            integration_autogen.validate_procedure_source_url(
+                "https://dichvucong.gov.vn.evil.example/dvc"
+            )
+        with self.assertRaises(ValueError):
+            integration_autogen.validate_procedure_record(
+                {
+                    "procedure_code": "../bad",
+                    "source_url": "https://dichvucong.gov.vn/p/home/dvc.html",
+                }
             )
 
         # assert_team_result_safe blocks VBHN inside APPROVE
@@ -730,6 +825,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("AutoGen Tools (22):", proc_offline.stdout)
         self.assertIn("Termination: APPROVE", proc_offline.stdout)
         self.assertIn("Subscribe approval blocked: True", proc_offline.stdout)
+        self.assertIn("Disclaimer:", proc_offline.stdout)
 
         proc_env = subprocess.run(
             [sys.executable, "-W", "error", str(script)],
