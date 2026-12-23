@@ -410,8 +410,9 @@ export function createWordAddinApiClient({
       if (Number.isInteger(params.page) && params.page >= 1) {
         query.page = params.page;
       }
-      if (Number.isInteger(params.limit) && params.limit >= 1 && params.limit <= 50) {
-        query.limit = params.limit;
+      const pageSize = params.pageSize ?? params.page_size ?? params.limit;
+      if (Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 50) {
+        query.page_size = pageSize;
       }
 
       const data = await requestJson("GET", "/procedures", { query });

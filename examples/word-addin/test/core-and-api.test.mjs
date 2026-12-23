@@ -241,6 +241,35 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, []);
   });
 
+  it("handles NFC normalization for NFD text, 'pháp luật'/'Luật sư'/'điều kiện' titles, 5-digit QĐ, en-dash/asymmetric branch MST, and slash-address guard", () => {
+    const text = [
+      "Điều 14 Luật Ban hành văn bản quy phạm pháp luật số 80/2015/QH13.",
+      "Điều 5 Luật Luật sư số 65/2006/QH11.",
+      "Điều 7 Nghị định quy định điều kiện kinh doanh số 96/2016/NĐ-CP.",
+      "Quyết định 12345/QĐ-CT.",
+      "MST: 0101234567–001, 0101234567 -002. MST: 0312345678 - 123/45 Lê Lợi.",
+    ]
+      .join(" ")
+      .normalize("NFD");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["80/2015/QH13", "Điều 14"],
+        ["65/2006/QH11", "Điều 5"],
+        ["96/2016/NĐ-CP", "Điều 7"],
+        ["12345/QĐ-CT", null],
+      ]
+    );
+    assert.deepEqual(extracted.taxCodes, [
+      "0101234567-001",
+      "0101234567-002",
+      "0312345678",
+    ]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, []);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
@@ -569,6 +598,18 @@ describe("Loopback HTTP API Client Tests", () => {
       procRes.sanitized_source_url,
       "https://dichvucong.gov.vn/p/home/dvc.html"
     );
+
+    // Verify searchProcedures sends OpenAPI canonical `page_size` and never `limit`
+    const procSearchRes = await client.searchProcedures({
+      q: "1.000123",
+      pageSize: 10,
+    });
+    assert.equal(procSearchRes.items[0].procedure_code, "1.000123");
+    const procSearchReq = recordedRequests.find(
+      (r) => r.path === "/v1/law/procedures" && r.query.q === "1.000123"
+    );
+    assert.equal(procSearchReq?.query?.page_size, "10");
+    assert.equal(procSearchReq?.query?.limit, undefined);
 
     const scan = await client.scanContractSelection(
       "Theo Văn bản hợp nhất 05/2024/VBHN-VPQH (vn/vbhn/2024/05-2024-vbhn-vpqh), MST 0101234567, mã thủ tục 1.000123.",

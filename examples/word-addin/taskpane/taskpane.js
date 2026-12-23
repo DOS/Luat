@@ -984,7 +984,7 @@ function initTaskpane() {
       const data = await getClient().searchProcedures({
         q: query,
         level: level || undefined,
-        limit: 10,
+        pageSize: 10,
       });
       if (seq !== activeRequestSeq) return;
       for (const card of buildProceduresCards(doc, data, { lang: currentLang })) {
