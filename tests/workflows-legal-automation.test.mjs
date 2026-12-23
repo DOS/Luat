@@ -1217,13 +1217,19 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
     assert.ok(auditNode?.parameters?.jsCode);
     assert.ok(String(respNode?.parameters?.options?.responseCode).includes("$json.ok"));
 
-    // 1. Valid detail mode
+    // 1. Valid detail mode (string and numeric 1.00012 -> 1.000120)
     const [detRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: { json: { body: { code_or_slug: "1.000123", as_of_date: "2026-01-01" } } },
     });
     assert.equal(detRes.json.valid_input, true);
     assert.equal(detRes.json.mode, "detail");
     assert.equal(detRes.json.code_or_slug, "1.000123");
+
+    const [numDetRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: 1.00012 } } },
+    });
+    assert.equal(numDetRes.json.valid_input, true);
+    assert.equal(numDetRes.json.code_or_slug, "1.000120");
 
     // 2. Reject path traversal & invalid calendar date & invalid level
     const [badCode] = await runN8nCodeNode(valNode.parameters.jsCode, {
@@ -1393,15 +1399,16 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
       async (req, res) => {
         const url = new URL(req.url, "http://127.0.0.1");
         assert.equal(req.headers.authorization, `Bearer ${apiKey}`);
-        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.000123") {
+        if (req.method === "GET" && (url.pathname === "/v1/law/procedures/1.000123" || url.pathname === "/v1/law/procedures/1.000120")) {
+          const matchedCode = url.pathname.split("/").pop();
           res.writeHead(200, { "content-type": "application/json" });
           res.end(
             JSON.stringify({
-              procedure_code: "1.000123",
+              procedure_code: matchedCode,
               name: "Đăng ký doanh nghiệp",
               as_of_date: "2026-01-01",
               has_drift_alert: true,
-              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+              source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${matchedCode}`,
               legal_bases: [
                 {
                   doc_number: "01/2021/NĐ-CP",
@@ -1499,7 +1506,7 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
         assert.equal(badDate.ok, false);
         assert.equal(badDate.code, "INVALID_AS_OF_DATE");
 
-        // 4. Rejects malformed HTTP 200 {} fail-closed
+        // 4. Rejects malformed HTTP 200 {} fail-closed & pads numeric 1.00012 -> 1.000120
         const malformed = await runZapierCodeStep(code, {
           api_key: apiKey,
           api_base_url: `${origin}/v1/law`,
@@ -1508,6 +1515,15 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
         });
         assert.equal(malformed.ok, false);
         assert.equal(malformed.code, "UPSTREAM_MALFORMED_RESPONSE");
+
+        const numDet = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: 1.00012,
+        });
+        assert.equal(numDet.ok, true);
+        assert.equal(numDet.procedure_code, "1.000120");
       }
     );
   });

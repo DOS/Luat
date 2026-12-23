@@ -205,12 +205,22 @@ output = (async function main() {
     asOfDate = d;
   }
 
-  const rawCode =
+  const rawCodeVal =
     data.code_or_slug !== undefined && data.code_or_slug !== null
-      ? String(data.code_or_slug).trim()
-      : data.procedure_code !== undefined && data.procedure_code !== null
-        ? String(data.procedure_code).trim()
-        : '';
+      ? data.code_or_slug
+      : data.procedure_code;
+  let rawCode = '';
+  if (typeof rawCodeVal === 'number') {
+    if (!Number.isFinite(rawCodeVal) || rawCodeVal <= 0 || Number.isInteger(rawCodeVal) || rawCodeVal >= 100) {
+      return makeErrorResult(
+        'INVALID_PROCEDURE_CODE',
+        'Numeric code_or_slug is invalid; pass a string code such as "1.000120".'
+      );
+    }
+    rawCode = rawCodeVal.toFixed(6);
+  } else if (rawCodeVal !== undefined && rawCodeVal !== null) {
+    rawCode = String(rawCodeVal).trim();
+  }
 
   if (rawCode) {
     if (CONTROL_RE.test(rawCode) || !CODE_OR_SLUG_RE.test(rawCode)) {

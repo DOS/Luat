@@ -3116,7 +3116,13 @@ export async function traCuuThuTucHanhChinh({
   }
 
   const top = safeItems[0];
-  const anyDrift = safeItems.some((it) => it.hasDriftAlert);
+  const driftedItems = safeItems.filter((it) => it.hasDriftAlert);
+  const anyDrift = driftedItems.length > 0;
+  const driftedCodes = driftedItems
+    .slice(0, 5)
+    .map((it) => it.procedureCode)
+    .filter(Boolean)
+    .join(", ");
   const summaryLines = safeItems.slice(0, 5).map(
     (it, idx) =>
       `[${idx + 1}] ${it.procedureCode} — ${it.name}` +
@@ -3130,15 +3136,17 @@ export async function traCuuThuTucHanhChinh({
     status: apiRes.status,
     procedureCode: top.procedureCode,
     name: top.name,
-    hasDriftAlert: top.hasDriftAlert,
+    hasDriftAlert: anyDrift,
     anyDriftAlert: anyDrift,
+    driftCount: driftedItems.length,
     sourceUrl: top.sourceUrl,
-    statusVi: top.hasDriftAlert
-      ? `CẢNH BÁO BIẾN ĐỘNG (${safeItems.length} TTHC)`
+    statusVi: anyDrift
+      ? `CẢNH BÁO BIẾN ĐỘNG (${driftedItems.length}/${safeItems.length} TTHC)`
       : `Ổn định (${safeItems.length} TTHC)`,
     notes: escapeSpreadsheetFormula(
       sanitizeSecrets(
-        `${top.name} | ${top.linkedLegalBasisCount}/${top.legalBasisCount} VBQPPL`,
+        `${top.name} | ${top.linkedLegalBasisCount}/${top.legalBasisCount} VBQPPL` +
+          (driftedCodes ? ` | Drift: ${driftedCodes}` : ""),
         [apiKey]
       )
     ),

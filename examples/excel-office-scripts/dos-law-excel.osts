@@ -2283,11 +2283,19 @@ async function traCuuThuTucHanhChinh(
   const top = (rawItems[0] as Record<string, unknown>) || {};
   const topCode = String(top.procedure_code ?? "");
   const topName = String(top.name ?? "");
-  const topDrift = Boolean(top.has_drift_alert);
+  const driftedItems = (rawItems as Record<string, unknown>[]).filter((it) =>
+    Boolean(it && it.has_drift_alert)
+  );
+  const driftedCodes = driftedItems
+    .slice(0, 5)
+    .map((it) => String(it.procedure_code ?? ""))
+    .filter(Boolean)
+    .join(", ");
   const topUrl = sanitizeDvcqgSourceUrl_(String(top.source_url ?? ""));
-  const statusVi = topDrift
-    ? `CẢNH BÁO BIẾN ĐỘNG (${rawItems.length} TTHC)`
-    : `Ổn định (${rawItems.length} TTHC)`;
+  const statusVi =
+    driftedItems.length > 0
+      ? `CẢNH BÁO BIẾN ĐỘNG (${driftedItems.length}/${rawItems.length} TTHC)`
+      : `Ổn định (${rawItems.length} TTHC)`;
   const summaryLines = (rawItems as Record<string, unknown>[]).slice(0, 5).map(
     (it, idx) =>
       `[${idx + 1}] ${String(it.procedure_code ?? "")} — ${String(it.name ?? "")}` +
@@ -2302,7 +2310,12 @@ async function traCuuThuTucHanhChinh(
     statusVi: escapeSpreadsheetFormula_(statusVi),
     validRangeText: `${String(top.linked_legal_basis_count ?? 0)}/${String(top.legal_basis_count ?? 0)} VBQPPL`,
     officialUrl: escapeSpreadsheetFormula_(topUrl),
-    notes: escapeSpreadsheetFormula_(sanitizeSecrets_(topName, apiKey)),
+    notes: escapeSpreadsheetFormula_(
+      sanitizeSecrets_(
+        driftedCodes ? `${topName} | Drift: ${driftedCodes}` : topName,
+        apiKey
+      )
+    ),
     summary: escapeSpreadsheetFormula_(sanitizeSecrets_(summaryLines.join("\n"), apiKey)),
   };
 }
@@ -2497,6 +2510,16 @@ async function lookupProceduresBatch(
     };
   }
 
+  const tthcDatePool = initialInputPool.filter((i) => i !== tthcInputCol);
+  const tthcDateCol = findColumnIndexFromPool_(ctx.headers, tthcDatePool, [
+    "ngay tra cuu",
+    "ngay hieu luc",
+    "as_of_date",
+    "as_of",
+    "date",
+    "ngay",
+  ]);
+
   const cols = resolveBatchColumns_(ctx);
   const rawValues = ctx.sheet
     .getRangeByIndexes(ctx.startRowIndex, ctx.startColIndex, ctx.rows.length, ctx.headers.length)
@@ -2523,7 +2546,9 @@ async function lookupProceduresBatch(
       inputText = rawCellVal.toFixed(6);
     }
     const rowDate =
-      cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() || defaultAsOfDate : defaultAsOfDate;
+      tthcDateCol >= 0
+        ? String(row[tthcDateCol] ?? "").trim() || defaultAsOfDate
+        : defaultAsOfDate;
 
     if (!inputText) {
       for (let i = 0; i < 5; i += 1) {

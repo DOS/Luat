@@ -1327,8 +1327,19 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
                 has_drift_alert: false,
                 source_url: "https://dichvucong.gov.vn/p/home/1.000123",
               },
+              {
+                procedure_code: "1.000456",
+                slug: "thay-doi-noi-dung-dang-ky-doanh-nghiep",
+                name: "Thay đổi nội dung đăng ký doanh nghiệp",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                is_full_process: true,
+                legal_basis_count: 2,
+                linked_legal_basis_count: 2,
+                has_drift_alert: true,
+                source_url: "https://dichvucong.gov.vn/p/home/1.000456",
+              },
             ],
-            pagination: { page: 1, page_size: 10, total_items: 1, total_pages: 1 },
+            pagination: { page: 1, page_size: 10, total_items: 2, total_pages: 1 },
           })
         );
         return;
@@ -1346,6 +1357,10 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
       });
       assert.equal(searchRes.ok, true);
       assert.equal(searchRes.procedureCode, "1.000123");
+      assert.equal(searchRes.hasDriftAlert, true);
+      assert.equal(searchRes.driftCount, 1);
+      assert.equal(searchRes.statusVi, "CẢNH BÁO BIẾN ĐỘNG (1/2 TTHC)");
+      assert.ok(searchRes.notes.includes("1.000456"));
       assert.equal(searchRes.sourceUrl, "https://dichvucong.gov.vn/p/home/1.000123");
       assert.equal(searchRes.disclaimer, NON_ADVICE_DISCLAIMER);
 
@@ -1485,5 +1500,17 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
     assert.equal(emptyRes.ok, true);
     assert.equal(emptyRes.processedRows, 0);
     assert.equal(emptyWb.grid[0].length, 2);
+
+    // Date column first: ["Ngày tra cứu", "Mã TTHC"] must resolve date from column 0, not drop it
+    const dateFirstWb = makeMockWorkbook(
+      ["Ngày tra cứu", "Mã TTHC"],
+      [["2025-07-01", "1.000120"]]
+    );
+    const dateFirstRes = await sandbox.main(dateFirstWb.workbook, "runtime-key-123", "procedures_batch", "", "");
+    assert.equal(dateFirstRes.ok, true);
+    assert.ok(
+      requestedUrls[requestedUrls.length - 1].includes("as_of_date=2025-07-01"),
+      `Expected row as_of_date=2025-07-01 from col 0, got ${requestedUrls[requestedUrls.length - 1]}`
+    );
   });
 });
