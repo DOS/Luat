@@ -275,6 +275,111 @@ class _MockDosLawApi:
                         )
                     return
 
+                if parsed.path == "/v1/law/hs-codes" and method == "GET":
+                    self._send_json(
+                        200,
+                        {
+                            "items": [
+                                {
+                                    "code": "84713020",
+                                    "chapter": "84",
+                                    "level": 8,
+                                    "description_vi": "Máy tính xách tay",
+                                    "description_en": "Laptops including notebooks",
+                                    "mfn_rate_pct": 0,
+                                    "best_fta_regime": "EVFTA",
+                                    "best_fta_rate_pct": 0,
+                                    "source_url": "https://customs.gov.vn/tariff/84713020",
+                                }
+                            ],
+                            "total": 1,
+                            "page": 1,
+                            "limit": 20,
+                        },
+                    )
+                    return
+
+                if parsed.path == "/v1/law/hs-codes/calculate" and method == "POST":
+                    if parent.risk_status_override is not None:
+                        self._send_json(
+                            parent.risk_status_override,
+                            {
+                                "error": {
+                                    "code": "UPSTREAM_ERR",
+                                    "message": f"Failed with Bearer {TEST_API_KEY} and {TEST_API_KEY}",
+                                }
+                            },
+                        )
+                        return
+                    body_json = json.loads(raw_body.decode("utf-8"))
+                    currency = body_json.get("currency", "VND")
+                    cif_val = body_json["cif_value"]
+                    cif_value_vnd = (
+                        cif_val * body_json.get("exchange_rate_vnd", 25000)
+                        if currency == "USD"
+                        else cif_val
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "hs_code": body_json["hs_code"],
+                            "regime": body_json.get("regime", "MFN"),
+                            "currency": currency,
+                            "cif_value": cif_val,
+                            "cif_value_vnd": cif_value_vnd,
+                            "import_duty_rate_pct": 0 if body_json.get("regime") == "EVFTA" else 5,
+                            "total_tax_vnd": int(cif_value_vnd * 0.1),
+                        },
+                    )
+                    return
+
+                if parsed.path == "/v1/law/procedures" and method == "GET":
+                    self._send_json(
+                        200,
+                        {
+                            "items": [
+                                {
+                                    "id": "proc-1",
+                                    "dvcqg_id": "2002043",
+                                    "procedure_code": "2.002043",
+                                    "slug": "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                                    "name": "Đăng ký thành lập công ty cổ phần",
+                                    "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                                },
+                                {
+                                    "id": "proc-2",
+                                    "dvcqg_id": "2002044",
+                                    "procedure_code": "2.002044",
+                                    "slug": "2-002044-spoofed",
+                                    "name": "Thủ tục URL giả mạo",
+                                    "source_url": "https://evil.example/fake",
+                                },
+                            ],
+                            "pagination": {"page": 1, "page_size": 20, "total_items": 2, "total_pages": 1},
+                        },
+                    )
+                    return
+
+                if parsed.path.startswith("/v1/law/procedures/") and method == "GET":
+                    code_or_slug = urllib.parse.unquote(parsed.path[len("/v1/law/procedures/") :])
+                    is_spoofed = code_or_slug == "2.002044"
+                    self._send_json(
+                        200,
+                        {
+                            "id": "proc-1",
+                            "dvcqg_id": "2002043",
+                            "procedure_code": "2.002044" if is_spoofed else "2.002043",
+                            "slug": code_or_slug,
+                            "name": "Đăng ký thành lập công ty cổ phần",
+                            "source_url": (
+                                "http://dichvucong.gov.vn/insecure"
+                                if is_spoofed
+                                else "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+                            ),
+                        },
+                    )
+                    return
+
                 self._send_json(404, {"error": {"code": "NOT_FOUND", "message": "Mock 404"}})
 
             def do_GET(self) -> None:  # noqa: N802
@@ -733,6 +838,10 @@ class TestFastApiStarter(unittest.TestCase):
             "get_template",
             "download_template_docx",
             "check_risk",
+            "search_hs_codes",
+            "calculate_hs_tariff",
+            "search_procedures",
+            "get_procedure",
             "legal_watch_webhook",
         }
         self.assertTrue(expected_funcs.issubset(func_names))
@@ -752,6 +861,201 @@ class TestFastApiStarter(unittest.TestCase):
         non_ascii = sanitize_docx_filename("hợp đồng.docx", fallback_slug="hdld-mau")
         non_ascii.encode("ascii")
         self.assertTrue(non_ascii.endswith(".docx"))
+
+    def test_hs_codes_search_and_calculate_pre_http_validation_and_disclaimers(self) -> None:
+        bad_chapter = handle_request(
+            "GET", "/api/law/hs-codes", {"chapter": "XX"}, {}, None, self.config
+        )
+        self.assertEqual(bad_chapter.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        bad_regime = handle_request(
+            "GET", "/api/law/hs-codes", {"regime": "FAKEFTA"}, {}, None, self.config
+        )
+        self.assertEqual(bad_regime.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        bad_hs = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "999", "cif_value": 1000000}),
+            self.config,
+        )
+        self.assertEqual(bad_hs.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        bad_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "84713020", "cif_value": -10}),
+            self.config,
+        )
+        self.assertEqual(bad_cif.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        missing_rate = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "84713020", "cif_value": 1000, "currency": "USD"}),
+            self.config,
+        )
+        self.assertEqual(missing_rate.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        # Unicode superscript digit '²' must return 400 (not 500)
+        unicode_page = handle_request(
+            "GET", "/api/law/hs-codes", {"page": "²"}, {}, None, self.config
+        )
+        self.assertEqual(unicode_page.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        # Huge JSON integer (10**400) and >4300-digit int must return 400 (not 500)
+        huge_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            '{"hs_code": "84713020", "cif_value": ' + ("1" + "0" * 400) + "}",
+            self.config,
+        )
+        self.assertEqual(huge_cif.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        over_4300_cif = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            '{"hs_code": "84713020", "cif_value": ' + ("9" * 5000) + "}",
+            self.config,
+        )
+        self.assertEqual(over_4300_cif.status, 400)
+        self.assertEqual(over_4300_cif.json_body()["error"]["code"], "INVALID_JSON")
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        over_4300_page = handle_request(
+            "GET", "/api/law/hs-codes", {"page": "9" * 5000}, {}, None, self.config
+        )
+        self.assertEqual(over_4300_page.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        # Non-string as_of must return 400 INVALID_DATE (not AttributeError 500)
+        non_str_as_of = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "84713020", "cif_value": 1000000, "as_of": 20260101}),
+            self.config,
+        )
+        self.assertEqual(non_str_as_of.status, 400)
+        self.assertEqual(non_str_as_of.json_body()["error"]["code"], "INVALID_DATE")
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        search_resp = handle_request(
+            "GET",
+            "/api/law/hs-codes",
+            {"q": "laptop", "chapter": "84", "regime": "EVFTA"},
+            {},
+            None,
+            self.config,
+        )
+        self.assertEqual(search_resp.status, 200)
+        self.assertEqual(search_resp.headers.get("X-Content-Type-Options"), "nosniff")
+        search_body = search_resp.json_body()
+        self.assertEqual(search_body["items"][0]["code"], "84713020")
+        self.assertIn("not constitute legal", search_body["disclaimer"]["en"].lower())
+        self.assertIn("không phải tư vấn pháp lý", search_body["disclaimer"]["vi"].lower())
+
+        calc_resp = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps(
+                {
+                    "hs_code": "8471.30.20",
+                    "cif_value": 1000,
+                    "currency": "USD",
+                    "exchange_rate_vnd": 25400,
+                    "regime": "EVFTA",
+                }
+            ),
+            self.config,
+        )
+        self.assertEqual(calc_resp.status, 200)
+        self.assertEqual(calc_resp.headers.get("Cache-Control"), "no-store")
+        calc_body = calc_resp.json_body()
+        self.assertEqual(calc_body["hs_code"], "84713020")
+        self.assertEqual(calc_body["cif_value_vnd"], 25400000)
+        self.assertIn("professional advice", calc_body["disclaimer"]["en"].lower())
+        self.assertIn("tư vấn chuyên môn", calc_body["disclaimer"]["vi"].lower())
+
+        # Secret redaction on upstream 503
+        self.mock_api.risk_status_override = 503
+        err_resp = handle_request(
+            "POST",
+            "/api/law/hs-codes/calculate",
+            {},
+            {},
+            json.dumps({"hs_code": "84713020", "cif_value": 1000000}),
+            self.config,
+        )
+        self.assertEqual(err_resp.status, 503)
+        self.assertNotIn(TEST_API_KEY, err_resp.body.decode("utf-8"))
+
+    def test_procedures_search_and_detail_dvcqg_allowlist_and_disclaimers(self) -> None:
+        traversal = handle_request(
+            "GET", "/api/law/procedures/..%2Fetc%2Fpasswd", {}, {}, None, self.config
+        )
+        self.assertEqual(traversal.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        bad_level = handle_request(
+            "GET", "/api/law/procedures", {"level": "invalid"}, {}, None, self.config
+        )
+        self.assertEqual(bad_level.status, 400)
+        self.assertEqual(len(self.mock_api.requests), 0)
+
+        list_resp = handle_request(
+            "GET",
+            "/api/law/procedures",
+            {"q": "cong ty", "level": "province", "full_process": "true"},
+            {},
+            None,
+            self.config,
+        )
+        self.assertEqual(list_resp.status, 200)
+        self.assertEqual(list_resp.headers.get("X-Content-Type-Options"), "nosniff")
+        list_body = list_resp.json_body()
+        self.assertTrue(list_body["items"][0]["source_url"].startswith("https://dichvucong.gov.vn/"))
+        self.assertTrue(list_body["items"][0]["dvcqg_url_verified"])
+        self.assertIsNone(list_body["items"][1]["source_url"])
+        self.assertFalse(list_body["items"][1]["dvcqg_url_verified"])
+        self.assertIn("https://dichvucong.gov.vn/", list_body["disclaimer"]["en"])
+        self.assertIn("https://dichvucong.gov.vn/", list_body["disclaimer"]["vi"])
+
+        detail_resp = handle_request(
+            "GET", "/api/law/procedures/2.002043", {"as_of_date": "2026-01-15"}, {}, None, self.config
+        )
+        self.assertEqual(detail_resp.status, 200)
+        detail_body = detail_resp.json_body()
+        self.assertEqual(detail_body["procedure_code"], "2.002043")
+        self.assertTrue(detail_body["dvcqg_url_verified"])
+
+        spoofed_resp = handle_request(
+            "GET", "/api/law/procedures/2.002044", {}, {}, None, self.config
+        )
+        self.assertEqual(spoofed_resp.status, 200)
+        spoofed_body = spoofed_resp.json_body()
+        self.assertIsNone(spoofed_body["source_url"])
+        self.assertFalse(spoofed_body["dvcqg_url_verified"])
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -35,9 +36,11 @@ from app_core import (  # noqa: E402
     CATALOG_DEGRADED_WARNING,
     DEFAULT_MAX_REQUEST_BYTES,
     DEFAULT_MAX_WEBHOOK_BYTES,
+    HS_TARIFF_DISCLAIMER,
     HTML_CSP,
     STARTER_VERSION,
     SsrfGuardError,
+    TTHC_PROCEDURE_DISCLAIMER,
     UpstreamResponseTooLargeError,
     VBHN_EDITORIAL_BADGE,
     VBHN_EDITORIAL_NOTICE,
@@ -45,8 +48,11 @@ from app_core import (  # noqa: E402
     _annotate_template_item,
     _annotate_vbhn_item,
     _base_security_headers,
+    _is_valid_finite_number,
     _parse_truthy_flag,
     _safe_transport,
+    _sanitize_hs_item,
+    _sanitize_procedure_item,
     _validate_optional_iso_date,
     redact_secrets,
     redact_text,
@@ -58,13 +64,22 @@ from dos_law import (  # noqa: E402
     AsyncDosLawClient,
     CATALOG_QUERY_MAX_LENGTH,
     DEFAULT_BASE_URL,
+    DVCQG_SOURCE_URL_PREFIX,
     DosLawApiError,
+    HS_CODE_LEVELS,
+    HS_TARIFF_CURRENCIES,
+    HS_TARIFF_REGIMES,
     MIN_WEBHOOK_SECRET_LENGTH,
+    PROCEDURE_LEVELS,
     is_consolidated_legal_doc_ref,
     is_valid_canonical_uri,
     is_valid_curated_template_id,
+    is_valid_hs_chapter,
+    is_valid_hs_code,
+    is_valid_procedure_code_or_slug,
     is_valid_tax_code,
     is_valid_template_id,
+    normalize_hs_code_input,
     verify_webhook_signature,
 )
 
@@ -644,7 +659,7 @@ async def check_risk(request: Request) -> JSONResponse:
         )
     try:
         payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return _security_json(
             400, {"ok": False, "error": {"code": "INVALID_JSON", "message": "Invalid JSON body."}}
         )
@@ -690,6 +705,250 @@ async def check_risk(request: Request) -> JSONResponse:
         {"ok": True, "mode": mode, "tax_code": cleaned_tax_code, "result": result},
         no_store=True,
     )
+
+
+@router.get("/hs-codes")
+async def search_hs_codes(
+    request: Request,
+    q: str | None = Query(default=None),
+    chapter: str | None = Query(default=None),
+    level: int | None = Query(default=None),
+    regime: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1, le=200),
+    limit: int | None = Query(default=None, ge=1, le=50),
+) -> JSONResponse:
+    cleaned_q: str | None = None
+    if q is not None and q.strip():
+        trimmed = q.strip()
+        if len(trimmed) > 200:
+            return _security_json(
+                400, {"ok": False, "error": {"code": "INVALID_QUERY", "message": "Query parameter 'q' must be 1..200 characters."}}
+            )
+        cleaned_q = trimmed
+    cleaned_chapter: str | None = None
+    if chapter is not None and chapter.strip():
+        if not is_valid_hs_chapter(chapter.strip()):
+            return _security_json(
+                400, {"ok": False, "error": {"code": "INVALID_HS_CHAPTER", "message": "Invalid 2-digit HS chapter."}}
+            )
+        cleaned_chapter = chapter.strip()
+    if level is not None and level not in HS_CODE_LEVELS:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_HS_LEVEL", "message": "Level must be 2, 4, 6, or 8."}}
+        )
+    cleaned_regime: str | None = None
+    if regime is not None and regime.strip():
+        norm = regime.strip().upper()
+        if norm not in HS_TARIFF_REGIMES:
+            return _security_json(
+                400, {"ok": False, "error": {"code": "INVALID_TARIFF_REGIME", "message": "Unsupported HS tariff regime."}}
+            )
+        cleaned_regime = norm
+
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
+    try:
+        validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
+        result = await client.search_hs_codes(
+            q=cleaned_q,
+            chapter=cleaned_chapter,
+            level=level,
+            regime=cleaned_regime,
+            as_of=validated_as_of,
+            page=page,
+            limit=limit,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
+
+    raw_items = result.get("items") if isinstance(result, dict) else None
+    payload = dict(result) if isinstance(result, dict) else {}
+    payload["ok"] = True
+    payload["items"] = [
+        _sanitize_hs_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, dict)
+    ]
+    payload["disclaimer"] = HS_TARIFF_DISCLAIMER
+    return _security_json(200, payload)
+
+
+@router.post("/hs-codes/calculate")
+async def calculate_hs_tariff(request: Request) -> JSONResponse:
+    raw_body, body_err = await _read_bounded_body(
+        request, DEFAULT_MAX_REQUEST_BYTES, "PAYLOAD_TOO_LARGE"
+    )
+    if body_err is not None or raw_body is None:
+        return body_err or _security_json(
+            413, {"ok": False, "error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large."}}
+        )
+    try:
+        payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_JSON", "message": "Invalid JSON body."}}
+        )
+    if not isinstance(payload, dict):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_PAYLOAD", "message": "JSON object required."}}
+        )
+
+    raw_hs = payload.get("hs_code")
+    normalized_hs = (
+        normalize_hs_code_input(raw_hs.strip())
+        if isinstance(raw_hs, str) and raw_hs.strip()
+        else None
+    )
+    if not normalized_hs or not is_valid_hs_code(normalized_hs):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_HS_CODE", "message": "Invalid 2-, 4-, 6-, or 8-digit HS code."}}
+        )
+    cif_value = payload.get("cif_value")
+    if not _is_valid_finite_number(cif_value, min_val=0.0, max_val=1e15, strictly_positive=True):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_CIF_VALUE", "message": "cif_value must be a finite positive number <= 1e15."}}
+        )
+    raw_currency = payload.get("currency", "VND")
+    if not isinstance(raw_currency, str) or raw_currency.strip().upper() not in HS_TARIFF_CURRENCIES:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_CURRENCY", "message": "currency must be 'VND' or 'USD'."}}
+        )
+    currency = raw_currency.strip().upper()
+    exchange_rate_vnd = payload.get("exchange_rate_vnd")
+    if exchange_rate_vnd is not None and not _is_valid_finite_number(
+        exchange_rate_vnd, min_val=0.0, max_val=1e9, strictly_positive=True
+    ):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_EXCHANGE_RATE", "message": "exchange_rate_vnd must be a finite positive number <= 1e9."}}
+        )
+    if currency == "USD" and exchange_rate_vnd is None:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_EXCHANGE_RATE", "message": "exchange_rate_vnd is required when currency is 'USD'."}}
+        )
+    raw_regime = payload.get("regime", "MFN")
+    if not isinstance(raw_regime, str) or raw_regime.strip().upper() not in HS_TARIFF_REGIMES:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_TARIFF_REGIME", "message": "Unsupported HS tariff regime."}}
+        )
+    regime = raw_regime.strip().upper()
+
+    raw_as_of = payload.get("as_of")
+    if raw_as_of is not None and not isinstance(raw_as_of, str):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_DATE", "message": "as_of must be a valid YYYY-MM-DD string."}}
+        )
+
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
+    try:
+        validated_as_of = (
+            _validate_optional_iso_date(raw_as_of, field_name="as_of")
+            if isinstance(raw_as_of, str) and raw_as_of.strip()
+            else None
+        )
+        result = await client.calculate_hs_tariff(
+            hs_code=normalized_hs,
+            cif_value=cif_value,
+            currency=currency,
+            exchange_rate_vnd=exchange_rate_vnd,
+            regime=regime,
+            vat_rate_pct=payload.get("vat_rate_pct"),
+            sct_rate_pct=payload.get("sct_rate_pct"),
+            as_of=validated_as_of,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
+
+    out = dict(result) if isinstance(result, dict) else {"result": result}
+    out["ok"] = True
+    out["disclaimer"] = HS_TARIFF_DISCLAIMER
+    return _security_json(200, out, no_store=True)
+
+
+@router.get("/procedures")
+async def search_procedures(
+    request: Request,
+    q: str | None = Query(default=None),
+    level: str | None = Query(default=None),
+    agency_code: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    full_process: bool | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1, le=1000),
+    page_size: int | None = Query(default=None, ge=1, le=50),
+    limit: int | None = Query(default=None, ge=1, le=50),
+) -> JSONResponse:
+    cleaned_level = (level or "").strip() or None
+    if cleaned_level is not None and cleaned_level not in PROCEDURE_LEVELS:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_PROCEDURE_LEVEL", "message": "level must be ministry, province, or ward."}}
+        )
+    resolved_page_size = page_size if page_size is not None else limit
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
+    try:
+        result = await client.search_procedures(
+            q=(q or "").strip() or None,
+            level=cleaned_level,
+            agency_code=(agency_code or "").strip() or None,
+            category=(category or "").strip() or None,
+            full_process=full_process,
+            page=page,
+            page_size=resolved_page_size,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
+
+    raw_items = result.get("items") if isinstance(result, dict) else None
+    payload = dict(result) if isinstance(result, dict) else {}
+    payload["ok"] = True
+    payload["items"] = [
+        _sanitize_procedure_item(it)
+        for it in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(it, dict)
+    ]
+    payload["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
+    payload["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
+    return _security_json(200, payload)
+
+
+@router.get("/procedures/{code_or_slug}")
+async def get_procedure(
+    request: Request,
+    code_or_slug: str,
+    as_of_date: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
+) -> JSONResponse:
+    decoded = urllib.parse.unquote(code_or_slug).strip()
+    if not is_valid_procedure_code_or_slug(decoded):
+        return _security_json(
+            400,
+            {
+                "ok": False,
+                "error": {
+                    "code": "INVALID_PROCEDURE_CODE",
+                    "message": "Invalid ProcedureCodeOrSlug.",
+                },
+            },
+        )
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
+    try:
+        resolved_as_of = as_of_date if as_of_date is not None else as_of
+        validated_as_of = _validate_optional_iso_date(resolved_as_of, field_name="as_of_date")
+        detail = await client.get_procedure(decoded, as_of_date=validated_as_of)
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
+
+    out = _sanitize_procedure_item(detail) if isinstance(detail, dict) else {"procedure_code": decoded}
+    out["ok"] = True
+    out["dvcqg_allowlist_prefix"] = DVCQG_SOURCE_URL_PREFIX
+    out["disclaimer"] = TTHC_PROCEDURE_DISCLAIMER
+    return _security_json(200, out)
 
 
 @router.post("/webhooks/legal-watch")

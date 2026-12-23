@@ -1,7 +1,16 @@
 import type {
   CheckBusinessRiskRequest,
   CheckInvoiceVendorRiskRequest,
+  HsCodeLevel,
+  HsCodeSearchQuery,
+  HsTariffCalculateRequest,
+  HsTariffCurrency,
+  HsTariffRegime,
   InvoiceType,
+  ProcedureDetail,
+  ProcedureLevel,
+  ProcedureSummary,
+  SearchProceduresParams,
   TemplateSourceFilter,
   TemplateStatusFilter,
   WebhookEvent,
@@ -9,10 +18,12 @@ import type {
 import {
   CATALOG_QUERY_MAX_LENGTH,
   createDosLawClient,
+  HS_TARIFF_DISCLAIMER,
   loadDosLawSdk,
   MAX_JSON_BODY_BYTES,
   redactSecrets,
   ServerConfigError,
+  TTHC_PROCEDURE_DISCLAIMER,
   type LawAppClient,
 } from "./sdk.ts";
 import { renderClientScript, renderHomePage } from "./ui.ts";
@@ -849,6 +860,362 @@ export async function handleLawRequest(
       const client = await resolveClient(config);
       const result = await client.checkBusinessRisk(businessReq);
       return jsonResponse(200, result, { "cache-control": "no-store" });
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+  }
+
+  // Route 7: GET /api/law/hs-codes
+  if (pathname === "/api/law/hs-codes") {
+    if (req.method.toUpperCase() !== "GET") {
+      return jsonError(405, "METHOD_NOT_ALLOWED", "Use GET for /api/law/hs-codes.");
+    }
+    const sdk = await loadDosLawSdk();
+    const validRegimes = new Set<string>(sdk.HS_TARIFF_REGIMES);
+    const validLevels = new Set<number>(sdk.HS_CODE_LEVELS);
+
+    const rawQ = url.searchParams.get("q");
+    let q: string | undefined;
+    if (rawQ !== null && rawQ.trim().length > 0) {
+      const trimmed = rawQ.trim();
+      if (trimmed.length > 200) {
+        return jsonError(400, "INVALID_QUERY", "Query parameter 'q' must be 1..200 characters.");
+      }
+      q = trimmed;
+    }
+
+    const rawChapter = url.searchParams.get("chapter")?.trim();
+    let chapter: string | undefined;
+    if (rawChapter && rawChapter.length > 0) {
+      if (!sdk.isValidHsChapter(rawChapter)) {
+        return jsonError(
+          400,
+          "INVALID_HS_CHAPTER",
+          "Query parameter 'chapter' must be a valid 2-digit HS chapter (00..99)."
+        );
+      }
+      chapter = rawChapter;
+    }
+
+    const rawLevel = url.searchParams.get("level");
+    let level: HsCodeLevel | undefined;
+    if (rawLevel !== null && rawLevel.trim() !== "") {
+      const parsedLevel = parseOptionalInt(rawLevel, "level", 2, 8);
+      if (!parsedLevel.ok || parsedLevel.value === undefined || !validLevels.has(parsedLevel.value)) {
+        return jsonError(400, "INVALID_HS_LEVEL", "Query parameter 'level' must be 2, 4, 6, or 8.");
+      }
+      level = parsedLevel.value as HsCodeLevel;
+    }
+
+    const rawRegime = url.searchParams.get("regime")?.trim();
+    let regime: HsTariffRegime | undefined;
+    if (rawRegime && rawRegime.length > 0) {
+      const norm = rawRegime.toUpperCase();
+      if (!validRegimes.has(norm)) {
+        return jsonError(
+          400,
+          "INVALID_TARIFF_REGIME",
+          "Query parameter 'regime' must be a supported HS tariff regime."
+        );
+      }
+      regime = norm as HsTariffRegime;
+    }
+
+    const asOf = url.searchParams.get("as_of")?.trim();
+    if (asOf && !isValidIsoDate(asOf)) {
+      return jsonError(400, "INVALID_DATE", "Query parameter 'as_of' must be a valid YYYY-MM-DD date.");
+    }
+
+    const pageParsed = parseOptionalInt(url.searchParams.get("page"), "page", 1, 200);
+    if (!pageParsed.ok) return jsonError(400, "INVALID_PAGE", pageParsed.message);
+    const limitParsed = parseOptionalInt(url.searchParams.get("limit"), "limit", 1, 50);
+    if (!limitParsed.ok) return jsonError(400, "INVALID_LIMIT", limitParsed.message);
+
+    const query: HsCodeSearchQuery = {
+      ...(q !== undefined ? { q } : {}),
+      ...(chapter !== undefined ? { chapter } : {}),
+      ...(level !== undefined ? { level } : {}),
+      ...(regime !== undefined ? { regime } : {}),
+      ...(asOf ? { as_of: asOf } : {}),
+      ...(pageParsed.value !== undefined ? { page: pageParsed.value } : {}),
+      ...(limitParsed.value !== undefined ? { limit: limitParsed.value } : {}),
+    };
+
+    try {
+      const client = await resolveClient(config);
+      const result = await client.searchHsCodes(query);
+      const items = (result.items ?? []).map((item) => {
+        const rawSource = (item as unknown as Record<string, unknown>)["source_url"];
+        if (typeof rawSource === "string") {
+          return { ...item, source_url: sdk.isSafeHsSourceUrl(rawSource) ? rawSource.trim() : null };
+        }
+        return item;
+      });
+      return jsonResponse(200, { ...result, items, disclaimer: HS_TARIFF_DISCLAIMER });
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+  }
+
+  // Route 8: POST /api/law/hs-codes/calculate
+  if (pathname === "/api/law/hs-codes/calculate") {
+    if (req.method.toUpperCase() !== "POST") {
+      return jsonError(405, "METHOD_NOT_ALLOWED", "Use POST for /api/law/hs-codes/calculate.");
+    }
+    let rawBody: Uint8Array;
+    try {
+      rawBody = await readBoundedRawBody(req, MAX_JSON_BODY_BYTES);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return jsonError(
+          413,
+          "PAYLOAD_TOO_LARGE",
+          `Request body exceeds ${MAX_JSON_BODY_BYTES} byte limit.`
+        );
+      }
+      return jsonError(400, "INVALID_REQUEST_BODY", "Failed to read request body.");
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(rawBody);
+      const parsed: unknown = JSON.parse(text);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return jsonError(400, "INVALID_JSON", "Request body must be a JSON object.");
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return jsonError(400, "INVALID_JSON", "Request body must be valid UTF-8 JSON.");
+    }
+
+    const sdk = await loadDosLawSdk();
+    const validRegimes = new Set<string>(sdk.HS_TARIFF_REGIMES);
+    const validCurrencies = new Set<string>(sdk.HS_TARIFF_CURRENCIES);
+
+    const rawHs = typeof body["hs_code"] === "string" ? body["hs_code"].trim() : "";
+    const normalizedHs = rawHs ? sdk.normalizeHsCodeInput(rawHs) : null;
+    if (!normalizedHs) {
+      return jsonError(400, "INVALID_HS_CODE", "Field 'hs_code' must be a valid 2-, 4-, 6-, or 8-digit HS code.");
+    }
+
+    const cifValue = body["cif_value"];
+    if (typeof cifValue !== "number" || !Number.isFinite(cifValue) || cifValue <= 0 || cifValue > 1e15) {
+      return jsonError(400, "INVALID_CIF_VALUE", "Field 'cif_value' must be a finite positive number <= 1e15.");
+    }
+
+    let currency: HsTariffCurrency | undefined;
+    if (body["currency"] !== undefined) {
+      if (typeof body["currency"] !== "string" || !validCurrencies.has(body["currency"].trim().toUpperCase())) {
+        return jsonError(400, "INVALID_CURRENCY", "Field 'currency' must be 'VND' or 'USD'.");
+      }
+      currency = body["currency"].trim().toUpperCase() as HsTariffCurrency;
+    }
+
+    let exchangeRateVnd: number | undefined;
+    if (body["exchange_rate_vnd"] !== undefined && body["exchange_rate_vnd"] !== null) {
+      const rate = body["exchange_rate_vnd"];
+      if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 1e9) {
+        return jsonError(400, "INVALID_EXCHANGE_RATE", "Field 'exchange_rate_vnd' must be a finite positive number <= 1e9.");
+      }
+      exchangeRateVnd = rate;
+    }
+    if (currency === "USD" && exchangeRateVnd === undefined) {
+      return jsonError(400, "INVALID_EXCHANGE_RATE", "Field 'exchange_rate_vnd' is required when currency is 'USD'.");
+    }
+
+    let regime: HsTariffRegime | undefined;
+    if (body["regime"] !== undefined) {
+      if (typeof body["regime"] !== "string" || !validRegimes.has(body["regime"].trim().toUpperCase())) {
+        return jsonError(400, "INVALID_TARIFF_REGIME", "Field 'regime' must be a supported HS tariff regime.");
+      }
+      regime = body["regime"].trim().toUpperCase() as HsTariffRegime;
+    }
+
+    let vatRatePct: number | undefined;
+    if (body["vat_rate_pct"] !== undefined && body["vat_rate_pct"] !== null) {
+      const vat = body["vat_rate_pct"];
+      if (typeof vat !== "number" || !Number.isFinite(vat) || vat < 0 || vat > 100) {
+        return jsonError(400, "INVALID_VAT_RATE", "Field 'vat_rate_pct' must be between 0 and 100.");
+      }
+      vatRatePct = vat;
+    }
+
+    let sctRatePct: number | undefined;
+    if (body["sct_rate_pct"] !== undefined && body["sct_rate_pct"] !== null) {
+      const sct = body["sct_rate_pct"];
+      if (typeof sct !== "number" || !Number.isFinite(sct) || sct < 0 || sct > 500) {
+        return jsonError(400, "INVALID_SCT_RATE", "Field 'sct_rate_pct' must be between 0 and 500.");
+      }
+      sctRatePct = sct;
+    }
+
+    let asOf: string | undefined;
+    if (body["as_of"] !== undefined && body["as_of"] !== null && body["as_of"] !== "") {
+      if (typeof body["as_of"] !== "string" || !isValidIsoDate(body["as_of"].trim())) {
+        return jsonError(400, "INVALID_DATE", "Field 'as_of' must be a valid YYYY-MM-DD date.");
+      }
+      asOf = body["as_of"].trim();
+    }
+
+    const calcReq: HsTariffCalculateRequest = {
+      hs_code: normalizedHs,
+      cif_value: cifValue,
+      ...(currency !== undefined ? { currency } : {}),
+      ...(exchangeRateVnd !== undefined ? { exchange_rate_vnd: exchangeRateVnd } : {}),
+      ...(regime !== undefined ? { regime } : {}),
+      ...(vatRatePct !== undefined ? { vat_rate_pct: vatRatePct } : {}),
+      ...(sctRatePct !== undefined ? { sct_rate_pct: sctRatePct } : {}),
+      ...(asOf !== undefined ? { as_of: asOf } : {}),
+    };
+
+    try {
+      const client = await resolveClient(config);
+      const result = await client.calculateHsTariff(calcReq);
+      return jsonResponse(
+        200,
+        { ...result, disclaimer: HS_TARIFF_DISCLAIMER },
+        { "cache-control": "no-store" }
+      );
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+  }
+
+  // Route 9: GET /api/law/procedures
+  if (pathname === "/api/law/procedures") {
+    if (req.method.toUpperCase() !== "GET") {
+      return jsonError(405, "METHOD_NOT_ALLOWED", "Use GET for /api/law/procedures.");
+    }
+    const sdk = await loadDosLawSdk();
+    const validLevels = new Set<string>(sdk.PROCEDURE_LEVELS);
+
+    const rawQ = url.searchParams.get("q");
+    let q: string | undefined;
+    if (rawQ !== null && rawQ.trim().length > 0) {
+      const trimmed = rawQ.trim();
+      if (trimmed.length > 200) {
+        return jsonError(400, "INVALID_QUERY", "Query parameter 'q' must be 1..200 characters.");
+      }
+      q = trimmed;
+    }
+
+    const rawLevel = url.searchParams.get("level")?.trim();
+    let level: ProcedureLevel | undefined;
+    if (rawLevel && rawLevel.length > 0) {
+      if (!validLevels.has(rawLevel)) {
+        return jsonError(400, "INVALID_PROCEDURE_LEVEL", "Query parameter 'level' must be ministry, province, or ward.");
+      }
+      level = rawLevel as ProcedureLevel;
+    }
+
+    const rawAgency = url.searchParams.get("agency_code")?.trim();
+    let agencyCode: string | undefined;
+    if (rawAgency && rawAgency.length > 0) {
+      if (rawAgency.length > 64) {
+        return jsonError(400, "INVALID_AGENCY_CODE", "Query parameter 'agency_code' must be at most 64 characters.");
+      }
+      agencyCode = rawAgency;
+    }
+
+    const rawCategory = url.searchParams.get("category")?.trim();
+    let category: string | undefined;
+    if (rawCategory && rawCategory.length > 0) {
+      if (rawCategory.length > 200) {
+        return jsonError(400, "INVALID_CATEGORY", "Query parameter 'category' must be at most 200 characters.");
+      }
+      category = rawCategory;
+    }
+
+    const rawFullProcess = url.searchParams.get("full_process")?.trim().toLowerCase();
+    let fullProcess: boolean | undefined;
+    if (rawFullProcess !== undefined && rawFullProcess.length > 0) {
+      if (rawFullProcess === "true" || rawFullProcess === "1") fullProcess = true;
+      else if (rawFullProcess === "false" || rawFullProcess === "0") fullProcess = false;
+      else return jsonError(400, "INVALID_FULL_PROCESS", "Query parameter 'full_process' must be a boolean.");
+    }
+
+    const pageParsed = parseOptionalInt(url.searchParams.get("page"), "page", 1, 1000);
+    if (!pageParsed.ok) return jsonError(400, "INVALID_PAGE", pageParsed.message);
+    const pageSizeParsed = parseOptionalInt(
+      url.searchParams.get("page_size") ?? url.searchParams.get("limit"),
+      "page_size",
+      1,
+      50
+    );
+    if (!pageSizeParsed.ok) return jsonError(400, "INVALID_PAGE_SIZE", pageSizeParsed.message);
+
+    const params: SearchProceduresParams = {
+      ...(q !== undefined ? { q } : {}),
+      ...(level !== undefined ? { level } : {}),
+      ...(agencyCode !== undefined ? { agency_code: agencyCode } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(fullProcess !== undefined ? { full_process: fullProcess } : {}),
+      ...(pageParsed.value !== undefined ? { page: pageParsed.value } : {}),
+      ...(pageSizeParsed.value !== undefined ? { page_size: pageSizeParsed.value } : {}),
+    };
+
+    try {
+      const client = await resolveClient(config);
+      const result = await client.searchProcedures(params);
+      const items = (result.items ?? []).map((item: ProcedureSummary) => {
+        const rawUrl = typeof item.source_url === "string" ? item.source_url.trim() : "";
+        const verified = rawUrl.length > 0 && sdk.isValidDvcqgSourceUrl(rawUrl);
+        return {
+          ...item,
+          source_url: verified ? rawUrl : null,
+          dvcqg_url_verified: verified,
+        };
+      });
+      return jsonResponse(200, { ...result, items, disclaimer: TTHC_PROCEDURE_DISCLAIMER });
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+  }
+
+  // Route 10: GET /api/law/procedures/:codeOrSlug
+  if (pathname.startsWith("/api/law/procedures/")) {
+    if (req.method.toUpperCase() !== "GET") {
+      return jsonError(405, "METHOD_NOT_ALLOWED", "Use GET for /api/law/procedures/:codeOrSlug.");
+    }
+    const rawSegment = pathname.slice("/api/law/procedures/".length);
+    if (rawSegment.includes("/")) {
+      return jsonError(400, "INVALID_PROCEDURE_CODE", "Procedure codeOrSlug must not contain path separators.");
+    }
+    let decodedCodeOrSlug: string;
+    try {
+      decodedCodeOrSlug = decodeURIComponent(rawSegment);
+    } catch {
+      return jsonError(400, "INVALID_PROCEDURE_CODE", "Malformed procedure codeOrSlug.");
+    }
+    const sdk = await loadDosLawSdk();
+    if (!sdk.isValidProcedureCodeOrSlug(decodedCodeOrSlug)) {
+      return jsonError(
+        400,
+        "INVALID_PROCEDURE_CODE",
+        "Procedure codeOrSlug must be 1..200 ASCII alphanumeric/dot/underscore/hyphen characters without '..' or slashes."
+      );
+    }
+    const asOf =
+      url.searchParams.get("as_of_date")?.trim() ||
+      url.searchParams.get("as_of")?.trim() ||
+      undefined;
+    if (asOf && !isValidIsoDate(asOf)) {
+      return jsonError(400, "INVALID_DATE", "Query parameter 'as_of_date' must be a valid YYYY-MM-DD date.");
+    }
+    try {
+      const client = await resolveClient(config);
+      const detail: ProcedureDetail = await client.getProcedure(
+        decodedCodeOrSlug.trim(),
+        asOf ? { as_of_date: asOf } : undefined
+      );
+      const rawUrl = typeof detail.source_url === "string" ? detail.source_url.trim() : "";
+      const verified = rawUrl.length > 0 && sdk.isValidDvcqgSourceUrl(rawUrl);
+      return jsonResponse(200, {
+        ...detail,
+        source_url: verified ? rawUrl : null,
+        dvcqg_url_verified: verified,
+        disclaimer: TTHC_PROCEDURE_DISCLAIMER,
+      });
     } catch (err) {
       return mapUpstreamError(err);
     }

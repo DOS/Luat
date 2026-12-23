@@ -39,6 +39,18 @@ urlpatterns = [
         name="api_law_template_docx",
     ),
     path("api/law/risk", views.api_law_risk, name="api_law_risk"),
+    path("api/law/hs-codes", views.api_law_hs_codes, name="api_law_hs_codes"),
+    path(
+        "api/law/hs-codes/calculate",
+        views.api_law_hs_codes_calculate,
+        name="api_law_hs_codes_calculate",
+    ),
+    path("api/law/procedures", views.api_law_procedures, name="api_law_procedures"),
+    path(
+        "api/law/procedures/<str:code_or_slug>",
+        views.api_law_procedure_detail,
+        name="api_law_procedure_detail",
+    ),
     path(
         "api/law/webhooks/legal-watch",
         views.api_law_webhook_legal_watch,
