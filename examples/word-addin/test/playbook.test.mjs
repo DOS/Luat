@@ -309,6 +309,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Penalty of 1% per day for late delivery, and a penalty of 5% for late reporting.",
       "Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%",
       "Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.",
+      "Nếu chậm giao hàng thì bị phạt 20% giá trị hợp đồng.",
+      "Where delivery is late the penalty is 20%.",
+      "Nếu không phải do bất khả kháng thì Bên B chịu phạt 20% giá trị hợp đồng.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -356,6 +359,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "A penalty of 1% per day of delay, with a maximum of 8% of the contract value.",
       "A penalty of 5% if the shortfall exceeds 10% of the ordered quantity.",
       "Phạt vi phạm theo quy định pháp luật, và Bên Mua tạm ứng 30% giá trị hợp đồng.",
+      "Phạt chậm giao hàng 0,05%/ngày, tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "A penalty of 1% per day of delay up to a maximum of 8% of the contract value.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -710,6 +715,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Vendor shall not be liable for all indirect and consequential damages.",
       "Neither party shall be liable for all indirect and consequential damages.",
       "Bên bán không chịu trách nhiệm bồi thường toàn bộ thiệt hại gián tiếp.",
+      "Vendor does not accept unlimited liability.",
+      "Vendor shall not assume unlimited liability.",
     ]) {
       assert.equal(
         evaluatePlaybook(protectiveClause, presetPlaybook, {

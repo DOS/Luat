@@ -1841,7 +1841,13 @@ const PER_PERIOD_RATE_RE =
   /^(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:per|each|every|moi)\s+(?:calendar\s+|business\s+)?(?:day|week|month|ngay|tuan|thang)\b)/i;
 
 const STRICT_NEGATION_BRIDGE_RE =
-  /^(?:(?:any|a|an|the|be|bi|phai|chiu|duoc)(?:\s+(?:any|a|an|the|be|bi|phai|chiu|duoc))?)?$/i;
+  /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
+
+const INLINE_CAP_BEFORE_PCT_RE =
+  /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
+
+const AGGREGATE_CAP_SUB_RE =
+  /\b(?:total\s+penalt(?:y|ies)|aggregate\s+penalt(?:y|ies)|tong\s+(?:muc|tien)?\s*phat)\b/i;
 
 const PARTY_CONTRAST_SPLIT_RE =
   /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+[ab]|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
@@ -1950,7 +1956,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     const wideSegment =
       wideFolded
         .split(
-          /(?:[,;.]|\b(?:and|but|however|while|whereas|va|nhung|con|tuy\s+nhien)\b)/i
+          /(?:[,;.]|\b(?:and|but|however|while|whereas|then|va|nhung|con|thi|tuy\s+nhien)\b)/i
         )
         .at(-1) ?? "";
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
@@ -1991,8 +1997,8 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
   // Stop lookback at punctuation, conjunctions, or a new obligation verb
   // (for safeguards, carry negation across `or`/`hoặc` so `not generally known or publicly available` stays negated)
   const splitRe = isSafeguard
-    ? /(?:[,;:()]|\b(?:and|but|shall|must|will|va|nhung|phai|can)\b)/i
-    : /(?:[,;:()]|\b(?:and|or|but|shall|must|will|va|hoac|nhung|phai|can)\b)/i;
+    ? /(?:[,;:()]|\b(?:and|but|then|shall|must|will|va|nhung|thi|phai|can)\b)/i
+    : /(?:[,;:()]|\b(?:and|or|but|then|shall|must|will|va|hoac|nhung|thi|phai|can)\b)/i;
   const segment = protectedBefore.split(splitRe).at(-1) ?? "";
   if (segment.includes("khong_phai")) {
     return true;
@@ -2227,9 +2233,12 @@ function scanBoundPercentages(
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
     const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
 
+    const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
+
     if (penaltySpans.length > 0) {
-      // Starting a new penalty obligation flushes any earlier uncapped accruing rate
-      if (pendingAccruing) {
+      // Starting a new independent penalty obligation flushes any earlier uncapped accruing rate,
+      // UNLESS this sub-clause is an aggregate cap on that accruing rate (e.g. `tổng mức phạt không vượt quá 8%`).
+      if (pendingAccruing && !isCapContinuation && !isAggregateCapSub) {
         above.push(pendingAccruing);
         pendingAccruing = null;
       }
@@ -2247,6 +2256,7 @@ function scanBoundPercentages(
     if (penaltySpans.length === 0 && !carriedPenalty) continue;
 
     let boundAnyPercentInSub = false;
+    let lastBoundPctEnd = -1;
     let i = 0;
     while (i < sub.length) {
       const ch = sub[i];
@@ -2303,10 +2313,16 @@ function scanBoundPercentages(
               start < penaltySpans[0][0] &&
               penaltySpans[0][0] - unitEnd > 4 &&
               CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0]));
+            const prevPenaltyEnd = penaltySpans.reduce(
+              (maxE, [, e]) => (e <= start && e > maxE ? e : maxE),
+              -1
+            );
+            const trailingAnchorEnd = Math.max(lastBoundPctEnd, prevPenaltyEnd);
             const isTrailingCondition =
-              (boundAnyPercentInSub ||
-                (penaltySpans.length > 0 && penaltySpans[0][1] < start)) &&
-              TRAILING_CONDITION_BEFORE_PCT_RE.test(subFolded.slice(0, start));
+              trailingAnchorEnd >= 0 &&
+              TRAILING_CONDITION_BEFORE_PCT_RE.test(
+                subFolded.slice(trailingAnchorEnd, start)
+              );
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
             const nextNonPenaltySpan = findNearestFollowingSpan(nonPenaltySpans, unitEnd);
@@ -2325,12 +2341,19 @@ function scanBoundPercentages(
               followingNonPenaltyGoverns;
             if (!isLeadingCondition && !isTrailingCondition && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
+              lastBoundPctEnd = unitEnd;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
               const isPerPeriod = PER_PERIOD_RATE_RE.test(
                 subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 28))
               );
+              const isCapForPending =
+                isCapContinuation ||
+                isAggregateCapSub ||
+                INLINE_CAP_BEFORE_PCT_RE.test(
+                  subFolded.slice(Math.max(0, start - 36), start)
+                );
               if (val > threshold) {
-                if (isCapContinuation) {
+                if (isCapForPending) {
                   pendingAccruing = null;
                 }
                 above.push(formatted);
@@ -2340,7 +2363,7 @@ function scanBoundPercentages(
                 }
                 pendingAccruing = formatted;
               } else {
-                if (isCapContinuation) {
+                if (isCapForPending) {
                   pendingAccruing = null;
                 }
                 atOrBelow.push(formatted);
