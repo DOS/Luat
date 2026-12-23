@@ -1,6 +1,6 @@
 {
   "name": "react-native-expo-dos-law",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "private": true,
   "description": "Zero-third-party-runtime-dependency React Native / Expo mobile starter integrating @dos.ai/law via BFF or Free-tier DOS Legal API.",
   "license": "Apache-2.0",
@@ -13,7 +13,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.38.0"
+    "@dos.ai/law": "^0.39.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

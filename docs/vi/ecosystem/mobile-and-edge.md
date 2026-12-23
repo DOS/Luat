@@ -6,14 +6,14 @@ Toàn bộ 4 bộ khởi tạo trong [`examples/` trên GitHub](https://github.c
 
 ---
 
-## 1. Bảng tổng hợp 4 Nền tảng (`v0.38.0`)
+## 1. Bảng tổng hợp 4 Nền tảng (`v0.39.0`)
 
 | Nền tảng | Mã nguồn | Runtime / Manifest | Năng lực nổi bật | Lệnh kiểm thử ngoại tuyến |
 |---|---|---|---|---|
-| **React Native / Expo** | [`examples/react-native-expo`](https://github.com/DOS/Luat/tree/main/examples/react-native-expo) | `@dos.ai/law` (`^0.38.0`), TypeScript | Mobile BFF / Free-tier client, chặn cứng khóa `dos_sk_`, bộ lọc cổng `anle.toaan.gov.vn`, nhãn VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store`, tệp `adapters/*.example` | `npm --prefix examples/react-native-expo test` |
-| **Flutter / Dart 3** | [`examples/flutter-dart`](https://github.com/DOS/Luat/tree/main/examples/flutter-dart) | Dart `>=3.3.0 <4.0.0` stdlib thuần (`pubspec.yaml` `0.38.0`, 0 thư viện ngoài) | Mobile BFF / Free-tier client, chặn cứng khóa `dos_sk_`, bộ lọc `anle.toaan.gov.vn`, tách biệt VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store`, tệp `adapters/lib/**.example` | `dart analyze examples/flutter-dart && dart run examples/flutter-dart/test/law_mobile_client_test.dart` |
-| **Cloudflare Workers** | [`examples/cloudflare-workers`](https://github.com/DOS/Luat/tree/main/examples/cloudflare-workers) | Web Standards thuần (`package.json` `0.38.0`, `dependencies: {}`, 0 import `node:*`) | 6 tuyến Edge BFF `/api/law/*` + `/health`, xác minh webhook `HMAC-SHA256` bằng `crypto.subtle`, replay cache tương thích Cloudflare KV, `wrangler.jsonc` bật sẵn Logs + Traces | `npm --prefix examples/cloudflare-workers test` |
-| **Deno Deploy** | [`examples/deno-deploy`](https://github.com/DOS/Luat/tree/main/examples/deno-deploy) | Web Standards thuần (`deno.json` `0.38.0`, `"lock": false`, 0 import `node:*`) | 6 tuyến Edge BFF `/api/law/*` + `/health`, xác minh webhook `HMAC-SHA256` bằng `crypto.subtle`, replay cache tương thích Deno KV, giao diện xem trước chống XSS | `deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts && deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts` |
+| **React Native / Expo** | [`examples/react-native-expo`](https://github.com/DOS/Luat/tree/main/examples/react-native-expo) | `@dos.ai/law` (`^0.39.0`), TypeScript | Mobile BFF / Free-tier client, tra cứu HS/FTA & TTHC, chặn cứng khóa `dos_sk_`, bộ lọc `anle.toaan.gov.vn` & `dichvucong.gov.vn`, nhãn VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store`, tệp `adapters/*.example` | `npm --prefix examples/react-native-expo test` |
+| **Flutter / Dart 3** | [`examples/flutter-dart`](https://github.com/DOS/Luat/tree/main/examples/flutter-dart) | Dart `>=3.3.0 <4.0.0` stdlib thuần (`pubspec.yaml` `0.39.0`, 0 thư viện ngoài) | Mobile BFF / Free-tier client, tra cứu HS/FTA & TTHC, chặn cứng khóa `dos_sk_`, bộ lọc `anle.toaan.gov.vn` & `dichvucong.gov.vn`, tách biệt VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store`, tệp `adapters/lib/**.example` | `dart analyze examples/flutter-dart && dart run examples/flutter-dart/test/law_mobile_client_test.dart` |
+| **Cloudflare Workers** | [`examples/cloudflare-workers`](https://github.com/DOS/Luat/tree/main/examples/cloudflare-workers) | Web Standards thuần (`package.json` `0.39.0`, `dependencies: {}`, 0 import `node:*`) | Các tuyến Edge BFF `/api/law/*` (gồm HS/FTA & TTHC) + `/health`, xác minh webhook `HMAC-SHA256` bằng `crypto.subtle`, replay cache tương thích Cloudflare KV, `wrangler.jsonc` bật sẵn Logs + Traces | `npm --prefix examples/cloudflare-workers test` |
+| **Deno Deploy** | [`examples/deno-deploy`](https://github.com/DOS/Luat/tree/main/examples/deno-deploy) | Web Standards thuần (`deno.json` `0.39.0`, `"lock": false`, 0 import `node:*`) | Các tuyến Edge BFF `/api/law/*` (gồm HS/FTA & TTHC) + `/health`, xác minh webhook `HMAC-SHA256` bằng `crypto.subtle`, replay cache tương thích Deno KV, giao diện xem trước chống XSS | `deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts && deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts` |
 
 ---
 
@@ -34,7 +34,7 @@ Cả hai bộ khởi tạo di động đều cưỡng chế nguyên tắc này n
 
 ## 3. Kiến trúc Edge BFF & Webhook thuần Web Crypto (Cloudflare Workers & Deno Deploy)
 
-Cả hai bộ khởi tạo Edge đều chạy hoàn toàn trên chuẩn Fetch + Web Crypto (**0 import `node:*`** trong `src/`, **0 phụ thuộc runtime bên thứ ba**) và cung cấp đầy đủ **6 tuyến `/api/law/*` chuẩn + `/health`**:
+Cả hai bộ khởi tạo Edge đều chạy hoàn toàn trên chuẩn Fetch + Web Crypto (**0 import `node:*`** trong `src/`, **0 phụ thuộc runtime bên thứ ba**) và cung cấp đầy đủ các tuyến `/api/law/*` chuẩn (bao gồm HS/FTA & TTHC) + `/health`:
 
 | Tuyến API | Phương thức | Hành vi & Cơ chế bảo vệ |
 |---|---|---|
@@ -44,6 +44,8 @@ Cả hai bộ khởi tạo Edge đều chạy hoàn toàn trên chuẩn Fetch + 
 | `/api/law/effectiveness` | `GET` | Kiểm tra Canonical ELI/AKN URI (`vn/...`) & ngày `as_of`, tách biệt VBHN với văn bản sửa đổi gốc |
 | `/api/law/templates` | `GET` | Tra cứu biểu mẫu chính thức `.gov.vn` / `vbpl.vn` / `quochoi.vn` và chuyển tiếp tải `.docx` (kiểm tra magic bytes `PK\x03\x04`) |
 | `/api/law/risk` | `POST` | Kiểm tra MST Việt Nam (`10` hoặc `13` chữ số), cưỡng chế trạng thái fail-closed `HOLD` / `ALLOW_WITH_DOSSIER` / `PASS` |
+| `/api/law/hs-codes` (+ `/:code`, `/calculate`) | `GET` / `POST` | Chuẩn hóa Mã HS 2/4/6/8 số, kiểm tra 21 biểu thuế FTA & CIF, gắn `Cache-Control: no-store` cùng khuyến cáo miễn trừ tư vấn pháp lý/thuế song ngữ |
+| `/api/law/procedures` (+ `/:codeOrSlug`) | `GET` | Cưỡng chế `page_size <= 50` và cú pháp `ProcedureCodeOrSlug`, lọc URL `https://dichvucong.gov.vn/`, hiển thị cảnh báo độ trễ căn cứ pháp lý & miễn trừ song ngữ |
 | `/api/law/webhooks/legal-watch` | `POST` | Xác minh `HMAC-SHA256` hằng thời gian bằng Web Crypto thuần (`crypto.subtle`) trên raw body, giới hạn streaming `1 MiB`, chống phát lại qua `LEGAL_WATCH_REPLAY_KV` / Deno KV |
 
 ### Giám sát Cloudflare Workers (`wrangler.jsonc`)

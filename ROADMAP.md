@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.38.0`)
+## Shipped Milestones (`v0.1.0` – `v0.39.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -434,6 +434,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **5 Chat Bots `/thutuc` (`/luat thutuc`) TTHC Lookup** | [`#488`](https://github.com/DOS/Luat/issues/488) (PR `#495`) | **Shipped:** Added `/thutuc` TTHC search/detail lookup, dossier checklists, and legal-basis drift alerts across Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters. |
 | **Scenario 7 TTHC Drift Audit, Sheets/Excel Helpers & n8n/Make/Zapier Templates** | [`#491`](https://github.com/DOS/Luat/issues/491) (PR `#496`) | **Shipped:** Added Scenario 7 across Bruno/Postman/Insomnia, Google Sheets & Excel Office Scripts TTHC helpers, and n8n, Make.com, and Zapier TTHC drift alert workflows. |
 | **Docs Portal Offline TTHC Inspector, Cross-Ecosystem Parity Tests, CI Wiring & `0.38.0` Prep** | [`#492`](https://github.com/DOS/Luat/issues/492) | **Shipped:** Added client-side `#tthc-inspector` to `site/`, added `tests/tthc-ecosystem-parity.test.mjs`, upgraded `verify-sdk-contract-matrix.mjs` to 6/6 CLI subcommands, wired CI, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.38.0`. |
+
+### `v0.39.0` (2026-12-23) — Corporate Legal Playbooks in Word Add-in & 100% Web, Mobile, Edge, ERP & Cloud Sandbox HS/TTHC Parity
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Microsoft Word Add-in Corporate Legal Playbook JSON Ruleset & Redline Checklist** | [`#499`](https://github.com/DOS/Luat/issues/499) (PR `#509`) | **Shipped:** Added deterministic Corporate Legal Playbook ruleset engine (Commercial, Labor, SaaS/PDPA 91/2025, NDA, >8% penalty traps) + redline checklist to `examples/word-addin/` and `skills/vn-contract-review/SKILL.md` with zero `innerHTML` and bilingual disclaimers. |
+| **5 Full-Stack Web Starters HS Code/FTA & TTHC Procedure Routes** | [`#500`](https://github.com/DOS/Luat/issues/500) (PR `#508`) | **Shipped:** Added `/api/law/hs-codes*` and `/api/law/procedures*` routes with strict validation, `Cache-Control: no-store`, drift alerts, and bilingual disclaimers across Next.js, Nuxt, SvelteKit, FastAPI, and Django starters. |
+| **4 Mobile & Edge Starters HS Code/FTA & TTHC Procedure Support** | [`#501`](https://github.com/DOS/Luat/issues/501) (PR `#507`) | **Shipped:** Added HS Code/FTA and DVCQG TTHC lookup with `dos_sk_` guards, `dichvucong.gov.vn` sanitization, and bilingual disclaimers across React Native/Expo, Flutter/Dart 3, Cloudflare Workers, and Deno Deploy starters. |
+| **2 Vietnam ERP Starters TTHC & Legal-Basis Drift Lookup** | [`#502`](https://github.com/DOS/Luat/issues/502) (PR `#505`) | **Shipped:** Added fail-closed Administrative Procedures (TTHC) & Legal-Basis Drift lookup to MISA/Bravo and Odoo 17/18 VN ERP starters. |
+| **Cloud Sandboxes (22 MCP Tools) & Playwright Scenario 5 (`HS Tariff & TTHC Drift`)** | [`#503`](https://github.com/DOS/Luat/issues/503) (PR `#506`) | **Shipped:** Upgraded `mcp-agent-inspector` to 22 MCP tools (10 safe read-only calls) and added Playwright Scenario 5 (`05-hs-and-tthc.spec.mjs.example`) + loopback HS/TTHC demo server routes. |
+| **Docs Portal Scenario 5 Walkthrough, Bilingual GitBook Sync & Atomic `0.39.0` Prep** | [`#504`](https://github.com/DOS/Luat/issues/504) | **Shipped:** Embedded Scenario 5 (`hs-and-tthc`) into Docs Portal `#interactive-walkthroughs` with bilingual non-advice disclaimer, synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18 anchors & manifests to `0.39.0`. |
 
 ---
 

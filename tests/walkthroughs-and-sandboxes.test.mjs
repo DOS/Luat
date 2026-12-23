@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-const EXPECTED_RELEASE_VERSION = "0.38.0";
+const EXPECTED_RELEASE_VERSION = "0.39.0";
 
 const SANDBOX_ROOT_REL = "examples/sandbox-templates";
 const PLAYWRIGHT_ROOT_REL = "examples/playwright-demos";
@@ -28,7 +28,7 @@ const EXPECTED_PLAYWRIGHT_SCENARIOS = [
   "05-hs-and-tthc.spec.mjs.example",
 ];
 
-const EXPECTED_SITE_EMBEDDED_SCENARIOS = EXPECTED_PLAYWRIGHT_SCENARIOS.slice(0, 4);
+const EXPECTED_SITE_EMBEDDED_SCENARIOS = EXPECTED_PLAYWRIGHT_SCENARIOS;
 
 const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
 const REAL_API_KEY_RE =
@@ -96,7 +96,7 @@ function extractAllMatches(text, regex) {
   return results;
 }
 
-describe("Wave v0.38.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos parity", () => {
+describe("Wave v0.39.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos parity", () => {
   it("sandbox-templates and playwright-demos both have non-empty bilingual README.md and README.vi.md (>= 200 chars)", () => {
     for (const relDir of [SANDBOX_ROOT_REL, PLAYWRIGHT_ROOT_REL]) {
       for (const readmeName of ["README.md", "README.vi.md"]) {
@@ -115,7 +115,7 @@ describe("Wave v0.38.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright De
     }
   });
 
-  it("all sandbox-templates and playwright-demos manifests have zero third-party runtime deps and align to v0.38.0", () => {
+  it("all sandbox-templates and playwright-demos manifests have zero third-party runtime deps and align to v0.39.0", () => {
     const catalogPath = join(REPO_ROOT, SANDBOX_ROOT_REL, "catalog.json");
     assert.ok(existsSync(catalogPath), "Missing examples/sandbox-templates/catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
@@ -314,7 +314,7 @@ describe("Wave v0.38.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright De
       }
     }
 
-    // 3. Ensure all 4 sandbox templates and the 4 site-embedded Playwright scenarios are wired into site/app.js
+    // 3. Ensure all 4 sandbox templates and all 5 site-embedded Playwright scenarios are wired into site/app.js
     for (const id of EXPECTED_TEMPLATE_IDS) {
       assert.ok(
         siteApp.includes(`examples/sandbox-templates/${id}`),

@@ -6,21 +6,21 @@ Every starter in [`examples/` on GitHub](https://github.com/DOS/Luat/tree/main/e
 
 ---
 
-## 1. Framework Matrix (`v0.38.0`)
+## 1. Framework Matrix (`v0.39.0`)
 
 | Framework | Starter Location | Official SDK | Drop-In Adapter Templates | Offline Verification |
 |---|---|---|---|---|
-| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
-| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
-| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
-| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.38.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
-| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.38.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
+| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
+| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
+| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
+| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.39.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
+| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.39.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
 
 ---
 
-## 2. 6 Canonical Server Routes (100% Parity Across All 5 Frameworks)
+## 2. Canonical Server Routes (100% Parity Across All 5 Frameworks)
 
-All 5 starters expose the exact same server-side route surface so your frontend UI never talks directly to `https://api.dos.ai/v1/law` or exposes credentials in the browser:
+All 5 starters expose the exact same server-side route surface (including HS Code/FTA & Administrative Procedures TTHC) so your frontend UI never talks directly to `https://api.dos.ai/v1/law` or exposes credentials in the browser:
 
 | Route | Method | Upstream Gateway Call | Key Guardrails |
 |---|---|---|---|
@@ -29,6 +29,8 @@ All 5 starters expose the exact same server-side route surface so your frontend 
 | `/api/law/effectiveness` | `GET` | `GET /v1/law/effectiveness` | Validates Canonical ELI/AKN URI (`vn/...`) & `as_of` date, separates **VBHN** (*Văn bản hợp nhất*) editorial consolidations from operative amending acts |
 | `/api/law/templates` | `GET` | `GET /v1/law/templates` (+ `/:id` & `/:id/docx`) | Sanitizes official `.gov.vn` / `vbpl.vn` / `quochoi.vn` URLs and proxies curated `curated:<slug>` `.docx` downloads with `PK\x03\x04` magic-byte checks |
 | `/api/law/risk` | `POST` | `POST /v1/law/risk/lookup` & `POST /v1/law/risk/invoice-check` | Validates Vietnamese MST (`10` or `13` digits), enforces fail-closed `HOLD` / `ALLOW_WITH_DOSSIER` (`issued_before_notice`) / `PASS` rendering |
+| `/api/law/hs-codes` (+ `/:code`, `/calculate`) | `GET` / `POST` | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Normalizes 2/4/6/8-digit Vietnam HS codes, validates 21 FTA regimes & CIF inputs, sets `Cache-Control: no-store`, attaches bilingual non-legal/non-tax-advice disclaimers |
+| `/api/law/procedures` (+ `/:codeOrSlug`) | `GET` | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Enforces `page_size <= 50` and `ProcedureCodeOrSlug` syntax, sanitizes `https://dichvucong.gov.vn/` URLs, surfaces legal-basis drift alerts & bilingual non-advice disclaimers |
 | `/api/law/webhooks/legal-watch` | `POST` | Inbound Legal Watch Webhook | Raw-body constant-time `HMAC-SHA256` signature verification (`DOS_LEGAL_WEBHOOK_SECRET`), `1 MiB` body cap, bounded TTL replay cache keyed by `X-DOS-Legal-Delivery-Id` |
 
 ---
@@ -57,13 +59,13 @@ DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/fastapi-app
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/django-app/preview_server.py
 ```
 
-To adopt a starter inside an existing Next.js, Nuxt, SvelteKit, FastAPI, or Django 5 project, install `@dos.ai/law` (`^0.38.0`) or `dos-law` (`>=0.38.0`) and copy the framework's `adapters/*.example` files as documented in each starter's bilingual `README.md` / `README.vi.md`.
+To adopt a starter inside an existing Next.js, Nuxt, SvelteKit, FastAPI, or Django 5 project, install `@dos.ai/law` (`^0.39.0`) or `dos-law` (`>=0.39.0`) and copy the framework's `adapters/*.example` files as documented in each starter's bilingual `README.md` / `README.vi.md`.
 
 ---
 
 ## Related Documentation
 
 - [Zero-Dependency SDKs (7 Languages)](./sdks.md)
-- [REST API v1 (32 Operations)](./rest-api-v1.md)
+- [REST API v1 (37 Operations)](./rest-api-v1.md)
 - [Authentication, Tiers & Webhooks](../authentication.md)
 - [Vietnam ERPs, Chat Bots & IDE Extensions](./erp-bots-ide.md)

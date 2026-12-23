@@ -1035,14 +1035,14 @@
             <div>
               <h2 data-i18n="walkthroughsTitle">6. Hướng dẫn Tương tác &amp; Khởi chạy Cloud Sandbox</h2>
               <p data-i18n="walkthroughsLead">
-                4 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox &amp; kịch bản Playwright.
+                5 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox &amp; kịch bản Playwright.
               </p>
             </div>
           </div>
 
           <article class="track-card track-card-featured walkthrough-card">
             <div class="track-header">
-              <h3 data-i18n="walkthroughsCardHeading">Chọn kịch bản tích hợp (4 mẫu Cloud Sandbox &amp; Playwright)</h3>
+              <h3 data-i18n="walkthroughsCardHeading">Chọn kịch bản tích hợp (5 kịch bản Cloud Sandbox &amp; Playwright)</h3>
               <span class="badge badge-free" data-i18n="wtOfflineBadge">● Mô phỏng Dry-Run an toàn (0 kết nối mạng)</span>
             </div>
 
@@ -1090,7 +1090,7 @@
                 data-tab-key="mcp-agent-inspector"
                 data-i18n="wtTabMcpInspector"
               >
-                3. MCP 2025-03-26 Inspector (18 Tools)
+                3. MCP 2025-03-26 Inspector (22 Tools)
               </button>
               <button
                 type="button"
@@ -1104,6 +1104,19 @@
                 data-i18n="wtTabTemplatesVbhn"
               >
                 4. Curated Templates (.docx) &amp; VBHN
+              </button>
+              <button
+                type="button"
+                id="wt-tab-hs-and-tthc"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                tabindex="-1"
+                data-wt-scenario="hs-and-tthc"
+                data-tab-key="hs-and-tthc"
+                data-i18n="wtTabHsAndTthc"
+              >
+                5. HS Tariff &amp; TTHC Drift Walkthrough
               </button>
             </div>
 
@@ -1246,6 +1259,10 @@
                     <span data-i18n="wtDryRunNoticeBody">
                       Nút Chạy thử mô phỏng trả về phản hồi chuẩn hóa cục bộ trong trình duyệt, không gọi endpoint trả phí và không dùng khóa thật.
                     </span>
+                  </div>
+
+                  <div id="walkthrough-disclaimer" class="callout" role="note" data-i18n="wtDisclaimer">
+                    Chỉ nhằm mục đích tham khảo kỹ thuật — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu biểu thuế hải quan chính thức, Cổng DVCQG và văn bản quy phạm pháp luật gốc.
                   </div>
 
                   <div id="walkthrough-dryrun-meta" class="walkthrough-dryrun-meta" aria-live="polite"></div>

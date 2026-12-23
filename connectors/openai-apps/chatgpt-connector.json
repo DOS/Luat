@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "display_name": "DOS Legal Core (Luat.app)",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",

@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng xoay quanh **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26` và [`@dos.ai/law@0.38.0`](../sdks/typescript/README.md)) giúp AI Agent tra cứu pháp luật Việt Nam theo thời điểm, tra cứu Thủ tục hành chính (*TTHC — 7.145 thủ tục DVCQG*), tra cứu Mã HS & Biểu thuế XNK – FTA, tra cứu Án lệ TANDTC, xác minh Biểu mẫu pháp lý chính thức, kiểm chứng trích dẫn chống bịa đặt, rà soát hợp đồng, kiểm tra hạn nộp thuế/hóa đơn điện tử, kiểm tra rủi ro hóa đơn & MST nhà cung cấp, đánh giá tác động quy định, kiểm tra lao động/BHXH và theo dõi tuân thủ doanh nghiệp.
+Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng xoay quanh **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26` và [`@dos.ai/law@0.39.0`](../sdks/typescript/README.md)) giúp AI Agent tra cứu pháp luật Việt Nam theo thời điểm, tra cứu Thủ tục hành chính (*TTHC — 7.145 thủ tục DVCQG*), tra cứu Mã HS & Biểu thuế XNK – FTA, tra cứu Án lệ TANDTC, xác minh Biểu mẫu pháp lý chính thức, kiểm chứng trích dẫn chống bịa đặt, rà soát hợp đồng, kiểm tra hạn nộp thuế/hóa đơn điện tử, kiểm tra rủi ro hóa đơn & MST nhà cung cấp, đánh giá tác động quy định, kiểm tra lao động/BHXH và theo dõi tuân thủ doanh nghiệp.
 
 ## Danh sách 12 kỹ năng đi kèm
 

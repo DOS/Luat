@@ -5,7 +5,7 @@ description: Search Vietnam HS nomenclature codes (2/4/6/8-digit), inspect point
 
 # Vietnam HS Codes & FTA Tariff Schedules (`api.dos.ai/mcp/law`)
 
-Search Vietnam's official Harmonized System (HS) nomenclature (2/4/6/8-digit codes), inspect point-in-time import/export & preferential FTA tariff rates across 21 canonical tariff regimes, and verify promulgating Customs/FTA Decrees via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.38.0` with `DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Search Vietnam's official Harmonized System (HS) nomenclature (2/4/6/8-digit codes), inspect point-in-time import/export & preferential FTA tariff rates across 21 canonical tariff regimes, and verify promulgating Customs/FTA Decrees via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.39.0` with `DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

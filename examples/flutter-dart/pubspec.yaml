@@ -2,7 +2,7 @@ name: dos_law_flutter_starter
 description: >-
   Zero-external-dependency Dart 3 and Flutter mobile starter for the DOS Legal
   API using the mobile BFF security pattern or unauthenticated Free-tier endpoints.
-version: 0.38.0
+version: 0.39.0
 publish_to: none
 
 environment:

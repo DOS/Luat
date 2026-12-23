@@ -313,7 +313,7 @@ describe("AI Agent tool adapters", () => {
       assert.equal(def.readOnly, true);
     }
 
-    // Default (v0.38.0): all 22 tools, subscribe_changes supports subscription_scope & delivery_mode
+    // Default (v0.39.0): all 22 tools, subscribe_changes supports subscription_scope & delivery_mode
     const defaultDefs = getLawToolDefinitions();
     assert.equal(defaultDefs.length, 22);
     assert.equal(defaultDefs[11]!.name, "assess_regulatory_impact");
@@ -428,7 +428,7 @@ describe("AI Agent tool adapters", () => {
     assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.tier, "paid");
     assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.readOnly, true);
 
-    // Default (v0.38.0): included at canonical position #12 (22 tools total)
+    // Default (v0.39.0): included at canonical position #12 (22 tools total)
     const defaultDefs = getLawToolDefinitions();
     assert.equal(defaultDefs.length, 22);
     assert.equal(defaultDefs[11]!.name, "assess_regulatory_impact");

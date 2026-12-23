@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-23
+
+### Added
+- **Microsoft Word Add-in Corporate Legal Playbooks & Redline Checklists (`examples/word-addin/`, `skills/vn-contract-review/SKILL.md`):** Added deterministic Corporate Legal Playbook JSON ruleset engine (`Commercial`, `Labor`, `SaaS/Data Privacy`, `NDA`, `Vietnam Statutory Traps` — incl. >8% Commercial Law penalty cap checks, PDPA 91/2025/QH15, auto-renewal, liability exclusions, and party-scoped redline checklists), CSP-safe ESM taskpane integration, zero `innerHTML`, and explicit bilingual non-legal-advice disclaimers (`#499`, PR `#509`).
+- **5 Full-Stack Web Starters HS Code/FTA & TTHC Procedure Routes (`Next.js`, `Nuxt`, `SvelteKit`, `FastAPI`, `Django`):** Added `/api/law/hs-codes`, `/api/law/hs-codes/:code`, `/api/law/hs-codes/calculate`, `/api/law/procedures`, and `/api/law/procedures/:codeOrSlug` with strict input validation, `page_size <= 50` caps, `Cache-Control: no-store`, legal-basis drift badges, and bilingual non-legal/non-tax-advice disclaimers across all 5 full-stack web starters (`#500`, PR `#508`).
+- **4 Mobile & Edge Starters HS Code/FTA & TTHC Procedure Parity (`React Native/Expo`, `Flutter/Dart 3`, `Cloudflare Workers`, `Deno Deploy`):** Added HS Code/FTA tariff search/detail/calculate and DVCQG TTHC procedure search/detail with `dos_sk_` rejection guards, `https://dichvucong.gov.vn/` URL sanitization, `page_size <= 50` caps, and bilingual non-advice disclaimers across all 4 mobile and edge starters (`#501`, PR `#507`).
+- **2 Vietnam ERP Starters TTHC & Legal-Basis Drift Lookup (`MISA/Bravo`, `Odoo 17/18 VN`):** Added Administrative Procedures (TTHC) search/detail and fail-closed legal-basis drift alerts to `examples/erp-misa-bravo-adapter/` and `examples/erp-odoo-vn/` (`#502`, PR `#505`).
+- **Cloud Sandboxes (22 MCP Tools) & Playwright Scenario 5 (`HS Tariff & TTHC Drift Walkthrough`):** Updated `examples/sandbox-templates/mcp-agent-inspector` to inspect all 22 MCP tools (10 safe read-only calls), added `examples/playwright-demos/scenarios/05-hs-and-tthc.spec.mjs.example` + loopback HS/TTHC demo server routes (`#503`, PR `#506`), and embedded Scenario 5 (`hs-and-tthc`) directly into the Docs Portal `#interactive-walkthroughs` with bilingual VI/EN support, zero `innerHTML`, and explicit non-legal/non-tax-advice disclaimers (`#504`).
+
+### Changed
+- **Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.39.0` Prep:** Updated `README*.md`, `ROADMAP*.md`, `examples/README.md`, `docs/{,vi/}PUBLISHING.md`, `docs/{,vi/}ecosystem/{web-starters,mobile-and-edge,interactive-walkthroughs}.md`, synced `docs/en/**`, rebuilt `site/**` (`index.html`, `app.js`, `llms.txt`, `llms-full.txt`), and atomically bumped all 18 SDK/`server.json` version anchors plus starters/extensions/Word Add-in/connectors/workflows to `0.39.0` (`#504`).
+
 ## [0.38.0] - 2026-12-23
 
 ### Added

@@ -1,5 +1,5 @@
 # Official DOS Legal Python SDK (uses Python 3.11+ stdlib only)
-dos-law>=0.38.0
+dos-law>=0.39.0
 
 # Optional: install Django 5 when wiring adapters/ into a full Django project.
 # Zero third-party packages are required to run preview_server.py or test_django_app.py.
