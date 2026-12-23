@@ -71,6 +71,10 @@ type constantsExpectation struct {
 	HSCodeLevels                  []int    `json:"hsCodeLevels,omitempty"`
 	HSTariffCurrencies            []string `json:"hsTariffCurrencies,omitempty"`
 	HSMCPToolNames                []string `json:"hsMcpToolNames,omitempty"`
+	ProcedureLevels               []string `json:"procedureLevels,omitempty"`
+	ProcedureDriftSeverities      []string `json:"procedureDriftSeverities,omitempty"`
+	DvcqgSourceURLPrefix          string   `json:"dvcqgSourceUrlPrefix,omitempty"`
+	ProcedureMCPToolNames         []string `json:"procedureMcpToolNames,omitempty"`
 }
 
 type conformanceInput struct {
@@ -90,6 +94,7 @@ type conformanceInput struct {
 	EnableCuratedDocx      bool                  `json:"enableCuratedDocx,omitempty"`
 	EnableCatalogQuery     bool                  `json:"enableCatalogQuery,omitempty"`
 	EnableHsTariff         bool                  `json:"enableHsTariff,omitempty"`
+	EnableProcedures       bool                  `json:"enableProcedures,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -212,7 +217,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx, cfg.EnableCatalogQuery, cfg.EnableHsTariff)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx, cfg.EnableCatalogQuery, cfg.EnableHsTariff, cfg.EnableProcedures)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -221,7 +226,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableHsTariff)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableHsTariff, cfg.EnableProcedures)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -471,6 +476,30 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 	if len(want.HSMCPToolNames) > 0 {
 		rep.check(reflect.DeepEqual(doslaw.HSMCPToolNames, want.HSMCPToolNames), "HSMCPToolNames diverged: got %v, want %v", doslaw.HSMCPToolNames, want.HSMCPToolNames)
 	}
+
+	if len(want.ProcedureLevels) > 0 {
+		got := make([]string, len(doslaw.ProcedureLevels))
+		for i, v := range doslaw.ProcedureLevels {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.ProcedureLevels), "ProcedureLevels diverged: got %v, want %v", got, want.ProcedureLevels)
+	}
+
+	if len(want.ProcedureDriftSeverities) > 0 {
+		got := make([]string, len(doslaw.ProcedureDriftSeverities))
+		for i, v := range doslaw.ProcedureDriftSeverities {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.ProcedureDriftSeverities), "ProcedureDriftSeverities diverged: got %v, want %v", got, want.ProcedureDriftSeverities)
+	}
+
+	if want.DvcqgSourceURLPrefix != "" {
+		rep.check(doslaw.DvcqgSourceURLPrefix == want.DvcqgSourceURLPrefix, "DvcqgSourceURLPrefix = %q, want %q", doslaw.DvcqgSourceURLPrefix, want.DvcqgSourceURLPrefix)
+	}
+
+	if len(want.ProcedureMCPToolNames) > 0 {
+		rep.check(reflect.DeepEqual(doslaw.ProcedureMCPToolNames, want.ProcedureMCPToolNames), "ProcedureMCPToolNames diverged: got %v, want %v", doslaw.ProcedureMCPToolNames, want.ProcedureMCPToolNames)
+	}
 }
 
 func verifyURIs(rep *reporter, vectors []uriVector) int {
@@ -690,7 +719,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx, enableCatalogQuery, enableHsTariff bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx, enableCatalogQuery, enableHsTariff, enableProcedures bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1183,6 +1212,42 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		)
 	}
 
+	if enableProcedures {
+		verifyProcedureHelpers(rep)
+
+		fullProc := true
+		procSearch, err := client.SearchProcedures(ctx, &doslaw.ProcedureSearchParams{
+			Q:           "hóa đơn điện tử",
+			Level:       doslaw.ProcedureLevelMinistry,
+			AgencyCode:  "G12",
+			FullProcess: &fullProc,
+			Page:        1,
+			PageSize:    10,
+		})
+		rep.check(err == nil && procSearch != nil && len(procSearch.Items) >= 1 && doslaw.IsValidProcedureCodeOrSlug(procSearch.Items[0].ProcedureCode), "SearchProcedures failed: res=%+v err=%v", procSearch, err)
+		if procSearch != nil && len(procSearch.Items) >= 1 {
+			rep.check(doslaw.IsValidDvcqgSourceURL(procSearch.Items[0].SourceURL), "SearchProcedures invalid source_url=%q", procSearch.Items[0].SourceURL)
+		}
+
+		procDetail, err := client.GetProcedure(ctx, "1.002044", &doslaw.GetProcedureOptions{
+			AsOfDate: "2025-07-01",
+		})
+		rep.check(err == nil && procDetail != nil && procDetail.ProcedureCode == "1.002044" && doslaw.IsValidDvcqgSourceURL(procDetail.SourceURL), "GetProcedure failed: detail=%+v err=%v", procDetail, err)
+
+		expectedRoutes = append(expectedRoutes,
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/procedures", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/procedures/1.002044", false},
+		)
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -1280,7 +1345,20 @@ func verifyHsTariffHelpers(rep *reporter) {
 	rep.check(!doslaw.IsSafeHsSourceURL("https://user:pass@customs.gov.vn/"), "IsSafeHsSourceURL credentials should fail")
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableHsTariff bool) []string {
+func verifyProcedureHelpers(rep *reporter) {
+	rep.check(doslaw.IsValidProcedureCodeOrSlug("1.002044"), "IsValidProcedureCodeOrSlug valid code failed")
+	rep.check(doslaw.IsValidProcedureCodeOrSlug("1-002044-dang-ky-su-dung-hoa-don-dien-tu"), "IsValidProcedureCodeOrSlug valid slug failed")
+	rep.check(!doslaw.IsValidProcedureCodeOrSlug(""), "IsValidProcedureCodeOrSlug empty should fail")
+	rep.check(!doslaw.IsValidProcedureCodeOrSlug("../admin"), "IsValidProcedureCodeOrSlug path traversal should fail")
+	rep.check(!doslaw.IsValidProcedureCodeOrSlug("1..2"), "IsValidProcedureCodeOrSlug double dot should fail")
+	rep.check(!doslaw.IsValidProcedureCodeOrSlug(".leading"), "IsValidProcedureCodeOrSlug leading dot should fail")
+	rep.check(!doslaw.IsValidProcedureCodeOrSlug("a/b"), "IsValidProcedureCodeOrSlug slash should fail")
+	rep.check(doslaw.IsValidDvcqgSourceURL("https://dichvucong.gov.vn/danh-sach-thu-tuc/123"), "IsValidDvcqgSourceURL valid failed")
+	rep.check(!doslaw.IsValidDvcqgSourceURL("http://dichvucong.gov.vn/danh-sach-thu-tuc/123"), "IsValidDvcqgSourceURL http should fail")
+	rep.check(!doslaw.IsValidDvcqgSourceURL("https://dichvucong.gov.vn.evil.com/123"), "IsValidDvcqgSourceURL spoofed host should fail")
+}
+
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableHsTariff, enableProcedures bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1308,16 +1386,18 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	if enableHsTariff {
-		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 20, "MCP ListTools with enableHsTariff=true failed: res=%+v err=%v", toolsRes, err)
+	if enableProcedures {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 22, "MCP ListTools with enableProcedures=true failed: res=%+v err=%v", toolsRes, err)
+	} else if enableHsTariff {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22), "MCP ListTools with enableHsTariff=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableTemplates {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22), "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableCaseLaw {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false
@@ -1333,6 +1413,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	hasHsTariff := enableHsTariff
 	hasSearchHsCodes := false
 	hasGetHsTariff := false
+	hasProcedures := enableProcedures
+	hasSearchProcedures := false
+	hasGetProcedure := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
@@ -1369,6 +1452,13 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 			if t.Name == "get_hs_tariff" {
 				hasGetHsTariff = true
 			}
+			if t.Name == "search_procedures" {
+				hasProcedures = true
+				hasSearchProcedures = true
+			}
+			if t.Name == "get_procedure" {
+				hasGetProcedure = true
+			}
 		}
 		if enableBusinessRisk {
 			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
@@ -1384,6 +1474,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		}
 		if enableHsTariff {
 			rep.check(hasSearchHsCodes && hasGetHsTariff, "MCP ListTools missing HS Tariff tools when enableHsTariff=true (got %v)", gotNames)
+		}
+		if enableProcedures {
+			rep.check(hasSearchProcedures && hasGetProcedure, "MCP ListTools missing Procedures tools when enableProcedures=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
@@ -1547,6 +1640,34 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		)
 	}
 
+	if hasProcedures {
+		fullProc := true
+		toolCalls = append(toolCalls,
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"search_procedures", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.SearchProcedures(ctx, &doslaw.ProcedureSearchParams{
+					Q:           "hóa đơn điện tử",
+					Level:       doslaw.ProcedureLevelMinistry,
+					AgencyCode:  "G12",
+					FullProcess: &fullProc,
+					Page:        1,
+					PageSize:    10,
+				})
+			}},
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"get_procedure", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.GetProcedure(ctx, &doslaw.GetProcedureMCPInput{
+					CodeOrSlug: "1.002044",
+					AsOfDate:   "2025-07-01",
+				})
+			}},
+		)
+	}
+
 	called := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		res, callErr := tc.fn()
@@ -1570,6 +1691,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		expectedReqCount += 2
 	}
 	if hasHsTariff {
+		expectedReqCount += 2
+	}
+	if hasProcedures {
 		expectedReqCount += 2
 	}
 	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))

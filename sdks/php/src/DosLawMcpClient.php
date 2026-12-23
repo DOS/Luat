@@ -523,6 +523,34 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `search_procedures` MCP tool to search official Vietnam National Public Service Portal
+     * (DVCQG) administrative procedures (TTHC) with live legal-basis drift alerts.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function searchProcedures(array $input = []): array
+    {
+        $payload = DosLawClient::buildProcedureSearchPayload($input);
+
+        return $this->callTool('search_procedures', $payload);
+    }
+
+    /**
+     * Call `get_procedure` MCP tool to fetch full details of an official DVCQG administrative
+     * procedure (TTHC) by procedure_code or slug and optional `as_of_date`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function getProcedure(array $input): array
+    {
+        $payload = DosLawClient::buildGetProcedurePayload($input);
+
+        return $this->callTool('get_procedure', $payload);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult

@@ -314,6 +314,34 @@ function verifyConstants(array &$errors, array $want): void
             'HS_MCP_TOOL_NAMES diverged from expected list'
         );
     }
+    if (isset($want['procedureLevels']) && is_array($want['procedureLevels'])) {
+        checkCondition(
+            $errors,
+            Constants::PROCEDURE_LEVELS === array_values($want['procedureLevels']),
+            'PROCEDURE_LEVELS diverged from expected list'
+        );
+    }
+    if (isset($want['procedureDriftSeverities']) && is_array($want['procedureDriftSeverities'])) {
+        checkCondition(
+            $errors,
+            Constants::PROCEDURE_DRIFT_SEVERITIES === array_values($want['procedureDriftSeverities']),
+            'PROCEDURE_DRIFT_SEVERITIES diverged from expected list'
+        );
+    }
+    if (isset($want['dvcqgSourceUrlPrefix']) && is_string($want['dvcqgSourceUrlPrefix']) && $want['dvcqgSourceUrlPrefix'] !== '') {
+        checkCondition(
+            $errors,
+            Constants::DVCQG_SOURCE_URL_PREFIX === $want['dvcqgSourceUrlPrefix'],
+            sprintf('DVCQG_SOURCE_URL_PREFIX = "%s", want "%s"', Constants::DVCQG_SOURCE_URL_PREFIX, $want['dvcqgSourceUrlPrefix'])
+        );
+    }
+    if (isset($want['procedureMcpToolNames']) && is_array($want['procedureMcpToolNames'])) {
+        checkCondition(
+            $errors,
+            Constants::PROCEDURE_MCP_TOOL_NAMES === array_values($want['procedureMcpToolNames']),
+            'PROCEDURE_MCP_TOOL_NAMES diverged from expected list'
+        );
+    }
 }
 
 /**
@@ -575,6 +603,7 @@ function verifyRest(
     bool $enableCuratedDocx = false,
     bool $enableCatalogQuery = false,
     bool $enableHsTariff = false,
+    bool $enableProcedures = false,
 ): array
 {
     try {
@@ -1135,6 +1164,45 @@ function verifyRest(
                 'calculateHsTariff response shape mismatch'
             );
         }
+        if ($enableProcedures) {
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('1.002044') === true, 'Uri::isValidProcedureCodeOrSlug valid code failed');
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('1-002044-dang-ky-su-dung-hoa-don-dien-tu') === true, 'Uri::isValidProcedureCodeOrSlug valid slug failed');
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('') === false, 'Uri::isValidProcedureCodeOrSlug empty should fail');
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('../admin') === false, 'Uri::isValidProcedureCodeOrSlug traversal should fail');
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('1..2') === false, 'Uri::isValidProcedureCodeOrSlug double dot should fail');
+            checkCondition($errors, Uri::isValidProcedureCodeOrSlug('.leading') === false, 'Uri::isValidProcedureCodeOrSlug leading dot should fail');
+            checkCondition($errors, Uri::isValidDvcqgSourceUrl('https://dichvucong.gov.vn/danh-sach-thu-tuc/123') === true, 'Uri::isValidDvcqgSourceUrl valid failed');
+            checkCondition($errors, Uri::isValidDvcqgSourceUrl('http://dichvucong.gov.vn/danh-sach-thu-tuc/123') === false, 'Uri::isValidDvcqgSourceUrl http should fail');
+            checkCondition($errors, Uri::isValidDvcqgSourceUrl('https://dichvucong.gov.vn.evil.com/123') === false, 'Uri::isValidDvcqgSourceUrl spoofed host should fail');
+
+            $procSearch = $client->searchProcedures([
+                'q' => 'hóa đơn điện tử',
+                'level' => 'ministry',
+                'agency_code' => 'G12',
+                'full_process' => true,
+                'page' => 1,
+                'page_size' => 10,
+            ]);
+            checkCondition(
+                $errors,
+                isset($procSearch['items']) && is_array($procSearch['items']) &&
+                    count($procSearch['items']) >= 1 &&
+                    is_string($procSearch['items'][0]['procedure_code'] ?? null) &&
+                    Uri::isValidProcedureCodeOrSlug($procSearch['items'][0]['procedure_code']) &&
+                    Uri::isValidDvcqgSourceUrl($procSearch['items'][0]['source_url'] ?? null),
+                'searchProcedures response shape mismatch'
+            );
+
+            $procDetail = $client->getProcedure('1.002044', [
+                'as_of_date' => '2025-07-01',
+            ]);
+            checkCondition(
+                $errors,
+                ($procDetail['procedure_code'] ?? '') === '1.002044' &&
+                    Uri::isValidDvcqgSourceUrl($procDetail['source_url'] ?? null),
+                'getProcedure response shape mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -1195,6 +1263,10 @@ function verifyRest(
         $expectedRoutes[] = ['GET', '/v1/law/hs-codes', false];
         $expectedRoutes[] = ['GET', '/v1/law/hs-codes/84713020', false];
         $expectedRoutes[] = ['POST', '/v1/law/hs-codes/calculate', true];
+    }
+    if ($enableProcedures) {
+        $expectedRoutes[] = ['GET', '/v1/law/procedures', false];
+        $expectedRoutes[] = ['GET', '/v1/law/procedures/1.002044', false];
     }
 
     checkCondition(
@@ -1314,6 +1386,7 @@ function verifyMcp(
     bool $enableCaseLaw = false,
     bool $enableTemplates = false,
     bool $enableHsTariff = false,
+    bool $enableProcedures = false,
 ): array
 {
     try {
@@ -1361,8 +1434,8 @@ function verifyMcp(
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18 || count($tools) === 20),
-            sprintf('MCP tools/list expected 11, 13, 14, 16, 18, or 20 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18 || count($tools) === 20 || count($tools) === 22),
+            sprintf('MCP tools/list expected 11, 13, 14, 16, 18, 20, or 22 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
@@ -1375,6 +1448,7 @@ function verifyMcp(
         $hasCaseLaw = $enableCaseLaw || in_array('search_precedents', $gotNames, true);
         $hasTemplates = $enableTemplates || in_array('search_templates', $gotNames, true);
         $hasHsTariff = $enableHsTariff || in_array('search_hs_codes', $gotNames, true);
+        $hasProcedures = $enableProcedures || in_array('search_procedures', $gotNames, true);
         if ($enableCaseLaw) {
             checkCondition(
                 $errors,
@@ -1394,6 +1468,13 @@ function verifyMcp(
                 $errors,
                 in_array('search_hs_codes', $gotNames, true) && in_array('get_hs_tariff', $gotNames, true),
                 'MCP tools/list missing HS Tariff tools when enableHsTariff=true'
+            );
+        }
+        if ($enableProcedures) {
+            checkCondition(
+                $errors,
+                in_array('search_procedures', $gotNames, true) && in_array('get_procedure', $gotNames, true),
+                'MCP tools/list missing Procedures tools when enableProcedures=true'
             );
         }
 
@@ -1502,6 +1583,26 @@ function verifyMcp(
                 ]),
             ];
         }
+        if ($hasProcedures) {
+            $toolCalls[] = [
+                'search_procedures',
+                fn (): array => $mcp->searchProcedures([
+                    'q' => 'hóa đơn điện tử',
+                    'level' => 'ministry',
+                    'agency_code' => 'G12',
+                    'full_process' => true,
+                    'page' => 1,
+                    'page_size' => 10,
+                ]),
+            ];
+            $toolCalls[] = [
+                'get_procedure',
+                fn (): array => $mcp->getProcedure([
+                    'code_or_slug' => '1.002044',
+                    'as_of_date' => '2025-07-01',
+                ]),
+            ];
+        }
 
         foreach ($toolCalls as [$toolName, $fn]) {
             $res = $fn();
@@ -1569,6 +1670,7 @@ $enableTemplates = !empty($cfg['enableTemplates']);
 $enableCuratedDocx = !empty($cfg['enableCuratedDocx']);
 $enableCatalogQuery = !empty($cfg['enableCatalogQuery']);
 $enableHsTariff = !empty($cfg['enableHsTariff']);
+$enableProcedures = !empty($cfg['enableProcedures']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1604,7 +1706,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx, $enableCatalogQuery, $enableHsTariff);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx, $enableCatalogQuery, $enableHsTariff, $enableProcedures);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -1616,7 +1718,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableHsTariff);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableHsTariff, $enableProcedures);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }

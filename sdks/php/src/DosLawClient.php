@@ -545,6 +545,39 @@ final class DosLawClient
     }
 
     /**
+     * GET /procedures — Search official Vietnam National Public Service Portal (DVCQG)
+     * administrative procedures (TTHC) with optional level, agency, category, and full-process filters.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function searchProcedures(array $params = []): array
+    {
+        $query = self::buildProcedureSearchQuery($params);
+
+        return $this->request('GET', '/procedures', $query, null, true);
+    }
+
+    /**
+     * GET /procedures/{codeOrSlug} — Fetch full details of an official DVCQG administrative
+     * procedure (TTHC) including execution steps, dossier components, attachments, and
+     * point-in-time legal-basis drift alerts.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    public function getProcedure(string $codeOrSlug, array $options = []): array
+    {
+        $cleanCode = self::validateProcedureCodeOrSlug($codeOrSlug, 'getProcedure');
+        $query = [];
+        if (array_key_exists('as_of_date', $options) && $options['as_of_date'] !== null) {
+            $query['as_of_date'] = self::requireIsoDate($options, 'as_of_date', 'getProcedure');
+        }
+
+        return $this->request('GET', '/procedures/' . $cleanCode, $query, null, true);
+    }
+
+    /**
      * POST /watch/subscriptions — Create a Legal Watch subscription (non-retryable).
      * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
      * `delivery_mode` (`in_app_only | webhook`), and optional/nullable HTTPS `webhook_url`.
@@ -1655,6 +1688,141 @@ final class DosLawClient
                 throw new \InvalidArgumentException('doslaw: MCP getHsTariff sct_rate_pct must be a finite number between 0 and 500');
             }
             $payload['sct_rate_pct'] = $sct;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and normalize a DVCQG procedure_code or slug.
+     */
+    public static function validateProcedureCodeOrSlug(mixed $raw, string $method = 'getProcedure'): string
+    {
+        if (!is_string($raw)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s requires a string procedure_code or slug', $method));
+        }
+        $trimmed = trim($raw);
+        if (!Uri::isValidProcedureCodeOrSlug($trimmed)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s requires a valid procedure_code or slug (1..200 ASCII alphanumeric/dot/underscore/hyphen chars, no "..")', $method)
+            );
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Validate and build normalized payload for GET /procedures and MCP `search_procedures`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildProcedureSearchPayload(array $input = []): array
+    {
+        $payload = [];
+
+        if (array_key_exists('q', $input) && $input['q'] !== null) {
+            if (!is_string($input['q'])) {
+                throw new \InvalidArgumentException('doslaw: procedures search q must be a string');
+            }
+            $q = trim($input['q']);
+            if ($q === '' || self::utf8Length($q) > 200) {
+                throw new \InvalidArgumentException('doslaw: procedures search q must be between 1 and 200 characters');
+            }
+            $payload['q'] = $q;
+        }
+
+        if (array_key_exists('level', $input) && $input['level'] !== null) {
+            if (!is_string($input['level'])) {
+                throw new \InvalidArgumentException('doslaw: procedures search level must be a string');
+            }
+            $level = trim($input['level']);
+            if (!in_array($level, Constants::PROCEDURE_LEVELS, true)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: invalid procedure level %s (must be ministry, province, or ward)', $level));
+            }
+            $payload['level'] = $level;
+        }
+
+        if (array_key_exists('agency_code', $input) && $input['agency_code'] !== null) {
+            if (!is_string($input['agency_code'])) {
+                throw new \InvalidArgumentException('doslaw: procedures search agency_code must be a string');
+            }
+            $agencyCode = trim($input['agency_code']);
+            if ($agencyCode === '' || self::utf8Length($agencyCode) > 64) {
+                throw new \InvalidArgumentException('doslaw: procedures search agency_code must be between 1 and 64 characters');
+            }
+            $payload['agency_code'] = $agencyCode;
+        }
+
+        if (array_key_exists('category', $input) && $input['category'] !== null) {
+            if (!is_string($input['category'])) {
+                throw new \InvalidArgumentException('doslaw: procedures search category must be a string');
+            }
+            $category = trim($input['category']);
+            if ($category === '' || self::utf8Length($category) > 200) {
+                throw new \InvalidArgumentException('doslaw: procedures search category must be between 1 and 200 characters');
+            }
+            $payload['category'] = $category;
+        }
+
+        if (array_key_exists('full_process', $input) && $input['full_process'] !== null) {
+            if (!is_bool($input['full_process'])) {
+                throw new \InvalidArgumentException('doslaw: procedures search full_process must be a boolean');
+            }
+            $payload['full_process'] = $input['full_process'];
+        }
+
+        if (array_key_exists('page', $input) && $input['page'] !== null) {
+            if (!is_int($input['page']) || $input['page'] < 1 || $input['page'] > 1000) {
+                throw new \InvalidArgumentException('doslaw: procedures search page must be an integer between 1 and 1000');
+            }
+            $payload['page'] = $input['page'];
+        }
+
+        if (array_key_exists('page_size', $input) && $input['page_size'] !== null) {
+            if (!is_int($input['page_size']) || $input['page_size'] < 1 || $input['page_size'] > 50) {
+                throw new \InvalidArgumentException('doslaw: procedures search page_size must be an integer between 1 and 50');
+            }
+            $payload['page_size'] = $input['page_size'];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build query parameters for GET /procedures.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    public static function buildProcedureSearchQuery(array $input = []): array
+    {
+        $payload = self::buildProcedureSearchPayload($input);
+        $query = [];
+        foreach ($payload as $key => $value) {
+            if (is_bool($value)) {
+                $query[$key] = $value ? 'true' : 'false';
+            } else {
+                $query[$key] = (string) $value;
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * Validate and build normalized payload for MCP `get_procedure`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildGetProcedurePayload(array $input): array
+    {
+        $cleanCode = self::validateProcedureCodeOrSlug($input['code_or_slug'] ?? null, 'MCP getProcedure');
+        $payload = ['code_or_slug' => $cleanCode];
+
+        if (array_key_exists('as_of_date', $input) && $input['as_of_date'] !== null) {
+            $payload['as_of_date'] = self::requireIsoDate($input, 'as_of_date', 'MCP getProcedure');
         }
 
         return $payload;
