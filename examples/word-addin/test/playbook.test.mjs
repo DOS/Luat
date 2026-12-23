@@ -1711,6 +1711,51 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "vi", categories: ["governing_law_arbitration"] }
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
     );
+    // Same-sentence breach-only termination right must NOT satisfy auto-renewal opt-out
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews for one-year terms unless terminated for material breach on 30 days' written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    // Coordinated action + notify (`investigate and notify within 48 hours`, `khắc phục và thông báo trong vòng 24 giờ`) passes breach notification
+    for (const actionThenNotify of [
+      "Upon discovery of a personal data breach, Processor shall investigate and notify Controller within 48 hours.",
+      "Khi phát hiện vi phạm dữ liệu cá nhân, Bên B phải khắc phục và thông báo cho Bên Kiểm soát trong vòng 24 giờ.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(actionThenNotify, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected coordinated action+notify breach clause to pass: ${actionThenNotify}`
+      );
+    }
+    // Conditional auto-renewal opt-out (`If Customer does not provide...`, `Nếu không bên nào thông báo...`) passes
+    for (const conditionalOptOut of [
+      "If Customer does not provide written notice of non-renewal at least 30 days before expiry, this Agreement shall automatically renew.",
+      "Nếu không bên nào thông báo bằng văn bản về việc không gia hạn trước 30 ngày, Hợp đồng tự động gia hạn.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(conditionalOptOut, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected conditional renewal opt-out to pass: ${conditionalOptOut}`
+      );
+    }
+    // Late-payment interest (`lãi chậm trả 10%/năm`) must NOT be flagged as >8% commercial penalty
+    assert.equal(
+      evaluatePlaybook(
+        "Bên mua phải chịu phạt vi phạm, lãi chậm trả 10%/năm.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

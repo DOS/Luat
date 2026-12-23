@@ -1897,6 +1897,9 @@ const STRICT_NON_PENALTY_OVERRIDE_DIACRITIC = Object.freeze([
   "vat",
   "gtgt",
   "lãi suất",
+  "lãi chậm trả",
+  "lãi chậm thanh toán",
+  "tiền lãi",
   "interest",
   "chiết khấu",
   "discount",
@@ -1911,6 +1914,9 @@ const STRICT_NON_PENALTY_OVERRIDE_FOLDED = Object.freeze([
   "vat",
   "gtgt",
   "lai suat",
+  "lai cham tra",
+  "lai cham thanh toan",
+  "tien lai",
   "interest",
   "chiet khau",
   "discount",
@@ -2554,6 +2560,19 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         " "
       )
       .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
+  }
+  if (
+    isSafeguard &&
+    /\b(?:if|in\s+the\s+event|neu|truong\s+hop)\b/i.test(
+      foldVietnameseDiacritics(haystack.slice(Math.max(0, matchIdx - 48), matchIdx))
+    ) &&
+    /\b(?:auto(?:matically)?[\s-]renew|renew(?:s|ed)?\s+automatically|tu\s+dong\s+gia\s+han)\b/i.test(
+      foldVietnameseDiacritics(haystack)
+    )
+  ) {
+    cleanedSegment = cleanedSegment
+      .replace(/\b(?:does|do|shall|will)\s+not\s+(?:provide|give|send|deliver|issue)\b/g, " ")
+      .replace(/\bkhong\s+(?:co\s+)?ben\s+nao\b/g, " ");
   }
   const prohibWindow =
     isSafeguard
@@ -3492,7 +3511,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // fragment already carries a duration (`service outages within 24 hours` / `one-year terms`).
       const subParts = [];
       const NEW_ACTION_PART_RE =
-        /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|notify|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan|thong\s+bao)\b)/i;
+        /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan)\b)/i;
       for (const part of rawSubs) {
         const startsNewAction = NEW_ACTION_PART_RE.test(foldVietnameseDiacritics(part));
         if (
@@ -3630,9 +3649,28 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               );
             return !hasCustomerOrMutualSubject;
           };
+          const RENEWAL_EXPLICIT_OPTOUT_TERMS = new Set([
+            "non-renewal",
+            "opt out",
+            "opt-out",
+            "not to renew",
+            "từ chối gia hạn",
+            "không gia hạn",
+          ]);
           if (localSafeguards.length === 0 && unlessGroups.length > 0) {
             const coHits = matchClauseGroups(seg);
-            if (coHits.length > 0 && !isProviderOnlyRenewalOptOut(seg.folded)) {
+            const isBreachOnlyTermination =
+              rule.id === "saas-auto-renewal" &&
+              coHits.length > 0 &&
+              !RENEWAL_EXPLICIT_OPTOUT_TERMS.has(coHits[1]) &&
+              /\b(?:for\s+(?:any\s+)?(?:material\s+|uncured\s+)?(?:breach|default|cause)|do\s+vi\s+pham|vi\s+pham\s+nghiem\s+trong)\b/i.test(
+                seg.folded
+              );
+            if (
+              coHits.length > 0 &&
+              !isProviderOnlyRenewalOptOut(seg.folded) &&
+              !isBreachOnlyTermination
+            ) {
               localSafeguards.push(coHits.join(" + "));
             }
           }
@@ -3646,14 +3684,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             const nextCoHits = matchClauseGroups(nextClause);
             const isRenewalSpecificNext =
               nextCoHits.length > 0 &&
-              (new Set([
-                "non-renewal",
-                "opt out",
-                "opt-out",
-                "not to renew",
-                "từ chối gia hạn",
-                "không gia hạn",
-              ]).has(nextCoHits[1]) ||
+              (RENEWAL_EXPLICIT_OPTOUT_TERMS.has(nextCoHits[1]) ||
                 /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
                   nextClause.folded
                 ));
