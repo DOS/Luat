@@ -1428,6 +1428,50 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
+    // Trailing modal prohibition (`must not be` / `may not be` / `will not be` sold) AFTER `transferred overseas` must still trigger TIA
+    for (const trailingModal of [
+      "Personal data transferred overseas must not be sold to third parties.",
+      "Personal data transferred overseas may not be sold to third parties.",
+      "Personal data transferred overseas will not be sold to third parties.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(trailingModal, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger despite trailing modal: ${trailingModal}`
+      );
+    }
+    // Liability carry-over must reset on `and its liability ...` / `and liability ...` / `và trách nhiệm ...`
+    for (const unlimAfterExcl of [
+      "Vendor shall not be liable for indirect damages, and its liability for IP infringement is unlimited.",
+      "Vendor shall not be liable for indirect damages, and liability for data breach is unlimited.",
+      "Bên B không chịu trách nhiệm đối với thiệt hại gián tiếp, và trách nhiệm đối với vi phạm dữ liệu là không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(unlimAfterExcl, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited liability trigger: ${unlimAfterExcl}`
+      );
+    }
+    // Breach-specific cap (`for SLA failure`) must NOT clear an unrelated uncapped accruing penalty (`for late payment`)
+    assert.ok(
+      evaluatePlaybook(
+        "Penalty for late payment is 1% per day. The total penalty for SLA failure shall not exceed 5% of monthly fees.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    // Provider-only renewal opt-out must NOT count as a customer safeguard
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless Provider gives written notice of non-renewal at least 30 days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

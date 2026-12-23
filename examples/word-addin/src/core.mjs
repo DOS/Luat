@@ -2191,7 +2191,7 @@ const LIABILITY_EXCLUSION_LIST_RE =
   /\b(?:neither\s+party\s+(?:shall\s+be|is)\s+liable|in\s+no\s+event\s+shall\s+[^;]{0,30}\bbe\s+liable|under\s+no\s+circumstances\s+shall\s+[^;]{0,30}\bbe\s+liable|shall\s+not\s+be\s+liable\s+for|khong\s+chiu\s+trach\s+nhiem)\b/i;
 
 const LIABILITY_AFFIRMATIVE_RESET_RE =
-  /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem|(?:and|va)\s+(?:has|have|shall|will|must|agrees|phai|se|co))\b/i;
+  /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem|(?:and|va)\s+(?:has|have|shall|will|must|agrees|phai|se|co|(?:(?:its|their|the|such|all|total)\s+)*(?:liability|trach\s+nhiem)))\b/i;
 
 /**
  * Checks whether a phrase match at `matchIdx` (length `matchLen`) in a normalized/folded
@@ -2354,7 +2354,11 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         .at(-1) ?? "";
       const exclMatch = LIABILITY_EXCLUSION_LIST_RE.exec(listFolded);
       if (exclMatch) {
-        const afterExcl = listFolded.slice(exclMatch.index + exclMatch[0].length);
+        const afterExcl =
+          listFolded.slice(exclMatch.index + exclMatch[0].length) +
+          (matchLen > 0
+            ? " " + foldVietnameseDiacritics(haystack.slice(matchIdx, matchIdx + matchLen))
+            : "");
         if (!LIABILITY_AFFIRMATIVE_RESET_RE.test(afterExcl)) {
           return true;
         }
@@ -2393,7 +2397,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   if (isTopicTrigger) {
     const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
     const topicWithMatch = foldVietnameseDiacritics(
-      haystack.slice(windowStart, Math.min(haystack.length, matchIdx + matchLen + 12))
+      haystack.slice(windowStart, Math.min(haystack.length, matchIdx + matchLen))
     )
       .split(/[,;:()]/)
       .at(-1) ?? "";
@@ -3310,14 +3314,30 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           pctScan.atOrBelow.length > 0 &&
           pctScan.above.length === 0;
         if (openAccruings.length > 0 && isFollowingCap) {
+          const capBreachMatch =
+            /\b(?:penalt(?:y|ies)|liquidated\s+damages)\s+for\s+(?!breach\b|any\s+breach\b|all\s+breaches\b|violations?\b|non-performance\b)([a-z0-9\s]{3,32}?)\s+(?:shall|will|is|are|may|not|capped)\b/i.exec(
+              clause.folded
+            ) ??
+            /\bphat\s+(?:doi\s+voi|cho|vi)\s+(?!vi\s+pham\b|moi\s+vi\s+pham\b)([a-z0-9\s]{3,32}?)\s+(?:khong|toi\s+da|la)\b/i.exec(
+              clause.folded
+            );
+          const specificBreach = capBreachMatch ? capBreachMatch[1].trim() : null;
+          const remainingAccruings = [];
           for (const acc of openAccruings) {
-            for (const prevTrigger of triggeringClauses) {
-              if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
-                prevTrigger.allBoundPercentagesCompliant = true;
+            const coversAcc =
+              !specificBreach || clauses[acc.clauseIdx].folded.includes(specificBreach);
+            if (coversAcc) {
+              for (const prevTrigger of triggeringClauses) {
+                if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
+                  prevTrigger.allBoundPercentagesCompliant = true;
+                }
               }
+            } else {
+              remainingAccruings.push(acc);
             }
           }
           openAccruings.length = 0;
+          openAccruings.push(...remainingAccruings);
         }
         const effectivePendingList = prevClauseWasCompliantCap ? [] : pctScan.pendingAccruing;
         for (const rate of effectivePendingList) {
@@ -3521,7 +3541,17 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           );
           if (localSafeguards.length === 0 && unlessGroups.length > 0) {
             const coHits = matchClauseGroups(seg);
-            if (coHits.length > 0) localSafeguards.push(coHits.join(" + "));
+            const isProviderOnlyOptOut =
+              rule.id === "saas-auto-renewal" &&
+              /\b(?:unless|if|tru\s+khi|khi)\s+(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\s+(?:gives?|provides?|sends?|delivers?|gui|thong\s+bao)\b/i.test(
+                seg.folded
+              ) &&
+              !/\b(?:either\s+party|customer|client|buyer|licensee|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben)\b/i.test(
+                seg.folded
+              );
+            if (coHits.length > 0 && !isProviderOnlyOptOut) {
+              localSafeguards.push(coHits.join(" + "));
+            }
           }
           if (
             localSafeguards.length === 0 &&
