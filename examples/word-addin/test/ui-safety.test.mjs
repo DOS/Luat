@@ -14,13 +14,16 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_PLAYBOOKS,
   I18N,
   TABS,
   buildCitationCard,
   buildEffectivenessCard,
+  buildPlaybookFindingCard,
   buildProceduresCards,
   buildRiskCard,
   createSafeExternalLink,
+  renderPlaybookResults,
   renderScanResults,
 } from "../taskpane/taskpane.js";
 
@@ -33,6 +36,7 @@ const SOURCE_JS_FILES = [
   resolve(ADDIN_ROOT, "src/api-client.mjs"),
   resolve(ADDIN_ROOT, "src/word-adapter.js.example"),
   resolve(ADDIN_ROOT, "taskpane/taskpane.js"),
+  resolve(ADDIN_ROOT, "playbooks/vn-corporate-tech-game.mjs"),
 ];
 
 const ALLOWED_REMOTE_SCRIPT =
@@ -163,7 +167,9 @@ describe("Bilingual VI/EN Parity & Mandatory Disclaimers", () => {
     const viKeys = Object.keys(I18N.vi).sort();
     const enKeys = Object.keys(I18N.en).sort();
     assert.deepEqual(viKeys, enKeys);
-    assert.equal(TABS.length, 4);
+    assert.equal(TABS.length, 5);
+    assert.ok(TABS.includes("playbook"));
+    assert.ok(DEFAULT_PLAYBOOKS["vn-corporate-tech-game"]);
     for (const key of viKeys) {
       assert.ok(I18N.vi[key].trim().length > 0, `Empty vi key: ${key}`);
       assert.ok(I18N.en[key].trim().length > 0, `Empty en key: ${key}`);
@@ -358,5 +364,87 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
       ],
     });
     assert.ok(strAgencyCards[0].textContent.includes("Sở Công Thương TP.HCM"));
+  });
+
+  it("renders Playbook redline cards safely without XSS and preserves bilingual disclaimer", () => {
+    const doc = createMockDocument();
+    const container = doc.createElement("section");
+    const xssPayload = `<script>alert("playbook")</script><img src=x onerror=alert(2)>`;
+
+    renderPlaybookResults(
+      doc,
+      container,
+      {
+        playbookId: "vn-corporate-tech-game",
+        playbookVersion: "1.0.0",
+        playbookName: "Vietnam Corporate Legal Playbook",
+        lang: "en",
+        truncated: true,
+        summary: {
+          totalRulesEvaluated: 15,
+          matchedCount: 1,
+          passedCount: 1,
+          highCount: 1,
+          mediumCount: 0,
+          lowCount: 0,
+          overallRisk: "HIGH",
+        },
+        findings: [
+          {
+            ruleId: "fct-gross-up-net-of-tax",
+            category: "fct_tax",
+            severity: "high",
+            mode: "risk_pattern",
+            title: `FCT Gross-Up ${xssPayload}`,
+            matchedPhrases: ["net of all taxes"],
+            matchedExcerpt: `All fees are net of all taxes ${xssPayload}`,
+            riskSummary: "Shifts Vietnam FCT onto local payer.",
+            redlineSuggestion: "Make fees inclusive of Vietnam FCT.",
+            checklist: ["Verify Circular 103/2014/TT-BTC rates."],
+            statutoryRefs: [
+              {
+                doc_number: "103/2014/TT-BTC",
+                canonical_uri: "vn/tt/2014/103-2014-tt-btc",
+                note: "Verify via API.",
+              },
+            ],
+          },
+        ],
+        passedRules: [
+          {
+            ruleId: "nda-perpetual-or-missing-return",
+            category: "nda",
+            title: "NDA return/destruction",
+            matchedSafeguards: ["return or destroy"],
+          },
+        ],
+        disclaimer: I18N.en.legalDisclaimer,
+      },
+      { lang: "en" }
+    );
+
+    assert.equal(container.findAll((n) => n.tagName === "SCRIPT").length, 0);
+    assert.equal(container.findAll((n) => n.tagName === "IMG").length, 0);
+    assert.ok(container.textContent.includes(xssPayload));
+    assert.ok(container.textContent.includes("PLAYBOOK SUMMARY: HIGH"));
+    assert.ok(container.textContent.includes("Make fees inclusive of Vietnam FCT."));
+    assert.ok(container.textContent.includes("103/2014/TT-BTC"));
+    assert.ok(container.textContent.includes("return or destroy"));
+    assert.ok(container.textContent.includes("NOT constitute legal, tax, or professional advice"));
+
+    const standaloneCard = buildPlaybookFindingCard(
+      doc,
+      {
+        ruleId: "test-rule",
+        severity: "medium",
+        title: "Kiểm tra điều khoản",
+        riskSummary: "Tóm tắt rủi ro",
+        redlineSuggestion: "Đề xuất sửa đổi",
+        checklist: ["Mục 1"],
+        statutoryRefs: [],
+      },
+      { lang: "vi" }
+    );
+    assert.ok(standaloneCard.textContent.includes("Đề xuất sửa đổi"));
   });
 });

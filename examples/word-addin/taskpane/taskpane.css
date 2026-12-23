@@ -207,6 +207,10 @@ body {
   color: var(--brand);
 }
 
+.tab-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .main-content {
   flex: 1;
   padding: 12px;
@@ -423,4 +427,48 @@ body {
 
 .disclaimer-footer p {
   margin: 0;
+}
+
+.excerpt-box {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--border);
+  background: var(--surface-muted);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.redline-box {
+  padding: 8px 10px;
+  border: 1px solid var(--brand);
+  background: var(--brand-soft);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.redline-label,
+.section-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.redline-text {
+  margin: 0;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.playbook-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
 }

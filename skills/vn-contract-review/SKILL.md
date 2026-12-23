@@ -70,3 +70,22 @@ For each material clause reviewed, present:
 3. **Temporal Status & Verdict:** `effectiveness_status` + `valid_range` at `as_of_date`, plus `verify_citation` `verdict`
 4. **Official Source & Caveats:** `official_url` and any `silver`-tier or `warnings` notices
 5. **Recommended Action:** grounded redline suggestion or explicit abstention when `insufficient_evidence`
+
+## Corporate Legal Playbook Workflow (Tech / Game / Fintech)
+
+For rapid commercial pre-screening before statutory verification, apply the declarative Corporate Legal Playbook preset in `examples/word-addin/playbooks/vn-corporate-tech-game.json` (schema: `examples/word-addin/playbooks/playbook.schema.json`, offline Word Task Pane **Playbook Redline** tab):
+
+1. **Screen 7 Corporate Risk Domains Offline:**
+   - **NDA / Confidentiality (`nda`)**: return/destruction obligations, bounded survival term vs trade secrets, standard exclusions & compelled legal disclosure carve-out.
+   - **SaaS / Cloud (`saas`)**: liability caps vs unlimited/consequential damages, unilateral pricing/terms changes, auto-renewal, post-termination data export & SLA remedies.
+   - **Cross-border Licensing & Game Publishing (`cross_border_licensing`)**: Vietnam G1/G2/G3/G4 licensing & content approval (Decree `147/2024/NĐ-CP`), territory & sublicensing controls.
+   - **Foreign Contractor Withholding Tax (`fct_tax`)**: `net-of-tax` / gross-up shifts (Circular `103/2014/TT-BTC`), software vs service fee itemization, withholding tax receipts & DTA relief.
+   - **Personal Data Protection (`pdpa`)**: outbound Transfer Impact Assessment (TIA / DPIA) and 72-hour breach notification safeguards under Vietnam's Personal Data Protection Law (`91/2025/QH15`) & Decree `356/2025/NĐ-CP` (effective 2026-01-01, superseding legacy Decree `13/2023/NĐ-CP`).
+   - **IP Ownership (`ip_ownership`)**: moral rights non-transferability under Vietnam IP Law (`50/2005/QH11`, amended `07/2022/QH15`), Background IP vs Foreground IP separation.
+   - **Governing Law & Arbitration (`governing_law_arbitration`)**: foreign court enforceability vs VIAC/SIAC arbitration (`54/2010/QH12`), foreign-element choice of law (`91/2015/QH13`), and the 8% commercial penalty cap (Article 301, Commercial Law `36/2005/QH11`).
+2. **Mandatory Statutory Verification Gate:** Playbook `statutory_refs` are starting points only — ALWAYS verify every cited statute and its current effectiveness on the signing/review `as_of_date` via `search_laws`, `get_article`, `check_effectiveness`, and `verify_citation` before finalizing any redline.
+
+## Non-Legal-Advice Disclaimer
+
+- **EN:** Not legal advice, not tax advice, and not professional advice. Contract review outputs, playbook flags, and redline suggestions are automated informational references only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before executing contracts.
+- **VI:** Lưu ý: Thông tin chỉ mang tính tham khảo tự động, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham vấn luật sư hoặc chuyên gia thuế trước khi ký kết hợp đồng.
