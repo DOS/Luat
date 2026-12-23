@@ -219,7 +219,7 @@ test("demo-server.mjs enforces HS tariff & TTHC input guardrails, pagination, an
     assert.equal(badPageSize.status, 400);
     assert.equal(JSON.parse(badPageSize.body).error?.code, "INVALID_QUERY_PARAM");
 
-    // Proper pagination slicing & total_pages computation
+    // Proper pagination slicing & total_pages computation + filters contract
     const page2 = await rawHttpRequest({
       port: server.port,
       path: "/api/law/procedures?page=2&page_size=1",
@@ -232,6 +232,80 @@ test("demo-server.mjs enforces HS tariff & TTHC input guardrails, pagination, an
     assert.equal(page2Data.pagination.total_pages, 2);
     assert.equal(page2Data.items.length, 1);
     assert.equal(page2Data.items[0].procedure_code, "2.002043.H26");
+    assert.equal(page2Data.filters.q, null);
+
+    // Optional q on GET /hs-codes + pagination fields
+    const chapterOnly = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/hs-codes?chapter=09",
+    });
+    assert.equal(chapterOnly.status, 200);
+    const chapterData = JSON.parse(chapterOnly.body);
+    assert.equal(chapterData.items.length, 1);
+    assert.equal(chapterData.page, 1);
+    assert.equal(chapterData.limit, 10);
+
+    // Dotted HS code path (0901.21.10) must be accepted
+    const dottedHs = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/hs-codes/0901.21.10",
+    });
+    assert.equal(dottedHs.status, 200);
+    assert.equal(JSON.parse(dottedHs.body).code, "09012110");
+
+    // POST /hs-codes/calculate regime validation & strict input schema checks
+    for (const invalidPayload of [
+      { hs_code: "09012110", cif_value: 10_000, currency: "USD", regime: "VAT" },
+      { hs_code: "09012110", cif_value: 10_000, currency: "USD", regime: "EVFTAA" },
+      { hs_code: "09012110", cif_value: 10_000, currency: "EUR" },
+      { hs_code: "09012110", cif_value: "10000", currency: "USD" },
+      { hs_code: "09012110", cif_value: 10_000, currency: "USD", vat_rate_pct: 101 },
+      { hs_code: "09012110", cif_value: 10_000, currency: "USD", sct_rate_pct: 501 },
+    ]) {
+      const res = await rawHttpRequest({
+        port: server.port,
+        method: "POST",
+        path: "/api/law/hs-codes/calculate",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(invalidPayload),
+      });
+      assert.equal(res.status, 400, `Expected 400 for ${JSON.stringify(invalidPayload)}`);
+    }
+
+    // Valid regime without published rate for 09012110 (ATIGA) falls back to MFN with explicit note string
+    const fallbackCalc = await rawHttpRequest({
+      port: server.port,
+      method: "POST",
+      path: "/api/law/hs-codes/calculate",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hs_code: "09012110",
+        cif_value: 10_000,
+        currency: "USD",
+        exchange_rate_vnd: 25_000,
+        regime: "ATIGA",
+      }),
+    });
+    assert.equal(fallbackCalc.status, 200);
+    const fallbackData = JSON.parse(fallbackCalc.body);
+    assert.equal(fallbackData.regime, "MFN");
+    assert.equal(typeof fallbackData.notes, "string");
+    assert.ok(fallbackData.notes.includes("ATIGA"));
+    assert.ok(fallbackData.notes.includes("MFN fallback"));
+
+    // Procedure detail legal_bases[].id must be UUIDs + include legal_basis_count & content_sha256
+    const procDetail = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/procedures/1.000123",
+    });
+    assert.equal(procDetail.status, 200);
+    const procData = JSON.parse(procDetail.body);
+    assert.equal(procData.legal_basis_count, 2);
+    assert.equal(typeof procData.content_sha256, "string");
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    for (const basis of procData.legal_bases) {
+      assert.match(basis.id, uuidRe);
+    }
   } finally {
     await server.close();
   }

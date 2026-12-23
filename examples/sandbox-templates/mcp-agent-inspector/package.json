@@ -4,7 +4,7 @@
   "version": "0.38.0",
   "license": "Apache-2.0",
   "type": "module",
-  "description": "Instant-launch sandbox for DOS Law MCP 2025-03-26 Streamable HTTP inspector (initialize, 18-tool tools/list, 6 safe read-only tools/call).",
+  "description": "Instant-launch sandbox for DOS Law MCP 2025-03-26 Streamable HTTP inspector (initialize, 22-tool tools/list, 10 safe read-only tools/call).",
   "engines": {
     "node": ">=22.0.0"
   },

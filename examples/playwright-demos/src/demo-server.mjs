@@ -21,6 +21,31 @@ export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
 
 const HS_CODE_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 const PROCEDURE_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const HS_TARIFF_REGIMES = new Set([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+const NON_IMPORT_DUTY_REGIMES = new Set(["VAT", "SCT", "EXPORT"]);
+const ALLOWED_HS_CURRENCIES = new Set(["VND", "USD"]);
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -236,9 +261,12 @@ const MOCK_PROCEDURES = Object.freeze([
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
     has_drift_alert: true,
+    legal_basis_count: 2,
+    linked_legal_basis_count: 2,
+    content_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     legal_bases: [
       {
-        id: "lb-59-2020-qh14",
+        id: "33333333-3333-4333-8333-333333333331",
         raw_code: "59/2020/QH14",
         doc_number: "59/2020/QH14",
         title: "Luật Doanh nghiệp",
@@ -251,7 +279,7 @@ const MOCK_PROCEDURES = Object.freeze([
         drift_message: null,
       },
       {
-        id: "lb-01-2021-nd-cp",
+        id: "33333333-3333-4333-8333-333333333332",
         raw_code: "01/2021/NĐ-CP",
         doc_number: "01/2021/NĐ-CP",
         title: "Nghị định về đăng ký doanh nghiệp",
@@ -281,9 +309,12 @@ const MOCK_PROCEDURES = Object.freeze([
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
     has_drift_alert: false,
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    content_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     legal_bases: [
       {
-        id: "lb-11-2020-tt-bct",
+        id: "33333333-3333-4333-8333-333333333333",
         raw_code: "11/2020/TT-BCT",
         doc_number: "11/2020/TT-BCT",
         title: "Thông tư quy định Quy tắc xuất xứ hàng hóa trong Hiệp định EVFTA",
@@ -1033,15 +1064,50 @@ export function createDemoServer(options = {}) {
 
     // 7. Mock DOS Legal API: /api/law/hs-codes (search, detail, tariff calculate)
     if (pathname === "/api/law/hs-codes" && method === "GET") {
+      const hasQ = parsedUrl.searchParams.has("q");
       const q = (parsedUrl.searchParams.get("q") ?? "").trim();
-      if (q.length === 0 || q.length > MAX_HS_QUERY_LENGTH) {
+      if (hasQ && (q.length === 0 || q.length > MAX_HS_QUERY_LENGTH)) {
         writeJson(
           res,
           400,
           {
             error: {
               code: "INVALID_QUERY_PARAM",
-              message: `Query parameter 'q' must be 1..${MAX_HS_QUERY_LENGTH} characters.`,
+              message: `Query parameter 'q' must be 1..${MAX_HS_QUERY_LENGTH} characters when provided.`,
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const rawPage = parsedUrl.searchParams.get("page");
+      const page = rawPage === null ? 1 : Number(rawPage);
+      if (!Number.isInteger(page) || page < 1 || page > 1000) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'page' must be an integer between 1 and 1000.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const rawLimit = parsedUrl.searchParams.get("limit");
+      const limit = rawLimit === null ? 10 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'limit' must be an integer between 1 and 50.",
             },
           },
           { "Cache-Control": "no-store" }
@@ -1050,10 +1116,16 @@ export function createDemoServer(options = {}) {
       }
 
       const chapter = parsedUrl.searchParams.get("chapter");
+      const rawLevel = parsedUrl.searchParams.get("level");
+      const level = rawLevel === null ? null : Number(rawLevel);
+      const regime = parsedUrl.searchParams.get("regime")?.toUpperCase() ?? null;
       const asOf = parsedUrl.searchParams.get("as_of") ?? "2026-01-15";
       const qLower = q.toLowerCase();
-      const items = MOCK_HS_CODES.filter((item) => {
+      const filtered = MOCK_HS_CODES.filter((item) => {
         if (chapter && item.chapter !== chapter) return false;
+        if (level !== null && item.level !== level) return false;
+        if (regime && !item.rates.some((r) => r.regime === regime)) return false;
+        if (!hasQ) return true;
         return (
           item.code.includes(qLower) ||
           item.code_formatted.includes(qLower) ||
@@ -1062,12 +1134,17 @@ export function createDemoServer(options = {}) {
         );
       });
 
+      const offset = (page - 1) * limit;
+      const pageItems = filtered.slice(offset, offset + limit);
+
       writeJson(
         res,
         200,
         {
-          items: items.map(({ rates: _rates, ...summary }) => summary),
-          total: items.length,
+          items: pageItems.map(({ rates: _rates, ...summary }) => summary),
+          total: filtered.length,
+          page,
+          limit,
           as_of: asOf,
           disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         },
@@ -1128,35 +1205,73 @@ export function createDemoServer(options = {}) {
       }
 
       const hsCode = typeof payload.hs_code === "string" ? payload.hs_code.trim() : "";
-      const cifValue = Number(payload.cif_value);
+      const cifValue = payload.cif_value;
       const currency =
-        typeof payload.currency === "string" && payload.currency.trim()
-          ? payload.currency.trim().toUpperCase()
-          : "VND";
-      const allowedCurrencies = new Set(["VND", "USD", "EUR"]);
+        payload.currency === undefined
+          ? "VND"
+          : typeof payload.currency === "string"
+            ? payload.currency.trim().toUpperCase()
+            : "";
       const exchangeRateVnd =
         currency === "VND"
           ? null
           : payload.exchange_rate_vnd !== undefined
-            ? Number(payload.exchange_rate_vnd)
-            : currency === "USD"
-              ? 25_000
-              : 27_000;
-      const regime =
-        typeof payload.regime === "string" && payload.regime.trim()
-          ? payload.regime.trim().toUpperCase()
-          : "MFN";
+            ? payload.exchange_rate_vnd
+            : 25_000;
+      const requestedRegime =
+        payload.regime === undefined
+          ? "MFN"
+          : typeof payload.regime === "string"
+            ? payload.regime.trim().toUpperCase()
+            : "";
       const asOf =
         typeof payload.as_of === "string" && payload.as_of.trim()
           ? payload.as_of.trim()
           : "2026-01-15";
 
+      if (!HS_TARIFF_REGIMES.has(requestedRegime) || NON_IMPORT_DUTY_REGIMES.has(requestedRegime)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_TARIFF_REGIME",
+              message:
+                "Parameter 'regime' must be a valid import-duty HsTariffRegime (MFN, NORMAL, or preferential FTA; VAT/SCT/EXPORT are not import-duty regimes).",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const validSct =
+        payload.sct_rate_pct === undefined ||
+        (typeof payload.sct_rate_pct === "number" &&
+          Number.isFinite(payload.sct_rate_pct) &&
+          payload.sct_rate_pct >= 0 &&
+          payload.sct_rate_pct <= 500);
+      const validVat =
+        payload.vat_rate_pct === undefined ||
+        (typeof payload.vat_rate_pct === "number" &&
+          Number.isFinite(payload.vat_rate_pct) &&
+          payload.vat_rate_pct >= 0 &&
+          payload.vat_rate_pct <= 100);
+
       if (
         !HS_CODE_RE.test(hsCode) ||
+        typeof cifValue !== "number" ||
         !Number.isFinite(cifValue) ||
         cifValue <= 0 ||
-        !allowedCurrencies.has(currency) ||
-        (currency !== "VND" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0))
+        cifValue > 1_000_000_000_000_000 ||
+        !ALLOWED_HS_CURRENCIES.has(currency) ||
+        (currency !== "VND" &&
+          (typeof exchangeRateVnd !== "number" ||
+            !Number.isFinite(exchangeRateVnd) ||
+            exchangeRateVnd <= 0 ||
+            exchangeRateVnd > 1_000_000_000)) ||
+        !validSct ||
+        !validVat
       ) {
         writeJson(
           res,
@@ -1165,7 +1280,7 @@ export function createDemoServer(options = {}) {
             error: {
               code: "INVALID_TARIFF_CALC_INPUT",
               message:
-                "Valid 2/4/6/8-digit hs_code, positive cif_value, and valid currency/exchange_rate_vnd are required.",
+                "Valid 2/4/6/8-digit hs_code, numeric cif_value (0..1e15), currency (VND|USD), exchange_rate_vnd, and bounded sct_rate_pct/vat_rate_pct are required.",
             },
           },
           { "Cache-Control": "no-store" }
@@ -1184,22 +1299,21 @@ export function createDemoServer(options = {}) {
         return;
       }
 
-      const selectedRate =
-        entry.rates.find((r) => r.regime === regime) ??
-        entry.rates.find((r) => r.regime === "MFN");
+      const matchedRate = entry.rates.find(
+        (r) => r.regime === requestedRegime && !NON_IMPORT_DUTY_REGIMES.has(r.regime)
+      );
+      const mfnFallback = entry.rates.find((r) => r.regime === "MFN");
+      const selectedRate = matchedRate ?? mfnFallback;
+      const fallbackNote = matchedRate
+        ? ""
+        : `Requested regime ${requestedRegime} has no published rate for HS ${entry.code}; applied MFN fallback. `;
       const cifValueVnd =
         currency === "VND" ? Math.round(cifValue) : Math.round(cifValue * exchangeRateVnd);
       const importDutyRatePct = selectedRate.rate_pct;
       const importDutyVnd = Math.round((cifValueVnd * importDutyRatePct) / 100);
-      const sctRatePct =
-        typeof payload.sct_rate_pct === "number" && Number.isFinite(payload.sct_rate_pct) && payload.sct_rate_pct >= 0
-          ? payload.sct_rate_pct
-          : 0;
+      const sctRatePct = payload.sct_rate_pct ?? 0;
       const sctVnd = Math.round(((cifValueVnd + importDutyVnd) * sctRatePct) / 100);
-      const vatRatePct =
-        typeof payload.vat_rate_pct === "number" && Number.isFinite(payload.vat_rate_pct) && payload.vat_rate_pct >= 0
-          ? payload.vat_rate_pct
-          : entry.vat_rate_pct;
+      const vatRatePct = payload.vat_rate_pct ?? entry.vat_rate_pct;
       const vatVnd = Math.round(((cifValueVnd + importDutyVnd + sctVnd) * vatRatePct) / 100);
       const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
       const landedCostVnd = cifValueVnd + totalTaxVnd;
@@ -1229,10 +1343,7 @@ export function createDemoServer(options = {}) {
           total_tax_vnd: totalTaxVnd,
           landed_cost_vnd: landedCostVnd,
           source_doc_uri: selectedRate.source_doc_uri,
-          notes: [
-            NON_PROFESSIONAL_ADVICE_DISCLAIMER.en,
-            NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi,
-          ],
+          notes: `${fallbackNote}${NON_PROFESSIONAL_ADVICE_DISCLAIMER.en} | ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi}`,
         },
         { "Cache-Control": "no-store" }
       );
@@ -1241,9 +1352,9 @@ export function createDemoServer(options = {}) {
 
     const hsDetailMatch = pathname.match(/^\/api\/law\/hs-codes\/([^/]+)$/);
     if (hsDetailMatch && method === "GET") {
-      let code;
+      let rawCode;
       try {
-        code = decodeURIComponent(hsDetailMatch[1]);
+        rawCode = decodeURIComponent(hsDetailMatch[1]);
       } catch {
         writeJson(
           res,
@@ -1258,6 +1369,7 @@ export function createDemoServer(options = {}) {
         );
         return;
       }
+      const code = rawCode.replace(/\./g, "");
       if (!HS_CODE_RE.test(code)) {
         writeJson(
           res,
@@ -1366,6 +1478,15 @@ export function createDemoServer(options = {}) {
             page_size: pageSize,
             total_items: items.length,
             total_pages: totalPages,
+          },
+          filters: {
+            q: q || null,
+            level: level ?? null,
+            agency_code: parsedUrl.searchParams.get("agency_code") ?? null,
+            category: parsedUrl.searchParams.get("category") ?? null,
+            full_process: parsedUrl.searchParams.has("full_process")
+              ? parsedUrl.searchParams.get("full_process") === "true"
+              : null,
           },
           disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         },

@@ -305,9 +305,12 @@ function buildMockToolOutput(toolName) {
         source_url:
           "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
         has_drift_alert: true,
+        legal_basis_count: 2,
+        linked_legal_basis_count: 2,
+        content_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         legal_bases: [
           {
-            id: "lb-59-2020-qh14",
+            id: "33333333-3333-4333-8333-333333333331",
             raw_code: "59/2020/QH14",
             doc_number: "59/2020/QH14",
             title: "Luật Doanh nghiệp",
@@ -320,7 +323,7 @@ function buildMockToolOutput(toolName) {
             drift_message: null,
           },
           {
-            id: "lb-01-2021-nd-cp",
+            id: "33333333-3333-4333-8333-333333333332",
             raw_code: "01/2021/NĐ-CP",
             doc_number: "01/2021/NĐ-CP",
             title: "Nghị định về đăng ký doanh nghiệp",
