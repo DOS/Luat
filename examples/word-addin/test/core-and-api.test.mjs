@@ -189,6 +189,30 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["0355555555"]);
   });
 
+  it("handles 13-digit unhyphenated branch MST, flags 11-digit typos, avoids cross-statute article attachment, preserves thousands dots, and skips bank accounts", () => {
+    const text = [
+      "Áp dụng Điều 10 Luật Doanh nghiệp 2020 và Nghị định 123/2020/NĐ-CP.",
+      "Đồng thời áp dụng Điều 10 Luật Doanh nghiệp 2020 và Điều 4 Nghị định 123/2020/NĐ-CP.",
+      "Phạt tối đa 8% trên giá trị 1.000.000.000 đồng theo Điều 301 Luật Thương mại 36/2005/QH11.",
+      "MST: 0101234567001. MST: 01012345678. Số tài khoản: 1012345678.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    // First 123/2020/NĐ-CP must NOT inherit Điều 10 from Luật Doanh nghiệp 2020
+    assert.equal(extracted.citations[0].citedDocNumber, "123/2020/NĐ-CP");
+    assert.equal(extracted.citations[0].citedArticle, null);
+    // Second 123/2020/NĐ-CP must inherit nearest Điều 4, not Điều 10
+    assert.equal(extracted.citations[1].citedDocNumber, "123/2020/NĐ-CP");
+    assert.equal(extracted.citations[1].citedArticle, "Điều 4");
+    // Thousands separator 1.000.000.000 must not truncate claimText
+    assert.equal(extracted.citations[2].citedDocNumber, "36/2005/QH11");
+    assert.ok(extracted.citations[2].claimText.includes("1.000.000.000 đồng"));
+
+    // 13-digit branch MST normalized to 10-3; bank account 1012345678 skipped; 11-digit typo flagged
+    assert.deepEqual(extracted.taxCodes, ["0101234567-001"]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["01012345678"]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
@@ -283,6 +307,12 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
         ],
       }).decision,
       "ALLOW"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+      }).decision,
+      "HOLD"
     );
     assert.equal(
       classifyRiskGate({
