@@ -49,10 +49,10 @@ const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 const PREFIXED_TAX_LIST_GLOBAL_RE =
-  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d)))*)/giu;
+  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d)))*)/giu;
 
 const BARE_TAX_CODE_GLOBAL_RE =
-  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{10}(?!\d))/gu;
+  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{13}(?!\d)|\d{10}(?!\d))/gu;
 const NON_TAX_CONTEXT_RE =
   /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo)(?![\p{L}\p{N}])\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])[^\d\n.;]{0,24})$/iu;
 
@@ -668,7 +668,7 @@ export function extractContractEntities(rawText) {
     const listSegment = match[1];
     const tokens =
       listSegment.match(
-        /(?<!\d)(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))/gu
+        /(?<!\d)(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))/gu
       ) ?? [];
     for (const rawToken of tokens) {
       if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
@@ -706,12 +706,24 @@ export function extractContractEntities(rawText) {
     if (prefixedSpans.some(([s, e]) => start < e && end > s)) {
       continue;
     }
-    const code = normalizeTaxCodeInput(match[1]);
+    const rawBare = match[1];
+    const code = normalizeTaxCodeInput(rawBare);
     if (seenTaxCodes.has(code)) {
       continue;
     }
     const prefixWindow = text.slice(Math.max(0, match.index - 40), match.index);
     if (NON_TAX_CONTEXT_RE.test(prefixWindow)) {
+      continue;
+    }
+    // Unlabelled 13-digit run (e.g. `Chi nhánh 0101234567001`): flag in ambiguousTaxCodes
+    if (/^\d{13}$/.test(rawBare)) {
+      if (
+        !seenAmbiguous.has(code) &&
+        ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+      ) {
+        seenAmbiguous.add(code);
+        ambiguousTaxCodes.push(code);
+      }
       continue;
     }
     const looksLikePhoneOrHcmcMst =

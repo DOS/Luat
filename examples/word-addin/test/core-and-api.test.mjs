@@ -270,12 +270,12 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, []);
   });
 
-  it("handles tight-hyphen branch MST followed by Vietnamese words, Viettel company name, and commas in statute titles", () => {
+  it("handles tight-hyphen and spaced 0xx branch MST followed by Vietnamese words, Viettel company name, unlabelled 13-digit branch MST, and commas in statute titles", () => {
     const text = [
       "Điều 20 Luật Phòng, chống tham nhũng số 36/2018/QH14.",
       "Điều 1 Luật sửa đổi, bổ sung Luật Đầu tư số 03/2022/QH15.",
-      "MST: 0101234567-001 do ông A đại diện; MST 0101234567-002 và 0101234567-003 có địa chỉ tại Hà Nội.",
-      "Tập đoàn Viettel (0100109106).",
+      "MST: 0101234567-001 do ông A đại diện; MST: 0101234567 - 002 do bà B đại diện và 0101234567 - 003 có địa chỉ tại Hà Nội.",
+      "Tập đoàn Viettel (0100109106). Chi nhánh 0101234567009.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
@@ -292,6 +292,7 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
       "0101234567-003",
       "0100109106",
     ]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["0101234567-009"]);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {
