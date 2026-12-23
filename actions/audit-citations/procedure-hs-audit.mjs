@@ -20,14 +20,14 @@ export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
 export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
   "1.004912": Object.freeze({
     procedure_code: "1.004912",
-    name: "Đăng ký thay đổi nội dung đăng ký doanh nghiệp",
-    state: "ACTIVE",
+    name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+    state: "PUBLISHED",
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
     has_drift_alert: false,
     legal_bases: [
       {
-        doc_number: "01/2021/NĐ-CP",
+        doc_number: "09/2017/QH14",
         drift_alert: false,
         drift_severity: null,
         drift_message: null,
@@ -36,14 +36,14 @@ export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
   }),
   "1.007410": Object.freeze({
     procedure_code: "1.007410",
-    name: "Khai thuế giá trị gia tăng (GTGT) điện tử",
-    state: "ACTIVE",
+    name: "Đăng ký khai sinh",
+    state: "PUBLISHED",
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410",
     has_drift_alert: false,
     legal_bases: [
       {
-        doc_number: "126/2020/NĐ-CP",
+        doc_number: "60/2014/QH13",
         drift_alert: false,
         drift_severity: null,
         drift_message: null,
@@ -665,9 +665,9 @@ export function findProcedureCitations(text) {
   // 2. Scan explicitly labeled TTHC procedure codes on the same line (including comma/and lists).
   // Bounded decoration runs `{0,4}` prevent quadratic backtracking on long runs of `*` / `` ` ``.
   const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
   const procContinuationRe =
-    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
+    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
 
   while ((match = labeledProcRe.exec(text)) !== null) {
     const labelText = (match[1] ?? "").trim().toLowerCase();
@@ -928,9 +928,9 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
-    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
+    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
@@ -989,7 +989,7 @@ export function findHsCodeCitations(text) {
   const hsHeaderRe = /^[*_`"]{0,4}(?:mã\s+(?:số\s+)?hs|hs(?:\s+codes?|\s*-\s*codes?)?|hs_codes?)[*_`"]{0,4}$/i;
   const separatorCellRe = /^:?-+:?$/;
   const cellLeadingCodeRe =
-    /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/;
+    /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/;
 
   for (let i = 0; i < lines.length - 1; i++) {
     const headerCells = splitMarkdownTableRow(lines[i]);
