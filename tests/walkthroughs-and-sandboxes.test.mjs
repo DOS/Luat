@@ -25,7 +25,10 @@ const EXPECTED_PLAYWRIGHT_SCENARIOS = [
   "02-legal-search-and-catalog-degraded.spec.mjs.example",
   "03-templates-and-vbhn-badge.spec.mjs.example",
   "04-legal-watch-webhook-replay.spec.mjs.example",
+  "05-hs-and-tthc.spec.mjs.example",
 ];
+
+const EXPECTED_SITE_EMBEDDED_SCENARIOS = EXPECTED_PLAYWRIGHT_SCENARIOS.slice(0, 4);
 
 const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
 const REAL_API_KEY_RE =
@@ -182,6 +185,13 @@ describe("Wave v0.38.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright De
       .filter((f) => f.endsWith(".spec.mjs.example"))
       .sort();
     assert.deepEqual(scenarioFiles, EXPECTED_PLAYWRIGHT_SCENARIOS);
+    for (const scenarioFile of EXPECTED_PLAYWRIGHT_SCENARIOS) {
+      const scenarioRel = `${PLAYWRIGHT_ROOT_REL}/scenarios/${scenarioFile}`;
+      assert.ok(
+        committedSet.has(scenarioRel),
+        `Playwright scenario file is not committed in git: ${scenarioRel}`
+      );
+    }
 
     // 1. Verify catalog.json links & scenario prefixes
     const catalog = JSON.parse(
@@ -304,14 +314,14 @@ describe("Wave v0.38.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright De
       }
     }
 
-    // 3. Ensure all 4 sandbox templates and all 4 Playwright scenario files are wired into site/app.js
+    // 3. Ensure all 4 sandbox templates and the 4 site-embedded Playwright scenarios are wired into site/app.js
     for (const id of EXPECTED_TEMPLATE_IDS) {
       assert.ok(
         siteApp.includes(`examples/sandbox-templates/${id}`),
         `site/app.js must embed sandbox template '${id}'`
       );
     }
-    for (const scenarioFile of EXPECTED_PLAYWRIGHT_SCENARIOS) {
+    for (const scenarioFile of EXPECTED_SITE_EMBEDDED_SCENARIOS) {
       assert.ok(
         siteApp.includes(scenarioFile),
         `site/app.js must embed Playwright scenario '${scenarioFile}'`

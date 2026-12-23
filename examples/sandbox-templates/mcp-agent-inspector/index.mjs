@@ -4,8 +4,9 @@
  *
  * Demonstrates:
  *  1. MCP 2025-03-26 Streamable HTTP handshake (`initialize`).
- *  2. Full 22-tool `tools/list` discovery against the DOS Law MCP server.
- *  3. Executing the 6 safe read-only `tools/call` smoke checks — explicitly
+ *  2. Full 22-tool `tools/list` discovery against the DOS Law MCP server
+ *     (including `search_hs_codes`, `get_hs_tariff`, `search_procedures`, and `get_procedure`).
+ *  3. Executing 10 safe read-only `tools/call` smoke checks — explicitly
  *     NEVER calling mutating `subscribe_changes`.
  *
  * Run offline (default in StackBlitz/CodeSandbox):
@@ -52,6 +53,11 @@ export const CANONICAL_MCP_TOOLS = [
 
 export const MUTATING_MCP_TOOLS = new Set(["subscribe_changes"]);
 
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
+  en: "Informational reference only — not legal, customs, tax, or professional advice. Verify official tariff schedules, administrative procedures (DVCQG), and legal texts with competent authorities or licensed counsel before acting.",
+  vi: "Chỉ mang tính tham khảo thông tin — không phải tư vấn pháp lý, hải quan, thuế hay tư vấn chuyên môn. Vui lòng đối chiếu biểu thuế, thủ tục hành chính (DVCQG) và văn bản gốc với cơ quan có thẩm quyền hoặc luật sư hành nghề trước khi áp dụng.",
+});
+
 export const SAFE_READ_ONLY_CALLS = [
   {
     name: "search_laws",
@@ -97,6 +103,40 @@ export const SAFE_READ_ONLY_CALLS = [
       q: "hợp đồng",
       status: "valid",
       limit: 5,
+    },
+  },
+  {
+    name: "search_hs_codes",
+    arguments: {
+      query: "cà phê",
+      chapter: "09",
+      level: 8,
+      as_of: "2026-01-01",
+      limit: 5,
+    },
+  },
+  {
+    name: "get_hs_tariff",
+    arguments: {
+      hs_code: "09012110",
+      regime: "EVFTA",
+      as_of: "2026-01-01",
+    },
+  },
+  {
+    name: "search_procedures",
+    arguments: {
+      q: "đăng ký doanh nghiệp",
+      level: "province",
+      page: 1,
+      page_size: 5,
+    },
+  },
+  {
+    name: "get_procedure",
+    arguments: {
+      code_or_slug: "1.000123",
+      as_of_date: "2026-01-01",
     },
   },
 ];
@@ -195,6 +235,86 @@ function buildMockToolOutput(toolName) {
             docx_download_path: "/v1/law/templates/curated:hop-dong-dich-vu/docx",
           },
         ],
+      };
+    case "search_hs_codes":
+      return {
+        total: 1,
+        as_of: "2026-01-01",
+        items: [
+          {
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            level: 8,
+            chapter: "09",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+            mfn_rate_pct: 15,
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+          },
+        ],
+      };
+    case "get_hs_tariff":
+      return {
+        code: "09012110",
+        code_formatted: "0901.21.10",
+        level: 8,
+        chapter: "09",
+        description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+        as_of: "2026-01-01",
+        rates: [
+          {
+            regime: "MFN",
+            rate_pct: 15,
+            decree_provenance: "vn/nd/2023/26-2023-nd-cp",
+          },
+          {
+            regime: "EVFTA",
+            rate_pct: 0,
+            co_form: "EUR.1",
+            decree_provenance: "vn/nd/2022/116-2022-nd-cp",
+          },
+        ],
+      };
+    case "search_procedures":
+      return {
+        items: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            dvcqg_id: "1000123",
+            procedure_code: "1.000123",
+            slug: "dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            formality_type: "TTHC",
+            state: "active",
+            is_full_process: true,
+            source_url:
+              "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            has_drift_alert: true,
+          },
+        ],
+        pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+      };
+    case "get_procedure":
+      return {
+        id: "11111111-1111-4111-8111-111111111111",
+        dvcqg_id: "1000123",
+        procedure_code: "1.000123",
+        slug: "dang-ky-thanh-lap-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp",
+        as_of_date: "2026-01-01",
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+        has_drift_alert: true,
+        drift_alerts: [
+          {
+            severity: "warning",
+            cited_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            status: "amended",
+            summary: "Underlying enterprise registration decree amended; verify current dossier forms.",
+          },
+        ],
+        legal_bases: [{ doc_uri: "vn/nd/2021/01-2021-nd-cp", status: "amended" }],
+        attachments: [],
       };
     default:
       return { ok: true, tool: toolName };
@@ -529,6 +649,7 @@ export async function runSandbox({ mock = false, env = process.env, sdkLoader = 
       mutating_tools_blocked: [...MUTATING_MCP_TOOLS],
       subscribe_changes_called: calledTools.includes("subscribe_changes"),
       secret_redacted: true,
+      disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
     };
   } catch (err) {
     throw new Error(redactSecrets(err instanceof Error ? err.message : String(err), secretsToRedact));

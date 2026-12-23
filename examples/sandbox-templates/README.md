@@ -10,7 +10,7 @@ Four self-contained, zero-third-party-runtime-dependency Node.js 22+ ESM templat
 | --- | --- | --- | --- | --- |
 | 01 | [`legal-search-ts`](./legal-search-ts/index.mjs) | Vietnamese legal search (`EvidencePack` citations), `GET /catalog` `q` (`1..160` trimmed pre-HTTP check), and `degraded` (`Cache-Control: no-store`) warning | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs) |
 | 02 | [`webhook-verifier-ts`](./webhook-verifier-ts/index.mjs) | HMAC-SHA256 Legal Watch webhook signing & verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) + bounded TTL replay guard | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/webhook-verifier-ts/index.mjs) |
-| 03 | [`mcp-agent-inspector`](./mcp-agent-inspector/index.mjs) | `MCP 2025-03-26` Streamable HTTP inspector (`initialize`, 18-tool `tools/list`, 6 safe read-only `tools/call` checks — never calls mutating `subscribe_changes`) | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs) |
+| 03 | [`mcp-agent-inspector`](./mcp-agent-inspector/index.mjs) | `MCP 2025-03-26` Streamable HTTP inspector (`initialize`, 22-tool `tools/list` including `search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`, and 10 safe read-only `tools/call` checks — never calls mutating `subscribe_changes`) | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs) |
 | 04 | [`templates-and-vbhn`](./templates-and-vbhn/index.mjs) | Curated Contract Templates (`.docx` export URL validation), Canonical ELI/AKN URI validator, and VBHN (`isConsolidatedLegalDocRef`) editorial vs operative statute walkthrough | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/templates-and-vbhn/index.mjs) |
 
 ## Run Locally (Zero-Install Offline Mock Mode)
@@ -44,7 +44,11 @@ DOS_WEBHOOK_SECRET="<your-webhook-secret>" node examples/sandbox-templates/webho
 - **Zero third-party runtime dependencies:** Each template declares only `@dos.ai/law` (`^0.38.0`) in `package.json` and falls back cleanly to pure Node.js 22+ built-ins when run offline without `node_modules/`.
 - **Strict URL validation:** Non-loopback `http://` URLs and embedded credentials in `DOS_LAW_BASE_URL` / `DOS_LAW_MCP_URL` are rejected before any network call.
 - **Secret redaction:** API keys, Bearer tokens, and webhook signing secrets are always redacted from stdout and stderr.
-- **Read-only MCP safety:** `mcp-agent-inspector` only executes 6 read-only smoke tools and explicitly refuses to invoke mutating `subscribe_changes`.
+- **Read-only MCP safety:** `mcp-agent-inspector` only executes 10 read-only smoke tools (covering legal search, citations, effectiveness, regulatory impact, precedents, templates, HS tariff lookup, and TTHC procedures) and explicitly refuses to invoke mutating `subscribe_changes`.
+
+## Non-Professional-Advice Disclaimer
+
+> **Notice:** These sandbox templates and their mock/live outputs are for developer integration testing and informational reference only — they do **not** constitute legal, customs, tax, or professional advice. Always verify official Vietnamese legal documents, tariff schedules, and DVCQG administrative procedures with competent authorities or licensed counsel before acting.
 
 ## Verify End-to-End Tests
 

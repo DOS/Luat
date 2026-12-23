@@ -137,6 +137,17 @@ test("bilingual READMEs exist and entire sandbox-templates directory passes hygi
   assert.ok(readmeEn.includes("./README.vi.md"), "README.md must link to ./README.vi.md");
   assert.ok(readmeVi.includes("./README.md"), "README.vi.md must link to ./README.md");
 
+  assert.ok(readmeEn.includes("22-tool"), "README.md must reference 22-tool MCP discovery");
+  assert.ok(readmeVi.includes("22 công cụ"), "README.vi.md must reference 22 công cụ MCP discovery");
+  assert.ok(
+    /not.*legal.*advice/i.test(readmeEn),
+    "README.md must include an explicit EN non-professional-advice disclaimer"
+  );
+  assert.ok(
+    readmeVi.includes("không") && readmeVi.includes("tư vấn pháp lý"),
+    "README.vi.md must include an explicit VI non-professional-advice disclaimer"
+  );
+
   for (const id of EXPECTED_TEMPLATE_IDS) {
     assert.ok(readmeEn.includes(id), `README.md must reference ${id}`);
     assert.ok(readmeVi.includes(id), `README.vi.md must reference ${id}`);
@@ -193,7 +204,7 @@ test("Template 02 (webhook-verifier-ts) runs --mock end-to-end with valid, repla
   assert.equal(output.deliveries.expired.body.code, "WEBHOOK_REPLAY_EXPIRED");
 });
 
-test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 22 tools, 6 safe calls, and never calls subscribe_changes", async () => {
+test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 22 tools, 10 safe calls (including HS/TTHC), EN/VI disclaimer, and never calls subscribe_changes", async () => {
   const res = await runTemplateProcess("mcp-agent-inspector", ["--mock"]);
   assert.equal(res.code, 0, `Expected exit 0, got ${res.code}: ${res.stderr}`);
 
@@ -202,10 +213,27 @@ test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 22 tools, 6 
   assert.equal(output.mode, "mock");
   assert.equal(output.protocol_version, "2025-03-26");
   assert.equal(output.tools_discovered_count, 22);
-  assert.equal(output.safe_read_only_calls_count, 6);
+  for (const tool of ["search_hs_codes", "get_hs_tariff", "search_procedures", "get_procedure"]) {
+    assert.ok(
+      output.tools_discovered.includes(tool),
+      `tools_discovered must include ${tool}`
+    );
+  }
+  assert.equal(output.safe_read_only_calls_count, 10);
+  const calledNames = output.safe_read_only_calls.map((c) => c.tool);
+  for (const tool of ["search_hs_codes", "get_hs_tariff", "search_procedures", "get_procedure"]) {
+    assert.ok(
+      calledNames.includes(tool),
+      `safe_read_only_calls must execute ${tool}`
+    );
+  }
   assert.ok(output.safe_read_only_calls.every((c) => c.ok === true && c.read_only === true));
   assert.equal(output.subscribe_changes_called, false);
   assert.ok(output.mutating_tools_blocked.includes("subscribe_changes"));
+  assert.ok(typeof output.disclaimer?.en === "string" && /not legal/i.test(output.disclaimer.en));
+  assert.ok(
+    typeof output.disclaimer?.vi === "string" && output.disclaimer.vi.includes("tư vấn pháp lý")
+  );
 });
 
 test("Template 04 (templates-and-vbhn) runs --mock end-to-end with .docx export, ELI/AKN URI validator, and VBHN walkthrough", async () => {
@@ -324,9 +352,9 @@ test("mcp-agent-inspector SDK branch handles DosLawMcpClient.listTools() returni
   assert.equal(report.sdk_source, "@dos.ai/law");
   assert.equal(report.protocol_version, "2025-03-26");
   assert.equal(report.tools_discovered_count, 22);
-  assert.equal(report.safe_read_only_calls_count, 6);
+  assert.equal(report.safe_read_only_calls_count, 10);
   assert.equal(report.subscribe_changes_called, false);
-  assert.equal(calledTools.length, 6);
+  assert.equal(calledTools.length, 10);
   assert.ok(!calledTools.includes("subscribe_changes"));
 });
 
