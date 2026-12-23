@@ -2353,6 +2353,47 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
+    // Disclaimed SLA warranty (`does not warrant or guarantee any specific uptime`) MUST trigger missing SLA
+    assert.ok(
+      evaluatePlaybook(
+        "This SaaS is provided as is. Provider does not warrant or guarantee any specific uptime.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-sla-remedies")
+    );
+    // Unrelated invoice deadline (`pay invoices within 30 days of notice unless disputed`) must NOT satisfy auto-renewal opt-out
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews each year and Customer shall pay invoices within 30 days of notice unless disputed.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    // Compliant breach deadlines with `period of 72 hours`, `72-hour period`, `breach of personal data`, and `72h` shorthand pass
+    for (const extraCompliantBreach of [
+      "Processor processes personal data and shall notify Controller of any personal data breach within a period of 72 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach within a 72-hour period.",
+      "Processor processes personal data and shall notify Controller of any breach of personal data within 24 hours.",
+      "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân trong vòng 72h.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(extraCompliantBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected compliant breach clause to pass: ${extraCompliantBreach}`
+      );
+    }
+    // Unlimited technical support (`hỗ trợ kỹ thuật không giới hạn số lần yêu cầu`) must NOT trigger unlimited liability
+    assert.equal(
+      evaluatePlaybook(
+        "Nhà cung cấp có trách nhiệm hỗ trợ kỹ thuật không giới hạn số lần yêu cầu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

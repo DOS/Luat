@@ -1808,6 +1808,10 @@ function normalizePlaybookString(value) {
       (_m, n, unit) => `${n} ${n === "1" ? unit : `${unit}s`}`
     )
     .replace(
+      /(?<![\p{L}\p{N}])(\d{1,3})\s*h(?![\p{L}\p{N}])/giu,
+      (_m, n) => `${n} ${n === "1" ? "hour" : "hours"}`
+    )
+    .replace(
       /(?<![\p{L}\p{N}])(\d{1,3})\s+calendar\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
@@ -2257,27 +2261,32 @@ function isNegatedAt(
       haystack.slice(matchIdx, matchIdx + matchLen)
     );
     if (/\b(?:days?|months?|hours?|ngay|thang|gio)\b/i.test(matchedDurFolded)) {
-      const beforeDur = foldVietnameseDiacritics(
-        haystack.slice(Math.max(0, matchIdx - 40), matchIdx)
-      );
       const afterDur = foldVietnameseDiacritics(
         haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 20))
       );
-      if (
-        /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
-        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+(?:for|every|each|on\s+a)(?:\s+(?:a|an|another|each|additional|further|successive))*\s*$/i.test(
-          beforeDur
-        ) ||
-        /\bfor(?:\s+(?:a|an))?\s+(?:another|additional|further|successive)(?:\s+(?:additional|further|successive))*\s*$/i.test(
-          beforeDur
-        ) ||
-        /(?<!\bkhong\s)(?<!\btu\s+choi\s)\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi|theo|voi|trong|chu|la))*\s*$/i.test(
-          beforeDur
-        ) ||
-        /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
-        /^\s*(?:periods?|terms?|lam\s+viec)\b/i.test(afterDur)
-      ) {
+      if (/^\s*lam\s+viec\b/i.test(afterDur)) {
         return true;
+      }
+      if (/\b(?:days?|months?|ngay|thang)\b/i.test(matchedDurFolded)) {
+        const beforeDur = foldVietnameseDiacritics(
+          haystack.slice(Math.max(0, matchIdx - 40), matchIdx)
+        );
+        if (
+          /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
+          /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+(?:for|every|each|on\s+a)(?:\s+(?:a|an|another|each|additional|further|successive))*\s*$/i.test(
+            beforeDur
+          ) ||
+          /\bfor(?:\s+(?:a|an))?\s+(?:another|additional|further|successive)(?:\s+(?:additional|further|successive))*\s*$/i.test(
+            beforeDur
+          ) ||
+          /(?<!\bkhong\s)(?<!\btu\s+choi\s)\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi|theo|voi|trong|chu|la))*\s*$/i.test(
+            beforeDur
+          ) ||
+          /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
+          /^\s*(?:periods?|terms?)\b/i.test(afterDur)
+        ) {
+          return true;
+        }
       }
     }
   }
@@ -2387,6 +2396,15 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       /\b(?:exceed(?:ing)?|be\s+(?:more|less|lower)\s+than|fall\s+below)\b/i.test(
         foldVietnameseDiacritics(afterPenaltySubClause)
       );
+    if (
+      isSafeguard &&
+      !allowExclusionSafeguard &&
+      /\b(?:(?:does|do|shall|will)\s+not\s+(?:warrant|guarantee|commit|represent|offer|support)|(?:makes?|gives?)\s+no\s+(?:warrant(?:y|ies)|representation|guarantee|commitment)|khong\s+(?:cam\s+ket|bao\s+dam|dam\s+bao|ho\s+tro))\b/i.test(
+        cleanedWide
+      )
+    ) {
+      return true;
+    }
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
       if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS.has(disclaimer)) {
         continue;
@@ -3514,7 +3532,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           scope.normalized.slice(Math.max(0, hitIndices[0] - 8), Math.min(scope.normalized.length, hitIndices[0] + 32))
         );
         if (
-          /\bco\s+trach\s+nhiem\s+(?:cung\s+cap|thuc\s+hien|ban\s+giao|dam\s+bao|bao\s+mat)\b/i.test(
+          /\bco\s+trach\s+nhiem\s+(?!boi\s+thuong\b|chiu\b|thanh\s+toan\b)[a-z]+/i.test(
             aroundFirstFolded
           )
         ) {
@@ -3527,12 +3545,12 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           const afterPred = foldVietnameseDiacritics(
             scope.normalized.slice(
               hitIndices[1] + hits[1].length,
-              Math.min(scope.normalized.length, hitIndices[1] + hits[1].length + 10)
+              Math.min(scope.normalized.length, hitIndices[1] + hits[1].length + 14)
             )
           );
           if (
             /\b(?:bao\s+gom|ke\s+ca)(?:\s+(?:va|nhung|ma))?\s*$/i.test(beforePred) ||
-            /^\s*(?:o|boi)\b/i.test(afterPred)
+            /^\s*(?:o|boi|so\s+lan|so\s+luong|thoi\s+gian|dung\s+luong|luot)\b/i.test(afterPred)
           ) {
             return null;
           }
@@ -3785,6 +3803,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           restHits.push(hit);
         }
         if (allMatched) {
+          if (
+            rule.id === "saas-auto-renewal" &&
+            (restHits[0] === "unless" || restHits[0] === "trừ khi") &&
+            !/\b(?:auto(?:matically)?[\s-]renew|auto(?:matically)?[\s-]extend|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
+              entry.prepared.folded
+            )
+          ) {
+            continue;
+          }
           return [effectiveFirstHit, ...restHits];
         }
       }
