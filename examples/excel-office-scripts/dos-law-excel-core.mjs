@@ -2832,7 +2832,19 @@ export async function lookupHsTariffBatch(
  * matching OpenAPI pattern: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$.
  */
 export function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
-  const cleaned = String(rawCodeOrSlug ?? "").trim();
+  let cleaned = "";
+  if (typeof rawCodeOrSlug === "number") {
+    if (!Number.isFinite(rawCodeOrSlug) || rawCodeOrSlug <= 0 || Number.isInteger(rawCodeOrSlug) || rawCodeOrSlug >= 100) {
+      return {
+        ok: false,
+        message:
+          'Mã TTHC dạng số không hợp lệ: Vui lòng định dạng ô là Text (vd: "1.000120" hoặc "2.002043.H26") để giữ đủ chữ số 0 ở cuối.',
+      };
+    }
+    cleaned = rawCodeOrSlug.toFixed(6);
+  } else {
+    cleaned = String(rawCodeOrSlug ?? "").trim();
+  }
   if (!cleaned) {
     return {
       ok: false,

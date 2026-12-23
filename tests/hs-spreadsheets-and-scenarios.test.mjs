@@ -1242,10 +1242,12 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
       return { getResponseCode: () => 404, getAllHeaders: () => ({}), getContentText: () => "{}" };
     });
 
-    // Reject path traversal and invalid codes
+    // Reject path traversal and invalid codes; preserve trailing zero for numeric 1.00012 -> 1.000120
     assert.equal(sandbox.normalizeProcedureCodeOrSlug("../etc/passwd").ok, false);
     assert.equal(sandbox.normalizeProcedureCodeOrSlug("1.000123/../../x").ok, false);
     assert.equal(sandbox.normalizeProcedureCodeOrSlug("2.002043.H26").ok, true);
+    assert.deepEqual({ ...sandbox.normalizeProcedureCodeOrSlug(1.00012) }, { ok: true, value: "1.000120" });
+    assert.equal(sandbox.normalizeProcedureCodeOrSlug(1).ok, false);
 
     const searchRows = sandbox.DOS_LAW_PROCEDURES("đăng ký doanh nghiệp", "province", "", "", true, 10);
     assert.ok(Array.isArray(searchRows));
@@ -1268,6 +1270,7 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
 
   it("executes Excel core traCuuThuTucHanhChinh, chiTietThuTucHanhChinh, and lookupProceduresBatch over loopback HTTP", async () => {
     assert.equal(normalizeProcedureCodeOrSlug("1.000123").ok, true);
+    assert.deepEqual(normalizeProcedureCodeOrSlug(1.00012), { ok: true, value: "1.000120" });
     assert.equal(normalizeProcedureCodeOrSlug("../bad").ok, false);
     assert.equal(sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home"), "https://dichvucong.gov.vn/p/home");
     assert.equal(sanitizeDvcqgSourceUrl("https://evil.example.com/p/home"), "");
@@ -1373,19 +1376,21 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
   it("executes dos-law-excel.osts procedures_batch action directly via stripTypeScriptTypes", async () => {
     const ostsSource = readFileSync(join(EXCEL_DIR, "dos-law-excel.osts"), "utf8");
     const jsCode = stripTypeScriptTypes(ostsSource);
+    const requestedUrls = [];
     const sandbox = vm.createContext({
       fetch: async (url) => {
-        if (String(url).includes("/procedures/1.000123")) {
+        requestedUrls.push(String(url));
+        if (String(url).includes("/procedures/1.000120")) {
           return {
             status: 200,
             headers: { get: () => null },
             text: async () =>
               JSON.stringify({
-                procedure_code: "1.000123",
+                procedure_code: "1.000120",
                 name: "Đăng ký doanh nghiệp",
                 as_of_date: "2026-01-01",
                 has_drift_alert: true,
-                source_url: "https://dichvucong.gov.vn/p/home/1.000123",
+                source_url: "https://dichvucong.gov.vn/p/home/1.000120",
                 legal_basis_count: 1,
                 linked_legal_basis_count: 1,
                 legal_bases: [
@@ -1407,7 +1412,7 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
               items: [
                 {
                   procedure_code: "2.002043.H26",
-                  name: "Cấp giấy phép kinh doanh",
+                  name: "Cấp đổi thẻ CCCD",
                   has_drift_alert: false,
                   legal_basis_count: 2,
                   linked_legal_basis_count: 2,
@@ -1436,11 +1441,13 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
     });
     vm.runInContext(jsCode, sandbox);
 
+    // Table with ["STT", "Mã TTHC", "Ngày tra cứu"]: must NOT use STT col 0, must pad numeric 1.00012 -> 1.000120,
+    // and must route single-word keyword "CCCD" to search (/procedures?...) rather than detail.
     const wb = makeMockWorkbook(
-      ["Trích dẫn / URI", "Ngày tra cứu"],
+      ["STT", "Mã TTHC", "Ngày tra cứu"],
       [
-        ["1.000123", "2026-01-01"],
-        ["cấp giấy phép kinh doanh", "2026-01-01"],
+        [1, 1.00012, "2026-01-01"],
+        [2, "CCCD", "2026-01-01"],
       ]
     );
     const res = await sandbox.main(wb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
@@ -1449,9 +1456,11 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
     assert.equal(res.processedRows, 2);
     assert.equal(res.succeededRows, 2);
     assert.ok(res.message.includes(DISCLAIMER_TEXT));
-    assert.equal(wb.grid[1][2], "1.000123");
-    assert.ok(wb.grid[1][3].includes("CẢNH BÁO BIẾN ĐỘNG"));
-    assert.equal(wb.grid[1][5], "https://dichvucong.gov.vn/p/home/1.000123");
-    assert.equal(wb.grid[2][2], "2.002043.H26");
+    assert.ok(requestedUrls[0].includes("/procedures/1.000120"), `Expected 1.000120 detail call, got ${requestedUrls[0]}`);
+    assert.ok(requestedUrls[1].includes("/procedures?") && requestedUrls[1].includes("q=CCCD"), `Expected CCCD search call, got ${requestedUrls[1]}`);
+    assert.equal(wb.grid[1][3], "1.000120");
+    assert.ok(wb.grid[1][4].includes("CẢNH BÁO BIẾN ĐỘNG"));
+    assert.equal(wb.grid[1][6], "https://dichvucong.gov.vn/p/home/1.000120");
+    assert.equal(wb.grid[2][3], "2.002043.H26");
   });
 });

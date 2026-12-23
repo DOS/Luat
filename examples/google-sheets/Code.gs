@@ -1118,7 +1118,23 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
  * @return {{ok: boolean, value?: string, message?: string}}
  */
 function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
-  const cleaned = normalizeCellString_(rawCodeOrSlug);
+  let unwrapped = rawCodeOrSlug;
+  if (Array.isArray(unwrapped)) {
+    unwrapped = unwrapped.length > 0 && Array.isArray(unwrapped[0]) ? unwrapped[0][0] : unwrapped[0];
+  }
+  let cleaned = '';
+  if (typeof unwrapped === 'number') {
+    if (!Number.isFinite(unwrapped) || unwrapped <= 0 || Number.isInteger(unwrapped) || unwrapped >= 100) {
+      return {
+        ok: false,
+        message:
+          'Mã TTHC dạng số không hợp lệ: Vui lòng định dạng ô là Text (vd: "1.000120" hoặc "2.002043.H26") để giữ đủ chữ số 0 ở cuối.',
+      };
+    }
+    cleaned = unwrapped.toFixed(6);
+  } else {
+    cleaned = normalizeCellString_(unwrapped);
+  }
   if (!cleaned) {
     return {
       ok: false,

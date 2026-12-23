@@ -1287,13 +1287,27 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
     assert.ok(auditOk.json.disclaimer.en.includes("Not legal advice"));
     assert.ok(auditOk.json.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
 
-    // 5. Non-2xx fails closed
+    // 5. Non-2xx & malformed HTTP 200 fail closed
     const [auditErr] = await runN8nCodeNode(auditNode.parameters.jsCode, {
       nodes: { "Validate TTHC Input & Route Mode": detRes.json },
       inputItem: { json: { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } } },
     });
     assert.equal(auditErr.json.ok, false);
     assert.equal(auditErr.json.upstream_status, 503);
+
+    const [malformedDet] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: { "Validate TTHC Input & Route Mode": detRes.json },
+      inputItem: { json: { statusCode: 200, body: {} } },
+    });
+    assert.equal(malformedDet.json.ok, false);
+    assert.equal(malformedDet.json.error_code, "UPSTREAM_MALFORMED_RESPONSE");
+
+    const [malformedSrch] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: { "Validate TTHC Input & Route Mode": srchRes.json },
+      inputItem: { json: { statusCode: 200, body: {} } },
+    });
+    assert.equal(malformedSrch.json.ok, false);
+    assert.equal(malformedSrch.json.error_code, "UPSTREAM_MALFORMED_RESPONSE");
   });
 
   it("validates Make tthc-procedure-drift-alert.blueprint.json structure, metadata.version: 1, DVCQG allowlist, and hygiene", () => {
@@ -1400,6 +1414,11 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
           );
           return;
         }
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.000999") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({}));
+          return;
+        }
         res.writeHead(404);
         res.end();
       },
@@ -1462,6 +1481,16 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
         });
         assert.equal(badDate.ok, false);
         assert.equal(badDate.code, "INVALID_AS_OF_DATE");
+
+        // 4. Rejects malformed HTTP 200 {} fail-closed
+        const malformed = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: "1.000999",
+        });
+        assert.equal(malformed.ok, false);
+        assert.equal(malformed.code, "UPSTREAM_MALFORMED_RESPONSE");
       }
     );
   });

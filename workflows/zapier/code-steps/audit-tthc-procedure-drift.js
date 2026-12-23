@@ -234,6 +234,13 @@ output = (async function main() {
     }
 
     const d = resp.json;
+    if (typeof d.procedure_code !== 'string' || !d.procedure_code.trim()) {
+      return makeErrorResult(
+        'UPSTREAM_MALFORMED_RESPONSE',
+        'Upstream /procedures/{codeOrSlug} response missing procedure_code.',
+        { mode: 'detail', endpoint_used: endpoint, procedure_code: rawCode }
+      );
+    }
     let rejectedNonDvcqgUrls = 0;
     const rawUrl = typeof d.source_url === 'string' ? d.source_url : '';
     const verifiedUrl = sanitizeDvcqgUrl(rawUrl);
@@ -346,7 +353,14 @@ output = (async function main() {
     );
   }
 
-  const items = Array.isArray(resp.json.items) ? resp.json.items : [];
+  if (!Array.isArray(resp.json.items)) {
+    return makeErrorResult(
+      'UPSTREAM_MALFORMED_RESPONSE',
+      'Upstream /procedures response missing items array.',
+      { mode: 'search', endpoint_used: '/procedures' }
+    );
+  }
+  const items = resp.json.items;
   let rejectedNonDvcqgUrls = 0;
   let topVerifiedUrl = '';
   let driftCount = 0;

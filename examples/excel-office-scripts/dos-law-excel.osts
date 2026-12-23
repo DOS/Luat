@@ -73,6 +73,8 @@ const HS_TARIFF_CURRENCIES: string[] = ["VND", "USD"];
 
 const PROCEDURE_LEVELS: string[] = ["ministry", "province", "ward"];
 const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_DVCQG_CODE_RE = /^\d+\.\d{6}(?:\.[A-Za-z0-9]+)*$/;
+const PROCEDURE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
 const PROCEDURE_DRIFT_SEVERITY_VI: Record<string, string> = {
   expired: "Hết hiệu lực",
   partially_repealed: "Bãi bỏ một phần",
@@ -185,7 +187,7 @@ interface ScriptRunResult {
  * @param action Workflow action: "batch_table" | "tra_cuu" | "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "write_pre_fetched" | "templates_batch" | "curated_contract_batch" | "tra_cuu_bieu_mau" | "hop_dong_mau".
  * @param inputText Query, Canonical URI, or citation for single-item actions (optional: defaults to active cell).
  * @param asOfDate Point-in-time date in YYYY-MM-DD format (e.g., "2026-07-01").
- * @param domains Optional comma-separated legal domain slugs (e.g., "tax,e-invoices").
+ * @param domains Optional comma-separated legal domain slugs (e.g., "tax,e-invoices"); for procedures_search, accepts level ("ministry"/"province"/"ward") or category filter.
  * @param limit Maximum results for tra_cuu (1..50, default 3).
  * @param targetSheetName Optional worksheet name (defaults to active worksheet).
  * @param tableName Optional Excel Table name on the worksheet (defaults to active-cell table or first table).
@@ -328,7 +330,17 @@ async function main(
       );
     }
   } else if (action === "procedures_search") {
-    result = await traCuuThuTucHanhChinh(keyCheck.value, effectiveInput, domains, "", "", "", limit);
+    const cleanFilter = String(domains ?? "").trim();
+    const isLevelFilter = PROCEDURE_LEVELS.indexOf(cleanFilter.toLowerCase()) !== -1;
+    result = await traCuuThuTucHanhChinh(
+      keyCheck.value,
+      effectiveInput,
+      isLevelFilter ? cleanFilter.toLowerCase() : "",
+      "",
+      isLevelFilter ? "" : cleanFilter,
+      "",
+      limit
+    );
   } else if (action === "procedure_detail") {
     result = await chiTietThuTucHanhChinh(keyCheck.value, effectiveInput, trimmedDate);
   } else {
@@ -2403,7 +2415,60 @@ async function lookupProceduresBatch(
   tableName: string = ""
 ): Promise<ScriptRunResult> {
   const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+
+  // Resolve a TTHC-specific input column BEFORE calling resolveBatchColumns_() so a
+  // table like ["STT", "Mã TTHC"] never falls back to column 0 or mutates the sheet on error.
+  const reservedOutputSet = new Set([
+    "canonical uri",
+    "canonical uri (chuan hoa)",
+    "node_uri",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
+    "khoang hieu luc",
+    "valid_range",
+    "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
+    "nguon chinh thuc",
+    "official_url",
+    "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
+  ]);
+  const initialInputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!reservedOutputSet.has(normalizeHeader_(ctx.headers[i]))) {
+      initialInputPool.push(i);
+    }
+  }
+  let tthcInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+    "ma tthc",
+    "ma thu tuc",
+    "procedure_code",
+    "procedure code",
+    "codeorslug",
+    "code_or_slug",
+    "tthc",
+  ]);
+  if (tthcInputCol < 0) {
+    tthcInputCol = findColumnIndexFromPool_(ctx.headers, initialInputPool, [
+      "ten thu tuc",
+      "tu khoa tthc",
+      "trich dan / uri",
+      "truy van",
+      "query",
+    ]);
+  }
+  if (tthcInputCol < 0) {
+    throw new Error(
+      `Không tìm thấy cột Mã TTHC / từ khóa (vd: "Mã TTHC", "Mã thủ tục", "procedure_code") trong bảng ${ctx.targetName}.`
+    );
+  }
+
   const cols = resolveBatchColumns_(ctx);
+  const rawValues = ctx.sheet
+    .getRangeByIndexes(ctx.startRowIndex, ctx.startColIndex, ctx.rows.length, ctx.headers.length)
+    .getValues();
 
   const outBuffers: string[][] = [[], [], [], [], []];
   let processedRows = 0;
@@ -2413,7 +2478,18 @@ async function lookupProceduresBatch(
 
   for (let r = 0; r < ctx.rows.length; r += 1) {
     const row = ctx.rows[r] || [];
-    const inputText = String(row[cols.effectiveInputCol] ?? "").trim();
+    const valRow = rawValues[r] || [];
+    const rawCellVal = valRow[tthcInputCol];
+    let inputText = String(row[tthcInputCol] ?? "").trim();
+    if (
+      typeof rawCellVal === "number" &&
+      Number.isFinite(rawCellVal) &&
+      rawCellVal > 0 &&
+      rawCellVal < 100 &&
+      !Number.isInteger(rawCellVal)
+    ) {
+      inputText = rawCellVal.toFixed(6);
+    }
     const rowDate =
       cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() || defaultAsOfDate : defaultAsOfDate;
 
@@ -2425,8 +2501,8 @@ async function lookupProceduresBatch(
     }
 
     processedRows += 1;
-    const isCode = PROCEDURE_CODE_OR_SLUG_RE.test(inputText) && !/\s/.test(inputText);
-    const res = isCode
+    const isCodeOrSlug = PROCEDURE_DVCQG_CODE_RE.test(inputText) || PROCEDURE_SLUG_RE.test(inputText);
+    const res = isCodeOrSlug
       ? await chiTietThuTucHanhChinh(apiKey, inputText, rowDate)
       : await traCuuThuTucHanhChinh(apiKey, inputText, "", "", "", "", 10);
 
