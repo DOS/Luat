@@ -1,5 +1,5 @@
 # Core runtime dependency (zero mandatory third-party deps to run tests & preview_server.py)
-dos-law>=0.39.0
+dos-law>=0.40.0
 
 # Optional: install when running the drop-in FastAPI adapter (adapters/main.py.example)
 # fastapi>=0.115.0

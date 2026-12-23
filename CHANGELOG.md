@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-23
+
+### Added
+- **9 AI Agent Framework Starters Upgraded to Full 22 MCP Tools (`#511`, PR `#519`; `#512`, PR `#517`):**
+  - Upgraded **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x**, and **Vercel AI SDK v6+** starters to full 22-tool `MCP 2025-03-26` parity (`search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`) with opt-in HS/TTHC live enrichment, drift warnings, and required bilingual non-legal/non-tax-advice disclaimers (`#511`, PR `#519`).
+  - Upgraded **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, and **Claude Agent SDK** starters to full 22-tool `MCP 2025-03-26` parity with deterministic offline loopback verification (`#512`, PR `#517`).
+- **5 Enterprise Backend Starters HS/FTA & TTHC Legal-Basis Drift Guard Helpers (`#513`, PR `#521`):** Added fail-closed HS/FTA tariff regime (`rates[]` & `co_form`) validation and DVCQG Administrative Procedures (TTHC) legal-basis drift guard helpers (allowlisted effective statuses, VBHN-only basis hold, `https://dichvucong.gov.vn/` URL sanitization) across **Java Spring Boot**, **.NET ASP.NET Core**, **PHP Laravel**, **Go Gin**, and **Rust Axum** starters.
+- **3 OpenTelemetry Starters & Bilingual SLO Guide Upgraded to 37 REST / 22 MCP (`#514`, PR `#520`):** Upgraded zero-dependency OTLP/HTTP JSON + W3C `traceparent` starters (**TypeScript**, **Python**, **Go**) and bilingual observability & SLO documentation (`docs/observability.md`, `docs/vi/observability.md`) to classify all 37 REST v1 operations and 22 MCP tools (including HS/FTA & TTHC semantic conventions, `has_drift_alert` severity extraction, and PromQL/SLO denominators).
+- **Reusable GitHub Action `actions/legal-watch-digest/` TTHC Legal-Basis Drift Audit Mode (`#515`, PR `#518`):** Added `procedure-codes` input, strict DVCQG code/slug validation, `GET /procedures/{codeOrSlug}?as_of_date=...` legal-basis drift auditing, `procedure-drifts` output, and updated `workflows/github-actions/weekly-legal-watch-digest.yml` (`@v0.40.0`).
+
+### Changed
+- **Full 37-REST / 22-MCP Parity Verification, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.40.0` Prep:** Updated `README*.md`, `ROADMAP*.md`, `examples/README.md`, `actions/legal-watch-digest/README*.md`, `docs/{,vi/}PUBLISHING.md`, `docs/{,vi/}README.md`, `docs/{,vi/}ecosystem/*`, synced `docs/en/**`, rebuilt `site/**` (`index.html`, `app.js`, `llms.txt`, `llms-full.txt`), and atomically bumped all 18+ SDK/`server.json` version anchors plus starters/extensions/Word Add-in/connectors/workflows to `0.40.0` (`#516`).
+
 ## [0.39.0] - 2026-12-23
 
 ### Added

@@ -2,14 +2,14 @@
 
 **Vietnamese Legal Intelligence Infrastructure for Humans, Enterprises & AI Agents.**
 
-Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.39.0`, `Apache-2.0`)**.
+Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.40.0`, `Apache-2.0`)**.
 
 - **For Humans — [Luat.app](https://luat.app):** Free Vietnamese legal search portal with structured articles, point-in-time effectiveness timelines, version diffs, official Supreme People's Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms (*Biểu mẫu pháp lý*), and Business & E-Invoice Vendor Risk verification.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp):** Unified DOS Gateway providing **REST API v1** (`https://api.dos.ai/v1/law`), **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`), and `HMAC-SHA256` signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1**.
 
 ---
 
-## Ecosystem at a Glance (`v0.39.0`)
+## Ecosystem at a Glance (`v0.40.0`)
 
 | Surface | Coverage | Start Here |
 |---|---|---|
@@ -22,7 +22,7 @@ Welcome to the official English documentation hub for **[Luat.app](https://luat.
 | **Mobile & Edge Runtime Starters** | **4 Mobile & Edge Platforms** (React Native / Expo, Flutter / Dart 3, Cloudflare Workers, Deno Deploy — zero-3P-dep Mobile BFF `dos_sk_` guards & pure Web Crypto `crypto.subtle` edge BFFs/webhooks) | [Mobile & Edge Runtime Starters](ecosystem/mobile-and-edge.md) |
 | **Interactive Walkthroughs & Sandboxes** | **Docs Portal Walkthroughs (5 scenarios)**, **4 1-click StackBlitz/CodeSandbox templates** (`legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector` 22 tools, `templates-and-vbhn`), & **5 Playwright demo/video scripts** (incl. `05-hs-and-tthc` HS Tariff & TTHC Drift) | [Interactive Walkthroughs & Cloud Sandboxes](ecosystem/interactive-walkthroughs.md) |
 | **Vietnam ERPs, Bots, Browser & IDE/Desktop** | **3 Vietnam ERPs** (Odoo VN, MISA AMIS, Bravo 8R3), **5 Chat Bots** (Telegram, Zalo OA, Slack/Lark, Discord, Microsoft Teams — all supporting `/bieumau` & `/hopdong`), **Chrome/Edge MV3 Extension**, **VS Code & Raycast**, Google Sheets (`=DOS_LAW_TEMPLATES` / `=DOS_LAW_CONTRACT_DOCX`) & Excel Office Scripts | [Vietnam ERPs, Chat Bots & IDE Extensions](ecosystem/erp-bots-ide.md) |
-| **Observability & OpenTelemetry** | **OpenTelemetry** (`dos.law.*` semantic conventions, W3C `traceparent`, PromQL, SLOs, TS/Python/Go starters) | [Production Observability & OpenTelemetry](observability.md) |
+| **Observability & OpenTelemetry** | **OpenTelemetry** (`dos.law.*` semantic conventions for all **37 REST / 22 MCP** ops, W3C `traceparent`, PromQL, SLOs, TS/Python/Go starters) | [Production Observability & OpenTelemetry](observability.md) |
 | **Contract Testing & Schema Drift** | **3 Automated Verifiers** (Prod/Beta Live Smoke Matrix, 3-Mode Schema Drift Detector, 7-SDK/7-CLI Contract Matrix Auditor) + **2 Hardened Daily Workflows** | [Contract Testing & Schema Drift](contract-testing.md) |
 | **Open Specifications** | Canonical ELI/AKN Legal URI (`vn/...`), `EvidencePack`, 13 `LawErrorCode`s, 64 `VietnamProvinceCode`s, Webhook & Benchmark Schemas | [Canonical Legal URI](specs/canonical-uri.md) · [EvidencePack](specs/evidence-pack.md) |
 

@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.39.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.40.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -445,6 +445,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Tra cứu TTHC & Cảnh báo Độ trễ Căn cứ Pháp lý trên 2 ERP Việt Nam** | [`#502`](https://github.com/DOS/Luat/issues/502) (PR `#505`) | **Shipped:** Bổ sung tra cứu TTHC & cảnh báo độ trễ căn cứ pháp lý fail-closed trên bộ khởi tạo MISA/Bravo và Odoo 17/18 VN. |
 | **Cloud Sandboxes (22 Công cụ MCP) & Kịch bản Playwright 5 (`HS Tariff & TTHC Drift`)** | [`#503`](https://github.com/DOS/Luat/issues/503) (PR `#506`) | **Shipped:** Nâng cấp `mcp-agent-inspector` lên 22 công cụ MCP (10 lệnh đọc an toàn) và bổ sung Kịch bản Playwright 5 (`05-hs-and-tthc.spec.mjs.example`) cùng tuyến máy chủ demo HS/TTHC. |
 | **Kịch bản 5 trên Docs Portal, Đồng bộ GitBook Song ngữ & Chuẩn bị `0.39.0`** | [`#504`](https://github.com/DOS/Luat/issues/504) | **Shipped:** Tích hợp Kịch bản 5 (`hs-and-tthc`) vào `#interactive-walkthroughs` trên `site/` kèm khuyến cáo miễn trừ song ngữ, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.39.0`. |
+
+### `v0.40.0` (2026-12-23) — Đồng bộ 100% 22 Công cụ MCP trên 9 AI Agent Frameworks, 5 Enterprise Starters, 3 OpenTelemetry Starters & GitHub Actions
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Nâng cấp 4 Bộ khởi tạo AI Agent lên 22 Công cụ MCP (`LangGraph`, `AutoGen v0.4+`, `Haystack 2.x`, `Vercel AI SDK v6+`)** | [`#511`](https://github.com/DOS/Luat/issues/511) (PR `#519`) | **Shipped:** Nâng cấp cả 4 bộ khởi tạo lên đủ 22 công cụ `MCP 2025-03-26` (`search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`) kèm làm giàu HS/TTHC tùy chọn, cảnh báo độ trễ và khuyến cáo miễn trừ song ngữ bắt buộc. |
+| **Nâng cấp 5 Bộ khởi tạo AI Agent lên 22 Công cụ MCP (`CrewAI`, `LlamaIndex`, `Google ADK`, `PydanticAI`, `Claude Agent SDK`)** | [`#512`](https://github.com/DOS/Luat/issues/512) (PR `#517`) | **Shipped:** Nâng cấp cả 5 bộ khởi tạo còn lại lên đủ 22 công cụ `MCP 2025-03-26` kèm kiểm thử loopback ngoại tuyến xác định. |
+| **Bộ bảo vệ Mã HS/FTA & Độ trễ Căn cứ Pháp lý TTHC trên 5 Bộ khởi tạo Enterprise Backend** | [`#513`](https://github.com/DOS/Luat/issues/513) (PR `#521`) | **Shipped:** Bổ sung hàm kiểm tra biểu thuế HS/FTA (`rates[]` & `co_form`) và cảnh báo độ trễ căn cứ pháp lý TTHC fail-closed trên Java Spring Boot, .NET ASP.NET Core, PHP Laravel, Go Gin và Rust Axum. |
+| **Nâng cấp 3 Bộ khởi tạo OpenTelemetry & Hướng dẫn SLO Song ngữ lên 37 REST / 22 MCP** | [`#514`](https://github.com/DOS/Luat/issues/514) (PR `#520`) | **Shipped:** Nâng cấp bộ khởi tạo OTLP/HTTP JSON (TS, Python, Go) và `docs/{,vi/}observability.md` lên chuẩn ngữ nghĩa 37 REST / 22 MCP, trích xuất mức độ `has_drift_alert` và mẫu số PromQL/SLO. |
+| **Chế độ Kiểm toán Độ trễ Căn cứ Pháp lý TTHC (`procedure-codes`) cho GitHub Action `legal-watch-digest`** | [`#515`](https://github.com/DOS/Luat/issues/515) (PR `#518`) | **Shipped:** Bổ sung đầu vào `procedure-codes`, kiểm tra mã/slug DVCQG nghiêm ngặt, kiểm toán độ trễ qua `GET /procedures/{codeOrSlug}?as_of_date=...` và cập nhật `workflows/github-actions/weekly-legal-watch-digest.yml` (`@v0.40.0`). |
+| **Kiểm chứng 37 REST / 22 MCP, Đồng bộ GitBook Song ngữ & Chuẩn bị `0.40.0`** | [`#516`](https://github.com/DOS/Luat/issues/516) | **Shipped:** Kiểm chứng đồng bộ 100% 37 REST / 22 MCP trên toàn bộ hạng mục Wave `v0.40.0`, cập nhật tài liệu song ngữ & `actions/legal-watch-digest/README*.md`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.40.0`. |
 
 ---
 

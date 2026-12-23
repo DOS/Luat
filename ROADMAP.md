@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.39.0`)
+## Shipped Milestones (`v0.1.0` – `v0.40.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -445,6 +445,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **2 Vietnam ERP Starters TTHC & Legal-Basis Drift Lookup** | [`#502`](https://github.com/DOS/Luat/issues/502) (PR `#505`) | **Shipped:** Added fail-closed Administrative Procedures (TTHC) & Legal-Basis Drift lookup to MISA/Bravo and Odoo 17/18 VN ERP starters. |
 | **Cloud Sandboxes (22 MCP Tools) & Playwright Scenario 5 (`HS Tariff & TTHC Drift`)** | [`#503`](https://github.com/DOS/Luat/issues/503) (PR `#506`) | **Shipped:** Upgraded `mcp-agent-inspector` to 22 MCP tools (10 safe read-only calls) and added Playwright Scenario 5 (`05-hs-and-tthc.spec.mjs.example`) + loopback HS/TTHC demo server routes. |
 | **Docs Portal Scenario 5 Walkthrough, Bilingual GitBook Sync & Atomic `0.39.0` Prep** | [`#504`](https://github.com/DOS/Luat/issues/504) | **Shipped:** Embedded Scenario 5 (`hs-and-tthc`) into Docs Portal `#interactive-walkthroughs` with bilingual non-advice disclaimer, synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18 anchors & manifests to `0.39.0`. |
+
+### `v0.40.0` (2026-12-23) — 100% 22-Tool AI Agent Framework, Enterprise Backend, OpenTelemetry & GitHub Actions Parity
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **4 AI Agent Framework Starters Upgraded to 22 MCP Tools (`LangGraph`, `AutoGen v0.4+`, `Haystack 2.x`, `Vercel AI SDK v6+`)** | [`#511`](https://github.com/DOS/Luat/issues/511) (PR `#519`) | **Shipped:** Upgraded all 4 agent starters to full 22-tool `MCP 2025-03-26` parity (`search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`) with opt-in HS/TTHC live enrichment, drift warnings, and required bilingual non-advice disclaimers. |
+| **5 AI Agent Framework Starters Upgraded to 22 MCP Tools (`CrewAI`, `LlamaIndex`, `Google ADK`, `PydanticAI`, `Claude Agent SDK`)** | [`#512`](https://github.com/DOS/Luat/issues/512) (PR `#517`) | **Shipped:** Upgraded all 5 remaining agent starters to full 22-tool `MCP 2025-03-26` parity with deterministic offline loopback verification. |
+| **5 Enterprise Backend Starters HS/FTA & TTHC Legal-Basis Drift Guard Helpers** | [`#513`](https://github.com/DOS/Luat/issues/513) (PR `#521`) | **Shipped:** Added fail-closed HS/FTA tariff regime (`rates[]` & `co_form`) validation and DVCQG TTHC legal-basis drift guard helpers across Java Spring Boot, .NET ASP.NET Core, PHP Laravel, Go Gin, and Rust Axum starters. |
+| **3 OpenTelemetry Starters & Bilingual SLO Guide Upgraded to 37 REST / 22 MCP** | [`#514`](https://github.com/DOS/Luat/issues/514) (PR `#520`) | **Shipped:** Upgraded TS, Python, and Go OTLP/HTTP JSON starters and `docs/{,vi/}observability.md` to full 37-REST / 22-MCP semantic conventions, `has_drift_alert` severity extraction, and PromQL/SLO denominators. |
+| **Reusable `actions/legal-watch-digest/` TTHC `procedure-codes` Legal-Basis Drift Audit Mode** | [`#515`](https://github.com/DOS/Luat/issues/515) (PR `#518`) | **Shipped:** Added `procedure-codes` input, strict DVCQG code/slug validation, `GET /procedures/{codeOrSlug}?as_of_date=...` drift auditing, and updated `workflows/github-actions/weekly-legal-watch-digest.yml` (`@v0.40.0`). |
+| **Full 37-REST / 22-MCP Parity Verification, Bilingual GitBook Sync & Atomic `0.40.0` Prep** | [`#516`](https://github.com/DOS/Luat/issues/516) | **Shipped:** Verified 100% 37-REST / 22-MCP parity across all Wave `v0.40.0` deliverables, updated bilingual docs & `actions/legal-watch-digest/README*.md`, synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.40.0`. |
 
 ---
 

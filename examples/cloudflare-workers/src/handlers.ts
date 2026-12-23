@@ -10,7 +10,7 @@ import {
 } from "./webhook.ts";
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
-export const WORKER_VERSION = "0.39.0";
+export const WORKER_VERSION = "0.40.0";
 export const CATALOG_QUERY_MAX_LEN = 160;
 export const HS_CODE_QUERY_MAX_LEN = 200;
 export const PROCEDURE_QUERY_MAX_LEN = 200;

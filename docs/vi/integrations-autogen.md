@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Starter Đa Tác Tử AutoGen v0.4+ 20 công cụ (`examples/python/integration_autogen.py`)
+## 1. Starter Đa Tác Tử AutoGen v0.4+ 22 công cụ (`examples/python/integration_autogen.py`)
 
 [`examples/python/integration_autogen.py`](../../examples/python/integration_autogen.py) kết nối `AsyncDosLawClient`, `get_law_tool_definitions` và `async_execute_law_tool` thành các wrapper bất đồng bộ tương thích `FunctionTool` của AutoGen v0.4+ (`AutoGenLawTool` / `AutoGenLawToolkit`, tự nâng cấp lên `autogen_core.tools.FunctionTool` khi đã cài `autogen-core`) và xây dựng **đội 3 vai trò pháp lý** (`AutoGenLegalTeam`):
 
@@ -14,7 +14,7 @@
 2. **`CitationVerifierAgent` (`CITATION_VERIFIER_TOOLS`):** Chạy song song `check_effectiveness` + `verify_citation` qua `validate_citation_verdict` và lọc máy chủ chính thức (`validate_official_legal_url` trên `.gov.vn`, `vbpl.vn`, `quochoi.vn`).
 3. **`RiskAndTemplateAuditorAgent` (`RISK_AND_TEMPLATE_AUDITOR_TOOLS`):** Kiểm toán biểu mẫu chính thức & hợp đồng mẫu (`validate_template_reference` cho `proc:`, `app:`, `curated:<slug>`), các công cụ Paid (`check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`) và cổng phê duyệt thủ công cho `subscribe_changes`.
 
-Hợp của 3 vai trò phủ trọn **20 công cụ MCP chuẩn** (**15 công cụ Free chỉ đọc + 5 công cụ Paid**: `17` chỉ đọc + `1` ghi `subscribe_changes`).
+Hợp của 3 vai trò phủ trọn **22 công cụ MCP chuẩn** (**17 công cụ Free chỉ đọc + 5 công cụ Paid**: `17` chỉ đọc + `1` ghi `subscribe_changes`).
 
 Chạy thử ngay với `--offline` (hoặc `DOS_OFFLINE=1`, không cần thư viện ngoài hay API key) hoặc chạy trực tiếp với `https://api.dos.ai/v1/law`:
 
@@ -49,7 +49,7 @@ async def main() -> None:
         api_key=os.environ["DOS_API_KEY"],
         base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
     ) as client:
-        # 15 công cụ Free chỉ đọc (truyền include_paid=True, read_only_only=True cho 19 công cụ chỉ đọc)
+        # 17 công cụ Free chỉ đọc (truyền include_paid=True, read_only_only=True cho 21 công cụ chỉ đọc)
         toolkit = build_autogen_law_toolkit(
             client,
             include_paid=False,
@@ -111,7 +111,7 @@ async def main() -> None:
     require_approval = set(cfg["approval_policy"]["require_approval_tools"])
     async with McpWorkbench(server_params) as workbench:
         tools = await workbench.list_tools()
-        # Mặc định fail-closed: mở 19 công cụ chỉ đọc; khóa `subscribe_changes` sau xác nhận của con người
+        # Mặc định fail-closed: mở 21 công cụ chỉ đọc; khóa `subscribe_changes` sau xác nhận của con người
         safe_tools = [t for t in tools if t["name"] not in require_approval]
         print(f"Đã nạp {len(safe_tools)} công cụ tự động; khóa {len(tools) - len(safe_tools)} công cụ ghi")
 
@@ -123,7 +123,7 @@ asyncio.run(main())
 
 ## 4. Phân tách Công cụ & Tín hiệu Kết thúc An toàn
 
-- **Phân tách 20 công cụ:** **15 công cụ Free chỉ đọc** (`include_paid=False`) · **19 công cụ chỉ đọc** (`include_paid=True, read_only_only=True`) · **20 công cụ đầy đủ** (`include_paid=True, read_only_only=False`).
+- **Phân tách 22 công cụ:** **17 công cụ Free chỉ đọc** (`include_paid=False`) · **21 công cụ chỉ đọc** (`include_paid=True, read_only_only=True`) · **22 công cụ đầy đủ** (`include_paid=True, read_only_only=False`).
 - **Tín hiệu kết thúc Fail-Closed:** `AutoGenTeamResult.termination_signal` trả về `APPROVE`, `HOLD` hoặc `REFUSE`. Mọi trường hợp `insufficient_evidence`, lỗi kiểm chứng `verify_citation` hoặc cảnh báo rủi ro hóa đơn/MST đều chuyển sang `HOLD`/`REFUSE` và không phát sinh trích dẫn chưa kiểm chứng.
 - **Tách biệt VBHN & Miền chính thức:** Văn bản hợp nhất (`VBHN`) luôn được tách khỏi danh sách căn cứ thi hành; Án lệ bắt buộc thuộc `https://anle.toaan.gov.vn/`, văn bản và biểu mẫu chính thức thuộc `.gov.vn`, `vbpl.vn` hoặc `quochoi.vn` (hoặc hợp đồng mẫu `curated:<slug>`).
 - **Phê duyệt con người cho `subscribe_changes`:** Luôn yêu cầu `approval_callback` trả về `True` hoặc `allow_subscribe_changes=True` sau khi chủ sở hữu xác nhận. Phạm vi thuê bao được gắn chặt ở phía server từ `DOS_API_KEY`.
