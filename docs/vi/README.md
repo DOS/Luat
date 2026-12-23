@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.39.0`)
+## Toàn cảnh Hệ sinh thái (`v0.40.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
@@ -27,7 +27,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 | **Di động & Edge Runtime** | **4 Nền tảng Di động & Edge** (React Native / Expo, Flutter / Dart 3, Cloudflare Workers, Deno Deploy — bảo mật Mobile BFF chặn khóa `dos_sk_` & Edge BFF/webhook thuần Web Crypto `crypto.subtle`) | [4 Bộ khởi tạo Di động & Edge](./ecosystem/mobile-and-edge.md) |
 | **Hướng dẫn Tương tác & Cloud Sandbox** | **Trình hướng dẫn trên Cổng Tài liệu (5 kịch bản)**, **4 mẫu StackBlitz/CodeSandbox 1-chạm** (`legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector` 22 công cụ, `templates-and-vbhn`) & **5 kịch bản Demo/Quay video Playwright** (gồm `05-hs-and-tthc` Biểu thuế HS & Độ trễ TTHC) | [Hướng dẫn Tương tác & Cloud Sandbox](./ecosystem/interactive-walkthroughs.md) |
 | **ERP, Chat Bot, Trình duyệt & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams — đủ `/bieumau` & `/hopdong`), 5 Enterprise Starters, **Chrome/Edge MV3 Extension**, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |
-| **Giám sát Production** | **OpenTelemetry** (`dos.law.*`), ẩn PII/bí mật, SLO, PromQL & mẫu OTLP cho TS, Python, Go | [OpenTelemetry & SLO](./observability.md) |
+| **Giám sát Production** | **OpenTelemetry** (`dos.law.*` cho đủ **37 REST / 22 MCP**), ẩn PII/bí mật, SLO, PromQL & mẫu OTLP cho TS, Python, Go | [OpenTelemetry & SLO](./observability.md) |
 | **Kiểm thử Hợp đồng & Trôi Schema** | **3 bộ kiểm toán tự động** (Ma trận Smoke Prod/Beta, Bộ phát hiện Trôi Schema 3 chế độ, Kiểm toán Ma trận 7 SDK & 7 CLI) + **2 Workflow GitHub Actions gia cố bảo mật** | [Kiểm thử Hợp đồng & Trôi Schema](./contract-testing.md) |
 
 ---
@@ -53,7 +53,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 ### Trung tâm Hệ sinh thái (`ecosystem/`)
 - [REST API v1 & OpenAPI 3.1.0](./ecosystem/rest-api-v1.md) — Toàn bộ 37 thao tác trên 34 đường dẫn, Postman/Insomnia/Bruno và cách nhúng OpenAPI trên GitBook.
 - [7 SDK không phụ thuộc ngoài & CLI `dos-law-check`](./ecosystem/sdks.md) — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust và bộ kiểm thử chuẩn hóa 7 SDK.
-- [AI Connectors & 11 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 11 Agent Skills (gồm `vn-regulatory-impact`, `vn-precedent-research`, `vn-legal-templates` & `vn-hs-tariff`).
+- [AI Connectors & 12 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 12 Agent Skills (gồm `vn-regulatory-impact`, `vn-precedent-research`, `vn-legal-templates`, `vn-hs-tariff` & `vn-admin-procedures`).
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./ecosystem/automation-workflows.md) — n8n, Make.com, Zapier, Dify, Flowise, Google Sheets, Excel Office Scripts, `audit-citations`, `legal-watch-digest` và `vendor-risk-gate`.
 - [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](./ecosystem/web-starters.md) — 6 tuyến máy chủ chuẩn `/api/law/*`, `DOS_API_KEY` chỉ phía server, webhook HMAC-SHA256 + replay cache, cảnh báo `degraded` `Cache-Control: no-store`, tách biệt VBHN và tệp `adapters/*.example`.
 - [4 Bộ khởi tạo Di động & Edge (React Native/Expo, Flutter, Cloudflare Workers, Deno Deploy)](./ecosystem/mobile-and-edge.md) — Quy tắc bảo mật Mobile BFF chặn `dos_sk_`, lọc `anle.toaan.gov.vn`, cache bỏ qua `degraded`/`no-store`, và Edge BFF + webhook Web Crypto `crypto.subtle` (0 import `node:*`).
@@ -61,7 +61,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram, Zalo OA, Slack/Lark, Discord & Microsoft Teams đều hỗ trợ `/bieumau` & `/hopdong` `.docx`), 5 khung backend, **Chrome/Edge MV3 Extension** và VS Code / Raycast.
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật
-- [Tài liệu 20 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
+- [Tài liệu 22 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
 - [Tích hợp AI Framework (`integrations.md`)](./integrations.md): [Vercel AI SDK v6+](./integrations-vercel-ai-sdk.md) · [LangGraph](./integrations-langgraph.md) · [AutoGen v0.4+](./integrations-autogen.md) · [Haystack 2.x](./integrations-haystack.md) · [Claude Agent SDK](./integrations-claude-agent-sdk.md) · [CrewAI](./integrations-crewai.md) · [LlamaIndex](./integrations-llamaindex.md) · [Google ADK](./integrations-google-adk.md) · [PydanticAI](./integrations-pydantic-ai.md)
 - [Canonical ELI/AKN URI (`canonical-uri.md`)](./canonical-uri.md) · [Đặc tả `EvidencePack` (`evidence-pack.md`)](./evidence-pack.md)
 - [Pre-commit Hook kiểm toán trích dẫn (`pre-commit.md`)](./pre-commit.md) · [Giám sát Production & OpenTelemetry (`observability.md`)](./observability.md) · [Kiểm thử Hợp đồng & Trôi Schema (`contract-testing.md`)](./contract-testing.md) · [Phát hành Đa Registry (`PUBLISHING.md`)](./PUBLISHING.md)
@@ -81,6 +81,6 @@ npx --package @dos.ai/law dos-law-check init cursor
 ### Mã nguồn & Đặc tả trên GitHub (`DOS/Luat`)
 - **Kho mã nguồn chính:** [github.com/DOS/Luat](https://github.com/DOS/Luat)
 - **OpenAPI 3.1.0 Spec:** [docs/openapi-v1.yaml](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
-- **MCP 20-Tool Manifest:** [mcp/tools.json](https://github.com/DOS/Luat/blob/main/mcp/tools.json)
+- **MCP 22-Tool Manifest:** [mcp/tools.json](https://github.com/DOS/Luat/blob/main/mcp/tools.json)
 - **JSON Schemas chuẩn:** [specs/](https://github.com/DOS/Luat/tree/main/specs)
 - **Cổng Sandbox tương tác ngoại tuyến:** [dos.github.io/Luat](https://dos.github.io/Luat/)

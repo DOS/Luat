@@ -1,6 +1,6 @@
 {
   "name": "slack-lark-law-bot",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "private": true,
   "description": "Zero-dependency Slack & Lark/Feishu Vietnamese Legal Assistant bot and Legal Watch alert starter powered by @dos.ai/law and https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",
@@ -19,7 +19,7 @@
     "test:dist": "tsc -p tsconfig.json && node --test dist/tests/*.test.js"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.39.0"
+    "@dos.ai/law": "^0.40.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

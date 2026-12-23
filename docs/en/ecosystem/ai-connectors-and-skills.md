@@ -1,12 +1,12 @@
 # AI Connectors, MCP Directories & Agent Skills
 
-DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **20 structured tools**).
+DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **22 structured tools**).
 
 ---
 
-## 1. 11 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
+## 1. 12 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
 
-Install all **11 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
+Install all **12 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
 
 ```bash
 npx skills add DOS/Luat
@@ -25,6 +25,7 @@ npx skills add DOS/Luat
 | 9 | **`vn-precedent-research`** | Official Supreme People's Court Precedents (*Án lệ TANDTC*) research enforcing `status`, `https://anle.toaan.gov.vn/` provenance, and statutory `verify_citation` checks |
 | 10 | **`vn-legal-templates`** | Official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) discovery enforcing `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn`/`vbpl.vn`/`quochoi.vn` URL checks, and statutory `verify_citation` checks |
 | 11 | **`vn-hs-tariff`** | Vietnam HS nomenclature (2/4/6/8-digit) & 21-regime FTA tariff lookup (`search_hs_codes`, `get_hs_tariff`, `POST /hs-codes/calculate`), C/O form reminders, strict `as_of` date & official Decree provenance verification |
+| 12 | **`vn-admin-procedures`** | Vietnam Administrative Procedures (*Thủ tục hành chính — TTHC*, 7,145 DVCQG procedures) lookup (`search_procedures`, `get_procedure`), strict `https://dichvucong.gov.vn/` source verification & deterministic legal-basis drift alerts |
 
 ---
 
@@ -32,8 +33,8 @@ npx skills add DOS/Luat
 
 - **Official MCP Registry (`ai.dos/law`):** Manifest in [`server.json`](https://github.com/DOS/Luat/blob/main/server.json) supporting both Remote Streamable HTTP (`https://api.dos.ai/mcp/law`) and stdio bridge (`dos-law-check mcp-proxy`) — see [Official MCP Registry Guide](../mcp-registry.md).
 - **MCP Directories:** Ready-to-verify manifests for **Glama** (`glama.json`), **Smithery** (`smithery.yaml`), and **PulseMCP** in [`connectors/directories/`](https://github.com/DOS/Luat/tree/main/connectors/directories).
-- **OpenAI Apps SDK, Responses API & ChatGPT:** 20-tool Responses API MCP config, Apps SDK annotation map, and trimmed 10-op Custom GPT Actions schema in [`connectors/openai-apps/`](https://github.com/DOS/Luat/tree/main/connectors/openai-apps) and [`connectors/chatgpt/`](https://github.com/DOS/Luat/tree/main/connectors/chatgpt).
-- **Gemini CLI Extension & Vertex AI Agent Builder:** Official `gemini-extension.json` + `GEMINI.md` guardrails and 20-tool Vertex AI tool template in [`connectors/gemini-extensions/`](https://github.com/DOS/Luat/tree/main/connectors/gemini-extensions).
+- **OpenAI Apps SDK, Responses API & ChatGPT:** 22-tool Responses API MCP config, Apps SDK annotation map, and trimmed 10-op Custom GPT Actions schema in [`connectors/openai-apps/`](https://github.com/DOS/Luat/tree/main/connectors/openai-apps) and [`connectors/chatgpt/`](https://github.com/DOS/Luat/tree/main/connectors/chatgpt).
+- **Gemini CLI Extension & Vertex AI Agent Builder:** Official `gemini-extension.json` + `GEMINI.md` guardrails and 22-tool Vertex AI tool template in [`connectors/gemini-extensions/`](https://github.com/DOS/Luat/tree/main/connectors/gemini-extensions).
 - **Claude Code Plugin (`dos-law`) & AI Rule Packs:** Self-contained Claude Code plugin (`/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and drop-in citation rules for Cursor (`.mdc`), Windsurf, GitHub Copilot, and `CLAUDE.md`/`AGENTS.md` in [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin) and [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
 
 ---
@@ -41,5 +42,5 @@ npx skills add DOS/Luat
 ## 3. 13 Local MCP Clients, Agent Framework MCP Packs & 11 AI Agent Frameworks
 
 - **13 Local MCP Clients:** Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio, Antigravity, and OpenClaw / DOSClaw — see [13 Local MCP Clients](../integrations/mcp-clients.md).
-- **20-Tool Agent Framework MCP Configs:** Drop-in Streamable HTTP MCP manifests (`https://api.dos.ai/mcp/law`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** in [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
+- **22-Tool Agent Framework MCP Configs:** Drop-in Streamable HTTP MCP manifests (`https://api.dos.ai/mcp/law`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** in [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **11 AI Agent Frameworks:** Vercel AI SDK v6+, LangGraph, Microsoft AutoGen v0.4+, deepset Haystack 2.x, OpenAI Agents SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK — see [AI Agent & Framework Integrations](../integrations/README.md).

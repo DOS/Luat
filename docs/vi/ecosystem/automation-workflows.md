@@ -39,7 +39,7 @@ Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples
 | GitHub Action | Thư mục | Chức năng chính |
 |---|---|---|
 | **`audit-citations`** | [`actions/audit-citations/`](https://github.com/DOS/Luat/tree/main/actions/audit-citations) | Quét tài liệu Markdown, hợp đồng mẫu, chính sách nội bộ trên Pull Request để phát hiện trích dẫn luật sai cú pháp Canonical URI hoặc đã hết hiệu lực (hỗ trợ chế độ offline & live) |
-| **`legal-watch-digest`** | [`actions/legal-watch-digest/`](https://github.com/DOS/Luat/tree/main/actions/legal-watch-digest) | Chạy định kỳ theo lịch cron để tổng hợp biến động văn bản pháp luật đang theo dõi & Án lệ TANDTC mới, tự động mở GitHub Issue / báo cáo tóm tắt cho đội Pháp chế |
+| **`legal-watch-digest`** | [`actions/legal-watch-digest/`](https://github.com/DOS/Luat/tree/main/actions/legal-watch-digest) | Chạy định kỳ theo lịch cron để tổng hợp biến động văn bản pháp luật đang theo dõi, Án lệ TANDTC mới và kiểm toán độ trễ căn cứ pháp lý TTHC (`procedure-codes`), tự động mở GitHub Issue / báo cáo tóm tắt cho đội Pháp chế |
 | **`vendor-risk-gate`** | [`actions/vendor-risk-gate/`](https://github.com/DOS/Luat/tree/main/actions/vendor-risk-gate) | Cổng kiểm soát **fail-closed** cho danh sách MST nhà cung cấp / hóa đơn trên PR — tự động chặn (`HOLD`) khi phát hiện MST rủi ro `HIGH`/`CRITICAL` hoặc `UNVERIFIED`, giữ nguyên trạng thái `issued_before_notice` kèm checklist hồ sơ giải trình |
 
 ### Ví dụ nhanh: Bật `audit-citations` trên Pull Request
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.39.0
+      - uses: DOS/Luat/actions/audit-citations@v0.40.0
         with:
           paths: "docs/"
           api-key: ${{ secrets.DOS_API_KEY }}

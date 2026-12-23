@@ -31,7 +31,7 @@ Toàn bộ 5 bot đều không phụ thuộc thư viện nặng, hỗ trợ nh�
 
 ## 3. 5 Enterprise Backend Framework Starters
 
-Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính thức của từng ngôn ngữ (kèm endpoint xác minh webhook `HMAC-SHA256`, tra cứu song thời và kiểm tra rủi ro hóa đơn):
+Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính thức của từng ngôn ngữ (kèm endpoint xác minh webhook `HMAC-SHA256`, tra cứu song thời, kiểm tra rủi ro hóa đơn và bộ bảo vệ Mã HS/FTA & độ trễ căn cứ pháp lý TTHC fail-closed):
 
 | Framework | Ngôn ngữ & SDK | Mã nguồn |
 |---|---|---|
