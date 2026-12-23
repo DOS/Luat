@@ -1682,6 +1682,35 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected personal-data absence clause to pass: ${noDataClause}`
       );
     }
+    // Renewal term length (`gia hạn thêm 6 tháng`, `renews for 6 months`) and unrelated obligations (`restore service within 24 hours`, `change prices on 30 days' notice`) must STILL flag
+    for (const renewalNoNotice of [
+      "Hợp đồng tự động gia hạn thêm 6 tháng trừ khi một bên có thông báo bằng văn bản chấm dứt.",
+      "This Agreement automatically renews for 6 months unless Customer gives written notice.",
+      "This Agreement shall automatically renew unless otherwise agreed in writing, and Provider may change prices on 30 days' notice.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(renewalNoNotice, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected auto-renewal trigger: ${renewalNoNotice}`
+      );
+    }
+    assert.ok(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach promptly and restore service within 24 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h")
+    );
+    // `phạt Bên B một khoản tiền bằng 20%` (after VN tone canonicalization) triggers >8% penalty
+    assert.ok(
+      evaluatePlaybook(
+        "Bên A có quyền phạt Bên B một khoản tiền bằng 20% giá trị hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

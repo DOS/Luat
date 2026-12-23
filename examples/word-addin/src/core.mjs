@@ -1953,7 +1953,7 @@ const PERIOD_DELAY_CONTEXT_RE =
   /\b(?:delay|late|overdue|default|breach|cham(?!\s+nhat)|tre|vi\s+pham)\b/i;
 
 const BARE_PHAT_BEFORE_PCT_RE =
-  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:một\s+)?(?:khoản|số)\s+tiền\s+)?(?:(?:tối\s+đa|đến|tới|bằng|tương\s+đương|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
+  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:bên\s+(?:[ab]|mua|bán|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê|vi\s+phạm)|nhà\s+cung\s+cấp|khách\s+hàng|nhà\s+thầu|công\s+ty)\s+)?(?:(?:một\s+)?(?:khoản|khỏan|số)\s+tiền\s+)?(?:(?:tối\s+đa|đến|tới|bằng|tương\s+đương|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
@@ -2116,7 +2116,7 @@ const PARTY_NAMES_LOOKAHEAD =
   "(?:(?:the|each|either)\\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\\s+ty|nhà\\s+thầu|bên\\s+(?:[ab]|bán|mua|cung\\s+cấp|sử\\s+dụng|thuê|cho\\s+thuê)|nhà\\s+cung\\s+cấp|khách\\s+hàng)(?![\\p{L}\\p{N}])";
 
 const PARTY_CONTRAST_SPLIT_RE = new RegExp(
-  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ngoại\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
+  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|except(?:\\s+that)?|save\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|ng(?:oại|ọai)\\s+trừ|trừ\\s+(?:khi|trường\\s+hợp)|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
   "iu"
 );
 
@@ -2228,13 +2228,18 @@ function isNegatedAt(
     );
     if (/\b(?:days?|months?|ngay|thang)\b/i.test(matchedDurFolded)) {
       const beforeDur = foldVietnameseDiacritics(
-        haystack.slice(Math.max(0, matchIdx - 24), matchIdx)
+        haystack.slice(Math.max(0, matchIdx - 40), matchIdx)
       );
       const afterDur = foldVietnameseDiacritics(
         haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 20))
       );
       if (
         /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
+        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+for(?:\s+(?:another|an\s+additional|additional|further|each|a))?\s*$/i.test(
+          beforeDur
+        ) ||
+        /\bfor\s+(?:another|an\s+additional|additional|further|successive)\s*$/i.test(beforeDur) ||
+        /\bgia\s+han(?:\s+(?:them|tiep|moi))?(?:\s+ky\s+han)?\s*$/i.test(beforeDur) ||
         /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
         /^\s*(?:periods?|terms?)\b/i.test(afterDur)
       ) {
@@ -3486,9 +3491,13 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // whenever the left fragment has no time-duration unit of its own; keep splitting when the left
       // fragment already carries a duration (`service outages within 24 hours` / `one-year terms`).
       const subParts = [];
+      const NEW_ACTION_PART_RE =
+        /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|notify|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan|thong\s+bao)\b)/i;
       for (const part of rawSubs) {
+        const startsNewAction = NEW_ACTION_PART_RE.test(foldVietnameseDiacritics(part));
         if (
           subParts.length > 0 &&
+          !startsNewAction &&
           !/\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
             foldVietnameseDiacritics(subParts[subParts.length - 1])
           )
