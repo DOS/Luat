@@ -23,7 +23,7 @@ Built-in mobile security invariants:
    - Án lệ TANDTC portal links are fail-closed filtered to `https://anle.toaan.gov.vn/`.
    - Legal template `.docx` export links are validated against canonical `/v1/law/templates/curated:<slug>/docx` or `/api/law/templates/curated:<slug>/docx` paths.
 
-## 5 Mobile-Safe Legal Operations
+## 7 Mobile-Safe Legal Operations
 
 | Operation | Method | Highlights |
 | --- | --- | --- |
@@ -32,6 +32,10 @@ Built-in mobile security invariants:
 | 3. Effectiveness Check | `checkEffectiveness(...)` | Pre-HTTP canonical ELI/AKN URI validation (`vn/<docType>/<year>/<number>`) + **VBHN** editorial badge |
 | 4. Court Precedents (Án lệ) | `searchPrecedents(...)` | Supreme People's Court precedents with strict `https://anle.toaan.gov.vn/` allowlist guard |
 | 5. Legal Templates (`.docx`) | `listTemplates(...)` & `getTemplate(...)` | Template ID validation (`curated:*`, `proc:*`, `app:*`) & canonical `.docx` export URL validation |
+| 6. HS Code / FTA Tariff | `searchHsCodes(...)`, `getHsCodeDetail(...)`, `calculateHsTariff(...)` | Pre-HTTP HS code/chapter/regime validation, MFN & 16 Vietnam FTA duty/VAT/SCT estimates, `degraded` / `no-store` cache bypass |
+| 7. Administrative Procedures (TTHC) | `searchProcedures(...)` & `getProcedure(...)` | Pre-HTTP procedure code/slug validation, strict `https://dichvucong.gov.vn/` portal URL allowlist guard, `degraded` / `no-store` cache bypass |
+
+> **Disclaimer (Non-Professional Advice):** HS customs tariff / FTA estimates and TTHC administrative procedure summaries are informational only and do not constitute legal advice, a binding customs ruling, or licensed customs broker advice. Always verify official tariff schedules, C/O rules of origin, and current TTHC requirements on `https://dichvucong.gov.vn/` or with the competent Vietnamese authority.
 
 ## Bounded TTL In-Memory Cache
 

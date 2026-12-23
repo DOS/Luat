@@ -24,7 +24,12 @@ A production-grade, **zero-third-party-runtime-dependency** Deno Deploy Edge BFF
 | `GET /api/law/effectiveness?uri=&as_of=` | Validates canonical ELI/AKN URI and attaches VBHN `editorial_badge` via `isConsolidatedLegalDocRef` |
 | `GET /api/law/templates?q=&category=&docx=` & `GET /api/law/templates/:id` | Lists templates with `.docx` filter, returns template details, and streams binary `.docx` exports (`?docx=1` or `/docx`) |
 | `POST /api/law/risk` | Validates Vietnamese MST (`tax_code`), supports business risk & invoice vendor risk, maps `401`/`402`/`503` cleanly with secret redaction |
+| `GET /api/law/hs-codes` & `GET /api/law/hs-codes/:code` | HS Code & FTA tariff lookup with pre-HTTP validation, `Cache-Control: no-store` on `degraded === true`, and EN/VI non-professional-advice disclaimers |
+| `POST /api/law/hs-codes/calculate` | Vietnam import duty, SCT, VAT & landed-cost estimator (`Cache-Control: no-store`, 64 KiB body cap, EN/VI customs disclaimer) |
+| `GET /api/law/procedures` & `GET /api/law/procedures/:codeOrSlug` | Administrative Procedures (TTHC) lookup with strict `https://dichvucong.gov.vn/` URL allowlist, `Cache-Control: no-store` on `degraded === true`, and EN/VI disclaimers |
 | `POST /api/law/webhooks/legal-watch` | Streaming 1 MiB cap (`413`), pure Web Crypto HMAC-SHA256 (`401` on invalid/stale), idempotent replay cache (`200 { ok: true, duplicate: true, processed: false }`) with rollback on handler failure |
+
+> **Disclaimer (Non-Professional Advice):** HS customs tariff / FTA estimates and TTHC procedure summaries returned by this Edge BFF are informational only and do not constitute legal advice, a binding customs ruling, or licensed customs broker advice. Always verify official tariff schedules, C/O rules of origin, and current TTHC requirements on `https://dichvucong.gov.vn/`.
 
 ## Quickstart (Zero Third-Party Install)
 

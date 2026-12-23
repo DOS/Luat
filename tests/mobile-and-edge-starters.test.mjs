@@ -16,6 +16,9 @@ const CANONICAL_EDGE_ROUTES = [
   "/api/law/effectiveness",
   "/api/law/templates",
   "/api/law/risk",
+  "/api/law/hs-codes",
+  "/api/law/hs-codes/calculate",
+  "/api/law/procedures",
   "/api/law/webhooks/legal-watch",
 ];
 
@@ -345,6 +348,22 @@ describe("Wave v0.38.0 Mobile & Edge Starters parity & hygiene", () => {
         `${starter.dir} missing anle.toaan.gov.vn official case law portal link guard`
       );
       assert.ok(
+        combined.includes("https://dichvucong.gov.vn/"),
+        `${starter.dir} missing https://dichvucong.gov.vn/ DVCQG TTHC portal link guard`
+      );
+      assert.ok(
+        combined.includes("/hs-codes") &&
+          combined.includes("/hs-codes/calculate") &&
+          combined.includes("/procedures"),
+        `${starter.dir} missing HS Code/FTA or TTHC Procedure endpoint support`
+      );
+      assert.ok(
+        /not a binding customs ruling/i.test(combined) &&
+          /not legal advice/i.test(combined) &&
+          /tham khảo/i.test(combined),
+        `${starter.dir} missing explicit EN/VI non-professional-advice disclaimers`
+      );
+      assert.ok(
         /\bVBHN\b/.test(combined),
         `${starter.dir} missing VBHN editorial consolidation separation check`
       );
@@ -410,6 +429,17 @@ describe("Wave v0.38.0 Mobile & Edge Starters parity & hygiene", () => {
           `${starter.dir} missing canonical edge route ${route}`
         );
       }
+
+      assert.ok(
+        combined.includes("https://dichvucong.gov.vn/"),
+        `${starter.dir} missing https://dichvucong.gov.vn/ DVCQG TTHC portal link guard`
+      );
+      assert.ok(
+        /not a binding customs ruling/i.test(combined) &&
+          /not legal advice/i.test(combined) &&
+          /tham khảo/i.test(combined),
+        `${starter.dir} missing explicit EN/VI non-professional-advice disclaimers`
+      );
 
       assert.ok(
         /degraded/i.test(combined) &&

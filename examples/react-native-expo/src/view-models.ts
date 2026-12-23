@@ -2,13 +2,21 @@ import type {
   CaseLawPrecedentSummary,
   EffectivenessStatus,
   EvidenceItem,
+  HsCodeSummary,
+  HsTariffCalculateResponse,
+  ProcedureSummary,
   QualityTier,
   TemplateDetail,
   TemplateItem,
 } from "@dos.ai/law";
 import {
+  HS_CUSTOMS_DISCLAIMER_EN,
+  HS_CUSTOMS_DISCLAIMER_VI,
+  TTHC_PROCEDURE_DISCLAIMER_EN,
+  TTHC_PROCEDURE_DISCLAIMER_VI,
   isConsolidatedLegalDocRef,
   sanitizeAnlePortalUrl,
+  sanitizeDvcqgPortalUrl,
   sanitizeExternalLegalUrl,
 } from "./legal-validators.ts";
 
@@ -208,5 +216,138 @@ export function formatTemplateCard(
     effectivenessStatus: item.effectiveness_status,
     safeDocxUrl,
     safeDownloadUrl,
+  };
+}
+
+export interface BilingualDisclaimerViewModel {
+  en: string;
+  vi: string;
+}
+
+export interface HsCodeCardViewModel {
+  code: string;
+  codeFormatted: string;
+  chapter: string;
+  level: HsCodeSummary["level"];
+  descriptionVi: string;
+  descriptionEn: string | null;
+  mfnRateText: string | null;
+  bestFtaRegime: HsCodeSummary["best_fta_regime"];
+  bestFtaRateText: string | null;
+  bestFtaCoForm: string | null;
+  safeSourceUrl: string | null;
+  disclaimer: BilingualDisclaimerViewModel;
+}
+
+export interface HsTariffCalculationViewModel {
+  hsCode: string;
+  codeFormatted: string;
+  descriptionVi: string;
+  regime: HsTariffCalculateResponse["regime"];
+  coForm: string | null;
+  asOf: string;
+  cifValueVnd: number;
+  importDutyVnd: number;
+  sctVnd: number;
+  vatVnd: number;
+  totalTaxVnd: number;
+  landedCostVnd: number;
+  disclaimer: BilingualDisclaimerViewModel;
+}
+
+export interface ProcedureCardViewModel {
+  id: string;
+  procedureCode: string;
+  slug: string;
+  name: string;
+  promulgatingAgencyName: string | null;
+  isFullProcess: boolean;
+  hasDriftAlert: boolean;
+  legalBasisCount: number;
+  safePortalUrl: string | null;
+  hasVerifiedPortalUrl: boolean;
+  disclaimer: BilingualDisclaimerViewModel;
+}
+
+/**
+ * Maps an HS Code summary into a mobile card view-model with sanitized official URL and
+ * explicit EN/VI non-professional-advice customs disclaimer.
+ */
+export function formatHsCodeCard(item: HsCodeSummary): HsCodeCardViewModel {
+  return {
+    code: item.code,
+    codeFormatted: item.code_formatted,
+    chapter: item.chapter,
+    level: item.level,
+    descriptionVi: item.description_vi,
+    descriptionEn: item.description_en,
+    mfnRateText:
+      item.mfn_rate_text ??
+      (typeof item.mfn_rate_pct === "number" ? `${item.mfn_rate_pct}%` : null),
+    bestFtaRegime: item.best_fta_regime ?? null,
+    bestFtaRateText:
+      item.best_fta_rate_text ??
+      (typeof item.best_fta_rate_pct === "number"
+        ? `${item.best_fta_rate_pct}%`
+        : null),
+    bestFtaCoForm: item.best_fta_co_form ?? null,
+    safeSourceUrl: sanitizeExternalLegalUrl(item.source_url),
+    disclaimer: {
+      en: HS_CUSTOMS_DISCLAIMER_EN,
+      vi: HS_CUSTOMS_DISCLAIMER_VI,
+    },
+  };
+}
+
+/**
+ * Maps an HS tariff calculation response into a mobile summary view-model with explicit
+ * EN/VI non-professional-advice disclaimer.
+ */
+export function formatHsTariffCalculation(
+  result: HsTariffCalculateResponse
+): HsTariffCalculationViewModel {
+  return {
+    hsCode: result.hs_code,
+    codeFormatted: result.code_formatted,
+    descriptionVi: result.description_vi,
+    regime: result.regime,
+    coForm: result.co_form,
+    asOf: result.as_of,
+    cifValueVnd: result.cif_value_vnd,
+    importDutyVnd: result.import_duty_vnd,
+    sctVnd: result.sct_vnd,
+    vatVnd: result.vat_vnd,
+    totalTaxVnd: result.total_tax_vnd,
+    landedCostVnd: result.landed_cost_vnd,
+    disclaimer: {
+      en: HS_CUSTOMS_DISCLAIMER_EN,
+      vi: HS_CUSTOMS_DISCLAIMER_VI,
+    },
+  };
+}
+
+/**
+ * Maps a TTHC Administrative Procedure summary into a mobile card view-model with strict
+ * `https://dichvucong.gov.vn/` portal URL allowlist enforcement and EN/VI disclaimer.
+ */
+export function formatProcedureCard(
+  item: ProcedureSummary
+): ProcedureCardViewModel {
+  const safePortalUrl = sanitizeDvcqgPortalUrl(item.source_url);
+  return {
+    id: item.id,
+    procedureCode: item.procedure_code,
+    slug: item.slug,
+    name: item.name,
+    promulgatingAgencyName: item.promulgating_agency_name,
+    isFullProcess: item.is_full_process,
+    hasDriftAlert: item.has_drift_alert,
+    legalBasisCount: item.legal_basis_count,
+    safePortalUrl,
+    hasVerifiedPortalUrl: safePortalUrl !== null,
+    disclaimer: {
+      en: TTHC_PROCEDURE_DISCLAIMER_EN,
+      vi: TTHC_PROCEDURE_DISCLAIMER_VI,
+    },
   };
 }

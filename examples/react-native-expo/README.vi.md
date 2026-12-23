@@ -19,15 +19,19 @@ Gói cài đặt di động (`.ipa` trên iOS / `.apk` trên Android) và biến
 - **Kiểm soát URL & Che giấu Bí mật**:
   - Chỉ chấp nhận `https://` cho máy chủ từ xa và loopback chính xác `http://127.0.0.1`, `http://localhost`, `http://[::1]` cho phát triển cục bộ (chặn `http://` không phải loopback, chặn tên miền giả mạo như `localhost.evil.com` và URL nhúng thông tin đăng nhập).
   - Tự động che giấu (`redact`) các chuỗi nhạy cảm (`dos_sk_...`, `Authorization`, `X-API-Key`, `Bearer`, và session token) trong toàn bộ thông báo lỗi.
-- **5 Thao tác Pháp lý An toàn cho Di động**:
+- **7 Thao tác Pháp lý An toàn cho Di động**:
   1. `searchLaws` — Tra cứu pháp luật Việt Nam trả về `EvidencePack` có trích dẫn.
   2. `browseCatalog` — Duyệt danh mục văn bản với kiểm tra `q.trim()` từ `1..160` ký tự trước khi gọi HTTP và truyền trạng thái `degraded` + cảnh báo.
   3. `checkEffectiveness` — Kiểm tra hiệu lực văn bản theo URI chuẩn ELI/AKN và gắn nhãn **VBHN** (`isConsolidatedLegalDocRef`) cho văn bản hợp nhất.
   4. `searchPrecedents` — Tra cứu Án lệ TANDTC với bộ lọc tên miền cổng chính thức `https://anle.toaan.gov.vn/`.
   5. `listTemplates` & `getTemplate` — Tra cứu biểu mẫu & hợp đồng mẫu kèm xác thực đường dẫn xuất `.docx`.
+  6. `searchHsCodes`, `getHsCodeDetail` & `calculateHsTariff` — Tra cứu mã HS, thuế suất MFN/FTA và ước tính thuế nhập khẩu/VAT/TTĐB có kiểm tra mã HS trước HTTP và bỏ qua cache khi `degraded` / `no-store`.
+  7. `searchProcedures` & `getProcedure` — Tra cứu Thủ tục hành chính (TTHC) kèm chốt chặn tên miền `https://dichvucong.gov.vn/` và bỏ qua cache khi `degraded` / `no-store`.
 - **Bộ nhớ đệm TTL LRU có giới hạn**: Hỗ trợ `maxEntries` & `ttlMs`, **không bao giờ lưu cache** khi phản hồi có `degraded === true` hoặc header `Cache-Control` chứa `no-store`.
 - **Hỗ trợ hủy bằng `AbortSignal`**: Hủy request đang chạy khi người dùng gõ tìm kiếm mới hoặc chuyển màn hình.
-- **Bộ chuyển đổi View-Model (`src/view-models.ts`)**: `formatEvidenceCard`, `formatDegradedBanner`, `formatVbhnBadge`, `formatPrecedentCard`, `formatTemplateCard`, và `isSafeExternalLegalUrl`.
+- **Bộ chuyển đổi View-Model (`src/view-models.ts`)**: `formatEvidenceCard`, `formatDegradedBanner`, `formatVbhnBadge`, `formatPrecedentCard`, `formatTemplateCard`, `formatHsCodeCard`, `formatHsTariffCalculation`, `formatProcedureCard`, và `isSafeExternalLegalUrl`.
+
+> **Miễn trừ trách nhiệm (Không phải tư vấn chuyên môn):** Thông tin ước tính thuế suất HS/FTA và tóm tắt thủ tục hành chính (TTHC) chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức hay thông báo xác định trước mã số hải quan. Luôn đối chiếu Biểu thuế hiện hành, quy tắc xuất xứ C/O và thành phần hồ sơ TTHC mới nhất tại `https://dichvucong.gov.vn/` hoặc cơ quan nhà nước có thẩm quyền.
 
 ## Tích hợp nhanh vào Dự án Expo / React Native
 

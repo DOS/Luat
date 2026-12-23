@@ -23,7 +23,12 @@ Mẫu **Cloudflare Workers** Edge BFF (Backend-for-Frontend) và cổng nhận w
 | `GET /api/law/templates?q=&category=&docx=` | Tìm kiếm biểu mẫu pháp lý, hỗ trợ lọc định dạng `.docx`. |
 | `GET /api/law/templates/:id` & `/docx` | Xem chi tiết biểu mẫu và xuất tệp `.docx` theo cơ chế stream trực tiếp `response.body` (không đệm toàn bộ tệp vào bộ nhớ Worker). |
 | `POST /api/law/risk` | Tra cứu rủi ro doanh nghiệp (`/risk/lookup`) và kiểm tra rủi ro hóa đơn (`/risk/invoice-check`) bằng `env.DOS_API_KEY` phía máy chủ, xử lý sạch mã lỗi `401` / `402` / `503`. |
+| `GET /api/law/hs-codes` & `GET /api/law/hs-codes/:code` | Tra cứu mã HS và thuế suất MFN/FTA, kiểm tra mã HS/chương/hiệp định trước HTTP, đặt `Cache-Control: no-store` khi `degraded: true`, kèm miễn trừ trách nhiệm EN/VI. |
+| `POST /api/law/hs-codes/calculate` | Ước tính thuế nhập khẩu, TTĐB, GTGT và tổng chi phí nhập khẩu (`Cache-Control: no-store`, giới hạn body 64 KiB, miễn trừ trách nhiệm hải quan EN/VI). |
+| `GET /api/law/procedures` & `GET /api/law/procedures/:codeOrSlug` | Tra cứu Thủ tục hành chính (TTHC) với danh sách trắng tên miền `https://dichvucong.gov.vn/`, `Cache-Control: no-store` khi `degraded: true`, và miễn trừ trách nhiệm EN/VI. |
 | `POST /api/law/webhooks/legal-watch` | Đọc body dạng stream giới hạn 1 MiB (`413` trước khi đệm), xác thực HMAC-SHA256 thuần Web Crypto (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`), so sánh XOR hằng thời gian, và chống replay tương thích Cloudflare KV / TTL có rollback khi handler lỗi. |
+
+> **Miễn trừ trách nhiệm (Không phải tư vấn chuyên môn):** Thông tin ước tính thuế suất HS/FTA và tóm tắt thủ tục hành chính (TTHC) do Edge BFF trả về chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức hay thông báo xác định trước mã số hải quan. Luôn đối chiếu Biểu thuế hiện hành, quy tắc xuất xứ C/O và yêu cầu TTHC mới nhất tại `https://dichvucong.gov.vn/`.
 
 ## Phát triển cục bộ (`wrangler dev`)
 

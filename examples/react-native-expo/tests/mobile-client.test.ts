@@ -9,9 +9,13 @@ import {
   createMobileDosLawClient,
   formatDegradedBanner,
   formatEvidenceCard,
+  formatHsCodeCard,
+  formatHsTariffCalculation,
+  formatProcedureCard,
   formatVbhnBadge,
   isSafeExternalLegalUrl,
   redactMobileSecrets,
+  sanitizeDvcqgPortalUrl,
   validateMobileBaseUrl,
 } from "../src/index.ts";
 
@@ -285,6 +289,270 @@ describe("MobileDosLawClient & view-models", () => {
                 preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
                 legal_bases: [],
                 source_url: null,
+              })
+            );
+            return;
+          }
+
+          if (pathname === "/api/law/hs-codes" && req.method === "GET") {
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+            };
+            if (catalogMode === "no-store") {
+              headers["Cache-Control"] = "no-store";
+            }
+            res.writeHead(200, headers);
+            res.end(
+              JSON.stringify({
+                items: [
+                  {
+                    code: "84713020",
+                    code_formatted: "8471.30.20",
+                    parent_code: "847130",
+                    level: 8,
+                    chapter: "84",
+                    description_vi: "Máy tính xách tay",
+                    description_en: "Laptops including notebooks",
+                    unit_vi: "Chiếc",
+                    unit_en: "Unit",
+                    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                    source_url: "https://customs.gov.vn/bieu-thue/84713020",
+                    valid_range: ["2023-07-15", null],
+                    mfn_rate_pct: 0,
+                    mfn_rate_text: "0%",
+                    best_fta_regime: "EVFTA",
+                    best_fta_rate_pct: 0,
+                    best_fta_rate_text: "0%",
+                    best_fta_co_form: "EUR.1",
+                    updated_at: "2026-01-01T00:00:00Z",
+                  },
+                ],
+                total: 1,
+                page: 1,
+                limit: 20,
+                as_of: "2026-01-01",
+                ...(catalogMode === "degraded" ? { degraded: true } : {}),
+              })
+            );
+            return;
+          }
+
+          if (pathname === "/api/law/hs-codes/84713020" && req.method === "GET") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                code: "84713020",
+                code_formatted: "8471.30.20",
+                parent_code: "847130",
+                level: 8,
+                chapter: "84",
+                description_vi: "Máy tính xách tay",
+                description_en: "Laptops including notebooks",
+                unit_vi: "Chiếc",
+                unit_en: "Unit",
+                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                source_url: "https://customs.gov.vn/bieu-thue/84713020",
+                valid_range: ["2023-07-15", null],
+                updated_at: "2026-01-01T00:00:00Z",
+                as_of: "2026-01-01",
+                breadcrumb: [],
+                children: [],
+                rates: [
+                  {
+                    id: "rate-1",
+                    hs_code: "84713020",
+                    regime: "EVFTA",
+                    rate_pct: 0,
+                    rate_text: "0%",
+                    in_quota_rate_pct: null,
+                    out_quota_rate_pct: null,
+                    co_form: "EUR.1",
+                    source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+                    source_url: "https://customs.gov.vn/evfta/84713020",
+                    notes: null,
+                    effective_year: 2026,
+                    valid_range: ["2026-01-01", "2026-12-31"],
+                    updated_at: "2026-01-01T00:00:00Z",
+                  },
+                ],
+                best_preferential_rate: null,
+              })
+            );
+            return;
+          }
+
+          if (pathname === "/api/law/hs-codes/calculate" && req.method === "POST") {
+            const payload = JSON.parse(body) as {
+              hs_code: string;
+              cif_value: number;
+              currency?: string;
+              exchange_rate_vnd?: number;
+              regime?: string;
+            };
+            const rate = payload.exchange_rate_vnd ?? 1;
+            const cifVnd = payload.currency === "USD" ? payload.cif_value * rate : payload.cif_value;
+            const vatVnd = Math.round(cifVnd * 0.1);
+            res.writeHead(200, {
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+            });
+            res.end(
+              JSON.stringify({
+                hs_code: payload.hs_code,
+                code_formatted: "8471.30.20",
+                description_vi: "Máy tính xách tay",
+                regime: payload.regime ?? "EVFTA",
+                co_form: "EUR.1",
+                as_of: "2026-01-01",
+                cif_value: payload.cif_value,
+                currency: payload.currency ?? "VND",
+                exchange_rate_vnd: payload.currency === "USD" ? rate : null,
+                cif_value_vnd: cifVnd,
+                import_duty_rate_pct: 0,
+                import_duty_rate_text: "0%",
+                import_duty_vnd: 0,
+                sct_rate_pct: null,
+                sct_vnd: 0,
+                vat_rate_pct: 10,
+                vat_rate_text: "10%",
+                vat_vnd: vatVnd,
+                total_tax_vnd: vatVnd,
+                landed_cost_vnd: cifVnd + vatVnd,
+                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                notes: null,
+              })
+            );
+            return;
+          }
+
+          if (pathname === "/api/law/procedures" && req.method === "GET") {
+            res.writeHead(200, {
+              "Content-Type": "application/json",
+              ...(catalogMode === "no-store" ? { "Cache-Control": "no-store" } : {}),
+            });
+            res.end(
+              JSON.stringify({
+                items: [
+                  {
+                    id: "proc-1",
+                    dvcqg_id: "12345",
+                    procedure_code: "2.002043",
+                    slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                    name: "Đăng ký thành lập công ty cổ phần",
+                    formality_type: "Cấp mới",
+                    state: "active",
+                    decision_number: "1234/QĐ-BKHĐT",
+                    decision_date: "2024-01-01",
+                    publication_date: "2024-01-05",
+                    promulgating_agency_code: "BKHDT",
+                    promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                    executing_agencies: "Phòng Đăng ký kinh doanh",
+                    is_ministry: false,
+                    is_province: true,
+                    is_ward: false,
+                    is_other_agency: false,
+                    is_full_process: true,
+                    is_non_territorial: false,
+                    is_offline_only: false,
+                    categories: ["Doanh nghiệp"],
+                    source_url:
+                      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                    source_updated_at: "2026-01-01T00:00:00Z",
+                    legal_basis_count: 2,
+                    linked_legal_basis_count: 2,
+                    has_drift_alert: false,
+                  },
+                  {
+                    id: "proc-2",
+                    dvcqg_id: "99999",
+                    procedure_code: "2.999999",
+                    slug: "2-999999-spoofed",
+                    name: "Thủ tục có URL giả mạo",
+                    formality_type: "Cấp mới",
+                    state: "active",
+                    decision_number: null,
+                    decision_date: null,
+                    publication_date: null,
+                    promulgating_agency_code: null,
+                    promulgating_agency_name: null,
+                    executing_agencies: null,
+                    is_ministry: false,
+                    is_province: true,
+                    is_ward: false,
+                    is_other_agency: false,
+                    is_full_process: false,
+                    is_non_territorial: false,
+                    is_offline_only: false,
+                    categories: [],
+                    source_url: "https://dichvucong.gov.vn.evil.com/phish",
+                    source_updated_at: null,
+                    legal_basis_count: 0,
+                    linked_legal_basis_count: 0,
+                    has_drift_alert: true,
+                  },
+                ],
+                pagination: {
+                  page: 1,
+                  page_size: 20,
+                  total_items: 2,
+                  total_pages: 1,
+                },
+                filters: {
+                  q: parsedUrl.searchParams.get("q"),
+                  level: null,
+                  agency_code: null,
+                  category: null,
+                  full_process: null,
+                },
+                ...(catalogMode === "degraded" ? { degraded: true } : {}),
+              })
+            );
+            return;
+          }
+
+          if (pathname === "/api/law/procedures/2.002043" && req.method === "GET") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                id: "proc-1",
+                dvcqg_id: "12345",
+                procedure_code: "2.002043",
+                slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+                name: "Đăng ký thành lập công ty cổ phần",
+                formality_type: "Cấp mới",
+                state: "active",
+                decision_number: "1234/QĐ-BKHĐT",
+                decision_date: "2024-01-01",
+                publication_date: "2024-01-05",
+                promulgating_agency_code: "BKHDT",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                executing_agencies: "Phòng Đăng ký kinh doanh",
+                is_ministry: false,
+                is_province: true,
+                is_ward: false,
+                is_other_agency: false,
+                is_full_process: true,
+                is_non_territorial: false,
+                is_offline_only: false,
+                categories: ["Doanh nghiệp"],
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                source_updated_at: "2026-01-01T00:00:00Z",
+                legal_basis_count: 1,
+                linked_legal_basis_count: 1,
+                has_drift_alert: false,
+                executing_agencies_details: [],
+                categories_details: [],
+                subject_types: [],
+                results: [],
+                execution_methods: [],
+                execution_steps: [],
+                execution_cases: [],
+                requirements_and_conditions: null,
+                legal_bases: [],
+                attachments: [],
+                as_of_date: "2026-01-01",
+                content_sha256: "abc123",
               })
             );
             return;
@@ -729,5 +997,155 @@ describe("MobileDosLawClient & view-models", () => {
       }
     );
     assert.equal(htmlClient.getCacheSize(), 0);
+  });
+
+  it("supports HS Code/FTA search, detail, and tariff calculation with pre-HTTP validation, cache bypass, and EN/VI disclaimers", async () => {
+    catalogMode = "normal";
+    const client = createMobileDosLawClient({
+      mode: "bff",
+      baseUrl,
+      getSessionToken: async () => "mobile_jwt_hs_token",
+    });
+
+    const hsList = await client.searchHsCodes({
+      q: "máy tính xách tay",
+      chapter: "84",
+      level: 8,
+      regime: "EVFTA",
+    });
+    assert.equal(hsList.items.length, 1);
+    assert.equal(hsList.items[0]?.code, "84713020");
+    assert.equal(
+      hsList.items[0]?.safe_source_url,
+      "https://customs.gov.vn/bieu-thue/84713020"
+    );
+    assert.ok(hsList.disclaimer.en.includes("not a binding customs ruling"));
+    assert.ok(hsList.disclaimer.vi.includes("tham khảo"));
+
+    const hsCard = formatHsCodeCard(hsList.items[0]!);
+    assert.equal(hsCard.bestFtaRegime, "EVFTA");
+    assert.equal(hsCard.bestFtaCoForm, "EUR.1");
+
+    // Normalizes dotted HS code before HTTP
+    const hsDetail = await client.getHsCodeDetail("8471.30.20", {
+      regime: "EVFTA",
+      as_of: "2026-01-01",
+    });
+    assert.equal(hsDetail.code, "84713020");
+    assert.equal(hsDetail.rates.length, 1);
+    assert.ok(hsDetail.disclaimer.en.length > 20);
+
+    // Tariff calculation (no-store response must not be cached)
+    const beforeCalc = requests.length;
+    const calc = await client.calculateHsTariff({
+      hs_code: "8471.30.20",
+      cif_value: 1000,
+      currency: "USD",
+      exchange_rate_vnd: 25_000,
+      regime: "EVFTA",
+    });
+    assert.equal(calc.cif_value_vnd, 25_000_000);
+    assert.equal(calc.vat_vnd, 2_500_000);
+    assert.equal(calc.landed_cost_vnd, 27_500_000);
+    const calcVm = formatHsTariffCalculation(calc);
+    assert.equal(calcVm.landedCostVnd, 27_500_000);
+
+    // Repeat call hits network again because calculate returns Cache-Control: no-store
+    await client.calculateHsTariff({
+      hs_code: "8471.30.20",
+      cif_value: 1000,
+      currency: "USD",
+      exchange_rate_vnd: 25_000,
+      regime: "EVFTA",
+    });
+    assert.equal(requests.length - beforeCalc, 2);
+
+    // Pre-HTTP validation rejects bad HS code, missing USD exchange rate, bad chapter
+    const beforeInvalid = requests.length;
+    await assert.rejects(() => client.getHsCodeDetail("123"), RangeError);
+    await assert.rejects(
+      () => client.searchHsCodes({ chapter: "8A" }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.calculateHsTariff({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: "USD",
+        }),
+      RangeError
+    );
+    assert.equal(requests.length, beforeInvalid);
+
+    // Degraded HS search must NOT be cached
+    catalogMode = "degraded";
+    const beforeDegraded = requests.length;
+    await client.searchHsCodes({ q: "degraded-hs" });
+    await client.searchHsCodes({ q: "degraded-hs" });
+    assert.equal(requests.length - beforeDegraded, 2);
+    catalogMode = "normal";
+  });
+
+  it("supports TTHC procedures search & detail with strict https://dichvucong.gov.vn/ allowlist, pre-HTTP guards, and EN/VI disclaimers", async () => {
+    catalogMode = "normal";
+    const client = createMobileDosLawClient({
+      mode: "bff",
+      baseUrl,
+      getSessionToken: async () => "mobile_jwt_tthc_token",
+    });
+
+    const list = await client.searchProcedures({
+      q: "đăng ký doanh nghiệp",
+      level: "province",
+      full_process: true,
+      page_size: 20,
+    });
+    assert.equal(list.items.length, 2);
+    assert.equal(list.items[0]?.source_url_verified, true);
+    assert.equal(
+      list.items[0]?.safe_source_url,
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+    );
+    // Spoofed suffix domain MUST be rejected by strict DVCQG allowlist
+    assert.equal(list.items[1]?.source_url_verified, false);
+    assert.equal(list.items[1]?.safe_source_url, null);
+    assert.ok(list.disclaimer.en.includes("https://dichvucong.gov.vn/"));
+    assert.ok(list.disclaimer.vi.includes("https://dichvucong.gov.vn/"));
+
+    const procCard = formatProcedureCard(list.items[0]!);
+    assert.equal(procCard.hasVerifiedPortalUrl, true);
+    assert.equal(procCard.procedureCode, "2.002043");
+
+    const detail = await client.getProcedure("2.002043", {
+      as_of_date: "2026-01-01",
+    });
+    assert.equal(detail.procedure_code, "2.002043");
+    assert.equal(detail.source_url_verified, true);
+    assert.ok(detail.safe_source_url?.startsWith("https://dichvucong.gov.vn/"));
+
+    // Strict DVCQG URL allowlist edge cases
+    assert.equal(sanitizeDvcqgPortalUrl("http://dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgPortalUrl("https://sub.dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgPortalUrl("https://dichvucong.gov.vn:8443/p/home"), null);
+    assert.equal(sanitizeDvcqgPortalUrl("https://user@dichvucong.gov.vn/p/home"), null);
+
+    // Pre-HTTP rejection of path traversal / invalid procedure code
+    const beforeInvalid = requests.length;
+    await assert.rejects(() => client.getProcedure("../etc/passwd"), RangeError);
+    await assert.rejects(() => client.getProcedure(".."), RangeError);
+    await assert.rejects(
+      () => client.searchProcedures({ page_size: 51 }),
+      RangeError
+    );
+    assert.equal(requests.length, beforeInvalid);
+
+    // Degraded TTHC search must NOT be cached
+    catalogMode = "degraded";
+    const beforeDegraded = requests.length;
+    await client.searchProcedures({ q: "degraded-proc" });
+    await client.searchProcedures({ q: "degraded-proc" });
+    assert.equal(requests.length - beforeDegraded, 2);
+    catalogMode = "normal";
   });
 });

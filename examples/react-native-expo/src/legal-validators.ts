@@ -6,8 +6,21 @@
 export const CATALOG_QUERY_MAX_LENGTH = 160;
 export const CASE_LAW_QUERY_MAX_LENGTH = 300;
 export const TEMPLATE_QUERY_MAX_LENGTH = 200;
+export const HS_CODE_QUERY_MAX_LENGTH = 200;
+export const PROCEDURE_QUERY_MAX_LENGTH = 200;
 export const ANLE_PORTAL_ORIGIN = "https://anle.toaan.gov.vn";
 export const ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/";
+export const DVCQG_PORTAL_ORIGIN = "https://dichvucong.gov.vn";
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+
+export const HS_CUSTOMS_DISCLAIMER_EN =
+  "Informational customs tariff & FTA estimate only — not a binding customs ruling or licensed customs broker advice. Verify HS classification, C/O rules of origin, and official tariff schedules before filing customs declarations.";
+export const HS_CUSTOMS_DISCLAIMER_VI =
+  "Thông tin ước tính thuế suất HS và ưu đãi FTA chỉ mang tính tham khảo, không phải thông báo xác định trước mã số hay tư vấn pháp lý/hải quan chính thức. Vui lòng đối chiếu Biểu thuế hiện hành và quy tắc xuất xứ C/O trước khi khai báo hải quan.";
+export const TTHC_PROCEDURE_DISCLAIMER_EN =
+  "Informational administrative procedure (TTHC) summary only — not legal advice. Verify current dossier requirements, fees, and legal bases on https://dichvucong.gov.vn/ or with the competent Vietnamese authority.";
+export const TTHC_PROCEDURE_DISCLAIMER_VI =
+  "Thông tin thủ tục hành chính (TTHC) chỉ mang tính tham khảo, không phải tư vấn pháp lý chính thức. Vui lòng đối chiếu thành phần hồ sơ, phí/lệ phí và căn cứ pháp lý mới nhất tại https://dichvucong.gov.vn/ hoặc cơ quan có thẩm quyền.";
 
 const LEGAL_DOC_TYPE_SET: ReadonlySet<string> = new Set([
   "hp",
@@ -357,4 +370,154 @@ export function resolveSafeDocxExportUrl(
   } catch {
     return null;
   }
+}
+
+const MAX_HS_CODE_RAW_LENGTH = 24;
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CHAPTER_RE = /^[0-9]{2}$/;
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+
+export const VALID_HS_TARIFF_REGIMES: ReadonlySet<string> = new Set([
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
+export const VALID_HS_CODE_LEVELS: ReadonlySet<number> = new Set([2, 4, 6, 8]);
+export const VALID_HS_TARIFF_CURRENCIES: ReadonlySet<string> = new Set([
+  "VND",
+  "USD",
+]);
+export const VALID_PROCEDURE_LEVELS: ReadonlySet<string> = new Set([
+  "ministry",
+  "province",
+  "ward",
+]);
+
+/**
+ * Normalizes a 2-, 4-, 6-, or 8-digit ASCII HS code (stripping optional `.` or space
+ * separators). Returns the digit-only string or `null` if invalid.
+ */
+export function normalizeHsCodeInput(raw: string): string | null {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+export function isValidHsCode(raw: string): boolean {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+export function isValidHsChapter(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  return HS_CHAPTER_RE.test(raw.trim());
+}
+
+/**
+ * Validates a Vietnamese Administrative Procedure (TTHC) code (e.g. `2.002043`) or
+ * canonical slug (e.g. `2-002043-dang-ky-thanh-lap-cong-ty-co-phan`).
+ */
+export function isValidProcedureCodeOrSlug(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Strictly validates an official National Public Service Portal (DVCQG) URL
+ * (`https://dichvucong.gov.vn/...`). Rejects non-HTTPS, lookalike subdomains/suffixes,
+ * non-default ports, embedded credentials, control characters, and whitespace.
+ */
+export function sanitizeDvcqgPortalUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.hostname.toLowerCase() !== "dichvucong.gov.vn") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    !normalized.startsWith(DVCQG_SOURCE_URL_PREFIX) ||
+    normalized.length > MAX_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
 }
