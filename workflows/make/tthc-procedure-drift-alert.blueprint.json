@@ -55,7 +55,7 @@
           },
           {
             "name": "code_valid",
-            "value": "{{if(and(length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) >= 1; length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) <= 200; not(contains(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"..\")); length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/^[A-Za-z0-9._-]+$/\"; emptystring)) = 0; length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/[^A-Za-z0-9]/g\"; emptystring)) > 0); \"true\"; \"false\")}}"
+            "value": "{{if(and(length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) >= 1; length(trim(toString(ifempty(1.code_or_slug; 1.procedure_code)))) <= 200; not(contains(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"..\")); length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/^[A-Za-z0-9._-]+$/\"; emptystring)) = 0; length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/[^A-Za-z0-9]/g\"; emptystring)) > 0; length(replace(trim(toString(ifempty(1.code_or_slug; 1.procedure_code))); \"/^[0-9]{1,2}\\.[0-9]{1,5}$/\"; emptystring)) > 0); \"true\"; \"false\")}}"
           },
           {
             "name": "as_of_present",

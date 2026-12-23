@@ -220,6 +220,10 @@ output = (async function main() {
     rawCode = rawCodeVal.toFixed(6);
   } else if (rawCodeVal !== undefined && rawCodeVal !== null) {
     rawCode = String(rawCodeVal).trim();
+    if (/^\d{1,2}\.\d{1,5}$/.test(rawCode)) {
+      const parts = rawCode.split('.');
+      rawCode = `${parts[0]}.${parts[1].padEnd(6, '0')}`;
+    }
   }
 
   if (rawCode) {

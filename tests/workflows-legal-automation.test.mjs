@@ -1293,6 +1293,30 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
     assert.ok(auditOk.json.disclaimer.en.includes("Not legal advice"));
     assert.ok(auditOk.json.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
 
+    // 4b. Valid DVCQG URL is preserved without relying on global URL constructor
+    const [auditValidUrl] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: { "Validate TTHC Input & Route Mode": detRes.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            procedure_code: "1.000123",
+            name: "Đăng ký doanh nghiệp",
+            as_of_date: "2026-01-01",
+            has_drift_alert: false,
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            legal_bases: [],
+          },
+        },
+      },
+    });
+    assert.equal(auditValidUrl.json.ok, true);
+    assert.equal(
+      auditValidUrl.json.source_url,
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123"
+    );
+    assert.equal(auditValidUrl.json.rejected_non_dvcqg_urls, 0);
+
     // 5. Non-2xx & malformed HTTP 200 fail closed
     const [auditErr] = await runN8nCodeNode(auditNode.parameters.jsCode, {
       nodes: { "Validate TTHC Input & Route Mode": detRes.json },
@@ -1524,6 +1548,15 @@ describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert work
         });
         assert.equal(numDet.ok, true);
         assert.equal(numDet.procedure_code, "1.000120");
+
+        const strTruncDet = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: "1.00012",
+        });
+        assert.equal(strTruncDet.ok, true);
+        assert.equal(strTruncDet.procedure_code, "1.000120");
       }
     );
   });

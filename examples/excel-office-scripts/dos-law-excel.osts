@@ -2511,14 +2511,17 @@ async function lookupProceduresBatch(
   }
 
   const tthcDatePool = initialInputPool.filter((i) => i !== tthcInputCol);
-  const tthcDateCol = findColumnIndexFromPool_(ctx.headers, tthcDatePool, [
+  let tthcDateCol = findColumnIndexFromPool_(ctx.headers, tthcDatePool, [
     "ngay tra cuu",
     "ngay hieu luc",
+    "moc ngay",
     "as_of_date",
+    "as of date",
     "as_of",
-    "date",
-    "ngay",
   ]);
+  if (tthcDateCol < 0) {
+    tthcDateCol = findColumnIndexFromPool_(ctx.headers, tthcDatePool, ["ngay", "date"], true);
+  }
 
   const cols = resolveBatchColumns_(ctx);
   const rawValues = ctx.sheet

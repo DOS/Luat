@@ -1512,5 +1512,17 @@ describe("Google Sheets & Excel Office Scripts TTHC Administrative Procedures he
       requestedUrls[requestedUrls.length - 1].includes("as_of_date=2025-07-01"),
       `Expected row as_of_date=2025-07-01 from col 0, got ${requestedUrls[requestedUrls.length - 1]}`
     );
+
+    // Unrelated business date column ("Ngày nộp hồ sơ") must NOT override explicit asOfDate
+    const bizDateWb = makeMockWorkbook(
+      ["Mã TTHC", "Ngày nộp hồ sơ"],
+      [["1.000120", "15/03/2026"]]
+    );
+    const bizDateRes = await sandbox.main(bizDateWb.workbook, "runtime-key-123", "procedures_batch", "", "2026-01-01");
+    assert.equal(bizDateRes.ok, true);
+    assert.ok(
+      requestedUrls[requestedUrls.length - 1].includes("as_of_date=2026-01-01"),
+      `Expected explicit as_of_date=2026-01-01, got ${requestedUrls[requestedUrls.length - 1]}`
+    );
   });
 });
