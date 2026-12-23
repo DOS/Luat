@@ -1903,7 +1903,8 @@ const CONDITION_COMPARATOR_BEFORE_PCT_RE =
 const RATE_INTRODUCER_BEFORE_PCT_RE =
   /(?:\b(?:is|are|be|of|equal\s+to|not\s+exceed(?:ing)?|up\s+to|la|bang|toi\s+da|khong\s+(?:vuot\s+)?qua)|:)\s*$/i;
 
-const BARE_PHAT_BEFORE_PCT_RE = /(?<![\p{L}\p{N}])phạt(?=\s+\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
+const BARE_PHAT_BEFORE_PCT_RE =
+  /(?<![\p{L}\p{N}])phạt(?=\s+(?:(?:tối\s+đa|đến|tới|bằng|là|không\s+(?:vượt\s+)?quá)\s+)?\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
@@ -1947,7 +1948,7 @@ const COMPENSATION_ONLY_FOLDED = Object.freeze([
 ]);
 
 const PER_PERIOD_RATE_RE =
-  /^(?:[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung|mot)|theo|per|each|every)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
+  /^(?:\s*mot\s+(?:ngay|tuan|thang)\b|[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
 
 const LEADING_PERIOD_RE =
   /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:ngay|tuan|thang))\b/i;
@@ -1965,10 +1966,7 @@ const VI_DIGITS = Object.freeze({
 });
 
 const EN_WORD_PCT_RE =
-  /(?<![a-z0-9])(one\s+hundred|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)(?=\s+(?:percent|per\s+cent)(?![a-z0-9]))/gi;
-
-const VI_WORD_PCT_RE =
-  /(?<![a-z0-9])(mot\s+tram|muoi(?:\s+(?:mot|hai|ba|bon|nam|lam|sau|bay|tam|chin))?|(?:hai|ba|bon|nam|sau|bay|tam|chin)\s+muoi(?:\s+(?:mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin))?|chin)(?=\s+phan\s+tram(?![a-z0-9]))/gi;
+  /(?<![a-z0-9])(one\s+hundred|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)(?=\s+(?:percent|per\s+cent)(?![a-z0-9]))/gi;
 
 function parseEnWordNumber(phrase) {
   const clean = phrase.toLowerCase().replace(/-/g, " ").trim();
@@ -1985,8 +1983,8 @@ function parseEnWordNumber(phrase) {
 function parseViWordNumber(phrase) {
   const clean = phrase.toLowerCase().trim();
   if (clean === "mot tram") return "100";
-  if (clean === "chin") return "9";
   if (clean === "muoi") return "10";
+  if (clean in VI_DIGITS) return String(VI_DIGITS[clean]);
   const parts = clean.split(/\s+/);
   if (parts[0] === "muoi" && parts.length === 2 && parts[1] in VI_DIGITS) {
     return String(10 + VI_DIGITS[parts[1]]);
@@ -2006,9 +2004,9 @@ function normalizeWordPercentages(subText) {
   }
   let out = subText.replace(EN_WORD_PCT_RE, (m) => parseEnWordNumber(m));
   if (/ph[aầ]n\s+tr[aă]m/i.test(out)) {
-    // Match Vietnamese spelled-out number words directly before `phần trăm` while preserving diacritics elsewhere
+    // Match Vietnamese spelled-out number words (1..100) directly before `phần trăm` while preserving diacritics elsewhere
     out = out.replace(
-      /(?<![\p{L}\p{N}])(?:m[oộ]t\s+tr[aă]m|m[uư][oờ]i(?:\s+(?:m[oộ]t|hai|ba|b[oố]n|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|(?:hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)\s+m[uư][oơ]i(?:\s+(?:m[oố]t|m[oộ]t|hai|ba|b[oố]n|t[uư]|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|ch[ií]n)(?=\s+ph[aầ]n\s+tr[aă]m(?![\p{L}\p{N}]))/giu,
+      /(?<![\p{L}\p{N}])(?:m[oộ]t\s+tr[aă]m|m[uư][oờ]i(?:\s+(?:m[oộ]t|hai|ba|b[oố]n|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|(?:hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)\s+m[uư][oơ]i(?:\s+(?:m[oố]t|m[oộ]t|hai|ba|b[oố]n|t[uư]|n[aă]m|l[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n))?|m[oộ]t|hai|ba|b[oố]n|n[aă]m|s[aá]u|b[aả]y|t[aá]m|ch[ií]n)(?=\s+ph[aầ]n\s+tr[aă]m(?![\p{L}\p{N}]))/giu,
       (m) => parseViWordNumber(foldVietnameseDiacritics(m))
     );
   }
@@ -2114,6 +2112,7 @@ function isNegatedAt(
     isSafeguard = false,
     isTopicTrigger = false,
     allowExclusionSafeguard = false,
+    allowLiabilityListCarry = false,
   } = {}
 ) {
   // Directly attached hyphenated prefix (`no-` / `non-`) only when immediately before match
@@ -2204,10 +2203,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       }
     }
 
-    // Carry protective liability exclusions across comma-separated noun lists ONLY within the
-    // same party/contrast segment (stopping at contrast & party boundaries so Customer's exclusion
-    // never suppresses Vendor's unlimited liability).
-    if (!isSafeguard) {
+    // Carry protective liability exclusions across comma-separated noun lists ONLY for
+    // liability rules (`allowLiabilityListCarry`) and within the same party/contrast segment.
+    if (!isSafeguard && allowLiabilityListCarry) {
       const listStart = Math.max(0, matchIdx - 110);
       const rawListWindow = haystack.slice(listStart, matchIdx);
       const partyScopedWindow = rawListWindow.split(PARTY_CONTRAST_SPLIT_RE).at(-1) ?? "";
@@ -2358,6 +2356,7 @@ function findWordBoundedMatchInString(
     isSafeguard = false,
     isTopicTrigger = false,
     allowExclusionSafeguard = false,
+    allowLiabilityListCarry = false,
   } = {}
 ) {
   if (!haystack || !needle) return -1;
@@ -2380,6 +2379,7 @@ function findWordBoundedMatchInString(
           isSafeguard,
           isTopicTrigger,
           allowExclusionSafeguard,
+          allowLiabilityListCarry,
         })
       ) {
         return idx;
@@ -2399,6 +2399,7 @@ function findPhraseMatchInPreparedText(
     isSafeguard = false,
     isTopicTrigger = false,
     allowExclusionSafeguard = false,
+    allowLiabilityListCarry = false,
   } = {}
 ) {
   const normPhrase = normalizePlaybookString(rawPhrase);
@@ -2409,6 +2410,7 @@ function findPhraseMatchInPreparedText(
     isSafeguard,
     isTopicTrigger,
     allowExclusionSafeguard,
+    allowLiabilityListCarry,
   });
   if (idx !== -1) {
     return idx;
@@ -2423,6 +2425,7 @@ function findPhraseMatchInPreparedText(
       isSafeguard,
       isTopicTrigger,
       allowExclusionSafeguard,
+      allowLiabilityListCarry,
     });
   }
   return -1;
@@ -2981,6 +2984,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           rejectNegated: true,
           checkDisclaimers: isRiskPattern,
           isTopicTrigger: !isRiskPattern,
+          allowLiabilityListCarry: rule.match.party_scoped_safeguard === true,
         })
       );
       let numericHits = [];
@@ -3017,8 +3021,12 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               }
             }
             openAccruings.length = 0;
-          } else if (pctScan.pendingAccruing.length === 0) {
-            // Flush open accruing rates when a non-accruing, non-cap clause appears
+          } else if (
+            pctScan.pendingAccruing.length === 0 &&
+            (pctScan.above.length > 0 || pctScan.atOrBelow.length > 0)
+          ) {
+            // Flush open accruing rates only when a new independent non-accruing penalty rate appears
+            // (keep pending across intervening non-penalty filler sentences before an aggregate cap).
             for (const acc of openAccruings) {
               triggeringClauses.push({
                 idx: acc.clauseIdx,
@@ -3041,8 +3049,12 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             (pctScan.pendingAccruing.length > 0 && prevClauseWasCompliantCap)) &&
           effectivePendingList.length === 0;
 
-        prevClauseWasCompliantCap =
-          isFollowingCap && effectivePendingList.length === 0;
+        // Keep `prevClauseWasCompliantCap` set through consecutive accruing clauses under a shared cap
+        if (isFollowingCap && effectivePendingList.length === 0) {
+          prevClauseWasCompliantCap = true;
+        } else if (pctScan.pendingAccruing.length === 0) {
+          prevClauseWasCompliantCap = false;
+        }
 
         // Track colon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`
         // or `Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.`).

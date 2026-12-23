@@ -353,6 +353,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "A penalty of thirty-five percent applies.",
       "A penalty of sixty percent applies.",
       "Phạt vi phạm mười tám phần trăm giá trị hợp đồng.",
+      "A penalty of one percent per day of delay.",
+      "Phạt vi phạm một phần trăm mỗi ngày.",
+      "Phạt tối đa 20% giá trị hợp đồng.",
+      "Phạt đến 20% giá trị hợp đồng.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -427,6 +431,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "A penalty applies if Provider fails to maintain 99.9% uptime.",
       "A penalty of 5% if the Provider's monthly availability percentage falls below 99.9%.",
       "Penalties are set out in Annex 2, and Licensor receives 30% of net revenue.",
+      "Liquidated damages shall not exceed five percent of the breached obligation value.",
+      "Phạt vi phạm 5% giá trị hợp đồng nếu chậm thanh toán quá một tháng.",
+      "Phạt chậm giao hàng 0,05%/ngày. Bên B phải khắc phục ngay. Tổng mức phạt không vượt quá 8%.",
+      "Tổng mức phạt không vượt quá 8%. Phạt chậm giao hàng 0,05%/ngày. Phạt chậm nghiệm thu 0,05%/ngày.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -984,10 +992,17 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       false
     );
 
-    // `without deduction net of all taxes` must NOT treat `without deduction` as negating `net of all taxes`
+    // `without deduction net of all taxes` and `shall not be liable for taxes, and ... net of all taxes` MUST trigger FCT
     assert.ok(
       evaluatePlaybook(
         "All payments shall be made without deduction net of all taxes.",
+        presetPlaybook,
+        { lang: "en", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Licensor shall not be liable for any Vietnamese taxes, and all fees shall be paid net of all taxes.",
         presetPlaybook,
         { lang: "en", categories: ["fct_tax"] }
       ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
