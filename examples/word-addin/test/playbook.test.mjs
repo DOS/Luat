@@ -316,6 +316,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "The penalty if delivery is late is 20%.",
       "Bên B giao hàng thiếu bị phạt 20% giá trị hợp đồng.",
       "Thanh toán thiếu chịu phạt vi phạm 12%.",
+      "Mức phạt vi phạm:\n1. Chậm giao hàng: 5%\n2. Chậm nghiệm thu: 20%",
+      "The penalty for late refund of the deposit is 20% of the contract value.",
+      "Phạt vi phạm do chậm hoàn trả tiền đặt cọc là 20%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -366,6 +369,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt chậm giao hàng 0,05%/ngày, tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
       "A penalty of 1% per day of delay up to a maximum of 8% of the contract value.",
       "Phạt chậm giao hàng 0,05%/ngày. Tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "Liquidated damages of 0.5% per day. Total liquidated damages shall not exceed 8%.",
+      "Bên vi phạm chịu phạt vi phạm theo Điều 5, và Bên Mua thanh toán 50% giá trị hợp đồng.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -527,11 +532,11 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     );
     assert.equal(noGrossUp.findings.length, 0);
 
-    // Negated missing_safeguard topic (`does not involve any personal data`) must NOT trigger
+    // Negated missing_safeguard topic (`does not involve any personal data`, `không xử lý dữ liệu cá nhân`) must NOT trigger
     const noPersonalData = evaluatePlaybook(
-      "This Agreement does not involve any personal data.",
+      "This Agreement does not involve any personal data. Hợp đồng này không xử lý dữ liệu cá nhân.",
       presetPlaybook,
-      { lang: "en", categories: ["pdpa"] }
+      { lang: "vi", categories: ["pdpa"] }
     );
     assert.equal(noPersonalData.findings.length, 0);
 
@@ -668,6 +673,20 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
     );
+    assert.ok(
+      evaluatePlaybook(
+        "Customer's total liability shall not exceed the fees paid, and the Vendor assumes unlimited liability.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Tổng trách nhiệm bồi thường không vượt quá phí dịch vụ của Khách hàng, và Bên Bán chịu trách nhiệm không giới hạn.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
 
     // Non-party-scoped contrast safeguard (`automatically renew, but Customer may opt out...`) MUST pass
     assert.equal(
@@ -730,6 +749,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên bán không chịu trách nhiệm bồi thường toàn bộ thiệt hại gián tiếp.",
       "Vendor does not accept unlimited liability.",
       "Vendor shall not assume unlimited liability.",
+      "In no event shall Vendor be liable for all indirect and consequential damages.",
     ]) {
       assert.equal(
         evaluatePlaybook(protectiveClause, presetPlaybook, {

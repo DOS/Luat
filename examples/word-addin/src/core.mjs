@@ -1780,6 +1780,8 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "not liable",
   "neither party shall be liable",
   "neither party is liable",
+  "in no event",
+  "under no circumstances",
   "no obligation",
   "no duty",
   "exempt from",
@@ -1835,7 +1837,7 @@ const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36
 
 const RATE_INTRODUCER_BEFORE_PCT_RE = /(?:\b(?:is|are|of|equal\s+to|la|bang)|:)\s*$/i;
 
-const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}\)\s)/i;
+const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
 
@@ -1849,10 +1851,13 @@ const INLINE_CAP_BEFORE_PCT_RE =
   /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
 
 const AGGREGATE_CAP_SUB_RE =
-  /\b(?:total\s+penalt(?:y|ies)|aggregate\s+penalt(?:y|ies)|tong\s+(?:muc|tien)?\s*phat)\b/i;
+  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|tong\s+(?:muc|tien)?\s*phat)\b/i;
+
+const NEW_OBLIGATION_SUB_RE =
+  /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider)\s+(?:thanh\s+toan|tra|hoan\s+tra|pay|pays|shall\s+pay|refund|shall\s+refund)\b/i;
 
 const PARTY_CONTRAST_SPLIT_RE =
-  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+[ab]|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
+  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:(?:the|each|either)\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+(?:[ab]|bán|mua|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê)|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
 
 function preparePlaybookText(raw) {
   const normalized = normalizePlaybookString(raw);
@@ -1952,7 +1957,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
   // Stop at commas, semicolons, periods, and coordinating/contrast conjunctions so an unrelated
   // disclaimer for another clause or subject never suppresses a real risk trigger.
   if (checkDisclaimers) {
-    const maxLookback = isSafeguard ? 90 : 40;
+    const maxLookback = isSafeguard ? 90 : 52;
     const wideStart = Math.max(0, matchIdx - maxLookback);
     const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
     const wideSegment =
@@ -1974,6 +1979,11 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
 
   if (isTopicTrigger) {
     const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
+    const topicWithMatch = foldVietnameseDiacritics(
+      haystack.slice(windowStart, Math.min(haystack.length, matchIdx + matchLen + 12))
+    )
+      .split(/[,;:()]/)
+      .at(-1) ?? "";
     // Never treat conditional restrictions (`except`, `other than`, `unless`) as topic absence
     const afterTopic = foldVietnameseDiacritics(
       haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 30))
@@ -1982,13 +1992,15 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
       return false;
     }
     for (const marker of TOPIC_ABSENCE_MARKERS) {
-      const idx = findWordBoundedPhraseIndex(topicSeg, marker);
-      if (idx !== -1) {
-        const between = topicSeg.slice(idx + marker.length).trim();
+      const idxBefore = findWordBoundedPhraseIndex(topicSeg, marker);
+      if (idxBefore !== -1) {
+        const between = topicSeg.slice(idxBefore + marker.length).trim();
         const interveningWords = between ? between.split(/\s+/).length : 0;
         if (interveningWords <= 2) {
           return true;
         }
+      } else if (findWordBoundedPhraseIndex(topicWithMatch, marker) !== -1) {
+        return true;
       }
     }
     return false;
@@ -2251,7 +2263,7 @@ function scanBoundPercentages(
       hadPenaltyInClause = true;
     } else if (isCapContinuation || isTierContinuation) {
       carriedPenalty = true;
-    } else if (nonPenaltySpans.length > 0) {
+    } else if (nonPenaltySpans.length > 0 || NEW_OBLIGATION_SUB_RE.test(subFolded)) {
       if (pendingAccruing) {
         above.push(pendingAccruing);
         pendingAccruing = null;
@@ -2342,8 +2354,18 @@ function scanBoundPercentages(
                 betweenAfter === "of the" ||
                 betweenAfter === "gia tri");
             const anyPenaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
+            // If a penalty term appeared earlier in `sub` and the percentage is introduced by a copula (`is`/`là`/`bằng`),
+            // a nearer non-penalty noun (e.g. `penalty for late refund of the deposit is 20%`) describes the breach, not the rate.
+            const introducedAsPenaltyRate =
+              penaltySpans.length > 0 &&
+              prevPenaltyDist < Infinity &&
+              RATE_INTRODUCER_BEFORE_PCT_RE.test(
+                subFolded.slice(Math.max(0, start - 16), start)
+              );
             const governedByNonPenalty =
-              (prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist) ||
+              (!introducedAsPenaltyRate &&
+                prevNonPenaltyDist < prevPenaltyDist &&
+                prevNonPenaltyDist < anyPenaltyDist) ||
               followingNonPenaltyGoverns;
             if (!isLeadingCondition && !isTrailingCondition && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
@@ -2643,7 +2665,13 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               CAP_CONTINUATION_RE.test(clause.folded)) &&
             pctScan.atOrBelow.length > 0 &&
             pctScan.above.length === 0;
-          if (!isFollowingCap) {
+          if (isFollowingCap) {
+            for (const prevTrigger of triggeringClauses) {
+              if (prevTrigger.idx === openAccruing.clauseIdx && !prevTrigger.hasNumericHit) {
+                prevTrigger.allBoundPercentagesCompliant = true;
+              }
+            }
+          } else {
             triggeringClauses.push({
               idx: openAccruing.clauseIdx,
               hasNumericHit: true,
