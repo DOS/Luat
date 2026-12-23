@@ -359,6 +359,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt đến 20% giá trị hợp đồng.",
       "A penalty of 5% if delivery is late increasing to 20% after 30 days.",
       "Phạt vi phạm 5% nếu chậm dưới 7 ngày tăng lên 20% nếu chậm trên 7 ngày.",
+      "Chậm giao hàng không phải do sự kiện bất khả kháng bị phạt 20% giá trị hợp đồng.",
+      "Liquidated damages of 5% for the first week, then 20% thereafter.",
+      "Phạt vi phạm 5% trong tuần đầu, sau đó 20%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -909,6 +912,22 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives notice not to renew thirty (30) days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Vendor shall not transfer personal data outside Vietnam without completing a transfer impact assessment.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
       false
     );
 

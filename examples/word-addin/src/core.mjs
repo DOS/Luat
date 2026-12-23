@@ -1893,7 +1893,7 @@ const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with\s+a|subject\s+to\s+a|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
-  /^(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
+  /^(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,64}$/i;
 
@@ -2173,10 +2173,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   if (checkDisclaimers) {
     const maxLookback = isSafeguard ? 90 : 52;
     const wideStart = Math.max(0, matchIdx - maxLookback);
-    const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx)).replace(
-      /\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi,
-      ";"
-    );
+    const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx))
+      .replace(/\bkhong\s+phai\s+(?:do|vi|la|tai|boi)\b/gi, " ")
+      .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";");
     const wideSegment =
       wideFolded
         .split(
@@ -2250,10 +2249,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
 
   const windowStart = Math.max(0, matchIdx - 36);
   const before = haystack.slice(windowStart, matchIdx);
-  const foldedBefore = foldVietnameseDiacritics(before).replace(
-    /\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi,
-    ";"
-  );
+  const foldedBefore = foldVietnameseDiacritics(before)
+    .replace(/\bkhong\s+phai\s+(?:do|vi|la|tai|boi)\b/gi, " ")
+    .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";");
 
   if (isTopicTrigger) {
     const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
@@ -2312,6 +2310,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   let cleanedSegment = segment
     .replace(/\bwithout\s+(?:limitation|undue\s+delay|delay)\b/g, " ")
     .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
+    .replace(/\b(?:not\s+to\s+renew|khong\s+gia\s+han)\b/g, " ")
     .replace(
       /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/g,
       " "
@@ -2329,8 +2328,21 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       )
       .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
   }
+  const hasProhibitionInClause =
+    isSafeguard &&
+    /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not|khong\s+duoc)\b/i.test(
+      foldVietnameseDiacritics(
+        haystack.slice(Math.max(0, matchIdx - 96), matchIdx)
+      )
+        .split(/[;.]/)
+        .at(-1) ?? ""
+    );
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (marker === "thieu " && !isSafeguard) {
+      continue;
+    }
+    // Double negative (`shall not transfer ... without completing a TIA`) makes the safeguard mandatory
+    if (hasProhibitionInClause && (marker === "without " || marker === "khong co ")) {
       continue;
     }
     if (cleanedSegment.endsWith(marker)) {
