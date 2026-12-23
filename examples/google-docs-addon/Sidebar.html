@@ -325,6 +325,8 @@
         lastPlaybookEval: null,
         playbookRequestSeq: 0,
         citationRequestSeq: 0,
+        hsRequestSeq: 0,
+        tthcRequestSeq: 0,
         selectionTruncatedCitations: false,
         selectionTruncatedPlaybook: false,
       };
@@ -897,15 +899,18 @@
         document.getElementById('btn-hs-lookup').addEventListener('click', function () {
           var q = document.getElementById('input-hs-query').value.trim();
           var regime = document.getElementById('select-hs-regime').value;
+          var reqSeq = ++state.hsRequestSeq;
           var isCode = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/.test(q);
           var req = isCode
             ? { mode: 'detail', hsCode: q, regime: regime, lang: state.lang }
             : { mode: 'search', query: q, regime: regime, lang: state.lang };
           google.script.run
             .withSuccessHandler(function (res) {
+              if (reqSeq !== state.hsRequestSeq) return;
               renderHsResults(document, document.getElementById('results-hs'), res);
             })
             .withFailureHandler(function (err) {
+              if (reqSeq !== state.hsRequestSeq) return;
               showPanelError('results-hs', err);
             })
             .lookupHsTariff(req);
@@ -917,11 +922,14 @@
           var cif = document.getElementById('input-hs-cif').value;
           var currency = document.getElementById('select-hs-currency').value;
           var fx = document.getElementById('input-hs-fx').value;
+          var reqSeq = ++state.hsRequestSeq;
           google.script.run
             .withSuccessHandler(function (res) {
+              if (reqSeq !== state.hsRequestSeq) return;
               renderHsResults(document, document.getElementById('results-hs'), res);
             })
             .withFailureHandler(function (err) {
+              if (reqSeq !== state.hsRequestSeq) return;
               showPanelError('results-hs', err);
             })
             .lookupHsTariff({
@@ -938,15 +946,18 @@
         document.getElementById('btn-tthc-lookup').addEventListener('click', function () {
           var q = document.getElementById('input-tthc-query').value.trim();
           var level = document.getElementById('select-tthc-level').value;
+          var reqSeq = ++state.tthcRequestSeq;
           var isCode = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/.test(q);
           var req = isCode
             ? { mode: 'detail', codeOrSlug: q, lang: state.lang }
             : { mode: 'search', query: q, level: level, lang: state.lang };
           google.script.run
             .withSuccessHandler(function (res) {
+              if (reqSeq !== state.tthcRequestSeq) return;
               renderTthcCards(document, document.getElementById('results-tthc'), res, state.lang);
             })
             .withFailureHandler(function (err) {
+              if (reqSeq !== state.tthcRequestSeq) return;
               showPanelError('results-tthc', err);
             })
             .lookupTthcProcedures(req);

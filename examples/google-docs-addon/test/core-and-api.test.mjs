@@ -262,6 +262,7 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
       "Supplier shall pay a 20% penalty on the contract value.",
       "Bên B phải chịu 12% tiền phạt nếu giao hàng chậm.",
       "Bên B phải chịu phạt vi phạm nếu giao hàng chậm quá ba mươi ngày kể từ ngày hết hạn giao hàng theo Hợp đồng này với mức 20%.",
+      "Mức phạt vi phạm (không bao gồm bồi thường thiệt hại) là 20% giá trị hợp đồng.",
       "Bên B chịu phạt vi phạm 50% tổng giá trị.".normalize("NFD"),
       "Customer may claim liquidated damages of 12% of the order value.",
     ]) {
@@ -270,12 +271,14 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
       assert.ok(r.findings.some((f) => f.ruleId === "commercial-penalty-exceeds-8-percent-cap"));
     }
 
-    // Late-payment interest must NOT false-positive as a commercial penalty
-    const lateInterest = sandbox.evaluateDocsPlaybook(
+    // Late-payment interest & coordinated payment percentage must NOT false-positive as a commercial penalty
+    for (const compliantSample of [
       "Phạt vi phạm 8% và lãi chậm trả 10%/năm theo quy định.",
-      { lang: "vi" }
-    );
-    assert.equal(lateInterest.summary.overallRisk, "CLEAR");
+      "Phạt vi phạm 8% giá trị nghĩa vụ và Bên A thanh toán 50% giá trị còn lại.",
+    ]) {
+      const compRes = sandbox.evaluateDocsPlaybook(compliantSample, { lang: "vi" });
+      assert.equal(compRes.summary.overallRisk, "CLEAR", `Expected CLEAR for: ${compliantSample}`);
+    }
 
     // Bare "Background IP" inside an overly broad IP assignment must NOT suppress the IP finding
     const ipSweep = sandbox.evaluateDocsPlaybook(
@@ -320,10 +323,23 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
     assert.ok(negatedPdpaEn.findings.some((f) => f.ruleId === "pdpa-legacy-decree-13-or-missing-transfer-safeguard"));
 
     const negatedPdpaVi = sandbox.evaluateDocsPlaybook(
-      "Bên B không phải lập hồ sơ đánh giá tác động chuyển dữ liệu cá nhân.",
+      "Bên B không phải thực hiện những đánh giá tác động chuyển dữ liệu cá nhân.",
       { lang: "vi" }
     );
     assert.ok(negatedPdpaVi.findings.some((f) => f.ruleId === "pdpa-legacy-decree-13-or-missing-transfer-safeguard"));
+
+    // Positive safeguards with "chứa" (contains) and coordinated "shall not ... and shall return or destroy"
+    const compliantChua = sandbox.evaluateDocsPlaybook(
+      "Mọi tài liệu chứa thông tin mật phải được hoàn trả hoặc tiêu hủy khi chấm dứt.",
+      { lang: "vi" }
+    );
+    assert.equal(compliantChua.summary.overallRisk, "CLEAR");
+
+    const compliantCoord = sandbox.evaluateDocsPlaybook(
+      "Receiving Party shall not disclose Confidential Information and shall return or destroy all copies.",
+      { lang: "en" }
+    );
+    assert.equal(compliantCoord.summary.overallRisk, "CLEAR");
 
     const negatedFct = sandbox.evaluateDocsPlaybook(
       "All fees are net of all taxes and are not inclusive of FCT.",
@@ -517,6 +533,23 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
     assert.equal(multiKhoan.citations.length, 2);
     assert.equal(multiKhoan.citations[0].articleUnresolved, true);
     assert.equal(multiKhoan.citations[1].articleUnresolved, true);
+
+    const priorUnnumbered = sandbox.extractContractEntities_(
+      "Căn cứ Luật Thương mại và Điều 10 Nghị định 123/2020/NĐ-CP."
+    );
+    assert.equal(priorUnnumbered.citations.length, 1);
+    assert.equal(priorUnnumbered.citations[0].citedArticle, "Điều 10");
+
+    for (const unparsedLeading of [
+      "Điều 10 NĐ 123/2020/NĐ-CP.",
+      "Điều 10 theo Nghị định 123/2020/NĐ-CP.",
+      "Điều 10, Khoản 2 Nghị định 123/2020/NĐ-CP.",
+      "Điều 10 Chương II Nghị định 123/2020/NĐ-CP.",
+    ]) {
+      const u = sandbox.extractContractEntities_(unparsedLeading);
+      assert.equal(u.citations.length, 1);
+      assert.equal(u.citations[0].articleUnresolved, true, `Expected unresolved for: ${unparsedLeading}`);
+    }
 
     const badDate = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "2026-02-31", "en");
     assert.equal(badDate.ok, false);

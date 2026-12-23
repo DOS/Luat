@@ -1319,10 +1319,15 @@ function extractContractEntities_(text) {
       } else if (!/[.;:\n)]/.test(betweenInstrAndDoc)) {
         // Allow a single opening "(" before docNumber e.g. "Điều 10 Luật Doanh nghiệp (59/2020/QH14)"
         rawStart = docStart - betweenInstrAndDoc.length;
-        const hasPriorInstrument = instrMatches.length > 1;
-        const crossedListBoundary =
-          hasPriorInstrument || /(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(segmentBeforeLastInstr);
-        prefixBeforeInstrument = crossedListBoundary ? '' : segmentBeforeLastInstr;
+        const localSegment =
+          instrMatches.length > 1
+            ? segmentBeforeLastInstr.slice(
+                instrMatches[instrMatches.length - 2].index +
+                  instrMatches[instrMatches.length - 2].text.length
+              )
+            : segmentBeforeLastInstr;
+        const crossedListBoundary = /(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(localSegment);
+        prefixBeforeInstrument = crossedListBoundary ? '' : localSegment;
       } else {
         prefixBeforeInstrument = '';
       }
@@ -1356,6 +1361,13 @@ function extractContractEntities_(text) {
           citedArticle = trailArtMatch[1].trim();
         }
       } else if (adjacentUnresolvedHintRe.test(afterDoc)) {
+        articleUnresolved = true;
+      } else if (
+        prefixBeforeInstrument &&
+        /(?:Điều\s+\d+|Khoản\s+\d+|Điểm\s+[a-zđ])(?![^.;:\n]*?(?:Hợp\s+đồng|Phụ\s+lục|Điều\s+lệ|Thỏa\s+thuận)\s+này)/i.test(
+          prefixBeforeInstrument
+        )
+      ) {
         articleUnresolved = true;
       }
     }

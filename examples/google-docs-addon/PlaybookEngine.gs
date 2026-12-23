@@ -599,14 +599,17 @@ const PENALTY_TERM_GLOBAL_RE =
   /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|\bpenalty\b|\bliquidated\s+damages\b)/gi;
 const PENALTY_AFTER_PCT_RE =
   /^\s*(?:contractual\s+)?(?:penalty|liquidated\s+damages|tiền\s+phạt|phạt\s+vi\s+phạm|phạt(?=\s|[.,;!?]|$))/i;
-const SUBCLAUSE_BOUNDARY_RE = /(?:[.,;!?\n]|\b(?:but|however|except|nhung|tuy\s+nhien|ngoai\s+tru)\b)/i;
-const NEGATED_SAFEGUARD_FOLDED_SUBCLAUSE_RE =
-  /(?:^|[\s:(])(?:not|never|without|no\s+obligation|need\s+not|shall\s+not|does\s+not|do\s+not|is\s+not|are\s+not|khong|chua|mien\s+nghia\s+vu)(?:\s|$)/i;
+const SUBCLAUSE_BOUNDARY_ACCENTED_RE =
+  /(?:[.,;!?\n]|\b(?:but|however|except)\b|(?:^|\s)(?:nhưng|tuy\s+nhiên|ngoại\s+trừ)(?=\s|$)|(?:\band\s+(?:shall|must|will)\b|(?:^|\s)và\s+(?:phải|có\s+nghĩa\s+vụ)(?=\s|$)))/i;
+const NEGATED_SAFEGUARD_ACCENTED_SUBCLAUSE_RE =
+  /(?:^|[\s:(])(?:not|never|without|no\s+obligation|need\s+not|shall\s+not|does\s+not|do\s+not|is\s+not|are\s+not|không|chưa|miễn\s+nghĩa\s+vụ)(?=\s|$)/i;
+const PENALTY_PREDICATE_BREAK_RE =
+  /(?:^|\s)(?:và|and)\s+(?:bên\s+[ab]\s+|party\s+[ab]\s+|customer\s+|buyer\s+|khách\s+hàng\s+|người\s+mua\s+)?(?:phải\s+|shall\s+|will\s+)?(?:thanh\s+toán|trả|pay|pays)\b/i;
 
 /**
  * Checks whether a phrase appears in prepared text WITHOUT being negated within the
- * same sub-clause (allowing a bounded bridge of words between negation and safeguard phrase,
- * stopping at punctuation or contrast words like "but"/"nhưng").
+ * same sub-clause (using accented NFC text so `những` never merges with `nhưng` and
+ * `chứa` never merges with `chưa`, and ending negation scope at coordinated new obligations).
  *
  * @param {{ normalized: string, folded: string }} prepared
  * @param {string} phrase
@@ -620,16 +623,17 @@ function matchUnnegatedSafeguardPhrase_(prepared, phrase) {
   if (!p.normalized) {
     return false;
   }
-  const haystack = p.normalized === p.folded ? prepared.folded : prepared.normalized;
-  const needle = p.normalized === p.folded ? p.folded : p.normalized;
+  const accentedHaystack = prepared.normalized;
+  const searchInFolded = p.normalized === p.folded && accentedHaystack.indexOf(p.normalized) === -1;
+  const haystack = searchInFolded ? prepared.folded : accentedHaystack;
+  const needle = searchInFolded ? p.folded : p.normalized;
   let idx = haystack.indexOf(needle);
   while (idx !== -1) {
-    const rawWindow = haystack.slice(Math.max(0, idx - 80), idx);
-    const foldedWindow = preparePlaybookText_(rawWindow).folded;
-    // Keep only the segment after the last punctuation or contrast conjunction
-    const parts = foldedWindow.split(SUBCLAUSE_BOUNDARY_RE);
+    // Use accented slice at the same character offset when available so Vietnamese diacritics are preserved
+    const rawWindow = accentedHaystack.slice(Math.max(0, idx - 80), idx);
+    const parts = rawWindow.split(SUBCLAUSE_BOUNDARY_ACCENTED_RE);
     const subclausePrefix = parts[parts.length - 1] || '';
-    if (!NEGATED_SAFEGUARD_FOLDED_SUBCLAUSE_RE.test(subclausePrefix)) {
+    if (!NEGATED_SAFEGUARD_ACCENTED_SUBCLAUSE_RE.test(subclausePrefix)) {
       return true;
     }
     idx = haystack.indexOf(needle, idx + needle.length);
@@ -668,7 +672,10 @@ function matchNumericPercentAbove_(clause, spec) {
     if (!Number.isFinite(val) || val <= spec.threshold) {
       continue;
     }
-    const before = clause.raw.slice(0, m.index);
+    // Strip parenthesized exclusions like "(không bao gồm bồi thường thiệt hại)" and split on new payment predicates
+    const rawBefore = clause.raw.slice(0, m.index).replace(/\([^)]*\)/g, ' ');
+    const predParts = rawBefore.split(PENALTY_PREDICATE_BREAK_RE);
+    const before = predParts[predParts.length - 1] || '';
     const after = clause.raw.slice(m.index + m[0].length, m.index + m[0].length + 40);
     const hasPenaltyAfter = PENALTY_AFTER_PCT_RE.test(after);
     const lastPenaltyEnd = findLastMatchEnd_(before, PENALTY_TERM_GLOBAL_RE);
