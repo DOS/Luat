@@ -300,6 +300,12 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Mức phạt đối với vi phạm nghĩa vụ thuế là 20%.",
       "Phạt vi phạm 5% nếu chậm dưới 7 ngày, 20% nếu chậm trên 7 ngày.",
       "Liquidated damages of 5% for minor delay, 20% for material delay.",
+      "A penalty of 20% or actual damages, whichever is higher.",
+      "Phạt vi phạm 20% hoặc bồi thường thiệt hại.",
+      "If Vendor breaches this Agreement it shall pay a 20% penalty.",
+      "Bên B không thanh toán bị phạt 20% giá trị hợp đồng.",
+      "Liquidated damages of 1% per day of delay.",
+      "Phạt chậm giao hàng 1%/ngày.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -342,6 +348,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Either party may terminate without penalty, and Provider shall refund 50% of prepaid fees.",
       "Nếu giao thiếu trên 10% số lượng hàng thì bị phạt 5% giá trị phần vi phạm.",
       "A penalty of 8% in addition to 100% of actual damages.",
+      "Phạt chậm giao hàng 1%/ngày, nhưng không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -671,6 +678,24 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "vi", categories: ["pdpa"] }
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
+    );
+
+    // `without deduction net of all taxes` must NOT treat `without deduction` as negating `net of all taxes`
+    assert.ok(
+      evaluatePlaybook(
+        "All payments shall be made without deduction net of all taxes.",
+        presetPlaybook,
+        { lang: "en", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
+    );
+
+    // Inflected auto-renewal wording (`automatically renewed`) triggers medium finding
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement shall be automatically renewed for successive one-year terms.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
     );
 
     // Deadline phrasing (`no later than 72 hours`, `không quá 24 giờ`) is NOT negation

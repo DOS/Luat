@@ -1820,8 +1820,13 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
 const PENALTY_CONTINUATION_RE =
   /^(?:\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)|(?:up\s+to|maximum|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|nhung\s+khong\s+(?:vuot\s+)?qua|khong\s+(?:vuot\s+)?qua)\b)/i;
 
-const CONDITION_PREFIX_RE = /\b(?:if|when|where|neu|truong\s+hop|khi)\b/i;
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
+
+const PER_PERIOD_RATE_RE =
+  /^(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:per|each|every|moi)\s+(?:calendar\s+|business\s+)?(?:day|week|month|ngay|tuan|thang)\b)/i;
+
+const STRICT_NEGATION_BRIDGE_RE =
+  /^(?:(?:any|a|an|the|be|bi|phai|chiu|duoc)(?:\s+(?:any|a|an|the|be|bi|phai|chiu|duoc))?)?$/i;
 
 const PARTY_CONTRAST_SPLIT_RE =
   /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|party|bên\s+[ab]|nhà\s+cung\s+cấp|khách\s+hàng)\b)|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
@@ -1990,8 +1995,12 @@ function isNegatedAt(
     const idx = cleanedSegment.lastIndexOf(marker);
     if (idx !== -1 && (idx === 0 || !isWordChar(cleanedSegment[idx - 1]))) {
       const between = cleanedSegment.slice(idx + marker.length).trim();
-      const interveningWords = between ? between.split(/\s+/).length : 0;
-      if (interveningWords <= 2) {
+      if (isSafeguard) {
+        const interveningWords = between ? between.split(/\s+/).length : 0;
+        if (interveningWords <= 2) {
+          return true;
+        }
+      } else if (STRICT_NEGATION_BRIDGE_RE.test(between)) {
         return true;
       }
     }
@@ -2127,12 +2136,16 @@ function minPrecedingSpanDistance(spans, targetStart) {
   return best;
 }
 
-function minFollowingSpanDistance(spans, targetEnd) {
-  let best = Infinity;
-  for (const [s] of spans) {
+function findNearestFollowingSpan(spans, targetEnd) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const [s, e] of spans) {
     if (s >= targetEnd) {
       const dist = s - targetEnd;
-      if (dist < best) best = dist;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = [s, e];
+      }
     }
   }
   return best;
@@ -2167,6 +2180,7 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
 
   const above = [];
   const atOrBelow = [];
+  const uncappedAccruing = [];
   let carriedPenalty = false;
   let hadPenaltyInClause = false;
   for (const sub of subClauses) {
@@ -2237,25 +2251,39 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
         if (matchedUnit) {
           const val = Number(numStr);
           if (Number.isFinite(val) && val >= 0 && val <= 1000) {
-            // Skip condition-threshold percentages that appear BEFORE the penalty term (e.g. `Nếu giao thiếu trên 10% ... thì bị phạt 5%`)
+            // Skip condition-threshold percentages BEFORE the penalty term ONLY when a result marker
+            // (`then` / `thì`) sits between the percentage and the penalty term (never skip `20% penalty`).
             const isConditionThreshold =
               penaltySpans.length > 0 &&
               start < penaltySpans[0][0] &&
-              (CONDITION_PREFIX_RE.test(subFolded.slice(0, start)) ||
-                CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0])));
+              penaltySpans[0][0] - unitEnd > 4 &&
+              CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0]));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
-            const nextNonPenaltyDist = minFollowingSpanDistance(nonPenaltySpans, unitEnd);
+            const nextNonPenaltySpan = findNearestFollowingSpan(nonPenaltySpans, unitEnd);
+            const betweenAfter = nextNonPenaltySpan
+              ? subFolded.slice(unitEnd, nextNonPenaltySpan[0]).trim()
+              : null;
+            const followingNonPenaltyGoverns =
+              betweenAfter !== null &&
+              (betweenAfter === "" ||
+                betweenAfter === "of" ||
+                betweenAfter === "of the" ||
+                betweenAfter === "gia tri");
             const anyPenaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
-            // Exclude if directly governed by a non-penalty head before OR immediately after (`100% of actual damages`, `100% thiệt hại`)
             const governedByNonPenalty =
               (prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist) ||
-              nextNonPenaltyDist <= 12;
+              followingNonPenaltyGoverns;
             if (!isConditionThreshold && !governedByNonPenalty) {
               boundAnyPercentInSub = true;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
+              const isPerPeriod = PER_PERIOD_RATE_RE.test(
+                subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 28))
+              );
               if (val > threshold) {
                 above.push(formatted);
+              } else if (isPerPeriod) {
+                uncappedAccruing.push(formatted);
               } else {
                 atOrBelow.push(formatted);
               }
@@ -2271,6 +2299,11 @@ function scanBoundPercentages(prepared, contextPhrases, threshold) {
     if (boundAnyPercentInSub) {
       carriedPenalty = false;
     }
+  }
+  // An accruing per-period rate (e.g. `1% per day`, `1%/ngày`) with no explicit total cap <= threshold
+  // can exceed the statutory 8% cap and must be flagged as an unguarded violation.
+  if (uncappedAccruing.length > 0 && above.length === 0 && atOrBelow.length === 0) {
+    above.push(...uncappedAccruing);
   }
   return { above, atOrBelow };
 }
