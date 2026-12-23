@@ -11,6 +11,8 @@
  *   - GET  /v1/law/hs-codes
  *   - GET  /v1/law/hs-codes/{code}
  *   - POST /v1/law/hs-codes/calculate
+ *   - GET  /v1/law/procedures
+ *   - GET  /v1/law/procedures/{codeOrSlug}
  */
 
 import crypto from "node:crypto";
@@ -80,6 +82,37 @@ export const HS_NON_ADVICE_DISCLAIMER = Object.freeze({
   en: HS_NON_ADVICE_DISCLAIMER_EN,
   vi: HS_NON_ADVICE_DISCLAIMER_VI,
 });
+
+export const CANONICAL_DVCQG_ORIGIN = "https://dichvucong.gov.vn/";
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+export const PROCEDURE_DRIFT_SEVERITIES = Object.freeze([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+export const PROCEDURE_DRIFT_SEVERITY_LABELS = Object.freeze({
+  expired: "HẾT HIỆU LỰC (expired)",
+  partially_repealed: "BÃI BỎ MỘT PHẦN (partially_repealed)",
+  amended: "ĐÃ SỬA ĐỔI / BỔ SUNG (amended)",
+  not_yet_effective: "CHƯA CÓ HIỆU LỰC (not_yet_effective)",
+});
+export const PROCEDURE_QUERY_MAX_LENGTH = 200;
+export const PROCEDURE_AGENCY_CODE_MAX_LENGTH = 64;
+export const PROCEDURE_CATEGORY_MAX_LENGTH = 200;
+export const PROCEDURE_CODE_OR_SLUG_MAX_LENGTH = 200;
+export const PROCEDURE_NON_ADVICE_DISCLAIMER_EN =
+  "Not legal advice and not professional advice. Administrative procedure (TTHC) requirements, statutory fees, and legal-basis drift alerts are informational only; verify current filings directly on https://dichvucong.gov.vn/ or with the competent authority.";
+export const PROCEDURE_NON_ADVICE_DISCLAIMER_VI =
+  "Không phải tư vấn pháp lý hay tư vấn chuyên môn. Thông tin thủ tục hành chính (TTHC), phí/lệ phí và cảnh báo lệch căn cứ pháp lý chỉ mang tính tham khảo; vui lòng đối chiếu trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan có thẩm quyền trước khi nộp hồ sơ.";
+export const PROCEDURE_NON_ADVICE_DISCLAIMER = Object.freeze({
+  en: PROCEDURE_NON_ADVICE_DISCLAIMER_EN,
+  vi: PROCEDURE_NON_ADVICE_DISCLAIMER_VI,
+});
+
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+const PROCEDURE_DRIFT_SEVERITY_SET = new Set(PROCEDURE_DRIFT_SEVERITIES);
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
 
 const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
 const HS_CODE_LEVEL_SET = new Set(HS_CODE_LEVELS);
@@ -1841,6 +1874,411 @@ export function normalizeHsCalculateRequest(payload = {}) {
   return { valid: true, code: "OK", message: null, body };
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Strictly allowlist canonical `https://dichvucong.gov.vn/...` portal URLs.
+ * Rejects non-HTTPS schemes, lookalike domains, userinfo, non-443 ports, and control chars.
+ */
+export function sanitizeDvcqgSourceUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  return normalized.startsWith(CANONICAL_DVCQG_ORIGIN) ? normalized : null;
+}
+
+/**
+ * Validate and normalize a DVCQG `ProcedureCodeOrSlug` path identifier before HTTP.
+ * Enforces OpenAPI pattern `^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$`.
+ */
+export function normalizeProcedureCodeOrSlug(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > PROCEDURE_CODE_OR_SLUG_MAX_LENGTH ||
+    !PROCEDURE_CODE_OR_SLUG_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function parseOptionalBooleanParam(raw, name) {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw === "boolean") {
+    return { valid: true, value: raw };
+  }
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "true") return { valid: true, value: true };
+    if (lower === "false") return { valid: true, value: false };
+  }
+  return { valid: false, message: `${name} must be a boolean ('true' or 'false').` };
+}
+
+/**
+ * Validate and normalize `GET /v1/law/procedures` query parameters before HTTP.
+ */
+export function normalizeProcedureSearchQuery(params = {}) {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    return {
+      valid: false,
+      code: "INVALID_PROCEDURE_QUERY",
+      message: "Procedure search parameters must be an object.",
+      query: null,
+    };
+  }
+
+  const query = {};
+
+  if (params.q !== undefined && params.q !== null) {
+    if (typeof params.q !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_QUERY",
+        message: `q must be a string of length 1..${PROCEDURE_QUERY_MAX_LENGTH}.`,
+        query: null,
+      };
+    }
+    if (ASCII_CONTROL_RE.test(params.q)) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_QUERY",
+        message: "q must not contain ASCII control characters.",
+        query: null,
+      };
+    }
+    const trimmedQ = params.q.trim();
+    if (trimmedQ.length > PROCEDURE_QUERY_MAX_LENGTH) {
+      return {
+        valid: false,
+        code: "PROCEDURE_QUERY_TOO_LONG",
+        message: `q must be at most ${PROCEDURE_QUERY_MAX_LENGTH} characters after trimming.`,
+        query: null,
+      };
+    }
+    if (trimmedQ.length > 0) {
+      query.q = trimmedQ;
+    }
+  }
+
+  if (params.level !== undefined && params.level !== null && String(params.level).trim() !== "") {
+    if (typeof params.level !== "string" || ASCII_CONTROL_RE.test(params.level)) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_LEVEL",
+        message: `level must be one of ${PROCEDURE_LEVELS.join(", ")}.`,
+        query: null,
+      };
+    }
+    const normalizedLevel = params.level.trim().toLowerCase();
+    if (!PROCEDURE_LEVEL_SET.has(normalizedLevel)) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_LEVEL",
+        message: `Invalid level "${params.level}". Expected one of ${PROCEDURE_LEVELS.join(", ")}.`,
+        query: null,
+      };
+    }
+    query.level = normalizedLevel;
+  }
+
+  if (params.agency_code !== undefined && params.agency_code !== null) {
+    if (typeof params.agency_code !== "string" || ASCII_CONTROL_RE.test(params.agency_code)) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_AGENCY_CODE",
+        message: `agency_code must be a string of length 1..${PROCEDURE_AGENCY_CODE_MAX_LENGTH}.`,
+        query: null,
+      };
+    }
+    const trimmedAgency = params.agency_code.trim();
+    if (trimmedAgency.length > PROCEDURE_AGENCY_CODE_MAX_LENGTH) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_AGENCY_CODE",
+        message: `agency_code must be at most ${PROCEDURE_AGENCY_CODE_MAX_LENGTH} characters after trimming.`,
+        query: null,
+      };
+    }
+    if (trimmedAgency.length > 0) {
+      query.agency_code = trimmedAgency;
+    }
+  }
+
+  if (params.category !== undefined && params.category !== null) {
+    if (typeof params.category !== "string" || ASCII_CONTROL_RE.test(params.category)) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_CATEGORY",
+        message: `category must be a string of length 1..${PROCEDURE_CATEGORY_MAX_LENGTH}.`,
+        query: null,
+      };
+    }
+    const trimmedCategory = params.category.trim();
+    if (trimmedCategory.length > PROCEDURE_CATEGORY_MAX_LENGTH) {
+      return {
+        valid: false,
+        code: "INVALID_PROCEDURE_CATEGORY",
+        message: `category must be at most ${PROCEDURE_CATEGORY_MAX_LENGTH} characters after trimming.`,
+        query: null,
+      };
+    }
+    if (trimmedCategory.length > 0) {
+      query.category = trimmedCategory;
+    }
+  }
+
+  const fullProcessRes = parseOptionalBooleanParam(params.full_process, "full_process");
+  if (!fullProcessRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_PROCEDURE_PARAM",
+      message: fullProcessRes.message,
+      query: null,
+    };
+  }
+  if (fullProcessRes.value !== undefined) {
+    query.full_process = fullProcessRes.value;
+  }
+
+  const pageRes = parseBoundedIntParam(params.page, { name: "page", min: 1, max: 1000 });
+  if (!pageRes.valid) {
+    return { valid: false, code: "INVALID_PROCEDURE_PARAM", message: pageRes.message, query: null };
+  }
+  if (pageRes.value !== undefined) {
+    query.page = pageRes.value;
+  }
+
+  const pageSizeRes = parseBoundedIntParam(params.page_size, { name: "page_size", min: 1, max: 50 });
+  if (!pageSizeRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_PROCEDURE_PARAM",
+      message: pageSizeRes.message,
+      query: null,
+    };
+  }
+  if (pageSizeRes.value !== undefined) {
+    query.page_size = pageSizeRes.value;
+  }
+
+  return { valid: true, code: "OK", message: null, query };
+}
+
+/**
+ * Validate `GET /v1/law/procedures/{codeOrSlug}` path identifier and `as_of_date` before HTTP.
+ */
+export function normalizeProcedureDetailOptions(codeOrSlug, options = {}) {
+  const normalizedCode = normalizeProcedureCodeOrSlug(codeOrSlug);
+  if (!normalizedCode) {
+    return {
+      valid: false,
+      code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+      message:
+        "codeOrSlug must be 1..200 safe ASCII chars ([A-Za-z0-9._-]), contain at least one alphanumeric char, and not contain '..'.",
+      codeOrSlug: null,
+      query: null,
+    };
+  }
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    return {
+      valid: false,
+      code: "INVALID_PROCEDURE_QUERY",
+      message: "Procedure detail options must be an object.",
+      codeOrSlug: null,
+      query: null,
+    };
+  }
+
+  const query = {};
+  if (
+    options.as_of_date !== undefined &&
+    options.as_of_date !== null &&
+    String(options.as_of_date).trim() !== ""
+  ) {
+    const isoDate = normalizeIsoDate(String(options.as_of_date));
+    if (!isoDate) {
+      return {
+        valid: false,
+        code: "INVALID_AS_OF_DATE",
+        message: "as_of_date must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
+        codeOrSlug: null,
+        query: null,
+      };
+    }
+    query.as_of_date = isoDate;
+  }
+
+  return { valid: true, code: "OK", message: null, codeOrSlug: normalizedCode, query };
+}
+
+/**
+ * Extract structured legal-basis drift alerts from a `ProcedureDetail` payload.
+ */
+export function extractProcedureDriftAlerts(detail) {
+  const legalBases = Array.isArray(detail?.legal_bases) ? detail.legal_bases : [];
+  const alerts = [];
+  for (const basis of legalBases) {
+    if (!basis || typeof basis !== "object") continue;
+    const rawSeverity = typeof basis.drift_severity === "string" ? basis.drift_severity.trim() : null;
+    const severity =
+      rawSeverity && PROCEDURE_DRIFT_SEVERITY_SET.has(rawSeverity) ? rawSeverity : null;
+    if (basis.drift_alert !== true && severity === null) {
+      continue;
+    }
+    alerts.push({
+      id: basis.id ?? null,
+      doc_number: basis.doc_number ?? basis.raw_code ?? "N/A",
+      title: basis.linked_doc_title ?? basis.title ?? "",
+      doc_uri: basis.doc_uri ?? null,
+      effectiveness_status: basis.effectiveness_status ?? null,
+      is_partially_repealed: Boolean(basis.is_partially_repealed),
+      drift_severity: severity,
+      drift_severity_label: severity ? PROCEDURE_DRIFT_SEVERITY_LABELS[severity] : "DRIFT ALERT",
+      drift_message: basis.drift_message ?? null,
+    });
+  }
+  return alerts;
+}
+
+/**
+ * Count legal-basis entries that could not be linked to a canonical VBQPPL document
+ * (`doc_uri === null` or `legal_basis_count > linked_legal_basis_count`).
+ */
+export function countUnlinkedLegalBases(detail) {
+  const totalCount =
+    typeof detail?.legal_basis_count === "number" && Number.isFinite(detail.legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.legal_basis_count))
+      : 0;
+  const linkedCount =
+    typeof detail?.linked_legal_basis_count === "number" &&
+    Number.isFinite(detail.linked_legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.linked_legal_basis_count))
+      : 0;
+  const counterGap = Math.max(0, totalCount - linkedCount);
+  const legalBases = Array.isArray(detail?.legal_bases) ? detail.legal_bases : [];
+  const arrayUnlinked = legalBases.filter(
+    (basis) =>
+      basis &&
+      typeof basis === "object" &&
+      (typeof basis.doc_uri !== "string" || basis.doc_uri.trim() === ""),
+  ).length;
+  return Math.max(counterGap, arrayUnlinked);
+}
+
+function sanitizeProcedureSummary(item) {
+  if (!item || typeof item !== "object") return item;
+  const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
+  return {
+    ...item,
+    source_url: safeUrl,
+    source_url_verified: safeUrl !== null,
+  };
+}
+
+/**
+ * Render an XSS-safe HTML summary for a TTHC procedure detail and its legal-basis drift alerts.
+ */
+export function formatProcedureDetailHtml(detail) {
+  const code = detail?.procedure_code ?? detail?.slug ?? "N/A";
+  const name = detail?.name ?? "Administrative Procedure (TTHC)";
+  const agency = detail?.promulgating_agency_name ?? detail?.executing_agencies ?? "N/A";
+  const asOfDate = detail?.as_of_date ?? "N/A";
+  const safeSourceUrl = sanitizeDvcqgSourceUrl(detail?.source_url);
+  const driftAlerts = Array.isArray(detail?.drift_alerts)
+    ? detail.drift_alerts
+    : extractProcedureDriftAlerts(detail);
+  const hasDrift = Boolean(detail?.has_drift_alert) || driftAlerts.length > 0;
+  const unlinkedCount =
+    typeof detail?.unlinked_legal_basis_count === "number" &&
+    Number.isFinite(detail.unlinked_legal_basis_count)
+      ? Math.max(0, Math.trunc(detail.unlinked_legal_basis_count))
+      : countUnlinkedLegalBases(detail);
+
+  const heading = `[DOS Legal] TTHC ${code} — ${name}`;
+  const metaLines = [
+    `Procedure Code: ${code}`,
+    `Agency: ${agency}`,
+    `Full-Process Online: ${detail?.is_full_process ? "Yes (DVC trực tuyến toàn trình)" : "No / Partial"}`,
+    `As-of Date: ${asOfDate}`,
+    `Legal Bases Linked: ${detail?.linked_legal_basis_count ?? 0}/${detail?.legal_basis_count ?? 0}`,
+  ];
+
+  const metaHtml = metaLines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+
+  let driftHtml = "";
+  if (hasDrift) {
+    const alertItems =
+      driftAlerts.length > 0
+        ? driftAlerts
+            .map((alert) => {
+              const label = alert.drift_severity_label || alert.drift_severity || "DRIFT";
+              const msg = alert.drift_message ? ` — ${alert.drift_message}` : "";
+              const uri = alert.doc_uri ? ` [${alert.doc_uri}]` : "";
+              return `<li><strong>${escapeHtml(label)}</strong>: ${escapeHtml(alert.doc_number)} (${escapeHtml(alert.title)})${escapeHtml(msg)}${escapeHtml(uri)}</li>`;
+            })
+            .join("")
+        : `<li>${escapeHtml("Legal-basis drift detected; verify linked VBQPPL effectiveness before filing.")}</li>`;
+    driftHtml +=
+      `<p><strong>${escapeHtml("⚠️ CẢNH BÁO LỆCH CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT ALERT)")}</strong></p>` +
+      `<ul>${alertItems}</ul>`;
+  }
+  if (unlinkedCount > 0) {
+    driftHtml +=
+      `<p><strong>${escapeHtml("⚠️ CẢNH BÁO CĂN CỨ CHƯA LIÊN KẾT (UNLINKED LEGAL BASES)")}</strong>: ` +
+      `${escapeHtml(`${unlinkedCount} legal basis document(s) not linked to VBQPPL; drift could not be verified automatically — please verify manually on https://dichvucong.gov.vn/.`)}</p>`;
+  }
+  if (!hasDrift && unlinkedCount === 0) {
+    driftHtml = `<p>${escapeHtml(`No legal-basis drift detected as of ${asOfDate}.`)}</p>`;
+  }
+
+  const sourceHtml = safeSourceUrl
+    ? `<p>Official DVCQG Source: <a href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeSourceUrl)}</a></p>`
+    : `<p>${escapeHtml("Official DVCQG Source: Unverified or unavailable (blocked non-dichvucong.gov.vn URL).")}</p>`;
+
+  return (
+    `<p><strong>${escapeHtml(heading)}</strong></p>` +
+    `<ul>${metaHtml}</ul>` +
+    driftHtml +
+    sourceHtml +
+    `<p><small><strong>Disclaimer (EN):</strong> ${escapeHtml(PROCEDURE_NON_ADVICE_DISCLAIMER_EN)}<br/>` +
+    `<strong>Miễn trừ trách nhiệm (VI):</strong> ${escapeHtml(PROCEDURE_NON_ADVICE_DISCLAIMER_VI)}</small></p>`
+  );
+}
+
 // ---------------------------------------------------------------------------
 // ErpLegalAdapter client & webhook handler
 // ---------------------------------------------------------------------------
@@ -2209,6 +2647,132 @@ export class ErpLegalAdapter {
     };
   }
 
+  /**
+   * Search Vietnam Administrative Procedures (TTHC) (`GET /v1/law/procedures`).
+   * Validates `q`, `level`, `agency_code`, `category`, `full_process`, `page`, and
+   * `page_size` before HTTP, strictly allowlists `https://dichvucong.gov.vn/` source URLs,
+   * and attaches bilingual EN/VI non-professional-advice disclaimers.
+   */
+  async searchProcedures(params = {}) {
+    const normalized = normalizeProcedureSearchQuery(params);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+        disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const res = await this.#requestJson("/procedures", {
+      method: "GET",
+      query: Object.keys(normalized.query).length > 0 ? normalized.query : undefined,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+        disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const items = Array.isArray(res.data?.items)
+      ? res.data.items.map((item) => sanitizeProcedureSummary(item))
+      : [];
+
+    return {
+      ok: true,
+      status: res.status,
+      headers: {},
+      error: null,
+      data: {
+        ...res.data,
+        items,
+        has_any_drift_alert: items.some((item) => Boolean(item?.has_drift_alert)),
+        disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+      },
+      disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+    };
+  }
+
+  /**
+   * Fetch full Administrative Procedure (TTHC) detail & legal-basis drift alerts
+   * (`GET /v1/law/procedures/{codeOrSlug}`).
+   * Enforces strict `ProcedureCodeOrSlug` and `https://dichvucong.gov.vn/` validation,
+   * extracts structured `drift_alerts`, renders XSS-safe `chatter_html`, and attaches
+   * bilingual EN/VI non-professional-advice disclaimers.
+   */
+  async getProcedureDetail(codeOrSlug, options = {}) {
+    const normalized = normalizeProcedureDetailOptions(codeOrSlug, options);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+        disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const res = await this.#requestJson(
+      `/procedures/${encodeURIComponent(normalized.codeOrSlug)}`,
+      {
+        method: "GET",
+        query: Object.keys(normalized.query).length > 0 ? normalized.query : undefined,
+      },
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status === 404 ? 404 : 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+        disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+      };
+    }
+
+    const safeSourceUrl = sanitizeDvcqgSourceUrl(res.data?.source_url);
+    const driftAlerts = extractProcedureDriftAlerts(res.data);
+    const hasDriftAlert = Boolean(res.data?.has_drift_alert) || driftAlerts.length > 0;
+    const unlinkedLegalBasisCount = countUnlinkedLegalBases(res.data);
+    const enriched = {
+      ...res.data,
+      source_url: safeSourceUrl,
+      source_url_verified: safeSourceUrl !== null,
+      has_drift_alert: hasDriftAlert,
+      drift_alert_count: driftAlerts.length,
+      drift_alerts: driftAlerts,
+      unlinked_legal_basis_count: unlinkedLegalBasisCount,
+      human_review_required: hasDriftAlert || unlinkedLegalBasisCount > 0,
+      disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+    };
+    enriched.chatter_html = formatProcedureDetailHtml(enriched);
+
+    return {
+      ok: true,
+      status: res.status,
+      headers: {},
+      error: null,
+      data: enriched,
+      disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+    };
+  }
+
   async #readBoundedJsonBody(req) {
     const chunks = [];
     let total = 0;
@@ -2259,6 +2823,8 @@ export class ErpLegalAdapter {
    *   - `GET  /v1/erp/hs-codes`
    *   - `GET  /v1/erp/hs-codes/:code`
    *   - `POST /v1/erp/hs-codes/calculate`
+   *   - `GET  /v1/erp/procedures`
+   *   - `GET  /v1/erp/procedures/:codeOrSlug`
    */
   async handleHttpRequest(req, res) {
     const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -2388,6 +2954,106 @@ export class ErpLegalAdapter {
         if (value !== null) options[key] = value;
       }
       const result = await this.getHsCodeDetail(decodedCode, options);
+      const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
+      if (!result.ok) {
+        res.writeHead(result.status ?? 502, responseHeaders);
+        res.end(JSON.stringify({ ok: false, error: result.error, disclaimer: result.disclaimer }));
+        return;
+      }
+      res.writeHead(200, responseHeaders);
+      res.end(JSON.stringify({ ...result.data, ok: true }));
+      return;
+    }
+
+    if (pathname === "/v1/erp/procedures") {
+      if (method !== "GET") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "GET" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "METHOD_NOT_ALLOWED",
+              message: "Only GET is supported on /v1/erp/procedures.",
+            },
+            disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const params = {};
+      for (const key of ["q", "level", "agency_code", "category", "full_process", "page", "page_size"]) {
+        const value = parsedUrl.searchParams.get(key);
+        if (value !== null) params[key] = value;
+      }
+      const result = await this.searchProcedures(params);
+      const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
+      if (!result.ok) {
+        res.writeHead(result.status ?? 502, responseHeaders);
+        res.end(JSON.stringify({ ok: false, error: result.error, disclaimer: result.disclaimer }));
+        return;
+      }
+      res.writeHead(200, responseHeaders);
+      res.end(JSON.stringify({ ...result.data, ok: true }));
+      return;
+    }
+
+    if (pathname.startsWith("/v1/erp/procedures/")) {
+      if (method !== "GET") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "GET" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "METHOD_NOT_ALLOWED",
+              message: "Only GET is supported on /v1/erp/procedures/{codeOrSlug}.",
+            },
+            disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const rawSegment = pathname.slice("/v1/erp/procedures/".length);
+      if (rawSegment.includes("/")) {
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+              message: "Invalid procedure codeOrSlug path segment.",
+            },
+            disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      let decodedCode;
+      try {
+        decodedCode = decodeURIComponent(rawSegment);
+      } catch {
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "INVALID_PROCEDURE_CODE_OR_SLUG",
+              message: "Malformed percent-encoding in procedure codeOrSlug.",
+            },
+            disclaimer: PROCEDURE_NON_ADVICE_DISCLAIMER,
+          }),
+        );
+        return;
+      }
+      const options = {};
+      const asOfDate = parsedUrl.searchParams.get("as_of_date");
+      if (asOfDate !== null) options.as_of_date = asOfDate;
+      const result = await this.getProcedureDetail(decodedCode, options);
       const responseHeaders = { "Content-Type": "application/json; charset=utf-8", ...result.headers };
       if (!result.ok) {
         res.writeHead(result.status ?? 502, responseHeaders);
@@ -2654,11 +3320,32 @@ export async function calculateHsTariff(adapterOrConfig, payload = {}) {
 }
 
 /**
+ * Standalone helpers for Administrative Procedures (TTHC) & Legal-Basis Drift lookup.
+ */
+export async function searchProcedures(adapterOrConfig, params = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.searchProcedures(params);
+}
+
+export async function getProcedureDetail(adapterOrConfig, codeOrSlug, options = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.getProcedureDetail(codeOrSlug, options);
+}
+
+/**
  * Create a zero-dependency Node `http.Server` exposing:
  *   - `GET  /v1/erp/catalog`
  *   - `GET  /v1/erp/hs-codes`
  *   - `GET  /v1/erp/hs-codes/{code}`
  *   - `POST /v1/erp/hs-codes/calculate`
+ *   - `GET  /v1/erp/procedures`
+ *   - `GET  /v1/erp/procedures/{codeOrSlug}`
  * backed by the provided `ErpLegalAdapter`.
  */
 export function createErpHttpServer(adapterOrConfig) {

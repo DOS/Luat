@@ -14,6 +14,7 @@ Bộ mã nguồn khởi đầu bằng Node.js 22+ (không cần bất kỳ thư 
 | Làm giàu Webhook Legal Watch | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực đầy đủ `X-DOS-Legal-Timestamp` (chống phát lại ±300 giây), khử trùng lặp UUID `X-DOS-Legal-Delivery-Id` (chỉ ghi nhận sau khi xác thực chữ ký hợp lệ), và `X-DOS-Legal-Signature: v1=...`. Tự động làm giàu bản tin pháp luật thuế/kế toán qua `POST /v1/law/compliance/impact` (tách bạch văn bản sửa đổi có hiệu lực pháp lý với Văn bản hợp nhất VBHN chỉ mang tính tham khảo) và `GET /v1/law/case-law` (kiểm tra nguồn chuẩn `https://anle.toaan.gov.vn/` và trạng thái hiệu lực `status` của Án lệ TANDTC). |
 | Tra cứu Danh mục Pháp luật (`q` + `degraded`) | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp hàm `browseCatalog()` và endpoint HTTP `GET /v1/erp/catalog` (`createErpHttpServer` — chỉ lắng nghe trên loopback hoặc đặt sau gateway ERP nội bộ có xác thực) hỗ trợ tham số tìm kiếm `q` (cắt khoảng trắng, tối đa `160` ký tự; bỏ qua nếu chỉ có khoảng trắng; từ chối bằng HTTP `400` trước khi gọi upstream nếu vượt `160` ký tự) cùng `domain`, `doc_type`, `status`, `year`, `page`, `limit` tới `GET /v1/law/catalog`. Đánh dấu rõ Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`) và truyền đầy đủ `degraded: true`, cảnh báo `degraded_warning` kèm header `Cache-Control: no-store`. |
 | Tra cứu Mã HS & Tính thuế XNK / FTA | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp `searchHsCodes()`, `getHsCodeDetail()`, `calculateHsTariff()` và các route HTTP `GET /v1/erp/hs-codes`, `GET /v1/erp/hs-codes/{code}`, `POST /v1/erp/hs-codes/calculate` (hỗ trợ cả trường chuẩn OpenAPI lẫn tên trường MISA/Bravo như `MaHS`, `TriGiaCIF`, `LoaiTien`, `TyGiaVND`, `HiepDinhFTA`, `NgayToKhai`). Kiểm tra chặt trước khi gọi HTTP (mã HS 2/4/6/8 chữ số, 21 biểu thuế/FTA chuẩn, trị giá CIF dương `<= 1e15`, bắt buộc `exchange_rate_vnd` khi `USD`) và luôn đính kèm lưu ý miễn trừ song ngữ EN/VI. |
+| Tra cứu Thủ tục hành chính (TTHC) & Cảnh báo lệch căn cứ pháp lý | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp `searchProcedures()`, `getProcedureDetail()`, `formatProcedureDetailHtml()` và các route HTTP `GET /v1/erp/procedures`, `GET /v1/erp/procedures/{codeOrSlug}`. Kiểm tra chặt `ProcedureCodeOrSlug` (`1..200` ký tự ASCII an toàn, cấm `..`), chỉ chấp nhận URL cổng `https://dichvucong.gov.vn/` (`sanitizeDvcqgSourceUrl`), trích xuất cảnh báo lệch căn cứ pháp lý (`drift_alerts`, `has_drift_alert`), định dạng HTML chống XSS, và đính kèm miễn trừ trách nhiệm song ngữ EN/VI. |
 | Chống SSRF & Ẩn bí mật | [`src/adapter.mjs`](./src/adapter.mjs) | Chỉ cho phép HTTPS công khai với `redirect: "error"` (chỉ mở HTTP loopback khi bật tường minh `allowLoopbackHttp: true` cho kiểm thử cục bộ) và tự động che khóa API, Bearer token, chữ ký webhook bằng `redactSecrets()`. |
 
 ## Chạy kiểm thử nhanh (100% Offline)
@@ -74,6 +75,13 @@ const duty = await adapter.calculateHsTariff({
   HiepDinhFTA: "EVFTA",
 });
 console.log(duty.data?.landed_cost_vnd, duty.disclaimer.vi);
+
+// 5. Tra cứu Thủ tục hành chính (TTHC) & kiểm tra cảnh báo lệch căn cứ pháp lý
+const tthcSearch = await adapter.searchProcedures({ q: "đăng ký doanh nghiệp", level: "province", full_process: true });
+const tthcDetail = await adapter.getProcedureDetail("1.001532", { as_of_date: "2026-07-01" });
+if (tthcDetail.ok && tthcDetail.data.has_drift_alert) {
+  console.log(tthcDetail.data.drift_alerts, tthcDetail.disclaimer.vi);
+}
 ```
 
 ## Các Endpoint REST chuẩn được sử dụng
@@ -86,7 +94,9 @@ console.log(duty.data?.landed_cost_vnd, duty.disclaimer.vi);
 - `GET https://api.dos.ai/v1/law/hs-codes` (`HsCodeSearchResponse`)
 - `GET https://api.dos.ai/v1/law/hs-codes/{code}` (`HsCodeDetail`)
 - `POST https://api.dos.ai/v1/law/hs-codes/calculate` (`HsTariffCalculateResponse`)
+- `GET https://api.dos.ai/v1/law/procedures` (`ProcedureSearchResponse`)
+- `GET https://api.dos.ai/v1/law/procedures/{codeOrSlug}` (`ProcedureDetail` — kèm cảnh báo lệch căn cứ pháp lý theo thời điểm và xác thực nguồn `https://dichvucong.gov.vn/`)
 
-> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.
+> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O), trị giá hải quan và thông tin Thủ tục hành chính (TTHC) trực tiếp trên `https://dichvucong.gov.vn/`, với cơ quan Hải quan Việt Nam hoặc chuyên gia có giấy phép trước khi nộp hồ sơ.
 
 Xem bản tiếng Anh tại [`README.md`](./README.md).

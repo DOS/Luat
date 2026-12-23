@@ -4,11 +4,14 @@ import { describe, it, before, after } from "node:test";
 
 import {
   CANONICAL_CASE_LAW_ORIGIN,
+  CANONICAL_DVCQG_ORIGIN,
   CATALOG_DEGRADED_WARNING,
   CATALOG_QUERY_MAX_LENGTH,
   DeliveryReplayCache,
   HS_NON_ADVICE_DISCLAIMER_EN,
   HS_NON_ADVICE_DISCLAIMER_VI,
+  PROCEDURE_NON_ADVICE_DISCLAIMER_EN,
+  PROCEDURE_NON_ADVICE_DISCLAIMER_VI,
   annotateCatalogItems,
   assertStrongSecret,
   browseCatalog,
@@ -16,15 +19,22 @@ import {
   createErpHttpServer,
   createErpLegalAdapter,
   evaluateAccountingGate,
+  extractProcedureDriftAlerts,
+  formatProcedureDetailHtml,
   getHsCodeDetail,
+  getProcedureDetail,
   normalizeBravoPayload,
   normalizeCatalogQuery,
   normalizeHsCalculateRequest,
   normalizeHsCodeInput,
   normalizeHsSearchQuery,
   normalizeMisaPayload,
+  normalizeProcedureCodeOrSlug,
+  normalizeProcedureSearchQuery,
   redactSecrets,
+  sanitizeDvcqgSourceUrl,
   searchHsCodes,
+  searchProcedures,
   signDosLegalWatchPayload,
   signErpWebhookPayload,
   validateApiBaseUrl,
@@ -404,6 +414,211 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
             },
             as_of_date: "2026-12-20",
             degraded: isDegraded,
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                id: "11111111-1111-4111-8111-111111111111",
+                dvcqg_id: "348011",
+                procedure_code: "1.001532",
+                slug: "dang-ky-thanh-lap-doanh-nghiep",
+                name: "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
+                formality_type: "TTHC",
+                state: "active",
+                decision_number: "1234/QĐ-BTC",
+                decision_date: "2025-05-01",
+                publication_date: "2025-05-05",
+                promulgating_agency_code: "G12",
+                promulgating_agency_name: "Bộ Tài chính",
+                executing_agencies: "Sở Tài chính",
+                is_ministry: false,
+                is_province: true,
+                is_ward: false,
+                is_other_agency: false,
+                is_full_process: true,
+                is_non_territorial: false,
+                is_offline_only: false,
+                categories: ["Thành lập và hoạt động của doanh nghiệp"],
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
+                source_updated_at: "2026-06-01T00:00:00Z",
+                legal_basis_count: 2,
+                linked_legal_basis_count: 2,
+                has_drift_alert: true,
+              },
+              {
+                id: "22222222-2222-4222-8222-222222222222",
+                dvcqg_id: "348012",
+                procedure_code: "2.002043.H26",
+                slug: "cap-giay-phep-spoofed-url",
+                name: "Thủ tục nguồn URL không hợp lệ",
+                formality_type: "TTHC",
+                state: "active",
+                decision_number: null,
+                decision_date: null,
+                publication_date: null,
+                promulgating_agency_code: "G12",
+                promulgating_agency_name: "Bộ Tài chính",
+                executing_agencies: null,
+                is_ministry: true,
+                is_province: false,
+                is_ward: false,
+                is_other_agency: false,
+                is_full_process: false,
+                is_non_territorial: false,
+                is_offline_only: true,
+                categories: ["Thuế"],
+                source_url: "https://dichvucong.gov.vn.evil.example/phishing",
+                source_updated_at: null,
+                legal_basis_count: 1,
+                linked_legal_basis_count: 0,
+                has_drift_alert: false,
+              },
+            ],
+            pagination: {
+              page: Number(url.searchParams.get("page") ?? 1),
+              page_size: Number(url.searchParams.get("page_size") ?? 20),
+              total_items: 2,
+              total_pages: 1,
+            },
+            filters: {
+              q: url.searchParams.get("q"),
+              level: url.searchParams.get("level"),
+              agency_code: url.searchParams.get("agency_code"),
+              category: url.searchParams.get("category"),
+              full_process:
+                url.searchParams.get("full_process") === null
+                  ? null
+                  : url.searchParams.get("full_process") === "true",
+            },
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname.startsWith("/v1/law/procedures/")) {
+        const codeOrSlug = decodeURIComponent(url.pathname.slice("/v1/law/procedures/".length));
+        if (codeOrSlug === "9.999999") {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ code: "NOT_FOUND", message: "Procedure not found." }));
+          return;
+        }
+        const spoofed = codeOrSlug === "spoofed-url-slug";
+        const unlinkedOnly = codeOrSlug === "unlinked-bases-slug";
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "11111111-1111-4111-8111-111111111111",
+            dvcqg_id: "348011",
+            procedure_code: spoofed ? "2.002043.H26" : codeOrSlug,
+            slug: spoofed
+              ? "spoofed-url-slug"
+              : unlinkedOnly
+                ? "unlinked-bases-slug"
+                : "dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
+            formality_type: "TTHC",
+            state: "active",
+            decision_number: "1234/QĐ-BTC",
+            decision_date: "2025-05-01",
+            publication_date: "2025-05-05",
+            promulgating_agency_code: "G12",
+            promulgating_agency_name: "Bộ Tài chính",
+            executing_agencies: "Sở Tài chính",
+            is_ministry: false,
+            is_province: true,
+            is_ward: false,
+            is_other_agency: false,
+            is_full_process: true,
+            is_non_territorial: false,
+            is_offline_only: false,
+            categories: ["Thành lập và hoạt động của doanh nghiệp"],
+            source_url: spoofed
+              ? "http://dichvucong.gov.vn/insecure"
+              : "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
+            source_updated_at: "2026-06-01T00:00:00Z",
+            legal_basis_count: 2,
+            linked_legal_basis_count: unlinkedOnly ? 1 : 2,
+            has_drift_alert: !unlinkedOnly,
+            executing_agencies_details: [{ id: "1", code: "STC", name: "Sở Tài chính" }],
+            categories_details: [{ id: "2", code: "DN", name: "Doanh nghiệp" }],
+            subject_types: [{ id: "3", code: "DN", name: "Doanh nghiệp" }],
+            results: [{ id: "4", code: "GCN", name: "Giấy chứng nhận ĐKDN" }],
+            execution_methods: [],
+            execution_steps: [],
+            execution_cases: [],
+            requirements_and_conditions: null,
+            legal_bases: unlinkedOnly
+              ? [
+                  {
+                    id: "55555555-5555-4555-8555-555555555555",
+                    raw_code: "99/2024/TT-BTC",
+                    doc_number: "99/2024/TT-BTC",
+                    title: "Thông tư chưa liên kết VBQPPL",
+                    ordinal: 1,
+                    doc_uri: null,
+                    linked_doc_title: null,
+                    effectiveness_status: null,
+                    is_partially_repealed: false,
+                    drift_alert: false,
+                    drift_severity: null,
+                    drift_message: null,
+                  },
+                  {
+                    id: "44444444-4444-4444-8444-444444444444",
+                    raw_code: "59/2020/QH14",
+                    doc_number: "59/2020/QH14",
+                    title: "Luật Doanh nghiệp 2020",
+                    ordinal: 2,
+                    doc_uri: "vn/luat/2020/59-2020-qh14",
+                    linked_doc_title: "Luật Doanh nghiệp 2020",
+                    effectiveness_status: "effective",
+                    is_partially_repealed: false,
+                    drift_alert: false,
+                    drift_severity: null,
+                    drift_message: null,
+                  },
+                ]
+              : [
+              {
+                id: "33333333-3333-4333-8333-333333333333",
+                raw_code: "01/2021/NĐ-CP",
+                doc_number: "01/2021/NĐ-CP",
+                title: "Nghị định về đăng ký doanh nghiệp",
+                ordinal: 1,
+                doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                linked_doc_title: "Nghị định 01/2021/NĐ-CP <img src=x onerror=alert(1)>",
+                effectiveness_status: "expired",
+                is_partially_repealed: false,
+                drift_alert: true,
+                drift_severity: "expired",
+                drift_message: "Văn bản căn cứ đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP.",
+              },
+              {
+                id: "44444444-4444-4444-8444-444444444444",
+                raw_code: "59/2020/QH14",
+                doc_number: "59/2020/QH14",
+                title: "Luật Doanh nghiệp 2020",
+                ordinal: 2,
+                doc_uri: "vn/luat/2020/59-2020-qh14",
+                linked_doc_title: "Luật Doanh nghiệp 2020",
+                effectiveness_status: "effective",
+                is_partially_repealed: false,
+                drift_alert: false,
+                drift_severity: null,
+                drift_message: null,
+              },
+            ],
+            attachments: [],
+            as_of_date: url.searchParams.get("as_of_date") ?? "2026-07-01",
+            content_sha256: "a".repeat(64),
           }),
         );
         return;
@@ -1249,6 +1464,173 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
       const bigJson = await bigResp.json();
       assert.equal(bigJson.ok, false);
       assert.equal(bigJson.error.code, "PAYLOAD_TOO_LARGE");
+    } finally {
+      await new Promise((resolve) => erpServer.close(resolve));
+    }
+  });
+
+  it("validates ProcedureCodeOrSlug, dichvucong.gov.vn allowlist, drift alerts, and XSS-safe HTML pre-HTTP", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    // 1. Strict ProcedureCodeOrSlug & DVCQG URL allowlist unit checks
+    assert.equal(normalizeProcedureCodeOrSlug("1.001532"), "1.001532");
+    assert.equal(normalizeProcedureCodeOrSlug("2.002043.H26"), "2.002043.H26");
+    assert.equal(normalizeProcedureCodeOrSlug("dang-ky-doanh-nghiep"), "dang-ky-doanh-nghiep");
+    assert.equal(normalizeProcedureCodeOrSlug("../etc/passwd"), null);
+    assert.equal(normalizeProcedureCodeOrSlug("1.001532/../../admin"), null);
+    assert.equal(normalizeProcedureCodeOrSlug("a..b"), null);
+    assert.equal(normalizeProcedureCodeOrSlug("---"), null);
+    assert.equal(normalizeProcedureCodeOrSlug("a".repeat(201)), null);
+    assert.equal(normalizeProcedureCodeOrSlug("1.001532\r\n"), null);
+
+    assert.equal(
+      sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
+    );
+    assert.equal(sanitizeDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn.evil.com/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn:8443/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("javascript:alert(1)"), null);
+    assert.equal(CANONICAL_DVCQG_ORIGIN, "https://dichvucong.gov.vn/");
+
+    assert.equal(normalizeProcedureSearchQuery({ level: "district" }).valid, false);
+    assert.equal(normalizeProcedureSearchQuery({ q: "a".repeat(201) }).valid, false);
+    assert.equal(normalizeProcedureSearchQuery({ full_process: "yes" }).valid, false);
+
+    // 2. Pre-HTTP rejections must issue ZERO upstream HTTP requests
+    const beforeBad = recordedRequests.length;
+    const badDetail = await getProcedureDetail(adapter, "../etc/passwd");
+    assert.equal(badDetail.ok, false);
+    assert.equal(badDetail.status, 400);
+    assert.equal(badDetail.error.code, "INVALID_PROCEDURE_CODE_OR_SLUG");
+    assert.equal(badDetail.disclaimer.en, PROCEDURE_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(badDetail.disclaimer.vi, PROCEDURE_NON_ADVICE_DISCLAIMER_VI);
+
+    const badDate = await getProcedureDetail(adapter, "1.001532", { as_of_date: "2026-02-30" });
+    assert.equal(badDate.ok, false);
+    assert.equal(badDate.status, 400);
+    assert.equal(badDate.error.code, "INVALID_AS_OF_DATE");
+
+    const badSearch = await searchProcedures(adapter, { level: "invalid_level" });
+    assert.equal(badSearch.ok, false);
+    assert.equal(badSearch.status, 400);
+    assert.equal(badSearch.error.code, "INVALID_PROCEDURE_LEVEL");
+    assert.equal(recordedRequests.length, beforeBad, "Invalid TTHC inputs must fail before upstream HTTP");
+
+    // 3. Search procedures: valid DVCQG URL preserved, spoofed URL stripped to null
+    const searchRes = await searchProcedures(adapter, {
+      q: "  đăng ký doanh nghiệp  ",
+      level: "PROVINCE",
+      agency_code: "G12",
+      full_process: true,
+      page: 1,
+      page_size: 10,
+    });
+    assert.equal(searchRes.ok, true);
+    assert.equal(searchRes.data.items.length, 2);
+    assert.equal(searchRes.data.items[0].source_url_verified, true);
+    assert.ok(searchRes.data.items[0].source_url.startsWith(CANONICAL_DVCQG_ORIGIN));
+    assert.equal(searchRes.data.items[1].source_url, null);
+    assert.equal(searchRes.data.items[1].source_url_verified, false);
+    assert.equal(searchRes.data.has_any_drift_alert, true);
+    assert.equal(searchRes.data.disclaimer.en, PROCEDURE_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(recordedRequests.at(-1).pathname, "/v1/law/procedures");
+    assert.equal(recordedRequests.at(-1).searchParams.level, "province");
+    assert.equal(recordedRequests.at(-1).searchParams.full_process, "true");
+
+    // 4. Detail with legal-basis drift alert + XSS-safe HTML + bilingual disclaimers
+    const detailRes = await getProcedureDetail(adapter, "1.001532", { as_of_date: "01/07/2026" });
+    assert.equal(detailRes.ok, true);
+    assert.equal(recordedRequests.at(-1).pathname, "/v1/law/procedures/1.001532");
+    assert.equal(recordedRequests.at(-1).searchParams.as_of_date, "2026-07-01");
+    assert.equal(detailRes.data.source_url_verified, true);
+    assert.equal(detailRes.data.has_drift_alert, true);
+    assert.equal(detailRes.data.drift_alert_count, 1);
+    assert.equal(detailRes.data.human_review_required, true);
+    assert.equal(detailRes.data.drift_alerts[0].drift_severity, "expired");
+    assert.equal(extractProcedureDriftAlerts(detailRes.data).length, 1);
+    assert.equal(detailRes.data.disclaimer.en, PROCEDURE_NON_ADVICE_DISCLAIMER_EN);
+    assert.equal(detailRes.data.disclaimer.vi, PROCEDURE_NON_ADVICE_DISCLAIMER_VI);
+
+    const htmlOut = detailRes.data.chatter_html;
+    assert.ok(!htmlOut.includes("<script>"));
+    assert.ok(!htmlOut.includes("<img "));
+    assert.ok(htmlOut.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert.ok(htmlOut.includes("&lt;img src=x onerror=alert(1)&gt;"));
+    assert.ok(htmlOut.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(htmlOut.includes("HẾT HIỆU LỰC (expired)"));
+    assert.ok(htmlOut.includes("Not legal advice and not professional advice"));
+    assert.ok(htmlOut.includes("Không phải tư vấn pháp lý hay tư vấn chuyên môn"));
+
+    // 5. Spoofed source_url on detail is blocked from <a href> rendering
+    const spoofedRes = await getProcedureDetail(adapter, "spoofed-url-slug");
+    assert.equal(spoofedRes.ok, true);
+    assert.equal(spoofedRes.data.source_url, null);
+    assert.equal(spoofedRes.data.source_url_verified, false);
+    assert.ok(!formatProcedureDetailHtml(spoofedRes.data).includes('href="http://dichvucong.gov.vn'));
+
+    // 6. Partially linked legal bases with no drift must FAIL CLOSED (human_review_required: true)
+    //    and never claim "No legal-basis drift detected"
+    const unlinkedRes = await getProcedureDetail(adapter, "unlinked-bases-slug");
+    assert.equal(unlinkedRes.ok, true);
+    assert.equal(unlinkedRes.data.has_drift_alert, false);
+    assert.equal(unlinkedRes.data.unlinked_legal_basis_count, 1);
+    assert.equal(unlinkedRes.data.human_review_required, true);
+    assert.ok(!unlinkedRes.data.chatter_html.includes("No legal-basis drift detected"));
+    assert.ok(unlinkedRes.data.chatter_html.includes("UNLINKED LEGAL BASES"));
+    assert.ok(unlinkedRes.data.chatter_html.includes("1 legal basis document(s) not linked"));
+  });
+
+  it("exposes GET /v1/erp/procedures and GET /v1/erp/procedures/{codeOrSlug} HTTP routes", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+    const erpServer = createErpHttpServer(adapter);
+    await new Promise((resolve) => erpServer.listen(0, "127.0.0.1", resolve));
+    const erpBase = `http://127.0.0.1:${erpServer.address().port}`;
+
+    try {
+      const searchResp = await fetch(
+        `${erpBase}/v1/erp/procedures?q=${encodeURIComponent("doanh nghiệp")}&level=province&full_process=true`,
+      );
+      assert.equal(searchResp.status, 200);
+      const searchJson = await searchResp.json();
+      assert.equal(searchJson.ok, true);
+      assert.equal(searchJson.items[0].procedure_code, "1.001532");
+      assert.equal(searchJson.items[1].source_url, null);
+      assert.equal(searchJson.disclaimer.en, PROCEDURE_NON_ADVICE_DISCLAIMER_EN);
+
+      const detailResp = await fetch(`${erpBase}/v1/erp/procedures/1.001532?as_of_date=2026-07-01`);
+      assert.equal(detailResp.status, 200);
+      const detailJson = await detailResp.json();
+      assert.equal(detailJson.ok, true);
+      assert.equal(detailJson.has_drift_alert, true);
+      assert.equal(detailJson.drift_alert_count, 1);
+      assert.equal(detailJson.disclaimer.vi, PROCEDURE_NON_ADVICE_DISCLAIMER_VI);
+
+      // Upstream 404 propagates as HTTP 404
+      const notFoundResp = await fetch(`${erpBase}/v1/erp/procedures/9.999999`);
+      assert.equal(notFoundResp.status, 404);
+
+      // Invalid codeOrSlug rejected with HTTP 400 before upstream
+      const beforeInvalid = recordedRequests.length;
+      const badResp = await fetch(`${erpBase}/v1/erp/procedures/bad..slug`);
+      assert.equal(badResp.status, 400);
+      const badJson = await badResp.json();
+      assert.equal(badJson.ok, false);
+      assert.equal(badJson.error.code, "INVALID_PROCEDURE_CODE_OR_SLUG");
+      assert.equal(recordedRequests.length, beforeInvalid);
+
+      // Non-GET rejected with HTTP 405
+      const postResp = await fetch(`${erpBase}/v1/erp/procedures`, { method: "POST" });
+      assert.equal(postResp.status, 405);
     } finally {
       await new Promise((resolve) => erpServer.close(resolve));
     }

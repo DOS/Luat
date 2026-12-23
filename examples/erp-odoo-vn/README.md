@@ -25,6 +25,7 @@ Built strictly with the **Python standard library** — no third-party runtime p
 | Supreme Court Precedents enrichment | `GET /v1/law/case-law` | Filters to verified `https://anle.toaan.gov.vn/` portal URLs and preserves precedent `status` (`active`, `superseded`, `revoked`), flagging non-active precedents in Chatter. |
 | Legal catalog search (`q` + `degraded`) | `GET /v1/law/catalog` | Trims `q`, omits whitespace-only values, raises `ValueError` before HTTP if `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), flags VBHN texts as editorial references (`is_vbhn`, `is_reference_only`), and propagates `degraded: True` with `degraded_warning`, `Cache-Control: no-store`, and XSS-safe Chatter banner (`format_catalog_chatter_html`). |
 | HS Code & FTA customs duty lookup | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Pre-HTTP validation of 2/4/6/8-digit HS codes (`normalize_hs_code`), 21 canonical tariff/FTA regimes (`validate_hs_regime`), positive CIF (`<= 1e15`), and required `exchange_rate_vnd` for `USD`. Renders XSS-safe Chatter HTML (`format_hs_duty_chatter_html`) with explicit bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers. |
+| Administrative Procedures (TTHC) & Legal-Basis Drift | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Strict pre-HTTP `ProcedureCodeOrSlug` validation (`validate_procedure_code_or_slug`), `https://dichvucong.gov.vn/` URL allowlist (`sanitize_dvcqg_source_url`), structured drift alert extraction (`extract_procedure_drift_alerts`), XSS-safe Chatter HTML (`format_procedure_detail_chatter_html`, `format_procedure_search_chatter_html`), and bilingual EN/VI non-professional-advice disclaimers. |
 
 ## Quickstart (Standalone Python)
 
@@ -70,9 +71,15 @@ duty = bridge.calculate_hs_tariff(
     regime="EVFTA",
 )
 print(duty["landed_cost_vnd"], duty["disclaimer"]["en"])
+
+# 5. Search Administrative Procedures (TTHC) & check legal-basis drift alerts
+tthc_matches = bridge.search_procedures(q="đăng ký doanh nghiệp", level="province", full_process=True)
+tthc_detail = bridge.get_procedure_detail("1.001532", as_of_date="2026-07-01")
+if tthc_detail["has_drift_alert"]:
+    print(tthc_detail["drift_alerts"], tthc_detail["disclaimer"]["en"])
 ```
 
-> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs or a licensed customs broker before filing.
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Verify HS classification, FTA Rules of Origin (C/O), customs valuation, and Administrative Procedures (TTHC) directly on `https://dichvucong.gov.vn/`, with Vietnam Customs, or with a licensed professional before filing.
 
 ## Security Controls
 

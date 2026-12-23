@@ -22,6 +22,11 @@ canonical DOS Legal Core REST v1 API (``https://api.dos.ai/v1/law``):
   ``POST /v1/law/hs-codes/calculate`` — Vietnam HS Code & FTA customs duty lookup
   and landed-cost calculation with pre-HTTP validation, XSS-safe Chatter HTML,
   and bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers.
+- ``GET /v1/law/procedures`` and ``GET /v1/law/procedures/{codeOrSlug}`` —
+  Vietnam Administrative Procedures (Thủ tục hành chính / TTHC) search, detail,
+  and point-in-time legal-basis drift alerts with strict ``ProcedureCodeOrSlug``
+  validation, ``https://dichvucong.gov.vn/`` URL allowlist, XSS-safe Chatter HTML,
+  and bilingual EN/VI non-professional-advice disclaimers.
 """
 
 from __future__ import annotations
@@ -121,6 +126,45 @@ HS_NON_ADVICE_DISCLAIMER: dict[str, str] = {
     "en": HS_NON_ADVICE_DISCLAIMER_EN,
     "vi": HS_NON_ADVICE_DISCLAIMER_VI,
 }
+
+DVCQG_PORTAL_PREFIX = "https://dichvucong.gov.vn/"
+PROCEDURE_LEVELS: tuple[str, ...] = ("ministry", "province", "ward")
+PROCEDURE_DRIFT_SEVERITIES: tuple[str, ...] = (
+    "expired",
+    "partially_repealed",
+    "amended",
+    "not_yet_effective",
+)
+PROCEDURE_DRIFT_SEVERITY_LABELS: dict[str, str] = {
+    "expired": "HẾT HIỆU LỰC (expired)",
+    "partially_repealed": "BÃI BỎ MỘT PHẦN (partially_repealed)",
+    "amended": "ĐÃ SỬA ĐỔI / BỔ SUNG (amended)",
+    "not_yet_effective": "CHƯA CÓ HIỆU LỰC (not_yet_effective)",
+}
+PROCEDURE_QUERY_MAX_LENGTH = 200
+PROCEDURE_AGENCY_CODE_MAX_LENGTH = 64
+PROCEDURE_CATEGORY_MAX_LENGTH = 200
+PROCEDURE_CODE_OR_SLUG_MAX_LENGTH = 200
+PROCEDURE_NON_ADVICE_DISCLAIMER_EN = (
+    "Not legal advice and not professional advice. Administrative procedure (TTHC) "
+    "requirements, statutory fees, and legal-basis drift alerts are informational only; "
+    "verify current filings directly on https://dichvucong.gov.vn/ or with the competent authority."
+)
+PROCEDURE_NON_ADVICE_DISCLAIMER_VI = (
+    "Không phải tư vấn pháp lý hay tư vấn chuyên môn. Thông tin thủ tục hành chính (TTHC), "
+    "phí/lệ phí và cảnh báo lệch căn cứ pháp lý chỉ mang tính tham khảo; vui lòng đối chiếu "
+    "trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan có thẩm quyền trước khi nộp hồ sơ."
+)
+PROCEDURE_NON_ADVICE_DISCLAIMER: dict[str, str] = {
+    "en": PROCEDURE_NON_ADVICE_DISCLAIMER_EN,
+    "vi": PROCEDURE_NON_ADVICE_DISCLAIMER_VI,
+}
+
+_PROCEDURE_LEVEL_SET = frozenset(PROCEDURE_LEVELS)
+_PROCEDURE_DRIFT_SEVERITY_SET = frozenset(PROCEDURE_DRIFT_SEVERITIES)
+_PROCEDURE_CODE_OR_SLUG_RE = re.compile(
+    r"^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$"
+)
 
 _HS_TARIFF_REGIME_SET = frozenset(HS_TARIFF_REGIMES)
 _HS_CODE_LEVEL_SET = frozenset(HS_CODE_LEVELS)
@@ -924,6 +968,288 @@ def format_hs_duty_chatter_html(result: Mapping[str, Any]) -> str:
     return (
         f"<p><strong>{html.escape(heading)}</strong></p>"
         f"<ul>{items_html}</ul>"
+        f'<p><small><strong>Disclaimer (EN):</strong> {disclaimer_en}<br/>'
+        f"<strong>Miễn trừ trách nhiệm (VI):</strong> {disclaimer_vi}</small></p>"
+    )
+
+
+def sanitize_dvcqg_source_url(raw_url: Any) -> str | None:
+    """Strictly allowlist canonical ``https://dichvucong.gov.vn/...`` URLs.
+
+    Rejects non-HTTPS schemes, lookalike domains, userinfo, non-443 ports, and
+    ASCII control characters. Returns normalized canonical URL or ``None``.
+    """
+    if not isinstance(raw_url, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url):
+        return None
+    trimmed = raw_url.strip()
+    if not trimmed:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(trimmed)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() != "https"
+        or (parsed.hostname or "").lower() != "dichvucong.gov.vn"
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+    ):
+        return None
+    path = parsed.path if parsed.path.startswith("/") else f"/{parsed.path}"
+    normalized = urllib.parse.urlunsplit(
+        ("https", "dichvucong.gov.vn", path, parsed.query, parsed.fragment)
+    )
+    return normalized if normalized.startswith(DVCQG_PORTAL_PREFIX) else None
+
+
+def validate_procedure_code_or_slug(raw: Any) -> str:
+    """Validate and normalize a DVCQG ``ProcedureCodeOrSlug`` path identifier.
+
+    Enforces OpenAPI pattern ``^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$``.
+    Raises ``ValueError`` if invalid.
+    """
+    if not isinstance(raw, str):
+        raise ValueError(
+            "code_or_slug must be a string of 1..200 safe ASCII characters ([A-Za-z0-9._-])."
+        )
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        raise ValueError("code_or_slug must not contain ASCII control characters.")
+    trimmed = raw.strip()
+    if (
+        not trimmed
+        or len(trimmed) > PROCEDURE_CODE_OR_SLUG_MAX_LENGTH
+        or not _PROCEDURE_CODE_OR_SLUG_RE.fullmatch(trimmed)
+    ):
+        raise ValueError(
+            "code_or_slug must be 1..200 safe ASCII chars ([A-Za-z0-9._-]), contain at least one alphanumeric char, and not contain '..'."
+        )
+    return trimmed
+
+
+def validate_procedure_level(level: Any) -> str:
+    """Validate and normalize a canonical TTHC implementation level."""
+    if not isinstance(level, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in level):
+        raise ValueError(f"level must be a string in {PROCEDURE_LEVELS}.")
+    normalized = level.strip().lower()
+    if normalized not in _PROCEDURE_LEVEL_SET:
+        raise ValueError(
+            f"Invalid level '{level}'. Expected one of {', '.join(PROCEDURE_LEVELS)}."
+        )
+    return normalized
+
+
+def extract_procedure_drift_alerts(detail: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Extract structured legal-basis drift alerts from a ``ProcedureDetail`` payload."""
+    raw_bases = detail.get("legal_bases")
+    if not isinstance(raw_bases, Sequence) or isinstance(raw_bases, (str, bytes)):
+        return []
+    alerts: list[dict[str, Any]] = []
+    for basis in raw_bases:
+        if not isinstance(basis, Mapping):
+            continue
+        raw_sev = basis.get("drift_severity")
+        severity = (
+            raw_sev.strip()
+            if isinstance(raw_sev, str) and raw_sev.strip() in _PROCEDURE_DRIFT_SEVERITY_SET
+            else None
+        )
+        if basis.get("drift_alert") is not True and severity is None:
+            continue
+        alerts.append(
+            {
+                "id": basis.get("id"),
+                "doc_number": basis.get("doc_number") or basis.get("raw_code") or "N/A",
+                "title": basis.get("linked_doc_title") or basis.get("title") or "",
+                "doc_uri": basis.get("doc_uri"),
+                "effectiveness_status": basis.get("effectiveness_status"),
+                "is_partially_repealed": bool(basis.get("is_partially_repealed")),
+                "drift_severity": severity,
+                "drift_severity_label": (
+                    PROCEDURE_DRIFT_SEVERITY_LABELS[severity] if severity else "DRIFT ALERT"
+                ),
+                "drift_message": basis.get("drift_message"),
+            }
+        )
+    return alerts
+
+
+def count_unlinked_legal_bases(detail: Mapping[str, Any]) -> int:
+    """Count legal-basis entries that could not be linked to a canonical VBQPPL document."""
+    raw_total = detail.get("legal_basis_count")
+    raw_linked = detail.get("linked_legal_basis_count")
+    total_count = (
+        max(0, raw_total)
+        if isinstance(raw_total, int) and not isinstance(raw_total, bool)
+        else 0
+    )
+    linked_count = (
+        max(0, raw_linked)
+        if isinstance(raw_linked, int) and not isinstance(raw_linked, bool)
+        else 0
+    )
+    counter_gap = max(0, total_count - linked_count)
+
+    raw_bases = detail.get("legal_bases")
+    array_unlinked = 0
+    if isinstance(raw_bases, Sequence) and not isinstance(raw_bases, (str, bytes)):
+        for basis in raw_bases:
+            if not isinstance(basis, Mapping):
+                continue
+            doc_uri = basis.get("doc_uri")
+            if not isinstance(doc_uri, str) or not doc_uri.strip():
+                array_unlinked += 1
+    return max(counter_gap, array_unlinked)
+
+
+def format_procedure_detail_chatter_html(detail: Mapping[str, Any]) -> str:
+    """Render an XSS-safe Odoo Chatter HTML summary for TTHC detail & legal-basis drift alerts."""
+    code = str(detail.get("procedure_code") or detail.get("slug") or "N/A")
+    name = str(detail.get("name") or "Administrative Procedure (TTHC)")
+    agency = str(
+        detail.get("promulgating_agency_name") or detail.get("executing_agencies") or "N/A"
+    )
+    as_of_date = str(detail.get("as_of_date") or "N/A")
+    safe_source_url = sanitize_dvcqg_source_url(detail.get("source_url"))
+    raw_alerts = detail.get("drift_alerts")
+    drift_alerts = (
+        list(raw_alerts)
+        if isinstance(raw_alerts, Sequence) and not isinstance(raw_alerts, (str, bytes))
+        else extract_procedure_drift_alerts(detail)
+    )
+    has_drift = bool(detail.get("has_drift_alert")) or len(drift_alerts) > 0
+    raw_unlinked = detail.get("unlinked_legal_basis_count")
+    unlinked_count = (
+        max(0, raw_unlinked)
+        if isinstance(raw_unlinked, int) and not isinstance(raw_unlinked, bool)
+        else count_unlinked_legal_bases(detail)
+    )
+
+    heading = f"[DOS Legal] TTHC {code} — {name}"
+    meta_lines = [
+        f"Procedure Code: {code}",
+        f"Agency: {agency}",
+        f"Full-Process Online: {'Yes (DVC trực tuyến toàn trình)' if detail.get('is_full_process') else 'No / Partial'}",
+        f"As-of Date: {as_of_date}",
+        f"Legal Bases Linked: {detail.get('linked_legal_basis_count') or 0}/{detail.get('legal_basis_count') or 0}",
+    ]
+    meta_html = "".join(f"<li>{html.escape(line, quote=True)}</li>" for line in meta_lines)
+
+    drift_parts: list[str] = []
+    if has_drift:
+        if drift_alerts:
+            alert_items = "".join(
+                (
+                    f"<li><strong>{html.escape(str(a.get('drift_severity_label') or a.get('drift_severity') or 'DRIFT'), quote=True)}</strong>: "
+                    f"{html.escape(str(a.get('doc_number') or 'N/A'), quote=True)} "
+                    f"({html.escape(str(a.get('title') or ''), quote=True)})"
+                    + (
+                        f" — {html.escape(str(a['drift_message']), quote=True)}"
+                        if a.get("drift_message")
+                        else ""
+                    )
+                    + (
+                        f" [{html.escape(str(a['doc_uri']), quote=True)}]"
+                        if a.get("doc_uri")
+                        else ""
+                    )
+                    + "</li>"
+                )
+                for a in drift_alerts
+                if isinstance(a, Mapping)
+            )
+        else:
+            alert_items = (
+                f"<li>{html.escape('Legal-basis drift detected; verify linked VBQPPL effectiveness before filing.', quote=True)}</li>"
+            )
+        drift_parts.append(
+            f"<p><strong>{html.escape('⚠️ CẢNH BÁO LỆCH CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT ALERT)', quote=True)}</strong></p>"
+            f"<ul>{alert_items}</ul>"
+        )
+    if unlinked_count > 0:
+        unlinked_msg = (
+            f"{unlinked_count} legal basis document(s) not linked to VBQPPL; "
+            "drift could not be verified automatically — please verify manually on https://dichvucong.gov.vn/."
+        )
+        drift_parts.append(
+            f"<p><strong>{html.escape('⚠️ CẢNH BÁO CĂN CỨ CHƯA LIÊN KẾT (UNLINKED LEGAL BASES)', quote=True)}</strong>: "
+            f"{html.escape(unlinked_msg, quote=True)}</p>"
+        )
+    if not drift_parts:
+        drift_parts.append(
+            f"<p>{html.escape(f'No legal-basis drift detected as of {as_of_date}.', quote=True)}</p>"
+        )
+    drift_html = "".join(drift_parts)
+
+    if safe_source_url:
+        escaped_url = html.escape(safe_source_url, quote=True)
+        source_html = (
+            f'<p>Official DVCQG Source: <a href="{escaped_url}" target="_blank" '
+            f'rel="noopener noreferrer">{escaped_url}</a></p>'
+        )
+    else:
+        source_html = (
+            f"<p>{html.escape('Official DVCQG Source: Unverified or unavailable (blocked non-dichvucong.gov.vn URL).', quote=True)}</p>"
+        )
+
+    disclaimer_en = html.escape(PROCEDURE_NON_ADVICE_DISCLAIMER_EN, quote=True)
+    disclaimer_vi = html.escape(PROCEDURE_NON_ADVICE_DISCLAIMER_VI, quote=True)
+    return (
+        f"<p><strong>{html.escape(heading, quote=True)}</strong></p>"
+        f"<ul>{meta_html}</ul>"
+        f"{drift_html}"
+        f"{source_html}"
+        f'<p><small><strong>Disclaimer (EN):</strong> {disclaimer_en}<br/>'
+        f"<strong>Miễn trừ trách nhiệm (VI):</strong> {disclaimer_vi}</small></p>"
+    )
+
+
+def format_procedure_search_chatter_html(
+    result: Mapping[str, Any],
+    *,
+    query: str | None = None,
+) -> str:
+    """Render an XSS-safe Odoo Chatter HTML summary for TTHC search results."""
+    items = result.get("items")
+    item_list = (
+        items
+        if isinstance(items, Sequence) and not isinstance(items, (str, bytes))
+        else []
+    )
+    heading = (
+        f"[DOS Legal] Administrative Procedures (TTHC) Search: {query}"
+        if query
+        else "[DOS Legal] Administrative Procedures (TTHC) Search"
+    )
+    rendered_items: list[str] = []
+    for item in item_list[:10]:
+        if not isinstance(item, Mapping):
+            continue
+        code = str(item.get("procedure_code") or item.get("slug") or "N/A")
+        name = str(item.get("name") or "")
+        drift_badge = " [⚠️ DRIFT ALERT]" if item.get("has_drift_alert") else ""
+        safe_url = sanitize_dvcqg_source_url(item.get("source_url"))
+        label = html.escape(f"{code} — {name}{drift_badge}", quote=True)
+        if safe_url:
+            escaped_url = html.escape(safe_url, quote=True)
+            rendered_items.append(
+                f'<li>{label} — <a href="{escaped_url}" target="_blank" '
+                f'rel="noopener noreferrer">DVCQG</a></li>'
+            )
+        else:
+            rendered_items.append(f"<li>{label}</li>")
+
+    body_html = (
+        f"<ul>{''.join(rendered_items)}</ul>"
+        if rendered_items
+        else "<p>No matching administrative procedures found.</p>"
+    )
+    disclaimer_en = html.escape(PROCEDURE_NON_ADVICE_DISCLAIMER_EN, quote=True)
+    disclaimer_vi = html.escape(PROCEDURE_NON_ADVICE_DISCLAIMER_VI, quote=True)
+    return (
+        f"<p><strong>{html.escape(heading, quote=True)}</strong></p>"
+        f"{body_html}"
         f'<p><small><strong>Disclaimer (EN):</strong> {disclaimer_en}<br/>'
         f"<strong>Miễn trừ trách nhiệm (VI):</strong> {disclaimer_vi}</small></p>"
     )
@@ -2039,6 +2365,166 @@ class OdooDosLawBridge:
             "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
         }
         result["chatter_html"] = format_hs_duty_chatter_html(result)
+        return result
+
+    def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict[str, Any]:
+        """Search Vietnam Administrative Procedures (TTHC) via ``GET /v1/law/procedures``.
+
+        Validates ``q`` (1..200 chars), ``level`` (ministry/province/ward),
+        ``agency_code`` (1..64 chars), ``category`` (1..200 chars), ``full_process`` (bool),
+        ``page`` (1..1000), and ``page_size`` (1..50) BEFORE issuing any HTTP request.
+        Strictly allowlists ``https://dichvucong.gov.vn/`` source URLs and attaches
+        XSS-safe ``chatter_html`` plus bilingual EN/VI non-professional-advice disclaimers.
+        """
+        params: dict[str, Any] = {}
+        normalized_q: str | None = None
+
+        if q is not None:
+            if not isinstance(q, str):
+                raise ValueError(
+                    f"q must be a string of at most {PROCEDURE_QUERY_MAX_LENGTH} characters."
+                )
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in q):
+                raise ValueError("q must not contain ASCII control characters.")
+            trimmed_q = q.strip()
+            if len(trimmed_q) > PROCEDURE_QUERY_MAX_LENGTH:
+                raise ValueError(
+                    f"q must be at most {PROCEDURE_QUERY_MAX_LENGTH} characters after trimming."
+                )
+            if trimmed_q:
+                params["q"] = trimmed_q
+                normalized_q = trimmed_q
+
+        if level is not None:
+            params["level"] = validate_procedure_level(level)
+
+        if agency_code is not None:
+            if not isinstance(agency_code, str) or any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in agency_code
+            ):
+                raise ValueError(
+                    f"agency_code must be a string of length 1..{PROCEDURE_AGENCY_CODE_MAX_LENGTH}."
+                )
+            trimmed_agency = agency_code.strip()
+            if len(trimmed_agency) > PROCEDURE_AGENCY_CODE_MAX_LENGTH:
+                raise ValueError(
+                    f"agency_code must be at most {PROCEDURE_AGENCY_CODE_MAX_LENGTH} characters after trimming."
+                )
+            if trimmed_agency:
+                params["agency_code"] = trimmed_agency
+
+        if category is not None:
+            if not isinstance(category, str) or any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in category
+            ):
+                raise ValueError(
+                    f"category must be a string of length 1..{PROCEDURE_CATEGORY_MAX_LENGTH}."
+                )
+            trimmed_cat = category.strip()
+            if len(trimmed_cat) > PROCEDURE_CATEGORY_MAX_LENGTH:
+                raise ValueError(
+                    f"category must be at most {PROCEDURE_CATEGORY_MAX_LENGTH} characters after trimming."
+                )
+            if trimmed_cat:
+                params["category"] = trimmed_cat
+
+        if full_process is not None:
+            if not isinstance(full_process, bool):
+                raise ValueError("full_process must be a boolean.")
+            params["full_process"] = "true" if full_process else "false"
+
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1 or page > 1000:
+            raise ValueError("page must be an integer between 1 and 1000.")
+        if (
+            isinstance(page_size, bool)
+            or not isinstance(page_size, int)
+            or page_size < 1
+            or page_size > 50
+        ):
+            raise ValueError("page_size must be an integer between 1 and 50.")
+        params["page"] = page
+        params["page_size"] = page_size
+
+        data = self._request_json("GET", "/procedures", query_params=params)
+        raw_items = data.get("items")
+        sanitized_items: list[dict[str, Any]] = []
+        if isinstance(raw_items, Sequence) and not isinstance(raw_items, (str, bytes)):
+            for item in raw_items:
+                if not isinstance(item, Mapping):
+                    continue
+                safe_url = sanitize_dvcqg_source_url(item.get("source_url"))
+                sanitized_items.append(
+                    {
+                        **item,
+                        "source_url": safe_url,
+                        "source_url_verified": safe_url is not None,
+                    }
+                )
+
+        result: dict[str, Any] = {
+            **data,
+            "items": sanitized_items,
+            "has_any_drift_alert": any(bool(i.get("has_drift_alert")) for i in sanitized_items),
+            "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+        }
+        result["chatter_html"] = format_procedure_search_chatter_html(
+            result, query=normalized_q
+        )
+        return result
+
+    def get_procedure_detail(
+        self,
+        code_or_slug: str,
+        *,
+        as_of_date: str | date | None = None,
+    ) -> dict[str, Any]:
+        """Fetch full Administrative Procedure (TTHC) detail & legal-basis drift alerts.
+
+        Calls ``GET /v1/law/procedures/{codeOrSlug}`` after validating
+        ``ProcedureCodeOrSlug`` and optional ``as_of_date`` (YYYY-MM-DD). Enforces
+        the ``https://dichvucong.gov.vn/`` allowlist, extracts structured
+        ``drift_alerts``, renders XSS-safe ``chatter_html``, and attaches bilingual
+        EN/VI non-professional-advice disclaimers.
+        """
+        normalized_code = validate_procedure_code_or_slug(code_or_slug)
+        params: dict[str, Any] = {}
+        if as_of_date is not None:
+            params["as_of_date"] = _parse_iso_date(
+                as_of_date, field_name="as_of_date"
+            ).isoformat()
+
+        encoded_code = urllib.parse.quote(normalized_code, safe="")
+        data = self._request_json(
+            "GET",
+            f"/procedures/{encoded_code}",
+            query_params=params or None,
+        )
+        safe_url = sanitize_dvcqg_source_url(data.get("source_url"))
+        drift_alerts = extract_procedure_drift_alerts(data)
+        has_drift = bool(data.get("has_drift_alert")) or len(drift_alerts) > 0
+        unlinked_count = count_unlinked_legal_bases(data)
+        result: dict[str, Any] = {
+            **data,
+            "source_url": safe_url,
+            "source_url_verified": safe_url is not None,
+            "has_drift_alert": has_drift,
+            "drift_alert_count": len(drift_alerts),
+            "drift_alerts": drift_alerts,
+            "unlinked_legal_basis_count": unlinked_count,
+            "human_review_required": has_drift or unlinked_count > 0,
+            "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+        }
+        result["chatter_html"] = format_procedure_detail_chatter_html(result)
         return result
 
     def enrich_webhook_for_chatter(

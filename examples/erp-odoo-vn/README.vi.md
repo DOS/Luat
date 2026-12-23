@@ -23,6 +23,7 @@ Bộ khởi đầu **không phụ thuộc thư viện bên thứ ba** (Python 3.
 | Bổ sung Án lệ TANDTC trên Chatter | `GET /v1/law/case-law` | Chỉ chấp nhận đường dẫn cổng chính thức `https://anle.toaan.gov.vn/` và bảo toàn trạng thái hiệu lực `status` (`active`, `superseded`, `revoked`), cảnh báo rõ nếu án lệ đã bị thay thế hoặc bãi bỏ. |
 | Tra cứu danh mục pháp luật (`q` + `degraded`) | `GET /v1/law/catalog` | Tự động cắt khoảng trắng `q`, bỏ qua chuỗi chỉ có khoảng trắng, ném `ValueError` trước khi gọi HTTP nếu `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), đánh dấu rõ VBHN chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`), và truyền `degraded: True` kèm `degraded_warning`, `Cache-Control: no-store`, cùng banner Chatter chống XSS (`format_catalog_chatter_html`). |
 | Tra cứu mã HS & tính thuế XNK / FTA | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Kiểm tra chặt trước khi gọi HTTP đối với mã HS 2/4/6/8 chữ số (`normalize_hs_code`), 21 biểu thuế/FTA chuẩn (`validate_hs_regime`), trị giá CIF dương (`<= 1e15`), và bắt buộc `exchange_rate_vnd` khi `USD`. Xuất HTML Chatter chống XSS (`format_hs_duty_chatter_html`) kèm lưu ý miễn trừ trách nhiệm song ngữ EN/VI. |
+| Tra cứu Thủ tục hành chính (TTHC) & Cảnh báo lệch căn cứ pháp lý | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Kiểm tra chặt trước khi gọi HTTP đối với `ProcedureCodeOrSlug` (`validate_procedure_code_or_slug`), chỉ chấp nhận URL cổng `https://dichvucong.gov.vn/` (`sanitize_dvcqg_source_url`), trích xuất cảnh báo lệch căn cứ pháp lý (`extract_procedure_drift_alerts`), xuất HTML Chatter chống XSS (`format_procedure_detail_chatter_html`, `format_procedure_search_chatter_html`) kèm miễn trừ trách nhiệm song ngữ EN/VI. |
 
 ## Khởi chạy nhanh (Python độc lập)
 
@@ -68,9 +69,15 @@ duty = bridge.calculate_hs_tariff(
     regime="EVFTA",
 )
 print(duty["landed_cost_vnd"], duty["disclaimer"]["vi"])
+
+# 5. Tra cứu Thủ tục hành chính (TTHC) & cảnh báo lệch căn cứ pháp lý
+tthc_matches = bridge.search_procedures(q="đăng ký doanh nghiệp", level="province", full_process=True)
+tthc_detail = bridge.get_procedure_detail("1.001532", as_of_date="2026-07-01")
+if tthc_detail["has_drift_alert"]:
+    print(tthc_detail["drift_alerts"], tthc_detail["disclaimer"]["vi"])
 ```
 
-> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan với cơ quan Hải quan Việt Nam hoặc đại lý hải quan có giấy phép trước khi khai báo.
+> **Lưu ý miễn trừ trách nhiệm:** Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O), trị giá hải quan và thông tin Thủ tục hành chính (TTHC) trực tiếp trên `https://dichvucong.gov.vn/`, với cơ quan Hải quan Việt Nam hoặc chuyên gia có giấy phép trước khi nộp hồ sơ.
 
 ## Cơ chế bảo mật
 
