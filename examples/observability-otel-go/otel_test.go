@@ -344,7 +344,7 @@ func TestWebhookDeliveryCorrelation(t *testing.T) {
 	}
 }
 
-func TestClassifyRequest_All29RESTOpsAndMCP(t *testing.T) {
+func TestClassifyRequest_All37RESTOpsAndMCP(t *testing.T) {
 	cases := []struct {
 		method  string
 		path    string
@@ -381,6 +381,14 @@ func TestClassifyRequest_All29RESTOpsAndMCP(t *testing.T) {
 		{"POST", "/v1/law/risk/corrections", "rest", "createBusinessRiskCorrection", "/v1/law/risk/corrections"},
 		{"GET", "/v1/law/case-law", "rest", "searchCaseLawPrecedents", "/v1/law/case-law"},
 		{"GET", "/v1/law/case-law/an-le-so-01-2016-al", "rest", "getCaseLawPrecedent", "/v1/law/case-law/{slug}"},
+		{"GET", "/v1/law/templates", "rest", "listTemplates", "/v1/law/templates"},
+		{"GET", "/v1/law/templates/proc:12345", "rest", "getTemplateById", "/v1/law/templates/{id}"},
+		{"GET", "/v1/law/templates/curated:hdld-01/docx", "rest", "downloadTemplateDocx", "/v1/law/templates/{id}/docx"},
+		{"GET", "/v1/law/hs-codes", "rest", "searchHsCodes", "/v1/law/hs-codes"},
+		{"GET", "/v1/law/hs-codes/09011110", "rest", "getHsCodeDetail", "/v1/law/hs-codes/{code}"},
+		{"POST", "/v1/law/hs-codes/calculate", "rest", "calculateHsTariff", "/v1/law/hs-codes/calculate"},
+		{"GET", "/v1/law/procedures", "rest", "searchProcedures", "/v1/law/procedures"},
+		{"GET", "/v1/law/procedures/1.001234", "rest", "getProcedure", "/v1/law/procedures/{codeOrSlug}"},
 		{"POST", "/mcp/law", "mcp", "mcpJsonRpc", "/mcp/law"},
 	}
 
@@ -534,5 +542,113 @@ func TestRecordEvidenceOutcomeAndFlushRetryPreservesSpans(t *testing.T) {
 	}
 	if strings.Contains(metricBody, `"dos.law.client.requests"`) || strings.Contains(metricBody, `"dos.law.client.duration"`) {
 		t.Fatalf("RecordEvidenceOutcome must not double-count dos.law.client.requests or pollute dos.law.client.duration: %s", metricBody)
+	}
+}
+
+func TestHsProcedureTemplateOutcomesAndRedaction(t *testing.T) {
+	var (
+		mu         sync.Mutex
+		traceBody  string
+		metricBody string
+	)
+	mockCollector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/traces":
+			traceBody = string(body)
+		case "/v1/metrics":
+			metricBody = string(body)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer mockCollector.Close()
+
+	exporter, err := NewExporter(Config{
+		Endpoint:    mockCollector.URL,
+		ServiceName: "domain-outcomes-test",
+	})
+	if err != nil {
+		t.Fatalf("NewExporter failed: %v", err)
+	}
+
+	// Verify HS/TTHC/Template PII keys are dropped by SanitizeAttributes.
+	sanitized := exporter.SanitizeAttributes(map[string]any{
+		"cif_value":               "250000000",
+		"applicant_name":          "Nguyen Van A",
+		"dossier_payload":         "raw-dossier-bytes",
+		"template_body":           "filled-contract-body",
+		"dos.law.cif_value":       "250000000",
+		"dos.law.applicant_name":  "Nguyen Van A",
+		"dos.law.hs.regime":       "EVFTA",
+		"dos.law.procedure.level": "ministry",
+	})
+	for _, blocked := range []string{"cif_value", "applicant_name", "dossier_payload", "template_body", "dos.law.cif_value", "dos.law.applicant_name"} {
+		if _, exists := sanitized[blocked]; exists {
+			t.Fatalf("expected forbidden domain PII attribute %q to be dropped", blocked)
+		}
+	}
+
+	// Record HS, Procedure, and Template outcomes (including high-cardinality / invalid inputs).
+	exporter.RecordHsTariffOutcome(context.Background(), "calculateHsTariff", "09011110", "EVFTA", "EUR.1", 8)
+	exporter.RecordHsTariffOutcome(context.Background(), "get_hs_tariff", "0101234567", "INVALID_REGIME", "Form D mst=0101234567", 99)
+	exporter.RecordProcedureOutcome(context.Background(), "getProcedure", "1.001234", "ministry", true, true, "expired")
+	exporter.RecordProcedureOutcome(context.Background(), "search_procedures", "2.004567", "invalid-level", false, false, "bogus")
+	exporter.RecordTemplateOutcome(context.Background(), "downloadTemplateDocx", "curated_contract", "valid", "docx")
+	exporter.RecordTemplateOutcome(context.Background(), "get_template", "procedure_attachment", "expired", "pdf")
+
+	if err := exporter.Flush(context.Background()); err != nil {
+		t.Fatalf("Flush failed: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, expected := range []string{
+		`"dos.law.hs.code"`,
+		`"09011110"`,
+		`"dos.law.hs.regime"`,
+		`"EVFTA"`,
+		`"dos.law.hs.co_form"`,
+		`"EUR.1"`,
+		`"dos.law.procedure.code"`,
+		`"1.001234"`,
+		`"dos.law.procedure.level"`,
+		`"ministry"`,
+		`"dos.law.procedure.drift_alert"`,
+		`"dos.law.procedure.drift_severity"`,
+		`"expired"`,
+		`"dos.law.template.source_type"`,
+		`"curated_contract"`,
+		`"dos.law.template.effectiveness_status"`,
+		`"dos.law.template.file_type"`,
+		`"docx"`,
+	} {
+		if !strings.Contains(traceBody, expected) {
+			t.Fatalf("expected %s in trace payload: %s", expected, traceBody)
+		}
+	}
+	for _, forbidden := range []string{"0101234567", "INVALID_REGIME", "invalid-level", "bogus"} {
+		if strings.Contains(traceBody, forbidden) || strings.Contains(metricBody, forbidden) {
+			t.Fatalf("unexpected unvalidated or PII value %q leaked into OTLP output", forbidden)
+		}
+	}
+	for _, expectedMetric := range []string{
+		`"dos.law.client.hs_tariff"`,
+		`"dos.law.client.procedure"`,
+		`"dos.law.client.template"`,
+		`"dos.law.hs.regime"`,
+		`"dos.law.procedure.drift_alert"`,
+		`"dos.law.template.source_type"`,
+	} {
+		if !strings.Contains(metricBody, expectedMetric) {
+			t.Fatalf("expected %s in metrics payload: %s", expectedMetric, metricBody)
+		}
+	}
+	// High-cardinality dos.law.hs.code and dos.law.procedure.code must NOT appear in Prometheus metrics.
+	for _, spanOnly := range []string{`"dos.law.hs.code"`, `"dos.law.procedure.code"`, `"09011110"`, `"1.001234"`} {
+		if strings.Contains(metricBody, spanOnly) {
+			t.Fatalf("high-cardinality span-only attribute %s leaked into metrics payload: %s", spanOnly, metricBody)
+		}
 	}
 }

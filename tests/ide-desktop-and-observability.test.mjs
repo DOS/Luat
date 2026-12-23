@@ -145,6 +145,16 @@ describe("Wave v0.18.0 IDE/Desktop & OpenTelemetry Starters hygiene & security p
           content.includes("https://api.dos.ai/mcp/law"),
         `${doc.path} must document canonical REST and MCP endpoints`
       );
+      for (const semPrefix of ["dos.law.hs.", "dos.law.procedure.", "dos.law.template."]) {
+        assert.ok(
+          content.includes(semPrefix),
+          `${doc.path} must document ${semPrefix}* semantic attributes`
+        );
+      }
+      assert.ok(
+        content.includes("37") && content.includes("22"),
+        `${doc.path} must document 37 REST operations and 22 MCP tools`
+      );
     }
   });
 
@@ -368,6 +378,12 @@ describe("Wave v0.18.0 IDE/Desktop & OpenTelemetry Starters hygiene & security p
           combined.includes("dos.law."),
           `${starter.dir} must emit canonical dos.law.* semantic attributes`
         );
+        for (const semPrefix of ["dos.law.hs.", "dos.law.procedure.", "dos.law.template."]) {
+          assert.ok(
+            combined.includes(semPrefix),
+            `${starter.dir} must emit ${semPrefix}* semantic attributes`
+          );
+        }
       }
     }
   });

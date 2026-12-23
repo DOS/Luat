@@ -1,12 +1,12 @@
 # Production Observability, OpenTelemetry & SLO Guide
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/observability.md)
-> **Zero-Dependency Go OTel Starter:** [`examples/observability-otel-go/`](../examples/observability-otel-go/README.md)
+> **Zero-Dependency OTel Starters:** [Go](../examples/observability-otel-go/README.md) · [TypeScript / Node.js](../examples/observability-otel-ts/README.md) · [Python](../examples/observability-otel-python/README.md)
 
 This guide defines the canonical **OpenTelemetry (`dos.law.*`) semantic conventions**, **privacy & secret redaction controls**, **production SLOs**, **PromQL alerting rules**, and **collector pipeline architecture** for applications integrating with the DOS Legal Core API:
 
-- **REST v1 Gateway:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`) — **32 operations**
-- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **20 tools**
+- **REST v1 Gateway:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`) — **37 operations**
+- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **22 tools**
 - **Legal Watch Webhooks:** HMAC-SHA256 signed `POST` deliveries with `X-DOS-Legal-Delivery-Id` idempotency correlation — **7 event types**
 
 ---
@@ -46,10 +46,22 @@ Keep metric label cardinality strictly bounded. Never place raw document slugs, 
 | `dos.law.request_id` | `string` | Yes | **No** | Server response `X-Request-Id` header (high cardinality — spans/logs only) |
 | `dos.law.delivery_id` | `string` | Yes | **No** | Validated UUID from `X-DOS-Legal-Delivery-Id` (high cardinality — spans/logs only) |
 | `dos.law.ratelimit.remaining` | `int` | Yes | **No** | Parsed integer from `X-RateLimit-Remaining` |
+| `dos.law.hs.code` | `string` | Yes | **No** | Validated 2/4/6/8-digit Vietnam HS code (`^[0-9]{2,8}$`; high cardinality — spans only) |
+| `dos.law.hs.level` | `int` | Yes | Yes | HS hierarchy depth (`2`, `4`, `6`, `8`) |
+| `dos.law.hs.regime` | `string` | Yes | Yes | Canonical 21 tariff regimes (`MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`, `ATIGA`, `EVFTA`, `CPTPP`, `RCEP`, etc.) |
+| `dos.law.hs.co_form` | `string` | Yes | **No** | Preferential C/O certificate form (e.g. `Form D`, `EUR.1`, `CPTPP`; spans only) |
+| `dos.law.procedure.code` | `string` | Yes | **No** | Official DVCQG TTHC procedure code (e.g. `1.001234`; high cardinality — spans only) |
+| `dos.law.procedure.level` | `string` | Yes | Yes | Administrative implementation level (`ministry`, `province`, `ward`) |
+| `dos.law.procedure.full_process` | `bool` | Yes | Yes | `true` when full-process online public service (*dịch vụ công trực tuyến toàn trình*) |
+| `dos.law.procedure.drift_alert` | `bool` | Yes | Yes | `true` when linked VBQPPL legal bases have a point-in-time drift alert |
+| `dos.law.procedure.drift_severity` | `string` | Yes | Yes | `expired`, `partially_repealed`, `amended`, `not_yet_effective` |
+| `dos.law.template.source_type` | `string` | Yes | Yes | `procedure_attachment`, `statutory_appendix`, `curated_contract` |
+| `dos.law.template.effectiveness_status` | `string` | Yes | Yes | `valid`, `amended`, `expired`, `not_yet_effective`, `unknown` |
+| `dos.law.template.file_type` | `string` | Yes | Yes | `docx`, `doc`, `pdf`, `html` |
 
-### 1.3 Canonical Mapping for All 29 REST v1 Operations
+### 1.3 Canonical Mapping for All 37 REST v1 Operations
 
-All 29 routes in [`docs/openapi-v1.yaml`](./openapi-v1.yaml) map to a deterministic `dos.law.operation` and low-cardinality `http.route`:
+All 37 routes in [`docs/openapi-v1.yaml`](./openapi-v1.yaml) map to a deterministic `dos.law.operation` and low-cardinality `http.route`:
 
 | # | Method | Parameterized `http.route` | `dos.law.operation` | Latency Class |
 |---|---|---|---|---|
@@ -82,8 +94,16 @@ All 29 routes in [`docs/openapi-v1.yaml`](./openapi-v1.yaml) map to a determinis
 | 27 | `POST` | `/v1/law/risk/corrections` | `createBusinessRiskCorrection` | Tenant Write |
 | 28 | `GET` | `/v1/law/case-law` | `searchCaseLawPrecedents` | Retrieval |
 | 29 | `GET` | `/v1/law/case-law/{slug}` | `getCaseLawPrecedent` | Point Read |
+| 30 | `GET` | `/v1/law/templates` | `listTemplates` | Retrieval |
+| 31 | `GET` | `/v1/law/templates/{id}` | `getTemplateById` | Point Read |
+| 32 | `GET` | `/v1/law/templates/{id}/docx` | `downloadTemplateDocx` | Point Read |
+| 33 | `GET` | `/v1/law/hs-codes` | `searchHsCodes` | Retrieval |
+| 34 | `GET` | `/v1/law/hs-codes/{code}` | `getHsCodeDetail` | Point Read |
+| 35 | `POST` | `/v1/law/hs-codes/calculate` | `calculateHsTariff` | Retrieval |
+| 36 | `GET` | `/v1/law/procedures` | `searchProcedures` | Retrieval |
+| 37 | `GET` | `/v1/law/procedures/{codeOrSlug}` | `getProcedure` | Point Read |
 
-### 1.4 Canonical Mapping for All 16 MCP Tools (`MCP 2025-03-26`)
+### 1.4 Canonical Mapping for All 22 MCP Tools (`MCP 2025-03-26`)
 
 For Streamable HTTP JSON-RPC calls to `POST https://api.dos.ai/mcp/law`, set `dos.law.surface = "mcp"`, `http.route = "/mcp/law"`, and record the JSON-RPC `tools/call` tool name as `dos.law.operation`:
 
@@ -103,8 +123,14 @@ For Streamable HTTP JSON-RPC calls to `POST https://api.dos.ai/mcp/law`, set `do
 | 12 | `assess_regulatory_impact` | Paid (`law:read`) | `dos.law.outcome` (`human_review_required` always `true`) |
 | 13 | `search_precedents` | Free Read | `dos.law.outcome` |
 | 14 | `get_precedent` | Free Read | `dos.law.outcome` |
-| 15 | `check_business_risk` | Paid (`law:risk:read`) | `dos.law.outcome` (never log `tax_code`) |
-| 16 | `check_invoice_vendor_risk` | Paid (`law:risk:read`) | `dos.law.gate.blocked`, `dos.law.error.code` (never log `tax_code`) |
+| 15 | `search_templates` | Free Read | `dos.law.template.source_type`, `dos.law.outcome` |
+| 16 | `get_template` | Free Read | `dos.law.template.source_type`, `dos.law.template.effectiveness_status`, `dos.law.template.file_type` |
+| 17 | `check_business_risk` | Paid (`law:risk:read`) | `dos.law.outcome` (never log `tax_code`) |
+| 18 | `check_invoice_vendor_risk` | Paid (`law:risk:read`) | `dos.law.gate.blocked`, `dos.law.error.code` (never log `tax_code`) |
+| 19 | `search_hs_codes` | Free Read | `dos.law.hs.regime`, `dos.law.hs.level` |
+| 20 | `get_hs_tariff` | Free Read | `dos.law.hs.code`, `dos.law.hs.regime`, `dos.law.hs.co_form` |
+| 21 | `search_procedures` | Free Read | `dos.law.procedure.level`, `dos.law.procedure.full_process` |
+| 22 | `get_procedure` | Free Read | `dos.law.procedure.code`, `dos.law.procedure.level`, `dos.law.procedure.drift_alert`, `dos.law.procedure.drift_severity` |
 
 ### 1.5 Legal Watch Webhooks & `X-DOS-Legal-Delivery-Id` Trace Correlation
 
@@ -126,8 +152,8 @@ Telemetry pipelines often retain traces and metrics for 30–90 days across shar
 - [ ] **Never export API keys (`dos_sk_*`)**: Strip `Authorization`, `Cookie`, and `X-Api-Key` headers unconditionally; scrub any string matching `dos_sk_[A-Za-z0-9_-]+` or `Bearer <token>` before export.
 - [ ] **Never export webhook secrets or signatures**: Never record `DOS_WEBHOOK_SECRET`, `DOS_LEGAL_WEBHOOK_SECRET`, `signing_secret_once` (returned once by `subscribe_changes`), or `X-DOS-Legal-Signature` (`v1=<64-hex>`) in spans, metrics, or error messages.
 - [ ] **Never export Vietnamese taxpayer PII**: Never record `tax_code` (10-digit enterprise MST, `10-3` branch MST, or 12-digit CCCD household HKD), taxpayer legal names, invoice amounts, or counterparty details in span attributes, URL query parameters, or metric labels.
-- [ ] **Never export raw contract text or legal claim payloads**: Never export `claim_text`, user prompt bodies, raw contract clauses, or unredacted HTTP request/response bodies. Record only low-cardinality outcomes (`dos.law.citation.verdict`, `dos.law.answer_mode`).
-- [ ] **Never export query strings or unparameterized URL paths**: Always export parameterized `http.route` templates (`/v1/law/wiki/topics/{slug}`) and drop `url.query` at both client and collector layers.
+- [ ] **Never export raw contract text, HS CIF values, TTHC applicant PII, or `.docx` template payloads**: Never export `claim_text`, user prompt bodies, raw contract clauses, HS customs `cif_value`/`landed_cost_vnd`, TTHC `applicant_name`/`dossier_payload`, or filled `template_body` payloads. Record only low-cardinality outcomes (`dos.law.citation.verdict`, `dos.law.hs.regime`, `dos.law.procedure.drift_severity`, `dos.law.template.effectiveness_status`).
+- [ ] **Never export query strings or unparameterized URL paths**: Always export parameterized `http.route` templates (`/v1/law/wiki/topics/{slug}`, `/v1/law/templates/{id}/docx`, `/v1/law/hs-codes/{code}`, `/v1/law/procedures/{codeOrSlug}`) and drop `url.query` at both client and collector layers.
 - [ ] **Never use internal organization identifiers as metric labels**: Organization binding is strictly server-side from the verified API key or `DOS.Me` token; never inject organization IDs into high-cardinality Prometheus series.
 - [ ] **Enforce HTTPS/loopback SSRF guard on OTLP endpoints**: Allow plaintext `http://` only for loopback sidecars (`127.0.0.1`, `localhost`, `::1`); require `https://` for remote collectors and block link-local / unspecified IP literals (`169.254.169.254`, `fe80::/10`, `0.0.0.0`, `::`) as well as known cloud metadata hostnames (`metadata.google.internal`, `metadata.goog`, `metadata.azure.internal`).
 
@@ -140,11 +166,13 @@ Telemetry pipelines often retain traces and metrics for 30–90 days across shar
 | SLO Domain | Metric Basis | Recommended Target | Window |
 |---|---|---|---|
 | **API Availability (Non-4xx Client Errors)** | `dos_law_client_requests_total` excluding `400`/`404` | `99.9%` success (`2xx`) | 30d rolling |
-| **Point Read p95 Latency** (`getArticle`, `getLawAsOf`, `browseCatalog`, `getCaseLawPrecedent`) | `dos_law_client_duration_milliseconds_bucket` | `<= 400 ms` | 5m / 30d |
-| **Hybrid Retrieval & Verification p95 Latency** (`searchLaws`, `verifyCitation`, `compareVersions`) | `dos_law_client_duration_milliseconds_bucket` | `<= 1,500 ms` | 5m / 30d |
+| **Point Read p95 Latency** (`getArticle`, `getLawAsOf`, `browseCatalog`, `getCaseLawPrecedent`, `getTemplateById`, `downloadTemplateDocx`, `getHsCodeDetail`, `getProcedure`) | `dos_law_client_duration_milliseconds_bucket` | `<= 400 ms` | 5m / 30d |
+| **Hybrid Retrieval, HS Tariff & Verification p95 Latency** (`searchLaws`, `verifyCitation`, `compareVersions`, `listTemplates`, `searchHsCodes`, `calculateHsTariff`, `searchProcedures`) | `dos_law_client_duration_milliseconds_bucket` | `<= 1,500 ms` | 5m / 30d |
 | **Compliance & Risk Lookup p95 Latency** (`checkObligations`, `assessRegulatoryImpact`, `checkBusinessRisk`, `checkInvoiceVendorRisk`) | `dos_law_client_duration_milliseconds_bucket` | `<= 2,500 ms` | 5m / 30d |
 | **Citation Verification Fail-Closed Rate** | `dos_law_client_evidence_total` (`dos.law.citation.verdict` in `{not_found, expired, contradicted}`) | `< 5%` baseline; alert on spike | 15m |
 | **`insufficient_evidence` Rate** | `dos_law_client_evidence_total` (`dos.law.confidence="insufficient_evidence"`) | `< 10%` of retrieval traffic | 15m |
+| **TTHC Legal-Basis Drift Alert Rate** | `dos_law_client_procedure_total` (`dos.law.procedure.drift_alert="true"`, `dos.law.procedure.drift_severity` in `{expired, partially_repealed}`) | Alert on spike (`> 10%` of TTHC lookups) | 15m |
+| **Expired Legal Template Rate** | `dos_law_client_template_total` (`dos.law.template.effectiveness_status="expired"`) | `< 5%` of template fetches | 15m |
 | **Webhook Signature & Replay Integrity** | `dos.law.webhook.outcome` in `{signature_invalid, replay_expired, replay_duplicate}` | `< 1%` of webhook deliveries | 10m |
 
 ### 3.2 Ready-to-Use PromQL Alerting Rules
@@ -214,13 +242,13 @@ groups:
           summary: "Elevated Legal Watch webhook duplicate deliveries"
           description: "High rate of duplicate X-DOS-Legal-Delivery-Id events detected. Confirm downstream handler returns 2xx promptly before retry timeouts."
 
-      # 5. p95 latency budget breach (Retrieval & Verification > 1500ms)
+      # 5. p95 latency budget breach (Retrieval, HS Tariff, TTHC & Templates > 1500ms)
       - alert: DosLawRetrievalP95LatencyBreach
         expr: |
           histogram_quantile(
             0.95,
             sum by (le, dos_law_operation) (
-              rate(dos_law_client_duration_milliseconds_bucket{dos_law_operation=~"searchLaws|verifyCitation|compareVersions|getRelatedLaws|getRecentChanges|getWikiTopic|searchCaseLawPrecedents"}[5m])
+              rate(dos_law_client_duration_milliseconds_bucket{dos_law_operation=~"searchLaws|verifyCitation|compareVersions|getRelatedLaws|getRecentChanges|getWikiTopic|searchCaseLawPrecedents|listTemplates|searchHsCodes|calculateHsTariff|searchProcedures"}[5m])
             )
           ) > 1500
         for: 10m
@@ -261,6 +289,38 @@ groups:
         annotations:
           summary: "DOS Legal API returning HTTP {{ $labels.http_response_status_code }}"
           description: "Check credit wallet balance (402), rate-limit backoff headers (429 Retry-After), or transient gateway availability (503)."
+
+      # 8. TTHC Administrative Procedure legal-basis drift alert spike
+      - alert: DosLawProcedureDriftAlertSpike
+        expr: |
+          (
+            sum(rate(dos_law_client_procedure_total{dos_law_procedure_drift_alert="true",dos_law_procedure_drift_severity=~"expired|partially_repealed"}[15m]))
+            /
+            clamp_min(sum(rate(dos_law_client_procedure_total[15m])), 0.01)
+          ) > 0.10
+        for: 10m
+        labels:
+          severity: warning
+          domain: legal-procedures
+        annotations:
+          summary: "DOS Legal TTHC legal-basis drift alert rate exceeded 10%"
+          description: "Over 10% of Administrative Procedure (TTHC) lookups flagged expired or partially_repealed linked VBQPPL legal bases. Review DVCQG updates and notify compliance owners."
+
+      # 9. Expired Legal Template / Curated Contract lookup spike
+      - alert: DosLawTemplateExpiredSpike
+        expr: |
+          (
+            sum(rate(dos_law_client_template_total{dos_law_template_effectiveness_status="expired"}[15m]))
+            /
+            clamp_min(sum(rate(dos_law_client_template_total[15m])), 0.01)
+          ) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          domain: legal-templates
+        annotations:
+          summary: "DOS Legal expired template fetch ratio exceeded 5%"
+          description: "More than 5% of legal template fetches returned effectiveness_status=expired. Check downstream workflows referencing superseded form codes."
 ```
 
 ---

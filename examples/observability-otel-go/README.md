@@ -14,8 +14,8 @@ It provides a drop-in `http.RoundTripper` that injects W3C `traceparent` headers
 | File | Purpose |
 |---|---|
 | [`go.mod`](./go.mod) | Zero third-party Go modules (`go 1.22`, local `replace` to `../../sdks/go`) |
-| [`otel.go`](./otel.go) | `ValidateOTLPEndpoint` (HTTPS/loopback SSRF guard), W3C `traceparent` propagation, `ExtractWebhookTraceContext` (`X-DOS-Legal-Delivery-Id` correlation), all 29 REST + MCP route classification, strict secret/PII redaction, and thread-safe OTLP/HTTP JSON `/v1/traces` & `/v1/metrics` exporter |
-| [`otel_test.go`](./otel_test.go) | 100% offline `httptest.Server` & `-race` test suite verifying `traceparent` propagation, OTLP JSON export, secret/PII redaction, SSRF guard, webhook correlation, all 29 REST routes, and concurrency safety |
+| [`otel.go`](./otel.go) | `ValidateOTLPEndpoint` (HTTPS/loopback SSRF guard), W3C `traceparent` propagation, `ExtractWebhookTraceContext` (`X-DOS-Legal-Delivery-Id` correlation), all 37 REST + 22 MCP route & operation classification, `dos.law.hs.*` / `dos.law.procedure.*` / `dos.law.template.*` outcome recorders, strict secret/PII redaction, and thread-safe OTLP/HTTP JSON `/v1/traces` & `/v1/metrics` exporter |
+| [`otel_test.go`](./otel_test.go) | 100% offline `httptest.Server` & `-race` test suite verifying `traceparent` propagation, OTLP JSON export, secret/PII redaction, SSRF guard, webhook correlation, all 37 REST routes, HS/TTHC/Template domain outcomes, and concurrency safety |
 | [`otel-collector-config.yaml`](./otel-collector-config.yaml) | Reference OpenTelemetry Collector pipeline with loopback-only OTLP receiver, defense-in-depth attribute redaction processor, Prometheus exporter for PromQL SLO alerts, and HTTPS OTLP trace forwarding |
 
 ## Wiring with `doslaw.NewClient`

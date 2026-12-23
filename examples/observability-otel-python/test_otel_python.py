@@ -28,6 +28,7 @@ from otel_law_wrapper import (  # noqa: E402
     OtelDosLawWrapper,
     OtlpHttpJsonExporter,
     SsrfGuardError,
+    _infer_operation,
     create_child_trace_context,
     parse_traceparent,
     redact_headers,
@@ -134,6 +135,78 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                     },
                 )
                 return
+            if self.path.startswith("/v1/law/templates/proc:12345"):
+                self._send_json(
+                    200,
+                    {
+                        "id": "proc:12345",
+                        "form_code": "M-01",
+                        "source_type": "procedure_attachment",
+                        "effectiveness_status": "valid",
+                        "file_type": "docx",
+                        "template_body": "Confidential filled party name Nguyen Van A",
+                    },
+                )
+                return
+            if self.path.startswith("/v1/law/templates"):
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "curated:hdld-01",
+                                "source_type": "curated_contract",
+                                "effectiveness_status": "valid",
+                                "file_type": "docx",
+                            }
+                        ],
+                        "total": 1,
+                    },
+                )
+                return
+            if self.path.startswith("/v1/law/hs-codes/09011110"):
+                self._send_json(
+                    200,
+                    {
+                        "hs_code": "09011110",
+                        "level": 8,
+                        "regime": "EVFTA",
+                        "co_form": "EUR.1",
+                        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                    },
+                )
+                return
+            if self.path.startswith("/v1/law/hs-codes"):
+                self._send_json(
+                    200,
+                    {
+                        "items": [{"hs_code": "09011110", "level": 8}],
+                        "total": 1,
+                    },
+                )
+                return
+            if self.path.startswith("/v1/law/procedures/1.001234"):
+                self._send_json(
+                    200,
+                    {
+                        "procedure_code": "1.001234",
+                        "is_ministry": True,
+                        "is_full_process": True,
+                        "has_drift_alert": True,
+                        "applicant_name": "Nguyen Van A",
+                        "legal_bases": [{"drift_severity": "expired"}],
+                    },
+                )
+                return
+            if self.path.startswith("/v1/law/procedures"):
+                self._send_json(
+                    200,
+                    {
+                        "items": [{"procedure_code": "1.001234", "has_drift_alert": True}],
+                        "total": 1,
+                    },
+                )
+                return
             if self.path == "/v1/law/redirect-ssrf":
                 self.send_response(302)
                 self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
@@ -200,6 +273,22 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                         "confidence": "high",
                         "citation_exists": True,
                         "effective_on_date": True,
+                    },
+                )
+                return
+
+            if self.path == "/v1/law/hs-codes/calculate":
+                self._send_json(
+                    200,
+                    {
+                        "hs_code": body.get("hs_code", "09011110"),
+                        "level": 8,
+                        "regime": body.get("regime", "EVFTA"),
+                        "co_form": "EUR.1",
+                        "cif_value": body.get("cif_value", 250_000_000),
+                        "cif_value_vnd": 250_000_000,
+                        "landed_cost_vnd": 275_000_000,
+                        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
                     },
                 )
                 return
@@ -833,6 +922,84 @@ class TestOtelPythonStarter(unittest.TestCase):
         source = example_path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(example_path))
         self.assertIsInstance(tree, ast.Module)
+
+    def test_hs_procedure_template_semantics_37_rest_routes_and_redaction(self) -> None:
+        # 1. Verify all 8 newly added REST routes (total 37 REST ops) infer canonical operation names
+        for method, path, expected in [
+            ("GET", "/v1/law/templates", "list_templates"),
+            ("GET", "/v1/law/templates/proc:12345", "get_template_by_id"),
+            ("GET", "/v1/law/templates/curated:hdld-01/docx", "download_template_docx"),
+            ("GET", "/v1/law/hs-codes", "search_hs_codes"),
+            ("GET", "/v1/law/hs-codes/09011110", "get_hs_code_detail"),
+            ("POST", "/v1/law/hs-codes/calculate", "calculate_hs_tariff"),
+            ("GET", "/v1/law/procedures", "search_procedures"),
+            ("GET", "/v1/law/procedures/1.001234", "get_procedure"),
+            ("POST", "/v1/law/wiki/topics", "get_wiki_topic"),
+        ]:
+            self.assertEqual(_infer_operation(method, path, "rest"), expected)
+
+        # 2. Execute HS tariff, TTHC procedure, and Template calls
+        self.wrapper.get_hs_code_detail(code="09011110", regime="EVFTA", as_of="2026-07-01")
+        self.wrapper.calculate_hs_tariff(
+            hs_code="09011110", cif_value=250_000_000, currency="VND", regime="EVFTA"
+        )
+        self.wrapper.get_procedure(code_or_slug="1.001234", as_of_date="2026-07-01")
+        self.wrapper.get_template_by_id(template_id="proc:12345", as_of_date="2026-07-01")
+        self.wrapper.call_mcp_tool("get_hs_tariff", {"hs_code": "09011110", "regime": "EVFTA"})
+        self.wrapper.call_mcp_tool("get_procedure", {"code_or_slug": "1.001234"})
+        self.wrapper.call_mcp_tool("get_template", {"id": "proc:12345"})
+
+        snap = self.wrapper.metrics.snapshot()
+        self.assertEqual(snap.calls, 7)
+        self.assertEqual(snap.procedure_drift_alerts, 1)
+
+        self.wrapper.flush()
+        exported_spans = (
+            self.otlp_state.traces_payloads[0]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        )
+        hs_attrs = _otlp_attrs_to_dict(exported_spans[1])
+        self.assertEqual(hs_attrs["dos.law.hs.code"], "09011110")
+        self.assertEqual(hs_attrs["dos.law.hs.level"], 8)
+        self.assertEqual(hs_attrs["dos.law.hs.regime"], "EVFTA")
+        self.assertEqual(hs_attrs["dos.law.hs.co_form"], "EUR.1")
+
+        proc_attrs = _otlp_attrs_to_dict(exported_spans[2])
+        self.assertEqual(proc_attrs["dos.law.procedure.code"], "1.001234")
+        self.assertEqual(proc_attrs["dos.law.procedure.level"], "ministry")
+        self.assertEqual(proc_attrs["dos.law.procedure.full_process"], True)
+        self.assertEqual(proc_attrs["dos.law.procedure.drift_alert"], True)
+        self.assertEqual(proc_attrs["dos.law.procedure.drift_severity"], "expired")
+
+        tmpl_attrs = _otlp_attrs_to_dict(exported_spans[3])
+        self.assertEqual(tmpl_attrs["dos.law.template.source_type"], "procedure_attachment")
+        self.assertEqual(tmpl_attrs["dos.law.template.effectiveness_status"], "valid")
+        self.assertEqual(tmpl_attrs["dos.law.template.file_type"], "docx")
+
+        # Verify OTLP metrics include dos.law.procedure.drift_alerts
+        metrics_list = (
+            self.otlp_state.metrics_payloads[0]["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+        )
+        by_name = {m["name"]: m for m in metrics_list}
+        self.assertEqual(
+            int(by_name["dos.law.procedure.drift_alerts"]["sum"]["dataPoints"][0]["asInt"]), 1
+        )
+
+        # Verify zero leakage of CIF values, applicant names, or filled template bodies
+        raw_traces = json.dumps(self.otlp_state.traces_payloads)
+        for forbidden in ("250000000", "275000000", "Nguyen Van A", "Confidential filled party"):
+            self.assertNotIn(forbidden, raw_traces)
+
+        redacted_domain = redact_value(
+            {
+                "cif_value_vnd": 250_000_000,
+                "landed_cost_vnd": 275_000_000,
+                "applicant_name": "Nguyen Van A",
+                "dossier_payload": "raw-bytes",
+                "template_body": "filled-contract",
+            }
+        )
+        for k in ("cif_value_vnd", "landed_cost_vnd", "applicant_name", "dossier_payload", "template_body"):
+            self.assertEqual(redacted_domain[k], REDACTED)
 
 
 if __name__ == "__main__":

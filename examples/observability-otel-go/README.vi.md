@@ -14,8 +14,8 @@ Gói cung cấp một `http.RoundTripper` gắn trực tiếp vào `http.Client`
 | Tệp | Chức năng |
 |---|---|
 | [`go.mod`](./go.mod) | Không phụ thuộc thư viện bên thứ ba (`go 1.22`, dùng `replace` nội bộ tới `../../sdks/go`) |
-| [`otel.go`](./otel.go) | `ValidateOTLPEndpoint` (chống SSRF HTTPS/loopback), lan truyền W3C `traceparent`, `ExtractWebhookTraceContext` (liên kết truy vết `X-DOS-Legal-Delivery-Id`), phân loại toàn bộ 29 route REST + MCP, ẩn bí mật/PII nghiêm ngặt, và bộ xuất OTLP/HTTP JSON `/v1/traces` & `/v1/metrics` an toàn đa luồng |
-| [`otel_test.go`](./otel_test.go) | Bộ kiểm thử ngoại tuyến 100% dùng `httptest.Server` & `-race` kiểm chứng lan truyền `traceparent`, xuất OTLP JSON, ẩn bí mật/PII, chống SSRF, liên kết webhook, cả 29 route REST và an toàn đồng thời |
+| [`otel.go`](./otel.go) | `ValidateOTLPEndpoint` (chống SSRF HTTPS/loopback), lan truyền W3C `traceparent`, `ExtractWebhookTraceContext` (liên kết truy vết `X-DOS-Legal-Delivery-Id`), phân loại toàn bộ 37 route REST + 22 công cụ MCP, ghi nhận thuộc tính `dos.law.hs.*` / `dos.law.procedure.*` / `dos.law.template.*`, ẩn bí mật/PII nghiêm ngặt, và bộ xuất OTLP/HTTP JSON `/v1/traces` & `/v1/metrics` an toàn đa luồng |
+| [`otel_test.go`](./otel_test.go) | Bộ kiểm thử ngoại tuyến 100% dùng `httptest.Server` & `-race` kiểm chứng lan truyền `traceparent`, xuất OTLP JSON, ẩn bí mật/PII, chống SSRF, liên kết webhook, cả 37 route REST, thuộc tính HS/TTHC/Biểu mẫu và an toàn đồng thời |
 | [`otel-collector-config.yaml`](./otel-collector-config.yaml) | Cấu hình OpenTelemetry Collector tham chiếu: chỉ mở cổng OTLP loopback (`127.0.0.1:4318`), bộ xử lý xóa thuộc tính nhạy cảm đa lớp, xuất Prometheus cho cảnh báo PromQL SLO, và chuyển tiếp trace qua HTTPS OTLP |
 
 ## Tích Hợp Với `doslaw.NewClient`

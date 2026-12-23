@@ -38,6 +38,14 @@ processors:
         action: delete
       - key: dos.law.raw_body
         action: delete
+      - key: dos.law.cif_value
+        action: delete
+      - key: dos.law.applicant_name
+        action: delete
+      - key: dos.law.dossier_payload
+        action: delete
+      - key: dos.law.template_body
+        action: delete
       - key: url.query
         action: delete
 

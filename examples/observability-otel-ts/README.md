@@ -2,19 +2,22 @@
 
 > [Tiếng Việt](./README.vi.md)
 
-Zero-dependency OpenTelemetry (**OTLP/HTTP JSON** + **W3C Trace Context**) starter for instrumenting calls to the **DOS Legal Core API** (`https://api.dos.ai/v1/law`) and **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`).
+Zero-dependency OpenTelemetry (**OTLP/HTTP JSON** + **W3C Trace Context**) starter for instrumenting calls to the **DOS Legal Core API** (`https://api.dos.ai/v1/law`, **37 REST operations**) and **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, **22 MCP tools**).
 
 ## Features
 
 - **Zero third-party runtime dependencies:** Uses only Node.js built-ins (`node:crypto`, `fetch`, `process.hrtime.bigint`). No `node_modules/` required.
 - **W3C Trace Context (`traceparent` & `tracestate`):** Generates and propagates `00-<32hex>-<16hex>-01` across REST (`/v1/law/*`) and MCP (`/mcp/law`) calls, inheriting `traceId` and `parentSpanId` from upstream services.
 - **Standard `dos.law.*` Semantic Attributes:**
-  - `dos.law.operation` (`searchLaws`, `verifyCitation`, `checkBusinessRisk`, `checkInvoiceVendorRisk`, `searchCaseLawPrecedents`, or MCP tool name)
+  - `dos.law.operation` (`searchLaws`, `verifyCitation`, `checkBusinessRisk`, `checkInvoiceVendorRisk`, `searchCaseLawPrecedents`, `listTemplates`, `getTemplateById`, `downloadTemplateDocx`, `searchHsCodes`, `getHsCodeDetail`, `calculateHsTariff`, `searchProcedures`, `getProcedure`, or any of the 22 MCP tool names)
   - `dos.law.transport` (`rest` | `mcp`)
   - `dos.law.doc_uri` (canonical Vietnamese legal URI, e.g. `vn/nd/2020/123-nd-cp/art-10/cl-2`)
   - `dos.law.verdict` (`supported`, `expired`, `adverse_bulletin_recorded`, `issued_during_adverse_notice_window`, etc.)
   - `dos.law.confidence` (`high` | `medium` | `insufficient_evidence`)
   - `dos.law.risk_level` (`NONE` | `LOW` | `MEDIUM` | `HIGH` | `CRITICAL`)
+  - `dos.law.hs.*` (`dos.law.hs.code`, `dos.law.hs.level`, `dos.law.hs.regime`, `dos.law.hs.co_form`)
+  - `dos.law.procedure.*` (`dos.law.procedure.code`, `dos.law.procedure.level`, `dos.law.procedure.full_process`, `dos.law.procedure.drift_alert`, `dos.law.procedure.drift_severity`)
+  - `dos.law.template.*` (`dos.law.template.source_type`, `dos.law.template.effectiveness_status`, `dos.law.template.file_type`)
   - `dos.law.latency_ms`, `dos.law.insufficient_evidence`, `dos.law.risk_hold`, `http.response.status_code`
 - **Strict Secret & Taxpayer PII Redaction:** Allowlist-only span attributes plus regex scrubbing of `Authorization`, `dos_sk_*` API keys, webhook secrets, taxpayer MST codes, emails, phone numbers, and raw contract clauses before any OTLP export.
 - **In-Memory Metrics Aggregator & OTLP/HTTP JSON Exporter:** Exports `POST /v1/traces` and `POST /v1/metrics` (total calls, error rate, p50/p95 latency, `insufficient_evidence` rate, and `HIGH`/`CRITICAL` risk hold rate) to `OTEL_EXPORTER_OTLP_ENDPOINT`.

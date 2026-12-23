@@ -1,12 +1,12 @@
 # Hướng Dẫn Giám Sát Production, OpenTelemetry & SLO
 
 > **Language / Ngôn ngữ:** [English](../observability.md) | Tiếng Việt
-> **Mẫu khởi tạo OpenTelemetry Go không thư viện ngoài:** [`examples/observability-otel-go/`](../../examples/observability-otel-go/README.vi.md)
+> **Mẫu khởi tạo OpenTelemetry không thư viện ngoài:** [Go](../../examples/observability-otel-go/README.vi.md) · [TypeScript / Node.js](../../examples/observability-otel-ts/README.vi.md) · [Python](../../examples/observability-otel-python/README.vi.md)
 
 Tài liệu này quy định **quy ước ngữ nghĩa OpenTelemetry chuẩn (`dos.law.*`)**, **danh sách kiểm tra ẩn bí mật & bảo vệ dữ liệu cá nhân (PII)**, **chỉ tiêu SLO khuyến nghị**, **quy tắc cảnh báo PromQL**, và **kiến trúc pipeline Collector** cho các hệ thống tích hợp DOS Legal Core API:
 
-- **REST v1 Gateway:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`) — **29 thao tác**
-- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **16 công cụ**
+- **REST v1 Gateway:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`) — **37 thao tác**
+- **Streamable HTTP MCP (`2025-03-26`):** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — **22 công cụ**
 - **Webhook Legal Watch:** Gói tin `POST` ký số HMAC-SHA256 kèm mã chống trùng lặp `X-DOS-Legal-Delivery-Id` — **7 loại sự kiện**
 
 ---
@@ -46,10 +46,22 @@ Luôn kiểm soát chặt chẽ độ phân mảnh (cardinality) của nhãn met
 | `dos.law.request_id` | `string` | Có | **Không** | Giá trị header phản hồi `X-Request-Id` (chỉ gắn vào span/log) |
 | `dos.law.delivery_id` | `string` | Có | **Không** | UUID hợp lệ từ `X-DOS-Legal-Delivery-Id` (chỉ gắn vào span/log) |
 | `dos.law.ratelimit.remaining` | `int` | Có | **Không** | Số lượt gọi còn lại từ header `X-RateLimit-Remaining` |
+| `dos.law.hs.code` | `string` | Có | **Không** | Mã HS Việt Nam 2/4/6/8 chữ số hợp lệ (`^[0-9]{2,8}$`; cardinality cao — chỉ gắn vào span) |
+| `dos.law.hs.level` | `int` | Có | Có | Cấp độ phân tầng HS (`2`, `4`, `6`, `8`) |
+| `dos.law.hs.regime` | `string` | Có | Có | 21 biểu thuế chuẩn (`MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`, `ATIGA`, `EVFTA`, `CPTPP`, `RCEP`, ...) |
+| `dos.law.hs.co_form` | `string` | Có | **Không** | Mẫu chứng nhận xuất xứ C/O ưu đãi (ví dụ `Form D`, `EUR.1`, `CPTPP`; chỉ gắn vào span) |
+| `dos.law.procedure.code` | `string` | Có | **Không** | Mã TTHC chính thức trên DVCQG (ví dụ `1.001234`; cardinality cao — chỉ gắn vào span) |
+| `dos.law.procedure.level` | `string` | Có | Có | Cấp thực hiện TTHC (`ministry`, `province`, `ward`) |
+| `dos.law.procedure.full_process` | `bool` | Có | Có | `true` nếu là dịch vụ công trực tuyến toàn trình |
+| `dos.law.procedure.drift_alert` | `bool` | Có | Có | `true` khi căn cứ pháp lý VBQPPL liên kết có cảnh báo độ trễ hiệu lực |
+| `dos.law.procedure.drift_severity` | `string` | Có | Có | `expired`, `partially_repealed`, `amended`, `not_yet_effective` |
+| `dos.law.template.source_type` | `string` | Có | Có | `procedure_attachment`, `statutory_appendix`, `curated_contract` |
+| `dos.law.template.effectiveness_status` | `string` | Có | Có | `valid`, `amended`, `expired`, `not_yet_effective`, `unknown` |
+| `dos.law.template.file_type` | `string` | Có | Có | `docx`, `doc`, `pdf`, `html` |
 
-### 1.3 Bảng Ánh Xạ Chuẩn Cho Toàn Bộ 29 Thao Tác REST v1
+### 1.3 Bảng Ánh Xạ Chuẩn Cho Toàn Bộ 37 Thao Tác REST v1
 
-Cả 29 route trong [`docs/openapi-v1.yaml`](../openapi-v1.yaml) đều ánh xạ nhất quán sang `dos.law.operation` và `http.route` có cardinality thấp:
+Cả 37 route trong [`docs/openapi-v1.yaml`](../openapi-v1.yaml) đều ánh xạ nhất quán sang `dos.law.operation` và `http.route` có cardinality thấp:
 
 | # | Phương thức | `http.route` tham số hóa | `dos.law.operation` | Nhóm độ trễ |
 |---|---|---|---|---|
@@ -82,8 +94,16 @@ Cả 29 route trong [`docs/openapi-v1.yaml`](../openapi-v1.yaml) đều ánh x�
 | 27 | `POST` | `/v1/law/risk/corrections` | `createBusinessRiskCorrection` | Ghi dữ liệu |
 | 28 | `GET` | `/v1/law/case-law` | `searchCaseLawPrecedents` | Tra cứu lai |
 | 29 | `GET` | `/v1/law/case-law/{slug}` | `getCaseLawPrecedent` | Đọc trực tiếp |
+| 30 | `GET` | `/v1/law/templates` | `listTemplates` | Tra cứu lai |
+| 31 | `GET` | `/v1/law/templates/{id}` | `getTemplateById` | Đọc trực tiếp |
+| 32 | `GET` | `/v1/law/templates/{id}/docx` | `downloadTemplateDocx` | Đọc trực tiếp |
+| 33 | `GET` | `/v1/law/hs-codes` | `searchHsCodes` | Tra cứu lai |
+| 34 | `GET` | `/v1/law/hs-codes/{code}` | `getHsCodeDetail` | Đọc trực tiếp |
+| 35 | `POST` | `/v1/law/hs-codes/calculate` | `calculateHsTariff` | Tra cứu lai |
+| 36 | `GET` | `/v1/law/procedures` | `searchProcedures` | Tra cứu lai |
+| 37 | `GET` | `/v1/law/procedures/{codeOrSlug}` | `getProcedure` | Đọc trực tiếp |
 
-### 1.4 Bảng Ánh Xạ Chuẩn Cho Toàn Bộ 16 Công Cụ MCP (`MCP 2025-03-26`)
+### 1.4 Bảng Ánh Xạ Chuẩn Cho Toàn Bộ 22 Công Cụ MCP (`MCP 2025-03-26`)
 
 Với các lời gọi Streamable HTTP JSON-RPC tới `POST https://api.dos.ai/mcp/law`, đặt `dos.law.surface = "mcp"`, `http.route = "/mcp/law"`, và ghi tên công cụ `tools/call` vào `dos.law.operation`:
 
@@ -103,8 +123,14 @@ Với các lời gọi Streamable HTTP JSON-RPC tới `POST https://api.dos.ai/m
 | 12 | `assess_regulatory_impact` | Trả phí (`law:read`) | `dos.law.outcome` (`human_review_required` luôn là `true`) |
 | 13 | `search_precedents` | Miễn phí (đọc) | `dos.law.outcome` |
 | 14 | `get_precedent` | Miễn phí (đọc) | `dos.law.outcome` |
-| 15 | `check_business_risk` | Trả phí (`law:risk:read`) | `dos.law.outcome` (tuyệt đối không log `tax_code`) |
-| 16 | `check_invoice_vendor_risk` | Trả phí (`law:risk:read`) | `dos.law.gate.blocked`, `dos.law.error.code` (tuyệt đối không log `tax_code`) |
+| 15 | `search_templates` | Miễn phí (đọc) | `dos.law.template.source_type`, `dos.law.outcome` |
+| 16 | `get_template` | Miễn phí (đọc) | `dos.law.template.source_type`, `dos.law.template.effectiveness_status`, `dos.law.template.file_type` |
+| 17 | `check_business_risk` | Trả phí (`law:risk:read`) | `dos.law.outcome` (tuyệt đối không log `tax_code`) |
+| 18 | `check_invoice_vendor_risk` | Trả phí (`law:risk:read`) | `dos.law.gate.blocked`, `dos.law.error.code` (tuyệt đối không log `tax_code`) |
+| 19 | `search_hs_codes` | Miễn phí (đọc) | `dos.law.hs.regime`, `dos.law.hs.level` |
+| 20 | `get_hs_tariff` | Miễn phí (đọc) | `dos.law.hs.code`, `dos.law.hs.regime`, `dos.law.hs.co_form` |
+| 21 | `search_procedures` | Miễn phí (đọc) | `dos.law.procedure.level`, `dos.law.procedure.full_process` |
+| 22 | `get_procedure` | Miễn phí (đọc) | `dos.law.procedure.code`, `dos.law.procedure.level`, `dos.law.procedure.drift_alert`, `dos.law.procedure.drift_severity` |
 
 ### 1.5 Webhook Legal Watch & Liên Kết Truy Vết Qua `X-DOS-Legal-Delivery-Id`
 
@@ -126,8 +152,8 @@ Hệ thống giám sát thường lưu trữ trace và metric từ 30–90 ngày
 - [ ] **Không bao giờ xuất khóa API (`dos_sk_*`)**: Luôn loại bỏ header `Authorization`, `Cookie`, `X-Api-Key`; tự động che mọi chuỗi khớp `dos_sk_[A-Za-z0-9_-]+` hoặc `Bearer <token>` trước khi xuất.
 - [ ] **Không bao giờ xuất khóa bí mật hoặc chữ ký webhook**: Tuyệt đối không ghi `DOS_WEBHOOK_SECRET`, `DOS_LEGAL_WEBHOOK_SECRET`, `signing_secret_once` (trả về một lần khi gọi `subscribe_changes`), hoặc `X-DOS-Legal-Signature` (`v1=<64-hex>`) vào span, metric hay thông báo lỗi.
 - [ ] **Không bao giờ xuất PII người nộp thuế Việt Nam**: Không ghi `tax_code` (MST doanh nghiệp 10 số, MST chi nhánh `10-3`, hoặc CCCD hộ kinh doanh 12 số), tên người nộp thuế, giá trị hóa đơn hay thông tin đối tác vào thuộc tính span, query string URL hoặc nhãn metric.
-- [ ] **Không bao giờ xuất nội dung hợp đồng thô hoặc nội dung yêu cầu pháp lý**: Không ghi `claim_text`, prompt người dùng, điều khoản hợp đồng thô hay toàn bộ nội dung request/response HTTP. Chỉ ghi các nhãn kết quả cardinality thấp (`dos.law.citation.verdict`, `dos.law.answer_mode`).
-- [ ] **Không bao giờ xuất query string hoặc đường dẫn URL chưa tham số hóa**: Luôn chuẩn hóa `http.route` (`/v1/law/wiki/topics/{slug}`) và xóa `url.query` ở cả client và collector.
+- [ ] **Không bao giờ xuất nội dung hợp đồng thô, giá trị CIF hải quan, PII người nộp hồ sơ TTHC hoặc nội dung tệp `.docx`**: Không ghi `claim_text`, prompt người dùng, điều khoản hợp đồng thô, `cif_value`/`landed_cost_vnd`, `applicant_name`/`dossier_payload` hay `template_body`. Chỉ ghi các nhãn kết quả cardinality thấp (`dos.law.citation.verdict`, `dos.law.hs.regime`, `dos.law.procedure.drift_severity`, `dos.law.template.effectiveness_status`).
+- [ ] **Không bao giờ xuất query string hoặc đường dẫn URL chưa tham số hóa**: Luôn chuẩn hóa `http.route` (`/v1/law/wiki/topics/{slug}`, `/v1/law/templates/{id}/docx`, `/v1/law/hs-codes/{code}`, `/v1/law/procedures/{codeOrSlug}`) và xóa `url.query` ở cả client và collector.
 - [ ] **Không đưa mã định danh tổ chức nội bộ vào nhãn metric**: Ngữ cảnh tổ chức được ràng buộc hoàn toàn ở phía máy chủ từ khóa API hoặc token `DOS.Me`; không tạo chuỗi thời gian Prometheus phân mảnh cao theo mã tổ chức.
 - [ ] **Áp dụng cơ chế chống SSRF HTTPS/loopback cho endpoint OTLP**: Chỉ cho phép `http://` không mã hóa với sidecar loopback (`127.0.0.1`, `localhost`, `::1`); bắt buộc dùng `https://` với collector từ xa và chặn các địa chỉ IP link-local / không xác định (`169.254.169.254`, `fe80::/10`, `0.0.0.0`, `::`) cũng như tên miền metadata đám mây (`metadata.google.internal`, `metadata.goog`, `metadata.azure.internal`).
 
@@ -140,11 +166,13 @@ Hệ thống giám sát thường lưu trữ trace và metric từ 30–90 ngày
 | Hạng mục SLO | Cơ sở đo lường | Mục tiêu khuyến nghị | Cửa sổ |
 |---|---|---|---|
 | **Độ khả dụng API (trừ lỗi đầu vào `400`/`404`)** | `dos_law_client_requests_total` | `99.9%` thành công (`2xx`) | 30 ngày trượt |
-| **Độ trễ p95 — Đọc trực tiếp** (`getArticle`, `getLawAsOf`, `browseCatalog`, `getCaseLawPrecedent`) | `dos_law_client_duration_milliseconds_bucket` | `<= 400 ms` | 5 phút / 30 ngày |
-| **Độ trễ p95 — Tra cứu lai & Xác minh** (`searchLaws`, `verifyCitation`, `compareVersions`) | `dos_law_client_duration_milliseconds_bucket` | `<= 1,500 ms` | 5 phút / 30 ngày |
+| **Độ trễ p95 — Đọc trực tiếp** (`getArticle`, `getLawAsOf`, `browseCatalog`, `getCaseLawPrecedent`, `getTemplateById`, `downloadTemplateDocx`, `getHsCodeDetail`, `getProcedure`) | `dos_law_client_duration_milliseconds_bucket` | `<= 400 ms` | 5 phút / 30 ngày |
+| **Độ trễ p95 — Tra cứu lai, Thuế HS & Xác minh** (`searchLaws`, `verifyCitation`, `compareVersions`, `listTemplates`, `searchHsCodes`, `calculateHsTariff`, `searchProcedures`) | `dos_law_client_duration_milliseconds_bucket` | `<= 1,500 ms` | 5 phút / 30 ngày |
 | **Độ trễ p95 — Tuân thủ & Rủi ro** (`checkObligations`, `assessRegulatoryImpact`, `checkBusinessRisk`, `checkInvoiceVendorRisk`) | `dos_law_client_duration_milliseconds_bucket` | `<= 2,500 ms` | 5 phút / 30 ngày |
 | **Tỷ lệ đóng an toàn khi xác minh trích dẫn** | `dos_law_client_evidence_total` (`dos.law.citation.verdict` thuộc `{not_found, expired, contradicted}`) | `< 5%` nền; cảnh báo khi tăng đột biến | 15 phút |
 | **Tỷ lệ `insufficient_evidence`** | `dos_law_client_evidence_total` (`dos.law.confidence="insufficient_evidence"`) | `< 10%` lưu lượng tra cứu | 15 phút |
+| **Tỷ lệ cảnh báo độ trễ căn cứ pháp lý TTHC** | `dos_law_client_procedure_total` (`dos.law.procedure.drift_alert="true"`, `dos.law.procedure.drift_severity` thuộc `{expired, partially_repealed}`) | Cảnh báo khi tăng đột biến (`> 10%` lượt tra cứu TTHC) | 15 phút |
+| **Tỷ lệ biểu mẫu pháp lý hết hiệu lực** | `dos_law_client_template_total` (`dos.law.template.effectiveness_status="expired"`) | `< 5%` lượt tải biểu mẫu | 15 phút |
 | **Tính toàn vẹn chữ ký & chống phát lại Webhook** | `dos.law.webhook.outcome` thuộc `{signature_invalid, replay_expired, replay_duplicate}` | `< 1%` tổng lượng webhook | 10 phút |
 
 ### 3.2 Quy Tắc Cảnh Báo PromQL Sẵn Dùng
@@ -214,13 +242,13 @@ groups:
           summary: "Tăng đột biến webhook Legal Watch trùng lặp delivery_id"
           description: "Phát hiện nhiều gói tin trùng X-DOS-Legal-Delivery-Id. Đảm bảo handler trả về 2xx kịp thời trước ngưỡng timeout thử lại."
 
-      # 5. Vượt ngân sách độ trễ p95 (Tra cứu & Xác minh > 1500ms)
+      # 5. Vượt ngân sách độ trễ p95 (Tra cứu, Thuế HS, TTHC & Biểu mẫu > 1500ms)
       - alert: DosLawRetrievalP95LatencyBreach
         expr: |
           histogram_quantile(
             0.95,
             sum by (le, dos_law_operation) (
-              rate(dos_law_client_duration_milliseconds_bucket{dos_law_operation=~"searchLaws|verifyCitation|compareVersions|getRelatedLaws|getRecentChanges|getWikiTopic|searchCaseLawPrecedents"}[5m])
+              rate(dos_law_client_duration_milliseconds_bucket{dos_law_operation=~"searchLaws|verifyCitation|compareVersions|getRelatedLaws|getRecentChanges|getWikiTopic|searchCaseLawPrecedents|listTemplates|searchHsCodes|calculateHsTariff|searchProcedures"}[5m])
             )
           ) > 1500
         for: 10m
@@ -261,6 +289,38 @@ groups:
         annotations:
           summary: "DOS Legal API đang trả về mã lỗi HTTP {{ $labels.http_response_status_code }}"
           description: "Kiểm tra số dư ví tín dụng (402), cơ chế giãn cách theo Retry-After (429), hoặc trạng thái cổng kết nối (503)."
+
+      # 8. Tăng đột biến cảnh báo độ trễ căn cứ pháp lý TTHC
+      - alert: DosLawProcedureDriftAlertSpike
+        expr: |
+          (
+            sum(rate(dos_law_client_procedure_total{dos_law_procedure_drift_alert="true",dos_law_procedure_drift_severity=~"expired|partially_repealed"}[15m]))
+            /
+            clamp_min(sum(rate(dos_law_client_procedure_total[15m])), 0.01)
+          ) > 0.10
+        for: 10m
+        labels:
+          severity: warning
+          domain: legal-procedures
+        annotations:
+          summary: "Tỷ lệ cảnh báo độ trễ căn cứ pháp lý TTHC vượt 10%"
+          description: "Hơn 10% lượt tra cứu TTHC phát hiện căn cứ VBQPPL đã hết hiệu lực hoặc bị bãi bỏ một phần. Kiểm tra cập nhật DVCQG và thông báo cho bộ phận tuân thủ."
+
+      # 9. Tăng đột biến lượt tải biểu mẫu pháp lý hết hiệu lực
+      - alert: DosLawTemplateExpiredSpike
+        expr: |
+          (
+            sum(rate(dos_law_client_template_total{dos_law_template_effectiveness_status="expired"}[15m]))
+            /
+            clamp_min(sum(rate(dos_law_client_template_total[15m])), 0.01)
+          ) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          domain: legal-templates
+        annotations:
+          summary: "Tỷ lệ biểu mẫu pháp lý hết hiệu lực vượt 5%"
+          description: "Hơn 5% lượt tải biểu mẫu trả về effectiveness_status=expired. Kiểm tra các luồng tích hợp đang gọi mã biểu mẫu cũ."
 ```
 
 ---

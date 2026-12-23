@@ -85,6 +85,11 @@ _SENSITIVE_KEY_SUBSTRINGS = (
     "owner_name",
     "address",
     "bank_account",
+    "cif_value",
+    "landed_cost",
+    "applicant_name",
+    "dossier_payload",
+    "template_body",
 )
 
 _BLOCKED_METADATA_HOSTS = frozenset(
@@ -99,6 +104,27 @@ _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 _CASE_LAW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_CASE_LAW_SLUG_LEN = 160
+_HS_CODE_RE = re.compile(r"^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$")
+_ALLOWED_HS_REGIMES = frozenset(
+    {
+        "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+        "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA",
+        "AANZFTA", "AIFTA", "VKFTA", "VCFTA", "VN_EAEU",
+        "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+    }
+)
+_ALLOWED_HS_LEVELS = frozenset({2, 4, 6, 8})
+_ALLOWED_PROCEDURE_LEVELS = frozenset({"ministry", "province", "ward"})
+_ALLOWED_PROCEDURE_DRIFT_SEVERITIES = frozenset(
+    {"expired", "partially_repealed", "amended", "not_yet_effective"}
+)
+_ALLOWED_TEMPLATE_SOURCE_TYPES = frozenset(
+    {"procedure_attachment", "statutory_appendix", "curated_contract"}
+)
+_ALLOWED_TEMPLATE_EFFECTIVENESS = frozenset(
+    {"valid", "amended", "expired", "not_yet_effective", "unknown"}
+)
+_ALLOWED_TEMPLATE_FILE_TYPES = frozenset({"docx", "doc", "pdf", "html"})
 
 _ADVERSE_TEMPORAL_VERDICTS = frozenset(
     {
@@ -118,6 +144,7 @@ _REST_STATIC_OPERATIONS: dict[tuple[str, str], str] = {
     ("POST", "/related"): "get_related_laws",
     ("POST", "/recent-changes"): "get_recent_changes",
     ("GET", "/catalog"): "browse_catalog",
+    ("POST", "/wiki/topics"): "get_wiki_topic",
     ("GET", "/wiki/topics"): "get_wiki_topic",
     ("POST", "/citations/verify"): "verify_citation",
     ("POST", "/compliance/obligations"): "check_obligations",
@@ -134,6 +161,10 @@ _REST_STATIC_OPERATIONS: dict[tuple[str, str], str] = {
     ("POST", "/risk/watchlist"): "add_mst_watchlist_items",
     ("POST", "/risk/corrections"): "create_business_risk_correction",
     ("GET", "/case-law"): "search_precedents",
+    ("GET", "/templates"): "list_templates",
+    ("GET", "/hs-codes"): "search_hs_codes",
+    ("POST", "/hs-codes/calculate"): "calculate_hs_tariff",
+    ("GET", "/procedures"): "search_procedures",
 }
 
 
@@ -402,6 +433,14 @@ def _infer_operation(
         return "delete_annotation"
     if upper_method == "DELETE" and normalized.startswith("/risk/watchlist/"):
         return "delete_mst_watchlist_item"
+    if upper_method == "GET" and normalized.startswith("/templates/") and normalized.endswith("/docx"):
+        return "download_template_docx"
+    if upper_method == "GET" and normalized.startswith("/templates/"):
+        return "get_template_by_id"
+    if upper_method == "GET" and normalized.startswith("/hs-codes/"):
+        return "get_hs_code_detail"
+    if upper_method == "GET" and normalized.startswith("/procedures/"):
+        return "get_procedure"
     return "rest_request"
 
 
@@ -545,6 +584,7 @@ class MetricsSnapshot:
     risk_hold: int
     by_operation: dict[str, int]
     by_transport: dict[str, int]
+    procedure_drift_alerts: int = 0
 
 
 class MetricsAggregator:
@@ -557,6 +597,7 @@ class MetricsAggregator:
         self._errors = 0
         self._insufficient_evidence = 0
         self._risk_hold = 0
+        self._procedure_drift_alerts = 0
         self._latencies_ms: deque[float] = deque(maxlen=max(1, max_latency_samples))
         self._by_operation: dict[str, int] = {}
         self._by_transport: dict[str, int] = {}
@@ -574,6 +615,7 @@ class MetricsAggregator:
         is_error: bool = False,
         insufficient_evidence: bool = False,
         risk_hold: bool = False,
+        procedure_drift_alert: bool = False,
     ) -> None:
         with self._lock:
             self._calls += 1
@@ -583,6 +625,8 @@ class MetricsAggregator:
                 self._insufficient_evidence += 1
             if risk_hold:
                 self._risk_hold += 1
+            if procedure_drift_alert:
+                self._procedure_drift_alerts += 1
             self._latencies_ms.append(max(0.0, float(duration_ms)))
             self._by_operation[operation] = self._by_operation.get(operation, 0) + 1
             self._by_transport[transport] = self._by_transport.get(transport, 0) + 1
@@ -599,6 +643,7 @@ class MetricsAggregator:
                 risk_hold=self._risk_hold,
                 by_operation=dict(self._by_operation),
                 by_transport=dict(self._by_transport),
+                procedure_drift_alerts=self._procedure_drift_alerts,
             )
 
 
@@ -718,6 +763,11 @@ class OtlpHttpJsonExporter:
                 "dos.law.risk_hold",
                 snapshot.risk_hold,
                 "Count of responses triggering risk_hold",
+            ),
+            _sum_metric(
+                "dos.law.procedure.drift_alerts",
+                snapshot.procedure_drift_alerts,
+                "Count of Administrative Procedure (TTHC) responses with legal-basis drift alerts",
             ),
         ]
 
@@ -871,6 +921,64 @@ def _extract_semantic_signals(
         )
     if risk_level:
         attrs["dos.law.risk_level"] = redact_text(risk_level)
+
+    if isinstance(payload, Mapping):
+        # HS Code / FTA tariff semantic attributes (dos.law.hs.*) — never export CIF/customs values
+        raw_hs_code = payload.get("hs_code")
+        if isinstance(raw_hs_code, str) and _HS_CODE_RE.match(raw_hs_code.strip()):
+            attrs["dos.law.hs.code"] = raw_hs_code.strip()
+        raw_hs_level = payload.get("level")
+        if isinstance(raw_hs_level, int) and not isinstance(raw_hs_level, bool) and raw_hs_level in _ALLOWED_HS_LEVELS:
+            attrs["dos.law.hs.level"] = raw_hs_level
+        raw_regime = payload.get("regime")
+        if isinstance(raw_regime, str) and raw_regime.strip().upper() in _ALLOWED_HS_REGIMES:
+            attrs["dos.law.hs.regime"] = raw_regime.strip().upper()
+        raw_co_form = payload.get("co_form")
+        if isinstance(raw_co_form, str) and raw_co_form.strip():
+            attrs["dos.law.hs.co_form"] = redact_text(raw_co_form.strip())
+
+        # Administrative Procedures / TTHC semantic attributes (dos.law.procedure.*)
+        raw_proc_code = payload.get("procedure_code")
+        if isinstance(raw_proc_code, str) and raw_proc_code.strip():
+            attrs["dos.law.procedure.code"] = redact_text(raw_proc_code.strip())
+        raw_proc_level = payload.get("level")
+        if isinstance(raw_proc_level, str) and raw_proc_level.strip().lower() in _ALLOWED_PROCEDURE_LEVELS:
+            attrs["dos.law.procedure.level"] = raw_proc_level.strip().lower()
+        elif payload.get("is_ministry") is True:
+            attrs["dos.law.procedure.level"] = "ministry"
+        elif payload.get("is_province") is True:
+            attrs["dos.law.procedure.level"] = "province"
+        elif payload.get("is_ward") is True:
+            attrs["dos.law.procedure.level"] = "ward"
+        if isinstance(payload.get("is_full_process"), bool):
+            attrs["dos.law.procedure.full_process"] = payload["is_full_process"]
+        if isinstance(payload.get("has_drift_alert"), bool):
+            attrs["dos.law.procedure.drift_alert"] = payload["has_drift_alert"]
+        raw_drift_sev = payload.get("drift_severity")
+        if isinstance(raw_drift_sev, str) and raw_drift_sev.strip().lower() in _ALLOWED_PROCEDURE_DRIFT_SEVERITIES:
+            attrs["dos.law.procedure.drift_severity"] = raw_drift_sev.strip().lower()
+        elif isinstance(payload.get("legal_bases"), list):
+            for basis in payload["legal_bases"]:
+                if isinstance(basis, Mapping):
+                    bsev = basis.get("drift_severity")
+                    if isinstance(bsev, str) and bsev.strip().lower() in _ALLOWED_PROCEDURE_DRIFT_SEVERITIES:
+                        attrs["dos.law.procedure.drift_severity"] = bsev.strip().lower()
+                        break
+
+        # Legal Templates & Curated Contracts semantic attributes (dos.law.template.*)
+        raw_source_type = payload.get("source_type")
+        if isinstance(raw_source_type, str) and raw_source_type.strip().lower() in _ALLOWED_TEMPLATE_SOURCE_TYPES:
+            attrs["dos.law.template.source_type"] = raw_source_type.strip().lower()
+        raw_tmpl_eff = payload.get("effectiveness_status")
+        if (
+            isinstance(raw_tmpl_eff, str)
+            and raw_tmpl_eff.strip().lower() in _ALLOWED_TEMPLATE_EFFECTIVENESS
+            and ("source_type" in payload or "file_type" in payload or "form_code" in payload)
+        ):
+            attrs["dos.law.template.effectiveness_status"] = raw_tmpl_eff.strip().lower()
+        raw_file_type = payload.get("file_type")
+        if isinstance(raw_file_type, str) and raw_file_type.strip().lower() in _ALLOWED_TEMPLATE_FILE_TYPES:
+            attrs["dos.law.template.file_type"] = raw_file_type.strip().lower()
 
     return attrs, insufficient_evidence, risk_hold
 
@@ -1111,6 +1219,7 @@ class OtelDosLawWrapper:
                 is_error=is_error,
                 insufficient_evidence=insufficient_evidence,
                 risk_hold=risk_hold,
+                procedure_drift_alert=bool(attrs.get("dos.law.procedure.drift_alert")),
             )
 
     def call_mcp_tool(
@@ -1248,6 +1357,7 @@ class OtelDosLawWrapper:
                 is_error=is_error,
                 insufficient_evidence=insufficient_evidence,
                 risk_hold=risk_hold,
+                procedure_drift_alert=bool(attrs.get("dos.law.procedure.drift_alert")),
             )
 
     # ---- Canonical REST v1 convenience methods (docs/openapi-v1.yaml) ----
@@ -1406,6 +1516,165 @@ class OtelDosLawWrapper:
             parent_traceparent=parent_traceparent,
         )
 
+    def list_templates(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        source_type: str | None = None,
+        status: str | None = None,
+        as_of_date: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        return self.request_rest(
+            "list_templates",
+            "GET",
+            "/templates",
+            query={
+                "q": q,
+                "domain": domain,
+                "source_type": source_type,
+                "status": status,
+                "as_of_date": as_of_date,
+                "page": page,
+                "limit": limit,
+            },
+            parent_traceparent=parent_traceparent,
+        )
+
+    def get_template_by_id(
+        self,
+        *,
+        template_id: str,
+        as_of_date: str | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        safe_id = urllib.parse.quote(template_id.strip(), safe=":")
+        return self.request_rest(
+            "get_template_by_id",
+            "GET",
+            f"/templates/{safe_id}",
+            query={"as_of_date": as_of_date},
+            parent_traceparent=parent_traceparent,
+        )
+
+    def search_hs_codes(
+        self,
+        *,
+        q: str | None = None,
+        chapter: str | None = None,
+        level: int | None = None,
+        regime: str | None = None,
+        as_of: str | None = None,
+        limit: int | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        return self.request_rest(
+            "search_hs_codes",
+            "GET",
+            "/hs-codes",
+            query={
+                "q": q,
+                "chapter": chapter,
+                "level": level,
+                "regime": regime,
+                "as_of": as_of,
+                "limit": limit,
+            },
+            parent_traceparent=parent_traceparent,
+        )
+
+    def get_hs_code_detail(
+        self,
+        *,
+        code: str,
+        regime: str | None = None,
+        as_of: str | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        cleaned_code = code.strip()
+        if not _HS_CODE_RE.match(cleaned_code):
+            raise ValueError("code must be a 2, 4, 6, or 8-digit HS code.")
+        return self.request_rest(
+            "get_hs_code_detail",
+            "GET",
+            f"/hs-codes/{cleaned_code}",
+            query={"regime": regime, "as_of": as_of},
+            parent_traceparent=parent_traceparent,
+        )
+
+    def calculate_hs_tariff(
+        self,
+        *,
+        hs_code: str,
+        cif_value: float,
+        currency: str = "VND",
+        regime: str = "MFN",
+        as_of: str | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        payload: dict[str, Any] = {
+            "hs_code": hs_code,
+            "cif_value": cif_value,
+            "currency": currency,
+            "regime": regime,
+        }
+        if as_of is not None:
+            payload["as_of"] = as_of
+        return self.request_rest(
+            "calculate_hs_tariff",
+            "POST",
+            "/hs-codes/calculate",
+            body=payload,
+            parent_traceparent=parent_traceparent,
+        )
+
+    def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        return self.request_rest(
+            "search_procedures",
+            "GET",
+            "/procedures",
+            query={
+                "q": q,
+                "level": level,
+                "agency_code": agency_code,
+                "category": category,
+                "full_process": full_process,
+                "page": page,
+                "page_size": page_size,
+            },
+            parent_traceparent=parent_traceparent,
+        )
+
+    def get_procedure(
+        self,
+        *,
+        code_or_slug: str,
+        as_of_date: str | None = None,
+        parent_traceparent: str | None = None,
+    ) -> Any:
+        safe_ref = urllib.parse.quote(code_or_slug.strip(), safe=".-_")
+        return self.request_rest(
+            "get_procedure",
+            "GET",
+            f"/procedures/{safe_ref}",
+            query={"as_of_date": as_of_date},
+            parent_traceparent=parent_traceparent,
+        )
+
     def make_sdk_transport(
         self,
         *,
@@ -1536,6 +1805,7 @@ class OtelDosLawWrapper:
                     is_error=is_error,
                     insufficient_evidence=insufficient_evidence,
                     risk_hold=risk_hold,
+                    procedure_drift_alert=bool(attrs.get("dos.law.procedure.drift_alert")),
                 )
 
         return _instrumented_transport
