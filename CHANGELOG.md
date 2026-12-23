@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-23
+
+### Added
+- **Microsoft Word Add-in Starter for Corporate Legal (`examples/word-addin/`):** Added zero-dependency Office.js taskpane starter (`manifest.xml`, `src/core.mjs`, `src/api-client.mjs`, `taskpane/taskpane.{html,css,js}`) supporting contract citation extraction & verification (`POST /v1/law/verify-citations`), Vietnamese MST counterparty risk lookup (`POST /v1/law/risk/lookup`), Administrative Procedures (TTHC) lookup (`GET /v1/law/procedures`), fail-closed `HOLD`/`WARN` badges, zero `innerHTML`, and explicit bilingual non-legal/non-professional-advice disclaimers (`#487`, PR `#497`).
+- **7/7 Official CLI `dos-law-check procedures` Parity (`TS`, `Python`, `Go`, `Rust`, `.NET`, `PHP`, `Java/Kotlin`):** Added `dos-law-check procedures` (`--validate-code`, `search`, `detail`, offline `--mock`) across Go, Rust, .NET, PHP, and Java/Kotlin CLIs (`#489`, PR `#494`), completing 7/7 cross-CLI parity alongside TypeScript and Python.
+- **3 Extensions DVCQG TTHC Detection & Lookup:** Added DVCQG `https://dichvucong.gov.vn/` URL detection, `ProcedureCodeOrSlug` validation, TTHC search/detail lookup, legal-basis drift badges, and bilingual non-professional-advice disclaimers across Chrome/Edge browser extension, VS Code extension, and Raycast extension starters (`#490`, PR `#493`).
+- **5 Chat Bots `/thutuc` (`/luat thutuc`) Administrative Procedures Lookup:** Added `/thutuc` TTHC search/detail lookup, dossier checklists, legal-basis drift alerts, and explicit non-legal/non-professional-advice disclaimers across Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters (`#488`, PR `#495`).
+- **Scenario 7 TTHC Drift Audit Pack, Sheets/Excel Helpers & 3 No-Code Workflow Suites:** Added Scenario 7 (`07-admin-procedures-drift-audit`) across Bruno/Postman/Insomnia, Google Sheets & Microsoft Excel Office Scripts TTHC helpers, and importable n8n, Make.com, and Zapier TTHC procedure drift alert templates (`#491`, PR `#496`).
+- **Docs Portal Offline TTHC Inspector (`site/`) & Cross-Ecosystem Parity Test Suite (`tests/tthc-ecosystem-parity.test.mjs`):** Added 100% client-side, zero-network `#tthc-inspector` card (`ProcedureCodeOrSlug` validator, `https://dichvucong.gov.vn/` URL validator, REST & `dos-law-check procedures` CLI snippets, bilingual VI/EN non-professional-advice disclaimer, zero `innerHTML`) and automated 7-CLI + 5-bot + 3-extension + Scenario 7/Sheets/Excel/workflows + Word Add-in parity test suite wired into `.github/workflows/ci.yml` (`#492`).
+
+### Changed
+- **7-SDK/7-CLI Contract Matrix (6/6 CLI Subcommands), Bilingual Docs, GitBook Sync, Docs Portal Rebuild & Atomic `0.38.0` Prep:** Added `"procedures"` to `CLI_SUBCOMMANDS` in `scripts/verify-sdk-contract-matrix.mjs` (6/6 CLI subcommands across 7/7 CLIs), updated `README*.md`, `ROADMAP*.md`, `examples/README.md`, `docs/{,vi/}luat-app/*procedure*|*thu-tuc*`, `docs/{,vi/}PUBLISHING.md`, synced `docs/en/**`, rebuilt `site/**`, and atomically bumped all 18 SDK/`server.json` version anchors plus starters/extensions/Word Add-in/connectors/workflows to `0.38.0` (`#492`).
+
 ## [0.37.0] - 2026-12-23
 
 ### Added

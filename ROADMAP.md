@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.37.0`)
+## Shipped Milestones (`v0.1.0` – `v0.38.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -418,6 +418,23 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **2 ERPs & 3 No-Code Workflow Suites HS/FTA Customs Duty Lookup** | [`#464`](https://github.com/DOS/Luat/issues/464) (PR `#469`) | **Shipped:** Added HS Code & FTA customs duty lookup to MISA/Bravo ERP, Odoo 17/18 VN localization, n8n, Make.com, and Zapier templates with bilingual disclaimers. |
 | **Docs Portal Offline HS/FTA Inspector, Cross-Ecosystem Parity Tests, CI Wiring & `0.36.0` Prep** | [`#465`](https://github.com/DOS/Luat/issues/465) | **Shipped:** Added client-side `#hs-fta-inspector` (normalizer + 21-regime calculator) to `site/`, added `tests/hs-ecosystem-parity.test.mjs`, upgraded `verify-sdk-contract-matrix.mjs` to 5/5 CLI subcommands, wired CI, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.36.0`. |
 
+### `v0.37.0` (2026-12-23) — Vietnamese Administrative Procedures (TTHC — 37 REST / 34 Paths / 22 MCP Tools, 12th Skill & 7-SDK Parity)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **OpenAPI v1 (`37 ops / 34 paths`), MCP (`22 tools`), 12th Skill (`vn-admin-procedures`) & 7-SDK TTHC Parity** | [`#472`](https://github.com/DOS/Luat/issues/472)–[`#477`](https://github.com/DOS/Luat/issues/477) (PRs `#478`–`#483`) | **Shipped:** Added `GET /procedures`, `GET /procedures/{codeOrSlug}`, `search_procedures`, and `get_procedure` indexing 7,145 DVCQG procedures with deterministic Legal-Basis Drift Alerts, shipped across all 7 SDKs + 7/7 conformance, added 12th skill `skills/vn-admin-procedures/SKILL.md`, published bilingual `docs/{,vi/}luat-app/*`, and released `v0.37.0`. |
+
+### `v0.38.0` (2026-12-23) — Microsoft Word Add-in, 7/7 CLI `procedures` Parity, 5 Bots `/thutuc`, 3 Extensions, Scenario 7 / Sheets / Excel / 3 Workflows & Docs Portal TTHC Inspector
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Microsoft Word Add-in Starter for Corporate Legal (`examples/word-addin/`)** | [`#487`](https://github.com/DOS/Luat/issues/487) (PR `#497`) | **Shipped:** Zero-dependency Office.js taskpane starter for contract citation verification, Vietnamese MST counterparty risk lookup, and TTHC procedure lookup with fail-closed badges, zero `innerHTML`, and bilingual disclaimers. |
+| **7/7 Official CLI `dos-law-check procedures` Parity (`Go`, `Rust`, `.NET`, `PHP`, `Java/Kotlin`)** | [`#489`](https://github.com/DOS/Luat/issues/489) (PR `#494`) | **Shipped:** Added `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`) across Go, Rust, .NET, PHP, and Java/Kotlin CLIs, completing 7/7 cross-CLI parity alongside TypeScript and Python. |
+| **3 Extensions DVCQG TTHC Detection & Lookup** | [`#490`](https://github.com/DOS/Luat/issues/490) (PR `#493`) | **Shipped:** Added `https://dichvucong.gov.vn/` URL detection, `ProcedureCodeOrSlug` validation, TTHC search/detail, and bilingual disclaimers across Chrome/Edge, VS Code, and Raycast starters. |
+| **5 Chat Bots `/thutuc` (`/luat thutuc`) TTHC Lookup** | [`#488`](https://github.com/DOS/Luat/issues/488) (PR `#495`) | **Shipped:** Added `/thutuc` TTHC search/detail lookup, dossier checklists, and legal-basis drift alerts across Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters. |
+| **Scenario 7 TTHC Drift Audit, Sheets/Excel Helpers & n8n/Make/Zapier Templates** | [`#491`](https://github.com/DOS/Luat/issues/491) (PR `#496`) | **Shipped:** Added Scenario 7 across Bruno/Postman/Insomnia, Google Sheets & Excel Office Scripts TTHC helpers, and n8n, Make.com, and Zapier TTHC drift alert workflows. |
+| **Docs Portal Offline TTHC Inspector, Cross-Ecosystem Parity Tests, CI Wiring & `0.38.0` Prep** | [`#492`](https://github.com/DOS/Luat/issues/492) | **Shipped:** Added client-side `#tthc-inspector` to `site/`, added `tests/tthc-ecosystem-parity.test.mjs`, upgraded `verify-sdk-contract-matrix.mjs` to 6/6 CLI subcommands, wired CI, synced GitBook `docs/en/**` & `site/**`, and bumped all 18 anchors & manifests to `0.38.0`. |
+
 ---
 
 ## Upcoming Upstream-Gated Milestones
@@ -426,7 +443,6 @@ These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases
 
 | Milestone | Tracking | Upstream Gate | Planned Open Ecosystem Scope |
 | --- | --- | --- | --- |
-| **Administrative Procedures (`TTHC`)** | Upstream `DOS/DOS.AI` | Core TTHC corpus ingestion, schema & REST/MCP gateway endpoints | OpenAPI v1 routes, MCP tool schemas, Canonical URI / `EvidencePack` extensions, and typed TS/Python/Go/PHP/.NET/Java/Rust SDK helpers for Vietnamese administrative procedures (*thủ tục hành chính*: dossiers, timelines, fees, authorities, and legal bases). |
 | **Enhanced Legal Watch Alerts** | Upstream `DOS/DOS.AI` | Legal Watch pipeline & granular change-diff webhook rollout | Extended `WebhookEvent` schema variants, clause-level diff alert templates, and channel starters for proactive regulatory monitoring. |
 | **Legal Risk Lookup** | Upstream `DOS/DOS.AI` | Compliance risk engine & API contract publication | Public schema, OpenAPI/MCP documentation, and SDK methods for structured statutory risk & penalty lookup anchored to Gold `version_id`s. |
 | **Vietnamese Legal AI Benchmark Scoreboard** | [`#5`](https://github.com/DOS/Luat/issues/5) | `DOS/DOS.AI#9835` (`packages/luat-eval`) Wave 1 Stream 4 Beta corpus runs | Publish sanitized `v0.1.0` 8-axis benchmark JSON & Markdown reports under `benchmarks/scoreboards/reports/` and update `benchmarks/README.md` via `scripts/render-scoreboard.mjs`. |
