@@ -78,6 +78,8 @@ export const I18N = Object.freeze({
     playbookEmptyInput: "Hãy dán hoặc chọn một điều khoản hợp đồng để chạy Playbook.",
     playbookClearBanner:
       "KHÔNG PHÁT HIỆN RỦI RO PLAYBOOK (CLEAR): Không có quy tắc rủi ro nào bị kích hoạt trên đoạn văn bản này.",
+    playbookIncompleteBanner:
+      "CHƯA QUÉT ĐẦY ĐỦ (INCOMPLETE): Không phát hiện quy tắc rủi ro trong 20.000 ký tự đầu tiên, nhưng văn bản đã bị cắt ngắn — hãy chia nhỏ hợp đồng để rà soát phần còn lại.",
     playbookMatchedPrefix: "KẾT QUẢ PLAYBOOK",
     playbookExcerptLabel: "Đoạn khớp",
     playbookRedlineLabel: "Đề xuất sửa đổi (Redline)",
@@ -183,6 +185,8 @@ export const I18N = Object.freeze({
     playbookEmptyInput: "Paste or select a contract clause to run the Playbook check.",
     playbookClearBanner:
       "CLEAR — NO PLAYBOOK TRIGGERS: No risk rules were triggered on this contract text.",
+    playbookIncompleteBanner:
+      "INCOMPLETE — TRUNCATED SCAN: No risk rules were triggered in the first 20,000 characters, but remaining text was not scanned. Split long contracts to review remaining clauses.",
     playbookMatchedPrefix: "PLAYBOOK SUMMARY",
     playbookExcerptLabel: "Matched Excerpt",
     playbookRedlineLabel: "Suggested Redline",
@@ -884,7 +888,11 @@ export function renderPlaybookResults(doc, container, evaluation, { lang = "vi" 
   };
 
   if (summary.matchedCount === 0) {
-    container.appendChild(createBanner(doc, "ok", strings.playbookClearBanner));
+    if (evaluation?.truncated || summary.overallRisk === "INCOMPLETE") {
+      container.appendChild(createBanner(doc, "warn", strings.playbookIncompleteBanner));
+    } else {
+      container.appendChild(createBanner(doc, "ok", strings.playbookClearBanner));
+    }
   } else {
     const summarySeverity =
       summary.overallRisk === "HIGH"

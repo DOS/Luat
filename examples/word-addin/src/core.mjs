@@ -2661,6 +2661,17 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       .replace(/\bkhong\s+(?:co\s+)?ben\s+nao\b/g, " ")
       .replace(/\bkhong\s+(?:co|gui|dua\s+ra|nhan\s+duoc|cung\s+cap)\b/g, " ");
   }
+  if (
+    isSafeguard &&
+    matchLen > 0 &&
+    /(?:background\s+ip|pre-existing\s+ip|background\s+intellectual\s+property|quyen\s+so\s+huu\s+tri\s+tue\s+co\s+san|so\s+huu\s+tri\s+tue\s+co\s+san)/i.test(
+      foldVietnameseDiacritics(haystack.slice(matchIdx, matchIdx + matchLen))
+    )
+  ) {
+    cleanedSegment = cleanedSegment
+      .replace(/\b(?:does|do|shall|will)\s+not\s+(?:assign|transfer|convey|acquire|claim\s+ownership\s+of)\b/g, " ")
+      .replace(/\bkhong\s+(?:chuyen\s+nhuong|chuyen\s+giao)\b/g, " ");
+  }
   const prohibWindow =
     isSafeguard
       ? (
@@ -3340,12 +3351,26 @@ function splitContractClauses(text) {
     }
   }
 
-  // Merge bare list-item numbering (e.g. `1.`, `2.`, `Điều 1.`) with the following clause
+const BARE_HEADING_VERB_OR_PCT_RE =
+  /(?:%|(?<![\p{L}\p{N}])(?:shall|must|will|may|is|are|was|were|be|been|has|have|applies|apply|renews?|extends?|pays?|owes?|incurs?|bears?|accepts?|disclaims?|excludes?|waives?|notifies?|notify|transfers?|processes?|returns?|destroys?|phải|sẽ|được|chịu|bị|là|có|không|áp\s+dụng|gia\s+hạn|thanh\s+toán|chuyển|thông\s+báo|hoàn\s+trả|tiêu\s+hủy)(?![\p{L}\p{N}]))/iu;
+
+function isBareSectionHeading(seg) {
+  if (seg.length === 0 || seg.length > 64) return false;
+  if (/[.;?!:]/.test(seg.slice(-1)) || seg.includes(":")) return false;
+  return !BARE_HEADING_VERB_OR_PCT_RE.test(seg);
+}
+
+  // Merge bare list-item numbering (e.g. `1.`, `2.`, `Điều 1.`) and bare section headings
+  // (e.g. `7. Liquidated Damages\nTotal liquidated damages shall not exceed 8%.`) with the following clause
   const merged = [];
   for (let i = 0; i < rawSegments.length; i += 1) {
     const seg = rawSegments[i];
     if (BARE_CLAUSE_NUMBER_RE.test(seg) && i + 1 < rawSegments.length) {
       rawSegments[i + 1] = `${seg} ${rawSegments[i + 1]}`;
+      continue;
+    }
+    if (isBareSectionHeading(seg) && i + 1 < rawSegments.length) {
+      rawSegments[i + 1] = `${seg} — ${rawSegments[i + 1]}`;
       continue;
     }
     merged.push(seg);
@@ -3563,6 +3588,28 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           )
         ) {
           return null;
+        }
+        if (hits[0] === "trách nhiệm") {
+          let subjIdx = hitIndices[0];
+          const isDutyAt = (idx) => {
+            const around = foldVietnameseDiacritics(
+              scope.normalized.slice(Math.max(0, idx - 8), Math.min(scope.normalized.length, idx + 32))
+            );
+            return /\bco\s+trach\s+nhiem\s+(?!boi\s+thuong\b|chiu\b|thanh\s+toan\b)[a-z]+/i.test(
+              around
+            );
+          };
+          while (subjIdx !== -1 && isDutyAt(subjIdx)) {
+            const nextRel = findWordBoundedPhraseIndex(
+              scope.normalized.slice(subjIdx + "trách nhiệm".length),
+              "trách nhiệm"
+            );
+            subjIdx = nextRel === -1 ? -1 : subjIdx + "trách nhiệm".length + nextRel;
+          }
+          if (subjIdx === -1 || subjIdx >= hitIndices[1]) {
+            return null;
+          }
+          hitIndices[0] = subjIdx;
         }
         const aroundFirstFolded = foldVietnameseDiacritics(
           scope.normalized.slice(Math.max(0, hitIndices[0] - 8), Math.min(scope.normalized.length, hitIndices[0] + 32))
@@ -4146,7 +4193,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
   const mediumCount = findings.filter((f) => f.severity === "medium").length;
   const lowCount = findings.filter((f) => f.severity === "low").length;
   const overallRisk =
-    highCount > 0 ? "HIGH" : mediumCount > 0 ? "MEDIUM" : lowCount > 0 ? "LOW" : "CLEAR";
+    highCount > 0
+      ? "HIGH"
+      : mediumCount > 0
+        ? "MEDIUM"
+        : lowCount > 0
+          ? "LOW"
+          : truncated
+            ? "INCOMPLETE"
+            : "CLEAR";
 
   return {
     playbookId: playbook.id,

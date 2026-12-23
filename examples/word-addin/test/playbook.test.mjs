@@ -2568,6 +2568,67 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
     );
+    // Bare section headings before compliant bodies must NOT false-trigger risk_pattern rules
+    assert.equal(
+      evaluatePlaybook(
+        "7. Liquidated Damages\nTotal liquidated damages shall not exceed 8%.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "3. Auto-Renewal\nThis Agreement automatically renews unless either party gives 30 days' written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    // Earlier `có trách nhiệm bảo mật` must NOT hide a later `trách nhiệm bồi thường ... là không giới hạn`
+    assert.ok(
+      evaluatePlaybook(
+        "Nhà cung cấp có trách nhiệm bảo mật dữ liệu, trách nhiệm bồi thường của Nhà cung cấp là không giới hạn.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    // Non-data payment/royalty/goods transfers abroad must NOT trigger PDPA TIA
+    for (const nonDataTransfer of [
+      "License fees shall be transferred abroad to Licensor's bank account.",
+      "Royalties shall be transferred outside Vietnam upon invoice receipt.",
+      "Physical goods shall be transferred overseas by air freight.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(nonDataTransfer, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected non-data transfer not to trigger TIA: ${nonDataTransfer}`
+      );
+    }
+    // Reserving Background IP via `does not assign its Background IP` / `không chuyển nhượng quyền sở hữu trí tuệ có sẵn` passes IP rule
+    for (const bgReserve of [
+      "Customer owns all source code in the Deliverables; Provider does not assign its Background IP.",
+      "Khách hàng sở hữu toàn bộ mã nguồn; Bên B không chuyển nhượng quyền sở hữu trí tuệ có sẵn.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(bgReserve, presetPlaybook, {
+          lang: "en",
+          categories: ["ip_ownership"],
+        }).findings.some((f) => f.ruleId === "ip-background-foreground-blur"),
+        false,
+        `Expected Background IP reservation to pass: ${bgReserve}`
+      );
+    }
+    // Truncated input with 0 findings reports INCOMPLETE (not CLEAR)
+    const truncatedEmpty = evaluatePlaybook("Standard neutral clause. ".repeat(1000), presetPlaybook, {
+      lang: "en",
+    });
+    assert.equal(truncatedEmpty.truncated, true);
+    assert.equal(truncatedEmpty.summary.overallRisk, "INCOMPLETE");
+    assert.ok(formatPlaybookRedlineComment(truncatedEmpty, { lang: "en" }).includes("INCOMPLETE"));
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

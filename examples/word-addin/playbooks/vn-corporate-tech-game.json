@@ -806,17 +806,12 @@
       },
       "match": {
         "any_phrases": [
-          "cross-border transfer",
           "transfer personal data outside vietnam",
           "transfers personal data outside vietnam",
           "transferring personal data outside vietnam",
           "transfer of personal data outside vietnam",
-          "transferred outside vietnam",
-          "transferred out of vietnam",
           "transfer personal data overseas",
           "transfer personal data abroad",
-          "transferred overseas",
-          "transferred abroad",
           "offshore server",
           "overseas data center",
           "chuyển dữ liệu cá nhân ra nước ngoài",
@@ -832,8 +827,22 @@
           "máy chủ đặt tại nước ngoài"
         ],
         "trigger_clause_all_groups": [
-          ["dữ liệu cá nhân"],
           [
+            "personal data",
+            "customer data",
+            "user data",
+            "end-user data",
+            "employee data",
+            "dữ liệu cá nhân",
+            "dữ liệu người dùng",
+            "dữ liệu khách hàng"
+          ],
+          [
+            "cross-border transfer",
+            "transferred outside vietnam",
+            "transferred out of vietnam",
+            "transferred overseas",
+            "transferred abroad",
             "chuyển ra nước ngoài",
             "chuyển ra khỏi việt nam",
             "chuyển ra khỏi lãnh thổ việt nam",
