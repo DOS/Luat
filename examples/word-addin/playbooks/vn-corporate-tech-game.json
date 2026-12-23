@@ -164,7 +164,12 @@
           "all indirect and consequential damages",
           "trách nhiệm không giới hạn",
           "trách nhiệm bồi thường không giới hạn",
+          "không giới hạn trách nhiệm",
           "bồi thường không giới hạn",
+          "trách nhiệm là không giới hạn",
+          "bồi thường là không giới hạn",
+          "của bên b là không giới hạn",
+          "của bên a là không giới hạn",
           "bồi thường toàn bộ thiệt hại gián tiếp",
           "không giới hạn mức bồi thường"
         ],
@@ -252,6 +257,7 @@
           "không tự động gia hạn",
           "thông báo bằng văn bản trước ít nhất 30 ngày",
           "thông báo bằng văn bản trước ít nhất 60 ngày",
+          "thông báo bằng văn bản trước ít nhất 90 ngày",
           "được hai bên xác nhận bằng văn bản",
           "sửa đổi theo thỏa thuận bằng văn bản của hai bên"
         ]
@@ -421,6 +427,15 @@
         ],
         "unless_any_phrases": [
           "g1",
+          "g2 license",
+          "g3 license",
+          "g4 license",
+          "giấy phép g2",
+          "giấy phép g3",
+          "giấy phép g4",
+          "chứng nhận g2",
+          "chứng nhận g3",
+          "chứng nhận g4",
           "147/2024/nđ-cp",
           "147/2024/nd-cp",
           "giấy phép cung cấp dịch vụ trò chơi",
@@ -936,6 +951,16 @@
           "courts of hong kong",
           "foreign court",
           "tòa án có thẩm quyền tại singapore",
+          "tòa án singapore",
+          "tòa án của singapore",
+          "tòa án tại singapore",
+          "tòa án anh",
+          "tòa án tại anh",
+          "tòa án hồng kông",
+          "tòa án tại hồng kông",
+          "tòa án new york",
+          "tòa án delaware",
+          "tòa án california",
           "tòa án nước ngoài"
         ],
         "unless_any_phrases": [
@@ -1014,6 +1039,8 @@
             "phạt hợp đồng",
             "bị phạt",
             "chịu phạt",
+            "nộp phạt",
+            "khoản phạt",
             "tiền phạt",
             "phạt chậm"
           ],

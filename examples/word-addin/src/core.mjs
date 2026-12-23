@@ -1835,8 +1835,13 @@ const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36}$/i;
 
+const CONDITION_COMPARATOR_BEFORE_PCT_RE =
+  /\b(?:exceeds?|over|under|below|above|more\s+than|less\s+than|tren|qua|vuot|duoi)\s*$/i;
+
 const RATE_INTRODUCER_BEFORE_PCT_RE =
   /(?:\b(?:is|are|be|of|equal\s+to|not\s+exceed(?:ing)?|up\s+to|la|bang|toi\s+da|khong\s+(?:vuot\s+)?qua)|:)\s*$/i;
+
+const BARE_PHAT_BEFORE_PCT_RE = /(?<![\p{L}\p{N}])phạt(?=\s+\d+(?:[.,]\d+)?\s*(?:%|phần\s+trăm))/giu;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
@@ -1882,8 +1887,13 @@ const AGGREGATE_CAP_SUB_RE =
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider)\s+(?:thanh\s+toan|tra|hoan\s+tra|pay|pays|shall\s+pay|refund|shall\s+refund)\b/i;
 
-const PARTY_CONTRAST_SPLIT_RE =
-  /(?:,\s*)?(?<![\p{L}\p{N}])(?:but|while|whereas|however|nhưng|tuy nhiên|(?:and|và)(?=\s+(?:(?:the|each|either)\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\s+ty|nhà\s+thầu|bên\s+(?:[ab]|bán|mua|cung\s+cấp|sử\s+dụng|thuê|cho\s+thuê)|nhà\s+cung\s+cấp|khách\s+hàng)(?![\p{L}\p{N}]))|(?<!không\s)còn(?!\s+lại))(?![\p{L}\p{N}])/iu;
+const PARTY_NAMES_LOOKAHEAD =
+  "(?:(?:the|each|either)\\s+)?(?:vendor|provider|customer|buyer|seller|supplier|licensor|licensee|contractor|company|client|publisher|processor|controller|party|công\\s+ty|nhà\\s+thầu|bên\\s+(?:[ab]|bán|mua|cung\\s+cấp|sử\\s+dụng|thuê|cho\\s+thuê)|nhà\\s+cung\\s+cấp|khách\\s+hàng)(?![\\p{L}\\p{N}])";
+
+const PARTY_CONTRAST_SPLIT_RE = new RegExp(
+  `(?:,\\s*)?(?<![\\p{L}\\p{N}])(?:but|while|whereas|however|although|provided\\s+that|nhưng|tuy\\s+nhiên|mặc\\s+dù|với\\s+điều\\s+kiện|(?:and|và)(?=\\s+${PARTY_NAMES_LOOKAHEAD})|(?<!không\\s)còn(?!\\s+lại))(?![\\p{L}\\p{N}])|,\\s*(?=${PARTY_NAMES_LOOKAHEAD})`,
+  "iu"
+);
 
 function preparePlaybookText(raw) {
   const normalized = normalizePlaybookString(raw);
@@ -2006,7 +2016,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         )
         .at(-1) ?? "";
     const cleanedWide = wideSegment.replace(
-      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:later|more)\s+than\b/gi,
+      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/gi,
       " "
     );
     const hasCapExceedAfter =
@@ -2089,6 +2099,10 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   let cleanedSegment = segment
     .replace(/\bwithout\s+(?:limitation|undue\s+delay|delay)\b/g, " ")
     .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
+    .replace(
+      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/g,
+      " "
+    )
     .replace(/\b(?:no|not)\s+(?:later|more|less|fewer)\s+than\b/g, " ")
     .replace(
       /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|(?:vuot\s+)?qua)\b/g,
@@ -2311,7 +2325,16 @@ function scanBoundPercentages(
   for (const sub of subClauses) {
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`),
     // passing matchLen so `in no event shall total penalty exceed 20%` is recognized as a cap, not negated.
-    const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics).filter(
+    // Also recognize diacritic-exact `phạt <n>%` (without matching `phát triển`).
+    const rawPenaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
+    if (useDiacritics) {
+      BARE_PHAT_BEFORE_PCT_RE.lastIndex = 0;
+      let pm;
+      while ((pm = BARE_PHAT_BEFORE_PCT_RE.exec(sub)) !== null) {
+        rawPenaltySpans.push([pm.index, pm.index + pm[0].length]);
+      }
+    }
+    const penaltySpans = rawPenaltySpans.filter(
       ([s, e]) => !isNegatedAt(sub, s, { matchLen: e - s, checkDisclaimers: true })
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
@@ -2427,7 +2450,9 @@ function scanBoundPercentages(
             const isTrailingCondition =
               trailingAnchorEnd >= 0 &&
               TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
-              !(lastBoundPctEnd < 0 && RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor));
+              (lastBoundPctEnd >= 0 ||
+                (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+                  !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor)));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
             // Apply following-noun exemption ONLY to compensation nouns (`100% of actual damages`, `100% thiệt hại`),

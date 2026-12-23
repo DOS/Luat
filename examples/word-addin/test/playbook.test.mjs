@@ -336,6 +336,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "In no event shall the total penalty exceed 20% of the contract value.",
       "Mức phạt vi phạm như sau:\nChậm giao hàng: 5%\nChậm thanh toán: 20%",
       "8.1 Mức phạt vi phạm:\n8.1.1 Chậm giao hàng: 5%\n8.1.2 Chậm thanh toán: 20%",
+      "Phạt vi phạm khi chậm giao hàng 20% giá trị hợp đồng.",
+      "Phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
+      "Bên B phải nộp phạt 20% giá trị hợp đồng.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -800,6 +803,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     for (const unlimClause of [
       "Vendor's liability shall be unlimited.",
       "Bên B chịu trách nhiệm bồi thường không giới hạn.",
+      "Trách nhiệm bồi thường của Bên B là không giới hạn.",
+      "Vendor accepts unlimited liability, provided that Customer's total liability shall not exceed the fees paid.",
+      "Vendor accepts unlimited liability, Customer's total liability shall not exceed fees paid.",
     ]) {
       assert.ok(
         evaluatePlaybook(unlimClause, presetPlaybook, {
@@ -809,6 +815,40 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected unlimited-liability finding for: ${unlimClause}`
       );
     }
+
+    // Vietnamese foreign-court name triggers HIGH
+    assert.ok(
+      evaluatePlaybook("Tranh chấp do Tòa án Singapore giải quyết.", presetPlaybook, {
+        lang: "vi",
+        categories: ["governing_law_arbitration"],
+      }).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
+    );
+
+    // `in no event exceeding 72 hours` breach notice, Vietnamese 90-day notice, and G2 game license pass
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach in no event exceeding 72 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Hợp đồng tự động gia hạn trừ khi một bên thông báo bằng văn bản trước ít nhất 90 ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Publisher holds a valid G2 license for this mobile game.",
+        presetPlaybook,
+        { lang: "en", categories: ["cross_border_licensing"] }
+      ).findings.some((f) => f.ruleId === "game-local-licensing-compliance"),
+      false
+    );
 
     // `unless terminated by mutual written agreement` restricts exit and MUST still trigger auto-renewal rule
     assert.ok(
