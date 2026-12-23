@@ -2092,6 +2092,65 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["nda"] }
       ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
     );
+    // Escalating penalties with finite verb (`which increases to 15%`) and Vietnamese time lead-in (`sau 30 ngày tăng lên 15%`)
+    for (const escalatingPenalty of [
+      "A penalty of 5% of the contract value, which increases to 15% after 30 days.",
+      "Phạt vi phạm 5% giá trị hợp đồng, sau 30 ngày tăng lên 15%.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(escalatingPenalty, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected escalating penalty >8% trigger: ${escalatingPenalty}`
+      );
+    }
+    // `uncapped` liability triggers, while fronted `Subject to the limitation of liability, ... users is unlimited` passes
+    assert.ok(
+      evaluatePlaybook(
+        "Vendor's liability under this Agreement shall be uncapped.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Subject to the limitation of liability in Section 9, the number of authorized users is unlimited.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+      false
+    );
+    // Vietnamese minimums (`không dưới 30 ngày`, `không gia hạn 30 ngày`), preceding-sentence opt-out, and intermediate durations (`75 days`, `4 months`, `8 hours`, `2 days`) pass
+    for (const compliantRenewal of [
+      "Hợp đồng tự động gia hạn trừ khi một bên thông báo bằng văn bản từ chối gia hạn trước không dưới 30 ngày.",
+      "Hợp đồng tự động gia hạn trừ khi một bên thông báo bằng văn bản không gia hạn 30 ngày trước ngày hết hạn.",
+      "Either party may give written notice of non-renewal at least 30 days before expiry. Otherwise, this Agreement automatically renews.",
+      "This Agreement automatically renews unless either party gives written notice of non-renewal at least 75 days before expiry.",
+      "This Agreement automatically renews unless either party gives written notice of non-renewal at least 4 months before expiry.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(compliantRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected compliant renewal opt-out to pass: ${compliantRenewal}`
+      );
+    }
+    for (const compliantBreach of [
+      "Processor processes personal data and shall notify Controller of any personal data breach within 8 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach within 2 days.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(compliantBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected compliant breach notice to pass: ${compliantBreach}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

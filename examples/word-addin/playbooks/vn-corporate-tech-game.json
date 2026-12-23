@@ -171,6 +171,7 @@
       "match": {
         "any_phrases": [
           "unlimited liability",
+          "uncapped liability",
           "liability shall be unlimited",
           "liability is unlimited",
           "no cap on liability",
@@ -189,7 +190,15 @@
         ],
         "trigger_clause_all_groups": [
           ["liability", "trách nhiệm", "bồi thường"],
-          ["shall be unlimited", "is unlimited", "be unlimited", "là không giới hạn"]
+          [
+            "shall be unlimited",
+            "is unlimited",
+            "be unlimited",
+            "shall be uncapped",
+            "is uncapped",
+            "be uncapped",
+            "là không giới hạn"
+          ]
         ],
         "unless_any_phrases": [
           "aggregate liability shall not exceed",
@@ -333,39 +342,29 @@
             "30 days",
             "45 days",
             "60 days",
+            "75 days",
             "90 days",
             "120 days",
             "180 days",
-            "thirty (30) days",
-            "forty-five (45) days",
-            "sixty (60) days",
-            "ninety (90) days",
-            "one hundred twenty (120) days",
-            "one hundred eighty (180) days",
             "30 ngày",
-            "30 (ba mươi) ngày",
             "45 ngày",
-            "45 (bốn mươi lăm) ngày",
             "60 ngày",
-            "60 (sáu mươi) ngày",
+            "75 ngày",
             "90 ngày",
-            "90 (chín mươi) ngày",
             "120 ngày",
-            "120 (một trăm hai mươi) ngày",
             "180 ngày",
-            "180 (một trăm tám mươi) ngày",
             "1 month",
             "2 months",
             "3 months",
+            "4 months",
+            "5 months",
             "6 months",
             "1 tháng",
-            "01 tháng",
             "2 tháng",
-            "02 tháng",
             "3 tháng",
-            "03 tháng",
-            "6 tháng",
-            "06 tháng"
+            "4 tháng",
+            "5 tháng",
+            "6 tháng"
           ]
         ]
       },
@@ -902,26 +901,26 @@
             "vi phạm bảo vệ dữ liệu"
           ],
           [
+            "6 hours",
+            "8 hours",
             "12 hours",
             "24 hours",
             "36 hours",
             "48 hours",
             "72 hours",
-            "twelve (12) hours",
-            "twenty-four (24) hours",
-            "thirty-six (36) hours",
-            "forty-eight (48) hours",
-            "seventy-two (72) hours",
+            "1 day",
+            "2 days",
+            "3 days",
+            "6 giờ",
+            "8 giờ",
             "12 giờ",
             "24 giờ",
             "36 giờ",
             "48 giờ",
             "72 giờ",
-            "12 (mười hai) giờ",
-            "24 (hai mươi tư) giờ",
-            "36 (ba mươi sáu) giờ",
-            "48 (bốn mươi tám) giờ",
-            "72 (bảy mươi hai) giờ"
+            "1 ngày",
+            "2 ngày",
+            "3 ngày"
           ]
         ]
       },

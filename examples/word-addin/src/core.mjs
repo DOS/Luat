@@ -1812,6 +1812,10 @@ function normalizePlaybookString(value) {
       "$1 $2"
     )
     .replace(
+      /(?<![\p{L}\p{N}])0([1-9])\s+(giờ|ngày|tháng)(?![\p{L}\p{N}])/giu,
+      "$1 $2"
+    )
+    .replace(
       /(?<![\p{L}\p{N}])(\d{1,3})\s+(ngày|giờ)\s+làm\s+việc(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
@@ -1956,7 +1960,7 @@ const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with(?:\s+a)?|subject\s+to(?:\s+a)?|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|cap\s+of|(?:(?:which\s+)?shall\s+)?(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
-  /^(?:(?:or|hoac|while|whereas|but|nhung)\s+)?(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+|(?:repeated|subsequent|further|material|continued|other)\s+[^,;:.]{1,40}\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
+  /^(?:(?:or|hoac|while|whereas|but|nhung)\s+)?(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:after|sau|qua)\s+\d+\s+[a-z]+\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+|(?:repeated|subsequent|further|material|continued|other)\s+[^,;:.]{1,40}\s+)?(?:(?:(?:which|that)\s+)?(?:(?:shall|will)\s+)?(?:increases?|rises?|escalates?|increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,64}$/i;
 
@@ -2271,7 +2275,9 @@ function isNegatedAt(
         /\bfor(?:\s+(?:a|an))?\s+(?:another|additional|further|successive)(?:\s+(?:additional|further|successive))*\s*$/i.test(
           beforeDur
         ) ||
-        /\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi))*\s*$/i.test(beforeDur) ||
+        /(?<!\bkhong\s)(?<!\btu\s+choi\s)\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi))*\s*$/i.test(
+          beforeDur
+        ) ||
         /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
         /^\s*(?:periods?|terms?)\b/i.test(afterDur)
       ) {
@@ -2589,7 +2595,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     .replace(/\bnot\s+(?:to\s+)?exceed(?:ing)?\b/g, " ")
     .replace(/\b(?:no|not)\s+(?:later|more|less|fewer)\s+than\b/g, " ")
     .replace(
-      /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|(?:vuot\s+)?qua)\b/g,
+      /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|duoi|it\s+hon|(?:vuot\s+)?qua)\b/g,
       " "
     );
   if (allowExclusionSafeguard) {
@@ -3474,12 +3480,16 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         hitIndices.push(matchedIdx);
       }
       // For party-scoped subject-predicate trigger groups (e.g. `liability` ... `is unlimited`),
-      // require the subject noun to precede the predicate so `authorized users is unlimited,
-      // subject to the limitation of liability` cannot false-trigger while allowing commas inside lists.
+      // require the subject noun to precede the predicate (and not be solely inside `limitation of liability`)
+      // so `Subject to the limitation of liability, authorized users is unlimited` cannot false-trigger.
       if (
         rule.match.party_scoped_safeguard === true &&
         hitIndices.length === 2 &&
-        hitIndices[0] >= hitIndices[1]
+        (hitIndices[0] >= hitIndices[1] ||
+          (hits[0] === "liability" &&
+            /\blimitation\s+of\s*$/i.test(
+              scope.normalized.slice(Math.max(0, hitIndices[0] - 20), hitIndices[0])
+            )))
       ) {
         return null;
       }
@@ -3865,22 +3875,25 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           if (
             localSafeguards.length === 0 &&
             rule.id === "saas-auto-renewal" &&
-            unlessGroups.length > 0 &&
-            trigger.idx + 1 < clauses.length
+            unlessGroups.length > 0
           ) {
-            const nextClause = clauses[trigger.idx + 1];
-            const nextCoHits = matchClauseGroups(nextClause);
-            const isRenewalSpecificNext =
-              nextCoHits.length > 0 &&
-              (RENEWAL_EXPLICIT_OPTOUT_TERMS.has(nextCoHits[1]) ||
-                RENEWAL_EXPIRY_LINK_RE.test(nextClause.folded));
-            if (
-              isRenewalSpecificNext &&
-              nextCoHits[1] !== "unless" &&
-              nextCoHits[1] !== "trừ khi" &&
-              !isProviderOnlyRenewalOptOut(nextClause.folded)
-            ) {
-              localSafeguards.push(nextCoHits.join(" + "));
+            for (const adjIdx of [trigger.idx + 1, trigger.idx - 1]) {
+              if (adjIdx < 0 || adjIdx >= clauses.length) continue;
+              const adjClause = clauses[adjIdx];
+              const adjCoHits = matchClauseGroups(adjClause);
+              const isRenewalSpecificAdj =
+                adjCoHits.length > 0 &&
+                (RENEWAL_EXPLICIT_OPTOUT_TERMS.has(adjCoHits[1]) ||
+                  RENEWAL_EXPIRY_LINK_RE.test(adjClause.folded));
+              if (
+                isRenewalSpecificAdj &&
+                adjCoHits[1] !== "unless" &&
+                adjCoHits[1] !== "trừ khi" &&
+                !isProviderOnlyRenewalOptOut(adjClause.folded)
+              ) {
+                localSafeguards.push(adjCoHits.join(" + "));
+                break;
+              }
             }
           }
           if (localSafeguards.length === 0 && trigger.allBoundPercentagesCompliant) {
