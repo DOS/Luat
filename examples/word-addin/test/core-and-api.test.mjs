@@ -607,6 +607,37 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.taxCodes, ["0101234567-001"]);
   });
 
+  it("flags doc-first comma ambiguity, strips defined-term parenthetical aliases, and avoids splitting tokens at 20k truncation boundary", () => {
+    const text = [
+      "Luật 59/2020/QH14, Điều 10, Nghị định 123/2020/NĐ-CP, Điều 4.",
+      "Luật Doanh nghiệp số 59/2020/QH14 (Luật Doanh nghiệp), Điều 999.",
+      'Luật Doanh nghiệp số 59/2020/QH14 (sau đây gọi là "Luật Doanh nghiệp"), Điều 888.',
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    // Doc-first comma list: both 59/2020/QH14 and 123/2020/NĐ-CP flagged ambiguous rather than mis-attaching Điều 10 to 123/2020/NĐ-CP
+    assert.equal(extracted.citations[0].citedDocNumber, "59/2020/QH14");
+    assert.equal(extracted.citations[0].articleUnresolved, true);
+    assert.equal(extracted.citations[1].citedDocNumber, "123/2020/NĐ-CP");
+    assert.equal(extracted.citations[1].citedArticle, "Điều 4");
+    assert.equal(extracted.citations[1].articleUnresolved, true);
+    // Defined-term parenthetical aliases stripped so Điều 999 & Điều 888 are extracted cleanly
+    assert.deepEqual(
+      [extracted.citations[2].citedDocNumber, extracted.citations[2].citedArticle],
+      ["59/2020/QH14", "Điều 999"]
+    );
+    assert.deepEqual(
+      [extracted.citations[3].citedDocNumber, extracted.citations[3].citedArticle],
+      ["59/2020/QH14", "Điều 888"]
+    );
+
+    // 20,000-char truncation must not split `0101234567-001` into parent `0101234567`
+    const padding = "a ".repeat(9995); // 19,990 chars
+    const truncRes = extractContractEntities(`${padding}MST: 0101234567-001`);
+    assert.equal(truncRes.truncated, true);
+    assert.deepEqual(truncRes.taxCodes, []);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },

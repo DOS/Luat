@@ -367,17 +367,21 @@ export function buildEffectivenessCard(doc, payload, { lang = "vi" } = {}) {
   card.setAttribute("class", "result-card");
 
   const status = String(payload?.effectiveness_status ?? "unknown");
-  const severity = classifyEffectivenessStatus(status);
+  const isVbhn = Boolean(payload?.is_vbhn || isConsolidatedVbhn(payload));
+  const rawSeverity = classifyEffectivenessStatus(status);
+  const severity = isVbhn && rawSeverity === "ok" ? "warn" : rawSeverity;
+  const badgeLabel =
+    isVbhn && rawSeverity === "ok" ? "VBHN REFERENCE ONLY" : status.toUpperCase();
 
   const header = doc.createElement("div");
   header.setAttribute("class", "result-header");
   header.appendChild(
     createTextElement(doc, "h3", "result-title mono", payload?.uri ?? "URI")
   );
-  header.appendChild(createBadge(doc, severity, status.toUpperCase()));
+  header.appendChild(createBadge(doc, severity, badgeLabel));
   card.appendChild(header);
 
-  if (payload?.is_vbhn || isConsolidatedVbhn(payload)) {
+  if (isVbhn) {
     card.appendChild(createBanner(doc, "warn", strings.vbhnWarning));
   }
 
@@ -890,6 +894,8 @@ function initTaskpane() {
     });
   }
 
+  let activeRequestSeq = 0;
+
   // Read Word selection button
   doc.getElementById("btn-read-selection")?.addEventListener("click", async () => {
     try {
@@ -902,6 +908,8 @@ function initTaskpane() {
         setStatus(I18N[currentLang].statusSelectionEmpty, false);
         return;
       }
+      activeRequestSeq += 1;
+      clearChildren(resultsContainer);
       const textarea = doc.getElementById("input-scan-text");
       if (textarea) textarea.value = text;
       setStatus(I18N[currentLang].statusSelectionLoaded, false);
@@ -909,8 +917,6 @@ function initTaskpane() {
       setStatus(err?.message ?? String(err), true);
     }
   });
-
-  let activeRequestSeq = 0;
 
   // Form 1: Scan selection
   doc.getElementById("form-scan")?.addEventListener("submit", async (event) => {

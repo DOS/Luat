@@ -637,9 +637,15 @@ export function extractContractEntities(rawText) {
       "$1-"
     );
   const truncated = normalizedInput.length > MAX_SCAN_TEXT_LENGTH;
-  const text = truncated
-    ? normalizedInput.slice(0, MAX_SCAN_TEXT_LENGTH)
-    : normalizedInput;
+  let text = normalizedInput;
+  if (truncated) {
+    let cut = MAX_SCAN_TEXT_LENGTH;
+    // Move cut back to a whitespace/newline boundary so tokens like `0101234567-001` or `Điều 117` are never split
+    while (cut > 0 && !/\s/.test(normalizedInput[cut - 1])) {
+      cut -= 1;
+    }
+    text = normalizedInput.slice(0, cut > 0 ? cut : MAX_SCAN_TEXT_LENGTH);
+  }
 
   // 1. Vietnamese statutory citations & VBHN consolidated references
   const citations = [];
@@ -754,12 +760,39 @@ export function extractContractEntities(rawText) {
       }
     }
 
-    // Always inspect the trailing same-line text after the document number (supporting optional `ngày ...`, issuer, `quy định tại`, `,`, `và`)
-    // whether or not a leading article was found, never stealing another statute's article or a next-line heading.
-    const afterMatch = text.slice(
+    // Guard against document-first comma ambiguity: e.g. `Luật 59/2020/QH14, Điều 10, Nghị định 123/2020/NĐ-CP`
+    // where `Điều 10,` sits between two statutes with a comma on both sides.
+    if (
+      citedArticles[0] !== null &&
+      /[đd]i[eề]u\s+\d+[a-z]?\s*,/iu.test(prefixBeforeDoc) &&
+      /\/[A-ZĐ0-9-]{2,30}[ \t]*[,;][ \t]*$/iu.test(
+        text.slice(Math.max(0, match.index - 40), match.index)
+      )
+    ) {
+      citedArticles = [null];
+      hadUnparsedArticle = true;
+      if (citations.length > 0) {
+        citations[citations.length - 1].articleUnresolved = true;
+      }
+    }
+
+    // Always inspect the trailing same-line text after the document number (supporting optional defined-term alias,
+    // `ngày ...`, issuer, `quy định tại`, `,`, `và`) whether or not a leading article was found.
+    let afterMatch = text.slice(
       match.index + match[0].length,
-      match.index + match[0].length + 120
+      match.index + match[0].length + 160
     );
+    // Strip a leading parenthetical defined-term alias like `(Luật Doanh nghiệp)` or `(sau đây gọi là "Luật Doanh nghiệp")`
+    // as long as it does NOT contain a doc number `/` or an article reference (`Điều`/`Khoản`/`Điểm`).
+    const aliasParenMatch = /^[ \t]*\(([^()\n/]{1,80})\)/.exec(afterMatch);
+    if (
+      aliasParenMatch &&
+      !/(?<![\p{L}\p{N}])(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])/iu.test(
+        aliasParenMatch[1]
+      )
+    ) {
+      afterMatch = afterMatch.slice(aliasParenMatch[0].length);
+    }
     const skipMatch = TRAILING_PREFIX_SKIP_RE.exec(afterMatch);
     const afterPrefix = skipMatch ? afterMatch.slice(skipMatch[0].length) : afterMatch;
     const trailingMatch = TRAILING_ARTICLE_BODY_RE.exec(afterPrefix);
