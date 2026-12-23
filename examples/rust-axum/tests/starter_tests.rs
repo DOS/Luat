@@ -605,3 +605,284 @@ fn regulatory_impact_audits_impact_basis_and_separates_vbhn_from_operative_acts(
     let recorded = handle.join().expect("join mock server");
     assert_eq!(recorded.len(), 3);
 }
+
+#[test]
+fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allowlist() {
+    let (base_url, handle) = spawn_loopback_api(18, |req| {
+        assert_eq!(req.method, "GET");
+        if req.path.starts_with("/v1/law/hs-codes/85171300") {
+            (
+                200,
+                r#"{"code":"85171300","code_formatted":"8517.13.00","best_fta_regime":"EVFTA","best_fta_co_form":"EUR.1","source_doc_uri":"vn/nd/2023/26-2023-nd-cp","source_url":"https://customs.gov.vn/hs/85171300","rates":[{"regime":"EVFTA","rate_pct":0,"co_form":"EUR.1"},{"regime":"ATIGA","rate_pct":0,"co_form":"Form D"},{"regime":"MFN","rate_pct":10}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/hs-codes/09012110") {
+            (
+                200,
+                r#"{"code":"09012110","source_doc_uri":"vn/vbhn/2024/01-vbhn-btc","source_url":"javascript:alert(1)"}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/hs-codes/84713020") {
+            (
+                200,
+                r#"{"code":"84713020","best_fta_regime":"EVFTA","best_fta_co_form":"EUR.1","source_url":"https://customs.gov.vn/hs/84713020","rates":[{"regime":"MFN","rate_pct":0}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/hs-codes/84713090") {
+            (
+                200,
+                r#"{"code":"84713090","source_url":"https://customs.gov.vn/hs/84713090","rates":[]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/hs-codes") {
+            (
+                200,
+                r#"{"total":2,"items":[{"code":"85171300","code_formatted":"8517.13.00","description_vi":"Dien thoai","best_fta_regime":"EVFTA","source_url":"https://customs.gov.vn/hs/85171300"},{"code":"09012110","code_formatted":"0901.21.10","description_vi":"Ca phe","best_fta_regime":"ATIGA","source_url":"http://evil.example/hs/09012110"}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/1.002044") {
+            (
+                200,
+                r#"{"procedure_code":"1.002044","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"01/2021/ND-CP","doc_uri":"vn/nd/2021/01-2021-nd-cp","title":"Nghi dinh dang ky doanh nghiep","effectiveness_status":"effective","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/2.002043") {
+            (
+                200,
+                r#"{"procedure_code":"2.002043","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043","has_drift_alert":true,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"78/2015/ND-CP","doc_uri":"vn/nd/2015/78-2015-nd-cp","title":"Nghi dinh het hieu luc","effectiveness_status":"expired","drift_alert":true,"drift_severity":"expired","drift_message":"Expired on 2021-01-04"}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/3.000100") {
+            (
+                200,
+                r#"{"procedure_code":"3.000100","source_url":"http://dichvucong.gov.vn/insecure","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"10/2023/ND-CP","doc_uri":"vn/nd/2023/10-2023-nd-cp","effectiveness_status":"effective","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000000") {
+            (
+                200,
+                r#"{"procedure_code":"4.000000","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000000","has_drift_alert":false,"legal_basis_count":0,"linked_legal_basis_count":0,"legal_bases":[]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000001") {
+            (
+                200,
+                r#"{"procedure_code":"4.000001","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000001","has_drift_alert":false,"legal_basis_count":2,"linked_legal_basis_count":2,"legal_bases":[{"doc_number":"10/2023/ND-CP","doc_uri":"vn/nd/2023/10-2023-nd-cp","effectiveness_status":"effective","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000002") {
+            (
+                200,
+                r#"{"procedure_code":"4.000002","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000002","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"10/2023/ND-CP","doc_uri":"vn/nd/2023/10-2023-nd-cp","effectiveness_status":"amended","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000003") {
+            (
+                200,
+                r#"{"procedure_code":"4.000003","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000003","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"10/2023/ND-CP","doc_uri":"vn/nd/2023/10-2023-nd-cp","effectiveness_status":"future_unknown_status","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000004") {
+            (
+                200,
+                r#"{"procedure_code":"4.000004","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"01/VBHN-BTC","doc_uri":"vn/vbhn/2024/01-vbhn-btc","effectiveness_status":"effective","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures") {
+            (
+                200,
+                r#"{"items":[{"procedure_code":"1.002044","slug":"dang-ky-doanh-nghiep","name":"Dang ky doanh nghiep","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044","has_drift_alert":false},{"procedure_code":"2.002043","slug":"thu-tuc-drift","name":"Thu tuc drift","source_url":"https://dichvucong.gov.vn.evil.com/phish","has_drift_alert":true}]}"#.to_string(),
+            )
+        } else {
+            (404, r#"{"error":{"code":"NOT_FOUND"}}"#.to_string())
+        }
+    });
+
+    let service = make_service(base_url);
+
+    // 1. Pre-HTTP rejections must NOT consume any of the 7 expected mock server requests
+    let bad_hs = service
+        .audit_hs_tariff("../85171300", Some("EVFTA"), None)
+        .expect("bad hs");
+    assert!(!bad_hs.allowed);
+    assert_eq!(bad_hs.error_code.as_deref(), Some("INVALID_HS_CODE"));
+
+    let bad_regime = service
+        .audit_hs_tariff("8517.13.00", Some("FAKE_FTA"), None)
+        .expect("bad regime");
+    assert!(!bad_regime.allowed);
+    assert_eq!(bad_regime.error_code.as_deref(), Some("INVALID_HS_REGIME"));
+
+    let bad_chapter = service
+        .search_hs_codes(None, Some("8"), None, None, None)
+        .expect("bad chapter");
+    assert!(!bad_chapter.allowed);
+    assert_eq!(
+        bad_chapter.error_code.as_deref(),
+        Some("INVALID_HS_CHAPTER")
+    );
+
+    let bad_proc = service
+        .audit_procedure_legal_basis_drift("../1.002044", None)
+        .expect("bad proc");
+    assert!(!bad_proc.allowed);
+    assert_eq!(
+        bad_proc.error_code.as_deref(),
+        Some("INVALID_PROCEDURE_CODE_OR_SLUG")
+    );
+
+    let bad_level = service
+        .search_procedures(None, Some("galaxy"), None, None)
+        .expect("bad level");
+    assert!(!bad_level.allowed);
+    assert_eq!(
+        bad_level.error_code.as_deref(),
+        Some("INVALID_PROCEDURE_LEVEL")
+    );
+
+    // 2. Valid HS + EVFTA lookup
+    let ok_hs = service
+        .audit_hs_tariff("8517.13.00", Some("evfta"), Some("2026-12-20"))
+        .expect("ok hs");
+    assert!(ok_hs.allowed);
+    assert_eq!(ok_hs.normalized_hs_code.as_deref(), Some("85171300"));
+    assert!(ok_hs.is_fta_regime);
+    assert!(ok_hs.fta_co_verification_required);
+    assert_eq!(ok_hs.co_form.as_deref(), Some("EUR.1"));
+    assert!(ok_hs.source_url_verified);
+
+    // 2b. Requested ATIGA resolves Form D (not best_fta_co_form EUR.1) & MFN returns None co_form
+    let atiga_hs = service
+        .audit_hs_tariff("8517.13.00", Some("ATIGA"), Some("2026-12-20"))
+        .expect("atiga hs");
+    assert!(atiga_hs.allowed);
+    assert_eq!(atiga_hs.co_form.as_deref(), Some("Form D"));
+
+    let mfn_hs = service
+        .audit_hs_tariff("8517.13.00", Some("MFN"), Some("2026-12-20"))
+        .expect("mfn hs");
+    assert!(mfn_hs.allowed);
+    assert!(!mfn_hs.is_fta_regime);
+    assert!(mfn_hs.co_form.is_none());
+
+    // 2c. Explicit requested FTA regime with MFN-only or empty rates fails closed
+    let mfn_only_hs = service
+        .audit_hs_tariff("84713020", Some("EVFTA"), None)
+        .expect("mfn only hs");
+    assert!(!mfn_only_hs.allowed);
+    assert_eq!(
+        mfn_only_hs.error_code.as_deref(),
+        Some("HS_REGIME_RATE_NOT_FOUND")
+    );
+
+    let omitted_regime_mismatch = service
+        .audit_hs_tariff("84713020", None, None)
+        .expect("omitted regime mismatch");
+    assert!(!omitted_regime_mismatch.allowed);
+    assert_eq!(
+        omitted_regime_mismatch.error_code.as_deref(),
+        Some("HS_REGIME_RATE_NOT_FOUND")
+    );
+
+    let empty_rates_hs = service
+        .audit_hs_tariff("84713090", Some("EVFTA"), None)
+        .expect("empty rates hs");
+    assert!(!empty_rates_hs.allowed);
+    assert_eq!(
+        empty_rates_hs.error_code.as_deref(),
+        Some("HS_REGIME_RATE_NOT_FOUND")
+    );
+
+    let empty_no_regime_hs = service
+        .audit_hs_tariff("84713090", None, None)
+        .expect("empty no regime hs");
+    assert!(!empty_no_regime_hs.allowed);
+    assert_eq!(
+        empty_no_regime_hs.error_code.as_deref(),
+        Some("HS_RATES_NOT_FOUND")
+    );
+
+    // 3. Unsafe HS source_url fails closed
+    let unsafe_hs = service
+        .audit_hs_tariff("09012110", None, None)
+        .expect("unsafe hs");
+    assert!(!unsafe_hs.allowed);
+    assert_eq!(
+        unsafe_hs.error_code.as_deref(),
+        Some("UNSAFE_HS_SOURCE_URL")
+    );
+    assert!(unsafe_hs.source_url.is_none());
+
+    // 4. HS search strips unsafe URL
+    let hs_search = service
+        .search_hs_codes(Some("phone"), None, None, Some("EVFTA"), None)
+        .expect("hs search");
+    assert!(hs_search.allowed);
+    assert_eq!(hs_search.unverified_source_url_count, 1);
+    assert!(hs_search.items[1].source_url.is_none());
+
+    // 5. Clean TTHC procedure passes
+    let clean_proc = service
+        .audit_procedure_legal_basis_drift("1.002044", Some("2026-12-23"))
+        .expect("clean proc");
+    assert!(clean_proc.allowed);
+    assert_eq!(clean_proc.decision, "ALLOW_WITH_PORTAL_VERIFICATION");
+    assert!(clean_proc.source_url_verified);
+    assert!(!clean_proc.has_drift_alert);
+
+    // 6. Expired legal basis triggers fail-closed drift hold
+    let drifted = service
+        .audit_procedure_legal_basis_drift("2.002043", Some("2026-12-23"))
+        .expect("drifted proc");
+    assert!(!drifted.allowed);
+    assert_eq!(drifted.decision, "HOLD_DRIFT_DETECTED");
+    assert!(drifted.has_drift_alert);
+    assert!(drifted.human_review_required);
+    assert_eq!(drifted.drift_alerts.len(), 1);
+    assert_eq!(drifted.drift_alerts[0].drift_severity, "expired");
+
+    // 7. Non-HTTPS dichvucong.gov.vn URL fails closed
+    let insecure = service
+        .audit_procedure_legal_basis_drift("3.000100", None)
+        .expect("insecure proc");
+    assert!(!insecure.allowed);
+    assert_eq!(insecure.decision, "HOLD_UNVERIFIED_SOURCE");
+    assert!(!insecure.source_url_verified);
+    assert!(insecure.source_url.is_none());
+
+    // 7b. Empty legal_bases and mismatched legal_basis_count fail closed
+    let empty_bases = service
+        .audit_procedure_legal_basis_drift("4.000000", None)
+        .expect("empty bases");
+    assert!(!empty_bases.allowed);
+    assert_eq!(empty_bases.decision, "HOLD_NO_LEGAL_BASIS");
+    assert!(empty_bases.human_review_required);
+
+    let mismatched = service
+        .audit_procedure_legal_basis_drift("4.000001", None)
+        .expect("mismatched");
+    assert!(!mismatched.allowed);
+    assert_eq!(mismatched.decision, "HOLD_UNLINKED_LEGAL_BASIS");
+    assert_eq!(mismatched.unlinked_legal_basis_count, 1);
+
+    let amended_basis = service
+        .audit_procedure_legal_basis_drift("4.000002", None)
+        .expect("amended basis");
+    assert!(!amended_basis.allowed);
+    assert_eq!(amended_basis.decision, "HOLD_DRIFT_DETECTED");
+
+    let unknown_status = service
+        .audit_procedure_legal_basis_drift("4.000003", None)
+        .expect("unknown status");
+    assert!(!unknown_status.allowed);
+    assert_eq!(unknown_status.decision, "HOLD_DRIFT_DETECTED");
+
+    let vbhn_only = service
+        .audit_procedure_legal_basis_drift("4.000004", None)
+        .expect("vbhn only");
+    assert!(!vbhn_only.allowed);
+    assert_eq!(vbhn_only.decision, "HOLD_CONSOLIDATED_BASIS_ONLY");
+    assert_eq!(
+        vbhn_only.error_code.as_deref(),
+        Some("TTHC_CONSOLIDATED_VBHN_ONLY")
+    );
+
+    // 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com host & aggregates drift
+    let proc_search = service
+        .search_procedures(Some("doanh nghiep"), Some("ministry"), None, None)
+        .expect("proc search");
+    assert!(proc_search.allowed);
+    assert!(proc_search.has_any_drift_alert);
+    assert_eq!(proc_search.unverified_source_url_count, 1);
+    assert!(proc_search.items[1].source_url.is_none());
+
+    let recorded = handle.join().expect("join mock server");
+    assert_eq!(recorded.len(), 18);
+}

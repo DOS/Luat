@@ -140,6 +140,24 @@ namespace Dos.Law.AspNetCore
                 }
             });
 
+            app.MapPost("/api/compliance/hs/lookup", async (
+                HsTariffLookupInput input,
+                LegalComplianceGuard guard,
+                CancellationToken ct) =>
+            {
+                var decision = await guard.AuditHsTariffAsync(input, ct).ConfigureAwait(false);
+                return Results.Ok(decision);
+            });
+
+            app.MapPost("/api/compliance/procedures/drift-audit", async (
+                ProcedureDriftAuditInput input,
+                LegalComplianceGuard guard,
+                CancellationToken ct) =>
+            {
+                var decision = await guard.AuditProcedureLegalBasisDriftAsync(input, ct).ConfigureAwait(false);
+                return Results.Ok(decision);
+            });
+
             return app;
         }
 

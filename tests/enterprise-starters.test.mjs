@@ -15,6 +15,10 @@ const ENTERPRISE_STARTERS = [
     hmacPattern: /\bWebhookVerifier\b/,
     replayPattern: /\bWebhookReplayCache\b/,
     vbhnPattern: /\bisConsolidatedLegalDocRef\b/,
+    hsCodePattern: /\bnormalizeHsCodeInput\b/,
+    ftaRegimePattern: /\bisHsFtaRegime\b/,
+    procedureCodePattern: /\bisValidProcedureCodeOrSlug\b/,
+    dvcqgUrlPattern: /\bisValidDvcqgSourceUrl\b/,
   },
   {
     name: ".NET ASP.NET Core",
@@ -23,6 +27,10 @@ const ENTERPRISE_STARTERS = [
     hmacPattern: /\bWebhookVerifier\b/,
     replayPattern: /\bWebhookReplayCache\b/,
     vbhnPattern: /\bIsConsolidatedLegalDocRef\b/,
+    hsCodePattern: /\bNormalizeHsCodeInput\b/,
+    ftaRegimePattern: /\bIsHsFtaRegime\b/,
+    procedureCodePattern: /\bIsValidProcedureCodeOrSlug\b/,
+    dvcqgUrlPattern: /\bIsValidDvcqgSourceUrl\b/,
   },
   {
     name: "PHP Laravel / Symfony",
@@ -31,6 +39,10 @@ const ENTERPRISE_STARTERS = [
     hmacPattern: /\bWebhooks::verifyWebhookSignature\b/,
     replayPattern: /\bDeliveryIdStore\b/,
     vbhnPattern: /\bisConsolidatedLegalDocRef\b/,
+    hsCodePattern: /\bnormalizeHsCodeInput\b/,
+    ftaRegimePattern: /\bisHsFtaRegime\b/,
+    procedureCodePattern: /\bisValidProcedureCodeOrSlug\b/,
+    dvcqgUrlPattern: /\bisValidDvcqgSourceUrl\b/,
   },
   {
     name: "Go Gin / Fiber",
@@ -39,6 +51,10 @@ const ENTERPRISE_STARTERS = [
     hmacPattern: /\bVerifyWebhookSignature\b/,
     replayPattern: /\bReplayCache\b/,
     vbhnPattern: /\bIsConsolidatedLegalDocRef\b/,
+    hsCodePattern: /\bNormalizeHsCodeInput\b/,
+    ftaRegimePattern: /\bIsHsFtaRegime\b/,
+    procedureCodePattern: /\bIsValidProcedureCodeOrSlug\b/,
+    dvcqgUrlPattern: /\bIsValidDvcqgSourceURL\b/,
   },
   {
     name: "Rust Axum",
@@ -47,6 +63,10 @@ const ENTERPRISE_STARTERS = [
     hmacPattern: /\bverify_webhook_signature\b/,
     replayPattern: /\bReplayCache\b/,
     vbhnPattern: /\bis_consolidated_legal_doc_ref\b/,
+    hsCodePattern: /\bnormalize_hs_code_input\b/,
+    ftaRegimePattern: /\bis_hs_fta_regime\b/,
+    procedureCodePattern: /\bis_valid_procedure_code_or_slug\b/,
+    dvcqgUrlPattern: /\bis_valid_dvcqg_source_url\b/,
   },
 ];
 
@@ -264,6 +284,30 @@ describe("Wave v0.14.0 Enterprise Framework Starters hygiene & security parity",
             combined
           ),
         `${starter.dir} missing impact_basis / unmapped_text_change fail-closed guard`
+      );
+      assert.match(
+        combined,
+        starter.hsCodePattern,
+        `${starter.dir} missing pre-HTTP HS code normalization guard`
+      );
+      assert.match(
+        combined,
+        starter.ftaRegimePattern,
+        `${starter.dir} missing HS FTA regime validation guard`
+      );
+      assert.match(
+        combined,
+        starter.procedureCodePattern,
+        `${starter.dir} missing pre-HTTP ProcedureCodeOrSlug validation guard`
+      );
+      assert.match(
+        combined,
+        starter.dvcqgUrlPattern,
+        `${starter.dir} missing https://dichvucong.gov.vn/ DVCQG URL allowlist guard`
+      );
+      assert.ok(
+        combined.includes("HOLD_DRIFT_DETECTED") && combined.includes("TTHC_LEGAL_BASIS_DRIFT"),
+        `${starter.dir} missing fail-closed TTHC legal-basis drift guard markers`
       );
     }
   });

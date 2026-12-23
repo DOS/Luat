@@ -51,6 +51,14 @@ final class LegalComplianceGuard
         'critical',
     ];
 
+    private static function isAdverseEffectivenessStatus(?string $status): bool
+    {
+        if ($status === null || trim($status) === '') {
+            return false;
+        }
+        return strtolower(trim($status)) !== 'effective';
+    }
+
     private DosLawClient $client;
 
     public function __construct(DosLawClient $client)
@@ -428,6 +436,622 @@ final class LegalComplianceGuard
             'consolidated_vbhn_reference' => $consolidatedRef,
             'unexpected_vbhn_in_operative_acts' => $vbhnReferences,
             'raw' => $response,
+        ];
+    }
+
+    /**
+     * Search Vietnam HS codes (`GET /hs-codes`) with pre-HTTP chapter & regime validation
+     * and strict `https://` source URL sanitization.
+     *
+     * @param array<string, mixed> $params Optional search filters (`q`, `chapter`, `level`, `regime`, `as_of`, `page`, `limit`).
+     * @return array<string, mixed>
+     */
+    public function searchHsCodes(array $params = []): array
+    {
+        if (isset($params['chapter'])) {
+            if (!is_string($params['chapter']) || !Uri::isValidHsChapter($params['chapter'])) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'items' => [],
+                    'total' => 0,
+                    'unverified_source_url_count' => 0,
+                    'warnings' => ['Invalid HS chapter filter; must be 2 ASCII digits. Blocked pre-HTTP.'],
+                    'error' => ['code' => 'INVALID_HS_CHAPTER', 'message' => 'Invalid HS chapter filter.'],
+                ];
+            }
+        }
+
+        if (isset($params['regime'])) {
+            if (!is_string($params['regime'])) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'items' => [],
+                    'total' => 0,
+                    'unverified_source_url_count' => 0,
+                    'warnings' => ['Invalid HS tariff/FTA regime filter; blocked pre-HTTP.'],
+                    'error' => ['code' => 'INVALID_HS_REGIME', 'message' => 'Regime must be a canonical HS tariff/FTA string.'],
+                ];
+            }
+            $normalizedRegime = strtoupper(trim($params['regime']));
+            if (!in_array($normalizedRegime, Constants::HS_TARIFF_REGIMES, true)) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'items' => [],
+                    'total' => 0,
+                    'unverified_source_url_count' => 0,
+                    'warnings' => ["Unrecognized HS tariff/FTA regime '{$normalizedRegime}'; blocked pre-HTTP."],
+                    'error' => ['code' => 'INVALID_HS_REGIME', 'message' => 'Unrecognized HS tariff/FTA regime.'],
+                ];
+            }
+            $params['regime'] = $normalizedRegime;
+        }
+
+        try {
+            $response = $this->client->searchHsCodes($params);
+        } catch (LawApiException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'items' => [],
+                'total' => 0,
+                'unverified_source_url_count' => 0,
+                'warnings' => ['HS code search failed closed: ' . $e->getMessage()],
+                'error' => [
+                    'code' => $e->errorCode ?? Constants::ERR_CODE_INTERNAL_ERROR,
+                    'http_status' => $e->httpStatus,
+                    'request_id' => $e->requestId,
+                    'message' => $e->getMessage(),
+                ],
+            ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'items' => [],
+                'total' => 0,
+                'unverified_source_url_count' => 0,
+                'warnings' => ['Invalid HS search parameters: ' . $e->getMessage()],
+                'error' => ['code' => 'INVALID_HS_SEARCH_PARAMS', 'message' => $e->getMessage()],
+            ];
+        }
+
+        $rawItems = is_array($response['items'] ?? null) ? $response['items'] : [];
+        $sanitizedItems = [];
+        $warnings = [];
+        $unverifiedCount = 0;
+
+        foreach ($rawItems as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $rawUrl = is_string($item['source_url'] ?? null) ? $item['source_url'] : null;
+            $safeUrl = Uri::isSafeHsSourceUrl($rawUrl);
+            if ($rawUrl !== null && trim($rawUrl) !== '' && !$safeUrl) {
+                $item['source_url'] = null;
+                $unverifiedCount++;
+                $codeLabel = is_string($item['code'] ?? null) ? $item['code'] : 'unknown';
+                $warnings[] = "Stripped unsafe HS source_url from search item {$codeLabel}.";
+            }
+            $item['source_url_verified'] = $safeUrl;
+            $sanitizedItems[] = $item;
+        }
+
+        $total = is_int($response['total'] ?? null) ? $response['total'] : count($sanitizedItems);
+        $sanitizedRaw = $response;
+        $sanitizedRaw['items'] = $sanitizedItems;
+
+        return [
+            'allowed' => true,
+            'fail_closed' => false,
+            'items' => $sanitizedItems,
+            'total' => $total,
+            'unverified_source_url_count' => $unverifiedCount,
+            'warnings' => $warnings,
+            'raw' => $sanitizedRaw,
+        ];
+    }
+
+    /**
+     * Audit a Vietnam HS code & FTA tariff schedule (`GET /hs-codes/{code}`) with pre-HTTP
+     * HS code normalization (2/4/6/8 ASCII digits), canonical FTA regime validation,
+     * C/O verification flagging, VBHN detection, and strict `https://` source URL checks.
+     *
+     * @return array<string, mixed>
+     */
+    public function auditHsTariff(
+        string $hsCode,
+        ?string $regime = null,
+        ?string $asOf = null,
+    ): array {
+        $normalizedCode = Uri::normalizeHsCodeInput($hsCode);
+        if ($normalizedCode === null) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'normalized_hs_code' => null,
+                'regime' => null,
+                'is_fta_regime' => false,
+                'fta_co_verification_required' => false,
+                'co_form' => null,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'warnings' => ['Invalid HS code input; expected 2, 4, 6, or 8 ASCII digits (dots/spaces optional). Blocked pre-HTTP.'],
+                'error' => ['code' => 'INVALID_HS_CODE', 'message' => 'Invalid HS code format.'],
+            ];
+        }
+
+        $normalizedRegime = null;
+        if ($regime !== null && trim($regime) !== '') {
+            $normalizedRegime = strtoupper(trim($regime));
+            if (!in_array($normalizedRegime, Constants::HS_TARIFF_REGIMES, true)) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'normalized_hs_code' => $normalizedCode,
+                    'regime' => null,
+                    'is_fta_regime' => false,
+                    'fta_co_verification_required' => false,
+                    'co_form' => null,
+                    'source_url' => null,
+                    'source_url_verified' => false,
+                    'warnings' => ["Unrecognized HS tariff/FTA regime '{$normalizedRegime}'; blocked pre-HTTP."],
+                    'error' => ['code' => 'INVALID_HS_REGIME', 'message' => 'Unrecognized HS tariff/FTA regime.'],
+                ];
+            }
+        }
+
+        $options = [];
+        if ($normalizedRegime !== null) {
+            $options['regime'] = $normalizedRegime;
+        }
+        if ($asOf !== null && trim($asOf) !== '') {
+            $options['as_of'] = trim($asOf);
+        }
+
+        try {
+            $response = $this->client->getHsCodeDetail($normalizedCode, $options);
+        } catch (LawApiException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'normalized_hs_code' => $normalizedCode,
+                'regime' => $normalizedRegime,
+                'is_fta_regime' => $normalizedRegime !== null && Uri::isHsFtaRegime($normalizedRegime),
+                'fta_co_verification_required' => false,
+                'co_form' => null,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'warnings' => ['HS tariff lookup failed closed: ' . $e->getMessage()],
+                'error' => [
+                    'code' => $e->errorCode ?? Constants::ERR_CODE_INTERNAL_ERROR,
+                    'http_status' => $e->httpStatus,
+                    'request_id' => $e->requestId,
+                    'message' => $e->getMessage(),
+                ],
+            ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'normalized_hs_code' => $normalizedCode,
+                'regime' => $normalizedRegime,
+                'is_fta_regime' => $normalizedRegime !== null && Uri::isHsFtaRegime($normalizedRegime),
+                'fta_co_verification_required' => false,
+                'co_form' => null,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'warnings' => ['Invalid HS tariff parameters: ' . $e->getMessage()],
+                'error' => ['code' => 'INVALID_HS_REQUEST', 'message' => $e->getMessage()],
+            ];
+        }
+
+        $warnings = [];
+        $effectiveRegime = $normalizedRegime ?? (is_string($response['best_fta_regime'] ?? null) ? $response['best_fta_regime'] : null);
+        $isFta = $effectiveRegime !== null && Uri::isHsFtaRegime($effectiveRegime);
+        $effectiveRegimeMatched = $effectiveRegime === null;
+        $rateCount = 0;
+
+        $coForm = null;
+        if (is_array($response['rates'] ?? null)) {
+            foreach ($response['rates'] as $rate) {
+                if (!is_array($rate)) {
+                    continue;
+                }
+                $rateCount++;
+                $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
+                if ($effectiveRegime !== null && $rateRegime !== '' && strcasecmp($effectiveRegime, $rateRegime) === 0) {
+                    $effectiveRegimeMatched = true;
+                }
+                if ($isFta && $coForm === null) {
+                    $rateCo = is_string($rate['co_form'] ?? null) ? trim($rate['co_form']) : '';
+                    if ($rateCo !== '' && $rateRegime !== '' && strcasecmp($effectiveRegime, $rateRegime) === 0) {
+                        $coForm = $rateCo;
+                    }
+                }
+            }
+        }
+        if ($isFta && $coForm === null) {
+            $bestFtaRegime = is_string($response['best_fta_regime'] ?? null) ? trim($response['best_fta_regime']) : '';
+            $bestFtaCo = is_string($response['best_fta_co_form'] ?? null) ? trim($response['best_fta_co_form']) : '';
+            if ($bestFtaCo !== '' && $bestFtaRegime !== '' && strcasecmp($effectiveRegime, $bestFtaRegime) === 0) {
+                $coForm = $bestFtaCo;
+            }
+        }
+
+        if (!$effectiveRegimeMatched) {
+            $warnings[] = "No statutory tariff rate row found for effective regime '{$effectiveRegime}'; fail-closed hold requires direct verification with Vietnam Customs.";
+        } elseif ($rateCount === 0) {
+            $warnings[] = 'HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.';
+        }
+
+        if ($isFta) {
+            $coLabel = $coForm !== null ? " ({$coForm})" : '';
+            $warnings[] = "Preferential FTA regime '{$effectiveRegime}' requires valid Certificate of Origin{$coLabel} verification before customs declaration.";
+        }
+
+        $rawSourceUrl = is_string($response['source_url'] ?? null) ? $response['source_url'] : null;
+        $sourceUrlVerified = Uri::isSafeHsSourceUrl($rawSourceUrl);
+        $safeSourceUrl = $sourceUrlVerified ? $rawSourceUrl : null;
+        if ($rawSourceUrl === null || trim($rawSourceUrl) === '') {
+            $warnings[] = 'HS tariff response omitted source_url; verify directly with Vietnam Customs.';
+        } elseif (!$sourceUrlVerified) {
+            $warnings[] = 'Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.';
+        }
+
+        $sourceDocUri = is_string($response['source_doc_uri'] ?? null) ? $response['source_doc_uri'] : null;
+        if ($sourceDocUri !== null && Uri::isConsolidatedLegalDocRef($sourceDocUri, null)) {
+            $warnings[] = 'HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.';
+        }
+
+        $sourceUrlOk = $sourceUrlVerified || ($rawSourceUrl === null || trim($rawSourceUrl) === '');
+        $allowed = $sourceUrlOk && $effectiveRegimeMatched && $rateCount > 0;
+        $error = null;
+        if (!$sourceUrlOk) {
+            $error = ['code' => 'UNSAFE_HS_SOURCE_URL', 'message' => 'Unsafe HS tariff source_url blocked.'];
+        } elseif (!$effectiveRegimeMatched) {
+            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for effective regime.'];
+        } elseif ($rateCount === 0) {
+            $error = ['code' => 'HS_RATES_NOT_FOUND', 'message' => 'HS tariff response returned zero tariff rate rows.'];
+        }
+
+        $sanitizedRaw = $response;
+        $sanitizedRaw['source_url'] = $safeSourceUrl;
+        foreach (['rates', 'children'] as $nestedKey) {
+            if (is_array($sanitizedRaw[$nestedKey] ?? null)) {
+                foreach ($sanitizedRaw[$nestedKey] as $idx => $entry) {
+                    if (is_array($entry) && array_key_exists('source_url', $entry)) {
+                        $nestedUrl = is_string($entry['source_url']) ? $entry['source_url'] : null;
+                        $sanitizedRaw[$nestedKey][$idx]['source_url'] = Uri::isSafeHsSourceUrl($nestedUrl) ? $nestedUrl : null;
+                    }
+                }
+            }
+        }
+        if (is_array($sanitizedRaw['best_preferential_rate'] ?? null) && array_key_exists('source_url', $sanitizedRaw['best_preferential_rate'])) {
+            $bestUrl = is_string($sanitizedRaw['best_preferential_rate']['source_url']) ? $sanitizedRaw['best_preferential_rate']['source_url'] : null;
+            $sanitizedRaw['best_preferential_rate']['source_url'] = Uri::isSafeHsSourceUrl($bestUrl) ? $bestUrl : null;
+        }
+
+        return [
+            'allowed' => $allowed,
+            'fail_closed' => !$allowed,
+            'normalized_hs_code' => $normalizedCode,
+            'regime' => $effectiveRegime,
+            'is_fta_regime' => $isFta,
+            'fta_co_verification_required' => $isFta,
+            'co_form' => $coForm,
+            'source_url' => $safeSourceUrl,
+            'source_url_verified' => $sourceUrlVerified,
+            'warnings' => $warnings,
+            'error' => $error,
+            'raw' => $sanitizedRaw,
+        ];
+    }
+
+    /**
+     * Search Vietnamese Administrative Procedures (TTHC) via `GET /procedures` with pre-HTTP
+     * level validation and strict `https://dichvucong.gov.vn/` URL allowlisting.
+     *
+     * @param array<string, mixed> $params Optional filters (`q`, `level`, `agency_code`, `category`, `full_process`, `page`, `page_size`).
+     * @return array<string, mixed>
+     */
+    public function searchProcedures(array $params = []): array
+    {
+        if (isset($params['level'])) {
+            if (!is_string($params['level'])) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'items' => [],
+                    'has_any_drift_alert' => false,
+                    'unverified_source_url_count' => 0,
+                    'warnings' => ['Invalid TTHC procedure level; blocked pre-HTTP.'],
+                    'error' => ['code' => 'INVALID_PROCEDURE_LEVEL', 'message' => 'Invalid procedure level.'],
+                ];
+            }
+            $lvl = strtolower(trim($params['level']));
+            if (!in_array($lvl, Constants::PROCEDURE_LEVELS, true)) {
+                return [
+                    'allowed' => false,
+                    'fail_closed' => true,
+                    'items' => [],
+                    'has_any_drift_alert' => false,
+                    'unverified_source_url_count' => 0,
+                    'warnings' => ["Invalid TTHC procedure level '{$lvl}'; expected ministry, province, or ward. Blocked pre-HTTP."],
+                    'error' => ['code' => 'INVALID_PROCEDURE_LEVEL', 'message' => 'Invalid procedure level.'],
+                ];
+            }
+            $params['level'] = $lvl;
+        }
+
+        try {
+            $response = $this->client->searchProcedures($params);
+        } catch (LawApiException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'items' => [],
+                'has_any_drift_alert' => false,
+                'unverified_source_url_count' => 0,
+                'warnings' => ['TTHC procedure search failed closed: ' . $e->getMessage()],
+                'error' => [
+                    'code' => $e->errorCode ?? Constants::ERR_CODE_INTERNAL_ERROR,
+                    'http_status' => $e->httpStatus,
+                    'request_id' => $e->requestId,
+                    'message' => $e->getMessage(),
+                ],
+            ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'allowed' => false,
+                'fail_closed' => true,
+                'items' => [],
+                'has_any_drift_alert' => false,
+                'unverified_source_url_count' => 0,
+                'warnings' => ['Invalid TTHC search parameters: ' . $e->getMessage()],
+                'error' => ['code' => 'INVALID_PROCEDURE_SEARCH_PARAMS', 'message' => $e->getMessage()],
+            ];
+        }
+
+        $rawItems = is_array($response['items'] ?? null) ? $response['items'] : [];
+        $sanitizedItems = [];
+        $warnings = [];
+        $hasAnyDrift = false;
+        $unverifiedCount = 0;
+
+        foreach ($rawItems as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $rawUrl = is_string($item['source_url'] ?? null) ? $item['source_url'] : null;
+            $safeUrl = Uri::isValidDvcqgSourceUrl($rawUrl);
+            if (!$safeUrl) {
+                $item['source_url'] = null;
+                $unverifiedCount++;
+                $codeLabel = is_string($item['procedure_code'] ?? null) ? $item['procedure_code'] : 'unknown';
+                $warnings[] = 'Blocked non-DVCQG source_url (must match ' . Constants::DVCQG_SOURCE_URL_PREFIX . ") for procedure {$codeLabel}.";
+            }
+            $item['source_url_verified'] = $safeUrl;
+            if (($item['has_drift_alert'] ?? false) === true) {
+                $hasAnyDrift = true;
+            }
+            $sanitizedItems[] = $item;
+        }
+
+        $sanitizedRaw = $response;
+        $sanitizedRaw['items'] = $sanitizedItems;
+
+        return [
+            'allowed' => true,
+            'fail_closed' => false,
+            'items' => $sanitizedItems,
+            'has_any_drift_alert' => $hasAnyDrift,
+            'unverified_source_url_count' => $unverifiedCount,
+            'warnings' => $warnings,
+            'raw' => $sanitizedRaw,
+        ];
+    }
+
+    /**
+     * Audit a Vietnamese Administrative Procedure (TTHC) via `GET /procedures/{codeOrSlug}`
+     * with pre-HTTP `ProcedureCodeOrSlug` validation, strict `https://dichvucong.gov.vn/`
+     * URL allowlisting, and fail-closed legal-basis drift & unlinked-basis handling.
+     *
+     * @return array<string, mixed>
+     */
+    public function auditProcedureLegalBasisDrift(
+        string $codeOrSlug,
+        ?string $asOfDate = null,
+    ): array {
+        if (!Uri::isValidProcedureCodeOrSlug($codeOrSlug)) {
+            return [
+                'allowed' => false,
+                'decision' => 'HOLD_INVALID_INPUT',
+                'fail_closed' => true,
+                'procedure_code' => null,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'has_drift_alert' => false,
+                'human_review_required' => true,
+                'unlinked_legal_basis_count' => 0,
+                'drift_alerts' => [],
+                'warnings' => ["Invalid ProcedureCodeOrSlug; must be 1..200 ASCII [A-Za-z0-9._-] without '..'. Blocked pre-HTTP."],
+                'error' => ['code' => 'INVALID_PROCEDURE_CODE_OR_SLUG', 'message' => 'Invalid ProcedureCodeOrSlug.'],
+            ];
+        }
+
+        $trimmedCode = trim($codeOrSlug);
+        $options = [];
+        if ($asOfDate !== null && trim($asOfDate) !== '') {
+            $options['as_of_date'] = trim($asOfDate);
+        }
+
+        try {
+            $response = $this->client->getProcedure($trimmedCode, $options);
+        } catch (LawApiException $e) {
+            return [
+                'allowed' => false,
+                'decision' => 'HOLD_ERROR',
+                'fail_closed' => true,
+                'procedure_code' => $trimmedCode,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'has_drift_alert' => false,
+                'human_review_required' => true,
+                'unlinked_legal_basis_count' => 0,
+                'drift_alerts' => [],
+                'warnings' => ['TTHC procedure lookup failed closed: ' . $e->getMessage()],
+                'error' => [
+                    'code' => $e->errorCode ?? Constants::ERR_CODE_INTERNAL_ERROR,
+                    'http_status' => $e->httpStatus,
+                    'request_id' => $e->requestId,
+                    'message' => $e->getMessage(),
+                ],
+            ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'allowed' => false,
+                'decision' => 'HOLD_INVALID_INPUT',
+                'fail_closed' => true,
+                'procedure_code' => $trimmedCode,
+                'source_url' => null,
+                'source_url_verified' => false,
+                'has_drift_alert' => false,
+                'human_review_required' => true,
+                'unlinked_legal_basis_count' => 0,
+                'drift_alerts' => [],
+                'warnings' => ['Invalid TTHC procedure parameters: ' . $e->getMessage()],
+                'error' => ['code' => 'INVALID_PROCEDURE_REQUEST', 'message' => $e->getMessage()],
+            ];
+        }
+
+        $warnings = [];
+        $procedureCode = is_string($response['procedure_code'] ?? null) && trim($response['procedure_code']) !== ''
+            ? $response['procedure_code']
+            : $trimmedCode;
+        $rawSourceUrl = is_string($response['source_url'] ?? null) ? $response['source_url'] : null;
+        $sourceUrlVerified = Uri::isValidDvcqgSourceUrl($rawSourceUrl);
+        $safeSourceUrl = $sourceUrlVerified ? $rawSourceUrl : null;
+        if (!$sourceUrlVerified) {
+            $warnings[] = 'Blocked non-DVCQG source_url; official TTHC source must start with ' . Constants::DVCQG_SOURCE_URL_PREFIX;
+        }
+
+        $driftAlerts = [];
+        $evaluatedBasisCount = 0;
+        $operativeBasisCount = 0;
+        $unlinkedCount = 0;
+        $legalBases = is_array($response['legal_bases'] ?? null) ? $response['legal_bases'] : [];
+
+        foreach ($legalBases as $basis) {
+            if (!is_array($basis)) {
+                continue;
+            }
+            $evaluatedBasisCount++;
+            $docNumber = is_string($basis['doc_number'] ?? null) ? $basis['doc_number'] : null;
+            $docUri = is_string($basis['doc_uri'] ?? null) ? $basis['doc_uri'] : null;
+            $title = is_string($basis['title'] ?? null) ? $basis['title'] : null;
+            $effectiveness = is_string($basis['effectiveness_status'] ?? null) ? $basis['effectiveness_status'] : null;
+            $severity = is_string($basis['drift_severity'] ?? null) ? trim($basis['drift_severity']) : '';
+            $driftMessage = is_string($basis['drift_message'] ?? null) ? $basis['drift_message'] : null;
+            $driftFlag = ($basis['drift_alert'] ?? false) === true;
+            $partiallyRepealed = ($basis['is_partially_repealed'] ?? false) === true;
+
+            if ($docUri === null || trim($docUri) === '' || $effectiveness === null || trim($effectiveness) === '') {
+                $unlinkedCount++;
+            }
+
+            if (Uri::isConsolidatedLegalDocRef($docUri, $docNumber)) {
+                $label = $docNumber ?? $docUri ?? 'unknown';
+                $warnings[] = "TTHC legal basis '{$label}' references consolidated text (VBHN); cite operative statutory act.";
+            } else {
+                $operativeBasisCount++;
+            }
+
+            $adverseStatus = self::isAdverseEffectivenessStatus($effectiveness);
+
+            if ($driftFlag || $severity !== '' || $partiallyRepealed || $adverseStatus) {
+                $resolvedSeverity = $severity !== ''
+                    ? strtolower($severity)
+                    : ($partiallyRepealed ? 'partially_repealed' : ($adverseStatus ? strtolower(trim((string) $effectiveness)) : 'amended'));
+                $driftAlerts[] = [
+                    'doc_number' => $docNumber,
+                    'doc_uri' => $docUri,
+                    'title' => $title,
+                    'effectiveness_status' => $effectiveness,
+                    'drift_severity' => $resolvedSeverity,
+                    'drift_message' => $driftMessage,
+                    'is_partially_repealed' => $partiallyRepealed,
+                ];
+            }
+        }
+
+        $declaredCount = is_int($response['legal_basis_count'] ?? null) ? $response['legal_basis_count'] : 0;
+        $linkedCount = is_int($response['linked_legal_basis_count'] ?? null) ? $response['linked_legal_basis_count'] : 0;
+        if ($declaredCount > $linkedCount) {
+            $unlinkedCount = max($unlinkedCount, $declaredCount - $linkedCount);
+        }
+        if ($declaredCount > $evaluatedBasisCount) {
+            $unlinkedCount = max($unlinkedCount, $declaredCount - $evaluatedBasisCount);
+        }
+
+        $noLegalBasesEvaluated = $evaluatedBasisCount === 0;
+        $consolidatedOnly = $evaluatedBasisCount > 0 && $operativeBasisCount === 0;
+        $hasDriftAlert = (($response['has_drift_alert'] ?? false) === true) || $driftAlerts !== [];
+        if ($hasDriftAlert) {
+            $warnings[] = 'TTHC legal-basis drift detected (' . count($driftAlerts) . ' flagged basis item(s)); fail-closed hold requires legal review before filing.';
+        }
+        if ($noLegalBasesEvaluated) {
+            $warnings[] = 'Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.';
+        }
+        if ($consolidatedOnly) {
+            $warnings[] = 'Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required.';
+        }
+        if ($unlinkedCount > 0) {
+            $warnings[] = "Procedure has {$unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.";
+        }
+
+        $humanReviewRequired = $hasDriftAlert || !$sourceUrlVerified || $noLegalBasesEvaluated || $consolidatedOnly || $unlinkedCount > 0;
+        $allowed = !$humanReviewRequired;
+
+        if ($hasDriftAlert) {
+            $decision = 'HOLD_DRIFT_DETECTED';
+            $errorCode = 'TTHC_LEGAL_BASIS_DRIFT';
+        } elseif (!$sourceUrlVerified) {
+            $decision = 'HOLD_UNVERIFIED_SOURCE';
+            $errorCode = 'UNVERIFIED_DVCQG_SOURCE_URL';
+        } elseif ($noLegalBasesEvaluated) {
+            $decision = 'HOLD_NO_LEGAL_BASIS';
+            $errorCode = 'NO_VERIFIED_TTHC_LEGAL_BASIS';
+        } elseif ($consolidatedOnly) {
+            $decision = 'HOLD_CONSOLIDATED_BASIS_ONLY';
+            $errorCode = 'TTHC_CONSOLIDATED_VBHN_ONLY';
+        } elseif ($unlinkedCount > 0) {
+            $decision = 'HOLD_UNLINKED_LEGAL_BASIS';
+            $errorCode = 'UNLINKED_TTHC_LEGAL_BASIS';
+        } else {
+            $decision = 'ALLOW_WITH_PORTAL_VERIFICATION';
+            $errorCode = null;
+        }
+
+        $sanitizedRaw = $response;
+        $sanitizedRaw['source_url'] = $safeSourceUrl;
+
+        return [
+            'allowed' => $allowed,
+            'decision' => $decision,
+            'fail_closed' => !$allowed,
+            'procedure_code' => $procedureCode,
+            'source_url' => $safeSourceUrl,
+            'source_url_verified' => $sourceUrlVerified,
+            'has_drift_alert' => $hasDriftAlert,
+            'human_review_required' => $humanReviewRequired,
+            'unlinked_legal_basis_count' => $unlinkedCount,
+            'drift_alerts' => $driftAlerts,
+            'warnings' => $warnings,
+            'error' => $errorCode !== null ? ['code' => $errorCode, 'message' => $decision] : null,
+            'raw' => $sanitizedRaw,
         ];
     }
 }

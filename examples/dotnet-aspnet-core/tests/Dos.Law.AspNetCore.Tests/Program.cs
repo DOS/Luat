@@ -43,6 +43,7 @@ internal static class Program
         await RunTestAsync("WebhookReplayCache: dedup, case-insensitivity, TTL eviction, and bounded capacity", TestReplayCacheAsync);
         await RunTestAsync("Webhook middleware & guard: all events, tamper, stale, replay, mismatch, size limit", TestWebhookEndToEndAsync);
         await RunTestAsync("LegalComplianceGuard: citation VBHN separation, invoice EXECUTION_GATE_BLOCKED, impact_basis", TestComplianceGuardEndToEndAsync);
+        await RunTestAsync("LegalComplianceGuard: HS/FTA pre-HTTP validation, C/O flagging & TTHC legal-basis drift guard", TestHsFtaAndProcedureDriftGuardAsync);
 
         Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -442,6 +443,439 @@ internal static class Program
             Assert(decision.HasUnmappedTextChange && decision.RequiresManualLegalReview, "Unmapped text change must require manual review.");
             Assert(decision.Warnings.Contains("UNMAPPED_TEXT_CHANGE_MANUAL_REVIEW_REQUIRED"), "Expected unmapped review warning.");
         }
+
+        await app.StopAsync().ConfigureAwait(false);
+        await mockApi.StopAsync().ConfigureAwait(false);
+    }
+
+    private static async Task TestHsFtaAndProcedureDriftGuardAsync()
+    {
+        var mockHits = 0;
+        var builder = WebApplication.CreateBuilder();
+        ConfigureLoopbackTestHost(builder);
+        var mockApi = builder.Build();
+
+        mockApi.MapGet("/v1/law/hs-codes", () =>
+        {
+            Interlocked.Increment(ref mockHits);
+            return Results.Ok(new HsCodeSearchResponse
+            {
+                Total = 2,
+                Page = 1,
+                Limit = 20,
+                Items =
+                [
+                    new HsCodeSummary
+                    {
+                        Code = "85171300",
+                        CodeFormatted = "8517.13.00",
+                        Chapter = "85",
+                        Level = 8,
+                        DescriptionVi = "Dien thoai thong minh",
+                        BestFtaRegime = "EVFTA",
+                        SourceUrl = "https://customs.gov.vn/hs/85171300",
+                    },
+                    new HsCodeSummary
+                    {
+                        Code = "09012110",
+                        CodeFormatted = "0901.21.10",
+                        Chapter = "09",
+                        Level = 8,
+                        DescriptionVi = "Ca phe rang",
+                        BestFtaRegime = "ATIGA",
+                        SourceUrl = "http://evil.example/hs/09012110",
+                    },
+                ],
+            });
+        });
+
+        mockApi.MapGet("/v1/law/hs-codes/{code}", (string code) =>
+        {
+            Interlocked.Increment(ref mockHits);
+            if (code == "85171300")
+            {
+                return Results.Ok(new HsCodeDetail
+                {
+                    Code = "85171300",
+                    CodeFormatted = "8517.13.00",
+                    Chapter = "85",
+                    Level = 8,
+                    DescriptionVi = "Dien thoai thong minh",
+                    BestFtaRegime = "EVFTA",
+                    BestFtaCoForm = "EUR.1",
+                    SourceDocUri = "vn/nd/2023/26-2023-nd-cp",
+                    SourceUrl = "https://customs.gov.vn/hs/85171300",
+                    Rates =
+                    [
+                        new HsTariffRate { Regime = "EVFTA", RatePct = 0, CoForm = "EUR.1" },
+                        new HsTariffRate { Regime = "ATIGA", RatePct = 0, CoForm = "Form D" },
+                        new HsTariffRate { Regime = "MFN", RatePct = 10 },
+                    ],
+                });
+            }
+
+            if (code == "84713020")
+            {
+                return Results.Ok(new HsCodeDetail
+                {
+                    Code = "84713020",
+                    CodeFormatted = "8471.30.20",
+                    Chapter = "84",
+                    Level = 8,
+                    DescriptionVi = "MFN only fixture",
+                    BestFtaRegime = "EVFTA",
+                    BestFtaCoForm = "EUR.1",
+                    SourceUrl = "https://customs.gov.vn/hs/84713020",
+                    Rates = [new HsTariffRate { Regime = "MFN", RatePct = 0 }],
+                });
+            }
+
+            if (code == "84713090")
+            {
+                return Results.Ok(new HsCodeDetail
+                {
+                    Code = "84713090",
+                    CodeFormatted = "8471.30.90",
+                    Chapter = "84",
+                    Level = 8,
+                    DescriptionVi = "Empty rates fixture",
+                    SourceUrl = "https://customs.gov.vn/hs/84713090",
+                    Rates = [],
+                });
+            }
+
+            return Results.Ok(new HsCodeDetail
+            {
+                Code = code,
+                CodeFormatted = code,
+                Chapter = code[..2],
+                Level = code.Length,
+                DescriptionVi = "Unsafe URL fixture",
+                SourceDocUri = "vn/vbhn/2024/01-vbhn-btc",
+                SourceUrl = "javascript:alert(1)",
+            });
+        });
+
+        mockApi.MapGet("/v1/law/procedures", () =>
+        {
+            Interlocked.Increment(ref mockHits);
+            return Results.Ok(new ProcedureSearchResponse
+            {
+                Items =
+                [
+                    new ProcedureSummary
+                    {
+                        ProcedureCode = "1.002044",
+                        Slug = "dang-ky-doanh-nghiep",
+                        Name = "Dang ky doanh nghiep",
+                        SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+                        HasDriftAlert = false,
+                    },
+                    new ProcedureSummary
+                    {
+                        ProcedureCode = "2.002043",
+                        Slug = "thu-tuc-drift",
+                        Name = "Thu tuc canh bao drift",
+                        SourceUrl = "https://dichvucong.gov.vn.evil.com/phish",
+                        HasDriftAlert = true,
+                    },
+                ],
+                Pagination = new ProcedurePagination { Page = 1, PageSize = 20, TotalItems = 2, TotalPages = 1 },
+                Filters = new ProcedureSearchFilters(),
+            });
+        });
+
+        mockApi.MapGet("/v1/law/procedures/{codeOrSlug}", (string codeOrSlug) =>
+        {
+            Interlocked.Increment(ref mockHits);
+            if (codeOrSlug == "1.002044")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "1.002044",
+                    Slug = "dang-ky-doanh-nghiep",
+                    Name = "Dang ky doanh nghiep",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 1,
+                    LinkedLegalBasisCount = 1,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "01/2021/ND-CP",
+                            DocUri = "vn/nd/2021/01-2021-nd-cp",
+                            Title = "Nghi dinh dang ky doanh nghiep",
+                            EffectivenessStatus = "effective",
+                            DriftAlert = false,
+                        },
+                    ],
+                });
+            }
+
+            if (codeOrSlug == "2.002043")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "2.002043",
+                    Slug = "thu-tuc-drift",
+                    Name = "Thu tuc canh bao drift",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+                    HasDriftAlert = true,
+                    LegalBasisCount = 1,
+                    LinkedLegalBasisCount = 1,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "78/2015/ND-CP",
+                            DocUri = "vn/nd/2015/78-2015-nd-cp",
+                            Title = "Nghi dinh da het hieu luc",
+                            EffectivenessStatus = "expired",
+                            DriftAlert = true,
+                            DriftSeverity = ProcedureDriftSeverity.Expired,
+                            DriftMessage = "Expired on 2021-01-04",
+                        },
+                    ],
+                });
+            }
+
+            if (codeOrSlug == "4.000000")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "4.000000",
+                    Slug = "empty-bases",
+                    Name = "Empty legal bases",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000000",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 0,
+                    LinkedLegalBasisCount = 0,
+                    LegalBases = [],
+                });
+            }
+
+            if (codeOrSlug == "4.000001")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "4.000001",
+                    Slug = "mismatched-count",
+                    Name = "Mismatched legal basis count",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000001",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 2,
+                    LinkedLegalBasisCount = 2,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "10/2023/ND-CP",
+                            DocUri = "vn/nd/2023/10-2023-nd-cp",
+                            Title = "Nghi dinh 10/2023",
+                            EffectivenessStatus = "effective",
+                        },
+                    ],
+                });
+            }
+
+            if (codeOrSlug == "4.000002" || codeOrSlug == "4.000003")
+            {
+                var st = codeOrSlug == "4.000002" ? "amended" : "future_unknown_status";
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = codeOrSlug,
+                    Slug = codeOrSlug,
+                    Name = "Non-effective basis fixture",
+                    SourceUrl = $"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc={codeOrSlug}",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 1,
+                    LinkedLegalBasisCount = 1,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "10/2023/ND-CP",
+                            DocUri = "vn/nd/2023/10-2023-nd-cp",
+                            Title = "Nghi dinh 10/2023",
+                            EffectivenessStatus = st,
+                            DriftAlert = false,
+                        },
+                    ],
+                });
+            }
+
+            if (codeOrSlug == "4.000004")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "4.000004",
+                    Slug = "vbhn-only-basis",
+                    Name = "VBHN only basis fixture",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 1,
+                    LinkedLegalBasisCount = 1,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "01/VBHN-BTC",
+                            DocUri = "vn/vbhn/2024/01-vbhn-btc",
+                            Title = "Van ban hop nhat 01",
+                            EffectivenessStatus = "effective",
+                            DriftAlert = false,
+                        },
+                    ],
+                });
+            }
+
+            return Results.Ok(new ProcedureDetail
+            {
+                ProcedureCode = codeOrSlug,
+                Slug = codeOrSlug,
+                Name = "Unverified source",
+                SourceUrl = "http://dichvucong.gov.vn/insecure",
+                HasDriftAlert = false,
+                LegalBasisCount = 1,
+                LinkedLegalBasisCount = 1,
+                LegalBases =
+                [
+                    new ProcedureLegalBasis
+                    {
+                        DocNumber = "10/2023/ND-CP",
+                        DocUri = "vn/nd/2023/10-2023-nd-cp",
+                        Title = "Nghi dinh 10/2023",
+                        EffectivenessStatus = "effective",
+                    },
+                ],
+            });
+        });
+
+        await mockApi.StartAsync().ConfigureAwait(false);
+        var mockBaseUrl = GetServerAddress(mockApi) + "/v1/law";
+
+        var app = DosLawEnterpriseApp.Create(
+            clientOptions: new DosLawClientOptions
+            {
+                ApiKey = TestApiKey,
+                BaseUrl = mockBaseUrl,
+                MaxRetries = 0,
+            },
+            webhookOptions: new DosLawWebhookOptions
+            {
+                SigningSecret = TestWebhookSecret,
+            },
+            configureBuilder: ConfigureLoopbackTestHost);
+
+        await app.StartAsync().ConfigureAwait(false);
+        var guard = app.Services.GetRequiredService<LegalComplianceGuard>();
+
+        // 1. Pre-HTTP rejections must issue ZERO network calls
+        var badHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("../85171300", "EVFTA")).ConfigureAwait(false);
+        Assert(!badHs.Allowed && badHs.ErrorCode == "INVALID_HS_CODE", "Traversal HS code must fail closed pre-HTTP.");
+
+        var badRegime = await guard.AuditHsTariffAsync(new HsTariffLookupInput("8517.13.00", "UNKNOWN_FTA")).ConfigureAwait(false);
+        Assert(!badRegime.Allowed && badRegime.ErrorCode == "INVALID_HS_REGIME", "Unknown FTA regime must fail closed pre-HTTP.");
+
+        var badProc = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("../1.002044")).ConfigureAwait(false);
+        Assert(!badProc.Allowed && badProc.ErrorCode == "INVALID_PROCEDURE_CODE_OR_SLUG", "Traversal ProcedureCodeOrSlug must fail closed pre-HTTP.");
+
+        var badLevel = await guard.SearchProceduresAsync(new ProcedureSearchQuery { Level = "galaxy" }).ConfigureAwait(false);
+        Assert(!badLevel.Allowed && badLevel.ErrorCode == "INVALID_PROCEDURE_LEVEL", "Invalid procedure level must fail closed pre-HTTP.");
+
+        Assert(Volatile.Read(ref mockHits) == 0, $"Pre-HTTP rejections must make 0 HTTP calls, saw {mockHits}.");
+
+        // 2. Valid HS + EVFTA lookup via Minimal API endpoint
+        using var http = new HttpClient { BaseAddress = new Uri(GetServerAddress(app)) };
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/hs/lookup", new HsTariffLookupInput("8517.13.00", "evfta", "2026-12-20")).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for HS lookup, got {resp.StatusCode}.");
+            var hs = await resp.Content.ReadFromJsonAsync<HsTariffLookupDecision>().ConfigureAwait(false);
+            Assert(hs is not null && hs.Allowed && hs.NormalizedHsCode == "85171300" && hs.IsFtaRegime && hs.FtaCoVerificationRequired && hs.CoForm == "EUR.1" && hs.SourceUrlVerified,
+                "Valid HS + EVFTA lookup must normalize code and flag C/O verification.");
+        }
+
+        // 3. Requested ATIGA resolves Form D (not best_fta_co_form EUR.1) & MFN returns null co_form
+        var atigaHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("8517.13.00", "ATIGA", "2026-12-20")).ConfigureAwait(false);
+        Assert(atigaHs.Allowed && atigaHs.Regime == "ATIGA" && atigaHs.IsFtaRegime && atigaHs.CoForm == "Form D",
+            "ATIGA must resolve Form D from rates[], not best_fta_co_form EUR.1.");
+
+        var mfnHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("8517.13.00", "MFN", "2026-12-20")).ConfigureAwait(false);
+        Assert(mfnHs.Allowed && !mfnHs.IsFtaRegime && !mfnHs.FtaCoVerificationRequired && mfnHs.CoForm is null,
+            "Non-FTA MFN regime must not return an FTA co_form.");
+
+        // 3b. Requested FTA regime missing from rates[] (MFN-only or empty) must fail closed
+        var mfnOnlyHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713020", "EVFTA")).ConfigureAwait(false);
+        Assert(!mfnOnlyHs.Allowed && mfnOnlyHs.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
+            "Requested EVFTA with MFN-only rates[] must fail closed with HS_REGIME_RATE_NOT_FOUND.");
+
+        var omittedRegimeMismatch = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713020")).ConfigureAwait(false);
+        Assert(!omittedRegimeMismatch.Allowed && omittedRegimeMismatch.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
+            "Omitted regime with unmatched best_fta_regime=EVFTA must fail closed with HS_REGIME_RATE_NOT_FOUND.");
+
+        var emptyRatesHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713090", "EVFTA")).ConfigureAwait(false);
+        Assert(!emptyRatesHs.Allowed && emptyRatesHs.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
+            "Requested EVFTA with empty rates[] must fail closed with HS_REGIME_RATE_NOT_FOUND.");
+
+        var emptyNoRegimeHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713090")).ConfigureAwait(false);
+        Assert(!emptyNoRegimeHs.Allowed && emptyNoRegimeHs.ErrorCode == "HS_RATES_NOT_FOUND",
+            "Empty rates[] without explicit regime must fail closed with HS_RATES_NOT_FOUND.");
+
+        // 4. Unsafe HS source_url fails closed
+        var unsafeHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("09012110")).ConfigureAwait(false);
+        Assert(!unsafeHs.Allowed && unsafeHs.ErrorCode == "UNSAFE_HS_SOURCE_URL" && unsafeHs.SourceUrl is null,
+            "Unsafe HS source_url must be stripped and fail closed.");
+
+        // 4. HS search sanitizes unsafe URLs
+        var hsSearch = await guard.SearchHsCodesAsync(new HsCodeSearchQuery { Q = "phone", Regime = "EVFTA" }).ConfigureAwait(false);
+        Assert(hsSearch.Allowed && hsSearch.Total == 2 && hsSearch.UnverifiedSourceUrlCount == 1 && hsSearch.Items[1].SourceUrl is null,
+            "HS search must strip unsafe source_url.");
+
+        // 5. Clean TTHC procedure passes with verified dichvucong.gov.vn URL
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/procedures/drift-audit", new ProcedureDriftAuditInput("1.002044", "2026-12-23")).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for clean TTHC drift audit, got {resp.StatusCode}.");
+            var clean = await resp.Content.ReadFromJsonAsync<ProcedureDriftAuditDecision>().ConfigureAwait(false);
+            Assert(clean is not null && clean.Allowed && clean.Decision == "ALLOW_WITH_PORTAL_VERIFICATION" && clean.SourceUrlVerified && !clean.HasDriftAlert,
+                "Clean TTHC procedure with verified DVCQG URL should pass.");
+        }
+
+        // 6. Expired legal basis triggers fail-closed drift hold
+        var drifted = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("2.002043", "2026-12-23")).ConfigureAwait(false);
+        Assert(!drifted.Allowed && drifted.Decision == "HOLD_DRIFT_DETECTED" && drifted.HasDriftAlert && drifted.HumanReviewRequired && drifted.DriftAlerts.Count == 1 && drifted.DriftAlerts[0].DriftSeverity == ProcedureDriftSeverity.Expired,
+            "Drifted TTHC procedure must fail closed with HOLD_DRIFT_DETECTED.");
+
+        // 7. Non-HTTPS dichvucong.gov.vn URL fails closed
+        var insecure = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("3.000100")).ConfigureAwait(false);
+        Assert(!insecure.Allowed && insecure.Decision == "HOLD_UNVERIFIED_SOURCE" && !insecure.SourceUrlVerified && insecure.SourceUrl is null,
+            "http:// dichvucong.gov.vn URL must be stripped and fail closed.");
+
+        // 7b. Empty legal_bases and mismatched legal_basis_count fail closed
+        var emptyBases = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000000")).ConfigureAwait(false);
+        Assert(!emptyBases.Allowed && emptyBases.Decision == "HOLD_NO_LEGAL_BASIS" && emptyBases.HumanReviewRequired,
+            "Empty legal_bases must fail closed with HOLD_NO_LEGAL_BASIS.");
+
+        var mismatched = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000001")).ConfigureAwait(false);
+        Assert(!mismatched.Allowed && mismatched.Decision == "HOLD_UNLINKED_LEGAL_BASIS" && mismatched.UnlinkedLegalBasisCount == 1,
+            "Mismatched legal_basis_count vs evaluated bases must fail closed with HOLD_UNLINKED_LEGAL_BASIS.");
+
+        var amendedBasis = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000002")).ConfigureAwait(false);
+        Assert(!amendedBasis.Allowed && amendedBasis.Decision == "HOLD_DRIFT_DETECTED",
+            "Amended effectiveness_status must fail closed even when drift_alert=false.");
+
+        var unknownStatus = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000003")).ConfigureAwait(false);
+        Assert(!unknownStatus.Allowed && unknownStatus.Decision == "HOLD_DRIFT_DETECTED",
+            "Unknown effectiveness_status must fail closed with HOLD_DRIFT_DETECTED.");
+
+        var vbhnOnly = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000004")).ConfigureAwait(false);
+        Assert(!vbhnOnly.Allowed && vbhnOnly.Decision == "HOLD_CONSOLIDATED_BASIS_ONLY" && vbhnOnly.ErrorCode == "TTHC_CONSOLIDATED_VBHN_ONLY",
+            "VBHN-only TTHC legal_bases must fail closed with HOLD_CONSOLIDATED_BASIS_ONLY.");
+
+        // 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com URL & aggregates drift
+        var procSearch = await guard.SearchProceduresAsync(new ProcedureSearchQuery { Q = "doanh nghiep", Level = ProcedureLevel.Ministry }).ConfigureAwait(false);
+        Assert(procSearch.Allowed && procSearch.HasAnyDriftAlert && procSearch.UnverifiedSourceUrlCount == 1 && procSearch.Items[1].SourceUrl is null,
+            "TTHC search must block spoofed DVCQG host and aggregate drift.");
 
         await app.StopAsync().ConfigureAwait(false);
         await mockApi.StopAsync().ConfigureAwait(false);
