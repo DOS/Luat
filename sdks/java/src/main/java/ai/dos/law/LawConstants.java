@@ -39,6 +39,9 @@ public final class LawConstants {
     /** Canonical official Supreme People's Court Án lệ portal URL prefix. */
     public static final String ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/";
 
+    /** Canonical official National Public Service Portal (DVCQG) URL prefix. */
+    public static final String DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+
     /** Maximum allowed trimmed length for the optional {@code q} search parameter on {@code GET /catalog}. */
     public static final int CATALOG_QUERY_MAX_LENGTH = 160;
 
@@ -388,10 +391,31 @@ public final class LawConstants {
     /** All 2 supported CIF valuation currencies for HS tariff calculation. */
     public static final List<String> HS_TARIFF_CURRENCIES = List.of("VND", "USD");
 
-    /** Canonical MCP tool names for HS code & FTA tariff lookups. */
+    /** Canonical MCP tool names for HS code &amp; FTA tariff lookups. */
     public static final List<String> HS_MCP_TOOL_NAMES = List.of(
         "search_hs_codes",
         "get_hs_tariff"
+    );
+
+    /** All 3 canonical Vietnamese Administrative Procedure (TTHC) execution level values. */
+    public static final List<String> PROCEDURE_LEVELS = List.of(
+        "ministry",
+        "province",
+        "ward"
+    );
+
+    /** All 4 canonical Administrative Procedure legal-basis drift alert severity values. */
+    public static final List<String> PROCEDURE_DRIFT_SEVERITIES = List.of(
+        "expired",
+        "partially_repealed",
+        "amended",
+        "not_yet_effective"
+    );
+
+    /** Canonical MCP tool names for Administrative Procedures (TTHC) lookups. */
+    public static final List<String> PROCEDURE_MCP_TOOL_NAMES = List.of(
+        "search_procedures",
+        "get_procedure"
     );
 
     /** All 18 canonical MCP tool names in exact {@code mcp/tools.json} order. */
@@ -440,4 +464,6 @@ public final class LawConstants {
     public static final Set<String> HS_FTA_REGIME_SET = Set.copyOf(HS_FTA_REGIMES);
     public static final Set<Integer> HS_CODE_LEVEL_SET = Set.copyOf(HS_CODE_LEVELS);
     public static final Set<String> HS_TARIFF_CURRENCY_SET = Set.copyOf(HS_TARIFF_CURRENCIES);
+    public static final Set<String> PROCEDURE_LEVEL_SET = Set.copyOf(PROCEDURE_LEVELS);
+    public static final Set<String> PROCEDURE_DRIFT_SEVERITY_SET = Set.copyOf(PROCEDURE_DRIFT_SEVERITIES);
 }

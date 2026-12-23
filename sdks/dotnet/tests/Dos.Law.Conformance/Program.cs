@@ -91,13 +91,14 @@ var templatesAdvertised = cfg.EnableTemplates;
 var curatedDocxAdvertised = cfg.EnableCuratedDocx;
 var catalogQueryAdvertised = cfg.EnableCatalogQuery;
 var hsTariffAdvertised = cfg.EnableHsTariff;
+var proceduresAdvertised = cfg.EnableProcedures;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
     if (!string.IsNullOrEmpty(cfg.McpEndpoint))
     {
         executed++;
-        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw, advertisedTemplates, advertisedHsTariff) = await VerifyMcpAsync(
+        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw, advertisedTemplates, advertisedHsTariff, advertisedProcedures) = await VerifyMcpAsync(
             rep,
             cfg.McpEndpoint,
             cfg.McpApiKey ?? string.Empty,
@@ -106,7 +107,8 @@ if (modes.Contains("all") || modes.Contains("mcp"))
             cfg.EnableRegulatoryImpact,
             cfg.EnableCaseLaw,
             cfg.EnableTemplates,
-            cfg.EnableHsTariff);
+            cfg.EnableHsTariff,
+            cfg.EnableProcedures);
         output.McpTools = mcpTools;
         if (advertisedBusinessRisk)
         {
@@ -132,6 +134,11 @@ if (modes.Contains("all") || modes.Contains("mcp"))
         {
             hsTariffAdvertised = true;
         }
+
+        if (advertisedProcedures)
+        {
+            proceduresAdvertised = true;
+        }
     }
     else if (!modes.Contains("all"))
     {
@@ -154,7 +161,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             templatesAdvertised,
             curatedDocxAdvertised,
             catalogQueryAdvertised,
-            hsTariffAdvertised);
+            hsTariffAdvertised,
+            proceduresAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -526,6 +534,49 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
             LawConstants.HsMcpToolNames.SequenceEqual(want.HsMcpToolNames, StringComparer.Ordinal),
             "HsMcpToolNames diverged from expectation");
     }
+
+    rep.Check(
+        LawConstants.DvcqgSourceUrlPrefix == "https://dichvucong.gov.vn/",
+        $"DvcqgSourceUrlPrefix = '{LawConstants.DvcqgSourceUrlPrefix}', want 'https://dichvucong.gov.vn/'");
+    if (!string.IsNullOrEmpty(want.DvcqgSourceUrlPrefix))
+    {
+        rep.Check(
+            LawConstants.DvcqgSourceUrlPrefix == want.DvcqgSourceUrlPrefix,
+            $"DvcqgSourceUrlPrefix = '{LawConstants.DvcqgSourceUrlPrefix}', want '{want.DvcqgSourceUrlPrefix}'");
+    }
+
+    string[] canonicalProcedureLevels = ["ministry", "province", "ward"];
+    rep.Check(
+        LawConstants.ProcedureLevels.SequenceEqual(canonicalProcedureLevels, StringComparer.Ordinal),
+        $"ProcedureLevels diverged: got [{string.Join(", ", LawConstants.ProcedureLevels)}]");
+    if (want.ProcedureLevels is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.ProcedureLevels.SequenceEqual(want.ProcedureLevels, StringComparer.Ordinal),
+            "ProcedureLevels diverged from expectation");
+    }
+
+    string[] canonicalProcedureDriftSeverities = ["expired", "partially_repealed", "amended", "not_yet_effective"];
+    rep.Check(
+        LawConstants.ProcedureDriftSeverities.SequenceEqual(canonicalProcedureDriftSeverities, StringComparer.Ordinal),
+        $"ProcedureDriftSeverities diverged: got [{string.Join(", ", LawConstants.ProcedureDriftSeverities)}]");
+    if (want.ProcedureDriftSeverities is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.ProcedureDriftSeverities.SequenceEqual(want.ProcedureDriftSeverities, StringComparer.Ordinal),
+            "ProcedureDriftSeverities diverged from expectation");
+    }
+
+    string[] canonicalProcedureMcpToolNames = ["search_procedures", "get_procedure"];
+    rep.Check(
+        LawConstants.ProcedureMcpToolNames.SequenceEqual(canonicalProcedureMcpToolNames, StringComparer.Ordinal),
+        $"ProcedureMcpToolNames diverged: got [{string.Join(", ", LawConstants.ProcedureMcpToolNames)}]");
+    if (want.ProcedureMcpToolNames is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.ProcedureMcpToolNames.SequenceEqual(want.ProcedureMcpToolNames, StringComparer.Ordinal),
+            "ProcedureMcpToolNames diverged from expectation");
+    }
 }
 
 static int VerifyUris(Reporter rep, List<UriVector> vectors)
@@ -713,6 +764,21 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
     rep.Check(!CanonicalUri.IsSafeHsSourceUrl("javascript:alert(1)"), "IsSafeHsSourceUrl rejects javascript:");
     rep.Check(!CanonicalUri.IsSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects userinfo");
 
+    // Golden Administrative Procedures (TTHC) validator checks (DOS/DOS.AI#11643)
+    rep.Check(CanonicalUri.IsValidProcedureCodeOrSlug("1.002044"), "IsValidProcedureCodeOrSlug accepts numeric dotted code");
+    rep.Check(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043.H26"), "IsValidProcedureCodeOrSlug accepts code with suffix");
+    rep.Check(CanonicalUri.IsValidProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"), "IsValidProcedureCodeOrSlug accepts slug");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug("."), "IsValidProcedureCodeOrSlug rejects dot");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug(".."), "IsValidProcedureCodeOrSlug rejects double dot");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug("..."), "IsValidProcedureCodeOrSlug rejects triple dot");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug("---"), "IsValidProcedureCodeOrSlug rejects punctuation-only");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug("2.002043/extra"), "IsValidProcedureCodeOrSlug rejects slash");
+    rep.Check(!CanonicalUri.IsValidProcedureCodeOrSlug("1.002044\n"), "IsValidProcedureCodeOrSlug rejects newline");
+    rep.Check(CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"), "IsValidDvcqgSourceUrl accepts canonical DVCQG URL");
+    rep.Check(!CanonicalUri.IsValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home/dvc.html"), "IsValidDvcqgSourceUrl rejects http");
+    rep.Check(!CanonicalUri.IsValidDvcqgSourceUrl("https://dichvucong.gov.vn.evil.com/p/home"), "IsValidDvcqgSourceUrl rejects suffix hijack");
+    rep.Check(!CanonicalUri.IsValidDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), "IsValidDvcqgSourceUrl rejects userinfo");
+
     return checkedCount;
 }
 
@@ -872,7 +938,8 @@ static async Task<List<string>?> VerifyRestAsync(
     bool enableTemplates,
     bool enableCuratedDocx,
     bool enableCatalogQuery,
-    bool enableHsTariff)
+    bool enableHsTariff,
+    bool enableProcedures)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -1280,6 +1347,33 @@ static async Task<List<string>?> VerifyRestAsync(
                 hsCalc.LandedCostVnd >= hsCalc.CifValueVnd,
                 "CalculateHsTariff response mismatch");
         }
+
+        if (enableProcedures)
+        {
+            // 36. SearchProcedures -> GET /procedures
+            var procSearch = await client.SearchProceduresAsync(new ProcedureSearchQuery
+            {
+                Q = "đăng ký doanh nghiệp",
+                Level = ProcedureLevel.Province,
+                FullProcess = true,
+                Page = 1,
+                PageSize = 20,
+            }, ct);
+            rep.Check(
+                procSearch.Items.Count >= 1 &&
+                procSearch.Pagination is not null &&
+                procSearch.Filters is not null,
+                "SearchProcedures response mismatch");
+
+            // 37. GetProcedure -> GET /procedures/{codeOrSlug}
+            var procDetail = await client.GetProcedureAsync("1.002044", asOfDate: "2026-12-20", ct);
+            rep.Check(
+                procDetail.ProcedureCode == "1.002044" &&
+                !string.IsNullOrEmpty(procDetail.Name) &&
+                CanonicalUri.IsValidDvcqgSourceUrl(procDetail.SourceUrl) &&
+                procDetail.LegalBases is not null,
+                "GetProcedure response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -1346,6 +1440,12 @@ static async Task<List<string>?> VerifyRestAsync(
         expectedRoutesList.Add(("GET", "/v1/law/hs-codes", false));
         expectedRoutesList.Add(("GET", "/v1/law/hs-codes/85171300", false));
         expectedRoutesList.Add(("POST", "/v1/law/hs-codes/calculate", true));
+    }
+
+    if (enableProcedures)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/procedures", false));
+        expectedRoutesList.Add(("GET", "/v1/law/procedures/1.002044", false));
     }
 
     var expectedRoutes = expectedRoutesList.ToArray();
@@ -1419,7 +1519,7 @@ static async Task<List<string>?> VerifyRestAsync(
     return routes;
 }
 
-static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised, bool TemplatesAdvertised, bool HsTariffAdvertised)> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised, bool TemplatesAdvertised, bool HsTariffAdvertised, bool ProceduresAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
@@ -1428,12 +1528,13 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     bool enableRegulatoryImpact,
     bool enableCaseLaw,
     bool enableTemplates,
-    bool enableHsTariff)
+    bool enableHsTariff,
+    bool enableProcedures)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return (null, false, false, false, false, false);
+        return (null, false, false, false, false, false, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -1456,6 +1557,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     var hasCaseLaw = enableCaseLaw;
     var hasTemplates = enableTemplates;
     var hasHsTariff = enableHsTariff;
+    var hasProcedures = enableProcedures;
 
     try
     {
@@ -1466,7 +1568,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18 or 20, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, 18, or 20");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18 or 20 or 22, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, 18, 20, or 22");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;
@@ -1490,6 +1592,11 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_hs_codes", StringComparison.Ordinal)))
         {
             hasHsTariff = true;
+        }
+
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_procedures", StringComparison.Ordinal)))
+        {
+            hasProcedures = true;
         }
 
         if (expectedTools is { Count: > 0 })
@@ -1583,6 +1690,23 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
             }, ct)));
         }
 
+        if (hasProcedures)
+        {
+            toolCalls.Add(("search_procedures", () => mcp.SearchProceduresAsync(new ProcedureSearchQuery
+            {
+                Q = "đăng ký doanh nghiệp",
+                Level = ProcedureLevel.Province,
+                FullProcess = true,
+                Page = 1,
+                PageSize = 20,
+            }, ct)));
+            toolCalls.Add(("get_procedure", () => mcp.GetProcedureAsync(new GetProcedureRequest
+            {
+                CodeOrSlug = "1.002044",
+                AsOfDate = "2026-12-20",
+            }, ct)));
+        }
+
         foreach (var (name, call) in toolCalls)
         {
             var res = await call();
@@ -1597,7 +1721,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
-    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0);
+    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0) + (hasProcedures ? 2 : 0);
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
@@ -1618,7 +1742,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         }
     }
 
-    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff);
+    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff, hasProcedures);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1846,6 +1970,18 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("hsMcpToolNames")]
     public List<string>? HsMcpToolNames { get; set; }
+
+    [JsonPropertyName("dvcqgSourceUrlPrefix")]
+    public string? DvcqgSourceUrlPrefix { get; set; }
+
+    [JsonPropertyName("procedureLevels")]
+    public List<string>? ProcedureLevels { get; set; }
+
+    [JsonPropertyName("procedureDriftSeverities")]
+    public List<string>? ProcedureDriftSeverities { get; set; }
+
+    [JsonPropertyName("procedureMcpToolNames")]
+    public List<string>? ProcedureMcpToolNames { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1897,6 +2033,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableHsTariff")]
     public bool EnableHsTariff { get; set; }
+
+    [JsonPropertyName("enableProcedures")]
+    public bool EnableProcedures { get; set; }
 }
 
 internal sealed class HmacVectorOutput

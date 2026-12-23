@@ -171,6 +171,12 @@ public final class DosLawMcpClient {
         if ("get_hs_tariff".equals(name)) {
             args = DosLawClient.validateGetHsTariffParams(args);
         }
+        if ("search_procedures".equals(name)) {
+            args = DosLawClient.validateProcedureSearchParams(args);
+        }
+        if ("get_procedure".equals(name)) {
+            args = DosLawClient.validateGetProcedureParams(args);
+        }
 
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("name", name);
@@ -356,6 +362,36 @@ public final class DosLawMcpClient {
             args.put("as_of", asOf);
         }
         return callTool("get_hs_tariff", args);
+    }
+
+    /** {@code search_procedures} (default filters). */
+    public ToolCallResult searchProcedures() {
+        return searchProcedures(Map.of());
+    }
+
+    /** {@code search_procedures} */
+    public ToolCallResult searchProcedures(Map<String, Object> arguments) {
+        return callTool("search_procedures", arguments);
+    }
+
+    /** {@code get_procedure} */
+    public ToolCallResult getProcedure(Map<String, Object> arguments) {
+        return callTool("get_procedure", arguments);
+    }
+
+    /** {@code get_procedure} by official procedure code or canonical slug. */
+    public ToolCallResult getProcedure(String codeOrSlug) {
+        return getProcedure(codeOrSlug, null);
+    }
+
+    /** {@code get_procedure} by official procedure code or slug with optional {@code as_of_date} ({@code YYYY-MM-DD}). */
+    public ToolCallResult getProcedure(String codeOrSlug, String asOfDate) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("code_or_slug", codeOrSlug);
+        if (asOfDate != null && !asOfDate.isBlank()) {
+            args.put("as_of_date", asOfDate);
+        }
+        return callTool("get_procedure", args);
     }
 
     // -------------------------------------------------------------------------

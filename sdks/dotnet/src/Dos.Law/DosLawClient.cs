@@ -110,6 +110,9 @@ internal static partial class LawClientShared
     private static readonly FrozenSet<string> HsTariffCurrencySet =
         LawConstants.HsTariffCurrencies.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> ProcedureLevelSet =
+        LawConstants.ProcedureLevels.ToFrozenSet(StringComparer.Ordinal);
+
     internal const int MaxCaseLawQueryChars = 300;
     internal const int MinCaseLawYear = 2000;
     internal const int MaxCaseLawYear = 2100;
@@ -134,6 +137,14 @@ internal static partial class LawClientShared
     internal const double MaxHsExchangeRateVnd = 1e9;
     internal const double MaxHsVatRatePct = 100.0;
     internal const double MaxHsSctRatePct = 500.0;
+
+    internal const int MaxProcedureQueryChars = 200;
+    internal const int MaxProcedureAgencyCodeChars = 64;
+    internal const int MaxProcedureCategoryChars = 200;
+    internal const int MinProcedurePage = 1;
+    internal const int MaxProcedurePage = 1000;
+    internal const int MinProcedurePageSize = 1;
+    internal const int MaxProcedurePageSize = 50;
 
     internal static string? TrimToNull(string? value)
     {
@@ -1174,6 +1185,103 @@ internal static partial class LawClientShared
         return new GetTemplateRequest
         {
             Id = cleanId,
+            AsOfDate = cleanAsOfDate,
+        };
+    }
+
+    internal static string ValidateProcedureCodeOrSlug(string? raw, string paramName)
+    {
+        if (!CanonicalUri.IsValidProcedureCodeOrSlug(raw))
+        {
+            throw new ArgumentException(
+                "doslaw: invalid procedure code or slug (must be 1..200 ASCII [A-Za-z0-9._-] with at least one alphanumeric character and no '..').",
+                paramName);
+        }
+
+        return raw!.Trim(' ');
+    }
+
+    internal static ProcedureSearchQuery BuildProcedureSearchPayload(ProcedureSearchQuery? req)
+    {
+        if (req is null)
+        {
+            return new ProcedureSearchQuery();
+        }
+
+        var cleanQ = TrimToNull(req.Q);
+        if (cleanQ is not null && cleanQ.Length > MaxProcedureQueryChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: q must be at most {MaxProcedureQueryChars} characters.",
+                nameof(req));
+        }
+
+        var cleanLevel = TrimToNull(req.Level)?.ToLowerInvariant();
+        if (cleanLevel is not null && !ProcedureLevelSet.Contains(cleanLevel))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid procedure level '{req.Level}' (must be ministry, province, or ward).",
+                nameof(req));
+        }
+
+        var cleanAgencyCode = TrimToNull(req.AgencyCode);
+        if (cleanAgencyCode is not null && cleanAgencyCode.Length > MaxProcedureAgencyCodeChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: agency_code must be at most {MaxProcedureAgencyCodeChars} characters.",
+                nameof(req));
+        }
+
+        var cleanCategory = TrimToNull(req.Category);
+        if (cleanCategory is not null && cleanCategory.Length > MaxProcedureCategoryChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: category must be at most {MaxProcedureCategoryChars} characters.",
+                nameof(req));
+        }
+
+        if (req.Page is { } page && (page < MinProcedurePage || page > MaxProcedurePage))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: page must be between {MinProcedurePage} and {MaxProcedurePage}.");
+        }
+
+        if (req.PageSize is { } pageSize && (pageSize < MinProcedurePageSize || pageSize > MaxProcedurePageSize))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: page_size must be between {MinProcedurePageSize} and {MaxProcedurePageSize}.");
+        }
+
+        return new ProcedureSearchQuery
+        {
+            Q = cleanQ,
+            Level = cleanLevel,
+            AgencyCode = cleanAgencyCode,
+            Category = cleanCategory,
+            FullProcess = req.FullProcess,
+            Page = req.Page,
+            PageSize = req.PageSize,
+        };
+    }
+
+    internal static GetProcedureRequest BuildGetProcedurePayload(
+        string? codeOrSlug,
+        string? asOfDate,
+        string codeParamName,
+        string dateParamName)
+    {
+        var cleanCode = ValidateProcedureCodeOrSlug(codeOrSlug, codeParamName);
+        var cleanAsOfDate = TrimToNull(asOfDate);
+        if (cleanAsOfDate is not null)
+        {
+            cleanAsOfDate = ValidateIsoDate(cleanAsOfDate, dateParamName, "as_of_date");
+        }
+
+        return new GetProcedureRequest
+        {
+            CodeOrSlug = cleanCode,
             AsOfDate = cleanAsOfDate,
         };
     }
@@ -2330,6 +2438,71 @@ public sealed class DosLawClient : IDisposable
             HttpMethod.Post, "/hs-codes/calculate", null, payload, retryable: true, cancellationToken);
     }
 
+    /// <summary>
+    /// Calls <c>GET /procedures</c> to search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC)
+    /// with optional keyword, execution level, promulgating agency code, category, full-process, and pagination filters.
+    /// </summary>
+    public Task<ProcedureSearchResponse> SearchProceduresAsync(
+        ProcedureSearchQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildProcedureSearchPayload(query);
+        var queryParams = BuildProcedureSearchQuery(normalized);
+        return SendAsync<object, ProcedureSearchResponse>(
+            HttpMethod.Get, "/procedures", queryParams, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /procedures/{codeOrSlug}</c> to fetch full details of a Vietnamese Administrative Procedure (TTHC)
+    /// including execution steps, dossier components, official form attachments, and live Legal-Basis Drift Alerts.
+    /// </summary>
+    public Task<ProcedureDetail> GetProcedureAsync(
+        string codeOrSlug,
+        string? asOfDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildGetProcedurePayload(
+            codeOrSlug,
+            asOfDate,
+            nameof(codeOrSlug),
+            nameof(asOfDate));
+        List<KeyValuePair<string, string>>? query = normalized.AsOfDate is not null
+            ? [new("as_of_date", normalized.AsOfDate)]
+            : null;
+        return SendAsync<object, ProcedureDetail>(
+            HttpMethod.Get,
+            "/procedures/" + Uri.EscapeDataString(normalized.CodeOrSlug),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /procedures/{codeOrSlug}</c> using a <see cref="GetProcedureRequest"/> payload.
+    /// </summary>
+    public Task<ProcedureDetail> GetProcedureAsync(
+        GetProcedureRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var normalized = LawClientShared.BuildGetProcedurePayload(
+            request.CodeOrSlug,
+            request.AsOfDate,
+            nameof(request),
+            nameof(request));
+        List<KeyValuePair<string, string>>? query = normalized.AsOfDate is not null
+            ? [new("as_of_date", normalized.AsOfDate)]
+            : null;
+        return SendAsync<object, ProcedureDetail>(
+            HttpMethod.Get,
+            "/procedures/" + Uri.EscapeDataString(normalized.CodeOrSlug),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -2560,6 +2733,47 @@ public sealed class DosLawClient : IDisposable
         if (req.Limit.HasValue)
         {
             query.Add(new("limit", req.Limit.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return query.Count > 0 ? query : null;
+    }
+
+    private static List<KeyValuePair<string, string>>? BuildProcedureSearchQuery(ProcedureSearchQuery req)
+    {
+        var query = new List<KeyValuePair<string, string>>();
+        if (req.Q is not null)
+        {
+            query.Add(new("q", req.Q));
+        }
+
+        if (req.Level is not null)
+        {
+            query.Add(new("level", req.Level));
+        }
+
+        if (req.AgencyCode is not null)
+        {
+            query.Add(new("agency_code", req.AgencyCode));
+        }
+
+        if (req.Category is not null)
+        {
+            query.Add(new("category", req.Category));
+        }
+
+        if (req.FullProcess.HasValue)
+        {
+            query.Add(new("full_process", req.FullProcess.Value ? "true" : "false"));
+        }
+
+        if (req.Page.HasValue)
+        {
+            query.Add(new("page", req.Page.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.PageSize.HasValue)
+        {
+            query.Add(new("page_size", req.PageSize.Value.ToString(CultureInfo.InvariantCulture)));
         }
 
         return query.Count > 0 ? query : null;

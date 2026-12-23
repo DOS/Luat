@@ -48,6 +48,7 @@ public final class TestRunner {
         run("Official Legal Templates REST, MCP & validation", TestRunner::testTemplatesRestMcpAndValidation);
         run("Catalog q search param & degraded flag parity", TestRunner::testCatalogQueryAndDegradedFlag);
         run("HS Code & FTA Tariff REST, MCP & validation", TestRunner::testHsTariffRestMcpAndValidation);
+        run("Administrative Procedures (TTHC) REST, MCP & validation", TestRunner::testProceduresRestMcpAndValidation);
 
         System.out.println("========================================");
         System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
@@ -1349,6 +1350,268 @@ public final class TestRunner {
             assertThrows(IllegalArgumentException.class, () -> mcp.searchHsCodes(Map.of("chapter", "AB")), "MCP search_hs_codes bad chapter");
             assertThrows(IllegalArgumentException.class, () -> mcp.getHsTariff("../8517"), "MCP get_hs_tariff bad code");
             assertThrows(IllegalArgumentException.class, () -> mcp.getHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "USD")), "MCP get_hs_tariff USD missing rate");
+        } finally {
+            mcpServer.stop(0);
+        }
+    }
+
+    private static void testProceduresRestMcpAndValidation() throws Exception {
+        // 1. Constants parity
+        assertEquals("https://dichvucong.gov.vn/", LawConstants.DVCQG_SOURCE_URL_PREFIX, "DVCQG_SOURCE_URL_PREFIX");
+        assertEquals(List.of("ministry", "province", "ward"), LawConstants.PROCEDURE_LEVELS, "PROCEDURE_LEVELS");
+        assertEquals(
+            List.of("expired", "partially_repealed", "amended", "not_yet_effective"),
+            LawConstants.PROCEDURE_DRIFT_SEVERITIES,
+            "PROCEDURE_DRIFT_SEVERITIES"
+        );
+        assertEquals(List.of("search_procedures", "get_procedure"), LawConstants.PROCEDURE_MCP_TOOL_NAMES, "PROCEDURE_MCP_TOOL_NAMES");
+        assertEquals(20, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS stays 20 until Stage B #477");
+
+        // 2. Strict ProcedureCodeOrSlug validator
+        assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("1.002044"), "numeric dotted code");
+        assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("2.002043.H26"), "code with suffix");
+        assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("  2.002043.H26  "), "trimmed code");
+        assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"), "canonical slug");
+        assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("a".repeat(200)), "200-char slug");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug(null), "null rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug(""), "empty rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("   "), "blank rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("."), "single dot rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug(".."), "double dot rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("..."), "triple dot rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("---"), "hyphens-only rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("___"), "underscores-only rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("1..002044"), "embedded double dot rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("2.002043/extra"), "slash rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("2.002043\\extra"), "backslash rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("1.002044\n"), "newline rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("1.002044\t"), "tab rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("th\u1ee7-t\u1ee5c-01"), "non-ASCII rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("a".repeat(201)), "201-char slug rejected");
+
+        // 3. Strict DVCQG source URL validator
+        assertTrue(
+            CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044"),
+            "valid DVCQG detail URL"
+        );
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl(null), "null URL rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl(""), "empty URL rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), "HTTP rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn.evil.com/p/home"), "suffix hijack rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://evil.com/https://dichvucong.gov.vn/"), "prefix hijack rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), "userinfo rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn:8443/p/home"), "non-443 port rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home\n"), "newline rejected");
+        assertTrue(!CanonicalUri.isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home path"), "space rejected");
+
+        String searchJson = """
+            {
+              "items": [
+                {
+                  "id": "01950000-0000-7000-8000-000000000601",
+                  "dvcqg_id": "1002044",
+                  "procedure_code": "1.002044",
+                  "slug": "1-002044-dang-ky-thanh-lap-cong-ty-tnhh",
+                  "name": "\u0110\u0103ng k\u00fd th\u00e0nh l\u1eadp c\u00f4ng ty tr\u00e1ch nhi\u1ec7m h\u1eefu h\u1ea1n",
+                  "formality_type": "TTHC \u0111\u01b0\u1ee3c lu\u1eadt giao quy \u0111\u1ecbnh chi ti\u1ebft",
+                  "state": "published",
+                  "decision_number": "1322/Q\u0110-BKH\u0110T",
+                  "decision_date": "2024-06-10",
+                  "publication_date": "2024-06-12",
+                  "promulgating_agency_code": "G12",
+                  "promulgating_agency_name": "B\u1ed9 T\u00e0i ch\u00ednh",
+                  "executing_agencies": "S\u1edf T\u00e0i ch\u00ednh",
+                  "is_ministry": false,
+                  "is_province": true,
+                  "is_ward": false,
+                  "is_other_agency": false,
+                  "is_full_process": true,
+                  "is_non_territorial": false,
+                  "is_offline_only": false,
+                  "categories": ["Th\u00e0nh l\u1eadp v\u00e0 ho\u1ea1t \u0111\u1ed9ng c\u1ee7a doanh nghi\u1ec7p"],
+                  "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+                  "source_updated_at": "2026-12-20T08:00:00Z",
+                  "legal_basis_count": 2,
+                  "linked_legal_basis_count": 1,
+                  "has_drift_alert": true
+                }
+              ],
+              "pagination": { "page": 1, "page_size": 20, "total_items": 1, "total_pages": 1 },
+              "filters": { "q": "\u0111\u0103ng k\u00fd doanh nghi\u1ec7p", "level": "province", "agency_code": "G12", "category": null, "full_process": true }
+            }
+            """;
+
+        String detailJson = """
+            {
+              "id": "01950000-0000-7000-8000-000000000601",
+              "dvcqg_id": "1002044",
+              "procedure_code": "1.002044",
+              "slug": "1-002044-dang-ky-thanh-lap-cong-ty-tnhh",
+              "name": "\u0110\u0103ng k\u00fd th\u00e0nh l\u1eadp c\u00f4ng ty tr\u00e1ch nhi\u1ec7m h\u1eefu h\u1ea1n",
+              "formality_type": "TTHC \u0111\u01b0\u1ee3c lu\u1eadt giao quy \u0111\u1ecbnh chi ti\u1ebft",
+              "state": "published",
+              "decision_number": "1322/Q\u0110-BKH\u0110T",
+              "decision_date": "2024-06-10",
+              "publication_date": "2024-06-12",
+              "promulgating_agency_code": "G12",
+              "promulgating_agency_name": "B\u1ed9 T\u00e0i ch\u00ednh",
+              "executing_agencies": "S\u1edf T\u00e0i ch\u00ednh",
+              "is_ministry": false,
+              "is_province": true,
+              "is_ward": false,
+              "is_other_agency": false,
+              "is_full_process": true,
+              "is_non_territorial": false,
+              "is_offline_only": false,
+              "categories": ["Th\u00e0nh l\u1eadp v\u00e0 ho\u1ea1t \u0111\u1ed9ng c\u1ee7a doanh nghi\u1ec7p"],
+              "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+              "source_updated_at": "2026-12-20T08:00:00Z",
+              "legal_basis_count": 1,
+              "linked_legal_basis_count": 1,
+              "has_drift_alert": true,
+              "executing_agencies_details": [],
+              "categories_details": [],
+              "subject_types": [],
+              "results": [],
+              "execution_methods": [],
+              "execution_steps": [],
+              "execution_cases": [],
+              "requirements_and_conditions": null,
+              "legal_bases": [
+                {
+                  "id": "01950000-0000-7000-8000-000000000611",
+                  "raw_code": "01/2021/N\u0110-CP",
+                  "doc_number": "01/2021/N\u0110-CP",
+                  "title": "Ngh\u1ecb \u0111\u1ecbnh v\u1ec1 \u0111\u0103ng k\u00fd doanh nghi\u1ec7p",
+                  "ordinal": 0,
+                  "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                  "linked_doc_title": "Ngh\u1ecb \u0111\u1ecbnh 01/2021/N\u0110-CP",
+                  "effectiveness_status": "amended",
+                  "is_partially_repealed": false,
+                  "drift_alert": true,
+                  "drift_severity": "amended",
+                  "drift_message": "V\u0103n b\u1ea3n c\u0103n c\u1ee9 ph\u00e1p l\u00fd \u0111\u00e3 \u0111\u01b0\u1ee3c s\u1eeda \u0111\u1ed5i, b\u1ed5 sung."
+                }
+              ],
+              "attachments": [],
+              "as_of_date": "2026-12-20",
+              "content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            }
+            """;
+
+        List<String> capturedPaths = Collections.synchronizedList(new ArrayList<>());
+        List<String> capturedQueries = Collections.synchronizedList(new ArrayList<>());
+        HttpServer restServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        restServer.createContext("/v1/law/", ex -> {
+            String path = ex.getRequestURI().getRawPath();
+            String query = ex.getRequestURI().getRawQuery();
+            capturedPaths.add(ex.getRequestMethod() + " " + path);
+            capturedQueries.add(query != null ? query : "");
+            if ("GET".equals(ex.getRequestMethod()) && "/v1/law/procedures".equals(path)) {
+                sendJson(ex, 200, searchJson);
+                return;
+            }
+            if ("GET".equals(ex.getRequestMethod()) && "/v1/law/procedures/1.002044".equals(path)) {
+                sendJson(ex, 200, detailJson);
+                return;
+            }
+            sendJson(ex, 404, "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"not found\"}}");
+        });
+        restServer.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + restServer.getAddress().getPort() + "/v1/law";
+            DosLawClient client = DosLawClient.builder("dos_sk_proc_test")
+                .baseUrl(baseUrl)
+                .maxRetries(0)
+                .build();
+
+            Map<String, Object> searchRes = client.searchProcedures(Map.of(
+                "q", "  \u0111\u0103ng k\u00fd doanh nghi\u1ec7p  ",
+                "level", "PROVINCE",
+                "agency_code", "G12",
+                "full_process", true,
+                "page", 1,
+                "page_size", 20
+            ));
+            assertEquals(1, Json.asArray(searchRes.get("items")).size(), "searchProcedures items size");
+            assertTrue(capturedQueries.get(0).contains("level=province"), "level normalized to lowercase");
+            assertTrue(capturedQueries.get(0).contains("full_process=true"), "full_process encoded");
+            assertTrue(capturedQueries.get(0).contains("page_size=20"), "page_size encoded");
+
+            Map<String, Object> emptySearch = client.searchProcedures();
+            assertEquals(1, Json.asArray(emptySearch.get("items")).size(), "empty searchProcedures");
+
+            Map<String, Object> detail = client.getProcedure("  1.002044  ", "2026-12-20");
+            assertEquals("1.002044", detail.get("procedure_code"), "getProcedure code");
+            assertEquals("2026-12-20", detail.get("as_of_date"), "getProcedure as_of_date");
+
+            Map<String, Object> detailNoDate = client.getProcedure("1.002044");
+            assertEquals("1.002044", detailNoDate.get("procedure_code"), "getProcedure without date");
+
+            // Client-side validation guards
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("q", "a".repeat(201))), "q > 200");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("level", "district")), "invalid level");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("agency_code", "A".repeat(65))), "agency_code > 64");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("category", "c".repeat(201))), "category > 200");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("full_process", "yes")), "non-boolean full_process");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("page", 0)), "page < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("page", 1001)), "page > 1000");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("page_size", 0)), "page_size < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.searchProcedures(Map.of("page_size", 51)), "page_size > 50");
+            assertThrows(IllegalArgumentException.class, () -> client.getProcedure(".."), "dot-dot code");
+            assertThrows(IllegalArgumentException.class, () -> client.getProcedure("2.002043/extra"), "slash code");
+            assertThrows(IllegalArgumentException.class, () -> client.getProcedure("1.002044", "2026-13-01"), "invalid as_of_date");
+        } finally {
+            restServer.stop(0);
+        }
+
+        // 4. MCP search_procedures & get_procedure
+        List<String> calledTools = Collections.synchronizedList(new ArrayList<>());
+        HttpServer mcpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mcpServer.createContext("/mcp/law", ex -> {
+            String reqBody = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, Object> rpc = Json.parseObject(reqBody);
+            String method = Json.asString(rpc.get("method"));
+            Object id = rpc.get("id");
+            if ("initialize".equals(method)) {
+                ex.getResponseHeaders().add("Mcp-Session-Id", "sess-proc-java");
+                sendJson(ex, 200, Json.stringify(Map.of("jsonrpc", "2.0", "id", id, "result", Map.of("protocolVersion", "2025-03-26", "capabilities", Map.of()))));
+                return;
+            }
+            if ("notifications/initialized".equals(method)) {
+                ex.sendResponseHeaders(202, -1);
+                ex.close();
+                return;
+            }
+            if ("tools/call".equals(method)) {
+                Map<String, Object> params = Json.asObject(rpc.get("params"));
+                String toolName = Json.asString(params.get("name"));
+                calledTools.add(toolName);
+                String sc = "search_procedures".equals(toolName) ? searchJson : detailJson;
+                sendJson(ex, 200, "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"structuredContent\":" + sc + ",\"isError\":false}}");
+                return;
+            }
+            sendJson(ex, 400, "{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32601,\"message\":\"unknown\"}}");
+        });
+        mcpServer.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + mcpServer.getAddress().getPort() + "/mcp/law";
+            DosLawMcpClient mcp = DosLawMcpClient.builder("dos_sk_proc_mcp")
+                .endpoint(endpoint)
+                .maxRetries(0)
+                .build();
+            mcp.initialize();
+
+            DosLawMcpClient.ToolCallResult mcpSearch = mcp.searchProcedures(Map.of("level", "province", "page", 1, "page_size", 20));
+            assertEquals(1, Json.asArray(mcpSearch.structuredContent().get("items")).size(), "MCP search_procedures items");
+
+            DosLawMcpClient.ToolCallResult mcpDetail = mcp.getProcedure("1.002044", "2026-12-20");
+            assertEquals("1.002044", mcpDetail.structuredContent().get("procedure_code"), "MCP get_procedure code");
+            assertEquals(List.of("search_procedures", "get_procedure"), calledTools, "MCP procedure tools called");
+
+            assertThrows(IllegalArgumentException.class, () -> mcp.searchProcedures(Map.of("page_size", 51)), "MCP search_procedures page_size > 50");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getProcedure("..."), "MCP get_procedure invalid code");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getProcedure("1.002044", "bad-date"), "MCP get_procedure invalid date");
         } finally {
             mcpServer.stop(0);
         }

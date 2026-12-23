@@ -646,6 +646,43 @@ public sealed class DosLawMcpClient : IDisposable
         return CallToolAsync("get_hs_tariff", payload, cancellationToken);
     }
 
+    /// <summary>Calls the <c>search_procedures</c> MCP tool to search Vietnamese Administrative Procedures (TTHC).</summary>
+    public Task<McpToolCallResult> SearchProceduresAsync(
+        ProcedureSearchQuery? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildProcedureSearchPayload(request);
+        return CallToolAsync("search_procedures", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_procedure</c> MCP tool to fetch full details of an Administrative Procedure (TTHC) by code or slug.</summary>
+    public Task<McpToolCallResult> GetProcedureAsync(
+        GetProcedureRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var payload = LawClientShared.BuildGetProcedurePayload(
+            request.CodeOrSlug,
+            request.AsOfDate,
+            nameof(request),
+            nameof(request));
+        return CallToolAsync("get_procedure", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_procedure</c> MCP tool by official procedure code or slug with optional <c>as_of_date</c>.</summary>
+    public Task<McpToolCallResult> GetProcedureAsync(
+        string codeOrSlug,
+        string? asOfDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildGetProcedurePayload(
+            codeOrSlug,
+            asOfDate,
+            nameof(codeOrSlug),
+            nameof(asOfDate));
+        return CallToolAsync("get_procedure", payload, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
