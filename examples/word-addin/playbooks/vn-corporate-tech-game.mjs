@@ -52,8 +52,10 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         ],
         "unless_any_phrases": [
           "return or destroy",
+          "return or securely destroy",
           "destroy all copies",
           "hoàn trả hoặc tiêu hủy",
+          "hoàn trả hoặc tiêu hủy an toàn",
           "tiêu hủy toàn bộ bản sao",
           "xóa bỏ toàn bộ thông tin mật"
         ]
@@ -232,8 +234,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         "unless_any_phrases": [
           "at least 30 days prior written notice",
           "at least 60 days prior written notice",
+          "sixty (60) days' prior written notice",
           "mutual written agreement",
+          "shall not auto-renew",
+          "không tự động gia hạn",
           "thông báo bằng văn bản trước ít nhất 30 ngày",
+          "thông báo bằng văn bản trước ít nhất 60 ngày",
           "thỏa thuận bằng văn bản của hai bên"
         ]
       },
@@ -380,7 +386,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "statutory_refs": [
         {
           "doc_number": "147/2024/NĐ-CP",
-          "canonical_uri": "vn/nd/2024/147-2024-nd-cp",
+          "canonical_uri": "vn/nd/2024/147-nd-cp",
           "note": {
             "vi": "Nghị định 147/2024/NĐ-CP về quản lý, cung cấp, sử dụng dịch vụ Internet và thông tin trên mạng (thay thế Nghị định 72/2013/NĐ-CP — xác minh hiệu lực qua API).",
             "en": "Decree 147/2024/ND-CP on Internet services and online information/games (superseding Decree 72/2013/ND-CP — verify via API)."
@@ -521,10 +527,14 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         ],
         "unless_any_phrases": [
           "tax receipt",
+          "tax payment receipts",
+          "tax remittance receipts",
           "withholding tax certificate",
           "103/2014/tt-btc",
           "double taxation",
+          "dta forms",
           "chứng từ nộp thuế",
+          "chứng từ nộp ngân sách nhà nước",
           "hiệp định tránh đánh thuế hai lần"
         ]
       },
@@ -615,7 +625,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         },
         {
           "doc_number": "356/2025/NĐ-CP",
-          "canonical_uri": "vn/nd/2025/356-2025-nd-cp",
+          "canonical_uri": "vn/nd/2025/356-nd-cp",
           "note": {
             "vi": "Nghị định 356/2025/NĐ-CP hướng dẫn Luật Bảo vệ dữ liệu cá nhân (thay thế Nghị định 13/2023/NĐ-CP từ 01/01/2026 — xác minh qua API).",
             "en": "Decree 356/2025/ND-CP guiding the Personal Data Protection Law (superseding Decree 13/2023/ND-CP from 2026-01-01 — verify via API)."
@@ -645,6 +655,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "breach notification within 24 hours",
           "breach notification within 48 hours",
           "breach notification within 72 hours",
+          "72-hour regulatory breach notification",
+          "within twenty-four (24) hours",
           "notify data breach within 24 hours",
           "notify data breach within 48 hours",
           "notify data breach within 72 hours",
@@ -654,8 +666,10 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "thông báo vi phạm dữ liệu trong 24 giờ",
           "thông báo vi phạm dữ liệu trong 48 giờ",
           "thông báo vi phạm dữ liệu trong 72 giờ",
+          "thông báo vi phạm dữ liệu cá nhân trong thời hạn 72 giờ",
           "thông báo sự cố dữ liệu trong 24 giờ",
-          "thông báo sự cố dữ liệu trong 72 giờ"
+          "thông báo sự cố dữ liệu trong 72 giờ",
+          "trong vòng không quá 24 giờ"
         ]
       },
       "risk_summary": {
@@ -687,7 +701,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         },
         {
           "doc_number": "356/2025/NĐ-CP",
-          "canonical_uri": "vn/nd/2025/356-2025-nd-cp",
+          "canonical_uri": "vn/nd/2025/356-nd-cp",
           "note": {
             "vi": "Nghị định 356/2025/NĐ-CP hướng dẫn Luật Bảo vệ dữ liệu cá nhân (thay thế NĐ 13/2023/NĐ-CP từ 01/01/2026 — xác minh qua API).",
             "en": "Decree 356/2025/ND-CP guiding Law 91/2025/QH15 (superseding Decree 13/2023/ND-CP from 2026-01-01 — verify via API)."
@@ -897,8 +911,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "liquidated damages",
             "phạt vi phạm",
             "mức phạt",
-            "phạt hợp đồng",
-            "phạt"
+            "phạt hợp đồng"
           ],
           "threshold": 8
         },

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://luat.app/schemas/corporate-legal-playbook.schema.json",
   "title": "DOS.AI Corporate Legal Playbook Ruleset",
-  "description": "Declarative, ReDoS-safe JSON ruleset schema for offline Vietnamese corporate contract screening and bilingual EN/VI redline checklists (NDA, SaaS, Cross-border Licensing, FCT Withholding Tax, PDPA Decree 13, IP Ownership, Governing Law/Arbitration). Informational reference only — NOT legal, tax, or professional advice.",
+  "description": "Declarative, ReDoS-safe JSON ruleset schema for offline Vietnamese corporate contract screening and bilingual EN/VI redline checklists (NDA, SaaS, Cross-border Licensing, FCT Withholding Tax, PDPA Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Ownership, Governing Law/Arbitration). Informational reference only — NOT legal, tax, or professional advice.",
   "type": "object",
   "additionalProperties": false,
   "required": [

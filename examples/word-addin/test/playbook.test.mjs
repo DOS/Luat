@@ -210,6 +210,118 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       { lang: "vi", categories: ["governing_law_arbitration"] }
     );
     assert.equal(ok8.findings.length, 0);
+
+    // Diacritic-preserved Vietnamese words (`phát triển`/`phát hành`) must NOT false-match `phạt`
+    const revShare = evaluatePlaybook(
+      "Bên phát triển được hưởng 30% doanh thu và phí phát hành 70%.",
+      presetPlaybook,
+      { lang: "vi", categories: ["governing_law_arbitration"] }
+    );
+    assert.equal(revShare.findings.length, 0);
+
+    // Compliant 8% penalty paired with 100% actual-damages compensation must NOT false-flag
+    const penaltyPlusComp = evaluatePlaybook(
+      "Phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm và bồi thường 100% thiệt hại thực tế.",
+      presetPlaybook,
+      { lang: "vi", categories: ["governing_law_arbitration"] }
+    );
+    assert.equal(penaltyPlusComp.findings.length, 0);
+  });
+
+  it("evaluates every triggering clause for risk_pattern (two-occurrence test) and document-wide safeguards for missing_safeguard", () => {
+    // Two-occurrence risk_pattern: first occurrence has safeguard, later occurrence is uncapped -> MUST trigger
+    const twoOcc = [
+      "Clause 1. General terms apply.",
+      "Clause 2. Unlimited liability does not apply here because total liability shall not exceed 12 months fees.",
+      "Clause 3. Payment terms are net 30.",
+      "Clause 4. Support hours are 9-5.",
+      "Clause 5. For security incidents, Vendor assumes unlimited liability.",
+    ].join("\n");
+    const twoOccRes = evaluatePlaybook(twoOcc, presetPlaybook, {
+      lang: "en",
+      categories: ["saas"],
+    });
+    assert.ok(twoOccRes.findings.some((f) => f.ruleId === "saas-unlimited-liability"));
+    assert.ok(twoOccRes.findings[0].matchedExcerpt.includes("Clause 5"));
+
+    // Document-wide missing_safeguard + numbered clauses: title in Section 1, return/destroy in Section 8 -> MUST pass
+    const multiSectionNda = [
+      "1. Confidential Information means all proprietary technical data.",
+      "2. Receiving Party shall use Confidential Information solely for the Project.",
+      "3. Term is two years.",
+      "4. No license is granted.",
+      "5. Governing law is Vietnam.",
+      "6. Notices shall be in writing.",
+      "7. Severability applies.",
+      "8. Upon termination, Receiving Party shall return or destroy all copies of Confidential Information.",
+    ].join("\n");
+    const ndaRes = evaluatePlaybook(multiSectionNda, presetPlaybook, {
+      lang: "en",
+      categories: ["nda"],
+    });
+    assert.equal(
+      ndaRes.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.ok(
+      ndaRes.passedRules.some((r) => r.ruleId === "nda-perpetual-or-missing-return")
+    );
+  });
+
+  it("handles affirmative exclusion phrasing and conjunctions without false negation rejection", () => {
+    const viExclusion = evaluatePlaybook(
+      "Thông tin mật không bao gồm thông tin đã phổ biến công khai.",
+      presetPlaybook,
+      { lang: "vi", categories: ["nda"] }
+    );
+    assert.equal(
+      viExclusion.findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
+    );
+
+    const enExclusion = evaluatePlaybook(
+      "Confidential Information does not include publicly available information.",
+      presetPlaybook,
+      { lang: "en", categories: ["nda"] }
+    );
+    assert.equal(
+      enExclusion.findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
+    );
+
+    const conjunctionReturn = evaluatePlaybook(
+      "Receiving Party shall not disclose Confidential Information and shall return or destroy all copies upon termination.",
+      presetPlaybook,
+      { lang: "en", categories: ["nda"] }
+    );
+    assert.equal(
+      conjunctionReturn.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+  });
+
+  it("guarantees every preset rule's own EN and VI redline suggestion does not re-trigger that rule", () => {
+    for (const rule of presetPlaybook.rules) {
+      const enEval = evaluatePlaybook(rule.redline_suggestion.en, presetPlaybook, {
+        lang: "en",
+        categories: [rule.category],
+      });
+      assert.equal(
+        enEval.findings.some((f) => f.ruleId === rule.id),
+        false,
+        `Rule ${rule.id} EN redline re-triggered itself!`
+      );
+
+      const viEval = evaluatePlaybook(rule.redline_suggestion.vi, presetPlaybook, {
+        lang: "vi",
+        categories: [rule.category],
+      });
+      assert.equal(
+        viEval.findings.some((f) => f.ruleId === rule.id),
+        false,
+        `Rule ${rule.id} VI redline re-triggered itself!`
+      );
+    }
   });
 
   it("centers matchedExcerpt on the trigger phrase in long clauses (>320 chars)", () => {
