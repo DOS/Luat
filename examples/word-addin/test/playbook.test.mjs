@@ -1224,6 +1224,49 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
+    // Plural trigger phrases & net-of-tax variants must trigger without relying on singular or co-occurring SaaS
+    const pluralCases = [
+      ["Personal data will be hosted on offshore servers.", "pdpa", "pdpa-cross-border-transfer-tia"],
+      ["Personal data will be stored in overseas data centers.", "pdpa", "pdpa-cross-border-transfer-tia"],
+      ["Publisher may distribute mobile games in Vietnam.", "cross_border_licensing", "game-local-licensing-compliance"],
+      ["Publisher operates online games and video games with in-app purchases in Vietnam.", "cross_border_licensing", "game-local-licensing-compliance"],
+      ["Provider shall supply cloud services to Customer.", "saas", "saas-missing-data-export"],
+      ["Provider shall supply subscription services to Customer.", "saas", "saas-missing-sla-remedies"],
+      ["Customer pays royalty fees to foreign contractors via cross-border payments.", "fct_tax", "fct-missing-tax-allocation-certificate"],
+      ["All payments shall be made net of tax.", "fct_tax", "fct-gross-up-net-of-tax"],
+      ["All fees are net of taxes and free and clear of all taxes.", "fct_tax", "fct-gross-up-net-of-tax"],
+    ];
+    for (const [text, category, expectedRuleId] of pluralCases) {
+      assert.ok(
+        evaluatePlaybook(text, presetPlaybook, {
+          lang: "en",
+          categories: [category],
+        }).findings.some((f) => f.ruleId === expectedRuleId),
+        `Expected ${expectedRuleId} to trigger on: ${text}`
+      );
+    }
+    // Mixed payment/deposit + penalty headings must NOT turn ordinary payment/deposit instalments into >8% penalties,
+    // while bare penalty headings over late-delivery rates MUST still trigger
+    for (const nonPenaltyUnderMixedHeading of [
+      "5. Payment and Penalties\nCustomer shall pay 30% of the contract value upon signing.",
+      "Deposit and Penalty\nCustomer shall pay a 30% deposit within 5 days.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(nonPenaltyUnderMixedHeading, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        false,
+        `Expected payment/deposit under mixed heading NOT to trigger >8% penalty: ${nonPenaltyUnderMixedHeading}`
+      );
+    }
+    assert.ok(
+      evaluatePlaybook(
+        "Penalties\n20% for late delivery.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

@@ -3438,8 +3438,11 @@ function isBareSectionHeading(seg) {
 }
 
   // Merge bare list-item numbering (e.g. `1.`, `2.`, `Điều 1.`) and bare section headings
-  // (e.g. `7. Liquidated Damages\nTotal liquidated damages shall not exceed 8%.`) with the following clause
+  // (e.g. `7. Liquidated Damages\nTotal liquidated damages shall not exceed 8%.`) with the following clause,
+  // while keeping the bare heading separate from the body so numeric penalty scanning does not bind a
+  // heading word like `Penalties` in `5. Payment and Penalties` to an ordinary payment instalment.
   const merged = [];
+  let pendingHeading = null;
   for (let i = 0; i < rawSegments.length; i += 1) {
     const seg = rawSegments[i];
     if (BARE_CLAUSE_NUMBER_RE.test(seg) && i + 1 < rawSegments.length) {
@@ -3447,15 +3450,22 @@ function isBareSectionHeading(seg) {
       continue;
     }
     if (isBareSectionHeading(seg) && i + 1 < rawSegments.length) {
-      rawSegments[i + 1] = `${seg} — ${rawSegments[i + 1]}`;
+      pendingHeading = pendingHeading ? `${pendingHeading} — ${seg}` : seg;
       continue;
     }
-    merged.push(seg);
+    if (pendingHeading) {
+      merged.push({ raw: `${pendingHeading} — ${seg}`, heading: pendingHeading, bodyRaw: seg });
+      pendingHeading = null;
+    } else {
+      merged.push({ raw: seg, heading: null, bodyRaw: null });
+    }
   }
 
-  return merged.map((raw) => ({
+  return merged.map(({ raw, heading, bodyRaw }) => ({
     raw,
     ...preparePlaybookText(raw),
+    heading: heading ? preparePlaybookText(heading) : null,
+    body: bodyRaw ? preparePlaybookText(bodyRaw) : null,
   }));
 }
 
@@ -3774,8 +3784,27 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         }
         const isSemicolonTierContinuation =
           prevClauseBoundPenaltySemi && TIER_CONTINUATION_RE.test(clause.folded);
-        const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
-          inheritedPenalty: isListContinuation || isSemicolonTierContinuation,
+        let headingPenaltyCarry = false;
+        const pctScanTarget = clause.body ?? clause;
+        if (clause.heading && clause.body) {
+          const headingHasPenalty = ctxPhrases.some((p) =>
+            matchPhraseInPreparedText(clause.heading, p, { checkNegation: false })
+          );
+          if (headingHasPenalty) {
+            const bodyFolded = clause.body.folded;
+            const bodyHasPaymentOrDeposit =
+              /\b(?:deposit|advance\s+payment|down\s+payment|install?ment|milestone\s+payment|upon\s+signing|upon\s+delivery|dat\s+coc|tam\s+ung|thanh\s+toan|ky\s+ket)\b/i.test(
+                bodyFolded
+              ) || NEW_OBLIGATION_SUB_RE.test(bodyFolded);
+            const bodyHasBreachOrDelay =
+              /\b(?:breach|default|delay|late|overdue|fail(?:s|ure)?|penalty|penalties|liquidated\s+damages|vi\s+pham|cham|tre|phat)\b/i.test(
+                bodyFolded
+              );
+            headingPenaltyCarry = !bodyHasPaymentOrDeposit || bodyHasBreachOrDelay;
+          }
+        }
+        const pctScan = scanBoundPercentages(pctScanTarget, ctxPhrases, threshold, {
+          inheritedPenalty: isListContinuation || isSemicolonTierContinuation || headingPenaltyCarry,
         });
         prevClauseBoundPenaltySemi =
           clause.raw.endsWith(";") &&

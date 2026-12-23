@@ -477,7 +477,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "software as a service",
           "saas",
           "cloud service",
+          "cloud services",
           "subscription service",
+          "subscription services",
           "dịch vụ phần mềm",
           "dịch vụ điện toán đám mây"
         ],
@@ -534,7 +536,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "software as a service",
           "saas",
           "cloud service",
+          "cloud services",
           "subscription service",
+          "subscription services",
           "dịch vụ phần mềm",
           "dịch vụ điện toán đám mây"
         ],
@@ -589,9 +593,13 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         "any_phrases": [
           "game publishing",
           "online game",
+          "online games",
           "video game",
+          "video games",
           "mobile game",
+          "mobile games",
           "in-app purchase",
+          "in-app purchases",
           "phát hành game",
           "trò chơi điện tử trên mạng",
           "phát hành trò chơi"
@@ -725,7 +733,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "match": {
         "any_phrases": [
           "net of all taxes",
+          "net of tax",
+          "net of taxes",
+          "net-of-tax",
+          "net of any taxes",
           "free and clear of any withholding",
+          "free and clear of all taxes",
           "gross up",
           "gross-up",
           "exclusive of withholding tax",
@@ -783,9 +796,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "match": {
         "any_phrases": [
           "foreign contractor",
+          "foreign contractors",
           "withholding tax",
           "royalty fee",
+          "royalty fees",
           "cross-border payment",
+          "cross-border payments",
           "thuế nhà thầu",
           "nhà thầu nước ngoài",
           "thanh toán ra nước ngoài"
@@ -852,7 +868,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "transfer personal data overseas",
           "transfer personal data abroad",
           "offshore server",
+          "offshore servers",
           "overseas data center",
+          "overseas data centers",
           "chuyển dữ liệu cá nhân ra nước ngoài",
           "dữ liệu cá nhân ra nước ngoài",
           "dữ liệu cá nhân ra khỏi việt nam",
