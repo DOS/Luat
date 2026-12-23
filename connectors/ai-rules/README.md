@@ -2,13 +2,16 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in, copy-paste **AI coding rule packs** (`Apache-2.0`) for **Cursor**, **Windsurf**, **GitHub Copilot**, and **Claude Code / OpenAI Codex CLI (`CLAUDE.md` / `AGENTS.md`)**. Every pack enforces:
+Drop-in, copy-paste **AI coding rule packs** (`Apache-2.0`) for **Cursor**, **Windsurf**, **GitHub Copilot**, and **Claude Code / OpenAI Codex CLI / Cline / Roo Code (`CLAUDE.md` / `AGENTS.md` / `.clinerules`)**. Every pack enforces:
 
 - Official **[Luat.app API & MCP](https://luat.app/api-mcp)** endpoints (`https://api.dos.ai/mcp/law` and `https://api.dos.ai/v1/law`)
 - Environment-variable authentication (`${DOS_API_KEY}` — never hardcode `dos_sk_...` keys)
-- Mandatory point-in-time `as_of_date` (`YYYY-MM-DD`) and Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}...`)
-- Strict alignment with all **16 MCP tools** in [`../../mcp/tools.json`](../../mcp/tools.json)
-- Fail-closed citation verification (`check_effectiveness` + `verify_citation`) and Knowledge-vs-Execution separation (`check_obligations` `human_approved` + Gold `source_version_ids`)
+- Mandatory point-in-time `as_of_date` (`YYYY-MM-DD`), Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}...`), and **VBHN primary-source verification**
+- Strict alignment with all **22 MCP tools (`17 Free / 5 Paid`, `21 Read-Only / 1 Write`)** in [`../../mcp/tools.json`](../../mcp/tools.json), including `search_hs_codes`, `get_hs_tariff`, `search_procedures`, and `get_procedure`
+- Pre-HTTP HS/FTA (`2/4/6/8`-digit codes, 21 canonical tariff regimes, `co_form`) and TTHC (`code_or_slug`, `https://dichvucong.gov.vn/` provenance, `legal_bases[].drift_alert`) guardrails
+- Fail-closed citation verification (`check_effectiveness` + `verify_citation`), Knowledge-vs-Execution separation (`check_obligations` `human_approved` + Gold `source_version_ids`), and bilingual EN/VI non-professional-advice disclaimers
+
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 
 ---
 
@@ -19,7 +22,7 @@ Drop-in, copy-paste **AI coding rule packs** (`Apache-2.0`) for **Cursor**, **Wi
 | **Cursor** | [`cursor/dos-law.mdc`](./cursor/dos-law.mdc) | `.cursor/rules/dos-law.mdc` | [`../../mcp/configs/cursor.json`](../../mcp/configs/cursor.json) |
 | **Windsurf** | [`windsurf/dos-law.md`](./windsurf/dos-law.md) | `.windsurf/rules/dos-law.md` | [`../../mcp/configs/windsurf.json`](../../mcp/configs/windsurf.json) |
 | **GitHub Copilot** | [`copilot/copilot-instructions.md`](./copilot/copilot-instructions.md) | `.github/copilot-instructions.md` | [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) |
-| **Claude Code / Codex (`AGENTS.md`)** | [`CLAUDE.md`](./CLAUDE.md) | `CLAUDE.md` or `AGENTS.md` | [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) / [`codex-cli.toml`](../../mcp/configs/codex-cli.toml) |
+| **Claude Code / Codex / Cline / Roo** | [`CLAUDE.md`](./CLAUDE.md) | `CLAUDE.md`, `AGENTS.md`, `.clinerules/dos-law.md`, or `.roo/rules/dos-law.md` | [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) / [`codex-cli.toml`](../../mcp/configs/codex-cli.toml) / [`cline.json`](../../mcp/configs/cline.json) |
 
 > **Using Claude Code?** You can also load the full **Claude Code Plugin** (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit` slash commands) from [`../claude-code-plugin/README.md`](../claude-code-plugin/README.md).
 
@@ -69,7 +72,7 @@ npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
 
 *(If `.github/copilot-instructions.md` already exists in your repository, append the snippet rather than overwriting existing instructions.)*
 
-### 4. Claude Code / Codex CLI (`CLAUDE.md` / `AGENTS.md`)
+### 4. Claude Code / Codex CLI / Cline / Roo Code (`CLAUDE.md` / `AGENTS.md` / `.clinerules`)
 
 ```bash
 # Append to CLAUDE.md (or AGENTS.md) once (idempotent guard avoids duplicating rules)
@@ -77,9 +80,16 @@ touch CLAUDE.md
 grep -q "https://api.dos.ai/mcp/law" CLAUDE.md || \
   curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
 
-# Register Streamable HTTP MCP for Claude Code or Codex CLI
+# Or install as a project rule for Cline / Roo Code:
+mkdir -p .clinerules
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md \
+  -o .clinerules/dos-law.md
+
+# Register Streamable HTTP MCP for Claude Code, Codex CLI, or Cline / Roo Code
 npx --package @dos.ai/law dos-law-check init claude-code --write .mcp.json
 # (Pass --force to merge dos-law into an existing .mcp.json)
+# For Cline (cline_mcp_settings.json) or Roo Code (.roo/mcp.json):
+npx --package @dos.ai/law dos-law-check init cline --write .roo/mcp.json
 # Or for Codex CLI (note: --force overwrites TOML rather than merging; back up existing config.toml first):
 npx --package @dos.ai/law dos-law-check init codex-cli --write ~/.codex/config.toml
 ```

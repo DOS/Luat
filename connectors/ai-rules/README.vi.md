@@ -2,13 +2,16 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ **quy tắc AI coding sẵn dùng** (`Apache-2.0`) dành cho **Cursor**, **Windsurf**, **GitHub Copilot** và **Claude Code / OpenAI Codex CLI (`CLAUDE.md` / `AGENTS.md`)**. Mọi mẫu quy tắc đều bắt buộc:
+Bộ **quy tắc AI coding sẵn dùng** (`Apache-2.0`) dành cho **Cursor**, **Windsurf**, **GitHub Copilot** và **Claude Code / OpenAI Codex CLI / Cline / Roo Code (`CLAUDE.md` / `AGENTS.md` / `.clinerules`)**. Mọi mẫu quy tắc đều bắt buộc:
 
 - Sử dụng endpoint chính thức của **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law` và `https://api.dos.ai/v1/law`)
 - Xác thực qua biến môi trường (`${DOS_API_KEY}` — tuyệt đối không ghi cứng API key `dos_sk_...`)
-- Bắt buộc gắn ngày hiệu lực `as_of_date` (`YYYY-MM-DD`) và Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}...`)
-- Khớp chính xác toàn bộ **16 công cụ MCP** trong [`../../mcp/tools.json`](../../mcp/tools.json)
-- Kiểm chứng trích dẫn theo cơ chế fail-closed (`check_effectiveness` + `verify_citation`) và tách biệt ranh giới Knowledge vs. Execution (`check_obligations` với `human_approved` + Gold `source_version_ids`)
+- Bắt buộc gắn ngày hiệu lực `as_of_date` (`YYYY-MM-DD`), Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}...`) và **đối chiếu văn bản gốc đối với VBHN**
+- Khớp chính xác toàn bộ **22 công cụ MCP (`17 Free / 5 Paid`, `21 Read-Only / 1 Write`)** trong [`../../mcp/tools.json`](../../mcp/tools.json), bao gồm `search_hs_codes`, `get_hs_tariff`, `search_procedures` và `get_procedure`
+- Kiểm tra đầu vào trước HTTP đối với mã HS/FTA (mã `2/4/6/8` chữ số, 21 biểu thuế chuẩn, `co_form`) và TTHC (`code_or_slug`, nguồn `https://dichvucong.gov.vn/`, cảnh báo lệch căn cứ pháp lý `legal_bases[].drift_alert`)
+- Kiểm chứng trích dẫn theo cơ chế fail-closed (`check_effectiveness` + `verify_citation`), tách biệt ranh giới Knowledge vs. Execution (`check_obligations` với `human_approved` + Gold `source_version_ids`) và kèm tuyên bố miễn trừ trách nhiệm song ngữ EN/VI
+
+> **Lưu ý:** Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 
 ---
 
@@ -19,7 +22,7 @@ Bộ **quy tắc AI coding sẵn dùng** (`Apache-2.0`) dành cho **Cursor**, **
 | **Cursor** | [`cursor/dos-law.mdc`](./cursor/dos-law.mdc) | `.cursor/rules/dos-law.mdc` | [`../../mcp/configs/cursor.json`](../../mcp/configs/cursor.json) |
 | **Windsurf** | [`windsurf/dos-law.md`](./windsurf/dos-law.md) | `.windsurf/rules/dos-law.md` | [`../../mcp/configs/windsurf.json`](../../mcp/configs/windsurf.json) |
 | **GitHub Copilot** | [`copilot/copilot-instructions.md`](./copilot/copilot-instructions.md) | `.github/copilot-instructions.md` | [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) |
-| **Claude Code / Codex (`AGENTS.md`)** | [`CLAUDE.md`](./CLAUDE.md) | `CLAUDE.md` hoặc `AGENTS.md` | [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) / [`codex-cli.toml`](../../mcp/configs/codex-cli.toml) |
+| **Claude Code / Codex / Cline / Roo** | [`CLAUDE.md`](./CLAUDE.md) | `CLAUDE.md`, `AGENTS.md`, `.clinerules/dos-law.md` hoặc `.roo/rules/dos-law.md` | [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) / [`codex-cli.toml`](../../mcp/configs/codex-cli.toml) / [`cline.json`](../../mcp/configs/cline.json) |
 
 > **Dùng Claude Code?** Bạn cũng có thể cài trọn bộ **Claude Code Plugin** (`.mcp.json` + 3 slash command `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) tại [`../claude-code-plugin/README.vi.md`](../claude-code-plugin/README.vi.md).
 
@@ -69,7 +72,7 @@ npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
 
 *(Nếu repository đã có sẵn `.github/copilot-instructions.md`, hãy nối thêm nội dung thay vì ghi đè toàn bộ tệp cũ.)*
 
-### 4. Claude Code / Codex CLI (`CLAUDE.md` / `AGENTS.md`)
+### 4. Claude Code / Codex CLI / Cline / Roo Code (`CLAUDE.md` / `AGENTS.md` / `.clinerules`)
 
 ```bash
 # Nối vào CLAUDE.md (hoặc AGENTS.md) một lần duy nhất (tránh lặp quy tắc khi chạy lại)
@@ -77,9 +80,16 @@ touch CLAUDE.md
 grep -q "https://api.dos.ai/mcp/law" CLAUDE.md || \
   curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
 
-# Khởi tạo cấu hình Streamable HTTP MCP cho Claude Code hoặc Codex CLI
+# Hoặc cài dưới dạng quy tắc dự án cho Cline / Roo Code:
+mkdir -p .clinerules
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md \
+  -o .clinerules/dos-law.md
+
+# Khởi tạo cấu hình Streamable HTTP MCP cho Claude Code, Codex CLI hoặc Cline / Roo Code
 npx --package @dos.ai/law dos-law-check init claude-code --write .mcp.json
 # (Thêm --force để gộp dos-law vào tệp .mcp.json đã có)
+# Cho Cline (cline_mcp_settings.json) hoặc Roo Code (.roo/mcp.json):
+npx --package @dos.ai/law dos-law-check init cline --write .roo/mcp.json
 # Hoặc cho Codex CLI (lưu ý: --force ghi đè tệp TOML chứ không gộp; hãy sao lưu config.toml trước nếu đã có):
 npx --package @dos.ai/law dos-law-check init codex-cli --write ~/.codex/config.toml
 ```

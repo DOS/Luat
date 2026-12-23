@@ -160,7 +160,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
     assert.equal(server.headers["MCP-Protocol-Version"], "2025-03-26");
   });
 
-  it("validates slash commands (frontmatter, as_of_date, Canonical URIs, fail-closed checks, and 20 MCP tools)", () => {
+  it("validates slash commands (frontmatter, as_of_date, Canonical URIs, fail-closed checks, and 22 MCP tools)", () => {
     const mcpManifest = readMcpManifest();
     const canonicalToolNames = mcpManifest.tools.map((t) => t.name);
     assert.equal(canonicalToolNames.length, 22);
@@ -206,7 +206,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       );
     }
 
-    // luat-audit.md maps the entire 11-tool surface and Knowledge-vs-Execution gate
+    // luat-audit.md maps the entire 22-tool surface and Knowledge-vs-Execution gate
     const auditText = readRepoText("connectors/claude-code-plugin/commands/luat-audit.md");
     for (const toolName of canonicalToolNames) {
       assert.ok(
@@ -259,8 +259,9 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
     assert.ok(body.includes("as_of_date"));
   });
 
-  it("aligns all 4 AI rule packs with the exact 11 tools in mcp/tools.json and fail-closed invariants", () => {
+  it("aligns all 4 AI rule packs with the exact 22 tools in mcp/tools.json, HS/TTHC/VBHN guardrails, and bilingual disclaimers", () => {
     const canonicalToolNames = readMcpManifest().tools.map((t) => t.name);
+    assert.equal(canonicalToolNames.length, 22);
     const ruleFiles = [
       "connectors/ai-rules/cursor/dos-law.mdc",
       "connectors/ai-rules/windsurf/dos-law.md",
@@ -276,6 +277,11 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
           `${relPath} missing canonical MCP tool from mcp/tools.json: ${toolName}`
         );
       }
+      assert.equal(
+        /\b1[56]\s+(?:free|MCP)\s+tools?\b/i.test(content),
+        false,
+        `${relPath} contains stale 15/16 tool count`
+      );
       for (const requiredMarker of [
         "https://api.dos.ai/mcp/law",
         "https://api.dos.ai/v1/law",
@@ -289,6 +295,24 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
         "human_approved",
         "source_version_ids",
         "tenant_org_id",
+        "17 Free / 5 Paid",
+        "21 Read-Only / 1 Write",
+        "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$",
+        "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+        "co_form",
+        "source_doc_uri",
+        "source_url",
+        "https://dichvucong.gov.vn/",
+        "has_drift_alert",
+        "drift_alert === true",
+        "drift_severity",
+        "drift_message",
+        "VBHN",
+        "official_source_disclaimer",
+        "curated:<slug>",
+        "docx_download_path",
+        "Not legal advice, not tax advice, and not professional advice",
+        "không phải tư vấn pháp lý, không phải tư vấn thuế",
       ]) {
         assert.ok(content.includes(requiredMarker), `${relPath} missing required marker: ${requiredMarker}`);
       }
@@ -307,7 +331,20 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       [
         "connectors/ai-rules/README.md",
         "connectors/ai-rules/README.vi.md",
-        [".cursor/rules/dos-law.mdc", ".windsurf/rules/dos-law.md", ".github/copilot-instructions.md", "CLAUDE.md"],
+        [
+          ".cursor/rules/dos-law.mdc",
+          ".windsurf/rules/dos-law.md",
+          ".github/copilot-instructions.md",
+          "CLAUDE.md",
+          "17 Free / 5 Paid",
+          "21 Read-Only / 1 Write",
+          "search_hs_codes",
+          "get_hs_tariff",
+          "search_procedures",
+          "get_procedure",
+          "https://dichvucong.gov.vn/",
+          "VBHN",
+        ],
       ],
     ];
 
@@ -342,6 +379,14 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       }
     }
 
+    const aiRulesEn = readRepoText("connectors/ai-rules/README.md");
+    const aiRulesVi = readRepoText("connectors/ai-rules/README.vi.md");
+    assert.ok(aiRulesEn.includes("22 MCP tools"));
+    assert.ok(aiRulesVi.includes("22 công cụ MCP"));
+    assert.equal(/\b16\s+(?:MCP\s+tools|công cụ MCP)\b/i.test(aiRulesEn + "\n" + aiRulesVi), false);
+    assert.ok(aiRulesEn.includes("Not legal advice, not tax advice, and not professional advice"));
+    assert.ok(aiRulesVi.includes("không phải tư vấn pháp lý, không phải tư vấn thuế"));
+
     const pluginDocs = [
       readRepoText("connectors/claude-code-plugin/README.md"),
       readRepoText("connectors/claude-code-plugin/README.vi.md"),
@@ -354,6 +399,9 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
   });
 
   it("enforces zero retired host references, zero hardcoded secrets, zero misspelled MCP tools, and valid Canonical URIs", () => {
+    const canonicalToolPattern = readMcpManifest()
+      .tools.map((t) => t.name)
+      .join("|");
     const forbiddenMistypedTools = [
       /\bsearch_law\b/,
       /\bget_articles\b/,
@@ -361,7 +409,7 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       /\bcheck_obligation\b/,
       /\bsubscribe_change\b/,
       /\bcheck_effectivity\b/,
-      /\bmcp__dos-law__(?!(?:search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|check_obligations|subscribe_changes)\b)/,
+      new RegExp(`\\bmcp__dos-law__(?!(?:${canonicalToolPattern})\\b)`),
     ];
 
     for (const relPath of ALL_DELIVERABLE_FILES) {
