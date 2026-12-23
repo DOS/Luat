@@ -122,34 +122,43 @@ describe("Core Validators & SSRF Guards", () => {
 });
 
 describe("Contract Entity Extraction & VBHN Separation", () => {
-  it("extracts Vietnamese citations, VBHN refs, canonical URIs, MST codes, and DVCQG procedure codes", () => {
+  it("extracts Vietnamese citations (with titles/connectors & yearless VBHN), canonical URIs, MST/CCCD, and DVCQG procedure codes", () => {
     const sampleClause = [
-      "Căn cứ Điều 10 Luật 59/2020/QH14 và Nghị định 123/2020/NĐ-CP,",
-      "tham khảo Văn bản hợp nhất 05/2024/VBHN-VPQH (vn/vbhn/2024/05-2024-vbhn-vpqh)",
-      "và URI chuẩn vn/luat/2020/59-2020-qh14.",
-      "Bên B có MST: 0101234567, chi nhánh 0101234567-001, điện thoại 0912345678.",
+      "Bên A cam kết tuân thủ Điều 10 Luật Doanh nghiệp số 59/2020/QH14 và Điều 4, Nghị định 123/2020/NĐ-CP.",
+      "Đồng thời đối chiếu Điều 5 của Văn bản hợp nhất 03/VBHN-BTC và 05/2024/VBHN-VPQH (vn/vbhn/2024/05-2024-vbhn-vpqh)",
+      "cùng URI chuẩn vn/luat/2020/59-2020-qh14.",
+      "Bên B có MST: 0101234567, chi nhánh 0101234567-001, CCCD: 001090012345, điện thoại 0912345678.",
       "Thủ tục thực hiện theo mã DVCQG 1.000123 và 2.002043.H26.",
     ].join(" ");
 
     const extracted = extractContractEntities(sampleClause);
 
     assert.equal(extracted.truncated, false);
-    assert.equal(extracted.citations.length, 3);
+    assert.equal(extracted.citations.length, 4);
     assert.deepEqual(
       extracted.citations.map((c) => c.citedDocNumber),
-      ["59/2020/QH14", "123/2020/NĐ-CP", "05/2024/VBHN-VPQH"]
+      ["59/2020/QH14", "123/2020/NĐ-CP", "03/VBHN-BTC", "05/2024/VBHN-VPQH"]
     );
     assert.equal(extracted.citations[0].citedArticle, "Điều 10");
-    assert.equal(extracted.vbhnCitations.length, 1);
-    assert.equal(extracted.vbhnCitations[0].citedDocNumber, "05/2024/VBHN-VPQH");
+    assert.equal(extracted.citations[1].citedArticle, "Điều 4");
+    assert.equal(extracted.citations[2].citedArticle, "Điều 5");
+    assert.ok(
+      extracted.citations[0].claimText.includes("Bên A cam kết tuân thủ"),
+      "claimText must capture enclosing contract clause, not just the citation token"
+    );
+    assert.equal(extracted.vbhnCitations.length, 2);
+    assert.deepEqual(
+      extracted.vbhnCitations.map((c) => c.citedDocNumber),
+      ["03/VBHN-BTC", "05/2024/VBHN-VPQH"]
+    );
 
     assert.deepEqual(extracted.canonicalUris, [
       "vn/vbhn/2024/05-2024-vbhn-vpqh",
       "vn/luat/2020/59-2020-qh14",
     ]);
 
-    // Phone number 0912345678 without MST prefix must be excluded
-    assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234567-001"]);
+    // Phone number 0912345678 without MST prefix must be excluded; prefixed 12-digit CCCD is included
+    assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234567-001", "001090012345"]);
     assert.deepEqual(extracted.procedureCodes, ["1.000123", "2.002043.H26"]);
   });
 
@@ -219,6 +228,34 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
         warnings: ["Partial coverage"],
       }).decision,
       "WARN"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        confirmed_signals: [],
+        upcoming_notices: [{ notice_type: "tax_debt_public", effective_date: "2027-01-15" }],
+      }).decision,
+      "WARN"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        confirmed_signals: [],
+        fuzzy_candidates: [{ tax_code: "0101234568", official_name: "Similar Co" }],
+      }).decision,
+      "WARN"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        confirmed_signals: [
+          { notice_type: "tax_invoice_suspension_lifted", is_active: true },
+        ],
+      }).decision,
+      "ALLOW"
     );
     assert.equal(
       classifyRiskGate({
@@ -316,26 +353,29 @@ describe("Loopback HTTP API Client Tests", () => {
             tax_code: body.tax_code,
             overall_status: "high",
             entity_profile: {
-              legal_name: "Cong ty Rủi ro TNHH",
+              official_name: "Cong ty Rủi ro TNHH",
               taxpayer_status: "ceased",
               tax_status_code: "03",
             },
             confirmed_signals: [{ notice_type: "tax_status_03_ceased", is_active: true }],
-            official_deep_links: [
-              { label: "GDT Portal", url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp" },
-            ],
+            official_deep_links: {
+              gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+            },
           });
         }
         return sendJson(200, {
           tax_code: body.tax_code,
           overall_status: "low",
           entity_profile: {
-            legal_name: "Cong ty Minh Bach JSC",
+            official_name: "Cong ty Minh Bach JSC",
             taxpayer_status: "active",
             tax_status_code: "00",
           },
           confirmed_signals: [],
-          official_deep_links: [],
+          official_deep_links: {
+            gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+          },
         });
       }
 
@@ -356,9 +396,11 @@ describe("Loopback HTTP API Client Tests", () => {
           items: [
             {
               procedure_code: "1.000123",
-              title: "Đăng ký thành lập doanh nghiệp",
-              level: "province",
-              agency_name: "Sở Kế hoạch và Đầu tư",
+              name: "Đăng ký thành lập doanh nghiệp",
+              is_ministry: false,
+              is_province: true,
+              is_ward: false,
+              promulgating_agency_name: "Sở Kế hoạch và Đầu tư",
               legal_basis_count: 4,
               has_drift_alert: false,
               source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
@@ -370,8 +412,11 @@ describe("Loopback HTTP API Client Tests", () => {
       if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043.H26") {
         return sendJson(200, {
           procedure_code: "2.002043.H26",
-          title: "Thủ tục cấp giấy phép hoạt động",
-          level: "province",
+          name: "Thủ tục cấp giấy phép hoạt động",
+          is_ministry: false,
+          is_province: true,
+          is_ward: false,
+          promulgating_agency_name: "UBND Tỉnh",
           has_drift_alert: true,
           source_url: "https://dichvucong.gov.vn/p/home/dvc.html",
         });
@@ -431,6 +476,14 @@ describe("Loopback HTTP API Client Tests", () => {
     assert.equal(scan.effectivenessResults[0].data.is_vbhn, true);
     assert.equal(scan.riskResults[0].data.risk_gate.decision, "ALLOW");
     assert.equal(scan.procedureResults[0].data.items[0].procedure_code, "1.000123");
+
+    // Verify skipped counts when >5 MSTs are present
+    const manyMstScan = await client.scanContractSelection(
+      "MST 0101000001, 0101000002, 0101000003, 0101000004, 0101000005, 0101000006",
+      { asOfDate: "2026-12-23", maxPerKind: 5 }
+    );
+    assert.equal(manyMstScan.riskResults.length, 5);
+    assert.equal(manyMstScan.skipped.taxCodes, 1);
 
     // Verify MST was sent strictly via POST JSON body, never in query params
     const riskReqs = recordedRequests.filter((r) => r.path === "/v1/law/risk/lookup");

@@ -190,15 +190,15 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
         tax_code: "0312345678",
         overall_status: "high",
         entity_profile: {
-          legal_name: xssPayload,
+          official_name: xssPayload,
           taxpayer_status: "ceased",
           tax_status_code: "03",
         },
-        official_deep_links: [
-          { label: "Evil JS", url: "javascript:alert(1)" },
-          { label: "Non-Gov", url: "https://attacker.example/phish" },
-          { label: "Official GDT", url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp" },
-        ],
+        official_deep_links: {
+          evil_js: "javascript:alert(1)",
+          non_gov: "https://attacker.example/phish",
+          gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+        },
       },
       { lang: "en" }
     );
@@ -221,7 +221,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     assert.ok(banners.some((b) => b.textContent.includes("HOLD")));
   });
 
-  it("renders VBHN warning banners and REFUSE banners in scan results", () => {
+  it("renders VBHN warning banners, API warnings, skipped-item banner, and REFUSE banners in scan results", () => {
     const doc = createMockDocument();
     const container = doc.createElement("section");
 
@@ -229,10 +229,12 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
       doc,
       container,
       {
+        truncated: true,
+        skipped: { citations: 0, canonicalUris: 0, taxCodes: 2, procedureCodes: 0 },
         citationResults: [
           {
             ok: true,
-            input: { raw: "05/2024/VBHN-VPQH", citedDocNumber: "05/2024/VBHN-VPQH" },
+            input: { raw: "03/VBHN-BTC", citedDocNumber: "03/VBHN-BTC" },
             data: {
               verdict: "partially_supported",
               citation_exists: true,
@@ -240,6 +242,9 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
               is_vbhn: true,
               operative_evidence: [],
               vbhn_evidence: [{ doc_type: "vbhn" }],
+              evidence_pack: {
+                warnings: ["Citation evidence warning from API"],
+              },
             },
           },
         ],
@@ -252,6 +257,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
               as_of_date: "2026-12-23",
               effectiveness_status: "effective",
               modifying_edges: [],
+              warnings: ["Effectiveness caveat from API"],
               is_vbhn: false,
             },
           },
@@ -274,8 +280,11 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
               items: [
                 {
                   procedure_code: "1.000123",
-                  title: "Đăng ký doanh nghiệp",
-                  level: "province",
+                  name: "Đăng ký doanh nghiệp",
+                  is_ministry: false,
+                  is_province: true,
+                  is_ward: false,
+                  promulgating_agency_name: "Sở KH&ĐT",
                   source_url: "https://dichvucong.gov.vn/p/home/dvc.html",
                 },
               ],
@@ -286,9 +295,15 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
       { lang: "vi" }
     );
 
+    assert.ok(container.textContent.includes("skipped_mst=2"));
+    assert.ok(container.textContent.includes("text_truncated=true"));
     assert.ok(container.textContent.includes("Văn bản hợp nhất"));
+    assert.ok(container.textContent.includes("Citation evidence warning from API"));
+    assert.ok(container.textContent.includes("Effectiveness caveat from API"));
     assert.ok(container.textContent.includes("REFUSE"));
     assert.ok(container.textContent.includes("1.000123"));
+    assert.ok(container.textContent.includes("Sở KH&ĐT"));
+    assert.ok(container.textContent.includes("PROVINCE"));
 
     assert.equal(createSafeExternalLink(doc, "javascript:alert(1)", "x"), null);
     assert.ok(buildCitationCard(doc, { verdict: "supported" }) !== null);

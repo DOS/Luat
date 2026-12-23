@@ -474,7 +474,7 @@ export function createWordAddinApiClient({
       for (const cite of entities.citations.slice(0, limit)) {
         try {
           const result = await client.verifyCitation({
-            claimText: cite.raw,
+            claimText: cite.claimText || cite.raw,
             citedDocNumber: cite.citedDocNumber,
             citedArticle: cite.citedArticle ?? undefined,
             asOfDate: effectiveDate,
@@ -534,8 +534,23 @@ export function createWordAddinApiClient({
         }
       }
 
+      const skipped = {
+        citations: Math.max(0, entities.citations.length - citationResults.length),
+        canonicalUris: Math.max(
+          0,
+          entities.canonicalUris.length - effectivenessResults.length
+        ),
+        taxCodes: Math.max(0, entities.taxCodes.length - riskResults.length),
+        procedureCodes: Math.max(
+          0,
+          entities.procedureCodes.length - procedureResults.length
+        ),
+      };
+
       return {
         asOfDate: effectiveDate,
+        truncated: entities.truncated,
+        skipped,
         entities,
         citationResults,
         effectivenessResults,

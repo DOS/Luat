@@ -108,6 +108,8 @@ export const I18N = Object.freeze({
     sectionRisk: "Sàng lọc rủi ro MST đối tác",
     sectionProcedures: "Thủ tục hành chính DVCQG",
     noProceduresFound: "Không tìm thấy thủ tục hành chính phù hợp.",
+    scanIncompleteWarning:
+      "Cảnh báo quét chưa đầy đủ: Một phần văn bản bị cắt ngắn hoặc một số mục vượt giới hạn quét mỗi lượt chưa được kiểm tra. Hãy chia nhỏ đoạn chọn và kiểm tra riêng các mục còn lại.",
   },
   en: {
     appTitle: "Luat.app",
@@ -182,6 +184,8 @@ export const I18N = Object.freeze({
     sectionRisk: "Counterparty MST Risk Screening",
     sectionProcedures: "DVCQG Administrative Procedures",
     noProceduresFound: "No matching administrative procedures found.",
+    scanIncompleteWarning:
+      "Incomplete scan warning: Input text was truncated or additional extracted items exceeded the per-scan cap and were NOT verified. Split your selection and verify remaining items separately.",
   },
 });
 
@@ -285,6 +289,15 @@ export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}
     card.appendChild(createBanner(doc, "warn", strings.vbhnWarning));
   }
 
+  const evidenceWarnings = Array.isArray(payload?.evidence_pack?.warnings)
+    ? payload.evidence_pack.warnings
+    : [];
+  for (const w of evidenceWarnings) {
+    if (typeof w === "string" && w.trim()) {
+      card.appendChild(createBanner(doc, "warn", w.trim()));
+    }
+  }
+
   const list = doc.createElement("ul");
   list.setAttribute("class", "meta-list");
   list.appendChild(
@@ -349,6 +362,13 @@ export function buildEffectivenessCard(doc, payload, { lang = "vi" } = {}) {
     card.appendChild(createBanner(doc, "warn", strings.vbhnWarning));
   }
 
+  const effWarnings = Array.isArray(payload?.warnings) ? payload.warnings : [];
+  for (const w of effWarnings) {
+    if (typeof w === "string" && w.trim()) {
+      card.appendChild(createBanner(doc, "warn", w.trim()));
+    }
+  }
+
   const list = doc.createElement("ul");
   list.setAttribute("class", "meta-list");
   if (payload?.as_of_date) {
@@ -366,6 +386,15 @@ export function buildEffectivenessCard(doc, payload, { lang = "vi" } = {}) {
 
   return card;
 }
+
+const DEEP_LINK_LABELS = Object.freeze({
+  gdt_taxpayer_lookup: "GDT Taxpayer Lookup (.gov.vn)",
+  gdt_invoice_risk_lookup: "GDT E-Invoice Risk Portal (.gov.vn)",
+  gdt_public_disclosure: "GDT Public Disclosure (.gov.vn)",
+  moj_secured_transactions: "MOJ Secured Transactions (.gov.vn)",
+  procurement_violators: "MPI Procurement Violators (.gov.vn)",
+  court_judgments_search: "SPC Court Judgments (.gov.vn)",
+});
 
 /**
  * Renders a counterparty MST risk card with fail-closed HOLD / REFUSE banners.
@@ -385,8 +414,12 @@ export function buildRiskCard(doc, payload, { lang = "vi" } = {}) {
 
   const header = doc.createElement("div");
   header.setAttribute("class", "result-header");
-  const titleText = payload?.entity_profile?.legal_name
-    ? `${payload.tax_code ?? ""} — ${payload.entity_profile.legal_name}`
+  const entityName =
+    payload?.entity_profile?.official_name ??
+    payload?.entity_profile?.legal_name ??
+    "";
+  const titleText = entityName
+    ? `${payload.tax_code ?? ""} — ${entityName}`
     : String(payload?.tax_code ?? "MST");
   header.appendChild(createTextElement(doc, "h3", "result-title", titleText));
   header.appendChild(createBadge(doc, badgeSeverity, gate.decision));
@@ -409,22 +442,40 @@ export function buildRiskCard(doc, payload, { lang = "vi" } = {}) {
   }
   card.appendChild(list);
 
-  const deepLinks = Array.isArray(payload?.official_deep_links)
-    ? payload.official_deep_links
-    : [];
-  for (const item of deepLinks.slice(0, 3)) {
-    const link = createSafeExternalLink(
-      doc,
-      item?.url,
-      item?.label || strings.officialSourceLink,
-      { officialGovOnly: true }
-    );
+  const rawDeepLinks = payload?.official_deep_links;
+  const linkEntries = Array.isArray(rawDeepLinks)
+    ? rawDeepLinks.map((item) => [
+        item?.label || strings.officialSourceLink,
+        item?.url,
+      ])
+    : rawDeepLinks && typeof rawDeepLinks === "object"
+      ? Object.entries(rawDeepLinks).map(([key, url]) => [
+          DEEP_LINK_LABELS[key] ?? key,
+          url,
+        ])
+      : [];
+
+  for (const [label, url] of linkEntries.slice(0, 6)) {
+    const link = createSafeExternalLink(doc, url, label, {
+      officialGovOnly: true,
+    });
     if (link) {
       card.appendChild(link);
     }
   }
 
   return card;
+}
+
+function deriveProcedureLevelLabel(item) {
+  const levels = [];
+  if (item?.is_ministry) levels.push("MINISTRY");
+  if (item?.is_province) levels.push("PROVINCE");
+  if (item?.is_ward) levels.push("WARD");
+  if (levels.length > 0) {
+    return levels.join("/");
+  }
+  return String(item?.level ?? "DVCQG").toUpperCase();
 }
 
 /**
@@ -449,7 +500,7 @@ export function buildProceduresCards(doc, payload, { lang = "vi" } = {}) {
     const header = doc.createElement("div");
     header.setAttribute("class", "result-header");
     const code = item.procedure_code ?? item.code ?? "";
-    const name = item.title ?? item.name ?? code;
+    const name = item.name ?? item.title ?? code;
     header.appendChild(
       createTextElement(
         doc,
@@ -465,22 +516,21 @@ export function buildProceduresCards(doc, payload, { lang = "vi" } = {}) {
       createBadge(
         doc,
         hasDrift ? "warn" : "ok",
-        hasDrift ? "DRIFT ALERT" : String(item.level ?? "DVCQG").toUpperCase()
+        hasDrift ? "DRIFT ALERT" : deriveProcedureLevelLabel(item)
       )
     );
     card.appendChild(header);
 
     const list = doc.createElement("ul");
     list.setAttribute("class", "meta-list");
-    if (item.agency_name || item.agency_code) {
-      list.appendChild(
-        createTextElement(
-          doc,
-          "li",
-          "",
-          `agency: ${item.agency_name ?? item.agency_code}`
-        )
-      );
+    const agencyLabel =
+      item.promulgating_agency_name ??
+      item.promulgating_agency_code ??
+      (Array.isArray(item.executing_agencies) && item.executing_agencies.length > 0
+        ? item.executing_agencies.map((a) => a?.name ?? a).filter(Boolean).join(", ")
+        : null);
+    if (agencyLabel) {
+      list.appendChild(createTextElement(doc, "li", "", `agency: ${agencyLabel}`));
     }
     if (typeof item.legal_basis_count === "number") {
       list.appendChild(
@@ -511,6 +561,29 @@ export function buildProceduresCards(doc, payload, { lang = "vi" } = {}) {
 export function renderScanResults(doc, container, scanResult, { lang = "vi" } = {}) {
   const strings = I18N[lang === "en" ? "en" : "vi"];
   clearChildren(container);
+
+  const skipped = scanResult?.skipped ?? {};
+  const totalSkipped =
+    (skipped.citations ?? 0) +
+    (skipped.canonicalUris ?? 0) +
+    (skipped.taxCodes ?? 0) +
+    (skipped.procedureCodes ?? 0);
+  if (scanResult?.truncated || totalSkipped > 0) {
+    const details = [];
+    if (scanResult?.truncated) details.push("text_truncated=true");
+    if (skipped.citations > 0) details.push(`skipped_citations=${skipped.citations}`);
+    if (skipped.canonicalUris > 0) details.push(`skipped_uris=${skipped.canonicalUris}`);
+    if (skipped.taxCodes > 0) details.push(`skipped_mst=${skipped.taxCodes}`);
+    if (skipped.procedureCodes > 0)
+      details.push(`skipped_procedures=${skipped.procedureCodes}`);
+    container.appendChild(
+      createBanner(
+        doc,
+        "warn",
+        `${strings.scanIncompleteWarning} (${details.join(", ")})`
+      )
+    );
+  }
 
   const totalCount =
     (scanResult?.citationResults?.length ?? 0) +
@@ -792,17 +865,23 @@ function initTaskpane() {
     }
   });
 
+  let activeRequestSeq = 0;
+
   // Form 1: Scan selection
   doc.getElementById("form-scan")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const seq = ++activeRequestSeq;
     const text = doc.getElementById("input-scan-text")?.value ?? "";
     const asOfDate = scanDateInput?.value || today;
+    clearChildren(resultsContainer);
     setStatus(I18N[currentLang].statusLoading, false);
     try {
       const scanResult = await getClient().scanContractSelection(text, { asOfDate });
+      if (seq !== activeRequestSeq) return;
       renderScanResults(doc, resultsContainer, scanResult, { lang: currentLang });
       setStatus("");
     } catch (err) {
+      if (seq !== activeRequestSeq) return;
       setStatus(err?.message ?? String(err), true);
     }
   });
@@ -810,20 +889,22 @@ function initTaskpane() {
   // Form 2: Citation / Effectiveness
   doc.getElementById("form-citation")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const seq = ++activeRequestSeq;
     const mode = doc.getElementById("select-citation-mode")?.value ?? "verify";
     const citedDoc = doc.getElementById("input-cited-doc")?.value?.trim() ?? "";
     const citedArticle = doc.getElementById("input-cited-article")?.value?.trim() ?? "";
     const claimText = doc.getElementById("input-claim-text")?.value?.trim() || citedDoc;
     const asOfDate = citationDateInput?.value || today;
 
+    clearChildren(resultsContainer);
     setStatus(I18N[currentLang].statusLoading, false);
     try {
-      clearChildren(resultsContainer);
       if (mode === "effectiveness") {
         const data = await getClient().checkEffectiveness({
           docUriOrNodeUri: citedDoc,
           asOfDate,
         });
+        if (seq !== activeRequestSeq) return;
         resultsContainer.appendChild(
           buildEffectivenessCard(doc, data, { lang: currentLang })
         );
@@ -834,12 +915,14 @@ function initTaskpane() {
           citedArticle: citedArticle || undefined,
           asOfDate,
         });
+        if (seq !== activeRequestSeq) return;
         resultsContainer.appendChild(
           buildCitationCard(doc, data, { label: citedDoc, lang: currentLang })
         );
       }
       setStatus("");
     } catch (err) {
+      if (seq !== activeRequestSeq) return;
       setStatus(err?.message ?? String(err), true);
     }
   });
@@ -847,14 +930,17 @@ function initTaskpane() {
   // Form 3: MST Risk
   doc.getElementById("form-risk")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const seq = ++activeRequestSeq;
     const taxCode = doc.getElementById("input-risk-taxcode")?.value?.trim() ?? "";
+    clearChildren(resultsContainer);
     setStatus(I18N[currentLang].statusLoading, false);
     try {
       const data = await getClient().lookupBusinessRisk({ taxCode });
-      clearChildren(resultsContainer);
+      if (seq !== activeRequestSeq) return;
       resultsContainer.appendChild(buildRiskCard(doc, data, { lang: currentLang }));
       setStatus("");
     } catch (err) {
+      if (seq !== activeRequestSeq) return;
       setStatus(err?.message ?? String(err), true);
     }
   });
@@ -862,8 +948,10 @@ function initTaskpane() {
   // Form 4: DVCQG Procedures
   doc.getElementById("form-procedure")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const seq = ++activeRequestSeq;
     const query = doc.getElementById("input-procedure-query")?.value?.trim() ?? "";
     const level = doc.getElementById("select-procedure-level")?.value ?? "";
+    clearChildren(resultsContainer);
     setStatus(I18N[currentLang].statusLoading, false);
     try {
       const data = await getClient().searchProcedures({
@@ -871,12 +959,13 @@ function initTaskpane() {
         level: level || undefined,
         limit: 10,
       });
-      clearChildren(resultsContainer);
+      if (seq !== activeRequestSeq) return;
       for (const card of buildProceduresCards(doc, data, { lang: currentLang })) {
         resultsContainer.appendChild(card);
       }
       setStatus("");
     } catch (err) {
+      if (seq !== activeRequestSeq) return;
       setStatus(err?.message ?? String(err), true);
     }
   });

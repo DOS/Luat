@@ -40,7 +40,7 @@ const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
 
 // Global extraction patterns for Vietnamese contract text
 const STATUTORY_NUMBER_GLOBAL_RE =
-  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s+)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)\s+(?:s[oố]\s+)?)?(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN))\b/gi;
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+[^.,;:\n()/]{1,60}?)?\s+(?:s[oố]\s+)?)?(\d{1,4}\/(?:\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|VBHN-[A-ZĐ0-9-]{2,16}))\b/gi;
 
 const ARTICLE_EXTRACT_RE =
   /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?)/i;
@@ -49,7 +49,7 @@ const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 const MST_IN_TEXT_GLOBAL_RE =
-  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)\s*[:#-]?\s*)?(\b\d{10}-\d{3}\b|\b\d{10}\b)/gi;
+  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)\s*[:#-]?\s*)(\b\d{10}-\d{3}\b|\b\d{12}\b|\b\d{10}\b)|(\b\d{10}-\d{3}\b|\b\d{10}\b)/gi;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -129,6 +129,26 @@ const ADVERSE_NOTICE_TYPES = new Set([
   "ecommerce_violation",
 ]);
 
+const NON_ADVERSE_NOTICE_TYPES = new Set(["tax_invoice_suspension_lifted"]);
+
+function extractEnclosingClause(text, startIdx, endIdx, maxLen = 4000) {
+  let left = startIdx;
+  while (left > 0 && !/[\n.;!?]/.test(text[left - 1])) {
+    left -= 1;
+  }
+  let right = endIdx;
+  while (right < text.length && !/[\n.;!?]/.test(text[right])) {
+    right += 1;
+  }
+  if (right < text.length && /[.;!?]/.test(text[right])) {
+    right += 1;
+  }
+  const clause = text.slice(left, right).trim().replace(/\s+/g, " ");
+  if (clause.length <= maxLen) {
+    return clause;
+  }
+  return clause.slice(0, maxLen).trim();
+}
 export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
 const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
 
@@ -490,12 +510,13 @@ export function partitionOperativeAndVbhn(items) {
 
 /**
  * Extracts legal citations, VBHN consolidated refs, canonical ELI/AKN URIs,
- * 10/13-digit MST tax codes, and DVCQG procedure codes from selected Word contract text.
+ * 10/13-digit MST tax codes (plus prefixed 12-digit CCCD), and DVCQG procedure
+ * codes from selected Word contract text.
  *
  * @param {unknown} rawText
  * @returns {{
- *   citations: Array<{ raw: string, citedDocNumber: string, citedArticle: string | null, isVbhn: boolean }>,
- *   vbhnCitations: Array<{ raw: string, citedDocNumber: string, citedArticle: string | null, isVbhn: true }>,
+ *   citations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string | null, isVbhn: boolean }>,
+ *   vbhnCitations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string | null, isVbhn: true }>,
  *   canonicalUris: string[],
  *   taxCodes: string[],
  *   procedureCodes: string[],
@@ -537,8 +558,12 @@ export function extractContractEntities(rawText) {
       continue;
     }
     seenCitations.add(dedupKey);
+    const claimText =
+      extractEnclosingClause(text, match.index, match.index + match[0].length) ||
+      rawMatch;
     citations.push({
       raw: rawMatch,
+      claimText,
       citedDocNumber,
       citedArticle,
       isVbhn: isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber),
@@ -562,8 +587,8 @@ export function extractContractEntities(rawText) {
     }
   }
 
-  // 3. Vietnamese 10-digit / 13-digit MST tax codes
-  // Avoid matching phone numbers starting with 09/08/07/05/03 unless explicitly prefixed with MST/tax keyword.
+  // 3. Vietnamese 10-digit / 13-digit MST tax codes & prefixed 12-digit CCCD
+  // Avoid matching phone numbers starting with 09/08/07/05/03 unless explicitly prefixed.
   const taxCodes = [];
   const seenTaxCodes = new Set();
   MST_IN_TEXT_GLOBAL_RE.lastIndex = 0;
@@ -571,12 +596,8 @@ export function extractContractEntities(rawText) {
     (match = MST_IN_TEXT_GLOBAL_RE.exec(text)) !== null &&
     taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
   ) {
-    const fullMatch = match[0];
-    const code = match[1].trim();
-    const hasExplicitPrefix =
-      /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)/i.test(
-        fullMatch
-      );
+    const hasExplicitPrefix = Boolean(match[1]);
+    const code = (match[1] ?? match[2] ?? "").trim();
     const looksLikeVnMobile =
       code.length === 10 && /^(?:03|05|07|08|09)\d{8}$/.test(code);
     if (!hasExplicitPrefix && looksLikeVnMobile) {
@@ -684,6 +705,22 @@ export function classifyRiskGate(riskPayload) {
   const triggeringNotices = Array.isArray(riskPayload.triggering_notices)
     ? riskPayload.triggering_notices
     : [];
+  const upcomingNotices = [
+    ...(Array.isArray(riskPayload.upcoming_notices)
+      ? riskPayload.upcoming_notices
+      : []),
+    ...(Array.isArray(nestedSummary?.upcoming_notices)
+      ? nestedSummary.upcoming_notices
+      : []),
+  ];
+  const fuzzyCandidates = [
+    ...(Array.isArray(riskPayload.fuzzy_candidates)
+      ? riskPayload.fuzzy_candidates
+      : []),
+    ...(Array.isArray(nestedSummary?.fuzzy_candidates)
+      ? nestedSummary.fuzzy_candidates
+      : []),
+  ];
   const warnings = Array.isArray(riskPayload.warnings) ? riskPayload.warnings : [];
 
   const primaryStatus = statusFields[0]?.[1] ?? taxpayerStatuses[0] ?? "unknown";
@@ -742,9 +779,12 @@ export function classifyRiskGate(riskPayload) {
 
   const highOrActiveAdverseSignals = confirmedSignals.filter((sig) => {
     if (!sig || typeof sig !== "object") return true;
+    const noticeType = norm(sig.notice_type);
+    if (noticeType && NON_ADVERSE_NOTICE_TYPES.has(noticeType)) {
+      return false;
+    }
     const sev = norm(sig.severity);
     if (sev === "high" || sev === "critical" || sev === "adverse") return true;
-    const noticeType = norm(sig.notice_type);
     if (sig.is_active === true) return true;
     if (noticeType && ADVERSE_NOTICE_TYPES.has(noticeType) && sig.is_active !== false) {
       return true;
@@ -787,9 +827,24 @@ export function classifyRiskGate(riskPayload) {
       warnReasons.push(`Field ${field} is "${val}".`);
     }
   }
-  if (confirmedSignals.length > 0) {
+  const nonExemptSignals = confirmedSignals.filter((sig) => {
+    if (!sig || typeof sig !== "object") return true;
+    const noticeType = norm(sig.notice_type);
+    return !(noticeType && NON_ADVERSE_NOTICE_TYPES.has(noticeType));
+  });
+  if (nonExemptSignals.length > 0) {
     warnReasons.push(
-      `Detected ${confirmedSignals.length} confirmed risk signal(s) requiring review.`
+      `Detected ${nonExemptSignals.length} confirmed risk signal(s) requiring review.`
+    );
+  }
+  if (upcomingNotices.length > 0) {
+    warnReasons.push(
+      `Detected ${upcomingNotices.length} upcoming adverse notice(s) requiring review.`
+    );
+  }
+  if (fuzzyCandidates.length > 0) {
+    warnReasons.push(
+      `Detected ${fuzzyCandidates.length} fuzzy match candidate(s) requiring manual verification.`
     );
   }
   if (warnings.length > 0) {
