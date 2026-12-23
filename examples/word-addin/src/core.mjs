@@ -2082,6 +2082,9 @@ const INLINE_CAP_BEFORE_PCT_RE =
 const AGGREGATE_CAP_SUB_RE =
   /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+shall\s+(?:the\s+)?(?:total\s+|aggregate\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+exceed|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
 
+const PAYMENT_OBLIGATION_NO_BREACH_RE =
+  /\b(?:payable|due\s+on|due\s+upon|paid\s+(?:on|upon|within)|on\s+signing|upon\s+signing|thanh\s+toan|ky\s+hop\s+dong)\b/i;
+
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider|licensor|licensee|publisher|contractor|company)\s+(?:thanh\s+toan|tra|hoan\s+tra|nhan|huong|pay|pays|shall\s+pay|refund|shall\s+refund|receives?|retains?|earns?|shares?|gets?)\b/i;
 
@@ -2188,6 +2191,26 @@ function isNegatedAt(
     allowLiabilityListCarry = false,
   } = {}
 ) {
+  if (isSafeguard && matchLen > 0) {
+    const matchedDurFolded = foldVietnameseDiacritics(
+      haystack.slice(matchIdx, matchIdx + matchLen)
+    );
+    if (/\b(?:days|ngay)\b/i.test(matchedDurFolded)) {
+      const beforeDur = foldVietnameseDiacritics(
+        haystack.slice(Math.max(0, matchIdx - 24), matchIdx)
+      );
+      const afterDur = foldVietnameseDiacritics(
+        haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 20))
+      );
+      if (
+        /\b(?:successive|renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
+        /^\s*(?:periods?|terms?)\b/i.test(afterDur)
+      ) {
+        return true;
+      }
+    }
+  }
+
   // Directly attached hyphenated prefix (`no-` / `non-`) only when immediately before match
   if (
     (matchIdx >= 3 && haystack.slice(matchIdx - 3, matchIdx) === "no-") ||
@@ -2711,10 +2734,14 @@ function scanBoundPercentages(
       leadingPeriodActive = true;
     }
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
+    const isPaymentNonTier =
+      PAYMENT_OBLIGATION_NO_BREACH_RE.test(subFolded) &&
+      !PERIOD_DELAY_CONTEXT_RE.test(subFolded);
     const isTierContinuation =
       hadPenaltyInClause &&
       nonPenaltySpans.length === 0 &&
       !NEW_OBLIGATION_SUB_RE.test(subFolded) &&
+      !isPaymentNonTier &&
       TIER_CONTINUATION_RE.test(subFolded);
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
 
@@ -3149,6 +3176,28 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     }
 
     // Collect every triggering clause with its matched triggers
+    const rulePhraseOpts = {
+      rejectNegated: true,
+      checkDisclaimers: isRiskPattern,
+      isTopicTrigger: !isRiskPattern,
+      allowLiabilityListCarry: rule.match.party_scoped_safeguard === true,
+    };
+    const matchTriggerGroupsInScope = (scope) => {
+      if (
+        !Array.isArray(rule.match.trigger_clause_all_groups) ||
+        rule.match.trigger_clause_all_groups.length === 0
+      ) {
+        return null;
+      }
+      const hits = [];
+      for (const group of rule.match.trigger_clause_all_groups) {
+        const hit = group.find((p) => matchPhraseInPreparedText(scope, p, rulePhraseOpts));
+        if (!hit) return null;
+        hits.push(hit);
+      }
+      return hits;
+    };
+
     const triggeringClauses = [];
     let listPenaltyLeadIn = false;
     let listMarkerStyle = null;
@@ -3157,14 +3206,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     let prevClauseBoundPenaltySemi = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
-      const phraseOpts = {
-        rejectNegated: true,
-        checkDisclaimers: isRiskPattern,
-        isTopicTrigger: !isRiskPattern,
-        allowLiabilityListCarry: rule.match.party_scoped_safeguard === true,
-      };
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
-        matchPhraseInPreparedText(clause, phrase, phraseOpts)
+        matchPhraseInPreparedText(clause, phrase, rulePhraseOpts)
       );
       if (
         Array.isArray(rule.match.trigger_clause_all_groups) &&
@@ -3179,17 +3222,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
                 .map((s) => preparePlaybookText(s))
             : [clause];
         for (const scope of triggerScopes) {
-          const hits = [];
-          let allMatched = true;
-          for (const group of rule.match.trigger_clause_all_groups) {
-            const hit = group.find((p) => matchPhraseInPreparedText(scope, p, phraseOpts));
-            if (!hit) {
-              allMatched = false;
-              break;
-            }
-            hits.push(hit);
-          }
-          if (allMatched) {
+          const hits = matchTriggerGroupsInScope(scope);
+          if (hits) {
             const anchorHit = hits[hits.length - 1];
             if (!phraseHits.includes(anchorHit)) {
               phraseHits.push(anchorHit);
@@ -3418,13 +3452,11 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         if (contrastParts.length > 1) {
           const triggeredParts = contrastParts
             .map((rawPart) => ({ raw: rawPart, ...preparePlaybookText(rawPart) }))
-            .filter((seg) =>
-              rule.match.any_phrases.some((p) =>
-                matchPhraseInPreparedText(seg, p, {
-                  rejectNegated: true,
-                  checkDisclaimers: true,
-                })
-              )
+            .filter(
+              (seg) =>
+                rule.match.any_phrases.some((p) =>
+                  matchPhraseInPreparedText(seg, p, rulePhraseOpts)
+                ) || matchTriggerGroupsInScope(seg) !== null
             );
           if (triggeredParts.length > 0) {
             effectiveSegments = triggeredParts;

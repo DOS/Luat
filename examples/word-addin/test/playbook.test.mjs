@@ -1227,10 +1227,14 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected permissive transfer wording to trigger TIA: ${permissiveTransfer}`
       );
     }
-    // Non-contiguous unlimited liability wording (`Vendor's liability under this Agreement shall be unlimited`, `Trách nhiệm của Nhà cung cấp là không giới hạn`)
+    // Non-contiguous unlimited liability wording (standalone + mixed-party in both orders)
     for (const nonContigUnlim of [
       "Vendor's liability under this Agreement shall be unlimited.",
       "Trách nhiệm của Nhà cung cấp là không giới hạn.",
+      "Customer's total liability shall not exceed the fees paid, but Vendor's liability under this Agreement shall be unlimited.",
+      "Vendor's liability under this Agreement shall be unlimited, while Customer's total liability shall not exceed the fees paid.",
+      "Tổng trách nhiệm bồi thường không vượt quá phí dịch vụ của Khách hàng, nhưng trách nhiệm của Nhà cung cấp là không giới hạn.",
+      "Trách nhiệm của Nhà cung cấp là không giới hạn, còn tổng trách nhiệm bồi thường không vượt quá phí dịch vụ của Khách hàng.",
     ]) {
       assert.ok(
         evaluatePlaybook(nonContigUnlim, presetPlaybook, {
@@ -1240,6 +1244,23 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected non-contiguous unlimited liability trigger: ${nonContigUnlim}`
       );
     }
+    // Ordinary payment percentage after a compliant 5% penalty must NOT be flagged as >8% penalty
+    assert.equal(
+      evaluatePlaybook(
+        "The penalty is 5% of the contract value and 50% of the contract value is payable on signing.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    // Renewal term length (`for successive 30 days periods`) must NOT count as a 30-day notice period
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews for successive 30 days periods unless terminated by written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
