@@ -470,6 +470,30 @@ if (!class_exists(Constants::class, false)) {
         'get_hs_tariff',
     ];
 
+    /** @var list<string> Canonical DVCQG administrative procedure (TTHC) execution levels. */
+    public const PROCEDURE_LEVELS = [
+        'ministry',
+        'province',
+        'ward',
+    ];
+
+    /** @var list<string> Canonical DVCQG administrative procedure legal-basis drift severities. */
+    public const PROCEDURE_DRIFT_SEVERITIES = [
+        'expired',
+        'partially_repealed',
+        'amended',
+        'not_yet_effective',
+    ];
+
+    /** Canonical origin prefix for official Vietnam DVCQG administrative procedure URLs. */
+    public const DVCQG_SOURCE_URL_PREFIX = 'https://dichvucong.gov.vn/';
+
+    /** @var list<string> Canonical Administrative Procedures (TTHC) MCP tool names. */
+    public const PROCEDURE_MCP_TOOL_NAMES = [
+        'search_procedures',
+        'get_procedure',
+    ];
+
     /**
      * Exact 64 canonical lowercase Vietnamese province/municipality slugs
      * (63 current provinces/municipalities plus historical 'ha-tay') in schema order.
@@ -593,5 +617,9 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\HS_CODE_LEVELS', Constants::HS_CODE_LEVELS);
     define('Dos\\Law\\HS_TARIFF_CURRENCIES', Constants::HS_TARIFF_CURRENCIES);
     define('Dos\\Law\\HS_MCP_TOOL_NAMES', Constants::HS_MCP_TOOL_NAMES);
+    define('Dos\\Law\\PROCEDURE_LEVELS', Constants::PROCEDURE_LEVELS);
+    define('Dos\\Law\\PROCEDURE_DRIFT_SEVERITIES', Constants::PROCEDURE_DRIFT_SEVERITIES);
+    define('Dos\\Law\\DVCQG_SOURCE_URL_PREFIX', Constants::DVCQG_SOURCE_URL_PREFIX);
+    define('Dos\\Law\\PROCEDURE_MCP_TOOL_NAMES', Constants::PROCEDURE_MCP_TOOL_NAMES);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

@@ -575,6 +575,54 @@ if (!class_exists(Uri::class, false)) {
 
         return true;
     }
+
+    /**
+     * Validate a DVCQG administrative procedure code or slug: trimmed, 1..200 ASCII chars
+     * matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$` and rejecting `..`.
+     */
+    public static function isValidProcedureCodeOrSlug(string $raw): bool
+    {
+        $trimmed = trim($raw);
+        $len = strlen($trimmed);
+        if ($len < 1 || $len > 200) {
+            return false;
+        }
+        if (str_contains($trimmed, '..')) {
+            return false;
+        }
+
+        return preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,199}\z/', $trimmed) === 1;
+    }
+
+    /**
+     * Report whether $raw is a strict canonical DVCQG source URL starting with
+     * `https://dichvucong.gov.vn/` (max 2048 bytes, no ASCII control characters or whitespace,
+     * no embedded credentials/userinfo, and exact canonical host).
+     */
+    public static function isValidDvcqgSourceUrl(?string $raw): bool
+    {
+        if ($raw === null || $raw === '' || strlen($raw) > 2048) {
+            return false;
+        }
+        if (preg_match('/[\x00-\x1F\x7F]/', $raw) === 1) {
+            return false;
+        }
+        if (preg_match('/\s/u', $raw) !== 0) {
+            return false;
+        }
+        if (!str_starts_with($raw, Constants::DVCQG_SOURCE_URL_PREFIX)) {
+            return false;
+        }
+        $parsed = parse_url($raw);
+        if (!is_array($parsed)) {
+            return false;
+        }
+        if (isset($parsed['user']) || isset($parsed['pass']) || isset($parsed['port'])) {
+            return false;
+        }
+
+        return ($parsed['scheme'] ?? '') === 'https' && ($parsed['host'] ?? '') === 'dichvucong.gov.vn';
+    }
     }
 }
 
@@ -675,6 +723,16 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
     function isSafeHsSourceUrl(?string $raw): bool
     {
         return Uri::isSafeHsSourceUrl($raw);
+    }
+
+    function isValidProcedureCodeOrSlug(string $raw): bool
+    {
+        return Uri::isValidProcedureCodeOrSlug($raw);
+    }
+
+    function isValidDvcqgSourceUrl(?string $raw): bool
+    {
+        return Uri::isValidDvcqgSourceUrl($raw);
     }
 
     function sanitizeOfficialGovDownloadUrl(?string $raw): ?string

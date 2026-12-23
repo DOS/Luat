@@ -716,3 +716,23 @@ func (m *MCPClient) GetHsTariff(ctx context.Context, input *GetHsTariffMCPInput)
 	}
 	return m.CallTool(ctx, "get_hs_tariff", payload)
 }
+
+// SearchProcedures calls the `search_procedures` MCP tool to search official Vietnam National
+// Public Service Portal (DVCQG) administrative procedures (TTHC) with live legal-basis drift alerts.
+func (m *MCPClient) SearchProcedures(ctx context.Context, input *ProcedureSearchParams) (*MCPToolCallResult, error) {
+	payload, err := buildProcedureSearchPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "search_procedures", payload)
+}
+
+// GetProcedure calls the `get_procedure` MCP tool to fetch full details of an official DVCQG
+// administrative procedure (TTHC) by procedure_code or slug and optional as_of_date.
+func (m *MCPClient) GetProcedure(ctx context.Context, input *GetProcedureMCPInput) (*MCPToolCallResult, error) {
+	payload, err := buildGetProcedureMCPPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "get_procedure", payload)
+}

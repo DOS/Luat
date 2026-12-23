@@ -87,6 +87,10 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 			_, _ = io.WriteString(w, `{"code":"84713020","code_formatted":"8471.30.20","parent_code":"847130","level":8,"chapter":"84","description_vi":"Máy vi tính xách tay","description_en":"Laptops","unit_vi":"Chiếc","unit_en":"Unit","mfn_rate_pct":0,"mfn_rate_text":"0%","best_fta_regime":"EVFTA","best_fta_rate_pct":0,"best_fta_rate_text":"0%","best_fta_co_form":"EUR.1","source_doc_uri":"vn/nd/2023/26-2023-nd-cp","source_url":"https://customs.gov.vn/bieu-thue/2026","valid_range":["2026-01-01",null],"updated_at":"2026-12-21T00:00:00Z","as_of":"2026-12-21","breadcrumb":[{"code":"84","code_formatted":"84","level":2,"description_vi":"Lò phản ứng hạt nhân, nồi hơi, máy móc","description_en":"Machinery"}],"children":[],"rates":[{"id":"01950000-0000-7000-8000-000000000201","hs_code":"84713020","regime":"EVFTA","rate_pct":0,"rate_text":"0%","in_quota_rate_pct":null,"out_quota_rate_pct":null,"co_form":"EUR.1","source_doc_uri":"vn/nd/2022/116-2022-nd-cp","source_url":"https://customs.gov.vn/bieu-thue/evfta","notes":null,"effective_year":2026,"is_overlay":false,"valid_range":["2026-01-01",null],"updated_at":"2026-12-21T00:00:00Z"}],"best_preferential_rate":null}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/hs-codes/calculate":
 			_, _ = io.WriteString(w, `{"hs_code":"84713020","code_formatted":"8471.30.20","description_vi":"Máy vi tính xách tay","regime":"EVFTA","co_form":"EUR.1","as_of":"2026-12-21","cif_value":10000,"currency":"USD","exchange_rate_vnd":25400,"cif_value_vnd":254000000,"import_duty_rate_pct":0,"import_duty_rate_text":"0%","import_duty_vnd":0,"sct_rate_pct":null,"sct_vnd":0,"vat_rate_pct":10,"vat_rate_text":"10%","vat_vnd":25400000,"total_tax_vnd":25400000,"landed_cost_vnd":279400000,"source_doc_uri":"vn/nd/2022/116-2022-nd-cp","notes":null}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/procedures":
+			_, _ = io.WriteString(w, `{"items":[{"id":"019d2bfd-bd01-749e-9e73-0458916b13c2","dvcqg_id":"019d2bfd-bd01-749e-9e73-0458916b13c2","procedure_code":"1.002044","slug":"1-002044-dang-ky-su-dung-hoa-don-dien-tu","name":"Thủ tục đăng ký sử dụng hóa đơn điện tử","formality_type":"STANDARD","state":"UPDATED","decision_number":"2883/QĐ-BTC","decision_date":"2025-06-15","publication_date":"2025-06-20","promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":"Cục Thuế","is_ministry":true,"is_province":false,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Thuế"],"source_url":"https://dichvucong.gov.vn/danh-sach-thu-tuc/019d2bfd-bd01-749e-9e73-0458916b13c2","source_updated_at":"2025-06-20T06:00:00.000Z","legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":false}],"pagination":{"page":1,"page_size":10,"total_items":1,"total_pages":1},"filters":{"q":"hóa đơn điện tử","level":"ministry","agency_code":"G12","category":null,"full_process":true}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/procedures/1.002044":
+			_, _ = io.WriteString(w, `{"id":"019d2bfd-bd01-749e-9e73-0458916b13c2","dvcqg_id":"019d2bfd-bd01-749e-9e73-0458916b13c2","procedure_code":"1.002044","slug":"1-002044-dang-ky-su-dung-hoa-don-dien-tu","name":"Thủ tục đăng ký sử dụng hóa đơn điện tử","formality_type":"STANDARD","state":"UPDATED","decision_number":"2883/QĐ-BTC","decision_date":"2025-06-15","publication_date":"2025-06-20","promulgating_agency_code":"G12","promulgating_agency_name":"Bộ Tài chính","executing_agencies":"Cục Thuế","is_ministry":true,"is_province":false,"is_ward":false,"is_other_agency":false,"is_full_process":true,"is_non_territorial":false,"is_offline_only":false,"categories":["Thuế"],"source_url":"https://dichvucong.gov.vn/danh-sach-thu-tuc/019d2bfd-bd01-749e-9e73-0458916b13c2","source_updated_at":"2025-06-20T06:00:00.000Z","legal_basis_count":1,"linked_legal_basis_count":1,"has_drift_alert":false,"executing_agencies_details":[],"categories_details":[],"subject_types":[],"results":[],"execution_methods":[],"execution_steps":[],"execution_cases":[],"requirements_and_conditions":null,"legal_bases":[],"attachments":[],"as_of_date":"2025-07-01","content_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -95,58 +99,65 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 
 	// Stage A mode: 19 REST routes
 	repA := &reporter{}
-	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false, false, false, false, false, false)
+	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false, false, false, false, false, false, false)
 	if len(repA.errors) != 0 || len(routesA) != 19 {
 		t.Fatalf("Stage A verifyREST failed: len=%d errors=%v", len(routesA), repA.errors)
 	}
 
 	// Stage B1 mode: 26 REST routes + TaxCode checks
 	repB := &reporter{}
-	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false, false, false, false, false, false)
+	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false, false, false, false, false, false, false)
 	if len(repB.errors) != 0 || len(routesB) != 26 {
 		t.Fatalf("Stage B1 verifyREST failed: len=%d errors=%v", len(routesB), repB.errors)
 	}
 
 	// Stage B2 mode: 27 REST routes (+ Regulatory Impact Assessment)
 	repB2 := &reporter{}
-	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true, false, false, false, false, false)
+	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true, false, false, false, false, false, false)
 	if len(repB2.errors) != 0 || len(routesB2) != 27 {
 		t.Fatalf("Stage B2 verifyREST failed: len=%d errors=%v", len(routesB2), repB2.errors)
 	}
 
 	// Stage B3 mode: 29 REST routes (+ Supreme Court Precedents / Case Law)
 	repB3 := &reporter{}
-	routesB3 := verifyREST(repB3, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, false, false, false, false)
+	routesB3 := verifyREST(repB3, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, false, false, false, false, false)
 	if len(repB3.errors) != 0 || len(routesB3) != 29 {
 		t.Fatalf("Stage B3 verifyREST failed: len=%d errors=%v", len(routesB3), repB3.errors)
 	}
 
 	// Stage B4 mode: 31 REST routes (+ Official Legal Templates)
 	repB4 := &reporter{}
-	routesB4 := verifyREST(repB4, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, false, false, false)
+	routesB4 := verifyREST(repB4, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, false, false, false, false)
 	if len(repB4.errors) != 0 || len(routesB4) != 31 {
 		t.Fatalf("Stage B4 verifyREST failed: len=%d errors=%v", len(routesB4), repB4.errors)
 	}
 
 	// Stage B5 mode: 32 REST routes (+ Curated Contract Templates .docx export)
 	repB5 := &reporter{}
-	routesB5 := verifyREST(repB5, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, false, false)
+	routesB5 := verifyREST(repB5, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, false, false, false)
 	if len(repB5.errors) != 0 || len(routesB5) != 32 {
 		t.Fatalf("Stage B5 verifyREST failed: len=%d errors=%v", len(routesB5), repB5.errors)
 	}
 
 	// Stage B6 mode: 33 REST routes (+ GET /catalog q search param & degraded flag)
 	repB6 := &reporter{}
-	routesB6 := verifyREST(repB6, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, true, false)
+	routesB6 := verifyREST(repB6, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, true, false, false)
 	if len(repB6.errors) != 0 || len(routesB6) != 33 {
 		t.Fatalf("Stage B6 verifyREST failed: len=%d errors=%v", len(routesB6), repB6.errors)
 	}
 
 	// Stage B7 mode: 36 REST routes (+ HS Code & FTA Tariff 3 routes)
 	repB7 := &reporter{}
-	routesB7 := verifyREST(repB7, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, true, true)
+	routesB7 := verifyREST(repB7, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, true, true, false)
 	if len(repB7.errors) != 0 || len(routesB7) != 36 {
 		t.Fatalf("Stage B7 verifyREST failed: len=%d errors=%v", len(routesB7), repB7.errors)
+	}
+
+	// Stage B8 mode: 38 REST routes (+ Administrative Procedures TTHC 2 routes)
+	repB8 := &reporter{}
+	routesB8 := verifyREST(repB8, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true, true, true, true)
+	if len(repB8.errors) != 0 || len(routesB8) != 38 {
+		t.Fatalf("Stage B8 verifyREST failed: len=%d errors=%v", len(routesB8), repB8.errors)
 	}
 
 	// MCP mock server parameterized by tool list (11 vs 13)
@@ -207,11 +218,12 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	tools16 := append(append([]string(nil), tools14...), "search_precedents", "get_precedent")
 	tools18 := append(append([]string(nil), tools16...), "search_templates", "get_template")
 	tools20 := append(append([]string(nil), tools18...), "search_hs_codes", "get_hs_tariff")
+	tools22 := append(append([]string(nil), tools20...), "search_procedures", "get_procedure")
 
 	mcp11 := newMCPServer(tools11)
 	defer mcp11.Close()
 	repMCP11 := &reporter{}
-	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false, false, false, false, false)
+	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false, false, false, false, false, false)
 	if len(repMCP11.errors) != 0 || len(called11) != 11 {
 		t.Fatalf("Stage A verifyMCP (11 tools) failed: len=%d errors=%v", len(called11), repMCP11.errors)
 	}
@@ -219,7 +231,7 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp13 := newMCPServer(tools13)
 	defer mcp13.Close()
 	repMCP13 := &reporter{}
-	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, true, false, false, false, false)
+	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, true, false, false, false, false, false)
 	if len(repMCP13.errors) != 0 || len(called13) != 13 {
 		t.Fatalf("Stage B1 verifyMCP (13 tools) failed: len=%d errors=%v", len(called13), repMCP13.errors)
 	}
@@ -227,13 +239,13 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp14 := newMCPServer(tools14)
 	defer mcp14.Close()
 	repMCP14Auto := &reporter{}
-	called14Auto := verifyMCP(repMCP14Auto, mcp14.URL, "dos_sk_test", tools14, true, false, false, false, false)
+	called14Auto := verifyMCP(repMCP14Auto, mcp14.URL, "dos_sk_test", tools14, true, false, false, false, false, false)
 	if len(repMCP14Auto.errors) != 0 || len(called14Auto) != 14 {
 		t.Fatalf("Stage B2 verifyMCP (14 tools auto-detected) failed: len=%d errors=%v", len(called14Auto), repMCP14Auto.errors)
 	}
 
 	repMCP14Explicit := &reporter{}
-	called14Explicit := verifyMCP(repMCP14Explicit, mcp14.URL, "dos_sk_test", tools14, true, true, false, false, false)
+	called14Explicit := verifyMCP(repMCP14Explicit, mcp14.URL, "dos_sk_test", tools14, true, true, false, false, false, false)
 	if len(repMCP14Explicit.errors) != 0 || len(called14Explicit) != 14 {
 		t.Fatalf("Stage B2 verifyMCP (14 tools explicit) failed: len=%d errors=%v", len(called14Explicit), repMCP14Explicit.errors)
 	}
@@ -241,13 +253,13 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp16 := newMCPServer(tools16)
 	defer mcp16.Close()
 	repMCP16Auto := &reporter{}
-	called16Auto := verifyMCP(repMCP16Auto, mcp16.URL, "dos_sk_test", tools16, true, true, false, false, false)
+	called16Auto := verifyMCP(repMCP16Auto, mcp16.URL, "dos_sk_test", tools16, true, true, false, false, false, false)
 	if len(repMCP16Auto.errors) != 0 || len(called16Auto) != 16 {
 		t.Fatalf("Stage B3 verifyMCP (16 tools auto-detected) failed: len=%d errors=%v", len(called16Auto), repMCP16Auto.errors)
 	}
 
 	repMCP16Explicit := &reporter{}
-	called16Explicit := verifyMCP(repMCP16Explicit, mcp16.URL, "dos_sk_test", tools16, true, true, true, false, false)
+	called16Explicit := verifyMCP(repMCP16Explicit, mcp16.URL, "dos_sk_test", tools16, true, true, true, false, false, false)
 	if len(repMCP16Explicit.errors) != 0 || len(called16Explicit) != 16 {
 		t.Fatalf("Stage B3 verifyMCP (16 tools explicit) failed: len=%d errors=%v", len(called16Explicit), repMCP16Explicit.errors)
 	}
@@ -255,13 +267,13 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp18 := newMCPServer(tools18)
 	defer mcp18.Close()
 	repMCP18Auto := &reporter{}
-	called18Auto := verifyMCP(repMCP18Auto, mcp18.URL, "dos_sk_test", tools18, true, true, true, false, false)
+	called18Auto := verifyMCP(repMCP18Auto, mcp18.URL, "dos_sk_test", tools18, true, true, true, false, false, false)
 	if len(repMCP18Auto.errors) != 0 || len(called18Auto) != 18 {
 		t.Fatalf("Stage B4 verifyMCP (18 tools auto-detected) failed: len=%d errors=%v", len(called18Auto), repMCP18Auto.errors)
 	}
 
 	repMCP18Explicit := &reporter{}
-	called18Explicit := verifyMCP(repMCP18Explicit, mcp18.URL, "dos_sk_test", tools18, true, true, true, true, false)
+	called18Explicit := verifyMCP(repMCP18Explicit, mcp18.URL, "dos_sk_test", tools18, true, true, true, true, false, false)
 	if len(repMCP18Explicit.errors) != 0 || len(called18Explicit) != 18 {
 		t.Fatalf("Stage B4 verifyMCP (18 tools explicit) failed: len=%d errors=%v", len(called18Explicit), repMCP18Explicit.errors)
 	}
@@ -269,14 +281,28 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp20 := newMCPServer(tools20)
 	defer mcp20.Close()
 	repMCP20Auto := &reporter{}
-	called20Auto := verifyMCP(repMCP20Auto, mcp20.URL, "dos_sk_test", tools20, true, true, true, true, false)
+	called20Auto := verifyMCP(repMCP20Auto, mcp20.URL, "dos_sk_test", tools20, true, true, true, true, false, false)
 	if len(repMCP20Auto.errors) != 0 || len(called20Auto) != 20 {
 		t.Fatalf("Stage B7 verifyMCP (20 tools auto-detected) failed: len=%d errors=%v", len(called20Auto), repMCP20Auto.errors)
 	}
 
 	repMCP20Explicit := &reporter{}
-	called20Explicit := verifyMCP(repMCP20Explicit, mcp20.URL, "dos_sk_test", tools20, true, true, true, true, true)
+	called20Explicit := verifyMCP(repMCP20Explicit, mcp20.URL, "dos_sk_test", tools20, true, true, true, true, true, false)
 	if len(repMCP20Explicit.errors) != 0 || len(called20Explicit) != 20 {
 		t.Fatalf("Stage B7 verifyMCP (20 tools explicit) failed: len=%d errors=%v", len(called20Explicit), repMCP20Explicit.errors)
+	}
+
+	mcp22 := newMCPServer(tools22)
+	defer mcp22.Close()
+	repMCP22Auto := &reporter{}
+	called22Auto := verifyMCP(repMCP22Auto, mcp22.URL, "dos_sk_test", tools22, true, true, true, true, true, false)
+	if len(repMCP22Auto.errors) != 0 || len(called22Auto) != 22 {
+		t.Fatalf("Stage B8 verifyMCP (22 tools auto-detected) failed: len=%d errors=%v", len(called22Auto), repMCP22Auto.errors)
+	}
+
+	repMCP22Explicit := &reporter{}
+	called22Explicit := verifyMCP(repMCP22Explicit, mcp22.URL, "dos_sk_test", tools22, true, true, true, true, true, true)
+	if len(repMCP22Explicit.errors) != 0 || len(called22Explicit) != 22 {
+		t.Fatalf("Stage B8 verifyMCP (22 tools explicit) failed: len=%d errors=%v", len(called22Explicit), repMCP22Explicit.errors)
 	}
 }

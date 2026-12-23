@@ -2373,5 +2373,230 @@ runTest('DosLawMcpClient searchHsCodes and getHsTariff wrappers', static functio
     assertSame(2, count($calls), 'zero extra MCP calls on invalid inputs');
 });
 
+// =========================================================================
+// 12. Administrative Procedures (TTHC) Constants, Helpers, REST & MCP (DOS.AI#11643)
+// =========================================================================
+runTest('Procedures constants and Uri helpers validate levels, codes/slugs, and DVCQG source_url', static function (): void {
+    assertSame(['ministry', 'province', 'ward'], Constants::PROCEDURE_LEVELS, 'canonical procedure levels');
+    assertSame(
+        ['expired', 'partially_repealed', 'amended', 'not_yet_effective'],
+        Constants::PROCEDURE_DRIFT_SEVERITIES,
+        'canonical procedure drift severities'
+    );
+    assertSame('https://dichvucong.gov.vn/', Constants::DVCQG_SOURCE_URL_PREFIX, 'canonical DVCQG prefix');
+    assertSame(['search_procedures', 'get_procedure'], Constants::PROCEDURE_MCP_TOOL_NAMES, 'procedures MCP tool names');
+
+    foreach ([
+        '1.002044',
+        ' 1.002044 ',
+        '1.002044.000.00.00.G16',
+        '1-002044-thu-tuc-cap-giay-phep-g1',
+        'A_B-1.2',
+        str_repeat('a', 200),
+    ] as $validCode) {
+        assertSame(true, Uri::isValidProcedureCodeOrSlug($validCode), "valid code/slug {$validCode}");
+    }
+
+    foreach ([
+        '',
+        '   ',
+        '../admin',
+        '1..2',
+        '.leading-dot',
+        '-leading-hyphen',
+        '_leading-underscore',
+        'a/b',
+        'a\\b',
+        'code with space',
+        '1.002044?foo=bar',
+        '1.002044#frag',
+        'thủ-tục',
+        str_repeat('a', 201),
+    ] as $badCode) {
+        assertSame(false, Uri::isValidProcedureCodeOrSlug($badCode), 'invalid code/slug: ' . json_encode($badCode));
+    }
+
+    foreach ([
+        'https://dichvucong.gov.vn/',
+        'https://dichvucong.gov.vn/danh-sach-thu-tuc/019d2bfd-bd01-749e-9e73-0458916b13c2',
+        'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044',
+    ] as $validUrl) {
+        assertSame(true, Uri::isValidDvcqgSourceUrl($validUrl), "valid DVCQG url {$validUrl}");
+    }
+
+    foreach ([
+        null,
+        '',
+        '   ',
+        'https://dichvucong.gov.vn',
+        'http://dichvucong.gov.vn/danh-sach-thu-tuc/1',
+        'HTTPS://dichvucong.gov.vn/danh-sach-thu-tuc/1',
+        'https://dichvucong.gov.vn.evil.com/danh-sach-thu-tuc/1',
+        'https://dichvucong.gov.vn@evil.com/danh-sach-thu-tuc/1',
+        'https://user:pass@dichvucong.gov.vn/danh-sach-thu-tuc/1',
+        'https://dichvucong.gov.vn:443/danh-sach-thu-tuc/1',
+        'https://evil.com/danh-sach-thu-tuc/1',
+        'javascript:alert(1)',
+        'https://dichvucong.gov.vn/path with space',
+        "https://dichvucong.gov.vn/path\nheader:1",
+        "https://dichvucong.gov.vn/path\x00",
+        'https://dichvucong.gov.vn/' . str_repeat('a', 2048),
+    ] as $badUrl) {
+        assertSame(false, Uri::isValidDvcqgSourceUrl($badUrl), 'invalid DVCQG url: ' . json_encode($badUrl));
+    }
+});
+
+runTest('DosLawClient Procedures REST methods and strict validation', static function (): void {
+    $captured = [];
+    $client = new DosLawClient(
+        apiKey: 'dos_sk_proc_test',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body) use (&$captured): array {
+            $captured[] = ['method' => $method, 'url' => $url, 'body' => $body];
+            $path = (string) parse_url($url, PHP_URL_PATH);
+            if ($method === 'GET' && $path === '/v1/law/procedures') {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode([
+                        'items' => [[
+                            'procedure_code' => '1.002044',
+                            'slug' => '1-002044-dang-ky-su-dung-hoa-don-dien-tu',
+                            'source_url' => 'https://dichvucong.gov.vn/danh-sach-thu-tuc/019d2bfd-bd01-749e-9e73-0458916b13c2',
+                            'has_drift_alert' => false,
+                        ]],
+                        'pagination' => ['page' => 1, 'page_size' => 10, 'total_items' => 1, 'total_pages' => 1],
+                        'filters' => ['q' => 'hóa đơn điện tử', 'level' => 'ministry', 'agency_code' => 'G12', 'category' => 'Thuế', 'full_process' => true],
+                    ]),
+                ];
+            }
+            if ($method === 'GET' && $path === '/v1/law/procedures/1.002044') {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode([
+                        'procedure_code' => '1.002044',
+                        'slug' => '1-002044-dang-ky-su-dung-hoa-don-dien-tu',
+                        'source_url' => 'https://dichvucong.gov.vn/danh-sach-thu-tuc/019d2bfd-bd01-749e-9e73-0458916b13c2',
+                        'as_of_date' => '2025-07-01',
+                        'legal_bases' => [],
+                        'attachments' => [],
+                    ]),
+                ];
+            }
+            return ['status' => 404, 'headers' => ['content-type' => 'application/json'], 'body' => '{}'];
+        },
+    );
+
+    // 1. searchProcedures with full filters
+    $s = $client->searchProcedures([
+        'q' => '  hóa đơn điện tử  ',
+        'level' => 'ministry',
+        'agency_code' => ' G12 ',
+        'category' => ' Thuế ',
+        'full_process' => true,
+        'page' => 1,
+        'page_size' => 10,
+    ]);
+    assertSame(1, $s['pagination']['total_items'], 'searchProcedures total_items');
+    parse_str((string) parse_url($captured[0]['url'], PHP_URL_QUERY), $q);
+    assertSame('hóa đơn điện tử', $q['q'] ?? '', 'trimmed q');
+    assertSame('ministry', $q['level'] ?? '', 'level query');
+    assertSame('G12', $q['agency_code'] ?? '', 'agency_code query');
+    assertSame('Thuế', $q['category'] ?? '', 'category query');
+    assertSame('true', $q['full_process'] ?? '', 'full_process=true query');
+    assertSame('10', $q['page_size'] ?? '', 'page_size query');
+
+    // 2. searchProcedures with explicit full_process=false
+    $client->searchProcedures(['full_process' => false]);
+    parse_str((string) parse_url($captured[1]['url'], PHP_URL_QUERY), $q2);
+    assertSame('false', $q2['full_process'] ?? '', 'full_process=false serialized as false');
+
+    // 3. getProcedure trims codeOrSlug and forwards as_of_date
+    $d = $client->getProcedure(' 1.002044 ', ['as_of_date' => '2025-07-01']);
+    assertSame('1.002044', $d['procedure_code'], 'getProcedure code');
+    assertSame('/v1/law/procedures/1.002044', parse_url($captured[2]['url'], PHP_URL_PATH), 'trimmed path');
+    parse_str((string) parse_url($captured[2]['url'], PHP_URL_QUERY), $q3);
+    assertSame('2025-07-01', $q3['as_of_date'] ?? '', 'as_of_date query');
+
+    $countBeforeErrors = count($captured);
+
+    foreach ([
+        static fn () => $client->searchProcedures(['q' => '   ']),
+        static fn () => $client->searchProcedures(['q' => str_repeat('a', 201)]),
+        static fn () => $client->searchProcedures(['level' => 'district']),
+        static fn () => $client->searchProcedures(['agency_code' => '   ']),
+        static fn () => $client->searchProcedures(['agency_code' => str_repeat('A', 65)]),
+        static fn () => $client->searchProcedures(['category' => '   ']),
+        static fn () => $client->searchProcedures(['category' => str_repeat('c', 201)]),
+        static fn () => $client->searchProcedures(['full_process' => 'true']),
+        static fn () => $client->searchProcedures(['page' => 0]),
+        static fn () => $client->searchProcedures(['page' => 1001]),
+        static fn () => $client->searchProcedures(['page_size' => 0]),
+        static fn () => $client->searchProcedures(['page_size' => 51]),
+        static fn () => $client->getProcedure('../admin'),
+        static fn () => $client->getProcedure('1..2'),
+        static fn () => $client->getProcedure('1.002044', ['as_of_date' => '2026-13-40']),
+    ] as $idx => $fn) {
+        assertThrows(\InvalidArgumentException::class, $fn, "Procedures REST validation case {$idx}");
+    }
+    assertSame($countBeforeErrors, count($captured), 'zero HTTP calls on Procedures validation errors');
+});
+
+runTest('DosLawMcpClient searchProcedures and getProcedure wrappers', static function (): void {
+    $calls = [];
+    $mcp = new DosLawMcpClient(
+        apiKey: 'dos_sk_proc_mcp',
+        endpoint: 'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body) use (&$calls): array {
+            $req = json_decode((string) $body, true);
+            $calls[] = $req;
+            $name = $req['params']['name'] ?? '';
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'jsonrpc' => '2.0',
+                    'id' => $req['id'],
+                    'result' => [
+                        'content' => [['type' => 'text', 'text' => '{}']],
+                        'structuredContent' => ['ok' => true, 'tool' => $name],
+                        'isError' => false,
+                    ],
+                ]),
+            ];
+        },
+    );
+
+    $r1 = $mcp->searchProcedures(['q' => '  hóa đơn điện tử  ', 'level' => 'ministry', 'full_process' => true, 'page_size' => 10]);
+    assertSame('search_procedures', $r1['structuredContent']['tool'] ?? '', 'search_procedures called');
+    assertSame('hóa đơn điện tử', $calls[0]['params']['arguments']['q'] ?? '', 'search_procedures trimmed q');
+    assertSame(true, $calls[0]['params']['arguments']['full_process'] ?? null, 'search_procedures full_process bool');
+
+    $r2 = $mcp->getProcedure(['code_or_slug' => ' 1.002044 ', 'as_of_date' => '2025-07-01']);
+    assertSame('get_procedure', $r2['structuredContent']['tool'] ?? '', 'get_procedure called');
+    assertSame('1.002044', $calls[1]['params']['arguments']['code_or_slug'] ?? '', 'get_procedure trimmed code_or_slug');
+    assertSame('2025-07-01', $calls[1]['params']['arguments']['as_of_date'] ?? '', 'get_procedure as_of_date');
+
+    assertThrows(
+        \InvalidArgumentException::class,
+        static fn () => $mcp->searchProcedures(['page_size' => 51]),
+        'reject page_size=51 in MCP searchProcedures'
+    );
+    assertThrows(
+        \InvalidArgumentException::class,
+        static fn () => $mcp->getProcedure(['code_or_slug' => '../admin']),
+        'reject traversal in MCP getProcedure'
+    );
+    assertThrows(
+        \InvalidArgumentException::class,
+        static fn () => $mcp->getProcedure(['code_or_slug' => '1.002044', 'as_of_date' => '2026-13-40']),
+        'reject invalid date in MCP getProcedure'
+    );
+    assertSame(2, count($calls), 'zero extra MCP calls on invalid inputs');
+});
+
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);
 exit($failed === 0 ? 0 : 1);
