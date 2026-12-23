@@ -653,10 +653,11 @@ export function findProcedureCitations(text) {
   };
 
   // 2. Scan explicitly labeled TTHC procedure codes on the same line (including comma/and lists).
+  // Bounded decoration runs `{0,4}` prevent quadratic backtracking on long runs of `*` / `` ` ``.
   const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_])[*_`"]*((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
   const procContinuationRe =
-    /^(?:[*_`"]*(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
+    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})([0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
 
   while ((match = labeledProcRe.exec(text)) !== null) {
     const labelText = (match[1] ?? "").trim().toLowerCase();
@@ -804,14 +805,34 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep) {
     if (/^(?:2\/4(?:\/6(?:\/8)?)?|4\/6(?:\/8)?|6\/8)$/.test(rawCandidate)) {
       return true;
     }
-    // Skip WCO HS nomenclature edition years (e.g. "HS 2022", "HS 2017").
-    if (HS_EDITION_YEARS.has(rawCandidate)) {
+    // Skip WCO HS nomenclature edition years & calendar years 2020..2099 (chapter 20 headings stop at 2009).
+    if (HS_EDITION_YEARS.has(rawCandidate) || /^20[2-9]\d$/.test(rawCandidate)) {
       return true;
     }
     // Skip Vietnamese legal doc numbers (e.g. "HS 26/2023/NĐ-CP").
     if (LEGAL_DOC_NUMBER_RE.test(rawCandidate)) {
       return true;
     }
+  }
+  return false;
+}
+
+const CANONICAL_HS_CONTINUATION_RE =
+  /^(?:\d{4}\.\d{2}(?:\.\d{2})?|\d{4}[ ]+\d{2}(?:[ ]+\d{2})?|\d{6}|\d{8})$/;
+
+function isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter) {
+  if (CANONICAL_HS_CONTINUATION_RE.test(nextRaw)) {
+    return true;
+  }
+  // Allow bare 2- or 4-digit continuation ONLY when the leading code had the exact same length
+  // and no unit/currency/noun follows immediately (e.g. excludes "500 chiếc", "10 chiếc", "1.500 USD").
+  if (
+    (firstNormalizedLen === 2 || firstNormalizedLen === 4) &&
+    /^(?:\d{2}|\d{4})$/.test(nextRaw) &&
+    nextRaw.length === firstNormalizedLen &&
+    !/^[^\S\r\n]+[\p{L}%$]/u.test(nextAfter)
+  ) {
+    return true;
   }
   return false;
 }
@@ -826,11 +847,11 @@ export function findHsCodeCitations(text) {
   const lineStarts = buildLineStarts(text);
   const found = new Map();
 
-  // 1. Same-line labeled HS codes (horizontal whitespace only so labels never cross newlines into numbered lists).
+  // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"])[*_`"]{0,4}(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]{0,4}([^\S\r\n]*[:=#][*_`"]{0,4}[^\S\r\n]*[*_`"]{0,4}|[^\S\r\n]+[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
   const hsContinuationRe =
-    /^(?:[*_`"]*(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
+    /^(?:[*_`"]{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
@@ -847,8 +868,10 @@ export function findHsCodeCitations(text) {
 
     const line = getLineNumber(lineStarts, tokenOffset);
     recordHsCandidate(found, rawCandidate, line);
+    const firstNormalized = normalizeHsCodeInput(rawCandidate);
+    const firstNormalizedLen = firstNormalized ? firstNormalized.length : 0;
 
-    // Continue consuming comma/semicolon/"và"/"and"-separated HS codes on the same line.
+    // Continue consuming comma/semicolon/"và"/"and"-separated canonical HS codes on the same line.
     let cursor = match.index + match[0].length;
     while (cursor < text.length) {
       const rest = text.slice(cursor);
@@ -861,8 +884,7 @@ export function findHsCodeCitations(text) {
       if (isProseHsNonCode(nextRaw, nextAfter, false)) {
         break;
       }
-      // Only treat continuation tokens as HS codes when they are valid HS codes or dot/digit code-like tokens.
-      if (normalizeHsCodeInput(nextRaw) === null && !/^\d{3,}(?:[./]|$)/.test(nextRaw)) {
+      if (!isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
         break;
       }
       recordHsCandidate(found, nextRaw, line);
@@ -872,8 +894,11 @@ export function findHsCodeCitations(text) {
 
   // 2. Markdown table columns headed by "Mã HS" / "HS Code" / "HS" / "hs_code".
   const lines = text.split(/\r?\n/);
-  const hsHeaderRe = /^[*_`"]*(?:mã\s+(?:số\s+)?hs|hs(?:\s+code|\s*-\s*code)?|hs_code)[*_`"]*$/i;
+  const hsHeaderRe = /^[*_`"]{0,4}(?:mã\s+(?:số\s+)?hs|hs(?:\s+code|\s*-\s*code)?|hs_code)[*_`"]{0,4}$/i;
   const separatorCellRe = /^:?-{2,}:?$/;
+  const cellLeadingCodeRe =
+    /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/;
+
   for (let i = 0; i < lines.length - 1; i++) {
     const headerCells = splitMarkdownTableRow(lines[i]);
     const sepCells = splitMarkdownTableRow(lines[i + 1]);
@@ -899,13 +924,15 @@ export function findHsCodeCitations(text) {
       const rowCells = splitMarkdownTableRow(lines[rowIdx]);
       if (!rowCells) break;
       for (const col of hsColIndices) {
-        const cellRaw = rowCells[col] ?? "";
-        const segments = cellRaw.split(/(?:<br\s*\/?>|[,;])/i);
+        // Strip parenthetical annotations BEFORE splitting so "(laptop, 10 kg)" doesn't split on inner commas.
+        const cellWithoutParens = (rowCells[col] ?? "").replace(/\([^)]*\)/g, " ");
+        const segments = cellWithoutParens.split(/(?:<br\s*\/?>|[,;]|\s+(?:và|and)\s+)/i);
         for (const seg of segments) {
-          const withoutParen = seg.replace(/\s*\([^)]*\)\s*$/g, "");
-          const trimmedSeg = withoutParen.replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
+          const trimmedSeg = seg.replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
           if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
-          const cleaned = stripTrailingPunctuation(trimmedSeg);
+          const leading = cellLeadingCodeRe.exec(trimmedSeg);
+          if (!leading) continue;
+          const cleaned = stripTrailingPunctuation(leading[1]);
           if (!cleaned) continue;
           recordHsCandidate(found, cleaned, rowIdx + 1);
         }
@@ -1089,23 +1116,35 @@ async function verifyProcedureLive(item, { baseUrl, expectedOrigin, apiKey, asOf
       };
     } else if (res.status >= 200 && res.status < 300) {
       const detail = res.data;
-      if (!detail || typeof detail !== "object") {
-        throw new Error(`Invalid JSON payload from /procedures/${item.procedureCode}.`);
+      if (
+        !detail ||
+        typeof detail !== "object" ||
+        Array.isArray(detail) ||
+        typeof detail.procedure_code !== "string" ||
+        detail.procedure_code.trim() !== item.procedureCode ||
+        typeof detail.state !== "string" ||
+        detail.state.trim().length === 0 ||
+        typeof detail.source_url !== "string" ||
+        detail.source_url.trim().length === 0 ||
+        typeof detail.has_drift_alert !== "boolean" ||
+        !Array.isArray(detail.legal_bases)
+      ) {
+        throw new Error(
+          `Malformed or mismatched ProcedureDetail payload from /procedures/${item.procedureCode}.`
+        );
       }
       const warnings = [];
       let resolvedUri;
-      if (detail.source_url !== undefined && detail.source_url !== null && String(detail.source_url).trim() !== "") {
-        if (!isValidDvcqgSourceUrl(String(detail.source_url))) {
-          result = {
-            status: "INVALID_DVCQG_URL",
-            invalid: true,
-            verified: false,
-            error: "API returned non-allowlisted procedure source_url (must match https://dichvucong.gov.vn/).",
-            warnings: [],
-          };
-        } else {
-          resolvedUri = String(detail.source_url).trim();
-        }
+      if (!isValidDvcqgSourceUrl(detail.source_url)) {
+        result = {
+          status: "INVALID_DVCQG_URL",
+          invalid: true,
+          verified: false,
+          error: "API returned non-allowlisted procedure source_url (must match https://dichvucong.gov.vn/).",
+          warnings: [],
+        };
+      } else {
+        resolvedUri = detail.source_url.trim();
       }
 
       if (!result) {
@@ -1196,23 +1235,59 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
       };
     } else if (res.status >= 200 && res.status < 300) {
       const detail = res.data;
-      if (!detail || typeof detail !== "object") {
-        throw new Error(`Invalid JSON payload from /hs-codes/${normalized}.`);
+      if (
+        !detail ||
+        typeof detail !== "object" ||
+        Array.isArray(detail) ||
+        typeof detail.code !== "string" ||
+        normalizeHsCodeInput(detail.code) !== normalized
+      ) {
+        throw new Error(`Malformed or mismatched HsCodeDetail payload from /hs-codes/${normalized}.`);
       }
       const warnings = [];
       if (detail.source_url && !isSafeHttpsSourceUrl(String(detail.source_url))) {
         warnings.push("Untrusted HS source_url ignored (must be public https:// without credentials).");
       }
+
+      let status = "VALID";
+      let invalid = false;
+      let verified = true;
+      let error;
+      if (Array.isArray(detail.valid_range) && detail.valid_range.length === 2) {
+        const evalDate = asOfDate || new Date().toISOString().slice(0, 10);
+        const [rangeStart, rangeEnd] = detail.valid_range;
+        if (
+          typeof rangeStart === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(rangeStart) &&
+          evalDate < rangeStart
+        ) {
+          status = "NOT_YET_EFFECTIVE";
+          invalid = true;
+          verified = false;
+          error = `HS tariff code is not yet effective until ${rangeStart}.`;
+        } else if (
+          typeof rangeEnd === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(rangeEnd) &&
+          evalDate > rangeEnd
+        ) {
+          status = "EXPIRED";
+          invalid = true;
+          verified = false;
+          error = `HS tariff code expired after ${rangeEnd}.`;
+        }
+      }
+
       result = {
-        status: "VALID",
-        invalid: false,
-        verified: true,
+        status,
+        invalid,
+        verified,
         hsDescription: typeof detail.description_vi === "string" ? detail.description_vi : undefined,
         resolvedUri:
           typeof detail.source_doc_uri === "string" && detail.source_doc_uri
             ? detail.source_doc_uri
             : item.codeFormatted,
         warnings,
+        ...(error ? { error } : {}),
       };
     } else {
       const apiErrMsg =
