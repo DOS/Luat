@@ -1796,6 +1796,14 @@ function normalizePlaybookString(value) {
       "$1 "
     )
     .replace(
+      /(?<![\p{L}\p{N}])(one\s+hundred\s+(?:twenty|eighty)|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)(?=\s+(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?)(?![\p{L}\p{N}]))/giu,
+      (m) => parseEnWordNumber(m)
+    )
+    .replace(
+      /(?<![\p{L}\p{N}])(một\s+trăm\s+(?:hai|tám)\s+mươi|một\s+trăm|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?|một|hai|ba|bốn|năm|sáu|bảy|tám|chín)(?=\s+(?:giờ|ngày|tháng)(?![\p{L}\p{N}]))/giu,
+      (m) => parseViWordNumber(foldVietnameseDiacritics(m))
+    )
+    .replace(
       /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
@@ -1869,6 +1877,8 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "not be obligated",
   "not obliged",
   "not be obliged",
+  "not entitled to",
+  "not be entitled to",
   "not responsible",
   "not be responsible",
   "not be liable",
@@ -2042,6 +2052,8 @@ function parseEnWordNumber(phrase) {
   const clean = phrase.toLowerCase().replace(/-/g, " ").trim();
   if (clean === "zero") return "0";
   if (clean === "one hundred") return "100";
+  if (clean === "one hundred twenty") return "120";
+  if (clean === "one hundred eighty") return "180";
   if (clean in EN_UNITS) return String(EN_UNITS[clean]);
   const parts = clean.split(/\s+/);
   if (parts.length === 1 && parts[0] in EN_TENS) return String(EN_TENS[parts[0]]);
@@ -2055,6 +2067,8 @@ function parseViWordNumber(phrase) {
   const clean = phrase.toLowerCase().trim();
   if (clean === "khong") return "0";
   if (clean === "mot tram") return "100";
+  if (clean === "mot tram hai muoi") return "120";
+  if (clean === "mot tram tam muoi") return "180";
   if (clean === "muoi") return "10";
   if (clean in VI_DIGITS) return String(VI_DIGITS[clean]);
   const parts = clean.split(/\s+/);
@@ -2104,7 +2118,7 @@ function normalizeWordPercentages(subText) {
 }
 
 const STRICT_NEGATION_BRIDGE_RE =
-  /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
+  /^(?:(?:any|a|an|the|be|accept|assume|have|bear|tax|withholding|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|tax|withholding|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
 
 const INLINE_CAP_BEFORE_PCT_RE =
   /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:a\s+)?cap\s+of|(?:not\s+(?:to\s+)?|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+)exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
@@ -2140,7 +2154,6 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
   "do not involve",
   "not involve",
   "does not collect",
-  "does not transfer",
   "no personal data is",
   "no personal data will be",
   "khong lien quan den",
@@ -2150,6 +2163,8 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
 
 const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
   "no",
+  "does not transfer",
+  "do not transfer",
   "no personal data shall be",
   "no personal data may be",
   "no personal data will be",
@@ -2296,6 +2311,8 @@ const DIRECT_WAIVER_DISCLAIMERS = new Set([
   "not be obligated",
   "not obliged",
   "not be obliged",
+  "not entitled to",
+  "not be entitled to",
   "not responsible",
   "not be responsible",
   "no obligation",
@@ -3138,20 +3155,38 @@ function buildCenteredExcerpt(rawClause, matchedPhrases, maxLen = 320) {
 
 const BARE_CLAUSE_NUMBER_RE = /^(?:(?:section|article|clause|[đd]i[eề]u|kho[aả]n)\s+)?(?:\d+(?:\.\d+)*|[a-zA-Z])\.$/iu;
 
-const ABBREV_BEFORE_DOT_RE =
-  /(?:^|[\s(])(?:co|ltd|inc|corp|pte|llc|no|art|sec|mr|ms|mrs|dr|tp|st|vs|etc)$/i;
+const TITLE_ABBREV_RE = /(?:^|[\s(])(?:mr|ms|mrs|dr|tp|st|vs)$/i;
+const REF_ABBREV_RE = /(?:^|[\s(])(?:no|art|sec)$/i;
+const CORP_ABBREV_RE = /(?:^|[\s(])(?:co|ltd|inc|corp|pte|llc|etc)$/i;
+
+function isAbbreviationDot(text, i, start) {
+  if (text[i] !== "." || i + 1 >= text.length || text[i + 1] === "\n") {
+    return false;
+  }
+  const before = text.slice(Math.max(start, i - 10), i);
+  if (TITLE_ABBREV_RE.test(before)) {
+    return true;
+  }
+  const after = text.slice(i + 1, Math.min(text.length, i + 16));
+  if (REF_ABBREV_RE.test(before)) {
+    return /^\s*\d/.test(after);
+  }
+  if (CORP_ABBREV_RE.test(before)) {
+    return (
+      text[i + 1] === "," ||
+      /^\s+[a-zà-ỹ]/u.test(after) ||
+      /^\s+(?:co|ltd|inc|corp|pte|llc)\b/i.test(after)
+    );
+  }
+  return false;
+}
 
 function splitContractClauses(text) {
   const rawSegments = [];
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
     if (isSentenceDelimiter(text, i)) {
-      if (
-        text[i] === "." &&
-        i + 1 < text.length &&
-        text[i + 1] !== "\n" &&
-        ABBREV_BEFORE_DOT_RE.test(text.slice(Math.max(start, i - 10), i))
-      ) {
+      if (isAbbreviationDot(text, i, start)) {
         continue;
       }
       const end = /[.;!?]/.test(text[i]) ? i + 1 : i;

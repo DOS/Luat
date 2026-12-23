@@ -1839,6 +1839,63 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
+    // Sentence ending in `Co., Ltd.` followed by uppercase new sentence MUST split so Party B's cap does NOT hide Party A's unlimited liability
+    assert.ok(
+      evaluatePlaybook(
+        "Vendor accepts unlimited liability to ABC Co., Ltd. Customer's total liability shall not exceed the fees paid.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    // `does not transfer` only exempts transfer rules, NOT PDPA breach-notification rule
+    assert.ok(
+      evaluatePlaybook(
+        "Provider does not transfer personal data to third parties.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h")
+    );
+    // Word-only durations (`seventy-two hours`, `bảy mươi hai giờ`, `thirty days`, `ba mươi ngày`) pass safeguards
+    for (const wordBreach of [
+      "Processor processes personal data and shall notify the Controller of any personal data breach within seventy-two hours.",
+      "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân trong vòng bảy mươi hai giờ.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(wordBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected word-only breach deadline to pass: ${wordBreach}`
+      );
+    }
+    for (const wordRenewal of [
+      "This Agreement automatically renews unless either party gives written notice of non-renewal at least thirty days prior to expiry.",
+      "Hợp đồng tự động gia hạn trừ khi một bên gửi thông báo bằng văn bản về việc không gia hạn trước ít nhất ba mươi ngày.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(wordRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected word-only renewal notice to pass: ${wordRenewal}`
+      );
+    }
+    // Explicit gross-up refusals (`no tax gross-up`, `not be entitled to any gross-up`) must NOT trigger FCT gross-up risk
+    for (const grossUpRefusal of [
+      "There shall be no tax gross-up.",
+      "Vendor shall not be entitled to any gross-up.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(grossUpRefusal, presetPlaybook, {
+          lang: "en",
+          categories: ["fct_tax"],
+        }).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax"),
+        false,
+        `Expected gross-up refusal to pass: ${grossUpRefusal}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
