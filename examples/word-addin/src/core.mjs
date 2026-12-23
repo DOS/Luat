@@ -2320,6 +2320,14 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
         return true;
       }
     }
+    if (
+      !allowExclusionSafeguard &&
+      /\b(?:(?:is|are|shall\s+be|will\s+be)\s+not\s+(?!limited\s+to\b|later\s+than\b|exceed(?:ing)?\b|less\s+than\b|fewer\s+than\b|waived\b|excluded\b|affected\b)|(?:shall|will|must|may)\s+not\s+be\s+(?!waived\b|excluded\b|limited\s+to\b|affected\b)[a-z]+|(?:se\s+)?khong\s+duoc\s+(?!mien\b|loai\s+tru\b)[a-z]+)/i.test(
+        afterSegment
+      )
+    ) {
+      return true;
+    }
   }
 
 const DIRECT_WAIVER_DISCLAIMERS = new Set([

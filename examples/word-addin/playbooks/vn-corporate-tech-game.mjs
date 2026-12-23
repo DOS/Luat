@@ -67,12 +67,16 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         "unless_clause_all_groups": [
           [
             "return",
+            "returned",
             "hoàn trả",
             "trả lại"
           ],
           [
             "destroy",
+            "destroyed",
             "delete",
+            "deleted",
+            "erased",
             "tiêu hủy",
             "xóa"
           ],
@@ -205,6 +209,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "bồi thường là không giới hạn",
           "của bên b là không giới hạn",
           "của bên a là không giới hạn",
+          "của bên b không giới hạn",
+          "của bên a không giới hạn",
           "bồi thường toàn bộ thiệt hại gián tiếp",
           "không giới hạn mức bồi thường"
         ],
@@ -221,7 +227,13 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "shall be uncapped",
             "is uncapped",
             "be uncapped",
-            "là không giới hạn"
+            "shall not be limited",
+            "is not limited",
+            "shall not be capped",
+            "is not capped",
+            "là không giới hạn",
+            "không bị giới hạn",
+            "không giới hạn"
           ]
         ],
         "unless_any_phrases": [
@@ -332,13 +344,19 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "automatically renew",
           "automatically renews",
           "automatically renewed",
+          "automatically be renewed",
+          "automatically extend",
+          "automatically extends",
+          "automatically extended",
+          "automatically be extended",
           "renew automatically",
           "renews automatically",
           "auto-renew",
           "auto-renews",
           "auto-renewed",
           "auto-renewal",
-          "tự động gia hạn"
+          "tự động gia hạn",
+          "tự động được gia hạn"
         ],
         "unless_any_phrases": [
           "renew only by mutual written agreement",
@@ -937,6 +955,11 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "vi phạm bảo vệ dữ liệu"
           ],
           [
+            "1 hour",
+            "2 hours",
+            "3 hours",
+            "4 hours",
+            "5 hours",
             "6 hours",
             "8 hours",
             "12 hours",
@@ -947,6 +970,11 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "1 day",
             "2 days",
             "3 days",
+            "1 giờ",
+            "2 giờ",
+            "3 giờ",
+            "4 giờ",
+            "5 giờ",
             "6 giờ",
             "8 giờ",
             "12 giờ",

@@ -2197,6 +2197,80 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-missing-sla-remedies")
     );
+    // Explicit trailing safeguard refusals (`will not be prepared`, `is not supported`, `are not available`, `sẽ không được lập`) MUST still flag
+    assert.ok(
+      evaluatePlaybook(
+        "Provider may transfer personal data outside Vietnam. A transfer impact assessment will not be prepared.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Bên B chuyển dữ liệu cá nhân ra nước ngoài. Hồ sơ đánh giá tác động chuyển dữ liệu sẽ không được lập.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "SaaS subscription services: Data export is not supported after termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-data-export")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "SaaS subscription services: Service credits are not available.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-sla-remedies")
+    );
+    // Additional unlimited liability variants (`không bị giới hạn`, `không giới hạn`, `shall not be limited`)
+    for (const extraUnlim of [
+      "Trách nhiệm bồi thường của Bên B không bị giới hạn.",
+      "Trách nhiệm của Bên B không giới hạn.",
+      "Provider's liability shall not be limited.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(extraUnlim, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited liability trigger: ${extraUnlim}`
+      );
+    }
+    // Passive NDA `returned or destroyed` and stricter 4-hour breach notification pass
+    assert.equal(
+      evaluatePlaybook(
+        "All Confidential Information shall be returned or destroyed upon termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach within 4 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    // Auto-renewal variants (`automatically extended`, `automatically be renewed`, `tự động được gia hạn`) trigger
+    for (const renewVar of [
+      "This Agreement shall be automatically extended for successive one-year terms.",
+      "This Agreement shall automatically be renewed for successive one-year terms.",
+      "Hợp đồng tự động được gia hạn thêm một năm.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(renewVar, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected auto-renewal trigger: ${renewVar}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
