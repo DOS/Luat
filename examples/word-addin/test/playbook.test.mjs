@@ -1301,6 +1301,84 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
     );
+    // Affirmative NDA inclusion clauses must NOT pass nda-missing-standard-exclusions
+    for (const ndaInclusion of [
+      "Confidential Information includes information independently developed by the Disclosing Party.",
+      "Thông tin mật bao gồm thông tin do Bên Tiết Lộ độc lập phát triển.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(ndaInclusion, presetPlaybook, {
+          lang: "en",
+          categories: ["nda"],
+        }).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+        `Expected affirmative NDA inclusion to still flag missing exclusions: ${ndaInclusion}`
+      );
+    }
+    // Additional PDPA cross-border transfer variants (`outside of Vietnam`, `outside the territory of Vietnam`, `của Bên A`)
+    for (const [transferClause, withTia, prohibited] of [
+      [
+        "Vendor may transfer personal data outside of Vietnam.",
+        "Vendor may transfer personal data outside of Vietnam after filing an outbound Transfer Impact Assessment.",
+        "Vendor shall not transfer personal data outside of Vietnam.",
+      ],
+      [
+        "Personal data may be transferred outside the territory of Vietnam.",
+        "Personal data may be transferred outside the territory of Vietnam subject to a Transfer Impact Assessment.",
+        "Personal data shall not be transferred outside the territory of Vietnam.",
+      ],
+      [
+        "Bên B được chuyển dữ liệu cá nhân của Bên A ra nước ngoài.",
+        "Bên B được chuyển dữ liệu cá nhân của Bên A ra nước ngoài sau khi lập Hồ sơ đánh giá tác động chuyển dữ liệu.",
+        "Bên B không được chuyển dữ liệu cá nhân của Bên A ra nước ngoài.",
+      ],
+    ]) {
+      assert.ok(
+        evaluatePlaybook(transferClause, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger on: ${transferClause}`
+      );
+      assert.equal(
+        evaluatePlaybook(withTia, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected TIA safeguard to pass on: ${withTia}`
+      );
+      assert.equal(
+        evaluatePlaybook(prohibited, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected prohibited transfer NOT to trigger TIA: ${prohibited}`
+      );
+    }
+    // Auto-renewal opt-out referencing `then current term` / `applicable term` / `such term` must pass
+    for (const renewalOptOut of [
+      "This Agreement shall automatically renew for successive one-year terms, unless either party gives at least 60 days' written notice prior to the end of the then current term.",
+      "This Agreement shall automatically renew for successive one-year terms, unless either party gives at least 30 days' written notice prior to the end of the applicable term.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(renewalOptOut, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected valid renewal opt-out to pass: ${renewalOptOut}`
+      );
+    }
+    // Following-sentence cap (`Tối đa không quá 8%...`) without repeating `phạt` must clear preceding accruing daily penalty
+    assert.equal(
+      evaluatePlaybook(
+        "Phạt 0,1%/ngày chậm giao hàng. Tối đa không quá 8% giá trị hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

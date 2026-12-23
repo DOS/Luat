@@ -3811,8 +3811,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             headingPenaltyCarry = !bodyHasPaymentOrDeposit || bodyHasBreachOrDelay;
           }
         }
+        const isFollowingCapAfterAccruing =
+          openAccruings.some((acc) => acc.clauseIdx === ci - 1) &&
+          CAP_CONTINUATION_RE.test(clause.folded);
         const pctScan = scanBoundPercentages(pctScanTarget, ctxPhrases, threshold, {
-          inheritedPenalty: isListContinuation || isSemicolonTierContinuation || headingPenaltyCarry,
+          inheritedPenalty:
+            isListContinuation ||
+            isSemicolonTierContinuation ||
+            headingPenaltyCarry ||
+            isFollowingCapAfterAccruing,
         });
         prevClauseBoundPenaltySemi =
           clause.raw.endsWith(";") &&
@@ -4033,7 +4040,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           if (
             rule.id === "saas-auto-renewal" &&
             (restHits[0] === "unless" || restHits[0] === "trừ khi") &&
-            !/\b(?:auto(?:matically)?[\s-](?:be\s+)?(?:renew(?:s|ed|al)?|extend(?:s|ed)?)|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
+            !/\b(?:auto(?:matically)?[\s-](?:be\s+)?(?:renew(?:s|ed|al)?|extend(?:s|ed)?)|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then[-\s]current\s+|applicable\s+|renewal\s+|such\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
               entry.prepared.folded
             )
           ) {
@@ -4047,12 +4054,45 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
 
     if (rule.mode === "missing_safeguard") {
       // Document-wide safeguard search across all clauses (e.g., NDA title in Section 1, return/destroy in Section 8).
-      // For `allow_exclusion_safeguard` rules (NDA carve-outs), require the matching clause or its list lead-in
-      // to reference confidentiality or an exclusion marker so unrelated text (`publicly available status page`)
-      // cannot suppress missing NDA exclusions.
-      const EXCLUSION_CONTEXT_RE =
-        /\b(?:confidential|non-disclosure|exclud(?:e|es|ed|ing)|exclusions?|does\s+not\s+include|not\s+apply|carve[\s-]out|except|thong\s+tin\s+mat|bao\s+mat|khong\s+bao\s+gom|ngoai\s+tru|loai\s+tru)\b/i;
-      const clauseHasExclusionContext = (ci) => {
+      // For `allow_exclusion_safeguard` rules (NDA carve-outs), require a real exclusion/exception marker
+      // in the matching clause or carried forward from a list lead-in so affirmative inclusions
+      // (`Confidential Information includes information independently developed...`) cannot suppress findings;
+      // compelled-disclosure phrases (`required by law`, `court order`, etc.) allow confidentiality context.
+      const STRICT_EXCLUSION_MARKER_RE =
+        /\b(?:exclud(?:e|es|ed|ing)|exclusions?|does\s+not\s+include|do\s+not\s+include|shall\s+not\s+include|not\s+include|not\s+apply|not\s+extend\s+to|no\s+obligation|no\s+duty|exempt(?:ed|ion)?|carve[\s-]out|except(?:ions?)?|other\s+than|save\s+for|khong\s+bao\s+gom|khong\s+ap\s+dung|khong\s+duoc\s+xem\s+la|khong\s+duoc\s+coi\s+la|khong\s+co\s+nghia\s+vu|ngoai\s+tru|loai\s+tru|tru\s+truong\s+hop|tru\s+khi)\b/i;
+      const LOOSE_NDA_CONTEXT_RE =
+        /\b(?:confidential|non-disclosure|disclos(?:e|ed|ure)|thong\s+tin\s+mat|bao\s+mat|tiet\s+lo)\b/i;
+      const isCompelledDisclosurePhrase = (phrase) =>
+        /(?:required\s+by|compelled\s+by|pursuant\s+to\s+a\s+court\s+order|theo\s+yeu\s+cau\s+cua\s+co\s+quan\s+nha\s+nuoc)/i.test(
+          getPreparedPhrase(phrase).folded
+        );
+      const computeContextCarryFlags = (re) => {
+        const flags = new Array(clauses.length);
+        let carryFromPrev = false;
+        for (let i = 0; i < clauses.length; i += 1) {
+          const selfMatch = re.test(clauses[i].folded);
+          const hasCtx = selfMatch || carryFromPrev;
+          flags[i] = hasCtx;
+          const raw = clauses[i].raw;
+          const isListOrLeadIn =
+            raw.endsWith(":") || raw.endsWith(";") || detectListMarkerStyle(raw) !== null;
+          if (!isListOrLeadIn) {
+            carryFromPrev = false;
+          } else if (raw.endsWith(":")) {
+            carryFromPrev = selfMatch;
+          } else {
+            carryFromPrev = hasCtx;
+          }
+        }
+        return flags;
+      };
+      const strictExclusionContextByClause = allowExclusionSafeguard
+        ? computeContextCarryFlags(STRICT_EXCLUSION_MARKER_RE)
+        : null;
+      const looseExclusionContextByClause = allowExclusionSafeguard
+        ? computeContextCarryFlags(LOOSE_NDA_CONTEXT_RE)
+        : null;
+      const clauseHasExclusionContext = (ci, phrase = null) => {
         if (rule.id === "nda-perpetual-or-missing-return") {
           const cf = clauses[ci].folded;
           const mentionsConf =
@@ -4069,35 +4109,17 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           return true;
         }
         if (!allowExclusionSafeguard) return true;
-        return exclusionContextByClause[ci] === true;
+        if (strictExclusionContextByClause[ci] === true) return true;
+        if (phrase && isCompelledDisclosurePhrase(phrase)) {
+          return looseExclusionContextByClause[ci] === true;
+        }
+        return false;
       };
-      const exclusionContextByClause = allowExclusionSafeguard
-        ? (() => {
-            const flags = new Array(clauses.length);
-            let carryFromPrev = false;
-            for (let i = 0; i < clauses.length; i += 1) {
-              const selfMatch = EXCLUSION_CONTEXT_RE.test(clauses[i].folded);
-              const hasCtx = selfMatch || carryFromPrev;
-              flags[i] = hasCtx;
-              const raw = clauses[i].raw;
-              const isListOrLeadIn =
-                raw.endsWith(":") || raw.endsWith(";") || detectListMarkerStyle(raw) !== null;
-              if (!isListOrLeadIn) {
-                carryFromPrev = false;
-              } else if (raw.endsWith(":")) {
-                carryFromPrev = selfMatch;
-              } else {
-                carryFromPrev = hasCtx;
-              }
-            }
-            return flags;
-          })()
-        : null;
       const safeguardMatches = unlessPhrases.filter((phrase) =>
         clauses.some(
           (clause, ci) =>
             matchPhraseInPreparedText(clause, phrase, safeguardOpts) &&
-            clauseHasExclusionContext(ci)
+            clauseHasExclusionContext(ci, phrase)
         )
       );
       if (safeguardMatches.length === 0 && unlessGroups.length > 0) {
@@ -4206,7 +4228,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             return !hasCustomerOrMutualSubject && !hasCustomerOrMutualPassive;
           };
           const RENEWAL_EXPIRY_LINK_RE =
-            /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i;
+            /\b(?:(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then[-\s]current\s+|applicable\s+|renewal\s+|such\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i;
           const RENEWAL_EXPLICIT_OPTOUT_TERMS = new Set([
             "non-renewal",
             "opt out",
