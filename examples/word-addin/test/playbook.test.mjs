@@ -293,6 +293,11 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên B bị phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
       "Penalties of 20% apply to material breaches.",
       "Penalty for late delivery is 20%, and penalty for late payment shall not exceed 8%.",
+      "Penalty of 1% per week of delay, up to a maximum of 20% of the contract value.",
+      "Liquidated damages of 1% per week, up to a maximum of 20% of the contract value.",
+      "Phạt chậm giao hàng 1%/tuần, tối đa 20% giá trị hợp đồng.",
+      "The penalty for breach of the uptime commitment is 20% of monthly fees.",
+      "Mức phạt đối với vi phạm nghĩa vụ thuế là 20%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -602,6 +607,49 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected foreign-court trigger for: ${forumClause}`
       );
     }
+
+    // Unrelated disclaimer in another clause/subject must NOT suppress risk_pattern triggers
+    assert.ok(
+      evaluatePlaybook(
+        "Customer is not responsible for data loss and Vendor accepts unlimited liability.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Where Buyer is not required by law to withhold, all payments shall be made free and clear of any withholding.",
+        presetPlaybook,
+        { lang: "en", categories: ["fct_tax"] }
+      ).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax")
+    );
+
+    // One party's cap before `but` must NOT suppress the other party's unlimited liability
+    assert.ok(
+      evaluatePlaybook(
+        "Customer's total liability shall not exceed the fees paid, but Vendor assumes unlimited liability.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+
+    // Deadline phrasing (`no later than 72 hours`, `không quá 24 giờ`) is NOT negation
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach no later than 72 hours after discovery.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân không quá 24 giờ kể từ khi phát hiện.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
   });
 
   it("guarantees every preset rule's own EN and VI redline suggestion does not re-trigger that rule", () => {
