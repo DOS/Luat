@@ -332,7 +332,19 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     assert.ok(container.textContent.includes("PROVINCE"));
 
     assert.equal(createSafeExternalLink(doc, "javascript:alert(1)", "x"), null);
-    assert.ok(buildCitationCard(doc, { verdict: "supported" }) !== null);
+    const dangerCiteCard = buildCitationCard(doc, {
+      verdict: "supported",
+      citation_exists: true,
+      effective_on_date: true,
+      evidence_pack: { confidence: "insufficient_evidence" },
+    });
+    assert.ok(dangerCiteCard.textContent.includes("INSUFFICIENT EVIDENCE"));
+    const warnCiteCard = buildCitationCard(doc, {
+      verdict: "supported",
+      citation_exists: true,
+      effective_on_date: null,
+    });
+    assert.ok(warnCiteCard.textContent.includes("UNVERIFIED DATE"));
     assert.ok(buildEffectivenessCard(doc, { uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective" }) !== null);
     assert.equal(buildProceduresCards(doc, { items: [] }).length, 1);
     const strAgencyCards = buildProceduresCards(doc, {

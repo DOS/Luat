@@ -17,6 +17,7 @@ import {
   LEGAL_DISCLAIMERS,
   VBHN_WARNINGS,
   assertAllowedApiBaseUrl,
+  classifyCitationResult,
   classifyCitationVerdict,
   classifyEffectivenessStatus,
   classifyRiskGate,
@@ -318,6 +319,20 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["001090099999"]);
   });
 
+  it("expands repeated Khoản+Điều lists and preserves long 4-agency TTLT document numbers", () => {
+    const text =
+      "Căn cứ Khoản 1 Điều 5 và Khoản 2 Điều 7 Luật 59/2020/QH14 cùng Thông tư liên tịch 15/2021/TTLT-BTNMT-BNNPTNT-BTC-BTP.";
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["59/2020/QH14", "Khoản 1 Điều 5"],
+        ["59/2020/QH14", "Khoản 2 Điều 7"],
+        ["15/2021/TTLT-BTNMT-BNNPTNT-BTC-BTP", null],
+      ]
+    );
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
@@ -438,11 +453,55 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
     );
   });
 
-  it("classifies citation verdicts and effectiveness statuses", () => {
+  it("classifies citation verdicts, full citation payloads (fail-closed), and effectiveness statuses", () => {
     assert.equal(classifyCitationVerdict("supported"), "ok");
     assert.equal(classifyCitationVerdict("partially_supported"), "warn");
     assert.equal(classifyCitationVerdict("expired"), "danger");
     assert.equal(classifyCitationVerdict("not_found"), "danger");
+
+    // Full-payload fail-closed citation classification
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: { confidence: "high" },
+      }),
+      { severity: "ok", label: "VERIFIED" }
+    );
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "supported",
+        citation_exists: false,
+        effective_on_date: true,
+      }),
+      { severity: "danger", label: "NOT FOUND" }
+    );
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: false,
+      }),
+      { severity: "danger", label: "EXPIRED" }
+    );
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: { confidence: "insufficient_evidence" },
+      }),
+      { severity: "danger", label: "INSUFFICIENT EVIDENCE" }
+    );
+    assert.deepEqual(
+      classifyCitationResult({
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: null,
+      }),
+      { severity: "warn", label: "UNVERIFIED DATE" }
+    );
 
     assert.equal(classifyEffectivenessStatus("effective"), "ok");
     assert.equal(classifyEffectivenessStatus("amended"), "warn");

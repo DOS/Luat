@@ -40,10 +40,10 @@ const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
 
 // Global extraction patterns for Vietnamese contract text
 const STATUTORY_NUMBER_GLOBAL_RE =
-  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:kho[aả]n|[đd]i[eề]u\s+\d|b[oộ]\s+lu[aậ]t|lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u\s+\d|(?<!(?:ph[aá]p|b[oổ]\s+sung|c[uủ]a)\s)lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.;:\n()/]){1,75}?)?\s+(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,16})(?![\p{L}\p{N}])/giu;
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:kho[aả]n|[đd]i[eề]u\s+\d|b[oộ]\s+lu[aậ]t|lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u\s+\d|(?<!(?:ph[aá]p|b[oổ]\s+sung|c[uủ]a)\s)lu[aậ]t(?!\s+s[uư](?![\p{L}\p{N}]))|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.;:\n()/]){1,75}?)?\s+(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,60}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 
 const ARTICLE_LIST_RE =
-  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
+  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
@@ -603,17 +603,26 @@ export function extractContractEntities(rawText) {
 
     let citedArticles = [null];
     if (lastArticleBlock) {
-      const clausePrefixMatch = /^([Kk]ho[aả]n\s+\d+[a-z]?\s+)/.exec(lastArticleBlock);
-      const clausePrefix = clausePrefixMatch ? clausePrefixMatch[1].trim() : "";
-      const nums = Array.from(
-        lastArticleBlock
-          .slice(clausePrefixMatch ? clausePrefixMatch[0].length : 0)
-          .matchAll(/\d+[a-z]?/gi)
-      ).map((m) => m[0]);
-      if (nums.length > 0) {
-        citedArticles = nums.map((num, idx) =>
-          idx === 0 && clausePrefix ? `${clausePrefix} Điều ${num}` : `Điều ${num}`
-        );
+      const segments = lastArticleBlock
+        .split(/\s*(?:,|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))\s*/iu)
+        .map((seg) => seg.trim())
+        .filter(Boolean);
+      const parsed = [];
+      for (const seg of segments) {
+        const pairMatch =
+          /^(?:([Kk]ho[aả]n\s+\d+[a-z]?)\s+)?(?:[ĐđDd]i[eề]u\s+)?(\d+[a-z]?)$/iu.exec(
+            seg
+          );
+        if (pairMatch) {
+          parsed.push(
+            pairMatch[1]
+              ? `${pairMatch[1]} Điều ${pairMatch[2]}`
+              : `Điều ${pairMatch[2]}`
+          );
+        }
+      }
+      if (parsed.length > 0) {
+        citedArticles = parsed;
       }
     }
 
@@ -1053,7 +1062,7 @@ export function classifyRiskGate(riskPayload) {
 }
 
 /**
- * Classifies a citation verification verdict into UI severity (`ok` | `warn` | `danger`).
+ * Classifies a citation verification verdict string into UI severity (`ok` | `warn` | `danger`).
  *
  * @param {unknown} verdict
  * @returns {"ok" | "warn" | "danger"}
@@ -1067,6 +1076,53 @@ export function classifyCitationVerdict(verdict) {
     return "warn";
   }
   return "danger";
+}
+
+/**
+ * Fail-closed classifier for a full `VerifyCitationResponse` payload.
+ * Returns `ok` ("VERIFIED") ONLY when all four conditions hold:
+ * 1. `verdict === "supported"`
+ * 2. `citation_exists === true`
+ * 3. `effective_on_date === true`
+ * 4. `evidence_pack?.confidence !== "insufficient_evidence"`
+ *
+ * @param {unknown} payload
+ * @returns {{ severity: "ok" | "warn" | "danger", label: string }}
+ */
+export function classifyCitationResult(payload) {
+  if (!payload || typeof payload !== "object") {
+    return { severity: "danger", label: "INVALID" };
+  }
+
+  const verdict =
+    typeof payload.verdict === "string" ? payload.verdict.trim().toLowerCase() : "";
+  const confidence =
+    typeof payload.evidence_pack?.confidence === "string"
+      ? payload.evidence_pack.confidence.trim().toLowerCase()
+      : "";
+
+  if (payload.citation_exists !== true) {
+    return { severity: "danger", label: "NOT FOUND" };
+  }
+  if (payload.effective_on_date === false) {
+    return { severity: "danger", label: "EXPIRED" };
+  }
+  if (confidence === "insufficient_evidence") {
+    return { severity: "danger", label: "INSUFFICIENT EVIDENCE" };
+  }
+  if (verdict === "supported" && payload.effective_on_date === true) {
+    return { severity: "ok", label: "VERIFIED" };
+  }
+  if (verdict === "supported" && payload.effective_on_date === null) {
+    return { severity: "warn", label: "UNVERIFIED DATE" };
+  }
+  if (verdict === "partially_supported") {
+    return { severity: "warn", label: "PARTIALLY SUPPORTED" };
+  }
+  return {
+    severity: "danger",
+    label: (verdict || "UNVERIFIED").toUpperCase(),
+  };
 }
 
 /**

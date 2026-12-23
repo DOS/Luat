@@ -13,7 +13,7 @@ import {
   DEFAULT_API_BASE_URL,
   LEGAL_DISCLAIMERS,
   VBHN_WARNINGS,
-  classifyCitationVerdict,
+  classifyCitationResult,
   classifyEffectivenessStatus,
   classifyRiskGate,
   isAllowedApiBaseUrl,
@@ -273,8 +273,7 @@ export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}
   const card = doc.createElement("article");
   card.setAttribute("class", "result-card");
 
-  const verdict = String(payload?.verdict ?? "unknown");
-  const severity = classifyCitationVerdict(verdict);
+  const { severity, label: badgeLabel } = classifyCitationResult(payload);
 
   const header = doc.createElement("div");
   header.setAttribute("class", "result-header");
@@ -286,7 +285,7 @@ export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}
       label || payload?.cited_doc_number || "Citation"
     )
   );
-  header.appendChild(createBadge(doc, severity, verdict.toUpperCase()));
+  header.appendChild(createBadge(doc, severity, badgeLabel));
   card.appendChild(header);
 
   if (payload?.is_vbhn || isConsolidatedVbhn(label) || isConsolidatedVbhn(payload)) {
@@ -320,6 +319,16 @@ export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}
       `effective_on_date: ${String(payload?.effective_on_date ?? "null")}`
     )
   );
+  if (payload?.evidence_pack?.confidence) {
+    list.appendChild(
+      createTextElement(
+        doc,
+        "li",
+        "",
+        `confidence: ${payload.evidence_pack.confidence}`
+      )
+    );
+  }
 
   const operativeCount = Array.isArray(payload?.operative_evidence)
     ? payload.operative_evidence.length
