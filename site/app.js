@@ -361,6 +361,66 @@
       hsCalcErrFx: "Khi chọn tiền tệ USD, bắt buộc nhập tỷ giá exchange_rate_vnd > 0.",
       hsCalcErrRate: "Thuế suất minh họa phải là số không âm hợp lệ.",
       hsCalcErrAsOf: "Ngày hiệu lực as_of phải theo định dạng ISO YYYY-MM-DD hợp lệ.",
+      tthcToolTitle: "Trình kiểm tra Mã TTHC (DVCQG) & URL Dịch vụ công Offline",
+      tthcToolDesc:
+        "Kiểm tra offline mã/slug Thủ tục hành chính chuẩn (ProcedureCodeOrSlug: 1–200 ký tự ASCII chữ-số, '.', '_', '-'; chặn '..', dấu gạch chéo & khoảng trắng), xác minh URL nguồn Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) và tạo lệnh gọi thật REST / CLI dos-law-check procedures.",
+      tthcDisclaimerTitle: "Miễn trừ trách nhiệm:",
+      tthcDisclaimerBody:
+        "Lưu ý: Thông tin Thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo độ trễ căn cứ pháp lý chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật hiện hành và nộp hồ sơ trực tiếp tại Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/).",
+      tthcCodeHeading: "1. Kiểm tra Mã / Slug TTHC (ProcedureCodeOrSlug)",
+      tthcPresetsLabel: "Mẫu nhanh:",
+      tthcPresetsAria: "Mẫu Mã TTHC nhanh",
+      tthcPresetJsc: "2.002043 (CTCP)",
+      tthcPresetTravel: "1.004912 (Lữ hành QT)",
+      tthcPresetSlug: "Slug chuẩn",
+      tthcPresetInvalid: "Lỗi traversal (..)",
+      tthcCodeInputLabel: "Nhập Mã TTHC hoặc Slug (1–200 ký tự ASCII)",
+      tthcCodeInputPlaceholder: "2.002043",
+      tthcAsOfLabel: "Ngày đối chiếu căn cứ (as_of_date, YYYY-MM-DD)",
+      tthcLevelLabel: "Cấp thực hiện (level cho GET /procedures)",
+      tthcLevelAll: "Tất cả cấp (all)",
+      tthcLevelMinistry: "Cấp Bộ (ministry)",
+      tthcLevelProvince: "Cấp Tỉnh/TP (province)",
+      tthcLevelWard: "Cấp Xã/Phường (ward)",
+      tthcValidTitle: "Hợp lệ — Mã / Slug TTHC chuẩn (ProcedureCodeOrSlug)",
+      tthcInvalidTitle: "Mã / Slug TTHC không hợp lệ",
+      tthcFieldNormalized: "Giá trị chuẩn hóa (codeOrSlug)",
+      tthcFieldKind: "Phân loại",
+      tthcKindCode: "Mã TTHC DVCQG (Procedure Code)",
+      tthcKindSlug: "Slug TTHC chuẩn (Canonical Slug)",
+      tthcFieldLength: "Độ dài (1–200)",
+      tthcFieldAsOf: "Ngày đối chiếu (as_of_date)",
+      tthcSnippetsTitle: "Lệnh tra cứu nhanh (REST v1 & 7/7 CLI dos-law-check procedures)",
+      tthcErrEmpty: "Vui lòng nhập Mã TTHC (ví dụ: 2.002043) hoặc slug chuẩn.",
+      tthcErrLength: "Mã hoặc slug TTHC phải dài từ 1 đến 200 ký tự.",
+      tthcErrTraversal: "Không cho phép chuỗi '..' hoặc dấu gạch chéo ('/' / '\\\\') để chặn path traversal.",
+      tthcErrFormat: "Chỉ chấp nhận 1–200 ký tự ASCII chữ-số, '.', '_', '-' (phải có ít nhất 1 chữ cái hoặc chữ số; không chứa khoảng trắng hay ký tự điều khiển).",
+      tthcHintFormat: "Ví dụ hợp lệ: 2.002043, 1.004912, 2.002043.H26 hoặc 2-002043-dang-ky-thanh-lap-cong-ty-co-phan.",
+      tthcErrAsOf: "Ngày as_of_date không hợp lệ (cần định dạng ISO YYYY-MM-DD hoặc để trống).",
+      tthcUrlHeading: "2. Kiểm tra URL nguồn Cổng DVCQG (https://dichvucong.gov.vn/)",
+      tthcUrlPresetsLabel: "Mẫu URL:",
+      tthcUrlPresetsAria: "Mẫu URL DVCQG nhanh",
+      tthcUrlPresetDetail: "Chi tiết TTHC (2.002043)",
+      tthcUrlPresetForm: "Tệp mẫu (.docx)",
+      tthcUrlPresetHttp: "Lỗi HTTP",
+      tthcUrlPresetSpoof: "Lỗi tên miền giả",
+      tthcUrlInputLabel: "Nhập URL nguồn hoặc biểu mẫu DVCQG",
+      tthcUrlInputPlaceholder: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+      tthcUrlValidTitle: "Hợp lệ — URL chính thức Cổng Dịch vụ công Quốc gia",
+      tthcUrlInvalidTitle: "URL nguồn DVCQG không hợp lệ (bị chặn fail-closed)",
+      tthcUrlFieldHost: "Tên miền chính thức",
+      tthcUrlFieldProtocol: "Giao thức",
+      tthcUrlFieldCodeParam: "Tham số ma_thu_tuc",
+      tthcUrlFieldCanonical: "URL chuẩn hóa",
+      tthcUrlNoneParam: "(không có)",
+      tthcUrlErrEmpty: "Vui lòng nhập URL bắt đầu bằng https://dichvucong.gov.vn/.",
+      tthcUrlErrLength: "URL vượt quá giới hạn tối đa 2.048 ký tự hoặc chứa khoảng trắng / ký tự điều khiển.",
+      tthcUrlErrParse: "Chuỗi nhập không phải URL hợp lệ.",
+      tthcUrlErrHttps: "Bắt buộc dùng giao thức https:// (chặn http:// và các giao thức khác).",
+      tthcUrlErrUserinfo: "Không cho phép nhúng thông tin đăng nhập (user:pass@) trong URL.",
+      tthcUrlErrPort: (port) => `Không cho phép cổng không mặc định (:${port}); chỉ chấp nhận cổng mặc định hoặc 443.`,
+      tthcUrlErrHost: (host) => `Tên miền "${host}" không khớp chính xác dichvucong.gov.vn.`,
+      tthcUrlHintHost: "Chỉ chấp nhận URL HTTPS có đúng tên miền dichvucong.gov.vn (https://dichvucong.gov.vn/...).",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -817,6 +877,66 @@
       hsCalcErrFx: "exchange_rate_vnd > 0 is required when currency is USD.",
       hsCalcErrRate: "Illustrative tax rates must be valid non-negative numbers.",
       hsCalcErrAsOf: "as_of must be a valid ISO YYYY-MM-DD calendar date.",
+      tthcToolTitle: "Offline TTHC Procedure Code (DVCQG) & Portal URL Inspector",
+      tthcToolDesc:
+        "100% client-side, zero-network validator for Vietnam Administrative Procedure (TTHC) codes/slugs (ProcedureCodeOrSlug: 1..200 ASCII alnum/'.'/'_'/'-', rejecting '..'/slashes/whitespace) and National Public Service Portal (https://dichvucong.gov.vn/) URLs, with 1-click REST & 7/7 dos-law-check procedures CLI snippets.",
+      tthcDisclaimerTitle: "Disclaimer:",
+      tthcDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. Administrative procedure (TTHC) checklists, statutory fees, and legal-basis drift alerts are for general informational reference only — always verify official Vietnamese statutory texts and submit filings directly via https://dichvucong.gov.vn/.",
+      tthcCodeHeading: "1. TTHC Procedure Code / Slug Validator (ProcedureCodeOrSlug)",
+      tthcPresetsLabel: "Quick presets:",
+      tthcPresetsAria: "TTHC procedure code quick presets",
+      tthcPresetJsc: "2.002043 (JSC Reg)",
+      tthcPresetTravel: "1.004912 (Intl. Travel)",
+      tthcPresetSlug: "Canonical Slug",
+      tthcPresetInvalid: "Invalid traversal (..)",
+      tthcCodeInputLabel: "Enter TTHC Procedure Code or Slug (1..200 ASCII chars)",
+      tthcCodeInputPlaceholder: "2.002043",
+      tthcAsOfLabel: "Legal-basis drift date (as_of_date, YYYY-MM-DD)",
+      tthcLevelLabel: "Implementation level (level for GET /procedures)",
+      tthcLevelAll: "All levels",
+      tthcLevelMinistry: "Ministry (ministry)",
+      tthcLevelProvince: "Province / City (province)",
+      tthcLevelWard: "Ward / Commune (ward)",
+      tthcValidTitle: "Valid — Canonical TTHC ProcedureCodeOrSlug",
+      tthcInvalidTitle: "Invalid TTHC Procedure Code or Slug",
+      tthcFieldNormalized: "Normalized codeOrSlug",
+      tthcFieldKind: "Identifier Kind",
+      tthcKindCode: "DVCQG Procedure Code",
+      tthcKindSlug: "Canonical Procedure Slug",
+      tthcFieldLength: "Length (1..200)",
+      tthcFieldAsOf: "Effective Check Date (as_of_date)",
+      tthcSnippetsTitle: "Copyable Lookup Snippets (REST v1 & 7/7 CLI dos-law-check procedures)",
+      tthcErrEmpty: "Enter a TTHC procedure code (e.g., 2.002043) or canonical slug.",
+      tthcErrLength: "Procedure code or slug must be between 1 and 200 characters.",
+      tthcErrTraversal: "Path traversal segments ('..') and slashes ('/' or '\\\\') are strictly rejected.",
+      tthcErrFormat: "Must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric; no whitespace or control chars).",
+      tthcHintFormat: "Valid examples: 2.002043, 1.004912, 2.002043.H26, or 2-002043-dang-ky-thanh-lap-cong-ty-co-phan.",
+      tthcErrAsOf: "as_of_date must be a valid ISO YYYY-MM-DD calendar date (or leave blank).",
+      tthcUrlHeading: "2. DVCQG Source URL Validator (https://dichvucong.gov.vn/)",
+      tthcUrlPresetsLabel: "URL presets:",
+      tthcUrlPresetsAria: "DVCQG URL quick presets",
+      tthcUrlPresetDetail: "Procedure Detail (2.002043)",
+      tthcUrlPresetForm: "Form Attachment (.docx)",
+      tthcUrlPresetHttp: "Invalid HTTP",
+      tthcUrlPresetSpoof: "Spoofed Host",
+      tthcUrlInputLabel: "Enter DVCQG procedure source or attachment URL",
+      tthcUrlInputPlaceholder: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+      tthcUrlValidTitle: "Valid — Official National Public Service Portal (DVCQG) URL",
+      tthcUrlInvalidTitle: "Invalid DVCQG URL (rejected fail-closed)",
+      tthcUrlFieldHost: "Official Hostname",
+      tthcUrlFieldProtocol: "Scheme",
+      tthcUrlFieldCodeParam: "ma_thu_tuc Parameter",
+      tthcUrlFieldCanonical: "Canonical URL",
+      tthcUrlNoneParam: "(none)",
+      tthcUrlErrEmpty: "Enter an official URL starting with https://dichvucong.gov.vn/.",
+      tthcUrlErrLength: "URL exceeds the 2,048-character limit or contains whitespace / control characters.",
+      tthcUrlErrParse: "Input is not a valid URL.",
+      tthcUrlErrHttps: "HTTPS protocol is strictly required (http:// and other schemes are rejected).",
+      tthcUrlErrUserinfo: "Embedded userinfo credentials (user:pass@) are forbidden.",
+      tthcUrlErrPort: (port) => `Non-default port (:${port}) is forbidden; only empty or 443 is allowed.`,
+      tthcUrlErrHost: (host) => `Hostname "${host}" does not exactly match dichvucong.gov.vn.`,
+      tthcUrlHintHost: "Only HTTPS URLs hosted on exact hostname dichvucong.gov.vn (https://dichvucong.gov.vn/...) are permitted.",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -3113,6 +3233,233 @@
     populateHsRegimeSelect();
     renderHsCodeNormalizer();
     renderHsTariffCalculator();
+  }
+
+  // --- Interactive Playground 1c: Offline TTHC Procedure Code & DVCQG URL Inspector ---
+  const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+  const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+  const TTHC_CODE_LIKE_RE = /^\d+(?:\.\d+)+(?:[._-][A-Za-z0-9]+)*$/;
+  const TTHC_WHITESPACE_RE = /\s/;
+
+  function validateProcedureCodeOrSlug(raw) {
+    if (typeof raw !== "string") {
+      return { valid: false, reasonCode: "EMPTY", reason: t("tthcErrEmpty"), hint: t("tthcHintFormat") };
+    }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return { valid: false, reasonCode: "FORMAT", reason: t("tthcErrFormat"), hint: t("tthcHintFormat") };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { valid: false, reasonCode: "EMPTY", reason: t("tthcErrEmpty"), hint: t("tthcHintFormat") };
+    }
+    if (trimmed.length > 200) {
+      return { valid: false, reasonCode: "LENGTH", reason: t("tthcErrLength"), hint: t("tthcHintFormat") };
+    }
+    if (
+      trimmed === "." ||
+      trimmed === ".." ||
+      trimmed.includes("..") ||
+      trimmed.includes("/") ||
+      trimmed.includes("\\")
+    ) {
+      return { valid: false, reasonCode: "TRAVERSAL", reason: t("tthcErrTraversal"), hint: t("tthcHintFormat") };
+    }
+    if (TTHC_WHITESPACE_RE.test(trimmed) || /^\.+$/.test(trimmed) || !PROCEDURE_CODE_OR_SLUG_RE.test(trimmed)) {
+      return { valid: false, reasonCode: "FORMAT", reason: t("tthcErrFormat"), hint: t("tthcHintFormat") };
+    }
+    const kind = TTHC_CODE_LIKE_RE.test(trimmed) ? "code" : "slug";
+    return {
+      valid: true,
+      normalized: trimmed,
+      kind,
+      length: trimmed.length,
+    };
+  }
+
+  function inspectDvcqgSourceUrl(raw) {
+    if (typeof raw !== "string") {
+      return { valid: false, reasonCode: "EMPTY", reason: t("tthcUrlErrEmpty"), hint: t("tthcUrlHintHost") };
+    }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return { valid: false, reasonCode: "LENGTH_OR_CHARS", reason: t("tthcUrlErrLength"), hint: t("tthcUrlHintHost") };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { valid: false, reasonCode: "EMPTY", reason: t("tthcUrlErrEmpty"), hint: t("tthcUrlHintHost") };
+    }
+    if (trimmed.length > 2048 || TTHC_WHITESPACE_RE.test(trimmed)) {
+      return { valid: false, reasonCode: "LENGTH_OR_CHARS", reason: t("tthcUrlErrLength"), hint: t("tthcUrlHintHost") };
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return { valid: false, reasonCode: "PARSE", reason: t("tthcUrlErrParse"), hint: t("tthcUrlHintHost") };
+    }
+    if (parsed.protocol !== "https:") {
+      return { valid: false, reasonCode: "SCHEME", reason: t("tthcUrlErrHttps"), hint: t("tthcUrlHintHost") };
+    }
+    if (parsed.username !== "" || parsed.password !== "") {
+      return { valid: false, reasonCode: "USERINFO", reason: t("tthcUrlErrUserinfo"), hint: t("tthcUrlHintHost") };
+    }
+    if (parsed.port !== "" && parsed.port !== "443") {
+      return { valid: false, reasonCode: "PORT", reason: t("tthcUrlErrPort", parsed.port), hint: t("tthcUrlHintHost") };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "dichvucong.gov.vn") {
+      return { valid: false, reasonCode: "HOST", reason: t("tthcUrlErrHost", host), hint: t("tthcUrlHintHost") };
+    }
+    const canonicalUrl = parsed.toString();
+    if (!canonicalUrl.startsWith(DVCQG_SOURCE_URL_PREFIX)) {
+      return { valid: false, reasonCode: "HOST", reason: t("tthcUrlErrHost", host), hint: t("tthcUrlHintHost") };
+    }
+    const rawParam = parsed.searchParams.get("ma_thu_tuc");
+    const procedureCodeParam = rawParam && validateProcedureCodeOrSlug(rawParam).valid ? rawParam.trim() : null;
+    return {
+      valid: true,
+      hostname: host,
+      protocol: parsed.protocol,
+      canonicalUrl,
+      procedureCodeParam,
+    };
+  }
+
+  function renderTthcCodeInspector() {
+    const inputEl = document.getElementById("tthc-code-input");
+    const asOfEl = document.getElementById("tthc-as-of-input");
+    const levelEl = document.getElementById("tthc-level-select");
+    const outEl = document.getElementById("tthc-code-output");
+    if (!inputEl || !outEl) return;
+    outEl.replaceChildren();
+
+    const res = validateProcedureCodeOrSlug(inputEl.value);
+    inputEl.setAttribute("aria-invalid", res.valid ? "false" : "true");
+
+    const asOfRaw = asOfEl ? asOfEl.value.trim() : "";
+    const asOfCheck = asOfRaw ? validateIsoDate(asOfRaw, false) : { valid: true };
+    if (asOfEl) {
+      asOfEl.setAttribute("aria-invalid", asOfCheck.valid ? "false" : "true");
+    }
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("tthcInvalidTitle")}`),
+          el("span", { className: "badge" }, res.reasonCode),
+          el("div", { className: "status-banner-detail" }, res.reason),
+          res.hint
+            ? el("div", { className: "status-banner-detail" }, `${t("uriHintPrefix")} ${res.hint}`)
+            : null
+        )
+      );
+      return;
+    }
+
+    if (!asOfCheck.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("tthcInvalidTitle")}`),
+          el("span", { className: "badge" }, "INVALID_AS_OF"),
+          el("div", { className: "status-banner-detail" }, t("tthcErrAsOf"))
+        )
+      );
+      return;
+    }
+
+    const levelVal = levelEl && ["ministry", "province", "ward"].includes(levelEl.value) ? levelEl.value : "";
+    const encodedCode = encodeURIComponent(res.normalized);
+    const searchQueryParams = new URLSearchParams({ q: res.normalized });
+    if (levelVal) searchQueryParams.set("level", levelVal);
+    const detailQuery = asOfRaw ? `?as_of_date=${encodeURIComponent(asOfRaw)}` : "";
+    const cliLevelFlag = levelVal ? ` --level ${levelVal}` : "";
+    const cliAsOfFlag = asOfRaw ? ` --as-of ${asOfRaw}` : "";
+
+    const snippet = [
+      "# REST v1: GET /v1/law/procedures (Search 7,145 DVCQG procedures)",
+      `curl -sS "https://api.dos.ai/v1/law/procedures?${searchQueryParams.toString()}" \\`,
+      '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+      "",
+      `# REST v1: GET /v1/law/procedures/${encodedCode} (Full dossier + drift alerts)`,
+      `curl -sS "https://api.dos.ai/v1/law/procedures/${encodedCode}${detailQuery}" \\`,
+      '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+      "",
+      "# CLI (7/7 Official CLIs): dos-law-check procedures",
+      `dos-law-check procedures --validate-code ${JSON.stringify(res.normalized)} --json`,
+      `DOS_API_KEY="$DOS_API_KEY" dos-law-check procedures search ${JSON.stringify(res.normalized)}${cliLevelFlag}`,
+      `DOS_API_KEY="$DOS_API_KEY" dos-law-check procedures detail ${JSON.stringify(res.normalized)}${cliAsOfFlag}`,
+    ].join("\n");
+
+    const kindLabel = res.kind === "code" ? t("tthcKindCode") : t("tthcKindSlug");
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("tthcValidTitle")}`),
+        el("span", { className: "badge badge-free" }, res.kind)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcFieldNormalized")), el("code", {}, res.normalized)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcFieldKind")), el("span", {}, kindLabel)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcFieldLength")), el("code", {}, `${res.length} / 200`)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcFieldAsOf")), el("code", {}, asOfRaw || "today"))
+      ),
+      el("h4", { className: "gpt-subheading" }, t("tthcSnippetsTitle")),
+      makeCopyableCode("tthc-code-snippet-code", snippet, `${t("copyBtn")} ${t("tthcSnippetsTitle")}`)
+    );
+  }
+
+  function renderTthcUrlInspector() {
+    const inputEl = document.getElementById("tthc-url-input");
+    const outEl = document.getElementById("tthc-url-output");
+    if (!inputEl || !outEl) return;
+    outEl.replaceChildren();
+
+    const res = inspectDvcqgSourceUrl(inputEl.value);
+    inputEl.setAttribute("aria-invalid", res.valid ? "false" : "true");
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("tthcUrlInvalidTitle")}`),
+          el("span", { className: "badge" }, res.reasonCode),
+          el("div", { className: "status-banner-detail" }, res.reason),
+          res.hint
+            ? el("div", { className: "status-banner-detail" }, `${t("uriHintPrefix")} ${res.hint}`)
+            : null
+        )
+      );
+      return;
+    }
+
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("tthcUrlValidTitle")}`),
+        el("span", { className: "badge badge-free" }, "dichvucong.gov.vn")
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcUrlFieldHost")), el("code", {}, res.hostname)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcUrlFieldProtocol")), el("code", {}, res.protocol)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcUrlFieldCodeParam")), el("code", {}, res.procedureCodeParam || t("tthcUrlNoneParam"))),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("tthcUrlFieldCanonical")), el("code", {}, res.canonicalUrl))
+      )
+    );
+  }
+
+  function renderTthcInspector() {
+    renderTthcCodeInspector();
+    renderTthcUrlInspector();
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -8253,6 +8600,7 @@
     renderUriInspector();
     renderTemplateGovInspector();
     renderHsFtaInspector();
+    renderTthcInspector();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -8442,6 +8790,64 @@
     }
   }
 
+  const tthcCodeInputEl = document.getElementById("tthc-code-input");
+  const tthcCodeClearBtn = document.getElementById("tthc-code-clear-btn");
+  const tthcAsOfInputEl = document.getElementById("tthc-as-of-input");
+  const tthcLevelSelectEl = document.getElementById("tthc-level-select");
+  if (tthcCodeInputEl) {
+    tthcCodeInputEl.addEventListener("input", () => {
+      renderTthcCodeInspector();
+    });
+  }
+  if (tthcCodeClearBtn && tthcCodeInputEl) {
+    tthcCodeClearBtn.addEventListener("click", () => {
+      tthcCodeInputEl.value = "";
+      tthcCodeInputEl.focus();
+      renderTthcCodeInspector();
+    });
+  }
+  if (tthcAsOfInputEl) {
+    tthcAsOfInputEl.addEventListener("input", () => {
+      renderTthcCodeInspector();
+    });
+  }
+  if (tthcLevelSelectEl) {
+    tthcLevelSelectEl.addEventListener("change", () => {
+      renderTthcCodeInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".tthc-code-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (tthcCodeInputEl && btn.dataset.tthcPreset) {
+        tthcCodeInputEl.value = btn.dataset.tthcPreset;
+        renderTthcCodeInspector();
+      }
+    });
+  }
+
+  const tthcUrlInputEl = document.getElementById("tthc-url-input");
+  const tthcUrlClearBtn = document.getElementById("tthc-url-clear-btn");
+  if (tthcUrlInputEl) {
+    tthcUrlInputEl.addEventListener("input", () => {
+      renderTthcUrlInspector();
+    });
+  }
+  if (tthcUrlClearBtn && tthcUrlInputEl) {
+    tthcUrlClearBtn.addEventListener("click", () => {
+      tthcUrlInputEl.value = "";
+      tthcUrlInputEl.focus();
+      renderTthcUrlInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".tthc-url-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (tthcUrlInputEl && btn.dataset.tthcUrlPreset) {
+        tthcUrlInputEl.value = btn.dataset.tthcUrlPreset;
+        renderTthcUrlInspector();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -8540,6 +8946,11 @@
     normalizeHsCode,
     calculateOfflineHsTariff,
     renderHsFtaInspector,
+    PROCEDURE_CODE_OR_SLUG_RE,
+    DVCQG_SOURCE_URL_PREFIX,
+    validateProcedureCodeOrSlug,
+    inspectDvcqgSourceUrl,
+    renderTthcInspector,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

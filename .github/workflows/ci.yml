@@ -32,6 +32,7 @@ jobs:
       - run: node --test tests/store-disclaimers.test.mjs
       - run: node --test tests/hs-spreadsheets-and-scenarios.test.mjs
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/hs-ecosystem-parity.test.mjs
+      - run: DOS_SKIP_CLI_PARITY=1 node --test tests/tthc-ecosystem-parity.test.mjs
       - run: node --test examples/excel-office-scripts/templates.test.mjs
       - run: node --experimental-strip-types --test tests/bots-and-spreadsheets-templates.test.mjs
       - run: node --test tests/workflows-make-flowise.test.mjs
@@ -167,6 +168,7 @@ jobs:
       - run: node --test tests/cli-go-rust-dotnet-parity.test.mjs
       - run: node --test tests/cli-php-java-parity.test.mjs
       - run: node --test tests/hs-ecosystem-parity.test.mjs
+      - run: node --test tests/tthc-ecosystem-parity.test.mjs
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_adk_pydantic.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_langgraph.py" -v

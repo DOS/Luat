@@ -840,6 +840,102 @@
               </div>
             </article>
 
+            <article id="tthc-inspector" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="tthcToolTitle">Trình kiểm tra Mã TTHC (DVCQG) &amp; URL Dịch vụ công Offline</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="tthcToolDesc">
+                Kiểm tra offline mã/slug Thủ tục hành chính chuẩn (<code>ProcedureCodeOrSlug</code>: 1–200 ký tự ASCII chữ-số, <code>.</code>, <code>_</code>, <code>-</code>; chặn <code>..</code>, dấu gạch chéo &amp; khoảng trắng), xác minh URL nguồn Cổng Dịch vụ công Quốc gia (<code>https://dichvucong.gov.vn/</code>) và tạo lệnh gọi thật REST (<code>GET /v1/law/procedures</code>, <code>GET /v1/law/procedures/{codeOrSlug}</code>) / CLI <code>dos-law-check procedures</code>.
+              </p>
+
+              <div id="tthc-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="tthcDisclaimerTitle">Miễn trừ trách nhiệm:</strong>
+                <span data-i18n="tthcDisclaimerBody">
+                  Lưu ý: Thông tin Thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo độ trễ căn cứ pháp lý chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật hiện hành và nộp hồ sơ trực tiếp tại Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/).
+                </span>
+              </div>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="tthcCodeHeading">1. Kiểm tra Mã / Slug TTHC (ProcedureCodeOrSlug)</h4>
+                  <div class="playground-presets">
+                    <span class="preset-label" data-i18n="tthcPresetsLabel">Mẫu nhanh:</span>
+                    <div class="filter-pills" role="group" aria-label="Mẫu Mã TTHC nhanh" data-i18n-aria="tthcPresetsAria">
+                      <button type="button" class="pill-btn tthc-code-preset-btn" data-tthc-preset="2.002043" data-i18n="tthcPresetJsc">2.002043 (CTCP)</button>
+                      <button type="button" class="pill-btn tthc-code-preset-btn" data-tthc-preset="1.004912" data-i18n="tthcPresetTravel">1.004912 (Lữ hành QT)</button>
+                      <button type="button" class="pill-btn tthc-code-preset-btn" data-tthc-preset="2-002043-dang-ky-thanh-lap-cong-ty-co-phan" data-i18n="tthcPresetSlug">Slug chuẩn</button>
+                      <button type="button" class="pill-btn tthc-code-preset-btn" data-tthc-preset="../etc/passwd" data-i18n="tthcPresetInvalid">Lỗi traversal (..)</button>
+                    </div>
+                  </div>
+                  <div class="playground-field">
+                    <label for="tthc-code-input" data-i18n="tthcCodeInputLabel">Nhập Mã TTHC hoặc Slug (1–200 ký tự ASCII)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="tthc-code-input"
+                        class="search-input mono-input"
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid="false"
+                        value="2.002043"
+                        placeholder="2.002043"
+                        data-i18n-placeholder="tthcCodeInputPlaceholder"
+                      />
+                      <button type="button" id="tthc-code-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                    </div>
+                  </div>
+                  <div class="composer-grid">
+                    <div class="playground-field">
+                      <label for="tthc-as-of-input" data-i18n="tthcAsOfLabel">Ngày đối chiếu căn cứ (as_of_date, YYYY-MM-DD)</label>
+                      <input id="tthc-as-of-input" class="search-input mono-input" type="text" spellcheck="false" autocomplete="off" aria-invalid="false" value="2026-12-23" placeholder="2026-12-23" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="tthc-level-select" data-i18n="tthcLevelLabel">Cấp thực hiện (level cho GET /procedures)</label>
+                      <select id="tthc-level-select" class="search-input mono-input">
+                        <option value="" data-i18n="tthcLevelAll">Tất cả cấp (all)</option>
+                        <option value="ministry" data-i18n="tthcLevelMinistry">Cấp Bộ (ministry)</option>
+                        <option value="province" data-i18n="tthcLevelProvince">Cấp Tỉnh/TP (province)</option>
+                        <option value="ward" data-i18n="tthcLevelWard">Cấp Xã/Phường (ward)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="tthc-code-output" class="playground-output" aria-live="polite"></div>
+                </div>
+
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="tthcUrlHeading">2. Kiểm tra URL nguồn Cổng DVCQG (https://dichvucong.gov.vn/)</h4>
+                  <div class="playground-presets">
+                    <span class="preset-label" data-i18n="tthcUrlPresetsLabel">Mẫu URL:</span>
+                    <div class="filter-pills" role="group" aria-label="Mẫu URL DVCQG nhanh" data-i18n-aria="tthcUrlPresetsAria">
+                      <button type="button" class="pill-btn tthc-url-preset-btn" data-tthc-url-preset="https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043" data-i18n="tthcUrlPresetDetail">Chi tiết TTHC (2.002043)</button>
+                      <button type="button" class="pill-btn tthc-url-preset-btn" data-tthc-url-preset="https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx" data-i18n="tthcUrlPresetForm">Tệp mẫu (.docx)</button>
+                      <button type="button" class="pill-btn tthc-url-preset-btn" data-tthc-url-preset="http://dichvucong.gov.vn/p/home/dvc-chi-tiet.html" data-i18n="tthcUrlPresetHttp">Lỗi HTTP</button>
+                      <button type="button" class="pill-btn tthc-url-preset-btn" data-tthc-url-preset="https://dichvucong.gov.vn.evil.example/p/home" data-i18n="tthcUrlPresetSpoof">Lỗi tên miền giả</button>
+                    </div>
+                  </div>
+                  <div class="playground-field">
+                    <label for="tthc-url-input" data-i18n="tthcUrlInputLabel">Nhập URL nguồn hoặc biểu mẫu DVCQG</label>
+                    <div class="input-action-row">
+                      <input
+                        id="tthc-url-input"
+                        class="search-input mono-input"
+                        type="url"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid="false"
+                        value="https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+                        placeholder="https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+                        data-i18n-placeholder="tthcUrlInputPlaceholder"
+                      />
+                      <button type="button" id="tthc-url-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                    </div>
+                  </div>
+                  <div id="tthc-url-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

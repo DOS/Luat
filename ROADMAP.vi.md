@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.37.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.38.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -418,6 +418,23 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Tra cứu Mã HS & Thuế Hải quan trên 2 ERP & 3 Bộ Workflow No-Code** | [`#464`](https://github.com/DOS/Luat/issues/464) (PR `#469`) | **Shipped:** Bổ sung tra cứu Mã HS & thuế XNK/FTA trên MISA/Bravo ERP, Odoo 17/18 VN, n8n, Make.com và Zapier kèm khuyến cáo miễn trừ song ngữ. |
 | **Docs Portal HS/FTA Inspector Ngoại tuyến, Kiểm thử chéo, Gắn CI & `0.36.0`** | [`#465`](https://github.com/DOS/Luat/issues/465) | **Shipped:** Bổ sung `#hs-fta-inspector` chạy 100% cục bộ trên `site/`, thêm `tests/hs-ecosystem-parity.test.mjs`, nâng `verify-sdk-contract-matrix.mjs` lên 5/5 lệnh CLI, gắn CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.36.0`. |
 
+### `v0.37.0` (2026-12-23) — Thủ tục hành chính Việt Nam (TTHC — 37 REST / 34 Đường dẫn / 22 Công cụ MCP, Kỹ năng thứ 12 & 7 SDK)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **OpenAPI v1 (`37 thao tác / 34 đường dẫn`), MCP (`22 công cụ`), Kỹ năng thứ 12 (`vn-admin-procedures`) & 7 SDK TTHC** | [`#472`](https://github.com/DOS/Luat/issues/472)–[`#477`](https://github.com/DOS/Luat/issues/477) (PR `#478`–`#483`) | **Shipped:** Bổ sung `GET /procedures`, `GET /procedures/{codeOrSlug}`, `search_procedures` và `get_procedure` cho 7.145 thủ tục DVCQG kèm Cảnh báo độ trễ căn cứ pháp lý, hoàn thiện đủ 7 SDK + conformance 7/7, thêm kỹ năng thứ 12 `skills/vn-admin-procedures/SKILL.md`, xuất bản `docs/{,vi/}luat-app/*` và phát hành `v0.37.0`. |
+
+### `v0.38.0` (2026-12-23) — Microsoft Word Add-in, Đồng bộ 7/7 CLI `procedures`, 5 Bot `/thutuc`, 3 Extension, Kịch bản 7 / Sheets / Excel / 3 Workflow & Docs Portal TTHC Inspector
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Microsoft Word Add-in Starter cho Pháp chế Doanh nghiệp (`examples/word-addin/`)** | [`#487`](https://github.com/DOS/Luat/issues/487) (PR `#497`) | **Shipped:** Bộ khởi tạo Office.js không phụ thuộc ngoài hỗ trợ kiểm chứng trích dẫn hợp đồng, tra cứu rủi ro MST đối tác và tra cứu TTHC với huy hiệu fail-closed, 0 `innerHTML` và khuyến cáo miễn trừ song ngữ. |
+| **Đồng bộ 7/7 CLI `dos-law-check procedures` (`Go`, `Rust`, `.NET`, `PHP`, `Java/Kotlin`)** | [`#489`](https://github.com/DOS/Luat/issues/489) (PR `#494`) | **Shipped:** Bổ sung `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`) cho CLI Go, Rust, .NET, PHP và Java/Kotlin, hoàn tất đồng bộ 7/7 CLI chính thức. |
+| **Nhận diện & Tra cứu TTHC DVCQG trên 3 Extension** | [`#490`](https://github.com/DOS/Luat/issues/490) (PR `#493`) | **Shipped:** Bổ sung nhận diện URL `https://dichvucong.gov.vn/`, kiểm tra `ProcedureCodeOrSlug`, tra cứu TTHC và khuyến cáo miễn trừ song ngữ trên Chrome/Edge, VS Code và Raycast. |
+| **Lệnh `/thutuc` (`/luat thutuc`) trên 5 Chat Bot** | [`#488`](https://github.com/DOS/Luat/issues/488) (PR `#495`) | **Shipped:** Bổ sung tra cứu TTHC, thành phần hồ sơ và cảnh báo độ trễ căn cứ pháp lý trên Zalo OA, Slack/Lark, Telegram, Discord và Microsoft Teams. |
+| **Kịch bản 7 Kiểm toán TTHC, Hàm Sheets/Excel & 3 Bộ Workflow n8n/Make/Zapier** | [`#491`](https://github.com/DOS/Luat/issues/491) (PR `#496`) | **Shipped:** Bổ sung Kịch bản 7 trên Bruno/Postman/Insomnia, hàm TTHC trên Google Sheets & Excel Office Scripts, cùng mẫu cảnh báo độ trễ TTHC cho n8n, Make.com và Zapier. |
+| **Docs Portal TTHC Inspector Ngoại tuyến, Kiểm thử chéo, Gắn CI & `0.38.0`** | [`#492`](https://github.com/DOS/Luat/issues/492) | **Shipped:** Bổ sung `#tthc-inspector` chạy 100% cục bộ trên `site/`, thêm `tests/tthc-ecosystem-parity.test.mjs`, nâng `verify-sdk-contract-matrix.mjs` lên 6/6 lệnh CLI, gắn CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.38.0`. |
+
 ---
 
 ## Các cột mốc sắp tới (Phụ thuộc Lõi Upstream / Cổng phê duyệt)
@@ -426,7 +443,6 @@ Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành
 
 | Cột mốc | Theo dõi | Điều kiện tiên quyết (Upstream Gate) | Phạm vi dự kiến trên Hệ sinh thái Mở |
 | --- | --- | --- | --- |
-| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go/PHP/.NET/Java/Rust cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
 | **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
 | **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
 | **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |

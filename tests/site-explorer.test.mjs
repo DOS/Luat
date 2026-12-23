@@ -1432,4 +1432,68 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Offline TTHC Procedure Inspector (#tthc-inspector) with code/slug validator, DVCQG URL validator, REST/CLI snippets, bilingual disclaimer & zero innerHTML", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-tthc-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // ProcedureCodeOrSlug validation checks
+      const validCode = portal.validateProcedureCodeOrSlug("2.002043");
+      assert.equal(validCode.valid, true);
+      assert.equal(validCode.normalized, "2.002043");
+      assert.equal(validCode.kind, "code");
+
+      const validSlug = portal.validateProcedureCodeOrSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan");
+      assert.equal(validSlug.valid, true);
+      assert.equal(validSlug.kind, "slug");
+
+      assert.equal(portal.validateProcedureCodeOrSlug("../etc/passwd").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("2.002043/detail").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("2.002043 extra").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("..").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("...").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("").valid, false);
+      assert.equal(portal.validateProcedureCodeOrSlug("a".repeat(201)).valid, false);
+
+      // DVCQG URL validation checks
+      const validUrl = portal.inspectDvcqgSourceUrl(
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+      );
+      assert.equal(validUrl.valid, true);
+      assert.equal(validUrl.hostname, "dichvucong.gov.vn");
+      assert.equal(validUrl.procedureCodeParam, "2.002043");
+
+      assert.equal(portal.inspectDvcqgSourceUrl("http://dichvucong.gov.vn/p/home").valid, false);
+      assert.equal(portal.inspectDvcqgSourceUrl("https://dichvucong.gov.vn.evil.example/p/home").valid, false);
+      assert.equal(portal.inspectDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home").valid, false);
+      assert.equal(portal.inspectDvcqgSourceUrl("https://dichvucong.gov.vn:8443/p/home").valid, false);
+
+      // DOM elements, snippets & bilingual disclaimer toggle
+      const disclaimerEl = document.getElementById("tthc-disclaimer");
+      assert.ok(disclaimerEl);
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      const codeOut = document.getElementById("tthc-code-output");
+      assert.ok(codeOut.textContent.includes("GET /v1/law/procedures"));
+      assert.ok(codeOut.textContent.includes("https://api.dos.ai/v1/law/procedures/2.002043"));
+      assert.ok(codeOut.textContent.includes("dos-law-check procedures --validate-code"));
+
+      const urlOut = document.getElementById("tthc-url-output");
+      assert.ok(urlOut.textContent.includes("dichvucong.gov.vn"));
+      assert.ok(urlOut.textContent.includes("2.002043"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
+      assert.ok(codeOut.textContent.includes("Canonical TTHC ProcedureCodeOrSlug"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
