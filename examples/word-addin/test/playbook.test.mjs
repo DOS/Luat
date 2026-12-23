@@ -2271,6 +2271,51 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected auto-renewal trigger: ${renewVar}`
       );
     }
+    // Business-day/business-hour breach deadlines (`three (3) business days`, `3 ngày làm việc`, `72 business hours`) MUST NOT satisfy 72-hour calendar statutory deadline
+    for (const businessDayBreach of [
+      "Processor processes personal data and shall notify Controller of any personal data breach within three (3) business days.",
+      "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân trong vòng 3 ngày làm việc.",
+      "Processor processes personal data and shall notify Controller of any personal data breach within 72 business hours.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(businessDayBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected business-day breach deadline to still flag: ${businessDayBreach}`
+      );
+    }
+    // Ordinary SaaS usage wording (`số lượng người dùng không giới hạn`, `API usage is unlimited`) must NOT trigger unlimited liability
+    for (const saasUsageUnlim of [
+      "Nhà cung cấp có trách nhiệm cung cấp dịch vụ với số lượng người dùng không giới hạn.",
+      "Provider's liability is limited to 12 months' fees, and API usage is unlimited.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(saasUsageUnlim, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected ordinary SaaS usage wording to pass: ${saasUsageUnlim}`
+      );
+    }
+    // Colon penalty heading followed by payment milestone (`thanh toán 30% còn lại khi nghiệm thu`) must NOT flag 30% as penalty
+    assert.equal(
+      evaluatePlaybook(
+        "Phạt vi phạm: Bên vi phạm chịu phạt 8% giá trị phần nghĩa vụ bị vi phạm, thanh toán 30% còn lại khi nghiệm thu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    // Unrelated `publicly available status page` in another clause must NOT satisfy NDA exclusions
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall keep Confidential Information strictly confidential. Provider maintains a publicly available status page.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

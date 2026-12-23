@@ -1808,15 +1808,11 @@ function normalizePlaybookString(value) {
       (_m, n, unit) => `${n} ${n === "1" ? unit : `${unit}s`}`
     )
     .replace(
-      /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
+      /(?<![\p{L}\p{N}])(\d{1,3})\s+calendar\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
     .replace(
       /(?<![\p{L}\p{N}])0([1-9])\s+(giờ|ngày|tháng)(?![\p{L}\p{N}])/giu,
-      "$1 $2"
-    )
-    .replace(
-      /(?<![\p{L}\p{N}])(\d{1,3})\s+(ngày|giờ)\s+làm\s+việc(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
     .replace(/\s+/g, " ")
@@ -2260,7 +2256,7 @@ function isNegatedAt(
     const matchedDurFolded = foldVietnameseDiacritics(
       haystack.slice(matchIdx, matchIdx + matchLen)
     );
-    if (/\b(?:days?|months?|ngay|thang)\b/i.test(matchedDurFolded)) {
+    if (/\b(?:days?|months?|hours?|ngay|thang|gio)\b/i.test(matchedDurFolded)) {
       const beforeDur = foldVietnameseDiacritics(
         haystack.slice(Math.max(0, matchIdx - 40), matchIdx)
       );
@@ -2279,7 +2275,7 @@ function isNegatedAt(
           beforeDur
         ) ||
         /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
-        /^\s*(?:periods?|terms?)\b/i.test(afterDur)
+        /^\s*(?:periods?|terms?|lam\s+viec)\b/i.test(afterDur)
       ) {
         return true;
       }
@@ -2993,7 +2989,8 @@ function scanBoundPercentages(
     } else if (
       nonPenaltySpans.length > 0 ||
       NEW_OBLIGATION_SUB_RE.test(subFolded) ||
-      NEW_ACTION_OBLIGATION_RE.test(subFolded)
+      NEW_ACTION_OBLIGATION_RE.test(subFolded) ||
+      isPaymentNonTier
     ) {
       if (pendingAccruing.length > 0) {
         above.push(...pendingAccruing);
@@ -3488,18 +3485,41 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         hitIndices.push(matchedIdx);
       }
       // For party-scoped subject-predicate trigger groups (e.g. `liability` ... `is unlimited`),
-      // require the subject noun to precede the predicate (and not be solely inside `limitation of liability`)
-      // so `Subject to the limitation of liability, authorized users is unlimited` cannot false-trigger.
-      if (
-        rule.match.party_scoped_safeguard === true &&
-        hitIndices.length === 2 &&
-        (hitIndices[0] >= hitIndices[1] ||
-          (hits[0] === "liability" &&
-            /\blimitation\s+of\s*$/i.test(
-              scope.normalized.slice(Math.max(0, hitIndices[0] - 20), hitIndices[0])
-            )))
-      ) {
-        return null;
+      // require the subject noun to precede the predicate, not be inside `limitation of liability`
+      // or a non-liability responsibility verb (`có trách nhiệm cung cấp`), and not be separated by
+      // an unrelated SaaS usage/capacity subject (`users`, `usage`, `storage`, `người dùng`, `dung lượng`).
+      if (rule.match.party_scoped_safeguard === true && hitIndices.length === 2) {
+        if (hitIndices[0] >= hitIndices[1]) {
+          return null;
+        }
+        if (
+          hits[0] === "liability" &&
+          /\blimitation\s+of\s*$/i.test(
+            scope.normalized.slice(Math.max(0, hitIndices[0] - 20), hitIndices[0])
+          )
+        ) {
+          return null;
+        }
+        const betweenFolded = foldVietnameseDiacritics(
+          scope.normalized.slice(hitIndices[0], hitIndices[1])
+        );
+        if (
+          /\b(?:users?|usage|storage|bandwidth|seats?|accounts?|requests?|api\s+calls?|licenses?|nguoi\s+dung|truy\s+cap|dung\s+luong|bang\s+thong|tai\s+khoan|luot\s+goi|so\s+luong)\b/i.test(
+            betweenFolded
+          )
+        ) {
+          return null;
+        }
+        const aroundFirstFolded = foldVietnameseDiacritics(
+          scope.normalized.slice(Math.max(0, hitIndices[0] - 8), Math.min(scope.normalized.length, hitIndices[0] + 32))
+        );
+        if (
+          /\bco\s+trach\s+nhiem\s+(?:cung\s+cap|thuc\s+hien|ban\s+giao|dam\s+bao|bao\s+mat)\b/i.test(
+            aroundFirstFolded
+          )
+        ) {
+          return null;
+        }
       }
       return hits;
     };
@@ -3755,13 +3775,35 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     };
 
     if (rule.mode === "missing_safeguard") {
-      // Document-wide safeguard search across all clauses (e.g., NDA title in Section 1, return/destroy in Section 8)
+      // Document-wide safeguard search across all clauses (e.g., NDA title in Section 1, return/destroy in Section 8).
+      // For `allow_exclusion_safeguard` rules (NDA carve-outs), require the matching clause or its list lead-in
+      // to reference confidentiality or an exclusion marker so unrelated text (`publicly available status page`)
+      // cannot suppress missing NDA exclusions.
+      const EXCLUSION_CONTEXT_RE =
+        /\b(?:confidential|non-disclosure|exclud(?:e|es|ed|ing)|exclusions?|does\s+not\s+include|not\s+apply|carve[\s-]out|except|thong\s+tin\s+mat|bao\s+mat|khong\s+bao\s+gom|ngoai\s+tru|loai\s+tru)\b/i;
+      const clauseHasExclusionContext = (ci) => {
+        if (!allowExclusionSafeguard) return true;
+        if (EXCLUSION_CONTEXT_RE.test(clauses[ci].folded)) return true;
+        if (
+          ci > 0 &&
+          (clauses[ci - 1].raw.endsWith(":") || clauses[ci - 1].raw.endsWith(";")) &&
+          EXCLUSION_CONTEXT_RE.test(clauses[ci - 1].folded)
+        ) {
+          return true;
+        }
+        return false;
+      };
       const safeguardMatches = unlessPhrases.filter((phrase) =>
-        clauses.some((clause) => matchPhraseInPreparedText(clause, phrase, safeguardOpts))
+        clauses.some(
+          (clause, ci) =>
+            clauseHasExclusionContext(ci) &&
+            matchPhraseInPreparedText(clause, phrase, safeguardOpts)
+        )
       );
       if (safeguardMatches.length === 0 && unlessGroups.length > 0) {
-        for (const clause of clauses) {
-          const coHits = matchClauseGroups(clause);
+        for (let ci = 0; ci < clauses.length; ci += 1) {
+          if (!clauseHasExclusionContext(ci)) continue;
+          const coHits = matchClauseGroups(clauses[ci]);
           if (coHits.length > 0) {
             safeguardMatches.push(coHits.join(" + "));
             break;
