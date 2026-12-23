@@ -539,6 +539,16 @@ public sealed class LegalComplianceGuard
                 Warnings: [$"Invalid HS code search parameters: {ex.Message}"],
                 ErrorCode: "INVALID_HS_SEARCH_PARAMS");
         }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or System.Text.Json.JsonException)
+        {
+            return new HsCodeSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedHsSearchItem>(),
+                Total: 0,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"HS code search failed closed due to upstream error: {ex.Message}"],
+                ErrorCode: "UPSTREAM_ERROR");
+        }
 
         var items = new List<SanitizedHsSearchItem>(response.Items.Count);
         var warnings = new List<string>();
@@ -659,6 +669,21 @@ public sealed class LegalComplianceGuard
                 ErrorCode: "INVALID_HS_REQUEST",
                 Reason: "invalid_hs_request");
         }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or System.Text.Json.JsonException)
+        {
+            return new HsTariffLookupDecision(
+                Allowed: false,
+                NormalizedHsCode: normalizedCode,
+                Regime: normalizedRegime,
+                IsFtaRegime: CanonicalUri.IsHsFtaRegime(normalizedRegime),
+                FtaCoVerificationRequired: false,
+                CoForm: null,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                Warnings: [$"HS tariff lookup failed closed due to upstream error: {ex.Message}"],
+                ErrorCode: "UPSTREAM_ERROR",
+                Reason: "upstream_error");
+        }
 
         var warnings = new List<string>();
         var effectiveRegime = !string.IsNullOrWhiteSpace(normalizedRegime)
@@ -666,17 +691,24 @@ public sealed class LegalComplianceGuard
             : detail.BestFtaRegime;
         var isFta = CanonicalUri.IsHsFtaRegime(effectiveRegime);
 
-        var coForm = detail.BestFtaCoForm;
-        if (string.IsNullOrWhiteSpace(coForm) && detail.Rates.Count > 0)
+        string? coForm = null;
+        if (isFta && !string.IsNullOrWhiteSpace(effectiveRegime))
         {
             foreach (var rate in detail.Rates)
             {
                 if (!string.IsNullOrWhiteSpace(rate.CoForm) &&
-                    (effectiveRegime is null || string.Equals(rate.Regime, effectiveRegime, StringComparison.OrdinalIgnoreCase)))
+                    string.Equals(rate.Regime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
                 {
                     coForm = rate.CoForm.Trim();
                     break;
                 }
+            }
+
+            if (string.IsNullOrWhiteSpace(coForm) &&
+                !string.IsNullOrWhiteSpace(detail.BestFtaCoForm) &&
+                string.Equals(detail.BestFtaRegime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
+            {
+                coForm = detail.BestFtaCoForm.Trim();
             }
         }
 
@@ -774,6 +806,16 @@ public sealed class LegalComplianceGuard
                 UnverifiedSourceUrlCount: 0,
                 Warnings: [$"Invalid TTHC procedure search parameters: {ex.Message}"],
                 ErrorCode: "INVALID_PROCEDURE_SEARCH_PARAMS");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or System.Text.Json.JsonException)
+        {
+            return new ProcedureSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedProcedureSearchItem>(),
+                HasAnyDriftAlert: false,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"TTHC procedure search failed closed due to upstream error: {ex.Message}"],
+                ErrorCode: "UPSTREAM_ERROR");
         }
 
         var items = new List<SanitizedProcedureSearchItem>(response.Items.Count);
@@ -880,6 +922,21 @@ public sealed class LegalComplianceGuard
                 Warnings: [$"Invalid TTHC procedure lookup parameters: {ex.Message}"],
                 ErrorCode: "INVALID_PROCEDURE_REQUEST");
         }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or System.Text.Json.JsonException)
+        {
+            return new ProcedureDriftAuditDecision(
+                Allowed: false,
+                Decision: "HOLD_ERROR",
+                ProcedureCode: trimmedCode,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                HasDriftAlert: false,
+                HumanReviewRequired: true,
+                UnlinkedLegalBasisCount: 0,
+                DriftAlerts: Array.Empty<ProcedureDriftAlertItem>(),
+                Warnings: [$"TTHC procedure lookup failed closed due to upstream error: {ex.Message}"],
+                ErrorCode: "UPSTREAM_ERROR");
+        }
 
         var warnings = new List<string>();
         var procedureCode = !string.IsNullOrWhiteSpace(detail.ProcedureCode) ? detail.ProcedureCode : trimmedCode;
@@ -892,10 +949,17 @@ public sealed class LegalComplianceGuard
         }
 
         var driftAlerts = new List<ProcedureDriftAlertItem>();
+        var evaluatedBasisCount = 0;
         var unlinkedCount = 0;
 
         foreach (var basis in detail.LegalBases)
         {
+            if (basis is null)
+            {
+                continue;
+            }
+
+            evaluatedBasisCount++;
             if (string.IsNullOrWhiteSpace(basis.DocUri) || string.IsNullOrWhiteSpace(basis.EffectivenessStatus))
             {
                 unlinkedCount++;
@@ -934,11 +998,22 @@ public sealed class LegalComplianceGuard
             unlinkedCount = Math.Max(unlinkedCount, detail.LegalBasisCount - detail.LinkedLegalBasisCount);
         }
 
+        if (detail.LegalBasisCount > evaluatedBasisCount)
+        {
+            unlinkedCount = Math.Max(unlinkedCount, detail.LegalBasisCount - evaluatedBasisCount);
+        }
+
+        var noLegalBasesEvaluated = evaluatedBasisCount == 0;
         var hasDriftAlert = detail.HasDriftAlert || driftAlerts.Count > 0;
         if (hasDriftAlert)
         {
             warnings.Add(
                 $"TTHC legal-basis drift detected ({driftAlerts.Count} flagged basis item(s)); fail-closed hold requires legal review before filing.");
+        }
+
+        if (noLegalBasesEvaluated)
+        {
+            warnings.Add("Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.");
         }
 
         if (unlinkedCount > 0)
@@ -947,7 +1022,7 @@ public sealed class LegalComplianceGuard
                 $"Procedure has {unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.");
         }
 
-        var humanReviewRequired = hasDriftAlert || !sourceUrlVerified || unlinkedCount > 0;
+        var humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || unlinkedCount > 0;
         var allowed = !humanReviewRequired;
 
         string decision;
@@ -961,6 +1036,11 @@ public sealed class LegalComplianceGuard
         {
             decision = "HOLD_UNVERIFIED_SOURCE";
             errorCode = "UNVERIFIED_DVCQG_SOURCE_URL";
+        }
+        else if (noLegalBasesEvaluated)
+        {
+            decision = "HOLD_NO_LEGAL_BASIS";
+            errorCode = "NO_VERIFIED_TTHC_LEGAL_BASIS";
         }
         else if (unlinkedCount > 0)
         {

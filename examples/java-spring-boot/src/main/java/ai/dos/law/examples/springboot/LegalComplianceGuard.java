@@ -778,17 +778,27 @@ public final class LegalComplianceGuard {
             asString(response.get("best_fta_regime"))
         );
         boolean isFta = effectiveRegime != null && CanonicalUri.isHsFtaRegime(effectiveRegime);
-        String coForm = asString(response.get("best_fta_co_form"));
-        if (coForm == null && response.get("rates") instanceof List<?> rates) {
-            for (Object r : rates) {
-                if (r instanceof Map<?, ?> rateMap) {
-                    String rateRegime = asString(rateMap.get("regime"));
-                    String rateCo = asString(rateMap.get("co_form"));
-                    if (rateCo != null && !rateCo.isBlank()
-                        && (effectiveRegime == null || effectiveRegime.equalsIgnoreCase(rateRegime))) {
-                        coForm = rateCo.trim();
-                        break;
+        String coForm = null;
+        if (isFta) {
+            if (response.get("rates") instanceof List<?> rates) {
+                for (Object r : rates) {
+                    if (r instanceof Map<?, ?> rateMap) {
+                        String rateRegime = asString(rateMap.get("regime"));
+                        String rateCo = asString(rateMap.get("co_form"));
+                        if (rateCo != null && !rateCo.isBlank()
+                            && rateRegime != null && effectiveRegime.equalsIgnoreCase(rateRegime.trim())) {
+                            coForm = rateCo.trim();
+                            break;
+                        }
                     }
+                }
+            }
+            if (coForm == null) {
+                String bestFtaRegime = asString(response.get("best_fta_regime"));
+                String bestFtaCo = asString(response.get("best_fta_co_form"));
+                if (bestFtaCo != null && !bestFtaCo.isBlank()
+                    && bestFtaRegime != null && effectiveRegime.equalsIgnoreCase(bestFtaRegime.trim())) {
+                    coForm = bestFtaCo.trim();
                 }
             }
         }
@@ -1104,6 +1114,7 @@ public final class LegalComplianceGuard {
         }
 
         List<ProcedureDriftAlert> driftAlerts = new ArrayList<>();
+        int evaluatedBasisCount = 0;
         int unlinkedCount = 0;
 
         if (response.get("legal_bases") instanceof List<?> rawBases) {
@@ -1111,6 +1122,7 @@ public final class LegalComplianceGuard {
                 if (!(entry instanceof Map<?, ?> basis)) {
                     continue;
                 }
+                evaluatedBasisCount++;
                 String docNumber = asString(basis.get("doc_number"));
                 String docUri = asString(basis.get("doc_uri"));
                 String title = asString(basis.get("title"));
@@ -1157,12 +1169,21 @@ public final class LegalComplianceGuard {
         if (declaredCount > linkedCount) {
             unlinkedCount = Math.max(unlinkedCount, declaredCount - linkedCount);
         }
+        if (declaredCount > evaluatedBasisCount) {
+            unlinkedCount = Math.max(unlinkedCount, declaredCount - evaluatedBasisCount);
+        }
 
+        boolean noLegalBasesEvaluated = evaluatedBasisCount == 0;
         boolean hasDriftAlert = Boolean.TRUE.equals(response.get("has_drift_alert")) || !driftAlerts.isEmpty();
         if (hasDriftAlert) {
             warnings.add(
                 "TTHC legal-basis drift detected (" + driftAlerts.size()
                     + " flagged basis item(s)); fail-closed hold requires legal review before filing."
+            );
+        }
+        if (noLegalBasesEvaluated) {
+            warnings.add(
+                "Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification."
             );
         }
         if (unlinkedCount > 0) {
@@ -1172,7 +1193,7 @@ public final class LegalComplianceGuard {
             );
         }
 
-        boolean humanReviewRequired = hasDriftAlert || !sourceUrlVerified || unlinkedCount > 0;
+        boolean humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || unlinkedCount > 0;
         boolean allowed = !humanReviewRequired;
 
         String decision;
@@ -1183,6 +1204,9 @@ public final class LegalComplianceGuard {
         } else if (!sourceUrlVerified) {
             decision = "HOLD_UNVERIFIED_SOURCE";
             errorCode = "UNVERIFIED_DVCQG_SOURCE_URL";
+        } else if (noLegalBasesEvaluated) {
+            decision = "HOLD_NO_LEGAL_BASIS";
+            errorCode = "NO_VERIFIED_TTHC_LEGAL_BASIS";
         } else if (unlinkedCount > 0) {
             decision = "HOLD_UNLINKED_LEGAL_BASIS";
             errorCode = "UNLINKED_TTHC_LEGAL_BASIS";

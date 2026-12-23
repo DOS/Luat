@@ -656,17 +656,26 @@ final class LegalComplianceGuard
         $effectiveRegime = $normalizedRegime ?? (is_string($response['best_fta_regime'] ?? null) ? $response['best_fta_regime'] : null);
         $isFta = $effectiveRegime !== null && Uri::isHsFtaRegime($effectiveRegime);
 
-        $coForm = is_string($response['best_fta_co_form'] ?? null) ? $response['best_fta_co_form'] : null;
-        if ($coForm === null && is_array($response['rates'] ?? null)) {
-            foreach ($response['rates'] as $rate) {
-                if (!is_array($rate)) {
-                    continue;
+        $coForm = null;
+        if ($isFta) {
+            if (is_array($response['rates'] ?? null)) {
+                foreach ($response['rates'] as $rate) {
+                    if (!is_array($rate)) {
+                        continue;
+                    }
+                    $rateCo = is_string($rate['co_form'] ?? null) ? trim($rate['co_form']) : '';
+                    $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
+                    if ($rateCo !== '' && $rateRegime !== '' && strcasecmp($effectiveRegime, $rateRegime) === 0) {
+                        $coForm = $rateCo;
+                        break;
+                    }
                 }
-                $rateCo = is_string($rate['co_form'] ?? null) ? trim($rate['co_form']) : '';
-                $rateRegime = is_string($rate['regime'] ?? null) ? $rate['regime'] : null;
-                if ($rateCo !== '' && ($effectiveRegime === null || strcasecmp($effectiveRegime, (string) $rateRegime) === 0)) {
-                    $coForm = $rateCo;
-                    break;
+            }
+            if ($coForm === null) {
+                $bestFtaRegime = is_string($response['best_fta_regime'] ?? null) ? trim($response['best_fta_regime']) : '';
+                $bestFtaCo = is_string($response['best_fta_co_form'] ?? null) ? trim($response['best_fta_co_form']) : '';
+                if ($bestFtaCo !== '' && $bestFtaRegime !== '' && strcasecmp($effectiveRegime, $bestFtaRegime) === 0) {
+                    $coForm = $bestFtaCo;
                 }
             }
         }
@@ -892,6 +901,7 @@ final class LegalComplianceGuard
         }
 
         $driftAlerts = [];
+        $evaluatedBasisCount = 0;
         $unlinkedCount = 0;
         $legalBases = is_array($response['legal_bases'] ?? null) ? $response['legal_bases'] : [];
 
@@ -899,6 +909,7 @@ final class LegalComplianceGuard
             if (!is_array($basis)) {
                 continue;
             }
+            $evaluatedBasisCount++;
             $docNumber = is_string($basis['doc_number'] ?? null) ? $basis['doc_number'] : null;
             $docUri = is_string($basis['doc_uri'] ?? null) ? $basis['doc_uri'] : null;
             $title = is_string($basis['title'] ?? null) ? $basis['title'] : null;
@@ -941,16 +952,23 @@ final class LegalComplianceGuard
         if ($declaredCount > $linkedCount) {
             $unlinkedCount = max($unlinkedCount, $declaredCount - $linkedCount);
         }
+        if ($declaredCount > $evaluatedBasisCount) {
+            $unlinkedCount = max($unlinkedCount, $declaredCount - $evaluatedBasisCount);
+        }
 
+        $noLegalBasesEvaluated = $evaluatedBasisCount === 0;
         $hasDriftAlert = (($response['has_drift_alert'] ?? false) === true) || $driftAlerts !== [];
         if ($hasDriftAlert) {
             $warnings[] = 'TTHC legal-basis drift detected (' . count($driftAlerts) . ' flagged basis item(s)); fail-closed hold requires legal review before filing.';
+        }
+        if ($noLegalBasesEvaluated) {
+            $warnings[] = 'Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.';
         }
         if ($unlinkedCount > 0) {
             $warnings[] = "Procedure has {$unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.";
         }
 
-        $humanReviewRequired = $hasDriftAlert || !$sourceUrlVerified || $unlinkedCount > 0;
+        $humanReviewRequired = $hasDriftAlert || !$sourceUrlVerified || $noLegalBasesEvaluated || $unlinkedCount > 0;
         $allowed = !$humanReviewRequired;
 
         if ($hasDriftAlert) {
@@ -959,6 +977,9 @@ final class LegalComplianceGuard
         } elseif (!$sourceUrlVerified) {
             $decision = 'HOLD_UNVERIFIED_SOURCE';
             $errorCode = 'UNVERIFIED_DVCQG_SOURCE_URL';
+        } elseif ($noLegalBasesEvaluated) {
+            $decision = 'HOLD_NO_LEGAL_BASIS';
+            $errorCode = 'NO_VERIFIED_TTHC_LEGAL_BASIS';
         } elseif ($unlinkedCount > 0) {
             $decision = 'HOLD_UNLINKED_LEGAL_BASIS';
             $errorCode = 'UNLINKED_TTHC_LEGAL_BASIS';

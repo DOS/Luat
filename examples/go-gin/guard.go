@@ -661,6 +661,18 @@ func isRecognizedHsTariffRegime(r doslaw.HSTariffRegime) bool {
 	return false
 }
 
+func isDoslawClientValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "doslaw: ") {
+		return false
+	}
+	return !strings.HasPrefix(msg, "doslaw: decode response") &&
+		!strings.HasPrefix(msg, "doslaw: read response body")
+}
+
 // HandleHsSearch validates HS search parameters pre-HTTP, calls GET /hs-codes, and sanitizes source URLs.
 func (h *LegalGuardHandler) HandleHsSearch(w http.ResponseWriter, r *http.Request) {
 	var req doslaw.HsCodeSearchParams
@@ -699,7 +711,7 @@ func (h *LegalGuardHandler) HandleHsSearch(w http.ResponseWriter, r *http.Reques
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
 			code = string(apiErr.Code)
-		} else if strings.HasPrefix(err.Error(), "doslaw: ") {
+		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_HS_SEARCH_PARAMS"
 			status = http.StatusBadRequest
 		}
@@ -806,7 +818,7 @@ func (h *LegalGuardHandler) HandleHsLookup(w http.ResponseWriter, r *http.Reques
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
 			code = string(apiErr.Code)
-		} else if strings.HasPrefix(err.Error(), "doslaw: ") {
+		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_HS_REQUEST"
 			status = http.StatusBadRequest
 		}
@@ -848,16 +860,18 @@ func EvaluateHsTariffLookup(
 	isFTA := doslaw.IsHsFtaRegime(effectiveRegime)
 
 	coForm := ""
-	if detail.BestFTACOForm != nil {
-		coForm = strings.TrimSpace(*detail.BestFTACOForm)
-	}
-	if coForm == "" {
+	if isFTA {
 		for _, rate := range detail.Rates {
 			if rate.COForm != nil && strings.TrimSpace(*rate.COForm) != "" {
-				if effectiveRegime == "" || strings.EqualFold(string(rate.Regime), string(effectiveRegime)) {
+				if strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(effectiveRegime)) {
 					coForm = strings.TrimSpace(*rate.COForm)
 					break
 				}
+			}
+		}
+		if coForm == "" && detail.BestFTARegime != nil && detail.BestFTACOForm != nil {
+			if strings.EqualFold(strings.TrimSpace(string(*detail.BestFTARegime)), string(effectiveRegime)) {
+				coForm = strings.TrimSpace(*detail.BestFTACOForm)
 			}
 		}
 	}
@@ -1009,7 +1023,7 @@ func (h *LegalGuardHandler) HandleProcedureSearch(w http.ResponseWriter, r *http
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
 			code = string(apiErr.Code)
-		} else if strings.HasPrefix(err.Error(), "doslaw: ") {
+		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_PROCEDURE_SEARCH_PARAMS"
 			status = http.StatusBadRequest
 		}
@@ -1103,7 +1117,7 @@ func (h *LegalGuardHandler) HandleProcedureDrift(w http.ResponseWriter, r *http.
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
 			code = string(apiErr.Code)
-		} else if strings.HasPrefix(err.Error(), "doslaw: ") {
+		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_PROCEDURE_REQUEST"
 			status = http.StatusBadRequest
 			decision = "HOLD_INVALID_INPUT"
@@ -1153,6 +1167,7 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 	}
 
 	driftAlerts := make([]ProcedureDriftAlert, 0)
+	evaluatedBasisCount := len(detail.LegalBases)
 	unlinkedCount := 0
 
 	for _, basis := range detail.LegalBases {
@@ -1215,16 +1230,26 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 			unlinkedCount = diff
 		}
 	}
+	if detail.LegalBasisCount > evaluatedBasisCount {
+		diff := detail.LegalBasisCount - evaluatedBasisCount
+		if diff > unlinkedCount {
+			unlinkedCount = diff
+		}
+	}
 
+	noLegalBasesEvaluated := evaluatedBasisCount == 0
 	hasDrift := detail.HasDriftAlert || len(driftAlerts) > 0
 	if hasDrift {
 		warnings = append(warnings, fmt.Sprintf("TTHC legal-basis drift detected (%d flagged basis item(s)); fail-closed hold requires legal review before filing.", len(driftAlerts)))
+	}
+	if noLegalBasesEvaluated {
+		warnings = append(warnings, "Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.")
 	}
 	if unlinkedCount > 0 {
 		warnings = append(warnings, fmt.Sprintf("Procedure has %d unlinked/unverified legal basis document(s); fail-closed human review required.", unlinkedCount))
 	}
 
-	humanReview := hasDrift || !sourceVerified || unlinkedCount > 0
+	humanReview := hasDrift || !sourceVerified || noLegalBasesEvaluated || unlinkedCount > 0
 	allowed := !humanReview
 
 	decision := "ALLOW_WITH_PORTAL_VERIFICATION"
@@ -1236,6 +1261,9 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 	case !sourceVerified:
 		decision = "HOLD_UNVERIFIED_SOURCE"
 		errCode = "UNVERIFIED_DVCQG_SOURCE_URL"
+	case noLegalBasesEvaluated:
+		decision = "HOLD_NO_LEGAL_BASIS"
+		errCode = "NO_VERIFIED_TTHC_LEGAL_BASIS"
 	case unlinkedCount > 0:
 		decision = "HOLD_UNLINKED_LEGAL_BASIS"
 		errCode = "UNLINKED_TTHC_LEGAL_BASIS"

@@ -785,6 +785,11 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 					SourceDocURI:  strPtr("vn/nd/2023/26-2023-nd-cp"),
 					SourceURL:     strPtr("https://customs.gov.vn/hs/85171300"),
 				},
+				Rates: []doslaw.HsTariffRate{
+					{Regime: doslaw.HSTariffRegimeEVFTA, COForm: strPtr("EUR.1")},
+					{Regime: doslaw.HSTariffRegimeATIGA, COForm: strPtr("Form D")},
+					{Regime: doslaw.HSTariffRegimeMFN},
+				},
 			})
 		case "/hs-codes/09012110":
 			_ = json.NewEncoder(w).Encode(doslaw.HsCodeDetail{
@@ -874,6 +879,35 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 					},
 				},
 			})
+		case "/procedures/4.000000":
+			_ = json.NewEncoder(w).Encode(doslaw.ProcedureDetail{
+				ProcedureSummary: doslaw.ProcedureSummary{
+					ProcedureCode:         "4.000000",
+					SourceURL:             "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000000",
+					HasDriftAlert:         false,
+					LegalBasisCount:       0,
+					LinkedLegalBasisCount: 0,
+				},
+				LegalBases: []doslaw.ProcedureLegalBasis{},
+			})
+		case "/procedures/4.000001":
+			eff := doslaw.EffectivenessStatus("effective")
+			_ = json.NewEncoder(w).Encode(doslaw.ProcedureDetail{
+				ProcedureSummary: doslaw.ProcedureSummary{
+					ProcedureCode:         "4.000001",
+					SourceURL:             "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000001",
+					HasDriftAlert:         false,
+					LegalBasisCount:       2,
+					LinkedLegalBasisCount: 2,
+				},
+				LegalBases: []doslaw.ProcedureLegalBasis{
+					{
+						DocNumber:           "10/2023/ND-CP",
+						DocURI:              strPtr("vn/nd/2023/10-2023-nd-cp"),
+						EffectivenessStatus: &eff,
+					},
+				},
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -919,6 +953,23 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 		t.Fatalf("unexpected HsLookupDecision: %+v", hsDec)
 	}
 
+	// 2b. Requested ATIGA resolves Form D (not best_fta_co_form EUR.1) & MFN returns empty co_form
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"8517.13.00","regime":"ATIGA"}`)))
+	var atigaDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &atigaDec)
+	if !atigaDec.Allowed || atigaDec.COForm != "Form D" {
+		t.Fatalf("expected ATIGA co_form Form D, got %+v", atigaDec)
+	}
+
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"8517.13.00","regime":"MFN"}`)))
+	var mfnDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &mfnDec)
+	if !mfnDec.Allowed || mfnDec.IsFTARegime || mfnDec.COForm != "" {
+		t.Fatalf("expected non-FTA MFN with empty co_form, got %+v", mfnDec)
+	}
+
 	// 3. Unsafe HS source_url fails closed
 	rec = httptest.NewRecorder()
 	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"09012110"}`)))
@@ -962,6 +1013,23 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &badURLProc)
 	if badURLProc.Allowed || badURLProc.Decision != "HOLD_UNVERIFIED_SOURCE" || badURLProc.SourceURLVerified || badURLProc.SourceURL != "" {
 		t.Fatalf("expected insecure DVCQG URL to fail closed, got %+v", badURLProc)
+	}
+
+	// 7b. Empty legal_bases and mismatched legal_basis_count fail closed
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/procedure-drift", strings.NewReader(`{"code_or_slug":"4.000000"}`)))
+	var emptyProc ProcedureDriftDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &emptyProc)
+	if emptyProc.Allowed || emptyProc.Decision != "HOLD_NO_LEGAL_BASIS" || !emptyProc.HumanReviewRequired {
+		t.Fatalf("expected empty legal_bases to fail closed with HOLD_NO_LEGAL_BASIS, got %+v", emptyProc)
+	}
+
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/procedure-drift", strings.NewReader(`{"code_or_slug":"4.000001"}`)))
+	var mismatchProc ProcedureDriftDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &mismatchProc)
+	if mismatchProc.Allowed || mismatchProc.Decision != "HOLD_UNLINKED_LEGAL_BASIS" || mismatchProc.UnlinkedLegalBasisCount != 1 {
+		t.Fatalf("expected mismatched legal_basis_count to fail closed with HOLD_UNLINKED_LEGAL_BASIS, got %+v", mismatchProc)
 	}
 
 	// 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com host & aggregates drift

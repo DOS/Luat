@@ -825,29 +825,36 @@ impl LegalComplianceService {
             normalized_regime.or_else(|| resp.get_str("best_fta_regime").map(ToString::to_string));
         let is_fta = effective_regime.as_deref().is_some_and(is_hs_fta_regime);
 
-        let mut co_form = resp
-            .get_str("best_fta_co_form")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string);
-        if co_form.is_none() {
-            if let Some(rates) = resp.get_array("rates") {
-                for rate in rates {
-                    if let Some(rco) = rate
-                        .get_str("co_form")
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                    {
-                        let rreg = rate.get_str("regime");
-                        if effective_regime.as_deref().is_none()
-                            || rreg.is_some_and(|r| {
-                                r.eq_ignore_ascii_case(effective_regime.as_deref().unwrap_or(""))
-                            })
+        let mut co_form: Option<String> = None;
+        if is_fta {
+            if let Some(eff_reg) = effective_regime.as_deref() {
+                if let Some(rates) = resp.get_array("rates") {
+                    for rate in rates {
+                        if let Some(rco) = rate
+                            .get_str("co_form")
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
                         {
-                            co_form = Some(rco.to_string());
-                            break;
+                            if rate
+                                .get_str("regime")
+                                .is_some_and(|r| r.trim().eq_ignore_ascii_case(eff_reg))
+                            {
+                                co_form = Some(rco.to_string());
+                                break;
+                            }
                         }
                     }
+                }
+                if co_form.is_none()
+                    && resp
+                        .get_str("best_fta_regime")
+                        .is_some_and(|r| r.trim().eq_ignore_ascii_case(eff_reg))
+                {
+                    co_form = resp
+                        .get_str("best_fta_co_form")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string);
                 }
             }
         }
@@ -1110,10 +1117,15 @@ impl LegalComplianceService {
         };
 
         let mut drift_alerts = Vec::new();
+        let mut evaluated_basis_count = 0usize;
         let mut unlinked_count = 0usize;
 
         if let Some(bases) = resp.get_array("legal_bases") {
             for basis in bases {
+                if basis.as_object().is_none() {
+                    continue;
+                }
+                evaluated_basis_count += 1;
                 let doc_number = basis.get_str("doc_number").map(ToString::to_string);
                 let doc_uri = basis.get_str("doc_uri").map(ToString::to_string);
                 let title = basis.get_str("title").map(ToString::to_string);
@@ -1191,7 +1203,11 @@ impl LegalComplianceService {
         if declared_count > linked_count {
             unlinked_count = unlinked_count.max(declared_count - linked_count);
         }
+        if declared_count > evaluated_basis_count {
+            unlinked_count = unlinked_count.max(declared_count - evaluated_basis_count);
+        }
 
+        let no_legal_bases_evaluated = evaluated_basis_count == 0;
         let has_drift_alert =
             resp.get_bool("has_drift_alert").unwrap_or(false) || !drift_alerts.is_empty();
         if has_drift_alert {
@@ -1200,13 +1216,22 @@ impl LegalComplianceService {
                 drift_alerts.len()
             ));
         }
+        if no_legal_bases_evaluated {
+            warnings.push(
+                "Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification."
+                    .to_string(),
+            );
+        }
         if unlinked_count > 0 {
             warnings.push(format!(
                 "Procedure has {unlinked_count} unlinked/unverified legal basis document(s); fail-closed human review required."
             ));
         }
 
-        let human_review_required = has_drift_alert || !source_url_verified || unlinked_count > 0;
+        let human_review_required = has_drift_alert
+            || !source_url_verified
+            || no_legal_bases_evaluated
+            || unlinked_count > 0;
         let allowed = !human_review_required;
 
         let (decision, error_code) = if has_drift_alert {
@@ -1218,6 +1243,11 @@ impl LegalComplianceService {
             (
                 "HOLD_UNVERIFIED_SOURCE".to_string(),
                 Some("UNVERIFIED_DVCQG_SOURCE_URL".to_string()),
+            )
+        } else if no_legal_bases_evaluated {
+            (
+                "HOLD_NO_LEGAL_BASIS".to_string(),
+                Some("NO_VERIFIED_TTHC_LEGAL_BASIS".to_string()),
             )
         } else if unlinked_count > 0 {
             (

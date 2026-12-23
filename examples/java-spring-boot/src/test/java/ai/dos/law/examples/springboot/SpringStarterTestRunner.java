@@ -598,7 +598,11 @@ public final class SpringStarterTestRunner {
                 detail.put("best_fta_co_form", "EUR.1");
                 detail.put("source_doc_uri", "vn/nd/2023/26-2023-nd-cp");
                 detail.put("source_url", "https://customs.gov.vn/hs/85171300");
-                detail.put("rates", List.of(Map.of("regime", "EVFTA", "rate_pct", 0, "co_form", "EUR.1")));
+                detail.put("rates", List.of(
+                    Map.of("regime", "EVFTA", "rate_pct", 0, "co_form", "EUR.1"),
+                    Map.of("regime", "ATIGA", "rate_pct", 0, "co_form", "Form D"),
+                    Map.of("regime", "MFN", "rate_pct", 10)
+                ));
                 return MockResponse.json(200, detail);
             }
             if ("GET".equals(req.method) && "/v1/law/hs-codes/09012110".equals(req.path)) {
@@ -642,6 +646,20 @@ public final class SpringStarterTestRunner {
             assertTrue(okDetail.ftaCoVerificationRequired(), "FTA lookup must flag C/O verification");
             assertEquals("EUR.1", okDetail.coForm(), "Expected EUR.1 co_form");
             assertTrue(okDetail.sourceUrlVerified(), "HTTPS customs.gov.vn URL should be verified");
+
+            // Requested ATIGA regime must resolve Form D from rates[], not best_fta_co_form (EUR.1)
+            LegalComplianceGuard.HsTariffLookupResult atigaDetail = guard.auditHsTariff("8517.13.00", "ATIGA", "2026-12-20");
+            assertTrue(atigaDetail.allowed(), "Valid HS + ATIGA lookup should succeed");
+            assertEquals("ATIGA", atigaDetail.regime(), "Regime should be ATIGA");
+            assertTrue(atigaDetail.isFtaRegime(), "ATIGA must be recognized as FTA regime");
+            assertEquals("Form D", atigaDetail.coForm(), "ATIGA must use Form D from rates[], not EUR.1");
+
+            // Non-FTA MFN regime must not return an FTA co_form
+            LegalComplianceGuard.HsTariffLookupResult mfnDetail = guard.auditHsTariff("8517.13.00", "MFN", "2026-12-20");
+            assertTrue(mfnDetail.allowed(), "Valid HS + MFN lookup should succeed");
+            assertFalse(mfnDetail.isFtaRegime(), "MFN must not be flagged as FTA");
+            assertFalse(mfnDetail.ftaCoVerificationRequired(), "MFN must not require FTA C/O");
+            assertEquals(null, mfnDetail.coForm(), "MFN must return null co_form");
 
             // Unsafe source_url + VBHN doc_uri must fail closed
             LegalComplianceGuard.HsTariffLookupResult unsafeDetail = guard.auditHsTariff("09012110", null, null);
@@ -734,6 +752,31 @@ public final class SpringStarterTestRunner {
                 )));
                 return MockResponse.json(200, detail);
             }
+            if ("GET".equals(req.method) && "/v1/law/procedures/4.000000".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("procedure_code", "4.000000");
+                detail.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000000");
+                detail.put("has_drift_alert", false);
+                detail.put("legal_basis_count", 0);
+                detail.put("linked_legal_basis_count", 0);
+                detail.put("legal_bases", List.of());
+                return MockResponse.json(200, detail);
+            }
+            if ("GET".equals(req.method) && "/v1/law/procedures/4.000001".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("procedure_code", "4.000001");
+                detail.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000001");
+                detail.put("has_drift_alert", false);
+                detail.put("legal_basis_count", 2);
+                detail.put("linked_legal_basis_count", 2);
+                detail.put("legal_bases", List.of(Map.of(
+                    "doc_number", "10/2023/ND-CP",
+                    "doc_uri", "vn/nd/2023/10-2023-nd-cp",
+                    "effectiveness_status", "effective",
+                    "drift_alert", false
+                )));
+                return MockResponse.json(200, detail);
+            }
             return MockResponse.json(404, Map.of("code", LawConstants.ERR_NOT_FOUND));
         };
 
@@ -777,6 +820,18 @@ public final class SpringStarterTestRunner {
             assertEquals("HOLD_UNVERIFIED_SOURCE", badUrl.decision(), "Expected HOLD_UNVERIFIED_SOURCE");
             assertFalse(badUrl.sourceUrlVerified(), "http:// URL must not be verified");
             assertEquals(null, badUrl.sourceUrl(), "Unverified URL must be stripped");
+
+            // Empty legal_bases must fail closed (HOLD_NO_LEGAL_BASIS)
+            LegalComplianceGuard.ProcedureDriftAuditResult emptyBases = guard.auditProcedureLegalBasisDrift("4.000000", null);
+            assertFalse(emptyBases.allowed(), "Empty legal_bases must fail closed");
+            assertEquals("HOLD_NO_LEGAL_BASIS", emptyBases.decision(), "Expected HOLD_NO_LEGAL_BASIS");
+            assertTrue(emptyBases.humanReviewRequired(), "Empty legal_bases must require human review");
+
+            // Fewer evaluated legal_bases than declared legal_basis_count must fail closed
+            LegalComplianceGuard.ProcedureDriftAuditResult mismatchedCount = guard.auditProcedureLegalBasisDrift("4.000001", null);
+            assertFalse(mismatchedCount.allowed(), "Mismatched legal_basis_count vs evaluated bases must fail closed");
+            assertEquals("HOLD_UNLINKED_LEGAL_BASIS", mismatchedCount.decision(), "Expected HOLD_UNLINKED_LEGAL_BASIS");
+            assertEquals(1, mismatchedCount.unlinkedLegalBasisCount(), "Expected 1 missing/unlinked legal basis");
 
             // Search sanitizes spoofed dichvucong.gov.vn.evil.com URL & aggregates drift
             LegalComplianceGuard.ProcedureSearchResult search = guard.searchProcedures(Map.of("q", "doanh nghiep", "level", "ministry"));
