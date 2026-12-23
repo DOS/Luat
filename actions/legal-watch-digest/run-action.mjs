@@ -7,11 +7,26 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 const ACTION_USER_AGENT = "dos-legal-watch-digest/0.19.0";
 const MAX_WATCHED_URIS = 100;
+const MAX_WATCHED_PROCEDURES = 100;
+const MAX_PROCEDURE_CODE_LENGTH = 200;
+const MAX_DVCQG_SOURCE_URL_LENGTH = 2048;
 const MAX_SUMMARY_ROWS = 100;
 const MAX_PRECEDENT_ROWS = 50;
 const IMPACT_WINDOW_DAYS = 30;
 const REQUEST_TIMEOUT_MS = 20_000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ASCII_CONTROL_RE = /[\x00-\x1f\x7f]/;
+const WHITESPACE_RE = /\s/;
+const PROCEDURE_CODE_OR_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+const VALID_PROCEDURE_DRIFT_SEVERITIES = new Set([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER =
+  "Informational compliance monitoring only; does not constitute formal legal or professional advice. Verify statutory texts and DVCQG administrative procedures against official government records and engage qualified legal counsel (human_review_required: true).";
 
 const ALLOWED_ANNOTATION_PROPS = new Set([
   "file",
@@ -326,8 +341,9 @@ export function isConsolidatedLegalDocRef(docUri, docNumber) {
 /**
  * Splits newline/comma-separated Canonical URIs and deduplicates while preserving order.
  */
-export function parseDocUrisInput(raw) {
+export function parseDocUrisInput(raw, { allowEmpty = false } = {}) {
   if (typeof raw !== "string" || raw.trim().length === 0) {
+    if (allowEmpty) return [];
     throw new Error("Input 'doc-uris' is required and must contain at least one Canonical URI.");
   }
   const tokens = raw
@@ -336,6 +352,7 @@ export function parseDocUrisInput(raw) {
     .filter((entry) => entry.length > 0);
 
   if (tokens.length === 0) {
+    if (allowEmpty) return [];
     throw new Error("Input 'doc-uris' is required and must contain at least one Canonical URI.");
   }
 
@@ -372,6 +389,218 @@ export function parseDocUrisInput(raw) {
   return parsedList;
 }
 
+/**
+ * Validates a DVCQG administrative procedure (TTHC) code (e.g. `1.002044`, `2.002043.H26`)
+ * or canonical slug (e.g. `2-002043-dang-ky-thanh-lap-cong-ty-co-phan`).
+ * Strictly allows 1..200 ASCII alphanumeric/dot/underscore/hyphen characters starting with an
+ * alphanumeric character, and rejects `..`, slashes, query/hash characters, whitespace, and
+ * ASCII control characters.
+ */
+export function isValidProcedureCodeOrSlug(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > MAX_PROCEDURE_CODE_LENGTH ||
+    trimmed.includes("..")
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Splits newline/comma-separated DVCQG procedure codes or slugs, deduplicates while preserving
+ * order, and strictly validates every entry before any HTTP calls are issued.
+ */
+export function parseProcedureCodesInput(raw, { allowEmpty = false } = {}) {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    if (allowEmpty) return [];
+    throw new Error(
+      "Input 'procedure-codes' must contain at least one DVCQG procedure code or slug."
+    );
+  }
+  const tokens = raw
+    .split(/[\r\n,]+/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+  if (tokens.length === 0) {
+    if (allowEmpty) return [];
+    throw new Error(
+      "Input 'procedure-codes' must contain at least one DVCQG procedure code or slug."
+    );
+  }
+
+  const unique = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    if (!seen.has(token)) {
+      seen.add(token);
+      unique.push(token);
+    }
+  }
+
+  if (unique.length > MAX_WATCHED_PROCEDURES) {
+    throw new Error(
+      `Input 'procedure-codes' exceeds maximum limit of ${MAX_WATCHED_PROCEDURES} unique procedure codes/slugs (got ${unique.length}).`
+    );
+  }
+
+  const invalidEntries = [];
+  for (const code of unique) {
+    if (!isValidProcedureCodeOrSlug(code)) {
+      invalidEntries.push(`"${code}"`);
+    }
+  }
+
+  if (invalidEntries.length > 0) {
+    throw new Error(
+      `Malformed DVCQG procedure code(s) or slug(s): ${invalidEntries.join("; ")} (expected 1..${MAX_PROCEDURE_CODE_LENGTH} ASCII [A-Za-z0-9._-] starting with alphanumeric, no "..").`
+    );
+  }
+
+  return unique;
+}
+
+/**
+ * Validates that a procedure source URL strictly targets the official Vietnam National
+ * Public Service Portal (`https://dichvucong.gov.vn/...`) with no embedded credentials,
+ * non-default port, whitespace, or ASCII control characters.
+ */
+export function isValidDvcqgSourceUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_DVCQG_SOURCE_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return false;
+  }
+  return parsed.toString().startsWith(DVCQG_SOURCE_URL_PREFIX);
+}
+
+/**
+ * Validates and normalizes a `GET /v1/law/procedures/{codeOrSlug}` response, enforcing
+ * the `https://dichvucong.gov.vn/` URL allowlist and canonical drift severity values.
+ */
+export function validateProcedureDetail(resp, requestedCodeOrSlug, fallbackAsOfDate = null) {
+  if (!resp || typeof resp !== "object" || Array.isArray(resp)) {
+    throw new Error(
+      `Invalid procedure detail response for "${requestedCodeOrSlug}": expected JSON object.`
+    );
+  }
+  const sourceUrl = typeof resp.source_url === "string" ? resp.source_url.trim() : "";
+  if (!isValidDvcqgSourceUrl(sourceUrl)) {
+    throw new Error(
+      `Invalid procedure source_url "${sourceUrl}" for "${requestedCodeOrSlug}": must be a canonical "${DVCQG_SOURCE_URL_PREFIX}" URL.`
+    );
+  }
+  if (!Array.isArray(resp.legal_bases)) {
+    throw new Error(
+      `Invalid procedure legal_bases for "${requestedCodeOrSlug}": expected array.`
+    );
+  }
+  if (typeof resp.has_drift_alert !== "boolean") {
+    throw new Error(
+      `Invalid procedure has_drift_alert for "${requestedCodeOrSlug}": expected boolean.`
+    );
+  }
+  const legalBases = resp.legal_bases;
+  const driftedLegalBases = [];
+  for (const lb of legalBases) {
+    if (!lb || typeof lb !== "object" || Array.isArray(lb)) {
+      throw new Error(
+        `Invalid legal_bases item for "${requestedCodeOrSlug}": expected JSON object.`
+      );
+    }
+    let driftSeverity = null;
+    if (
+      lb.drift_severity !== undefined &&
+      lb.drift_severity !== null &&
+      String(lb.drift_severity).trim() !== ""
+    ) {
+      const normalizedSeverity = String(lb.drift_severity).trim();
+      if (!VALID_PROCEDURE_DRIFT_SEVERITIES.has(normalizedSeverity)) {
+        throw new Error(
+          `Invalid procedure drift_severity "${normalizedSeverity}" for "${requestedCodeOrSlug}": expected one of expired, partially_repealed, amended, not_yet_effective.`
+        );
+      }
+      driftSeverity = normalizedSeverity;
+    }
+    const isDrifted =
+      Boolean(lb.drift_alert) || Boolean(lb.is_partially_repealed) || driftSeverity !== null;
+    if (isDrifted) {
+      driftedLegalBases.push({
+        doc_number: typeof lb.doc_number === "string" ? lb.doc_number : "",
+        title: typeof lb.title === "string" ? lb.title : "",
+        doc_uri: typeof lb.doc_uri === "string" ? lb.doc_uri : null,
+        effectiveness_status:
+          typeof lb.effectiveness_status === "string" ? lb.effectiveness_status : null,
+        is_partially_repealed: Boolean(lb.is_partially_repealed),
+        drift_alert: Boolean(lb.drift_alert),
+        drift_severity: driftSeverity,
+        drift_message: typeof lb.drift_message === "string" ? lb.drift_message : null,
+      });
+    }
+  }
+
+  const hasDriftAlert = Boolean(resp.has_drift_alert) || driftedLegalBases.length > 0;
+  const linkedCount =
+    typeof resp.linked_legal_basis_count === "number"
+      ? resp.linked_legal_basis_count
+      : legalBases.filter((b) => typeof b.doc_uri === "string" && b.doc_uri.trim().length > 0)
+          .length;
+
+  return {
+    code_or_slug: requestedCodeOrSlug,
+    procedure_code:
+      typeof resp.procedure_code === "string" && resp.procedure_code.trim()
+        ? resp.procedure_code.trim()
+        : requestedCodeOrSlug,
+    slug: typeof resp.slug === "string" ? resp.slug : "",
+    name: typeof resp.name === "string" ? resp.name : "",
+    state: typeof resp.state === "string" ? resp.state : "",
+    promulgating_agency_name:
+      typeof resp.promulgating_agency_name === "string"
+        ? resp.promulgating_agency_name
+        : null,
+    source_url: sourceUrl,
+    as_of_date:
+      typeof resp.as_of_date === "string" && resp.as_of_date.trim()
+        ? resp.as_of_date.trim()
+        : fallbackAsOfDate,
+    legal_basis_count:
+      typeof resp.legal_basis_count === "number" ? resp.legal_basis_count : legalBases.length,
+    linked_legal_basis_count: linkedCount,
+    has_drift_alert: hasDriftAlert,
+    drift_alerts_count: driftedLegalBases.length,
+    drifted_legal_bases: driftedLegalBases,
+    warnings: [],
+    error: null,
+  };
+}
+
 function getInputEnv(env, name) {
   const upperUnderscore = `INPUT_${name.toUpperCase().replace(/-/g, "_")}`;
   const upperHyphen = `INPUT_${name.toUpperCase()}`;
@@ -395,6 +624,7 @@ function parseBooleanInput(raw, defaultValue, inputName) {
  */
 export function parseActionInputs(env = process.env) {
   const docUrisRaw = getInputEnv(env, "doc-uris") ?? "";
+  const procedureCodesRaw = getInputEnv(env, "procedure-codes") ?? "";
   const asOfDate = (getInputEnv(env, "as-of-date") ?? "").trim();
   const includePrecedents = parseBooleanInput(
     getInputEnv(env, "include-precedents"),
@@ -420,7 +650,14 @@ export function parseActionInputs(env = process.env) {
     "require-live"
   );
 
-  const parsedUris = parseDocUrisInput(docUrisRaw);
+  const parsedUris = parseDocUrisInput(docUrisRaw, { allowEmpty: true });
+  const parsedProcedureCodes = parseProcedureCodesInput(procedureCodesRaw, { allowEmpty: true });
+
+  if (parsedUris.length === 0 && parsedProcedureCodes.length === 0) {
+    throw new Error(
+      "At least one of 'doc-uris' or 'procedure-codes' must be provided."
+    );
+  }
 
   if (asOfDate && !isValidIsoDate(asOfDate)) {
     throw new Error(`Invalid 'as-of-date': expected YYYY-MM-DD, got "${asOfDate}".`);
@@ -440,6 +677,7 @@ export function parseActionInputs(env = process.env) {
 
   return {
     parsedUris,
+    parsedProcedureCodes,
     asOfDate: asOfDate || undefined,
     includePrecedents,
     includeImpact,
@@ -645,97 +883,166 @@ export function renderStepSummary(report) {
       `- **Watch Window / Khung theo dõi:** \`${report.impact_window.date_a}\` → \`${report.impact_window.date_b}\``
     );
   }
-  lines.push(
-    `- **Watched / Theo dõi:** ${report.watched} | **Changed / Có thay đổi:** ${report.changed} | **Precedents / Án lệ:** ${report.precedents}`,
-    ""
-  );
+  const proceduresWatched = Number(report.procedures_watched ?? 0);
+  const procedureDrifts = Number(report.procedure_drifts ?? 0);
+  const statsParts = [
+    `**Watched / Theo dõi:** ${report.watched}`,
+    `**Changed / Có thay đổi:** ${report.changed}`,
+    `**Precedents / Án lệ:** ${report.precedents}`,
+  ];
+  if (proceduresWatched > 0) {
+    statsParts.push(
+      `**Procedures / TTHC:** ${proceduresWatched}`,
+      `**Procedure Drifts / Lệch căn cứ TTHC:** ${procedureDrifts}`
+    );
+  }
+  lines.push(`- ${statsParts.join(" | ")}`, "");
 
   if (report.fatal_error) {
     lines.push(`> **Error / Lỗi:** ${escapeMarkdownCell(report.fatal_error)}`, "");
   }
 
   const items = Array.isArray(report.items) ? report.items : [];
-  if (items.length === 0) {
-    lines.push("_No Canonical URIs processed / Không có Canonical URI nào được xử lý._", "");
+  const procedures = Array.isArray(report.procedures) ? report.procedures : [];
+  if (items.length === 0 && procedures.length === 0) {
+    lines.push(
+      "_No Canonical URIs or TTHC procedures processed / Không có Canonical URI hoặc TTHC nào được xử lý._",
+      ""
+    );
     return lines.join("\n");
   }
 
-  lines.push(
-    "| Canonical URI | Effectiveness / Hiệu lực | Impact & Operative Acts / Tác động & VB sửa đổi | VBHN Reference (Non-operative) / Tham chiếu VBHN | Precedents / Án lệ |"
-  );
-  lines.push("| --- | --- | --- | --- | --- |");
-
-  const displayed = items.slice(0, MAX_SUMMARY_ROWS);
-  for (const item of displayed) {
-    let effCell;
-    if (item.error) {
-      effCell = `**ERROR:** ${escapeMarkdownCell(item.error)}`;
-    } else if (isOffline) {
-      effCell = item.is_consolidated_ref ? "OFFLINE (VBHN ref)" : "OFFLINE_VALIDATED";
-    } else if (item.effectiveness) {
-      const recentEdges = item.effectiveness.recent_modifying_edges_count ?? 0;
-      const totalEdges = item.effectiveness.modifying_edges_count ?? 0;
-      const statusEscaped = escapeMarkdownCell(item.effectiveness.effectiveness_status);
-      if (recentEdges > 0) {
-        effCell = `**${statusEscaped}** (${recentEdges} recent / ${totalEdges} total edge(s))`;
-      } else if (totalEdges > 0) {
-        effCell = `**${statusEscaped}** (${totalEdges} historical edge(s))`;
-      } else {
-        effCell = `**${statusEscaped}**`;
-      }
-    } else {
-      effCell = "—";
-    }
-
-    let impactCell = "—";
-    let vbhnCell = "—";
-    if (item.impact) {
-      const basis = escapeMarkdownCell(item.impact.impact_basis ?? "unknown");
-      const level = escapeMarkdownCell(item.impact.impact_level ?? "unknown");
-      const opActs = (item.impact.operative_amending_acts ?? [])
-        .map((a) => escapeMarkdownCell(a.doc_number || a.doc_uri))
-        .filter(Boolean);
-      const parts = [`${level} (\`${basis}\`)`];
-      if (opActs.length > 0) {
-        parts.push(`Operative: ${opActs.join(", ")}`);
-      }
-      if (item.impact.impact_basis === "unmapped_text_change") {
-        parts.push("Review required / Cần rà soát");
-      }
-      impactCell = parts.join(" · ");
-
-      const refs = (item.impact.consolidated_reference_docs ?? [])
-        .map((r) => escapeMarkdownCell(r.doc_number || r.doc_uri))
-        .filter(Boolean);
-      if (refs.length > 0) {
-        vbhnCell = `${refs.join(", ")} (VBHN ref only)`;
-      }
-    } else if (item.is_consolidated_ref) {
-      vbhnCell = "VBHN reference URI";
-    }
-
-    const precList = Array.isArray(item.precedents) ? item.precedents : [];
-    const precCell = isOffline
-      ? "0 (offline)"
-      : precList.length > 0
-        ? escapeMarkdownCell(
-            precList
-              .slice(0, 3)
-              .map((p) => `${p.precedent_number || p.slug} (${p.status})`)
-              .join(", ") + (precList.length > 3 ? ` +${precList.length - 3}` : "")
-          )
-        : "0";
-
+  if (items.length > 0) {
     lines.push(
-      `| \`${escapeMarkdownCell(item.uri)}\` | ${effCell} | ${impactCell} | ${vbhnCell} | ${precCell} |`
+      "| Canonical URI | Effectiveness / Hiệu lực | Impact & Operative Acts / Tác động & VB sửa đổi | VBHN Reference (Non-operative) / Tham chiếu VBHN | Precedents / Án lệ |"
     );
+    lines.push("| --- | --- | --- | --- | --- |");
+
+    const displayed = items.slice(0, MAX_SUMMARY_ROWS);
+    for (const item of displayed) {
+      let effCell;
+      if (item.error) {
+        effCell = `**ERROR:** ${escapeMarkdownCell(item.error)}`;
+      } else if (isOffline) {
+        effCell = item.is_consolidated_ref ? "OFFLINE (VBHN ref)" : "OFFLINE_VALIDATED";
+      } else if (item.effectiveness) {
+        const recentEdges = item.effectiveness.recent_modifying_edges_count ?? 0;
+        const totalEdges = item.effectiveness.modifying_edges_count ?? 0;
+        const statusEscaped = escapeMarkdownCell(item.effectiveness.effectiveness_status);
+        if (recentEdges > 0) {
+          effCell = `**${statusEscaped}** (${recentEdges} recent / ${totalEdges} total edge(s))`;
+        } else if (totalEdges > 0) {
+          effCell = `**${statusEscaped}** (${totalEdges} historical edge(s))`;
+        } else {
+          effCell = `**${statusEscaped}**`;
+        }
+      } else {
+        effCell = "—";
+      }
+
+      let impactCell = "—";
+      let vbhnCell = "—";
+      if (item.impact) {
+        const basis = escapeMarkdownCell(item.impact.impact_basis ?? "unknown");
+        const level = escapeMarkdownCell(item.impact.impact_level ?? "unknown");
+        const opActs = (item.impact.operative_amending_acts ?? [])
+          .map((a) => escapeMarkdownCell(a.doc_number || a.doc_uri))
+          .filter(Boolean);
+        const parts = [`${level} (\`${basis}\`)`];
+        if (opActs.length > 0) {
+          parts.push(`Operative: ${opActs.join(", ")}`);
+        }
+        if (item.impact.impact_basis === "unmapped_text_change") {
+          parts.push("Review required / Cần rà soát");
+        }
+        impactCell = parts.join(" · ");
+
+        const refs = (item.impact.consolidated_reference_docs ?? [])
+          .map((r) => escapeMarkdownCell(r.doc_number || r.doc_uri))
+          .filter(Boolean);
+        if (refs.length > 0) {
+          vbhnCell = `${refs.join(", ")} (VBHN ref only)`;
+        }
+      } else if (item.is_consolidated_ref) {
+        vbhnCell = "VBHN reference URI";
+      }
+
+      const precList = Array.isArray(item.precedents) ? item.precedents : [];
+      const precCell = isOffline
+        ? "0 (offline)"
+        : precList.length > 0
+          ? escapeMarkdownCell(
+              precList
+                .slice(0, 3)
+                .map((p) => `${p.precedent_number || p.slug} (${p.status})`)
+                .join(", ") + (precList.length > 3 ? ` +${precList.length - 3}` : "")
+            )
+          : "0";
+
+      lines.push(
+        `| \`${escapeMarkdownCell(item.uri)}\` | ${effCell} | ${impactCell} | ${vbhnCell} | ${precCell} |`
+      );
+    }
+
+    if (items.length > MAX_SUMMARY_ROWS) {
+      lines.push(
+        "",
+        `_Showing first ${MAX_SUMMARY_ROWS} of ${items.length} watched URIs._`
+      );
+    }
   }
 
-  if (items.length > MAX_SUMMARY_ROWS) {
+  if (procedures.length > 0) {
     lines.push(
       "",
-      `_Showing first ${MAX_SUMMARY_ROWS} of ${items.length} watched URIs._`
+      "#### Administrative Procedures (TTHC) Legal-Basis Drift Audit / Kiểm tra Lệch Căn cứ Pháp lý TTHC",
+      "",
+      "| Procedure Code / Mã TTHC | Procedure Name / Tên TTHC | Drift Status / Trạng thái căn cứ | Drifted Legal Bases / Căn cứ pháp lý bị lệch | Official DVCQG Source / Nguồn DVCQG |",
+      "| --- | --- | --- | --- | --- |"
     );
+    const displayedProcs = procedures.slice(0, MAX_SUMMARY_ROWS);
+    for (const proc of displayedProcs) {
+      const codeLabel = escapeMarkdownCell(proc.procedure_code || proc.code_or_slug);
+      const nameCell = proc.name ? escapeMarkdownCell(proc.name) : "—";
+      let statusCell;
+      if (proc.error) {
+        statusCell = `**ERROR:** ${escapeMarkdownCell(proc.error)}`;
+      } else if (isOffline) {
+        statusCell = "OFFLINE_VALIDATED";
+      } else if (proc.has_drift_alert) {
+        statusCell = `**DRIFT ALERT** (${proc.drift_alerts_count} / ${proc.legal_basis_count} legal bases)`;
+      } else {
+        statusCell = `**OK** (${proc.linked_legal_basis_count}/${proc.legal_basis_count} linked)`;
+      }
+
+      const driftedList = Array.isArray(proc.drifted_legal_bases) ? proc.drifted_legal_bases : [];
+      const driftedCell = isOffline
+        ? "0 (offline)"
+        : driftedList.length > 0
+          ? escapeMarkdownCell(
+              driftedList
+                .slice(0, 3)
+                .map((b) => {
+                  const ref = b.doc_number || b.doc_uri || b.title || "unknown";
+                  const tag = b.drift_severity || b.effectiveness_status || "drift";
+                  return `${ref} (${tag})`;
+                })
+                .join(", ") + (driftedList.length > 3 ? ` +${driftedList.length - 3}` : "")
+            )
+          : "0";
+
+      const sourceCell = proc.source_url ? escapeMarkdownCell(proc.source_url) : "—";
+      lines.push(
+        `| \`${codeLabel}\` | ${nameCell} | ${statusCell} | ${driftedCell} | ${sourceCell} |`
+      );
+    }
+
+    if (procedures.length > MAX_SUMMARY_ROWS) {
+      lines.push(
+        "",
+        `_Showing first ${MAX_SUMMARY_ROWS} of ${procedures.length} watched TTHC procedures._`
+      );
+    }
   }
 
   // Render deduplicated precedents table if any were returned in live mode.
@@ -766,7 +1073,7 @@ export function renderStepSummary(report) {
 
   lines.push(
     "",
-    "> **Legal Notice / Lưu ý pháp lý:** Consolidated texts (`VBHN`, `consolidated_source_doc_*`) are administrative references only and never operative amending acts. Regulatory impact outputs require qualified human legal review (`human_review_required: true`). / *Văn bản hợp nhất (VBHN) chỉ mang tính tham chiếu, không có hiệu lực sửa đổi độc lập. Kết quả đánh giá tác động cần luật sư/chuyên gia pháp chế rà soát.*",
+    "> **Legal Notice & Disclaimer / Lưu ý pháp lý & Miễn trừ trách nhiệm:** This automated digest is for informational compliance monitoring only and does **not** constitute formal legal or professional advice. Consolidated texts (`VBHN`, `consolidated_source_doc_*`) are administrative references only and never operative amending acts. Regulatory impact and TTHC procedure legal-basis drift alerts must be verified against official government sources (`https://dichvucong.gov.vn/`, official gazettes) and reviewed by qualified legal counsel (`human_review_required: true`). / *Bản tin tự động này chỉ phục vụ theo dõi tuân thủ mang tính tham khảo và **không** phải là tư vấn pháp lý hay tư vấn chuyên môn chính thức. Văn bản hợp nhất (VBHN) chỉ mang tính tham chiếu, không có hiệu lực sửa đổi độc lập. Kết quả đánh giá tác động và cảnh báo lệch căn cứ pháp lý TTHC cần được đối chiếu trực tiếp với nguồn cơ quan nhà nước (`https://dichvucong.gov.vn/`) và do luật sư/chuyên gia pháp chế rà soát.*",
     ""
   );
   return lines.join("\n");
@@ -793,6 +1100,8 @@ export function writeGithubOutputs(outputFile, outputs) {
     `watched=${outputs.watched}`,
     `changed=${outputs.changed}`,
     `precedents=${outputs.precedents}`,
+    `procedures-watched=${outputs.proceduresWatched ?? 0}`,
+    `procedure-drifts=${outputs.procedureDrifts ?? 0}`,
     `report-json<<${delimiter}`,
     jsonPayload,
     delimiter,
@@ -842,9 +1151,13 @@ export async function runAction(options = {}) {
     watched: 0,
     changed: 0,
     precedents: 0,
+    procedures_watched: 0,
+    procedure_drifts: 0,
     errors: 0,
     human_review_required: true,
+    disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
     items: [],
+    procedures: [],
     fatal_error: null,
   };
 
@@ -861,12 +1174,21 @@ export async function runAction(options = {}) {
       report.fatal_error = msg;
       logOut(formatAnnotation("error", msg, { title: "Legal Watch Configuration Error" }));
       logErr(msg);
-      return { exitCode: 1, watched: 0, changed: 0, precedents: 0, report };
+      return {
+        exitCode: 1,
+        watched: 0,
+        changed: 0,
+        precedents: 0,
+        proceduresWatched: 0,
+        procedureDrifts: 0,
+        report,
+      };
     }
 
     const offline = !inputs.apiKey;
     report.mode = offline ? "offline" : "live";
     report.watched = inputs.parsedUris.length;
+    report.procedures_watched = inputs.parsedProcedureCodes.length;
 
     if (offline) {
       report.as_of_date = inputs.asOfDate ?? null;
@@ -888,15 +1210,47 @@ export async function runAction(options = {}) {
           error: null,
         };
       });
+      report.procedures = inputs.parsedProcedureCodes.map((codeOrSlug) => ({
+        code_or_slug: codeOrSlug,
+        procedure_code: null,
+        slug: null,
+        name: null,
+        state: null,
+        promulgating_agency_name: null,
+        source_url: null,
+        as_of_date: inputs.asOfDate ?? null,
+        legal_basis_count: 0,
+        linked_legal_basis_count: 0,
+        has_drift_alert: false,
+        drift_alerts_count: 0,
+        drifted_legal_bases: [],
+        warnings: [],
+        error: null,
+      }));
 
+      const validatedParts = [];
+      if (report.watched > 0) {
+        validatedParts.push(`${report.watched} Canonical ELI/AKN URI(s)`);
+      }
+      if (report.procedures_watched > 0) {
+        validatedParts.push(`${report.procedures_watched} DVCQG procedure code(s)/slug(s)`);
+      }
       logOut(
         formatAnnotation(
           "notice",
-          `Offline Legal Watch Digest validated ${report.watched} Canonical ELI/AKN URI(s). Provide api-key for live effectiveness, regulatory impact, and precedent checks.`,
+          `Offline Legal Watch Digest validated ${validatedParts.join(" and ")}. Provide api-key for live effectiveness, regulatory impact, precedent, and TTHC legal-basis drift checks.`,
           { title: "Legal Watch Digest (Offline)" }
         )
       );
-      return { exitCode: 0, watched: report.watched, changed: 0, precedents: 0, report };
+      return {
+        exitCode: 0,
+        watched: report.watched,
+        changed: 0,
+        precedents: 0,
+        proceduresWatched: report.procedures_watched,
+        procedureDrifts: 0,
+        report,
+      };
     }
 
     // Live mode
@@ -1160,12 +1514,82 @@ export async function runAction(options = {}) {
       }
     }
 
-    const exitCode = report.errors > 0 || (inputs.failOnChanges && report.changed > 0) ? 1 : 0;
+    // 4. GET /procedures/{codeOrSlug}?as_of_date=... (when procedure-codes provided)
+    for (const codeOrSlug of inputs.parsedProcedureCodes) {
+      try {
+        const procUrl = `${inputs.baseUrl}/procedures/${encodeURIComponent(codeOrSlug)}?as_of_date=${encodeURIComponent(effectiveDate)}`;
+        const procResp = await fetchJson({
+          url: procUrl,
+          method: "GET",
+          apiKey: inputs.apiKey,
+          fetchImpl,
+          secretList,
+        });
+
+        const validated = validateProcedureDetail(procResp, codeOrSlug, effectiveDate);
+        if (validated.has_drift_alert) {
+          report.procedure_drifts += 1;
+          const severities = Array.from(
+            new Set(
+              validated.drifted_legal_bases
+                .map((b) => b.drift_severity || b.effectiveness_status)
+                .filter(Boolean)
+            )
+          );
+          logOut(
+            formatAnnotation(
+              inputs.failOnChanges ? "error" : "warning",
+              `TTHC legal-basis drift detected for ${validated.procedure_code}${
+                validated.name ? ` (${validated.name})` : ""
+              }: ${validated.drift_alerts_count} drifted legal basis item(s)${
+                severities.length > 0 ? ` [${severities.join(", ")}]` : ""
+              }`,
+              { title: "Legal Watch TTHC Drift Alert" }
+            )
+          );
+        }
+        report.procedures.push(validated);
+      } catch (procErr) {
+        const safeErr = sanitizeSingleLineError(
+          procErr instanceof Error ? procErr.message : String(procErr),
+          secretList
+        );
+        report.errors += 1;
+        logOut(
+          formatAnnotation("error", `Failed to audit TTHC procedure ${codeOrSlug}: ${safeErr}`, {
+            title: "Legal Watch Procedure Error",
+          })
+        );
+        logErr(`Error auditing TTHC procedure ${codeOrSlug}: ${safeErr}`);
+        report.procedures.push({
+          code_or_slug: codeOrSlug,
+          procedure_code: null,
+          slug: null,
+          name: null,
+          state: null,
+          promulgating_agency_name: null,
+          source_url: null,
+          as_of_date: effectiveDate,
+          legal_basis_count: 0,
+          linked_legal_basis_count: 0,
+          has_drift_alert: false,
+          drift_alerts_count: 0,
+          drifted_legal_bases: [],
+          warnings: [],
+          error: safeErr,
+        });
+      }
+    }
+
+    const hasChangesOrDrifts = report.changed > 0 || report.procedure_drifts > 0;
+    const exitCode = report.errors > 0 || (inputs.failOnChanges && hasChangesOrDrifts) ? 1 : 0;
     return {
       exitCode,
       watched: report.watched,
       changed: report.changed,
       precedents: report.precedents,
+      proceduresWatched: report.procedures_watched,
+      procedureDrifts: report.procedure_drifts,
       report,
     };
   } catch (err) {
@@ -1181,6 +1605,8 @@ export async function runAction(options = {}) {
       watched: report.watched,
       changed: report.changed,
       precedents: report.precedents,
+      proceduresWatched: report.procedures_watched,
+      procedureDrifts: report.procedure_drifts,
       report,
     };
   } finally {
@@ -1190,6 +1616,8 @@ export async function runAction(options = {}) {
         watched: report.watched,
         changed: report.changed,
         precedents: report.precedents,
+        proceduresWatched: report.procedures_watched,
+        procedureDrifts: report.procedure_drifts,
         reportJson: safeReportJson,
       });
     } catch (err) {

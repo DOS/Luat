@@ -334,6 +334,199 @@ describe("actions/legal-watch-digest subprocess integration", () => {
       }
     );
   });
+
+  it("supports TTHC procedure-codes offline dry-run, live legal-basis drift audit, DVCQG URL allowlist, redirect blocking, and secret redaction", async () => {
+    // 1. Offline procedure-only dry-run
+    const offlineProc = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+      INPUT_PROCEDURE_CODES: "1.002044\n2.002043.H26\n1.002044",
+      INPUT_AS_OF_DATE: "2026-07-15",
+      INPUT_SUMMARY: "true",
+      INPUT_REQUIRE_LIVE: "false",
+    });
+    assert.equal(offlineProc.status, 0);
+    assert.equal(offlineProc.outputs.watched, "0");
+    assert.equal(offlineProc.outputs["procedures-watched"], "2");
+    assert.equal(offlineProc.outputs["procedure-drifts"], "0");
+    assert.ok(offlineProc.summaryRaw.includes("1.002044"));
+    assert.ok(offlineProc.summaryRaw.includes("OFFLINE_VALIDATED"));
+    assert.ok(offlineProc.summaryRaw.includes("not** constitute formal legal or professional advice"));
+
+    // 2. Malformed procedure code rejected fail-closed
+    const badProc = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+      INPUT_PROCEDURE_CODES: "1.002044, ../evil",
+      INPUT_REQUIRE_LIVE: "false",
+    });
+    assert.equal(badProc.status, 1);
+
+    // 3. require-live=true without api-key fails closed on procedure-only mode
+    const requireLiveProc = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+      INPUT_PROCEDURE_CODES: "1.002044",
+      INPUT_REQUIRE_LIVE: "true",
+    });
+    assert.equal(requireLiveProc.status, 1);
+
+    // 4. Live loopback TTHC legal-basis drift audit + DVCQG URL allowlist + redirect guard + secret redaction
+    const apiKey = "dos_sk_tthc_secret_key_777";
+    await withLoopbackServer(
+      async (req, res) => {
+        const url = new URL(req.url, "http://127.0.0.1");
+        assert.equal(req.headers.authorization, `Bearer ${apiKey}`);
+
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.002044") {
+          assert.equal(url.searchParams.get("as_of_date"), "2026-07-15");
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.002044",
+              slug: "1-002044-dang-ky-thanh-lap-doanh-nghiep",
+              name: "Đăng ký thành lập doanh nghiệp",
+              state: "active",
+              promulgating_agency_name: "Bộ Tài chính",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+              as_of_date: "2026-07-15",
+              legal_basis_count: 2,
+              linked_legal_basis_count: 2,
+              has_drift_alert: true,
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  title: "Nghị định về đăng ký doanh nghiệp",
+                  doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                  effectiveness_status: "expired",
+                  is_partially_repealed: false,
+                  drift_alert: true,
+                  drift_severity: "expired",
+                  drift_message: `Expired basis leaking ${apiKey}`,
+                },
+                {
+                  doc_number: "59/2020/QH14",
+                  title: "Luật Doanh nghiệp",
+                  doc_uri: "vn/luat/2020/59-2020-qh14",
+                  effectiveness_status: "effective",
+                  is_partially_repealed: false,
+                  drift_alert: false,
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "2.002043",
+              slug: "2-002043-thu-tuc-sach",
+              name: "Thủ tục không lệch căn cứ",
+              state: "active",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              as_of_date: "2026-07-15",
+              legal_basis_count: 1,
+              linked_legal_basis_count: 1,
+              has_drift_alert: false,
+              legal_bases: [
+                {
+                  doc_number: "38/2019/QH14",
+                  title: "Luật Quản lý thuế",
+                  doc_uri: "vn/luat/2019/38-2019-qh14",
+                  effectiveness_status: "effective",
+                  is_partially_repealed: false,
+                  drift_alert: false,
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/9.999999") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "9.999999",
+              name: "Spoofed DVCQG URL",
+              source_url: "https://spoofed.example.com/tthc/9.999999",
+              has_drift_alert: false,
+              legal_bases: [],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/3.000302") {
+          res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data" });
+          res.end();
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      },
+      async (baseUrl) => {
+        // Live drift detected, fail-on-changes=false -> exit 0, drift surfaced, secret redacted
+        const warnRun = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+          INPUT_PROCEDURE_CODES: "1.002044\n2.002043",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_CHANGES: "false",
+          INPUT_SUMMARY: "true",
+        });
+        assert.equal(warnRun.status, 0);
+        assert.equal(warnRun.outputs.watched, "0");
+        assert.equal(warnRun.outputs["procedures-watched"], "2");
+        assert.equal(warnRun.outputs["procedure-drifts"], "1");
+        assert.ok(warnRun.summaryRaw.includes("DRIFT ALERT"));
+        assert.ok(warnRun.summaryRaw.includes("01/2021/NĐ-CP (expired)"));
+        assert.ok(warnRun.summaryRaw.includes("https://dichvucong.gov.vn/"));
+        assert.equal(warnRun.stdout.includes(apiKey), false);
+        assert.equal(warnRun.stderr.includes(apiKey), false);
+        assert.equal(warnRun.outputRaw.includes(apiKey), false);
+        assert.equal(warnRun.summaryRaw.includes(apiKey), false);
+
+        const parsedReport = JSON.parse(warnRun.outputs["report-json"]);
+        assert.equal(parsedReport.procedures_watched, 2);
+        assert.equal(parsedReport.procedure_drifts, 1);
+        assert.equal(parsedReport.human_review_required, true);
+        assert.ok(parsedReport.disclaimer.includes("not constitute formal legal or professional advice"));
+
+        // Live drift detected, fail-on-changes=true -> exit 1
+        const failDriftRun = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+          INPUT_PROCEDURE_CODES: "1.002044",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_CHANGES: "true",
+          INPUT_SUMMARY: "true",
+        });
+        assert.equal(failDriftRun.status, 1);
+        assert.equal(failDriftRun.outputs["procedure-drifts"], "1");
+
+        // Spoofed DVCQG source_url -> fail closed (exit 1)
+        const spoofedUrlRun = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+          INPUT_PROCEDURE_CODES: "9.999999",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_CHANGES: "false",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(spoofedUrlRun.status, 1);
+
+        // HTTP 302 redirect -> blocked by redirect: "error" (exit 1)
+        const redirectRun = await runActionSubprocess(LEGAL_WATCH_ACTION, {
+          INPUT_PROCEDURE_CODES: "3.000302",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_CHANGES: "false",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(redirectRun.status, 1);
+        assert.equal(redirectRun.stdout.includes(apiKey), false);
+        assert.equal(redirectRun.stderr.includes(apiKey), false);
+      }
+    );
+  });
 });
 
 describe("actions/vendor-risk-gate subprocess integration", () => {
