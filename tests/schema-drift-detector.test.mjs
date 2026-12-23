@@ -248,7 +248,7 @@ test("Mode 1 (--internal): passes cleanly on the actual DOS/Luat repository", ()
   assert.equal(result.counts.openApiPaths, 34);
   assert.equal(result.counts.openApiOperations, 37);
   assert.equal(result.counts.mcpTools, 22);
-  assert.equal(result.counts.chatgptOperations, 10);
+  assert.equal(result.counts.chatgptOperations, 14);
   assert.equal(result.counts.lawErrorCodes, 13);
   assert.equal(result.counts.vietnamProvinceCodes, 64);
 
