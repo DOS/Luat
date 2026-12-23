@@ -323,6 +323,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Liquidated damages of 1% of the contract value per day of delay.",
       "A penalty of 20% of the deposit.",
       "Phạt vi phạm 20% giá trị đặt cọc.",
+      "Phạt vi phạm 5% nếu chậm dưới 7 ngày hoặc 20% nếu chậm trên 7 ngày.",
+      "A penalty of 5% if under 7 days late or 20% if over 7 days.",
+      "A penalty of twenty (20) percent of the contract value.",
+      "A penalty of 20 per cent applies to late delivery.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -377,6 +381,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên vi phạm chịu phạt vi phạm theo Điều 5, và Bên Mua thanh toán 50% giá trị hợp đồng.",
       "Phạt vi phạm 1% giá trị hợp đồng cho mỗi ngày chậm giao hàng, tổng mức phạt không vượt quá 8%.",
       "Liquidated damages of 1% of the contract value per day of delay, not exceeding 8%.",
+      "Phạt chậm giao hàng 0,05%/ngày, tổng số tiền phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "Phạt chậm giao hàng 0,05%/ngày, mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+      "Liquidated damages of 0.5% per day. The penalty shall not exceed 8%.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -739,6 +746,22 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["pdpa"] }
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach without undue delay and in no event later than 72 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Subscription shall automatically renew unless Customer gives ninety (90) days' prior written notice or at least thirty (30) days prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
       false
     );
     assert.equal(

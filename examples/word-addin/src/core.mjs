@@ -1867,7 +1867,7 @@ const INLINE_CAP_BEFORE_PCT_RE =
   /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
 
 const AGGREGATE_CAP_SUB_RE =
-  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|tong\s+(?:muc|tien)?\s*phat)\b/i;
+  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
 
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider)\s+(?:thanh\s+toan|tra|hoan\s+tra|pay|pays|shall\s+pay|refund|shall\s+refund)\b/i;
@@ -1982,8 +1982,12 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
           /(?:[,;.]|\b(?:and|but|however|while|whereas|then|va|nhung|con|thi|tuy\s+nhien)\b)/i
         )
         .at(-1) ?? "";
+    const cleanedWide = wideSegment.replace(
+      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:later|more)\s+than\b/gi,
+      " "
+    );
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
-      if (findWordBoundedPhraseIndex(wideSegment, disclaimer) !== -1) {
+      if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
         return true;
       }
     }
@@ -2247,10 +2251,11 @@ function scanBoundPercentages(
     ? NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC
     : NON_PENALTY_PERCENT_CONTEXTS_FOLDED;
 
-  // Split into sub-clauses at conjunctions (`và`, `and`, `plus`, `đồng thời`), `;`, or non-decimal `,`
+  // Split into sub-clauses at conjunctions (`và`, `and`, `plus`, `đồng thời`), `;`, non-decimal `,`,
+  // or `or`/`hoặc` introducing a tiered percentage rate (e.g. `5% if ... or 20% if ...`).
   const subClauses = fullText
     .split(
-      /(?:(?<!\d),|,(?!\d)|;|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}]))/iu
+      /(?:(?<!\d),|,(?!\d)|;|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:or|hoặc|hoac)(?=\s+\d+(?:[.,]\d+)?\s*(?:%|percent|per\s+cent|phần\s+trăm|phan\s+tram)))/iu
     )
     .map((s) => s.trim())
     .filter(Boolean);
@@ -2324,6 +2329,9 @@ function scanBoundPercentages(
         }
         const numStr = sub.slice(start, i).replace(",", ".");
         let afterNum = i;
+        if (afterNum < sub.length && sub[afterNum] === ")") {
+          afterNum += 1;
+        }
         if (afterNum < sub.length && sub[afterNum] === " ") {
           afterNum += 1;
         }
@@ -2338,6 +2346,12 @@ function scanBoundPercentages(
         ) {
           matchedUnit = " percent";
           unitEnd = afterNum + 7;
+        } else if (
+          subFolded.startsWith("per cent", afterNum) &&
+          !isWordChar(subFolded[afterNum + 8])
+        ) {
+          matchedUnit = " per cent";
+          unitEnd = afterNum + 8;
         } else if (
           subFolded.startsWith("phan tram", afterNum) &&
           !isWordChar(subFolded[afterNum + 9])
