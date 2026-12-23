@@ -51,9 +51,9 @@ const PRECEDING_ARTICLE_LIST_HINT_RE =
 const TRAILING_PREFIX_SKIP_RE =
   /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|th[uủ][ \t]+t[uư][oớ]ng(?:[ \t]+ch[ií]nh[ \t]+ph[uủ])?|b[oộ][ \t]+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|t[aạ]i|[đd]i[eề]u|kho[aả]n|[đd]i[eể]m)(?![\p{L}\p{N}]))[^.,;(\n]){1,30})[ \t]*)?(?:quy[ \t]+[đd][iị]nh[ \t]+)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
 const TRAILING_NON_STATUTE_TARGET =
-  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th[oỏ]a[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|\\d{1,4}\\/)";
+  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
 const CONTRACT_OWN_CLAUSE_RE =
-  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th[oỏ]a[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)/giu;
+  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|h[đd](?![\p{L}\p{N}])|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)|(?:d[uư][oớ]i[ \t]+[đd][aâ]y|n[eê]u[ \t]+tr[eê]n|tr[eê]n[ \t]+[đd][aâ]y|n[aà]y)(?![\p{L}\p{N}]))/giu;
 const TRAILING_ARTICLE_BODY_RE = new RegExp(
   `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?![ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
@@ -80,7 +80,7 @@ const PREFIXED_TAX_TOKEN_GLOBAL_RE = new RegExp(`(?<!\\d)${PREFIXED_TAX_TOKEN_SR
 const BARE_TAX_CODE_GLOBAL_RE =
   /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/]|[ \t.]+\d)|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/]|[ \t.]+\d)|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
 const NON_TAX_CONTEXT_RE =
-  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|h[oó]a\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
+  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|h[oợ]p\s*[đd][oồ]ng|h[đd]|(?:h[oó]a|ho[aá])\s*[đd][oơ]n|phi[eế]u|s[oố]\s*ti[eề]n|gi[aá]\s*tr[iị])(?![\p{L}\p{N}])(?:\s*s[oố])?\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng(?:\s+[\p{L}&.-]{2,20})?|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
 const NON_TAX_SUFFIX_RE = /^(?:\/|[ \t]*(?:[đd][oồ]ng|vnd|usd|eur|%)(?![\p{L}\p{N}]))/iu;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
@@ -755,10 +755,12 @@ export function extractContractEntities(rawText) {
       rawMatch;
     const isVbhn = isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber);
 
-    // Fail-closed: inspect text before this match (without splitting on `;` or digit-dot-digit `.` like `Điều 5.2`).
+    // Fail-closed: inspect text before this match (without splitting on `;` or digit-dot-digit `.` like `Điều 5.2`),
+    // stripping contract own-clause references so `Theo Điều 8 của Hợp đồng này và Luật ...` does not false-flag.
     const rawBefore = text.slice(Math.max(0, match.index - 120), match.index);
-    const clauseBeforeMatch =
-      rawBefore.split(/(?:\n|\/|(?<!\d)\.(?!\d))/g).at(-1) ?? "";
+    const clauseBeforeMatch = (
+      rawBefore.split(/(?:\n|\/|(?<!\d)\.(?!\d))/g).at(-1) ?? ""
+    ).replace(CONTRACT_OWN_CLAUSE_RE, "");
     const articleUnresolved =
       hadUnparsedArticle ||
       (citedArticles.length === 1 &&
@@ -1251,6 +1253,9 @@ export function classifyCitationResult(
     return { severity: "danger", label: "INSUFFICIENT EVIDENCE" };
   }
   if (verdict === "supported" && payload.effective_on_date === true) {
+    if (payload.is_vbhn === true) {
+      return { severity: "warn", label: "VBHN REFERENCE ONLY" };
+    }
     if (articleUnresolved) {
       return { severity: "warn", label: "ARTICLE UNRESOLVED" };
     }

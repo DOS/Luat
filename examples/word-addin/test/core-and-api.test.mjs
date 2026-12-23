@@ -490,6 +490,10 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
       "Quyết định 123/QĐ-TTg của Thủ tướng Chính phủ, Điều 3.",
       "Luật 59/2020/QH14 quy định tại Điều 10.",
       "Điều 10 Luật Doanh nghiệp 2020, 01/2021/NĐ-CP.",
+      "Luật Thương mại 36/2005/QH11 và Điều 5 Thoả thuận này.",
+      "Luật Thương mại 36/2005/QH11 và Điều 8 dưới đây.",
+      "Theo Điều 8 của Hợp đồng này và Luật Thương mại 36/2005/QH11.",
+      "Hoá đơn số 0101234567; Tài khoản ngân hàng Vietcombank số: 1012345678.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
@@ -505,8 +509,12 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
         ["123/QĐ-TTG", "Điều 3", false],
         ["59/2020/QH14", "Điều 10", false],
         ["01/2021/NĐ-CP", null, true],
+        ["36/2005/QH11", null, false],
+        ["36/2005/QH11", null, false],
+        ["36/2005/QH11", null, false],
       ]
     );
+    assert.deepEqual(extracted.taxCodes, []);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {
@@ -668,6 +676,17 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
         effective_on_date: false,
       }),
       { severity: "danger", label: "EXPIRED" }
+    );
+    assert.deepEqual(
+      classifyCitationResult(
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          is_vbhn: true,
+        }
+      ),
+      { severity: "warn", label: "VBHN REFERENCE ONLY" }
     );
     assert.deepEqual(
       classifyCitationResult(
