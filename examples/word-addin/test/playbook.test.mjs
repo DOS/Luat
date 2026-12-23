@@ -2027,6 +2027,42 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
     );
+    // Comma-separated subjects between `liability`/`trách nhiệm` and `shall be unlimited`/`là không giới hạn` MUST still trigger
+    for (const commaSubjectUnlim of [
+      "Provider's liability for data breach, fraud or IP infringement shall be unlimited.",
+      "Vendor's liability, including for indirect damages, shall be unlimited.",
+      "Trách nhiệm của Bên B đối với vi phạm bảo mật, sở hữu trí tuệ là không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(commaSubjectUnlim, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited liability trigger with commas in subject: ${commaSubjectUnlim}`
+      );
+    }
+    // Foreign court exclusive jurisdiction with enforcement in Vietnam courts MUST still flag enforceability risk
+    for (const vnEnforcementOnly of [
+      "The courts of Singapore shall have exclusive jurisdiction and any judgment may be enforced in the courts of Vietnam.",
+      "Tòa án Singapore có thẩm quyền độc quyền và bản án có thể được thi hành tại Tòa án Việt Nam.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(vnEnforcementOnly, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override"),
+        `Expected foreign-court trigger when VN courts only mentioned for enforcement: ${vnEnforcementOnly}`
+      );
+    }
+    // Bare `thông báo` mirrors bare English `notice` in Vietnamese auto-renewal opt-out
+    assert.equal(
+      evaluatePlaybook(
+        "Hợp đồng tự động gia hạn trừ khi một bên thông báo không gia hạn trước 30 ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

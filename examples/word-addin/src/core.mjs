@@ -2634,6 +2634,23 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   if (
     isSafeguard &&
     !allowExclusionSafeguard &&
+    matchLen > 0 &&
+    /(?:courts?\s+of\s+vietnam|vietnamese\s+courts?|toa\s+an\s+(?:viet\s+nam|co\s+tham\s+quyen\s+tai\s+viet\s+nam))/i.test(
+      foldVietnameseDiacritics(haystack.slice(matchIdx, matchIdx + matchLen))
+    ) &&
+    /\b(?:enforc(?:e|ed|ing|ement)|recogni[sz](?:e|ed|ing|tion)|execution|thi\s+hanh|cong\s+nhan)\b/i.test(
+      foldVietnameseDiacritics(
+        haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
+      )
+        .split(/(?:[,;.]|\b(?:and|but|however|va|nhung)\b)/i)
+        .at(-1) ?? ""
+    )
+  ) {
+    return true;
+  }
+  if (
+    isSafeguard &&
+    !allowExclusionSafeguard &&
     (/\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
       cleanedSegment
     ) ||
@@ -3455,13 +3472,12 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         hitIndices.push(matchedIdx);
       }
       // For party-scoped subject-predicate trigger groups (e.g. `liability` ... `is unlimited`),
-      // require the subject noun to precede the predicate with no comma between them so
-      // `authorized users is unlimited, subject to the limitation of liability` cannot false-trigger.
+      // require the subject noun to precede the predicate so `authorized users is unlimited,
+      // subject to the limitation of liability` cannot false-trigger while allowing commas inside lists.
       if (
         rule.match.party_scoped_safeguard === true &&
         hitIndices.length === 2 &&
-        (hitIndices[0] >= hitIndices[1] ||
-          scope.normalized.slice(hitIndices[0], hitIndices[1]).includes(","))
+        hitIndices[0] >= hitIndices[1]
       ) {
         return null;
       }

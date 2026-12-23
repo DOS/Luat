@@ -328,7 +328,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           [
             "written notice",
             "notice",
-            "thông báo bằng văn bản"
+            "thông báo bằng văn bản",
+            "thông báo"
           ],
           [
             "non-renewal",
