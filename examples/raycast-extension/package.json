@@ -50,6 +50,13 @@
       "subtitle": "DOS Legal",
       "description": "Detect 8-digit Vietnam HS codes, inspect MFN/FTA/VAT/SCT tariff schedules, and estimate landed import duties (GET /v1/law/hs-codes & POST /hs-codes/calculate).",
       "mode": "view"
+    },
+    {
+      "name": "lookup-procedure",
+      "title": "Lookup Administrative Procedure (TTHC)",
+      "subtitle": "DOS Legal",
+      "description": "Detect DVCQG procedure codes, inspect TTHC dossier checklists, fees, steps, and point-in-time legal-basis drift alerts (GET /v1/law/procedures).",
+      "mode": "view"
     }
   ],
   "preferences": [

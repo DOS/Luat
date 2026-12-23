@@ -52,6 +52,10 @@
       {
         "command": "dosLaw.lookupHsTariff",
         "title": "DOS Law: Lookup Vietnam HS Code & FTA Tariff"
+      },
+      {
+        "command": "dosLaw.lookupProcedure",
+        "title": "DOS Law: Lookup Administrative Procedure (TTHC)"
       }
     ],
     "configuration": {

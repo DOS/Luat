@@ -12,9 +12,12 @@
 import {
   classifyRiskGate,
   detectHsCode8,
+  detectProcedureCode,
   detectSelectionIntent,
+  isProcedureSlug,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
+  isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
   normalizeHsCodeInput,
@@ -63,6 +66,11 @@ export const CONTEXT_MENU_ITEMS = Object.freeze([
   Object.freeze({
     id: "dos-law-hs",
     title: "Luat.app: Tra cứu Mã HS & Thuế FTA",
+    contexts: Object.freeze(["selection"]),
+  }),
+  Object.freeze({
+    id: "dos-law-procedure",
+    title: "Luat.app: Tra cứu Thủ tục hành chính (TTHC)",
     contexts: Object.freeze(["selection"]),
   }),
 ]);
@@ -248,6 +256,12 @@ async function performDefaultLookup({
   exchangeRateVnd,
   vatRatePct,
   sctRatePct,
+  level,
+  agencyCode,
+  category,
+  fullProcess,
+  page,
+  pageSize,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
@@ -347,6 +361,47 @@ async function performDefaultLookup({
       q: query,
       regime,
       asOf: effectiveAsOf,
+    });
+  }
+
+  const isProcedure =
+    mode === "dos-law-procedure" ||
+    effectiveTab === "procedure" ||
+    effectiveAction === "procedure" ||
+    effectiveAction === "procedure_search" ||
+    effectiveAction === "procedure_detail" ||
+    (mode === "dos-law-auto" && !effectiveTab && !effectiveAction && detected.intent === "procedure");
+
+  if (isProcedure) {
+    const detectedProcCode = detectProcedureCode(query);
+    const lowerTrimmed = query.trim().toLowerCase();
+    const detectedSlug = isProcedureSlug(lowerTrimmed) ? lowerTrimmed : null;
+    const detailCandidate =
+      detectedProcCode ??
+      detectedSlug ??
+      (effectiveAction === "procedure_detail" && isValidProcedureCodeOrSlug(query)
+        ? query.trim()
+        : null);
+
+    if (effectiveAction === "procedure_detail" || (effectiveAction !== "procedure_search" && detailCandidate)) {
+      if (!detailCandidate) {
+        throw new Error(
+          `Invalid procedure codeOrSlug "${query}": expected a DVCQG code (e.g. 2.002057) or canonical slug.`,
+        );
+      }
+      return await client.getProcedureDetail(detailCandidate, {
+        asOfDate,
+      });
+    }
+
+    return await client.searchProcedures({
+      q: query,
+      level,
+      agencyCode,
+      category,
+      fullProcess,
+      page,
+      pageSize,
     });
   }
 
@@ -711,6 +766,27 @@ export function registerServiceWorker(chromeApi, deps = {}) {
               ? message.sctRatePct
               : typeof message.sct_rate_pct === "number"
                 ? message.sct_rate_pct
+                : undefined,
+          level: typeof message.level === "string" ? message.level : undefined,
+          agencyCode:
+            typeof message.agencyCode === "string"
+              ? message.agencyCode
+              : typeof message.agency_code === "string"
+                ? message.agency_code
+                : undefined,
+          category: typeof message.category === "string" ? message.category : undefined,
+          fullProcess:
+            typeof message.fullProcess === "boolean"
+              ? message.fullProcess
+              : typeof message.full_process === "boolean"
+                ? message.full_process
+                : undefined,
+          page: typeof message.page === "number" ? message.page : undefined,
+          pageSize:
+            typeof message.pageSize === "number"
+              ? message.pageSize
+              : typeof message.page_size === "number"
+                ? message.page_size
                 : undefined,
           citedDocNumber:
             typeof message.citedDocNumber === "string"

@@ -165,12 +165,16 @@ describe("Wave v0.18.0 IDE/Desktop & OpenTelemetry Starters hygiene & security p
     assert.equal(vscodePkg.devDependencies, undefined, "vscode-extension must have zero devDependencies");
     assert.ok(
       Array.isArray(vscodePkg.contributes?.commands) &&
-        vscodePkg.contributes.commands.length === 5,
-      "vscode-extension must declare 5 contributed commands"
+        vscodePkg.contributes.commands.length === 6,
+      "vscode-extension must declare 6 contributed commands"
     );
     assert.ok(
       vscodePkg.contributes.commands.some((c) => c.command === "dosLaw.lookupHsTariff"),
       "vscode-extension must declare dosLaw.lookupHsTariff"
+    );
+    assert.ok(
+      vscodePkg.contributes.commands.some((c) => c.command === "dosLaw.lookupProcedure"),
+      "vscode-extension must declare dosLaw.lookupProcedure"
     );
     const vscodeBaseUrlProp =
       vscodePkg.contributes?.configuration?.properties?.["dosLaw.baseUrl"];
@@ -187,12 +191,16 @@ describe("Wave v0.18.0 IDE/Desktop & OpenTelemetry Starters hygiene & security p
     assert.equal(raycastPkg.dependencies, undefined, "raycast-extension must have zero runtime dependencies");
     assert.equal(raycastPkg.devDependencies, undefined, "raycast-extension must have zero devDependencies");
     assert.ok(
-      Array.isArray(raycastPkg.commands) && raycastPkg.commands.length === 5,
-      "raycast-extension must declare 5 commands"
+      Array.isArray(raycastPkg.commands) && raycastPkg.commands.length === 6,
+      "raycast-extension must declare 6 commands"
     );
     assert.ok(
       raycastPkg.commands.some((c) => c.name === "lookup-hs-tariff"),
       "raycast-extension must declare lookup-hs-tariff"
+    );
+    assert.ok(
+      raycastPkg.commands.some((c) => c.name === "lookup-procedure"),
+      "raycast-extension must declare lookup-procedure"
     );
     const apiKeyPref = (raycastPkg.preferences ?? []).find((p) => p.name === "dosApiKey");
     assert.equal(apiKeyPref?.type, "password");

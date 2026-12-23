@@ -13,6 +13,7 @@ Instant macOS & Windows desktop lookup for Vietnamese laws, Supreme People's Cou
 | `check-vendor-risk` | `POST /v1/law/risk/lookup`, `POST /v1/law/risk/invoice-check` | Verify Vietnamese MST (`10`, `10-3`) or `12`-digit CCCD taxpayer status & point-in-time e-invoice risk with fail-closed `HOLD` on `HIGH`/`CRITICAL` risk |
 | `verify-citation` | `POST /v1/law/citations/verify` | Anti-hallucination verification of legal claims against primary statutory text and effectiveness status |
 | `lookup-hs-tariff` | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Detect 8-digit Vietnam HS codes, inspect MFN/FTA/VAT/SCT tariff rates, and estimate landed import duties with bilingual non-tax/non-legal disclaimers |
+| `lookup-procedure` | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Detect DVCQG procedure codes (e.g. `2.002057`, `1.004628`), inspect TTHC dossier checklists, fees, steps, legal-basis drift alerts, and verified `https://dichvucong.gov.vn/` links |
 
 ## Security & Fail-Closed Design
 
@@ -32,7 +33,7 @@ Instant macOS & Windows desktop lookup for Vietnamese laws, Supreme People's Cou
 node --test examples/raycast-extension/test/raycast.test.mjs
 ```
 
-The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and exercises all 5 commands, MST/CCCD & 8-digit HS code validation, fail-closed `HOLD` & `insufficient_evidence` refusal, SSRF & redirect protection, official `anle.toaan.gov.vn` URL filtering, and secret redaction.
+The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and exercises all 6 commands, MST/CCCD, 8-digit HS code & DVCQG procedure code validation, fail-closed `HOLD` & `insufficient_evidence` refusal, SSRF & redirect protection, official `anle.toaan.gov.vn` & `dichvucong.gov.vn` URL filtering, and secret redaction.
 
 ## Run in Raycast (`ray develop`)
 
@@ -42,12 +43,13 @@ The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and
    npm install @raycast/api
    ```
 3. Add a 512×512 PNG extension icon at `assets/command-icon.png` (required by Raycast's manifest `"icon": "command-icon.png"`).
-4. Rename `src/commands.tsx.example` to `src/commands.tsx` and add five 1-line command entrypoints matching `package.json`:
+4. Rename `src/commands.tsx.example` to `src/commands.tsx` and add six 1-line command entrypoints matching `package.json`:
    - `src/search-laws.tsx` → `export { SearchLawsCommand as default } from "./commands";`
    - `src/search-precedents.tsx` → `export { SearchPrecedentsCommand as default } from "./commands";`
    - `src/check-vendor-risk.tsx` → `export { CheckVendorRiskCommand as default } from "./commands";`
    - `src/verify-citation.tsx` → `export { VerifyCitationCommand as default } from "./commands";`
    - `src/lookup-hs-tariff.tsx` → `export { LookupHsTariffCommand as default } from "./commands";`
+   - `src/lookup-procedure.tsx` → `export { LookupProcedureCommand as default } from "./commands";`
 4. Start Raycast dev mode:
    ```bash
    npx ray develop

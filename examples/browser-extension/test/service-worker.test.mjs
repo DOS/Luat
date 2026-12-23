@@ -252,7 +252,7 @@ describe("service-worker.mjs — static MV3 hygiene", () => {
 });
 
 describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
-  it("onInstalled sets openPanelOnActionClick: true and registers 6 selection context menus", async () => {
+  it("onInstalled sets openPanelOnActionClick: true and registers 7 selection context menus", async () => {
     const { chromeApi, listeners, calls } = createMockChrome();
     registerServiceWorker(chromeApi);
 
@@ -261,7 +261,7 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
 
     assert.deepEqual(calls.setPanelBehavior, [{ openPanelOnActionClick: true }]);
     assert.equal(calls.contextMenusRemoveAll, 1);
-    assert.equal(calls.contextMenusCreate.length, 6);
+    assert.equal(calls.contextMenusCreate.length, 7);
     assert.deepEqual(
       calls.contextMenusCreate.map((m) => m.id),
       CONTEXT_MENU_ITEMS.map((m) => m.id),
@@ -731,5 +731,77 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(calcHs.response.data.landed_cost_vnd, 110000000);
     assert.equal(fetchCalls[1].url, "https://api.dos.ai/v1/law/hs-codes/calculate");
     assert.equal(fetchCalls[1].init.method, "POST");
+  });
+
+  it("auto-routes DVCQG procedure codes and keyword searches over MV3 messaging", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        if (url.includes("/procedures/2.002057")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-proc-detail" }),
+            async text() {
+              return JSON.stringify({
+                procedure_code: "2.002057",
+                name: "Đăng ký thành lập doanh nghiệp",
+                has_drift_alert: true,
+                source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+                legal_bases: [],
+              });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-proc-search" }),
+          async text() {
+            return JSON.stringify({
+              items: [
+                {
+                  procedure_code: "1.004628",
+                  name: "Đăng ký sử dụng hóa đơn điện tử",
+                  source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004628",
+                },
+              ],
+            });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_tthc_key",
+    });
+
+    const autoProc = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      query: "2.002057",
+      mode: "dos-law-auto",
+    });
+    assert.equal(autoProc.response.ok, true);
+    assert.equal(autoProc.response.data.procedure_code, "2.002057");
+    assert.equal(autoProc.response.data.has_drift_alert, true);
+    assert.equal(fetchCalls[0].url, "https://api.dos.ai/v1/law/procedures/2.002057");
+    assert.equal(fetchCalls[0].init.redirect, "error");
+
+    const searchProc = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      tab: "procedure",
+      action: "procedure",
+      query: "hóa đơn điện tử",
+      level: "ministry",
+    });
+    assert.equal(searchProc.response.ok, true);
+    assert.equal(searchProc.response.data.items.length, 1);
+    assert.ok(fetchCalls[1].url.startsWith("https://api.dos.ai/v1/law/procedures?"));
+    assert.ok(fetchCalls[1].url.includes("level=ministry"));
   });
 });

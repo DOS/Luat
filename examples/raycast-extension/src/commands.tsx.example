@@ -8,6 +8,7 @@
  *   - `src/check-vendor-risk.tsx` -> `export { CheckVendorRiskCommand as default } from "./commands";`
  *   - `src/verify-citation.tsx`   -> `export { VerifyCitationCommand as default } from "./commands";`
  *   - `src/lookup-hs-tariff.tsx`  -> `export { LookupHsTariffCommand as default } from "./commands";`
+ *   - `src/lookup-procedure.tsx`  -> `export { LookupProcedureCommand as default } from "./commands";`
  *
  * All API calls, SSRF guards, MST validation, secret redaction, and fail-closed
  * decision logic live in the zero-dependency `./core.mjs` module.
@@ -30,9 +31,11 @@ import {
   CASE_LAW_DOMAINS,
   DEFAULT_BASE_URL,
   HS_TARIFF_REGIMES,
+  PROCEDURE_LEVELS,
   checkVendorRiskCommand,
   getPrecedentDetailCommand,
   lookupHsTariffCommand,
+  lookupProcedureCommand,
   parsePlainPositiveNumber,
   redactSecrets,
   searchLawsCommand,
@@ -579,6 +582,95 @@ export function LookupHsTariffCommand() {
         placeholder="e.g., 25400"
       />
       <Form.TextField id="asOf" title="As-Of Date (Optional)" placeholder="YYYY-MM-DD" />
+    </Form>
+  );
+}
+
+/* ============================================================================
+ * 6. Lookup DVCQG Administrative Procedure (TTHC) (`lookup-procedure`)
+ * ============================================================================ */
+
+export function LookupProcedureCommand() {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [officialUrl, setOfficialUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  async function handleSubmit(values: {
+    query: string;
+    level?: string;
+    asOfDate?: string;
+  }) {
+    setIsLoading(true);
+    const prefs = readPrefs();
+    try {
+      const result = await lookupProcedureCommand(prefs, {
+        query: values.query,
+        level: values.level?.trim() || undefined,
+        as_of_date: values.asOfDate?.trim() || undefined,
+      });
+      setMarkdown(result.markdown);
+      setOfficialUrl(result.officialUrl ?? null);
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Procedure lookup failed",
+        message: redactSecrets(err instanceof Error ? err.message : String(err), [
+          prefs.dosApiKey,
+        ]),
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  if (markdown) {
+    return (
+      <Detail
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            <Action.CopyToClipboard title="Copy TTHC Report" content={markdown} />
+            {officialUrl ? (
+              <Action.OpenInBrowser title="Open on dichvucong.gov.vn" url={officialUrl} />
+            ) : null}
+            <Action
+              title="Lookup Another Procedure"
+              onAction={() => {
+                setMarkdown(null);
+                setOfficialUrl(null);
+              }}
+            />
+          </ActionPanel>
+        }
+      />
+    );
+  }
+
+  return (
+    <Form
+      isLoading={isLoading}
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Lookup Procedure (TTHC)" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField
+        id="query"
+        title="DVCQG Procedure Code or TTHC Keyword"
+        placeholder="e.g., 2.002057, 1.004628, or đăng ký doanh nghiệp"
+      />
+      <Form.Dropdown id="level" title="Implementation Level (Optional)" defaultValue="">
+        <Form.Dropdown.Item title="All Levels" value="" />
+        {PROCEDURE_LEVELS.map((lvl) => (
+          <Form.Dropdown.Item key={lvl} title={lvl} value={lvl} />
+        ))}
+      </Form.Dropdown>
+      <Form.TextField
+        id="asOfDate"
+        title="As-Of Date (Optional — code/slug detail only)"
+        placeholder="YYYY-MM-DD"
+      />
     </Form>
   );
 }

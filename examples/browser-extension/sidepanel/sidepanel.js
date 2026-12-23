@@ -14,9 +14,11 @@
 export const STORAGE_LOCALE_KEY = "dosLawLocale";
 export const PENDING_LOOKUP_KEY = "dosLawPendingLookup";
 
-export const TABS = Object.freeze(["citation", "precedent", "template", "risk", "hs"]);
+export const TABS = Object.freeze(["citation", "precedent", "template", "risk", "hs", "procedure"]);
 
 const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
+const OFFICIAL_DVCQG_HOST = "dichvucong.gov.vn";
+const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 const OFFICIAL_GOV_EXACT_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
 const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DOCX_DOWNLOAD_PATH_RE =
@@ -41,6 +43,7 @@ export const I18N = Object.freeze({
     tabTemplate: "Biểu mẫu .gov.vn",
     tabRisk: "Rủi ro MST & Hóa đơn",
     tabHs: "Mã HS & Thuế FTA",
+    tabProcedure: "Thủ tục TTHC",
     citationQueryLabel: "Trích dẫn, Canonical URI hoặc từ khóa",
     citationQueryPlaceholder: "Ví dụ: Điều 10 Luật Doanh nghiệp 2020 hoặc vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Chế độ",
@@ -134,6 +137,29 @@ export const I18N = Object.freeze({
     hsOfficialSourceLink: "Nguồn Nghị định chính thức (.gov.vn)",
     hsUsdFxRequired: "Vui lòng nhập tỷ giá USD/VND hợp lệ khi chọn tiền tệ USD.",
     hsInvalidNumber: "Trị giá CIF hoặc tỷ giá USD/VND không hợp lệ (chỉ nhập số dương, không dùng dấu phẩy/chấm phân cách hàng nghìn).",
+    procedureQueryLabel: "Mã thủ tục DVCQG hoặc từ khóa TTHC",
+    procedureQueryPlaceholder: "Ví dụ: 2.002057, 1.004628 hoặc đăng ký doanh nghiệp",
+    procedureLevelLabel: "Cấp thực hiện",
+    procedureLevelAll: "Tất cả cấp",
+    procedureLevelMinistry: "Cấp Bộ",
+    procedureLevelProvince: "Cấp Tỉnh",
+    procedureLevelWard: "Cấp Xã/Phường",
+    procedureAsOfDateLabel: "Ngày hiệu lực (tra theo mã/slug)",
+    submitProcedure: "Tra cứu Thủ tục hành chính (TTHC)",
+    procedureDisclaimerTitle: "Tuyên bố miễn trừ trách nhiệm (Không phải tư vấn pháp lý)",
+    procedureDisclaimerBody: "Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay dịch vụ hành chính công thay mặt cơ quan nhà nước. Luôn đối chiếu quyết định công bố TTHC hiện hành và nộp hồ sơ trực tiếp tại https://dichvucong.gov.vn/.",
+    procedureDriftAlertTitle: "CẢNH BÁO SAI LỆCH CĂN CỨ PHÁP LÝ (LEGAL-BASIS DRIFT)",
+    procedureDriftAlertBody: "Một hoặc nhiều văn bản căn cứ pháp lý của TTHC này đã hết hiệu lực, bị bãi bỏ một phần hoặc sửa đổi. Cần kiểm tra trước khi nộp hồ sơ.",
+    procedureDriftBadge: "Cảnh báo hiệu lực căn cứ",
+    procedureFullProcessBadge: "Trực tuyến toàn trình",
+    procedureOfflineOnlyBadge: "Chỉ nộp trực tiếp",
+    procedureAgencyPrefix: "Cơ quan: ",
+    procedureLegalBasesHeading: "Căn cứ pháp lý:",
+    procedureDossierHeading: "Thành phần hồ sơ:",
+    procedureMethodsHeading: "Cách thức thực hiện & Lệ phí:",
+    procedureStepsHeading: "Trình tự thực hiện:",
+    procedureOfficialLink: "Mở trên dichvucong.gov.vn (chính thức)",
+    procedureBlockedLink: "Liên kết không thuộc cổng chính thức https://dichvucong.gov.vn/ — đã chặn vì an toàn.",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -148,6 +174,7 @@ export const I18N = Object.freeze({
     tabTemplate: ".gov.vn Forms",
     tabRisk: "Tax ID & Invoice Risk",
     tabHs: "HS Code & FTA Tariff",
+    tabProcedure: "Procedures (TTHC)",
     citationQueryLabel: "Citation, Canonical URI, or keyword",
     citationQueryPlaceholder: "e.g. Article 10 Law on Enterprises 2020 or vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Mode",
@@ -241,6 +268,29 @@ export const I18N = Object.freeze({
     hsOfficialSourceLink: "Official Decree Source (.gov.vn)",
     hsUsdFxRequired: "Please enter a valid positive USD/VND exchange rate when currency is USD.",
     hsInvalidNumber: "Invalid CIF value or USD/VND exchange rate (enter a plain positive number without thousand separators).",
+    procedureQueryLabel: "DVCQG Procedure Code or TTHC keyword",
+    procedureQueryPlaceholder: "e.g. 2.002057, 1.004628, or enterprise registration",
+    procedureLevelLabel: "Implementation Level",
+    procedureLevelAll: "All levels",
+    procedureLevelMinistry: "Ministry",
+    procedureLevelProvince: "Province",
+    procedureLevelWard: "Ward / Commune",
+    procedureAsOfDateLabel: "As-of date (code/slug detail)",
+    submitProcedure: "Lookup Procedure (TTHC)",
+    procedureDisclaimerTitle: "Non-Legal / Non-Professional Advice Disclaimer",
+    procedureDisclaimerBody: "Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for informational reference only and do NOT constitute legal or professional advice. Always verify current promulgated procedure decisions and file directly on https://dichvucong.gov.vn/.",
+    procedureDriftAlertTitle: "LEGAL-BASIS DRIFT ALERT",
+    procedureDriftAlertBody: "One or more legal bases cited by this procedure are expired, partially repealed, or amended. Verify statutory currency before filing.",
+    procedureDriftBadge: "Legal-Basis Drift",
+    procedureFullProcessBadge: "Full-Process Online",
+    procedureOfflineOnlyBadge: "Offline Only",
+    procedureAgencyPrefix: "Agency: ",
+    procedureLegalBasesHeading: "Legal bases:",
+    procedureDossierHeading: "Dossier components:",
+    procedureMethodsHeading: "Submission methods & fees:",
+    procedureStepsHeading: "Execution steps:",
+    procedureOfficialLink: "Open on dichvucong.gov.vn (official)",
+    procedureBlockedLink: "Source URL is not on the official https://dichvucong.gov.vn/ portal — blocked for safety.",
   }),
 });
 
@@ -326,6 +376,21 @@ export function isOfficialPrecedentUrl(raw) {
   }
   const parsed = new URL(safe);
   return parsed.hostname.toLowerCase() === OFFICIAL_PRECEDENT_HOST;
+}
+
+/**
+ * Validates official DVCQG procedure URLs (`https://dichvucong.gov.vn/...`).
+ */
+export function sanitizeDvcqgSourceUrl(raw) {
+  const safe = sanitizeExternalHttpsUrl(raw);
+  if (!safe) {
+    return null;
+  }
+  const parsed = new URL(safe);
+  if (parsed.hostname.toLowerCase() !== OFFICIAL_DVCQG_HOST) {
+    return null;
+  }
+  return safe.startsWith(DVCQG_SOURCE_URL_PREFIX) ? safe : null;
 }
 
 /**
@@ -538,6 +603,15 @@ export function mapPendingLookupToTab(pending) {
   ) {
     return { tab: "hs", mode: "hs", query, invoiceDate: "" };
   }
+  if (
+    rawTab === "dos-law-procedure" ||
+    rawTab === "procedure" ||
+    rawTab === "procedures" ||
+    rawTab === "tthc" ||
+    rawTab === "dvcqg"
+  ) {
+    return { tab: "procedure", mode: "procedure", query, invoiceDate: "" };
+  }
   if (rawTab === "dos-law-auto" && query) {
     const collapsed = query.replace(/\s+/g, " ");
     if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(collapsed) || isValidCuratedTemplateId(collapsed)) {
@@ -565,6 +639,15 @@ export function mapPendingLookupToTab(pending) {
       if (!isCalendarDate) {
         return { tab: "hs", mode: "hs", query, invoiceDate: "" };
       }
+    }
+    if (
+      /^[1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4}$/i.test(collapsed) ||
+      /^(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?)?(?:tthc|th[uủ]\s{1,3}t[uụ]c(?:\s{1,3}h[aà]nh\s{1,3}ch[ií]nh)?|dvcqg)(?:\s{0,2}[:#-])?\s{1,3})[1-3]\.\d{6}(?:\.[A-Z0-9]{2,6}){0,4}$/i.test(
+        collapsed
+      ) ||
+      /^[1-3]-0\d{5}-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(collapsed)
+    ) {
+      return { tab: "procedure", mode: "procedure", query, invoiceDate: "" };
     }
     if (/\d{1,3}\/\d{4}\/AL$/i.test(collapsed) || /^an-le-[a-z0-9-]+$/i.test(collapsed)) {
       return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
@@ -1289,8 +1372,260 @@ function renderHsResults(doc, container, data, dict) {
   }
 }
 
+function renderProcedureDisclaimer(doc, dict) {
+  const box = createEl(doc, "div", "notice-box");
+  box.setAttribute("role", "note");
+  box.appendChild(createEl(doc, "p", "notice-title", dict.procedureDisclaimerTitle));
+  box.appendChild(createEl(doc, "p", "notice-body", dict.procedureDisclaimerBody));
+  return box;
+}
+
+function renderProcedureDriftBanner(doc, dict, driftedBases = []) {
+  const banner = createEl(doc, "div", "risk-banner risk-hold");
+  banner.setAttribute("role", "alert");
+  banner.appendChild(createEl(doc, "p", "risk-banner-decision", dict.procedureDriftAlertTitle));
+  banner.appendChild(createEl(doc, "p", "risk-banner-reason", dict.procedureDriftAlertBody));
+  if (driftedBases.length > 0) {
+    const list = createEl(doc, "ul", "meta-list");
+    for (const lb of driftedBases) {
+      const sev = lb.drift_severity ?? lb.effectiveness_status ?? "drift";
+      const parts = [
+        `[${String(sev).toUpperCase()}]`,
+        lb.doc_number || lb.raw_code || "",
+        lb.drift_message || lb.title || "",
+      ].filter(Boolean);
+      list.appendChild(createEl(doc, "li", "", redactDisplayText(parts.join(" — "))));
+    }
+    banner.appendChild(list);
+  }
+  return banner;
+}
+
+function appendDvcqgSourceLink(doc, card, rawUrl, dict) {
+  const verifiedLink = createSafeExternalLink(doc, {
+    url: rawUrl,
+    label: dict.procedureOfficialLink,
+    validator: sanitizeDvcqgSourceUrl,
+  });
+  if (verifiedLink) {
+    card.appendChild(verifiedLink);
+  } else if (rawUrl) {
+    card.appendChild(createEl(doc, "p", "muted-note", dict.procedureBlockedLink));
+  }
+}
+
+function renderProcedureResults(doc, container, data, dict) {
+  container.appendChild(renderProcedureDisclaimer(doc, dict));
+
+  if (!data || typeof data !== "object") {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.noResults));
+    return;
+  }
+
+  // Case 1: Single Procedure Detail response (GET /v1/law/procedures/{codeOrSlug})
+  if (
+    typeof data.procedure_code === "string" &&
+    (Array.isArray(data.legal_bases) ||
+      Array.isArray(data.execution_cases) ||
+      Array.isArray(data.execution_steps))
+  ) {
+    const legalBases = Array.isArray(data.legal_bases) ? data.legal_bases : [];
+    const driftedBases = legalBases.filter(
+      (lb) =>
+        lb &&
+        typeof lb === "object" &&
+        (lb.drift_alert === true ||
+          Boolean(lb.drift_severity) ||
+          lb.is_partially_repealed === true ||
+          lb.effectiveness_status === "expired")
+    );
+    if (data.has_drift_alert === true || driftedBases.length > 0) {
+      container.appendChild(renderProcedureDriftBanner(doc, dict, driftedBases));
+    }
+
+    const card = createEl(doc, "article", "result-card");
+    const code = String(data.procedure_code);
+    const name = String(data.name ?? "").trim();
+    card.appendChild(
+      createEl(doc, "h2", "card-title", redactDisplayText(name ? `${code} — ${name}` : code))
+    );
+
+    const badges = createEl(doc, "div", "badge-row");
+    badges.appendChild(createEl(doc, "span", "pill pill-mono", code));
+    if (data.is_full_process === true) {
+      badges.appendChild(createEl(doc, "span", "pill pill-ok", dict.procedureFullProcessBadge));
+    } else if (data.is_offline_only === true) {
+      badges.appendChild(createEl(doc, "span", "pill pill-warn", dict.procedureOfflineOnlyBadge));
+    }
+    if (data.has_drift_alert === true || driftedBases.length > 0) {
+      badges.appendChild(createEl(doc, "span", "pill pill-danger", dict.procedureDriftBadge));
+    }
+    if (data.as_of_date) {
+      badges.appendChild(createEl(doc, "span", "pill", String(data.as_of_date)));
+    }
+    card.appendChild(badges);
+
+    const agencyParts = [data.promulgating_agency_name, data.executing_agencies].filter(
+      (v) => typeof v === "string" && v.trim().length > 0
+    );
+    if (agencyParts.length > 0) {
+      card.appendChild(
+        createEl(
+          doc,
+          "p",
+          "card-summary",
+          redactDisplayText(`${dict.procedureAgencyPrefix}${agencyParts.join(" · ")}`)
+        )
+      );
+    }
+
+    const methods = Array.isArray(data.execution_methods) ? data.execution_methods : [];
+    if (methods.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.procedureMethodsHeading));
+      const mList = createEl(doc, "ul", "meta-list");
+      for (const method of methods) {
+        if (!method || typeof method !== "object") continue;
+        const timeText =
+          method.processing_time != null
+            ? `${method.processing_time} ${method.processing_time_unit ?? ""}`.trim()
+            : "";
+        const fees = Array.isArray(method.fees)
+          ? method.fees
+              .map((f) => {
+                if (!f || typeof f !== "object") return "";
+                const amt =
+                  typeof f.value === "number" && Number.isFinite(f.value)
+                    ? `${f.value.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${f.currency_name ?? "VND"}`
+                    : "";
+                return [f.type, amt, f.description].filter(Boolean).join(": ");
+              })
+              .filter(Boolean)
+          : [];
+        const line = [method.submission_method, timeText, fees.join("; ")].filter(Boolean).join(" · ");
+        if (line) {
+          mList.appendChild(createEl(doc, "li", "", redactDisplayText(line)));
+        }
+      }
+      if (mList.childNodes.length > 0) {
+        card.appendChild(mList);
+      }
+    }
+
+    const cases = Array.isArray(data.execution_cases) ? data.execution_cases : [];
+    if (cases.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.procedureDossierHeading));
+      for (const ec of cases) {
+        if (!ec || typeof ec !== "object") continue;
+        const comps = Array.isArray(ec.profile_components) ? ec.profile_components : [];
+        if (comps.length === 0) continue;
+        if (typeof ec.name === "string" && ec.name.trim()) {
+          card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(ec.name.trim())));
+        }
+        const cList = createEl(doc, "ul", "meta-list");
+        for (const comp of comps) {
+          if (!comp || typeof comp !== "object" || !comp.name) continue;
+          const qtyParts = [];
+          if (typeof comp.original_qty === "number") qtyParts.push(`bản chính: ${comp.original_qty}`);
+          if (typeof comp.copy_qty === "number") qtyParts.push(`bản sao: ${comp.copy_qty}`);
+          const qty = qtyParts.length > 0 ? ` (${qtyParts.join(", ")})` : "";
+          const reqTag = comp.required ? "[*]" : "[opt]";
+          cList.appendChild(createEl(doc, "li", "", redactDisplayText(`${reqTag} ${comp.name}${qty}`)));
+        }
+        if (cList.childNodes.length > 0) {
+          card.appendChild(cList);
+        }
+      }
+    }
+
+    const steps = Array.isArray(data.execution_steps) ? data.execution_steps : [];
+    if (steps.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.procedureStepsHeading));
+      const sList = createEl(doc, "ul", "meta-list");
+      for (const step of steps) {
+        if (!step || typeof step !== "object") continue;
+        const label = [
+          step.step_order != null ? `B${step.step_order}` : "",
+          step.name || "",
+          step.description || "",
+        ]
+          .filter(Boolean)
+          .join(": ");
+        if (label) {
+          sList.appendChild(createEl(doc, "li", "", redactDisplayText(label)));
+        }
+      }
+      if (sList.childNodes.length > 0) {
+        card.appendChild(sList);
+      }
+    }
+
+    if (legalBases.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.procedureLegalBasesHeading));
+      const lbList = createEl(doc, "ul", "meta-list");
+      for (const lb of legalBases) {
+        if (!lb || typeof lb !== "object") continue;
+        const driftTag = lb.drift_alert
+          ? ` [DRIFT: ${String(lb.drift_severity ?? lb.effectiveness_status ?? "alert").toUpperCase()}]`
+          : "";
+        const uriPart = lb.doc_uri ? ` (${lb.doc_uri})` : "";
+        const text = `${lb.doc_number || lb.raw_code || "Doc"} — ${lb.title || ""}${uriPart}${driftTag}`;
+        lbList.appendChild(createEl(doc, "li", "", redactDisplayText(text)));
+      }
+      card.appendChild(lbList);
+    }
+
+    appendDvcqgSourceLink(doc, card, data.source_url, dict);
+    container.appendChild(card);
+    return;
+  }
+
+  // Case 2: Search results list (GET /v1/law/procedures)
+  const items = extractItems(data);
+  if (items.length === 0) {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.noResults));
+    return;
+  }
+
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const card = createEl(doc, "article", "result-card");
+    const code = String(item.procedure_code ?? item.slug ?? "TTHC");
+    const name = String(item.name ?? "").trim();
+    card.appendChild(
+      createEl(doc, "h2", "card-title", redactDisplayText(name ? `${code} — ${name}` : code))
+    );
+
+    const badges = createEl(doc, "div", "badge-row");
+    badges.appendChild(createEl(doc, "span", "pill pill-mono", code));
+    if (item.is_full_process === true) {
+      badges.appendChild(createEl(doc, "span", "pill pill-ok", dict.procedureFullProcessBadge));
+    }
+    if (item.has_drift_alert === true) {
+      badges.appendChild(createEl(doc, "span", "pill pill-danger", dict.procedureDriftBadge));
+    }
+    card.appendChild(badges);
+
+    const agencyParts = [item.promulgating_agency_name, item.executing_agencies].filter(
+      (v) => typeof v === "string" && v.trim().length > 0
+    );
+    if (agencyParts.length > 0) {
+      card.appendChild(
+        createEl(
+          doc,
+          "p",
+          "card-summary",
+          redactDisplayText(`${dict.procedureAgencyPrefix}${agencyParts.join(" · ")}`)
+        )
+      );
+    }
+
+    appendDvcqgSourceLink(doc, card, item.source_url, dict);
+    container.appendChild(card);
+  }
+}
+
 /**
- * Pure DOM renderer for all 5 tabs (safe against XSS; testable in Node 22 with a mock Document).
+ * Pure DOM renderer for all 6 tabs (safe against XSS; testable in Node 22 with a mock Document).
  */
 export function renderResultsToContainer(doc, container, tab, response, locale = "vi") {
   const dict = getDict(locale);
@@ -1315,6 +1650,10 @@ export function renderResultsToContainer(doc, container, tab, response, locale =
 
   if (tab === "hs") {
     renderHsResults(doc, container, data, dict);
+    return;
+  }
+  if (tab === "procedure") {
+    renderProcedureResults(doc, container, data, dict);
     return;
   }
   if (tab === "precedent") {
@@ -1466,6 +1805,13 @@ async function initSidePanel() {
         action: "hs",
         query: mapped.query,
       });
+    } else if (mapped.tab === "procedure") {
+      const input = document.getElementById("input-procedure-query");
+      if (input) input.value = mapped.query;
+      await runLookup("procedure", {
+        action: "procedure",
+        query: mapped.query,
+      });
     }
   }
 
@@ -1610,6 +1956,27 @@ async function initSidePanel() {
         cifValue,
         currency: cifValue !== undefined ? currency : undefined,
         exchangeRateVnd,
+      });
+    });
+  }
+
+  const formProcedure = document.getElementById("form-procedure");
+  if (formProcedure) {
+    formProcedure.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const query = document.getElementById("input-procedure-query")?.value.trim() ?? "";
+      const level = document.getElementById("select-procedure-level")?.value.trim() ?? "";
+      const asOfDate = document.getElementById("input-procedure-date")?.value.trim() ?? "";
+      const dict = getDict(currentLocale);
+      if (!query) {
+        setStatus(dict.queryRequired, "error");
+        return;
+      }
+      await runLookup("procedure", {
+        action: "procedure",
+        query,
+        level: level || undefined,
+        asOfDate: asOfDate || undefined,
       });
     });
   }
