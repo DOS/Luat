@@ -51,19 +51,13 @@ final class LegalComplianceGuard
         'critical',
     ];
 
-    /**
-     * Point-in-time legal-basis effectiveness statuses that trigger fail-closed TTHC drift holds.
-     *
-     * @var list<string>
-     */
-    private const ADVERSE_EFFECTIVENESS_STATUSES = [
-        'expired',
-        'partially_expired',
-        'not_yet_effective',
-        'repealed',
-        'replaced',
-        'suspended',
-    ];
+    private static function isAdverseEffectivenessStatus(?string $status): bool
+    {
+        if ($status === null || trim($status) === '') {
+            return false;
+        }
+        return strtolower(trim($status)) !== 'effective';
+    }
 
     private DosLawClient $client;
 
@@ -655,29 +649,36 @@ final class LegalComplianceGuard
         $warnings = [];
         $effectiveRegime = $normalizedRegime ?? (is_string($response['best_fta_regime'] ?? null) ? $response['best_fta_regime'] : null);
         $isFta = $effectiveRegime !== null && Uri::isHsFtaRegime($effectiveRegime);
+        $requestedRegimeMatched = $normalizedRegime === null;
 
         $coForm = null;
-        if ($isFta) {
-            if (is_array($response['rates'] ?? null)) {
-                foreach ($response['rates'] as $rate) {
-                    if (!is_array($rate)) {
-                        continue;
-                    }
+        if (is_array($response['rates'] ?? null)) {
+            foreach ($response['rates'] as $rate) {
+                if (!is_array($rate)) {
+                    continue;
+                }
+                $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
+                if ($normalizedRegime !== null && $rateRegime !== '' && strcasecmp($normalizedRegime, $rateRegime) === 0) {
+                    $requestedRegimeMatched = true;
+                }
+                if ($isFta && $coForm === null) {
                     $rateCo = is_string($rate['co_form'] ?? null) ? trim($rate['co_form']) : '';
-                    $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
                     if ($rateCo !== '' && $rateRegime !== '' && strcasecmp($effectiveRegime, $rateRegime) === 0) {
                         $coForm = $rateCo;
-                        break;
                     }
                 }
             }
-            if ($coForm === null) {
-                $bestFtaRegime = is_string($response['best_fta_regime'] ?? null) ? trim($response['best_fta_regime']) : '';
-                $bestFtaCo = is_string($response['best_fta_co_form'] ?? null) ? trim($response['best_fta_co_form']) : '';
-                if ($bestFtaCo !== '' && $bestFtaRegime !== '' && strcasecmp($effectiveRegime, $bestFtaRegime) === 0) {
-                    $coForm = $bestFtaCo;
-                }
+        }
+        if ($isFta && $coForm === null) {
+            $bestFtaRegime = is_string($response['best_fta_regime'] ?? null) ? trim($response['best_fta_regime']) : '';
+            $bestFtaCo = is_string($response['best_fta_co_form'] ?? null) ? trim($response['best_fta_co_form']) : '';
+            if ($bestFtaCo !== '' && $bestFtaRegime !== '' && strcasecmp($effectiveRegime, $bestFtaRegime) === 0) {
+                $coForm = $bestFtaCo;
             }
+        }
+
+        if (!$requestedRegimeMatched) {
+            $warnings[] = "No statutory tariff rate row found for requested regime '{$normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.";
         }
 
         if ($isFta) {
@@ -688,7 +689,9 @@ final class LegalComplianceGuard
         $rawSourceUrl = is_string($response['source_url'] ?? null) ? $response['source_url'] : null;
         $sourceUrlVerified = Uri::isSafeHsSourceUrl($rawSourceUrl);
         $safeSourceUrl = $sourceUrlVerified ? $rawSourceUrl : null;
-        if ($rawSourceUrl !== null && trim($rawSourceUrl) !== '' && !$sourceUrlVerified) {
+        if ($rawSourceUrl === null || trim($rawSourceUrl) === '') {
+            $warnings[] = 'HS tariff response omitted source_url; verify directly with Vietnam Customs.';
+        } elseif (!$sourceUrlVerified) {
             $warnings[] = 'Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.';
         }
 
@@ -697,7 +700,14 @@ final class LegalComplianceGuard
             $warnings[] = 'HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.';
         }
 
-        $allowed = $sourceUrlVerified || ($rawSourceUrl === null || trim($rawSourceUrl) === '');
+        $sourceUrlOk = $sourceUrlVerified || ($rawSourceUrl === null || trim($rawSourceUrl) === '');
+        $allowed = $requestedRegimeMatched && $sourceUrlOk;
+        $error = null;
+        if (!$requestedRegimeMatched) {
+            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for requested regime.'];
+        } elseif (!$sourceUrlOk) {
+            $error = ['code' => 'UNSAFE_HS_SOURCE_URL', 'message' => 'Unsafe HS tariff source_url blocked.'];
+        }
 
         return [
             'allowed' => $allowed,
@@ -710,7 +720,7 @@ final class LegalComplianceGuard
             'source_url' => $safeSourceUrl,
             'source_url_verified' => $sourceUrlVerified,
             'warnings' => $warnings,
-            'error' => $allowed ? null : ['code' => 'UNSAFE_HS_SOURCE_URL', 'message' => 'Unsafe HS tariff source_url blocked.'],
+            'error' => $error,
             'raw' => $response,
         ];
     }
@@ -928,8 +938,7 @@ final class LegalComplianceGuard
                 $warnings[] = "TTHC legal basis '{$label}' references consolidated text (VBHN); cite operative statutory act.";
             }
 
-            $adverseStatus = $effectiveness !== null
-                && in_array(strtolower(trim($effectiveness)), self::ADVERSE_EFFECTIVENESS_STATUSES, true);
+            $adverseStatus = self::isAdverseEffectivenessStatus($effectiveness);
 
             if ($driftFlag || $severity !== '' || $partiallyRepealed || $adverseStatus) {
                 $resolvedSeverity = $severity !== ''

@@ -612,6 +612,20 @@ public final class SpringStarterTestRunner {
                 detail.put("source_doc_uri", "vn/vbhn/2024/01-vbhn-btc");
                 return MockResponse.json(200, detail);
             }
+            if ("GET".equals(req.method) && "/v1/law/hs-codes/84713020".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("code", "84713020");
+                detail.put("source_url", "https://customs.gov.vn/hs/84713020");
+                detail.put("rates", List.of(Map.of("regime", "MFN", "rate_pct", 0)));
+                return MockResponse.json(200, detail);
+            }
+            if ("GET".equals(req.method) && "/v1/law/hs-codes/84713090".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("code", "84713090");
+                detail.put("source_url", "https://customs.gov.vn/hs/84713090");
+                detail.put("rates", List.of());
+                return MockResponse.json(200, detail);
+            }
             return MockResponse.json(404, Map.of("code", LawConstants.ERR_NOT_FOUND));
         };
 
@@ -660,6 +674,15 @@ public final class SpringStarterTestRunner {
             assertFalse(mfnDetail.isFtaRegime(), "MFN must not be flagged as FTA");
             assertFalse(mfnDetail.ftaCoVerificationRequired(), "MFN must not require FTA C/O");
             assertEquals(null, mfnDetail.coForm(), "MFN must return null co_form");
+
+            // Explicit requested FTA regime with MFN-only or empty rates must fail closed
+            LegalComplianceGuard.HsTariffLookupResult mfnOnly = guard.auditHsTariff("84713020", "EVFTA", null);
+            assertFalse(mfnOnly.allowed(), "Requested EVFTA with only MFN rates must fail closed");
+            assertEquals("HS_REGIME_RATE_NOT_FOUND", mfnOnly.errorCode(), "Expected HS_REGIME_RATE_NOT_FOUND");
+
+            LegalComplianceGuard.HsTariffLookupResult emptyRates = guard.auditHsTariff("84713090", "EVFTA", null);
+            assertFalse(emptyRates.allowed(), "Requested EVFTA with empty rates[] must fail closed");
+            assertEquals("HS_REGIME_RATE_NOT_FOUND", emptyRates.errorCode(), "Expected HS_REGIME_RATE_NOT_FOUND");
 
             // Unsafe source_url + VBHN doc_uri must fail closed
             LegalComplianceGuard.HsTariffLookupResult unsafeDetail = guard.auditHsTariff("09012110", null, null);
@@ -777,6 +800,36 @@ public final class SpringStarterTestRunner {
                 )));
                 return MockResponse.json(200, detail);
             }
+            if ("GET".equals(req.method) && "/v1/law/procedures/4.000002".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("procedure_code", "4.000002");
+                detail.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000002");
+                detail.put("has_drift_alert", false);
+                detail.put("legal_basis_count", 1);
+                detail.put("linked_legal_basis_count", 1);
+                detail.put("legal_bases", List.of(Map.of(
+                    "doc_number", "10/2023/ND-CP",
+                    "doc_uri", "vn/nd/2023/10-2023-nd-cp",
+                    "effectiveness_status", "amended",
+                    "drift_alert", false
+                )));
+                return MockResponse.json(200, detail);
+            }
+            if ("GET".equals(req.method) && "/v1/law/procedures/4.000003".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("procedure_code", "4.000003");
+                detail.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000003");
+                detail.put("has_drift_alert", false);
+                detail.put("legal_basis_count", 1);
+                detail.put("linked_legal_basis_count", 1);
+                detail.put("legal_bases", List.of(Map.of(
+                    "doc_number", "10/2023/ND-CP",
+                    "doc_uri", "vn/nd/2023/10-2023-nd-cp",
+                    "effectiveness_status", "future_unknown_status",
+                    "drift_alert", false
+                )));
+                return MockResponse.json(200, detail);
+            }
             return MockResponse.json(404, Map.of("code", LawConstants.ERR_NOT_FOUND));
         };
 
@@ -832,6 +885,15 @@ public final class SpringStarterTestRunner {
             assertFalse(mismatchedCount.allowed(), "Mismatched legal_basis_count vs evaluated bases must fail closed");
             assertEquals("HOLD_UNLINKED_LEGAL_BASIS", mismatchedCount.decision(), "Expected HOLD_UNLINKED_LEGAL_BASIS");
             assertEquals(1, mismatchedCount.unlinkedLegalBasisCount(), "Expected 1 missing/unlinked legal basis");
+
+            // Non-"effective" statuses ("amended" or unknown) fail closed even when drift_alert=false
+            LegalComplianceGuard.ProcedureDriftAuditResult amendedBasis = guard.auditProcedureLegalBasisDrift("4.000002", null);
+            assertFalse(amendedBasis.allowed(), "Amended legal basis must fail closed even when drift_alert=false");
+            assertEquals("HOLD_DRIFT_DETECTED", amendedBasis.decision(), "Expected HOLD_DRIFT_DETECTED for amended status");
+
+            LegalComplianceGuard.ProcedureDriftAuditResult unknownStatus = guard.auditProcedureLegalBasisDrift("4.000003", null);
+            assertFalse(unknownStatus.allowed(), "Unrecognized effectiveness_status must fail closed");
+            assertEquals("HOLD_DRIFT_DETECTED", unknownStatus.decision(), "Expected HOLD_DRIFT_DETECTED for unknown status");
 
             // Search sanitizes spoofed dichvucong.gov.vn.evil.com URL & aggregates drift
             LegalComplianceGuard.ProcedureSearchResult search = guard.searchProcedures(Map.of("q", "doanh nghiep", "level", "ministry"));

@@ -21,14 +21,11 @@ use dos_law::{
 };
 
 const MODERN_EINVOICE_WINDOW_START: &str = "2022-07-01";
-const ADVERSE_EFFECTIVENESS_STATUSES: [&str; 6] = [
-    "expired",
-    "partially_expired",
-    "not_yet_effective",
-    "repealed",
-    "replaced",
-    "suspended",
-];
+
+fn is_adverse_effectiveness_status(status: &str) -> bool {
+    let trimmed = status.trim();
+    !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("effective")
+}
 
 /// Verdict produced by [`LegalComplianceService::audit_citation`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -821,34 +818,41 @@ impl LegalComplianceService {
         };
 
         let mut warnings = Vec::new();
+        let requested_regime = normalized_regime.clone();
         let effective_regime =
             normalized_regime.or_else(|| resp.get_str("best_fta_regime").map(ToString::to_string));
         let is_fta = effective_regime.as_deref().is_some_and(is_hs_fta_regime);
+        let mut requested_regime_matched = requested_regime.is_none();
 
         let mut co_form: Option<String> = None;
-        if is_fta {
-            if let Some(eff_reg) = effective_regime.as_deref() {
-                if let Some(rates) = resp.get_array("rates") {
-                    for rate in rates {
-                        if let Some(rco) = rate
-                            .get_str("co_form")
+        if let Some(rates) = resp.get_array("rates") {
+            for rate in rates {
+                let rate_regime = rate.get_str("regime").map(str::trim);
+                if let (Some(req_reg), Some(rreg)) = (requested_regime.as_deref(), rate_regime) {
+                    if rreg.eq_ignore_ascii_case(req_reg) {
+                        requested_regime_matched = true;
+                    }
+                }
+                if is_fta && co_form.is_none() {
+                    if let (Some(eff_reg), Some(rreg), Some(rco)) = (
+                        effective_regime.as_deref(),
+                        rate_regime,
+                        rate.get_str("co_form")
                             .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                        {
-                            if rate
-                                .get_str("regime")
-                                .is_some_and(|r| r.trim().eq_ignore_ascii_case(eff_reg))
-                            {
-                                co_form = Some(rco.to_string());
-                                break;
-                            }
+                            .filter(|s| !s.is_empty()),
+                    ) {
+                        if rreg.eq_ignore_ascii_case(eff_reg) {
+                            co_form = Some(rco.to_string());
                         }
                     }
                 }
-                if co_form.is_none()
-                    && resp
-                        .get_str("best_fta_regime")
-                        .is_some_and(|r| r.trim().eq_ignore_ascii_case(eff_reg))
+            }
+        }
+        if is_fta && co_form.is_none() {
+            if let Some(eff_reg) = effective_regime.as_deref() {
+                if resp
+                    .get_str("best_fta_regime")
+                    .is_some_and(|r| r.trim().eq_ignore_ascii_case(eff_reg))
                 {
                     co_form = resp
                         .get_str("best_fta_co_form")
@@ -857,6 +861,13 @@ impl LegalComplianceService {
                         .map(ToString::to_string);
                 }
             }
+        }
+
+        if !requested_regime_matched {
+            warnings.push(format!(
+                "No statutory tariff rate row found for requested regime '{}'; fail-closed hold requires direct verification with Vietnam Customs.",
+                requested_regime.as_deref().unwrap_or("")
+            ));
         }
 
         if is_fta {
@@ -877,7 +888,12 @@ impl LegalComplianceService {
         } else {
             None
         };
-        if raw_url.is_some_and(|u| !u.trim().is_empty()) && !source_url_verified {
+        if raw_url.map_or(true, |u| u.trim().is_empty()) {
+            warnings.push(
+                "HS tariff response omitted source_url; verify directly with Vietnam Customs."
+                    .to_string(),
+            );
+        } else if !source_url_verified {
             warnings.push(
                 "Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs."
                     .to_string(),
@@ -893,7 +909,15 @@ impl LegalComplianceService {
             }
         }
 
-        let allowed = source_url_verified || raw_url.map_or(true, |u| u.trim().is_empty());
+        let source_url_ok = source_url_verified || raw_url.map_or(true, |u| u.trim().is_empty());
+        let allowed = requested_regime_matched && source_url_ok;
+        let error_code = if !requested_regime_matched {
+            Some("HS_REGIME_RATE_NOT_FOUND".to_string())
+        } else if !source_url_ok {
+            Some("UNSAFE_HS_SOURCE_URL".to_string())
+        } else {
+            None
+        };
 
         Ok(HsTariffLookupAudit {
             allowed,
@@ -905,11 +929,7 @@ impl LegalComplianceService {
             source_url: safe_source_url,
             source_url_verified,
             warnings,
-            error_code: if allowed {
-                None
-            } else {
-                Some("UNSAFE_HS_SOURCE_URL".to_string())
-            },
+            error_code,
             raw: Some(resp),
         })
     }
@@ -1160,10 +1180,9 @@ impl LegalComplianceService {
                     ));
                 }
 
-                let adverse = effectiveness.as_deref().is_some_and(|st| {
-                    ADVERSE_EFFECTIVENESS_STATUSES
-                        .contains(&st.trim().to_ascii_lowercase().as_str())
-                });
+                let adverse = effectiveness
+                    .as_deref()
+                    .is_some_and(is_adverse_effectiveness_status);
 
                 if drift_flag || severity.is_some() || is_partially_repealed || adverse {
                     let resolved_severity = severity.unwrap_or_else(|| {

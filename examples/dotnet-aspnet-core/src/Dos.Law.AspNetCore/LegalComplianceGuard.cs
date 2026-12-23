@@ -174,15 +174,9 @@ public sealed record ProcedureDriftAuditDecision(
 /// </summary>
 public sealed class LegalComplianceGuard
 {
-    private static readonly HashSet<string> AdverseEffectivenessStatuses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "expired",
-        "partially_expired",
-        "not_yet_effective",
-        "repealed",
-        "replaced",
-        "suspended",
-    };
+    private static bool IsAdverseEffectivenessStatus(string? status) =>
+        !string.IsNullOrWhiteSpace(status) &&
+        !string.Equals(status.Trim(), "effective", StringComparison.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> ValidHsTariffRegimes = new(
         LawConstants.HsTariffRegimes,
@@ -690,26 +684,40 @@ public sealed class LegalComplianceGuard
             ? normalizedRegime
             : detail.BestFtaRegime;
         var isFta = CanonicalUri.IsHsFtaRegime(effectiveRegime);
+        var requestedRegimeMatched = string.IsNullOrWhiteSpace(normalizedRegime);
 
         string? coForm = null;
-        if (isFta && !string.IsNullOrWhiteSpace(effectiveRegime))
+        foreach (var rate in detail.Rates)
         {
-            foreach (var rate in detail.Rates)
+            if (!string.IsNullOrWhiteSpace(normalizedRegime) &&
+                string.Equals(rate.Regime?.Trim(), normalizedRegime, StringComparison.OrdinalIgnoreCase))
             {
-                if (!string.IsNullOrWhiteSpace(rate.CoForm) &&
-                    string.Equals(rate.Regime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
-                {
-                    coForm = rate.CoForm.Trim();
-                    break;
-                }
+                requestedRegimeMatched = true;
             }
 
-            if (string.IsNullOrWhiteSpace(coForm) &&
-                !string.IsNullOrWhiteSpace(detail.BestFtaCoForm) &&
-                string.Equals(detail.BestFtaRegime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
+            if (isFta &&
+                string.IsNullOrWhiteSpace(coForm) &&
+                !string.IsNullOrWhiteSpace(effectiveRegime) &&
+                !string.IsNullOrWhiteSpace(rate.CoForm) &&
+                string.Equals(rate.Regime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
             {
-                coForm = detail.BestFtaCoForm.Trim();
+                coForm = rate.CoForm.Trim();
             }
+        }
+
+        if (isFta &&
+            string.IsNullOrWhiteSpace(coForm) &&
+            !string.IsNullOrWhiteSpace(effectiveRegime) &&
+            !string.IsNullOrWhiteSpace(detail.BestFtaCoForm) &&
+            string.Equals(detail.BestFtaRegime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
+        {
+            coForm = detail.BestFtaCoForm.Trim();
+        }
+
+        if (!requestedRegimeMatched)
+        {
+            warnings.Add(
+                $"No statutory tariff rate row found for requested regime '{normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.");
         }
 
         if (isFta)
@@ -722,7 +730,11 @@ public sealed class LegalComplianceGuard
 
         var sourceUrlVerified = CanonicalUri.IsSafeHsSourceUrl(detail.SourceUrl);
         var safeSourceUrl = sourceUrlVerified ? detail.SourceUrl : null;
-        if (!string.IsNullOrWhiteSpace(detail.SourceUrl) && !sourceUrlVerified)
+        if (string.IsNullOrWhiteSpace(detail.SourceUrl))
+        {
+            warnings.Add("HS tariff response omitted source_url; verify directly with Vietnam Customs.");
+        }
+        else if (!sourceUrlVerified)
         {
             warnings.Add("Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.");
         }
@@ -733,7 +745,17 @@ public sealed class LegalComplianceGuard
             warnings.Add("HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.");
         }
 
-        var allowed = sourceUrlVerified || string.IsNullOrWhiteSpace(detail.SourceUrl);
+        var sourceUrlOk = sourceUrlVerified || string.IsNullOrWhiteSpace(detail.SourceUrl);
+        var allowed = requestedRegimeMatched && sourceUrlOk;
+        var errorCode = !requestedRegimeMatched
+            ? "HS_REGIME_RATE_NOT_FOUND"
+            : (sourceUrlOk ? null : "UNSAFE_HS_SOURCE_URL");
+        var reason = !requestedRegimeMatched
+            ? "hs_regime_rate_not_found"
+            : (!sourceUrlOk
+                ? "unsafe_hs_source_url"
+                : (sourceUrlVerified ? "hs_tariff_verified" : "hs_tariff_source_unverified"));
+
         return new HsTariffLookupDecision(
             Allowed: allowed,
             NormalizedHsCode: normalizedCode,
@@ -744,8 +766,8 @@ public sealed class LegalComplianceGuard
             SourceUrl: safeSourceUrl,
             SourceUrlVerified: sourceUrlVerified,
             Warnings: warnings.AsReadOnly(),
-            ErrorCode: allowed ? null : "UNSAFE_HS_SOURCE_URL",
-            Reason: allowed ? "hs_tariff_verified" : "unsafe_hs_source_url");
+            ErrorCode: errorCode,
+            Reason: reason);
     }
 
     /// <summary>
@@ -971,8 +993,7 @@ public sealed class LegalComplianceGuard
                     $"TTHC legal basis '{(!string.IsNullOrWhiteSpace(basis.DocNumber) ? basis.DocNumber : basis.DocUri)}' references consolidated text (VBHN); cite operative statutory act.");
             }
 
-            var adverseStatus = !string.IsNullOrWhiteSpace(basis.EffectivenessStatus) &&
-                AdverseEffectivenessStatuses.Contains(basis.EffectivenessStatus.Trim());
+            var adverseStatus = IsAdverseEffectivenessStatus(basis.EffectivenessStatus);
             var hasSeverity = !string.IsNullOrWhiteSpace(basis.DriftSeverity);
 
             if (basis.DriftAlert || hasSeverity || basis.IsPartiallyRepealed || adverseStatus)

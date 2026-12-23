@@ -799,6 +799,22 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 					SourceURL:    strPtr("javascript:alert(1)"),
 				},
 			})
+		case "/hs-codes/84713020":
+			_ = json.NewEncoder(w).Encode(doslaw.HsCodeDetail{
+				HsCodeSummary: doslaw.HsCodeSummary{
+					Code:      "84713020",
+					SourceURL: strPtr("https://customs.gov.vn/hs/84713020"),
+				},
+				Rates: []doslaw.HsTariffRate{{Regime: doslaw.HSTariffRegimeMFN}},
+			})
+		case "/hs-codes/84713090":
+			_ = json.NewEncoder(w).Encode(doslaw.HsCodeDetail{
+				HsCodeSummary: doslaw.HsCodeSummary{
+					Code:      "84713090",
+					SourceURL: strPtr("https://customs.gov.vn/hs/84713090"),
+				},
+				Rates: []doslaw.HsTariffRate{},
+			})
 		case "/procedures":
 			_ = json.NewEncoder(w).Encode(doslaw.ProcedureSearchResponse{
 				Items: []doslaw.ProcedureSummary{
@@ -908,6 +924,28 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 					},
 				},
 			})
+		case "/procedures/4.000002", "/procedures/4.000003":
+			st := doslaw.EffectivenessStatus("amended")
+			if r.URL.Path == "/procedures/4.000003" {
+				st = doslaw.EffectivenessStatus("future_unknown_status")
+			}
+			_ = json.NewEncoder(w).Encode(doslaw.ProcedureDetail{
+				ProcedureSummary: doslaw.ProcedureSummary{
+					ProcedureCode:         strings.TrimPrefix(r.URL.Path, "/procedures/"),
+					SourceURL:             "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000002",
+					HasDriftAlert:         false,
+					LegalBasisCount:       1,
+					LinkedLegalBasisCount: 1,
+				},
+				LegalBases: []doslaw.ProcedureLegalBasis{
+					{
+						DocNumber:           "10/2023/ND-CP",
+						DocURI:              strPtr("vn/nd/2023/10-2023-nd-cp"),
+						EffectivenessStatus: &st,
+						DriftAlert:          false,
+					},
+				},
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -970,6 +1008,23 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 		t.Fatalf("expected non-FTA MFN with empty co_form, got %+v", mfnDec)
 	}
 
+	// 2c. Explicit requested FTA regime with MFN-only or empty rates fails closed
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"84713020","regime":"EVFTA"}`)))
+	var mfnOnlyDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &mfnOnlyDec)
+	if mfnOnlyDec.Allowed || mfnOnlyDec.ErrorCode != "HS_REGIME_RATE_NOT_FOUND" {
+		t.Fatalf("expected MFN-only rates for EVFTA to fail closed, got %+v", mfnOnlyDec)
+	}
+
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"84713090","regime":"EVFTA"}`)))
+	var emptyRatesDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &emptyRatesDec)
+	if emptyRatesDec.Allowed || emptyRatesDec.ErrorCode != "HS_REGIME_RATE_NOT_FOUND" {
+		t.Fatalf("expected empty rates for EVFTA to fail closed, got %+v", emptyRatesDec)
+	}
+
 	// 3. Unsafe HS source_url fails closed
 	rec = httptest.NewRecorder()
 	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"09012110"}`)))
@@ -1030,6 +1085,17 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &mismatchProc)
 	if mismatchProc.Allowed || mismatchProc.Decision != "HOLD_UNLINKED_LEGAL_BASIS" || mismatchProc.UnlinkedLegalBasisCount != 1 {
 		t.Fatalf("expected mismatched legal_basis_count to fail closed with HOLD_UNLINKED_LEGAL_BASIS, got %+v", mismatchProc)
+	}
+
+	// 7c. Non-effective statuses ("amended" or unknown) fail closed even when drift_alert=false
+	for _, code := range []string{"4.000002", "4.000003"} {
+		rec = httptest.NewRecorder()
+		guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/procedure-drift", strings.NewReader(`{"code_or_slug":"`+code+`"}`)))
+		var stProc ProcedureDriftDecision
+		_ = json.Unmarshal(rec.Body.Bytes(), &stProc)
+		if stProc.Allowed || stProc.Decision != "HOLD_DRIFT_DETECTED" {
+			t.Fatalf("expected non-effective status on %s to fail closed with HOLD_DRIFT_DETECTED, got %+v", code, stProc)
+		}
 	}
 
 	// 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com host & aggregates drift

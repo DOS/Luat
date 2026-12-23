@@ -858,22 +858,27 @@ func EvaluateHsTariffLookup(
 		effectiveRegime = *detail.BestFTARegime
 	}
 	isFTA := doslaw.IsHsFtaRegime(effectiveRegime)
+	requestedRegimeMatched := requestedRegime == ""
 
 	coForm := ""
-	if isFTA {
-		for _, rate := range detail.Rates {
-			if rate.COForm != nil && strings.TrimSpace(*rate.COForm) != "" {
-				if strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(effectiveRegime)) {
-					coForm = strings.TrimSpace(*rate.COForm)
-					break
-				}
+	for _, rate := range detail.Rates {
+		if requestedRegime != "" && strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(requestedRegime)) {
+			requestedRegimeMatched = true
+		}
+		if isFTA && coForm == "" && rate.COForm != nil && strings.TrimSpace(*rate.COForm) != "" {
+			if strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(effectiveRegime)) {
+				coForm = strings.TrimSpace(*rate.COForm)
 			}
 		}
-		if coForm == "" && detail.BestFTARegime != nil && detail.BestFTACOForm != nil {
-			if strings.EqualFold(strings.TrimSpace(string(*detail.BestFTARegime)), string(effectiveRegime)) {
-				coForm = strings.TrimSpace(*detail.BestFTACOForm)
-			}
+	}
+	if isFTA && coForm == "" && detail.BestFTARegime != nil && detail.BestFTACOForm != nil {
+		if strings.EqualFold(strings.TrimSpace(string(*detail.BestFTARegime)), string(effectiveRegime)) {
+			coForm = strings.TrimSpace(*detail.BestFTACOForm)
 		}
+	}
+
+	if !requestedRegimeMatched {
+		warnings = append(warnings, fmt.Sprintf("No statutory tariff rate row found for requested regime '%s'; fail-closed hold requires direct verification with Vietnam Customs.", requestedRegime))
 	}
 
 	if isFTA {
@@ -892,7 +897,9 @@ func EvaluateHsTariffLookup(
 	safeURL := ""
 	if sourceVerified {
 		safeURL = rawURL
-	} else if strings.TrimSpace(rawURL) != "" {
+	} else if strings.TrimSpace(rawURL) == "" {
+		warnings = append(warnings, "HS tariff response omitted source_url; verify directly with Vietnam Customs.")
+	} else {
 		warnings = append(warnings, "Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.")
 	}
 
@@ -900,9 +907,12 @@ func EvaluateHsTariffLookup(
 		warnings = append(warnings, "HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.")
 	}
 
-	allowed := sourceVerified || strings.TrimSpace(rawURL) == ""
+	sourceURLOk := sourceVerified || strings.TrimSpace(rawURL) == ""
+	allowed := requestedRegimeMatched && sourceURLOk
 	errCode := ""
-	if !allowed {
+	if !requestedRegimeMatched {
+		errCode = "HS_REGIME_RATE_NOT_FOUND"
+	} else if !sourceURLOk {
 		errCode = "UNSAFE_HS_SOURCE_URL"
 	}
 
@@ -986,12 +996,11 @@ func isRecognizedProcedureLevel(lvl doslaw.ProcedureLevel) bool {
 }
 
 func isAdverseEffectivenessStatus(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "expired", "partially_expired", "not_yet_effective", "repealed", "replaced", "suspended":
-		return true
-	default:
+	trimmed := strings.TrimSpace(status)
+	if trimmed == "" {
 		return false
 	}
+	return !strings.EqualFold(trimmed, "effective")
 }
 
 // HandleProcedureSearch validates TTHC search filters pre-HTTP, calls GET /procedures,

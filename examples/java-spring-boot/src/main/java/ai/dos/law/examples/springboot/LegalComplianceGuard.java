@@ -523,14 +523,12 @@ public final class LegalComplianceGuard {
     // 4. HS Code / FTA Tariff Lookup Guard
     // -------------------------------------------------------------------------
 
-    private static final Set<String> ADVERSE_EFFECTIVENESS_STATUSES = Set.of(
-        "expired",
-        "partially_expired",
-        "not_yet_effective",
-        "repealed",
-        "replaced",
-        "suspended"
-    );
+    private static boolean isAdverseEffectivenessStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return false;
+        }
+        return !"effective".equalsIgnoreCase(status.trim());
+    }
 
     /**
      * Structured result of a fail-closed HS code &amp; FTA tariff detail guard check.
@@ -778,29 +776,40 @@ public final class LegalComplianceGuard {
             asString(response.get("best_fta_regime"))
         );
         boolean isFta = effectiveRegime != null && CanonicalUri.isHsFtaRegime(effectiveRegime);
+        boolean requestedRegimeMatched = normalizedRegime == null;
         String coForm = null;
-        if (isFta) {
-            if (response.get("rates") instanceof List<?> rates) {
-                for (Object r : rates) {
-                    if (r instanceof Map<?, ?> rateMap) {
-                        String rateRegime = asString(rateMap.get("regime"));
+        if (response.get("rates") instanceof List<?> rates) {
+            for (Object r : rates) {
+                if (r instanceof Map<?, ?> rateMap) {
+                    String rateRegime = asString(rateMap.get("regime"));
+                    if (normalizedRegime != null && rateRegime != null
+                        && normalizedRegime.equalsIgnoreCase(rateRegime.trim())) {
+                        requestedRegimeMatched = true;
+                    }
+                    if (isFta && coForm == null) {
                         String rateCo = asString(rateMap.get("co_form"));
                         if (rateCo != null && !rateCo.isBlank()
                             && rateRegime != null && effectiveRegime.equalsIgnoreCase(rateRegime.trim())) {
                             coForm = rateCo.trim();
-                            break;
                         }
                     }
                 }
             }
-            if (coForm == null) {
-                String bestFtaRegime = asString(response.get("best_fta_regime"));
-                String bestFtaCo = asString(response.get("best_fta_co_form"));
-                if (bestFtaCo != null && !bestFtaCo.isBlank()
-                    && bestFtaRegime != null && effectiveRegime.equalsIgnoreCase(bestFtaRegime.trim())) {
-                    coForm = bestFtaCo.trim();
-                }
+        }
+        if (isFta && coForm == null) {
+            String bestFtaRegime = asString(response.get("best_fta_regime"));
+            String bestFtaCo = asString(response.get("best_fta_co_form"));
+            if (bestFtaCo != null && !bestFtaCo.isBlank()
+                && bestFtaRegime != null && effectiveRegime.equalsIgnoreCase(bestFtaRegime.trim())) {
+                coForm = bestFtaCo.trim();
             }
+        }
+
+        if (!requestedRegimeMatched) {
+            warnings.add(
+                "No statutory tariff rate row found for requested regime '" + normalizedRegime
+                    + "'; fail-closed hold requires direct verification with Vietnam Customs."
+            );
         }
 
         boolean coRequired = isFta;
@@ -814,7 +823,9 @@ public final class LegalComplianceGuard {
         String rawSourceUrl = asString(response.get("source_url"));
         boolean sourceUrlVerified = rawSourceUrl != null && CanonicalUri.isSafeHsSourceUrl(rawSourceUrl);
         String safeSourceUrl = sourceUrlVerified ? rawSourceUrl : null;
-        if (rawSourceUrl != null && !rawSourceUrl.isBlank() && !sourceUrlVerified) {
+        if (rawSourceUrl == null || rawSourceUrl.isBlank()) {
+            warnings.add("HS tariff response omitted source_url; verify directly with Vietnam Customs.");
+        } else if (!sourceUrlVerified) {
             warnings.add("Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.");
         }
 
@@ -823,8 +834,11 @@ public final class LegalComplianceGuard {
             warnings.add("HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.");
         }
 
-        boolean allowed = sourceUrlVerified || (rawSourceUrl == null || rawSourceUrl.isBlank());
-        String errorCode = allowed ? null : "UNSAFE_HS_SOURCE_URL";
+        boolean sourceUrlOk = sourceUrlVerified || (rawSourceUrl == null || rawSourceUrl.isBlank());
+        boolean allowed = requestedRegimeMatched && sourceUrlOk;
+        String errorCode = !requestedRegimeMatched
+            ? "HS_REGIME_RATE_NOT_FOUND"
+            : (sourceUrlOk ? null : "UNSAFE_HS_SOURCE_URL");
 
         return new HsTariffLookupResult(
             allowed,
@@ -1143,8 +1157,7 @@ public final class LegalComplianceGuard {
                     );
                 }
 
-                boolean adverseStatus = effectiveness != null
-                    && ADVERSE_EFFECTIVENESS_STATUSES.contains(effectiveness.trim().toLowerCase(Locale.ROOT));
+                boolean adverseStatus = isAdverseEffectivenessStatus(effectiveness);
                 boolean hasSeverity = severity != null && !severity.isBlank();
 
                 if (driftFlag || hasSeverity || partiallyRepealed || adverseStatus) {

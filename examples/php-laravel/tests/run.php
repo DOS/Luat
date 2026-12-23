@@ -680,6 +680,30 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
             ];
         }
 
+        if ($method === 'GET' && str_ends_with($path, '/hs-codes/84713020')) {
+            return [
+                'status' => 200,
+                'headers' => [],
+                'body' => json_encode([
+                    'code' => '84713020',
+                    'source_url' => 'https://customs.gov.vn/hs/84713020',
+                    'rates' => [['regime' => 'MFN', 'rate_pct' => 0]],
+                ]),
+            ];
+        }
+
+        if ($method === 'GET' && str_ends_with($path, '/hs-codes/84713090')) {
+            return [
+                'status' => 200,
+                'headers' => [],
+                'body' => json_encode([
+                    'code' => '84713090',
+                    'source_url' => 'https://customs.gov.vn/hs/84713090',
+                    'rates' => [],
+                ]),
+            ];
+        }
+
         if ($method === 'GET' && str_ends_with($path, '/procedures')) {
             return [
                 'status' => 200,
@@ -696,6 +720,40 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
                             'source_url' => 'https://dichvucong.gov.vn.evil.com/phish',
                             'has_drift_alert' => true,
                         ],
+                    ],
+                ]),
+            ];
+        }
+
+        if ($method === 'GET' && str_ends_with($path, '/procedures/4.000002')) {
+            return [
+                'status' => 200,
+                'headers' => [],
+                'body' => json_encode([
+                    'procedure_code' => '4.000002',
+                    'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000002',
+                    'has_drift_alert' => false,
+                    'legal_basis_count' => 1,
+                    'linked_legal_basis_count' => 1,
+                    'legal_bases' => [
+                        ['doc_number' => '10/2023/ND-CP', 'doc_uri' => 'vn/nd/2023/10-2023-nd-cp', 'effectiveness_status' => 'amended', 'drift_alert' => false],
+                    ],
+                ]),
+            ];
+        }
+
+        if ($method === 'GET' && str_ends_with($path, '/procedures/4.000003')) {
+            return [
+                'status' => 200,
+                'headers' => [],
+                'body' => json_encode([
+                    'procedure_code' => '4.000003',
+                    'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000003',
+                    'has_drift_alert' => false,
+                    'legal_basis_count' => 1,
+                    'linked_legal_basis_count' => 1,
+                    'legal_bases' => [
+                        ['doc_number' => '10/2023/ND-CP', 'doc_uri' => 'vn/nd/2023/10-2023-nd-cp', 'effectiveness_status' => 'future_unknown_status', 'drift_alert' => false],
                     ],
                 ]),
             ];
@@ -852,6 +910,15 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
     assertSame(false, $mfnHs['is_fta_regime'], 'MFN is not FTA');
     assertSame(null, $mfnHs['co_form'], 'MFN returns null co_form');
 
+    // Requested FTA regime missing from rates[] (MFN-only or empty) fails closed
+    $mfnOnlyHs = $guard->auditHsTariff('84713020', 'EVFTA');
+    assertSame(false, $mfnOnlyHs['allowed'], 'EVFTA with MFN-only rates fails closed');
+    assertSame('HS_REGIME_RATE_NOT_FOUND', $mfnOnlyHs['error']['code'] ?? '', 'HS_REGIME_RATE_NOT_FOUND');
+
+    $emptyRatesHs = $guard->auditHsTariff('84713090', 'EVFTA');
+    assertSame(false, $emptyRatesHs['allowed'], 'EVFTA with empty rates fails closed');
+    assertSame('HS_REGIME_RATE_NOT_FOUND', $emptyRatesHs['error']['code'] ?? '', 'HS_REGIME_RATE_NOT_FOUND');
+
     // Unsafe HS source_url fails closed
     $unsafeHs = $guard->auditHsTariff('09012110');
     assertSame(false, $unsafeHs['allowed'], 'unsafe HS source_url fails closed');
@@ -894,6 +961,15 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
     assertSame(false, $mismatchedProc['allowed'], 'mismatched legal_basis_count fails closed');
     assertSame('HOLD_UNLINKED_LEGAL_BASIS', $mismatchedProc['decision'], 'HOLD_UNLINKED_LEGAL_BASIS');
     assertSame(1, $mismatchedProc['unlinked_legal_basis_count'], '1 missing legal basis');
+
+    // Non-effective statuses ("amended" or unknown) fail closed even when drift_alert=false
+    $amendedProc = $guard->auditProcedureLegalBasisDrift('4.000002');
+    assertSame(false, $amendedProc['allowed'], 'amended status fails closed');
+    assertSame('HOLD_DRIFT_DETECTED', $amendedProc['decision'], 'HOLD_DRIFT_DETECTED for amended');
+
+    $unknownStatusProc = $guard->auditProcedureLegalBasisDrift('4.000003');
+    assertSame(false, $unknownStatusProc['allowed'], 'unknown status fails closed');
+    assertSame('HOLD_DRIFT_DETECTED', $unknownStatusProc['decision'], 'HOLD_DRIFT_DETECTED for unknown status');
 
     // TTHC search blocks spoofed host & aggregates drift
     $procSearch = $guard->searchProcedures(['q' => 'doanh nghiep', 'level' => 'ministry']);
