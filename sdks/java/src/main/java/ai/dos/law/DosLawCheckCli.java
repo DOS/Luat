@@ -3723,8 +3723,17 @@ public final class DosLawCheckCli {
     private static final String PROCEDURES_MOCK_SHA256 =
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private static final String PROCEDURE_INVALID_CODE_REASON =
-        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes.";
     private static final Set<String> VALID_PROCEDURE_LEVELS = Set.of("ministry", "province", "ward");
+
+    private static boolean isValidProcedureCodeOrSlugCli(String raw) {
+        if (!CanonicalUri.isValidProcedureCodeOrSlug(raw)) {
+            return false;
+        }
+        String trimmed = raw.trim();
+        char first = trimmed.charAt(0);
+        return (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
+    }
 
     private static String proceduresHelp() {
         return CLI_NAME + " procedures — Search & inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts (/v1/law/procedures)\n\n"
@@ -3743,7 +3752,7 @@ public final class DosLawCheckCli {
     }
 
     private static int runProcedures(String[] args, PrintStream out, PrintStream err, Function<String, String> env) {
-        if (args.length == 0) {
+        if (args.length == 0 || "help".equals(args[0])) {
             out.println(proceduresHelp());
             return 0;
         }
@@ -3848,7 +3857,7 @@ public final class DosLawCheckCli {
 
         boolean isJson = parsed.boolFlag("json");
         String rawCode = parsed.flag("validate-code");
-        if (!CanonicalUri.isValidProcedureCodeOrSlug(rawCode)) {
+        if (!isValidProcedureCodeOrSlugCli(rawCode)) {
             if (isJson) {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("valid", false);
@@ -4099,7 +4108,7 @@ public final class DosLawCheckCli {
         }
 
         String rawCode = parsed.positional.get(0);
-        if (!CanonicalUri.isValidProcedureCodeOrSlug(rawCode)) {
+        if (!isValidProcedureCodeOrSlugCli(rawCode)) {
             writeRedacted(
                 err,
                 "Error: invalid procedure code or slug \"" + rawCode + "\". " + PROCEDURE_INVALID_CODE_REASON,

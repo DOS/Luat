@@ -4158,7 +4158,7 @@ PHP;
     private const PROCEDURES_MOCK_UPDATED_AT = '2026-12-20T00:00:00.000Z';
     private const PROCEDURES_MOCK_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
     private const PROCEDURE_INVALID_CODE_REASON =
-        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes.";
 
     public static function proceduresHelpText(): string
     {
@@ -4268,6 +4268,10 @@ TEXT;
         }
 
         $subcommand = $parsed['positional'][0];
+        if ($subcommand === 'help') {
+            self::writeRaw($out, self::proceduresHelpText() . "\n");
+            return 0;
+        }
         if ($subcommand === 'search') {
             return self::runProceduresSearch($parsed, $writeOut, $writeErr, $getEnv);
         }
@@ -4387,7 +4391,7 @@ TEXT;
         $rawQuery = $posQuery ?? $flagQuery ?? $flagQ;
         if ($rawQuery !== null) {
             $trimmed = trim($rawQuery);
-            $len = mb_strlen($trimmed, 'UTF-8');
+            $len = self::utf8Length($trimmed);
             if ($len < 1 || $len > 200) {
                 $writeErr('Error: query must be between 1 and 200 non-whitespace characters.');
                 return 2;
@@ -4408,7 +4412,7 @@ TEXT;
         $rawAgency = self::getFlag($parsed, 'agency-code');
         if ($rawAgency !== null) {
             $trimmed = trim($rawAgency);
-            $len = mb_strlen($trimmed, 'UTF-8');
+            $len = self::utf8Length($trimmed);
             if ($len < 1 || $len > 64) {
                 $writeErr('Error: --agency-code must be between 1 and 64 non-whitespace characters.');
                 return 2;
@@ -4419,7 +4423,7 @@ TEXT;
         $rawCategory = self::getFlag($parsed, 'category');
         if ($rawCategory !== null) {
             $trimmed = trim($rawCategory);
-            $len = mb_strlen($trimmed, 'UTF-8');
+            $len = self::utf8Length($trimmed);
             if ($len < 1 || $len > 200) {
                 $writeErr('Error: --category must be between 1 and 200 non-whitespace characters.');
                 return 2;
@@ -4897,10 +4901,10 @@ TEXT;
      */
     private static function buildMockProceduresSearchResponse(array $params): array
     {
-        $qLower = isset($params['q']) ? mb_strtolower((string) $params['q'], 'UTF-8') : null;
+        $qLower = isset($params['q']) ? self::utf8Lower((string) $params['q']) : null;
         $level = $params['level'] ?? null;
         $agencyUpper = isset($params['agency_code']) ? strtoupper((string) $params['agency_code']) : null;
-        $categoryLower = isset($params['category']) ? mb_strtolower((string) $params['category'], 'UTF-8') : null;
+        $categoryLower = isset($params['category']) ? self::utf8Lower((string) $params['category']) : null;
         $fullProcess = array_key_exists('full_process', $params) ? (bool) $params['full_process'] : null;
 
         $filtered = [];
@@ -4920,7 +4924,7 @@ TEXT;
             if ($categoryLower !== null) {
                 $matched = false;
                 foreach (($item['categories'] ?? []) as $cat) {
-                    if (str_contains(mb_strtolower((string) $cat, 'UTF-8'), $categoryLower)) {
+                    if (str_contains(self::utf8Lower((string) $cat), $categoryLower)) {
                         $matched = true;
                         break;
                     }
@@ -4942,7 +4946,7 @@ TEXT;
                     ],
                     $item['categories'] ?? []
                 );
-                $hay = mb_strtolower(implode(' ', $hayParts), 'UTF-8');
+                $hay = self::utf8Lower(implode(' ', $hayParts));
                 if (!str_contains($hay, $qLower)) {
                     continue;
                 }

@@ -25,7 +25,7 @@ const (
 	proceduresMinPageSize        = 1
 	proceduresMaxPageSize        = 50
 
-	procedureInvalidCodeReason = "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes."
+	procedureInvalidCodeReason = "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes."
 )
 
 var (

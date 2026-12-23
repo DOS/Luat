@@ -4222,7 +4222,7 @@ const PROCEDURES_MOCK_AS_OF: &str = "2026-12-23";
 const PROCEDURES_MOCK_UPDATED_AT: &str = "2026-12-20T00:00:00.000Z";
 const PROCEDURES_MOCK_SHA256: &str =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-const PROCEDURE_INVALID_CODE_REASON: &str = "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+const PROCEDURE_INVALID_CODE_REASON: &str = "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes.";
 
 const PROCEDURES_HELP: &str = r#"dos-law-check procedures — Search & inspect Vietnam Administrative Procedures (TTHC) with Legal-Basis Drift Alerts (/v1/law/procedures)
 
@@ -5361,10 +5361,20 @@ fn build_mock_procedure_detail(code_or_slug: &str, as_of_date: Option<&str>) -> 
         Some(JsonValue::Object(m)) => m,
         _ => BTreeMap::new(),
     };
-    let slug: String = target
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for c in target.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
     map.insert("procedure_code".to_string(), JsonValue::from(code_or_slug));
     map.insert("slug".to_string(), JsonValue::from(slug));
     map.insert(

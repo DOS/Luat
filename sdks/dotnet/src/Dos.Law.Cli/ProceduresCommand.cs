@@ -16,7 +16,7 @@ public static class ProceduresCommand
     private const string MockUpdatedAt = "2026-12-20T00:00:00.000Z";
     private const string MockSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private const string InvalidCodeReason =
-        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (starting with an alphanumeric), rejecting '..' and slashes.";
 
     private static readonly JsonSerializerOptions IndentedWithNulls = new()
     {
@@ -86,6 +86,17 @@ public static class ProceduresCommand
         "province",
         "ward",
     };
+
+    private static bool IsValidProcedureCodeOrSlugCli(string raw)
+    {
+        if (!CanonicalUri.IsValidProcedureCodeOrSlug(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        return trimmed.Length > 0 && char.IsAsciiLetterOrDigit(trimmed[0]);
+    }
 
     /// <summary>Help text for <c>dos-law-check procedures</c>.</summary>
     public static string HelpText => """
@@ -169,7 +180,7 @@ public static class ProceduresCommand
         var rawCode = parsed.GetFlag("validate-code") ?? string.Empty;
         var isJson = parsed.HasBoolFlag("json");
 
-        if (!CanonicalUri.IsValidProcedureCodeOrSlug(rawCode))
+        if (!IsValidProcedureCodeOrSlugCli(rawCode))
         {
             if (isJson)
             {
@@ -405,7 +416,7 @@ public static class ProceduresCommand
         }
 
         var rawCode = parsed.Positional[0];
-        if (!CanonicalUri.IsValidProcedureCodeOrSlug(rawCode))
+        if (!IsValidProcedureCodeOrSlugCli(rawCode))
         {
             WriteErr($"Error: invalid procedure code or slug \"{rawCode}\". {InvalidCodeReason}");
             return 2;
