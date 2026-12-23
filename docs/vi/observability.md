@@ -177,7 +177,7 @@ Hệ thống giám sát thường lưu trữ trace và metric từ 30–90 ngày
 
 ### 3.2 Quy Tắc Cảnh Báo PromQL Sẵn Dùng
 
-> **Lưu ý về `dos.law.client.evidence` (`dos.law.answer_mode`, `dos.law.confidence`, `dos.law.citation.verdict`):** Vì HTTP `RoundTripper` không đọc hay lưu trữ raw response body, hãy ghi các nhãn cardinality thấp này vào bộ đếm riêng `dos.law.client.evidence` ở tầng ứng dụng sau khi giải mã phản hồi SDK có kiểu dữ liệu (ví dụ gọi `exporter.RecordEvidenceOutcome(ctx, "verifyCitation", resp.EvidencePack.AnswerMode, resp.EvidencePack.Confidence, resp.Verdict)` trong [`examples/observability-otel-go/`](../../examples/observability-otel-go/README.vi.md)). Dùng bộ đếm riêng giúp không đếm trùng `dos.law.client.requests` và không làm lệch phân vị độ trễ `dos.law.client.duration`.
+> **Lưu ý về `dos.law.client.evidence`, `dos.law.client.procedure` và `dos.law.client.template`:** Vì HTTP `RoundTripper` không đọc hay lưu trữ raw response body, mẫu Go ([`examples/observability-otel-go/`](../../examples/observability-otel-go/README.vi.md)) ghi các nhãn cardinality thấp này vào các bộ đếm riêng ở tầng ứng dụng (`RecordEvidenceOutcome`, `RecordHsTariffOutcome`, `RecordProcedureOutcome`, `RecordTemplateOutcome`) sau khi giải mã phản hồi SDK có kiểu dữ liệu — tránh đếm trùng `dos.law.client.requests` hay làm lệch phân vị `dos.law.client.duration`. Với các wrapper nhẹ hơn, mẫu TypeScript xuất `dos.law.client.procedure_drift_alert_rate` và mẫu Python xuất `dos.law.procedure.drift_alerts`.
 
 Lưu bộ quy tắc sau vào cấu hình Prometheus / Alertmanager (`dos-law-alerts.yaml`):
 

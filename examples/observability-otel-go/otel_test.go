@@ -580,11 +580,13 @@ func TestHsProcedureTemplateOutcomesAndRedaction(t *testing.T) {
 		"dossier_payload":         "raw-dossier-bytes",
 		"template_body":           "filled-contract-body",
 		"dos.law.cif_value":       "250000000",
+		"dos.law.cif_value_vnd":   "250000000",
+		"dos.law.landed_cost_vnd": "275000000",
 		"dos.law.applicant_name":  "Nguyen Van A",
 		"dos.law.hs.regime":       "EVFTA",
 		"dos.law.procedure.level": "ministry",
 	})
-	for _, blocked := range []string{"cif_value", "applicant_name", "dossier_payload", "template_body", "dos.law.cif_value", "dos.law.applicant_name"} {
+	for _, blocked := range []string{"cif_value", "applicant_name", "dossier_payload", "template_body", "dos.law.cif_value", "dos.law.cif_value_vnd", "dos.law.landed_cost_vnd", "dos.law.applicant_name"} {
 		if _, exists := sanitized[blocked]; exists {
 			t.Fatalf("expected forbidden domain PII attribute %q to be dropped", blocked)
 		}
@@ -623,6 +625,7 @@ func TestHsProcedureTemplateOutcomesAndRedaction(t *testing.T) {
 		`"dos.law.template.effectiveness_status"`,
 		`"dos.law.template.file_type"`,
 		`"docx"`,
+		`"mcp"`,
 	} {
 		if !strings.Contains(traceBody, expected) {
 			t.Fatalf("expected %s in trace payload: %s", expected, traceBody)

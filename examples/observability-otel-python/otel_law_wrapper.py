@@ -118,6 +118,12 @@ _ALLOWED_PROCEDURE_LEVELS = frozenset({"ministry", "province", "ward"})
 _ALLOWED_PROCEDURE_DRIFT_SEVERITIES = frozenset(
     {"expired", "partially_repealed", "amended", "not_yet_effective"}
 )
+_PROCEDURE_DRIFT_SEVERITY_RANK: dict[str, int] = {
+    "amended": 1,
+    "not_yet_effective": 2,
+    "partially_repealed": 3,
+    "expired": 4,
+}
 _ALLOWED_TEMPLATE_SOURCE_TYPES = frozenset(
     {"procedure_attachment", "statutory_appendix", "curated_contract"}
 )
@@ -834,6 +840,7 @@ def _extract_semantic_signals(
     payload: Any,
     *,
     fallback_doc_uri: str | None = None,
+    requested_regime: str | None = None,
 ) -> tuple[dict[str, Any], bool, bool]:
     """Extract standard ``dos.law.*`` attributes and SLO flags from a response dict.
 
@@ -924,18 +931,74 @@ def _extract_semantic_signals(
 
     if isinstance(payload, Mapping):
         # HS Code / FTA tariff semantic attributes (dos.law.hs.*) — never export CIF/customs values
+        # HsTariffCalculateResponse has top-level hs_code/regime/co_form (no level);
+        # HsCodeDetail has code/level/rates[{regime, co_form}].
         raw_hs_code = payload.get("hs_code")
+        if not isinstance(raw_hs_code, str) and (
+            "rates" in payload or "code_formatted" in payload or "level" in payload
+        ):
+            raw_hs_code = payload.get("code")
+        hs_code: str | None = None
         if isinstance(raw_hs_code, str) and _HS_CODE_RE.match(raw_hs_code.strip()):
-            attrs["dos.law.hs.code"] = raw_hs_code.strip()
+            hs_code = raw_hs_code.strip()
+            attrs["dos.law.hs.code"] = hs_code
+
         raw_hs_level = payload.get("level")
         if isinstance(raw_hs_level, int) and not isinstance(raw_hs_level, bool) and raw_hs_level in _ALLOWED_HS_LEVELS:
             attrs["dos.law.hs.level"] = raw_hs_level
+        elif hs_code is not None and len(hs_code) in _ALLOWED_HS_LEVELS:
+            attrs["dos.law.hs.level"] = len(hs_code)
+
+        req_regime = (
+            requested_regime.strip().upper()
+            if isinstance(requested_regime, str) and requested_regime.strip().upper() in _ALLOWED_HS_REGIMES
+            else None
+        )
         raw_regime = payload.get("regime")
+        hs_regime: str | None = None
         if isinstance(raw_regime, str) and raw_regime.strip().upper() in _ALLOWED_HS_REGIMES:
-            attrs["dos.law.hs.regime"] = raw_regime.strip().upper()
+            hs_regime = raw_regime.strip().upper()
+        elif req_regime is not None and (hs_code is not None or "rates" in payload):
+            hs_regime = req_regime
+
         raw_co_form = payload.get("co_form")
-        if isinstance(raw_co_form, str) and raw_co_form.strip():
-            attrs["dos.law.hs.co_form"] = redact_text(raw_co_form.strip())
+        hs_co_form: str | None = (
+            redact_text(raw_co_form.strip())
+            if isinstance(raw_co_form, str) and raw_co_form.strip()
+            else None
+        )
+
+        rates = payload.get("rates")
+        if isinstance(rates, list) and rates:
+            chosen_rate: Mapping[str, Any] | None = None
+            if hs_regime is not None:
+                for entry in rates:
+                    if (
+                        isinstance(entry, Mapping)
+                        and isinstance(entry.get("regime"), str)
+                        and entry["regime"].strip().upper() == hs_regime
+                    ):
+                        chosen_rate = entry
+                        break
+            if chosen_rate is None:
+                for entry in rates:
+                    if isinstance(entry, Mapping):
+                        chosen_rate = entry
+                        break
+            if chosen_rate is not None:
+                if hs_regime is None:
+                    r_reg = chosen_rate.get("regime")
+                    if isinstance(r_reg, str) and r_reg.strip().upper() in _ALLOWED_HS_REGIMES:
+                        hs_regime = r_reg.strip().upper()
+                if hs_co_form is None:
+                    r_co = chosen_rate.get("co_form")
+                    if isinstance(r_co, str) and r_co.strip():
+                        hs_co_form = redact_text(r_co.strip())
+
+        if hs_regime is not None:
+            attrs["dos.law.hs.regime"] = hs_regime
+        if hs_co_form is not None:
+            attrs["dos.law.hs.co_form"] = hs_co_form
 
         # Administrative Procedures / TTHC semantic attributes (dos.law.procedure.*)
         raw_proc_code = payload.get("procedure_code")
@@ -954,16 +1017,30 @@ def _extract_semantic_signals(
             attrs["dos.law.procedure.full_process"] = payload["is_full_process"]
         if isinstance(payload.get("has_drift_alert"), bool):
             attrs["dos.law.procedure.drift_alert"] = payload["has_drift_alert"]
+        elif isinstance(payload.get("items"), list) and any(
+            isinstance(item, Mapping) and "procedure_code" in item for item in payload["items"]
+        ):
+            attrs["dos.law.procedure.drift_alert"] = any(
+                isinstance(item, Mapping) and item.get("has_drift_alert") is True
+                for item in payload["items"]
+            )
         raw_drift_sev = payload.get("drift_severity")
         if isinstance(raw_drift_sev, str) and raw_drift_sev.strip().lower() in _ALLOWED_PROCEDURE_DRIFT_SEVERITIES:
             attrs["dos.law.procedure.drift_severity"] = raw_drift_sev.strip().lower()
         elif isinstance(payload.get("legal_bases"), list):
+            worst_sev: str | None = None
+            worst_rank = 0
             for basis in payload["legal_bases"]:
                 if isinstance(basis, Mapping):
                     bsev = basis.get("drift_severity")
-                    if isinstance(bsev, str) and bsev.strip().lower() in _ALLOWED_PROCEDURE_DRIFT_SEVERITIES:
-                        attrs["dos.law.procedure.drift_severity"] = bsev.strip().lower()
-                        break
+                    if isinstance(bsev, str):
+                        cand = bsev.strip().lower()
+                        rank = _PROCEDURE_DRIFT_SEVERITY_RANK.get(cand, 0)
+                        if rank > worst_rank:
+                            worst_rank = rank
+                            worst_sev = cand
+            if worst_sev is not None:
+                attrs["dos.law.procedure.drift_severity"] = worst_sev
 
         # Legal Templates & Curated Contracts semantic attributes (dos.law.template.*)
         raw_source_type = payload.get("source_type")
@@ -1172,8 +1249,13 @@ class OtelDosLawWrapper:
                 resp_bytes, resp_headers.get("content-type", "")
             )
 
+            req_regime = None
+            if isinstance(query, Mapping) and isinstance(query.get("regime"), str):
+                req_regime = query["regime"]
+            elif isinstance(body, Mapping) and isinstance(body.get("regime"), str):
+                req_regime = body["regime"]
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
-                parsed, fallback_doc_uri=doc_uri
+                parsed, fallback_doc_uri=doc_uri, requested_regime=req_regime
             )
             attrs.update(sem_attrs)
 
@@ -1319,8 +1401,13 @@ class OtelDosLawWrapper:
                 )
 
             tool_result, is_tool_error = _unwrap_mcp_tool_result(parsed)
+            mcp_req_regime = (
+                arguments.get("regime")
+                if isinstance(arguments, Mapping) and isinstance(arguments.get("regime"), str)
+                else None
+            )
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
-                tool_result, fallback_doc_uri=inferred_doc_uri
+                tool_result, fallback_doc_uri=inferred_doc_uri, requested_regime=mcp_req_regime
             )
             attrs.update(sem_attrs)
             if is_tool_error:

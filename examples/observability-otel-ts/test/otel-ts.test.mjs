@@ -194,10 +194,24 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/09011110") {
+        // Authentic HsCodeDetail OpenAPI shape (code, level, rates[])
+        return sendJson(200, {
+          code: "09011110",
+          code_formatted: "0901.11.10",
+          level: 8,
+          rates: [
+            { regime: "MFN", rate_pct: 15, co_form: null },
+            { regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+          ],
+        });
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+        // Authentic HsTariffCalculateResponse OpenAPI shape (no top-level level)
         return sendJson(200, {
           hs_code: body?.hs_code ?? "09011110",
-          level: 8,
+          code_formatted: "0901.11.10",
           regime: body?.regime ?? "EVFTA",
           co_form: "EUR.1",
           cif_value: 250000000,
@@ -208,13 +222,14 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
       }
 
       if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.001234") {
+        // Mixed-severity legal_bases: amended comes first, expired must win
         return sendJson(200, {
           procedure_code: "1.001234",
           is_ministry: true,
           is_full_process: true,
           has_drift_alert: true,
           applicant_name: "Nguyen Van A",
-          legal_bases: [{ drift_severity: "expired" }],
+          legal_bases: [{ drift_severity: "amended" }, { drift_severity: "expired" }],
         });
       }
 
@@ -672,6 +687,7 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
       serviceName: "domain-37-rest-22-mcp-svc",
     });
 
+    await client.getHsCodeDetail("09011110", { regime: "EVFTA", as_of: "2026-07-01" });
     await client.calculateHsTariff({
       hs_code: "09011110",
       cif_value: 250000000,
@@ -682,39 +698,46 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     await client.getTemplateById("proc:12345", { as_of_date: "2026-07-01" });
 
     const flushRes = await client.flush();
-    assert.equal(flushRes.traces.exported, 3);
+    assert.equal(flushRes.traces.exported, 4);
     assert.equal(flushRes.metrics.exported, true);
 
     const traceBatch = otlpTraceBatches[otlpTraceBatches.length - 1];
     const spans = traceBatch.resourceSpans[0].scopeSpans[0].spans;
-    const hsAttrs = attrMap(spans[0]);
+    const hsDetailAttrs = attrMap(spans[0]);
+    assert.equal(hsDetailAttrs["dos.law.hs.code"], "09011110");
+    assert.equal(hsDetailAttrs["dos.law.hs.level"], 8);
+    assert.equal(hsDetailAttrs["dos.law.hs.regime"], "EVFTA");
+    assert.equal(hsDetailAttrs["dos.law.hs.co_form"], "EUR.1");
+
+    const hsAttrs = attrMap(spans[1]);
     assert.equal(hsAttrs["dos.law.hs.code"], "09011110");
     assert.equal(hsAttrs["dos.law.hs.level"], 8);
     assert.equal(hsAttrs["dos.law.hs.regime"], "EVFTA");
     assert.equal(hsAttrs["dos.law.hs.co_form"], "EUR.1");
 
-    const procAttrs = attrMap(spans[1]);
+    const procAttrs = attrMap(spans[2]);
     assert.equal(procAttrs["dos.law.procedure.code"], "1.001234");
     assert.equal(procAttrs["dos.law.procedure.level"], "ministry");
     assert.equal(procAttrs["dos.law.procedure.full_process"], true);
     assert.equal(procAttrs["dos.law.procedure.drift_alert"], true);
     assert.equal(procAttrs["dos.law.procedure.drift_severity"], "expired");
 
-    const tmplAttrs = attrMap(spans[2]);
+    const tmplAttrs = attrMap(spans[3]);
     assert.equal(tmplAttrs["dos.law.template.source_type"], "curated_contract");
     assert.equal(tmplAttrs["dos.law.template.effectiveness_status"], "valid");
     assert.equal(tmplAttrs["dos.law.template.file_type"], "docx");
 
     const snap = client.getMetricsSnapshot();
+    assert.equal(snap.procedureCallCount, 1);
     assert.equal(snap.procedureDriftAlertCount, 1);
-    assert.equal(snap.procedureDriftAlertRate, Number((1 / 3).toFixed(4)));
+    assert.equal(snap.procedureDriftAlertRate, 1);
 
     const metricBatch = otlpMetricBatches[otlpMetricBatches.length - 1];
     const metricList = metricBatch.resourceMetrics[0].scopeMetrics[0].metrics;
     const byName = Object.fromEntries(metricList.map((m) => [m.name, m]));
     assert.equal(
       byName["dos.law.client.procedure_drift_alert_rate"].gauge.dataPoints[0].asDouble,
-      Number((1 / 3).toFixed(4))
+      1
     );
 
     // Zero leakage of CIF values, applicant names, or filled contract bodies

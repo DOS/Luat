@@ -96,6 +96,8 @@ var (
 		"dossier_payload":             {},
 		"template_body":               {},
 		"dos.law.cif_value":           {},
+		"dos.law.cif_value_vnd":       {},
+		"dos.law.landed_cost_vnd":     {},
 		"dos.law.applicant_name":      {},
 		"dos.law.dossier_payload":     {},
 		"dos.law.template_body":       {},
@@ -178,6 +180,31 @@ var (
 		"doc":  {},
 		"pdf":  {},
 		"html": {},
+	}
+
+	mcpOperations = map[string]struct{}{
+		"search_laws":               {},
+		"get_article":               {},
+		"get_law_as_of":             {},
+		"check_effectiveness":       {},
+		"compare_versions":          {},
+		"get_related_laws":          {},
+		"get_recent_changes":        {},
+		"get_wiki_topic":            {},
+		"verify_citation":           {},
+		"check_obligations":         {},
+		"subscribe_changes":         {},
+		"assess_regulatory_impact":  {},
+		"search_precedents":         {},
+		"get_precedent":             {},
+		"search_templates":          {},
+		"get_template":              {},
+		"check_business_risk":       {},
+		"check_invoice_vendor_risk": {},
+		"search_hs_codes":           {},
+		"get_hs_tariff":             {},
+		"search_procedures":         {},
+		"get_procedure":             {},
 	}
 
 	allowedOperations = map[string]struct{}{
@@ -901,8 +928,13 @@ func (e *Exporter) RecordHsTariffOutcome(
 	}
 	cleanCoForm := e.RedactString(strings.TrimSpace(coForm))
 
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
 	attrs := map[string]any{
-		"dos.law.surface":   "rest",
+		"dos.law.surface":   surface,
 		"dos.law.operation": cleanOp,
 	}
 	if cleanCode != "" {
@@ -981,8 +1013,13 @@ func (e *Exporter) RecordProcedureOutcome(
 		cleanSeverity = ""
 	}
 
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
 	attrs := map[string]any{
-		"dos.law.surface":                "rest",
+		"dos.law.surface":                surface,
 		"dos.law.operation":              cleanOp,
 		"dos.law.procedure.full_process": fullProcess,
 		"dos.law.procedure.drift_alert":  driftAlert,
@@ -1067,8 +1104,13 @@ func (e *Exporter) RecordTemplateOutcome(
 		cleanFile = ""
 	}
 
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
 	attrs := map[string]any{
-		"dos.law.surface":   "rest",
+		"dos.law.surface":   surface,
 		"dos.law.operation": cleanOp,
 	}
 	if cleanSource != "" {

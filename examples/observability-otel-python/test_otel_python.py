@@ -165,27 +165,32 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                 )
                 return
             if self.path.startswith("/v1/law/hs-codes/09011110"):
+                # Authentic HsCodeDetail OpenAPI shape (code, level, rates[])
                 self._send_json(
                     200,
                     {
-                        "hs_code": "09011110",
+                        "code": "09011110",
+                        "code_formatted": "0901.11.10",
                         "level": 8,
-                        "regime": "EVFTA",
-                        "co_form": "EUR.1",
-                        "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+                        "rates": [
+                            {"regime": "MFN", "rate_pct": 15.0, "co_form": None},
+                            {"regime": "EVFTA", "rate_pct": 0.0, "co_form": "EUR.1"},
+                        ],
                     },
                 )
                 return
             if self.path.startswith("/v1/law/hs-codes"):
+                # Authentic HsCodeSearchResponse OpenAPI shape (items[].code)
                 self._send_json(
                     200,
                     {
-                        "items": [{"hs_code": "09011110", "level": 8}],
+                        "items": [{"code": "09011110", "level": 8}],
                         "total": 1,
                     },
                 )
                 return
             if self.path.startswith("/v1/law/procedures/1.001234"):
+                # Mixed-severity legal_bases: amended comes first, expired must win!
                 self._send_json(
                     200,
                     {
@@ -194,7 +199,10 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                         "is_full_process": True,
                         "has_drift_alert": True,
                         "applicant_name": "Nguyen Van A",
-                        "legal_bases": [{"drift_severity": "expired"}],
+                        "legal_bases": [
+                            {"drift_severity": "amended"},
+                            {"drift_severity": "expired"},
+                        ],
                     },
                 )
                 return
@@ -278,11 +286,12 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                 return
 
             if self.path == "/v1/law/hs-codes/calculate":
+                # Authentic HsTariffCalculateResponse OpenAPI shape (no top-level level)
                 self._send_json(
                     200,
                     {
                         "hs_code": body.get("hs_code", "09011110"),
-                        "level": 8,
+                        "code_formatted": "0901.11.10",
                         "regime": body.get("regime", "EVFTA"),
                         "co_form": "EUR.1",
                         "cif_value": body.get("cif_value", 250_000_000),
@@ -957,6 +966,14 @@ class TestOtelPythonStarter(unittest.TestCase):
         exported_spans = (
             self.otlp_state.traces_payloads[0]["resourceSpans"][0]["scopeSpans"][0]["spans"]
         )
+        # Span 0: get_hs_code_detail (HsCodeDetail: code + rates[])
+        detail_attrs = _otlp_attrs_to_dict(exported_spans[0])
+        self.assertEqual(detail_attrs["dos.law.hs.code"], "09011110")
+        self.assertEqual(detail_attrs["dos.law.hs.level"], 8)
+        self.assertEqual(detail_attrs["dos.law.hs.regime"], "EVFTA")
+        self.assertEqual(detail_attrs["dos.law.hs.co_form"], "EUR.1")
+
+        # Span 1: calculate_hs_tariff (HsTariffCalculateResponse: level derived from hs_code length)
         hs_attrs = _otlp_attrs_to_dict(exported_spans[1])
         self.assertEqual(hs_attrs["dos.law.hs.code"], "09011110")
         self.assertEqual(hs_attrs["dos.law.hs.level"], 8)

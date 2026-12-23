@@ -177,7 +177,7 @@ Telemetry pipelines often retain traces and metrics for 30–90 days across shar
 
 ### 3.2 Ready-to-Use PromQL Alerting Rules
 
-> **Note on `dos.law.client.evidence` (`dos.law.answer_mode`, `dos.law.confidence`, `dos.law.citation.verdict`):** Because the HTTP `RoundTripper` never inspects or buffers raw response bodies, emit these low-cardinality labels at the application layer into the dedicated `dos.law.client.evidence` counter after decoding the typed SDK response (e.g., `exporter.RecordEvidenceOutcome(ctx, "verifyCitation", resp.EvidencePack.AnswerMode, resp.EvidencePack.Confidence, resp.Verdict)` in [`examples/observability-otel-go/`](../examples/observability-otel-go/README.md)). Using a dedicated counter avoids double-counting `dos.law.client.requests` or skewing `dos.law.client.duration`.
+> **Note on `dos.law.client.evidence`, `dos.law.client.procedure`, and `dos.law.client.template`:** Because the HTTP `RoundTripper` never inspects or buffers raw response bodies, the Go starter ([`examples/observability-otel-go/`](../examples/observability-otel-go/README.md)) emits these low-cardinality labels at the application layer into dedicated counters (`RecordEvidenceOutcome`, `RecordHsTariffOutcome`, `RecordProcedureOutcome`, `RecordTemplateOutcome`) after decoding the typed SDK response. Using dedicated counters avoids double-counting `dos.law.client.requests` or skewing `dos.law.client.duration`. For lightweight wrapper deployments, the TypeScript starter exports `dos.law.client.procedure_drift_alert_rate` and the Python starter exports `dos.law.procedure.drift_alerts`.
 
 Save the following rules in your Prometheus / Alertmanager configuration (`dos-law-alerts.yaml`):
 
