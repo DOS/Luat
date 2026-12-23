@@ -40,20 +40,20 @@ const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
 
 // Global extraction patterns for Vietnamese contract text
 const STATUTORY_NUMBER_GLOBAL_RE =
-  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd]i[eề]u|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh)(?![\p{L}\p{N}]))[^.,;:\n()/]){1,60}?)?\s+(?:s[oố]\s*:?\s*)?)?(\d{1,4}\/(?:\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,16}))(?![\p{L}\p{N}])/giu;
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*\s*(?:,|c[uủ]a)?\s*)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)(?:\s+(?:(?!(?<![\p{L}\p{N}])(?:(?:v[aà]|ho[aặ]c)\s+(?:kho[aả]n|[đd]i[eề]u|b[oộ]\s+lu[aậ]t|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t|s[oố]\s|\d)|[đd]i[eề]u|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|ch[iỉ]\s+th[iị]|ph[aá]p\s+l[eệ]nh)(?![\p{L}\p{N}]))[^.,;:\n()/]){1,60}?)?\s+(?:s[oố]\s*:?\s*)?)?(\d{1,4}\/(?:\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)|(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,16}))(?![\p{L}\p{N}])/giu;
 
-const ARTICLE_EXTRACT_GLOBAL_RE =
-  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?)/gi;
+const ARTICLE_LIST_RE =
+  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)/giu;
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 const PREFIXED_TAX_LIST_GLOBAL_RE =
-  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}\s*[-–]\s*\d{3}|\d{6,16})(?!\d)(?:\s*(?:,|;|v[aà]|&)\s*(?:\d{10}\s*[-–]\s*\d{3}|\d{6,16})(?!\d))*)/gi;
+  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}-\d{3}|\d{10}[ \t]+[-–][ \t]+\d{3}(?![ \t]*\p{L})|\d{6,16})(?!\d)(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}-\d{3}|\d{10}[ \t]+[-–][ \t]+\d{3}(?![ \t]*\p{L})|\d{6,16})(?!\d))*)/giu;
 
 const BARE_TAX_CODE_GLOBAL_RE = /(?<!\d)(\d{10}-\d{3}|\d{10})(?!\d)/g;
 const NON_TAX_CONTEXT_RE =
-  /(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|\btk|account(?:\s*no\.?)?|iban|swift)(?:\s*s[oố])?\s*[:#-]?\s*$/i;
+  /(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo|s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|\btk|account(?:\s*no\.?)?|iban|swift)[^\d\n.;]{0,24}$/i;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -187,6 +187,26 @@ export function isValidIsoDate(value) {
     dt.getUTCMonth() === m - 1 &&
     dt.getUTCDate() === d
   );
+}
+
+/**
+ * Normalizes a Vietnamese taxpayer code input:
+ * - Trims whitespace
+ * - Normalizes spaced/en-dash branch MST (`0101234567 - 001` -> `0101234567-001`)
+ * - Normalizes 13-digit unhyphenated branch MST (`0101234567001` -> `0101234567-001`)
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeTaxCodeInput(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const trimmed = value.trim().replace(/[ \t]*[-–][ \t]*/, "-");
+  if (/^\d{13}$/.test(trimmed)) {
+    return `${trimmed.slice(0, 10)}-${trimmed.slice(10)}`;
+  }
+  return trimmed;
 }
 
 /**
@@ -569,26 +589,45 @@ export function extractContractEntities(rawText) {
   ) {
     const rawMatch = match[0].trim().replace(/\s+/g, " ");
     const citedDocNumber = match[1].trim().toUpperCase();
-    const articleMatches = Array.from(rawMatch.matchAll(ARTICLE_EXTRACT_GLOBAL_RE));
-    const lastArticle = articleMatches.at(-1)?.[1] ?? null;
-    const citedArticle = lastArticle
-      ? lastArticle.trim().replace(/\s+/g, " ")
-      : null;
+    const articleListMatches = Array.from(rawMatch.matchAll(ARTICLE_LIST_RE));
+    const lastArticleBlock = articleListMatches.at(-1)?.[1] ?? null;
+
+    let citedArticles = [null];
+    if (lastArticleBlock) {
+      const clausePrefixMatch = /^([Kk]ho[aả]n\s+\d+[a-z]?\s+)/.exec(lastArticleBlock);
+      const clausePrefix = clausePrefixMatch ? clausePrefixMatch[1].trim() : "";
+      const nums = Array.from(
+        lastArticleBlock
+          .slice(clausePrefixMatch ? clausePrefixMatch[0].length : 0)
+          .matchAll(/\d+[a-z]?/gi)
+      ).map((m) => m[0]);
+      if (nums.length > 0) {
+        citedArticles = nums.map((num, idx) =>
+          idx === 0 && clausePrefix ? `${clausePrefix} Điều ${num}` : `Điều ${num}`
+        );
+      }
+    }
+
     const claimText =
       extractEnclosingClause(text, match.index, match.index + match[0].length) ||
       rawMatch;
-    const dedupKey = `${citedDocNumber}|${(citedArticle ?? "").toLowerCase()}|${claimText.toLowerCase()}`;
-    if (seenCitations.has(dedupKey)) {
-      continue;
+    const isVbhn = isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber);
+
+    for (const citedArticle of citedArticles) {
+      if (citations.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
+      const dedupKey = `${citedDocNumber}|${(citedArticle ?? "").toLowerCase()}|${claimText.toLowerCase()}`;
+      if (seenCitations.has(dedupKey)) {
+        continue;
+      }
+      seenCitations.add(dedupKey);
+      citations.push({
+        raw: rawMatch,
+        claimText,
+        citedDocNumber,
+        citedArticle,
+        isVbhn,
+      });
     }
-    seenCitations.add(dedupKey);
-    citations.push({
-      raw: rawMatch,
-      claimText,
-      citedDocNumber,
-      citedArticle,
-      isVbhn: isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber),
-    });
   }
 
   const vbhnCitations = citations.filter((item) => item.isVbhn);
@@ -624,19 +663,12 @@ export function extractContractEntities(rawText) {
     prefixedSpans.push([match.index, match.index + match[0].length]);
     const listSegment = match[1];
     const tokens =
-      listSegment.match(/(?<!\d)(?:\d{10}\s*[-–]\s*\d{3}|\d{6,16})(?!\d)/g) ?? [];
+      listSegment.match(
+        /(?<!\d)(?:\d{10}-\d{3}|\d{10}[ \t]+[-–][ \t]+\d{3}|\d{6,16})(?!\d)/g
+      ) ?? [];
     for (const rawToken of tokens) {
       if (taxCodes.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
-      const normalizedToken = rawToken.replace(/\s*[-–]\s*/, "-");
-      // Normalize labelled 13-digit unhyphenated branch MST (e.g. 0101234567001 -> 0101234567-001)
-      if (/^\d{13}$/.test(normalizedToken)) {
-        const normalizedBranch = `${normalizedToken.slice(0, 10)}-${normalizedToken.slice(10)}`;
-        if (!seenTaxCodes.has(normalizedBranch) && isValidTaxCode(normalizedBranch)) {
-          seenTaxCodes.add(normalizedBranch);
-          taxCodes.push(normalizedBranch);
-        }
-        continue;
-      }
+      const normalizedToken = normalizeTaxCodeInput(rawToken);
       if (!isValidTaxCode(normalizedToken)) {
         // Malformed labelled code (e.g. 9-digit or 11-digit typo): flag in ambiguousTaxCodes, never truncate!
         if (
@@ -674,7 +706,7 @@ export function extractContractEntities(rawText) {
     if (seenTaxCodes.has(code)) {
       continue;
     }
-    const prefixWindow = text.slice(Math.max(0, match.index - 28), match.index);
+    const prefixWindow = text.slice(Math.max(0, match.index - 40), match.index);
     if (NON_TAX_CONTEXT_RE.test(prefixWindow)) {
       continue;
     }

@@ -217,6 +217,30 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["01012345678", "010123456"]);
   });
 
+  it("preserves articles on titles containing 'và', expands multi-article lists, avoids MST address capture, and skips bank accounts with qualifiers", () => {
+    const text = [
+      "Theo Điều 81 Luật Hôn nhân và gia đình số 52/2014/QH13 và Điều 5 Luật Hỗ trợ doanh nghiệp nhỏ và vừa số 04/2017/QH14.",
+      "Áp dụng Điều 10 và Điều 12 Luật 59/2020/QH14; đối chiếu Điều 10, 11 Nghị định 123/2020/NĐ-CP.",
+      "MST: 0101234567 - 123 Nguyễn Huệ. Tài khoản ngân hàng số: 1012345678. Số tài khoản VND: 2012345678.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["52/2014/QH13", "Điều 81"],
+        ["04/2017/QH14", "Điều 5"],
+        ["59/2020/QH14", "Điều 10"],
+        ["59/2020/QH14", "Điều 12"],
+        ["123/2020/NĐ-CP", "Điều 10"],
+        ["123/2020/NĐ-CP", "Điều 11"],
+      ]
+    );
+    // Address `- 123 Nguyễn Huệ` must NOT become a branch suffix; bank accounts must be skipped
+    assert.deepEqual(extracted.taxCodes, ["0101234567"]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, []);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
@@ -532,6 +556,12 @@ describe("Loopback HTTP API Client Tests", () => {
 
     const riskRes = await client.lookupBusinessRisk({ taxCode: "0312345678" });
     assert.equal(riskRes.risk_gate.decision, "HOLD");
+
+    // lookupBusinessRisk normalizes 13-digit unhyphenated and spaced branch MSTs
+    const branchRiskRes = await client.lookupBusinessRisk({
+      taxCode: "0101234567001",
+    });
+    assert.equal(branchRiskRes.tax_code, "0101234567-001");
 
     const procRes = await client.getProcedure("2.002043.H26", "2026-12-23");
     assert.equal(procRes.procedure_code, "2.002043.H26");

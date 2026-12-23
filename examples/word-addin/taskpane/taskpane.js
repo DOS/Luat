@@ -110,6 +110,8 @@ export const I18N = Object.freeze({
     noProceduresFound: "Không tìm thấy thủ tục hành chính phù hợp.",
     scanIncompleteWarning:
       "Cảnh báo quét chưa đầy đủ: Một phần văn bản bị cắt ngắn hoặc một số mục vượt giới hạn quét mỗi lượt chưa được kiểm tra. Hãy chia nhỏ đoạn chọn và kiểm tra riêng các mục còn lại.",
+    ambiguousMstWarning:
+      "Phát hiện dãy số chưa rõ nhãn MST/CCCD hoặc sai độ dài — hãy kiểm tra trực tiếp tại thẻ Rủi ro MST:",
   },
   en: {
     appTitle: "Luat.app",
@@ -186,6 +188,8 @@ export const I18N = Object.freeze({
     noProceduresFound: "No matching administrative procedures found.",
     scanIncompleteWarning:
       "Incomplete scan warning: Input text was truncated or additional extracted items exceeded the per-scan cap and were NOT verified. Split your selection and verify remaining items separately.",
+    ambiguousMstWarning:
+      "Detected unlabelled or malformed potential MST/CCCD number(s) — verify manually in the MST Risk tab:",
   },
 });
 
@@ -323,7 +327,7 @@ export function buildCitationCard(doc, payload, { label = "", lang = "vi" } = {}
       ? payload.evidence_pack.evidence.length
       : 0;
   list.appendChild(
-    createTextElement(doc, "li", "", `operative_evidence: ${operativeCount}`)
+    createTextElement(doc, "li", "", `primary_evidence: ${operativeCount}`)
   );
 
   const vbhnCount = Array.isArray(payload?.vbhn_evidence)
@@ -581,7 +585,7 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
     (skipped.canonicalUris ?? 0) +
     (skipped.taxCodes ?? 0) +
     (skipped.procedureCodes ?? 0);
-  if (scanResult?.truncated || totalSkipped > 0 || ambiguousTaxCodes.length > 0) {
+  if (scanResult?.truncated || totalSkipped > 0) {
     const details = [];
     if (scanResult?.truncated) details.push("text_truncated=true");
     if (skipped.citations > 0) details.push(`skipped_citations=${skipped.citations}`);
@@ -589,13 +593,21 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
     if (skipped.taxCodes > 0) details.push(`skipped_mst=${skipped.taxCodes}`);
     if (skipped.procedureCodes > 0)
       details.push(`skipped_procedures=${skipped.procedureCodes}`);
-    if (ambiguousTaxCodes.length > 0)
-      details.push(`ambiguous_mst=${ambiguousTaxCodes.join(",")}`);
     container.appendChild(
       createBanner(
         doc,
         "warn",
         `${strings.scanIncompleteWarning} (${details.join(", ")})`
+      )
+    );
+  }
+
+  if (ambiguousTaxCodes.length > 0) {
+    container.appendChild(
+      createBanner(
+        doc,
+        "warn",
+        `${strings.ambiguousMstWarning} ${ambiguousTaxCodes.join(", ")}`
       )
     );
   }
@@ -606,7 +618,7 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
     (scanResult?.riskResults?.length ?? 0) +
     (scanResult?.procedureResults?.length ?? 0);
 
-  if (totalCount === 0) {
+  if (totalCount === 0 && ambiguousTaxCodes.length === 0) {
     container.appendChild(
       createTextElement(doc, "div", "empty-state", strings.noEntitiesDetected)
     );

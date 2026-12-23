@@ -299,7 +299,7 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
     );
 
     assert.ok(container.textContent.includes("skipped_mst=2"));
-    assert.ok(container.textContent.includes("ambiguous_mst=0355555555"));
+    assert.ok(container.textContent.includes("0355555555"));
     assert.ok(container.textContent.includes("text_truncated=true"));
     assert.ok(container.textContent.includes("Văn bản hợp nhất"));
     assert.ok(container.textContent.includes("Citation evidence warning from API"));

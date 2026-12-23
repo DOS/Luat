@@ -30,6 +30,7 @@ import {
   isValidProcedureCodeOrSlug,
   isValidProcedureLevel,
   isValidTaxCode,
+  normalizeTaxCodeInput,
   partitionOperativeAndVbhn,
   redactSecrets,
   sanitizeOfficialGovUrl,
@@ -284,9 +285,7 @@ export function createWordAddinApiClient({
         ? data.evidence_pack.evidence
         : [];
       const partitioned = partitionOperativeAndVbhn(evidenceItems);
-      const isVbhn =
-        isConsolidatedVbhn(citedDocNumber) ||
-        partitioned.consolidatedVbhn.length > 0;
+      const isVbhn = isConsolidatedVbhn(citedDocNumber);
 
       return {
         ...data,
@@ -344,7 +343,9 @@ export function createWordAddinApiClient({
      * Attaches a fail-closed `risk_gate` (`ALLOW` | `WARN` | `HOLD` | `REFUSE`).
      */
     async lookupBusinessRisk(params) {
-      const taxCode = String(params?.taxCode ?? params?.tax_code ?? "").trim();
+      const taxCode = normalizeTaxCodeInput(
+        String(params?.taxCode ?? params?.tax_code ?? "")
+      );
       if (!isValidTaxCode(taxCode)) {
         throw new Error(
           `Invalid tax_code "${taxCode}": expected 10-digit MST, 10-3 branch MST, or 12-digit CCCD.`
