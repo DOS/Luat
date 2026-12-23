@@ -786,6 +786,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "chuyển dữ liệu cá nhân của khách hàng ra nước ngoài",
           "chuyển dữ liệu cá nhân của người dùng ra nước ngoài",
           "chuyển dữ liệu cá nhân của nhân viên ra nước ngoài",
+          "chuyển dữ liệu cá nhân xuyên biên giới",
+          "dữ liệu cá nhân xuyên biên giới",
           "máy chủ đặt tại nước ngoài"
         ],
         "trigger_clause_all_groups": [
@@ -795,7 +797,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           [
             "chuyển ra nước ngoài",
             "chuyển ra khỏi việt nam",
-            "chuyển ra khỏi lãnh thổ việt nam"
+            "chuyển ra khỏi lãnh thổ việt nam",
+            "chuyển xuyên biên giới"
           ]
         ],
         "unless_any_phrases": [
@@ -803,7 +806,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "outbound transfer impact assessment",
           "impact assessment dossier",
           "hồ sơ đánh giá tác động chuyển dữ liệu",
-          "đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài"
+          "đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài",
+          "đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới"
         ]
       },
       "risk_summary": {

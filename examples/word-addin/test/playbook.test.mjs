@@ -1464,14 +1464,57 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["governing_law_arbitration"] }
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
     );
-    // Provider-only renewal opt-out must NOT count as a customer safeguard
-    assert.ok(
+    // Provider-only renewal opt-out (including when Customer is only recipient or in next sentence) must NOT count as a customer safeguard
+    for (const providerOnlyRenewal of [
+      "This Agreement shall automatically renew unless Provider gives written notice of non-renewal at least 30 days before expiry.",
+      "This Agreement automatically renews unless Provider gives Customer 30 days' written notice of non-renewal.",
+      "This Agreement automatically renews. Provider may give written notice of non-renewal at least 30 days before expiry.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(providerOnlyRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected provider-only opt-out to still flag: ${providerOnlyRenewal}`
+      );
+    }
+    // Conditional transfer bans (`trừ trường hợp`, `nếu chưa`) and Law 91/2025/QH15 `xuyên biên giới` wording
+    for (const conditionalOrXbg of [
+      "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài, trừ trường hợp được Bên A đồng ý.",
+      "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu chưa có văn bản chấp thuận của Bên A.",
+      "Bên B được chuyển dữ liệu cá nhân xuyên biên giới cho công ty mẹ.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(conditionalOrXbg, presetPlaybook, {
+          lang: "vi",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger for: ${conditionalOrXbg}`
+      );
+    }
+    assert.equal(
       evaluatePlaybook(
-        "This Agreement shall automatically renew unless Provider gives written notice of non-renewal at least 30 days before expiry.",
+        "Bên B được chuyển dữ liệu cá nhân xuyên biên giới sau khi lập đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới.",
         presetPlaybook,
-        { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
     );
+    // Word-first parenthesized durations and calendar/business day qualifiers pass auto-renewal safeguard
+    for (const qualifiedNotice of [
+      "Hợp đồng tự động gia hạn trừ khi một bên gửi thông báo bằng văn bản về việc không gia hạn trước ít nhất ba mươi (30) ngày.",
+      "This Agreement automatically renews unless either party gives written notice of non-renewal at least 30 calendar days before expiry.",
+      "This Agreement automatically renews unless either party gives written notice of non-renewal at least 30 business days before expiry.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(qualifiedNotice, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected qualified renewal notice to pass: ${qualifiedNotice}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

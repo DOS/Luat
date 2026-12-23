@@ -1788,8 +1788,20 @@ function normalizePlaybookString(value) {
     .toLowerCase()
     .replace(VN_TONE_VARIANT_RE, (m) => VN_TONE_CANONICAL_MAP[m] ?? m)
     .replace(
-      /(?<![\p{L}\p{N}])(\d{1,3})\s*\([\p{L}\s-]{2,32}\)\s*(?=(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
+      /(?<![\p{L}\p{N}])(\d{1,3})\s*\([\p{L}\s-]{2,32}\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
       "$1 "
+    )
+    .replace(
+      /(?<![\p{L}\p{N}])(?:(?:one\s+hundred\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|một\s+trăm(?:\s+(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi)?|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?)\s*\((\d{1,3})\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|giờ|ngày)(?![\p{L}\p{N}]))/giu,
+      "$1 "
+    )
+    .replace(
+      /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?)(?![\p{L}\p{N}])/giu,
+      "$1 $2"
+    )
+    .replace(
+      /(?<![\p{L}\p{N}])(\d{1,3})\s+(ngày|giờ)\s+làm\s+việc(?![\p{L}\p{N}])/giu,
+      "$1 $2"
     )
     .replace(/\s+/g, " ")
     .trim();
@@ -2406,7 +2418,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       haystack.slice(matchIdx + matchLen).split(/[.;]/)[0] ?? ""
     );
     if (
-      /\b(?:except|other\s+than|unless|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|tru\s+khi|khi\s+chua|neu\s+khong|cho\s+muc\s+dich\s+khac)\b/.test(
+      /\b(?:except|other\s+than|unless|until|save|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|tru\s+khi|tru\s+truong\s+hop|truoc\s+khi|khi\s+chua|neu\s+khong|neu\s+chua|cho\s+muc\s+dich\s+khac)\b/.test(
         afterTopic
       )
     ) {
@@ -3539,17 +3551,22 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           localSafeguards = unlessPhrases.filter((phrase) =>
             matchPhraseInPreparedText(seg, phrase, safeguardOpts)
           );
+          const isProviderOnlyRenewalOptOut = (foldedText) => {
+            if (rule.id !== "saas-auto-renewal") return false;
+            const hasProviderSubject =
+              /\b(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\s+(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
+                foldedText
+              );
+            if (!hasProviderSubject) return false;
+            const hasCustomerOrMutualSubject =
+              /\b(?:either\s+party|both\s+parties|each\s+party|the\s+parties|(?:the\s+)?(?:customer|client|buyer|licensee|subscriber|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben|cac\s+ben))\s+(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
+                foldedText
+              );
+            return !hasCustomerOrMutualSubject;
+          };
           if (localSafeguards.length === 0 && unlessGroups.length > 0) {
             const coHits = matchClauseGroups(seg);
-            const isProviderOnlyOptOut =
-              rule.id === "saas-auto-renewal" &&
-              /\b(?:unless|if|tru\s+khi|khi)\s+(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\s+(?:gives?|provides?|sends?|delivers?|gui|thong\s+bao)\b/i.test(
-                seg.folded
-              ) &&
-              !/\b(?:either\s+party|customer|client|buyer|licensee|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben)\b/i.test(
-                seg.folded
-              );
-            if (coHits.length > 0 && !isProviderOnlyOptOut) {
+            if (coHits.length > 0 && !isProviderOnlyRenewalOptOut(seg.folded)) {
               localSafeguards.push(coHits.join(" + "));
             }
           }
@@ -3559,11 +3576,13 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             unlessGroups.length > 0 &&
             trigger.idx + 1 < clauses.length
           ) {
-            const nextCoHits = matchClauseGroups(clauses[trigger.idx + 1]);
+            const nextClause = clauses[trigger.idx + 1];
+            const nextCoHits = matchClauseGroups(nextClause);
             if (
               nextCoHits.length > 0 &&
               nextCoHits[1] !== "unless" &&
-              nextCoHits[1] !== "trừ khi"
+              nextCoHits[1] !== "trừ khi" &&
+              !isProviderOnlyRenewalOptOut(nextClause.folded)
             ) {
               localSafeguards.push(nextCoHits.join(" + "));
             }
