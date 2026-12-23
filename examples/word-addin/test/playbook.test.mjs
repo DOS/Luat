@@ -349,6 +349,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Mỗi ngày chậm giao hàng, Bên B bị phạt 1% giá trị hợp đồng.",
       "A penalty of twenty percent of the contract value.",
       "Phạt vi phạm hai mươi phần trăm giá trị hợp đồng.",
+      "A penalty of eighteen percent applies.",
+      "A penalty of thirty-five percent applies.",
+      "A penalty of sixty percent applies.",
+      "Phạt vi phạm mười tám phần trăm giá trị hợp đồng.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -418,6 +422,11 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "For each day of delay, Vendor shall pay liquidated damages of 1% of the contract value, not exceeding 8%.",
       "Mỗi ngày chậm giao hàng, Bên B bị phạt 1% giá trị hợp đồng, tổng mức phạt không vượt quá 8%.",
       "Phạt vi phạm 8% giá trị đơn hàng (chưa bao gồm 10% VAT).",
+      "A penalty of 5% of the monthly fee applies to late payment.",
+      "Customer shall pay monthly fees, and a penalty of 5% applies to late payment.",
+      "A penalty applies if Provider fails to maintain 99.9% uptime.",
+      "A penalty of 5% if the Provider's monthly availability percentage falls below 99.9%.",
+      "Penalties are set out in Annex 2, and Licensor receives 30% of net revenue.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -822,6 +831,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Trách nhiệm bồi thường của Bên B là không giới hạn.",
       "Vendor accepts unlimited liability, provided that Customer's total liability shall not exceed the fees paid.",
       "Vendor accepts unlimited liability, Customer's total liability shall not exceed fees paid.",
+      "Customer shall not be liable for indirect damages, but Vendor has unlimited liability.",
+      "Customer shall not be liable for indirect damages, and Vendor's liability shall be unlimited.",
     ]) {
       assert.ok(
         evaluatePlaybook(unlimClause, presetPlaybook, {
@@ -903,6 +914,40 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["nda"] }
       ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+
+    // Valid NDA carve-outs following a prohibition (`except where compelled by law`, `ngoại trừ thông tin đã công khai`) pass
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall not disclose Confidential Information except where compelled by law or court order.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên Tiếp Nhận không được tiết lộ Thông tin mật, ngoại trừ thông tin đã công khai.",
+        presetPlaybook,
+        { lang: "vi", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
+      false
+    );
+
+    // Transfer ban must NOT suppress non-transfer rules (NDA or 72h breach notification)
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall not transfer Confidential Information to third parties.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Processor shall not transfer personal data to third parties.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h")
     );
 
     // Absolute ban on overseas transfer passes TIA rule; uptime disclaimer still triggers SLA rule
