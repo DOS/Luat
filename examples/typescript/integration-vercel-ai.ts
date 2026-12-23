@@ -3,25 +3,39 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DVCQG_SOURCE_URL_PREFIX,
   DosLawClient,
   MCP_PROTOCOL_VERSION,
   createLawToolExecutor,
   createLawToolMap,
   getLawToolDefinitions,
   isConsolidatedLegalDocRef,
+  isSafeHsSourceUrl,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidProcedureCodeOrSlug,
   toOpenAiTools,
   type LawToolEntry,
   type LawToolFilterOptions,
   type LawToolName,
 } from "../../sdks/typescript/dist/index.js";
 
-export { isConsolidatedLegalDocRef };
+export {
+  DVCQG_SOURCE_URL_PREFIX,
+  isConsolidatedLegalDocRef,
+  isSafeHsSourceUrl,
+  isValidDvcqgSourceUrl,
+  isValidHsCode,
+  isValidProcedureCodeOrSlug,
+};
 
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const DEFAULT_DOS_LAW_MCP_URL = "https://api.dos.ai/mcp/law";
 export const DEFAULT_VERCEL_AI_MODEL = "google/gemini-2.5-pro";
 export const DEFAULT_AGENT_MAX_STEPS = 6;
 export const OFFLINE_DEMO_API_KEY = "dos_sk_offline_demo";
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER =
+  "Thông tin tra cứu pháp luật, biểu thuế HS/FTA và thủ tục hành chính (TTHC) chỉ mang tính tham khảo tự động, không thay thế tư vấn của luật sư, đại lý thuế hoặc cơ quan hải quan/nhà nước có thẩm quyền.";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,9 +74,11 @@ export const VERCEL_AI_SYSTEM_PROMPT = [
   "2. Mọi trích dẫn văn bản quy phạm pháp luật phải nêu rõ doc_number, node_uri, version_id (UUID), effectiveness_at_date và official_url thuộc máy chủ chính thức (*.gov.vn, vbpl.vn, quochoi.vn).",
   "3. Văn bản hợp nhất (VBHN) chỉ là tài liệu tham khảo hành chính, KHÔNG có giá trị áp dụng độc lập — tuyệt đối không đưa VBHN vào danh sách trích dẫn hiệu lực (citations); tách riêng vào consolidated_references.",
   "4. Án lệ TANDTC (search_precedents, get_precedent) phải có nguồn https://anle.toaan.gov.vn/. Biểu mẫu pháp lý (search_templates, get_template) chỉ chấp nhận proc:<slug>, app:<slug> (nguồn *.gov.vn/vbpl.vn/quochoi.vn) hoặc hợp đồng mẫu curated:<slug>.",
-  '5. Nếu confidence là "insufficient_evidence" hoặc thiếu bằng chứng, hãy từ chối rõ ràng (abstained: true), không suy đoán và không bịa trích dẫn.',
-  "6. Đánh giá tác động pháp lý (assess_regulatory_impact) và rủi ro doanh nghiệp/hóa đơn mức cao/nghiêm trọng (check_business_risk, check_invoice_vendor_risk) luôn bắt buộc human_review_required: true.",
-  "7. Không bao giờ tự ý gọi subscribe_changes khi chưa có xác nhận phê duyệt tường minh từ người dùng, và không bao giờ truyền tenant_org_id.",
+  "5. Biểu thuế HS/FTA Việt Nam (search_hs_codes, get_hs_tariff) phải nêu rõ mã HS 2/4/6/8 chữ số và nguồn Nghị định HTTPS hợp lệ. Thủ tục hành chính TTHC (search_procedures, get_procedure) bắt buộc nguồn https://dichvucong.gov.vn/ và phải cảnh báo + yêu cầu human_review_required: true khi phát hiện has_drift_alert.",
+  '6. Nếu confidence là "insufficient_evidence" hoặc thiếu bằng chứng, hãy từ chối rõ ràng (abstained: true), không suy đoán và không bịa trích dẫn.',
+  "7. Đánh giá tác động pháp lý (assess_regulatory_impact) và rủi ro doanh nghiệp/hóa đơn mức cao/nghiêm trọng (check_business_risk, check_invoice_vendor_risk) luôn bắt buộc human_review_required: true.",
+  "8. Không bao giờ tự ý gọi subscribe_changes khi chưa có xác nhận phê duyệt tường minh từ người dùng, và không bao giờ truyền tenant_org_id.",
+  `9. Luôn đính kèm tuyên bố miễn trừ trách nhiệm: ${NON_PROFESSIONAL_ADVICE_DISCLAIMER}`,
 ].join("\n");
 
 /**
@@ -205,6 +221,18 @@ export interface GroundedTemplateRef {
   docx_download_path?: string | null;
 }
 
+export interface GroundedHsTariffRef {
+  code: string;
+  source_doc_uri?: string | null;
+  source_url?: string | null;
+}
+
+export interface GroundedProcedureRef {
+  procedure_code: string;
+  source_url: string;
+  has_drift_alert?: boolean;
+}
+
 export interface GroundedLegalAnswer {
   as_of_date: string;
   confidence: "high" | "medium" | "low" | "insufficient_evidence";
@@ -215,8 +243,11 @@ export interface GroundedLegalAnswer {
   consolidated_references?: GroundedConsolidatedReference[];
   precedents?: GroundedPrecedentRef[];
   templates?: GroundedTemplateRef[];
+  hs_tariffs?: GroundedHsTariffRef[];
+  procedures?: GroundedProcedureRef[];
   business_risk_level?: "none" | "low" | "medium" | "high" | "critical" | null;
   human_review_required: boolean;
+  disclaimer: string;
   warnings: string[];
 }
 
@@ -266,6 +297,9 @@ export interface VercelAiWorkflowResult {
   warnings: string[];
   precedentUrlVerified: boolean;
   templateIdVerified: boolean;
+  hsTariffVerified: boolean;
+  procedureUrlVerified: boolean;
+  disclaimer: string;
   subscribeChangesApprovalBlocked: boolean;
 }
 
@@ -293,6 +327,7 @@ export const GROUNDED_LEGAL_ANSWER_SCHEMA: Record<string, unknown> = {
     "summary",
     "citations",
     "human_review_required",
+    "disclaimer",
     "warnings",
   ],
   properties: {
@@ -391,6 +426,38 @@ export const GROUNDED_LEGAL_ANSWER_SCHEMA: Record<string, unknown> = {
         },
       },
     },
+    hs_tariffs: {
+      type: "array",
+      description: "Vietnam 2/4/6/8-digit HS Code & FTA tariff references with safe HTTPS Decree provenance.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["code"],
+        properties: {
+          code: { type: "string", pattern: "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$" },
+          source_doc_uri: { type: ["string", "null"] },
+          source_url: { type: ["string", "null"], format: "uri", pattern: "^https://" },
+        },
+      },
+    },
+    procedures: {
+      type: "array",
+      description: "Vietnamese Administrative Procedures (TTHC) strictly sourced from https://dichvucong.gov.vn/.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["procedure_code", "source_url"],
+        properties: {
+          procedure_code: { type: "string", minLength: 1, maxLength: 200 },
+          source_url: {
+            type: "string",
+            format: "uri",
+            pattern: "^https://dichvucong\\.gov\\.vn/",
+          },
+          has_drift_alert: { type: "boolean" },
+        },
+      },
+    },
     business_risk_level: {
       type: ["string", "null"],
       enum: ["none", "low", "medium", "high", "critical", null],
@@ -398,7 +465,12 @@ export const GROUNDED_LEGAL_ANSWER_SCHEMA: Record<string, unknown> = {
     },
     human_review_required: {
       type: "boolean",
-      description: "Must be true for regulatory impact assessments and high/critical business risk.",
+      description: "Must be true for regulatory impact assessments, TTHC drift alerts, and high/critical business risk.",
+    },
+    disclaimer: {
+      type: "string",
+      minLength: 1,
+      description: "Non-professional-advice disclaimer clarifying automated lookup is not legal/tax/customs counsel.",
     },
     warnings: {
       type: "array",
@@ -714,6 +786,63 @@ export function validateGroundedLegalAnswer(
     }
   }
 
+  // Validate HS/FTA tariff references (2/4/6/8-digit code + safe HTTPS provenance)
+  if (record.hs_tariffs !== undefined) {
+    if (!Array.isArray(record.hs_tariffs)) {
+      errors.push("hs_tariffs must be an array when provided.");
+    } else {
+      for (let i = 0; i < record.hs_tariffs.length; i += 1) {
+        const h = record.hs_tariffs[i];
+        if (!h || typeof h !== "object") {
+          errors.push(`hs_tariffs[${i}] must be an object.`);
+          continue;
+        }
+        if (typeof h.code !== "string" || !isValidHsCode(h.code)) {
+          errors.push(`hs_tariffs[${i}].code must be a valid 2/4/6/8-digit Vietnam HS code.`);
+        }
+        if (h.source_url != null && !isSafeHsSourceUrl(h.source_url)) {
+          errors.push(`hs_tariffs[${i}].source_url must be a clean HTTPS provenance URL.`);
+        }
+      }
+    }
+  }
+
+  // Validate DVCQG TTHC procedures (strictly https://dichvucong.gov.vn/ + drift escalation)
+  if (record.procedures !== undefined) {
+    if (!Array.isArray(record.procedures)) {
+      errors.push("procedures must be an array when provided.");
+    } else {
+      for (let i = 0; i < record.procedures.length; i += 1) {
+        const proc = record.procedures[i];
+        if (!proc || typeof proc !== "object") {
+          errors.push(`procedures[${i}] must be an object.`);
+          continue;
+        }
+        if (
+          typeof proc.procedure_code !== "string" ||
+          !isValidProcedureCodeOrSlug(proc.procedure_code)
+        ) {
+          errors.push(`procedures[${i}].procedure_code must be a valid canonical DVCQG code or slug.`);
+        }
+        if (typeof proc.source_url !== "string" || !isValidDvcqgSourceUrl(proc.source_url)) {
+          errors.push(
+            `procedures[${i}].source_url must strictly target ${DVCQG_SOURCE_URL_PREFIX}.`
+          );
+        }
+        if (proc.has_drift_alert === true && record.human_review_required !== true) {
+          errors.push(
+            `procedures[${i}].has_drift_alert=true must enforce human_review_required=true.`
+          );
+        }
+      }
+    }
+  }
+
+  // Validate mandatory non-professional-advice disclaimer
+  if (typeof record.disclaimer !== "string" || record.disclaimer.trim().length === 0) {
+    errors.push("disclaimer must be a non-empty string.");
+  }
+
   // Validate business risk escalation gate
   if (record.business_risk_level !== undefined && record.business_risk_level !== null) {
     if (!ALLOWED_RISK_LEVELS.has(record.business_risk_level)) {
@@ -766,6 +895,8 @@ export function createVercelAiMcpConfig(
     includeRegulatoryImpact: options.includeRegulatoryImpact ?? true,
     includeCaseLaw: options.includeCaseLaw ?? true,
     includeTemplates: options.includeTemplates ?? true,
+    includeHsTariff: options.includeHsTariff ?? true,
+    includeProcedures: options.includeProcedures ?? true,
     names: options.names,
   };
 
@@ -794,7 +925,8 @@ export function createVercelAiMcpConfig(
 
 /**
  * Builds Vercel AI SDK v6-compatible `{ description, inputSchema, execute }` tool entries
- * for all canonical DOS/Luat MCP tools (15 Free read-only by default; 20 Full when `includePaid: true`),
+ * for all 22 canonical DOS/Luat MCP tools (17 Free read-only by default; 21 Read-Only when
+ * `includePaid: true, readOnlyOnly: true`; 22 Full when `includePaid: true`),
  * alongside a guarded `createLawToolExecutor` dispatcher that enforces explicit approval
  * and HTTPS-only/no-`tenant_org_id` rules before executing `subscribe_changes`.
  */
@@ -1145,11 +1277,15 @@ export async function runVercelAiLawWorkflow(
     }
   }
 
-  // Step 4: Verify Precedent (anle.toaan.gov.vn) & Template (curated:<slug>) helpers in offline mode
+  // Step 4: Verify Precedent (anle.toaan.gov.vn), Template (curated:<slug>), HS/FTA, & DVCQG TTHC helpers in offline mode
   let precedentUrlVerified = false;
   let templateIdVerified = false;
+  let hsTariffVerified = false;
+  let procedureUrlVerified = false;
   const precedentsForAnswer: GroundedPrecedentRef[] = [];
   const templatesForAnswer: GroundedTemplateRef[] = [];
+  const hsTariffsForAnswer: GroundedHsTariffRef[] = [];
+  const proceduresForAnswer: GroundedProcedureRef[] = [];
 
   if (options.mode === "offline") {
     const precedentResult = (await toolbox.tools.get_precedent.execute({
@@ -1183,6 +1319,56 @@ export async function runVercelAiLawWorkflow(
         id: templateResult.id,
         docx_download_path: templateResult.docx_download_path ?? null,
       });
+    }
+
+    const hsSearch = (await toolbox.tools.search_hs_codes.execute({
+      query: "cà phê rang",
+      as_of: asOfDate,
+      limit: 2,
+    })) as { items?: Array<{ code?: string }> };
+    const topHsCode = hsSearch.items?.[0]?.code;
+    if (topHsCode && isValidHsCode(topHsCode)) {
+      const hsDetail = (await toolbox.tools.get_hs_tariff.execute({
+        hs_code: topHsCode,
+        as_of: asOfDate,
+      })) as { code?: string; source_doc_uri?: string | null; source_url?: string | null };
+      if (
+        hsDetail.code &&
+        isValidHsCode(hsDetail.code) &&
+        (!hsDetail.source_url || isSafeHsSourceUrl(hsDetail.source_url))
+      ) {
+        hsTariffVerified = true;
+        hsTariffsForAnswer.push({
+          code: hsDetail.code,
+          source_doc_uri: hsDetail.source_doc_uri ?? null,
+          source_url: hsDetail.source_url ?? null,
+        });
+      }
+    }
+
+    const procSearch = (await toolbox.tools.search_procedures.execute({
+      q: "đăng ký doanh nghiệp",
+      page_size: 2,
+    })) as { items?: Array<{ procedure_code?: string; slug?: string }> };
+    const topProcCode = procSearch.items?.[0]?.procedure_code ?? procSearch.items?.[0]?.slug;
+    if (topProcCode && isValidProcedureCodeOrSlug(topProcCode)) {
+      const procDetail = (await toolbox.tools.get_procedure.execute({
+        code_or_slug: topProcCode,
+        as_of_date: asOfDate,
+      })) as { procedure_code?: string; source_url?: string; has_drift_alert?: boolean };
+      if (
+        procDetail.procedure_code &&
+        isValidProcedureCodeOrSlug(procDetail.procedure_code) &&
+        procDetail.source_url &&
+        isValidDvcqgSourceUrl(procDetail.source_url)
+      ) {
+        procedureUrlVerified = true;
+        proceduresForAnswer.push({
+          procedure_code: procDetail.procedure_code,
+          source_url: procDetail.source_url,
+          has_drift_alert: Boolean(procDetail.has_drift_alert),
+        });
+      }
     }
   }
 
@@ -1228,6 +1414,11 @@ export async function runVercelAiLawWorkflow(
   } else if (effectivenessStatus !== "effective") {
     answerWarnings.push(`non_effective_status:${effectivenessStatus}`);
   }
+  for (const proc of proceduresForAnswer) {
+    if (proc.has_drift_alert === true) {
+      answerWarnings.push(`procedure_drift_alert:${proc.procedure_code}`);
+    }
+  }
 
   const candidateAnswer: GroundedLegalAnswer = !hasCompleteOperativeEvidence
     ? {
@@ -1244,7 +1435,10 @@ export async function runVercelAiLawWorkflow(
           consolidatedReferences.length > 0 ? consolidatedReferences : undefined,
         precedents: precedentsForAnswer.length > 0 ? precedentsForAnswer : undefined,
         templates: templatesForAnswer.length > 0 ? templatesForAnswer : undefined,
+        hs_tariffs: hsTariffsForAnswer.length > 0 ? hsTariffsForAnswer : undefined,
+        procedures: proceduresForAnswer.length > 0 ? proceduresForAnswer : undefined,
         human_review_required: true,
+        disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         warnings: answerWarnings,
       }
     : {
@@ -1270,7 +1464,12 @@ export async function runVercelAiLawWorkflow(
           consolidatedReferences.length > 0 ? consolidatedReferences : undefined,
         precedents: precedentsForAnswer.length > 0 ? precedentsForAnswer : undefined,
         templates: templatesForAnswer.length > 0 ? templatesForAnswer : undefined,
-        human_review_required: effectivenessStatus !== "effective",
+        hs_tariffs: hsTariffsForAnswer.length > 0 ? hsTariffsForAnswer : undefined,
+        procedures: proceduresForAnswer.length > 0 ? proceduresForAnswer : undefined,
+        human_review_required:
+          effectivenessStatus !== "effective" ||
+          proceduresForAnswer.some((p) => p.has_drift_alert === true),
+        disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         warnings: answerWarnings,
       };
 
@@ -1334,6 +1533,9 @@ export async function runVercelAiLawWorkflow(
     warnings: candidateAnswer.warnings,
     precedentUrlVerified,
     templateIdVerified,
+    hsTariffVerified,
+    procedureUrlVerified,
+    disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
     subscribeChangesApprovalBlocked,
   };
 }
@@ -1367,7 +1569,9 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
  */
 export async function runVercelAiOfflineDemo(options?: {
   includePaid?: boolean;
+  procedureHasDriftAlert?: boolean;
 }): Promise<VercelAiWorkflowResult> {
+  const procedureHasDriftAlert = options?.procedureHasDriftAlert ?? false;
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${OFFLINE_DEMO_API_KEY}`) {
       sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Bad demo token" } });
@@ -1464,6 +1668,157 @@ export async function runVercelAiOfflineDemo(options?: {
       return;
     }
 
+    if (req.method === "GET" && pathname === "/hs-codes") {
+      sendJson(res, 200, {
+        items: [
+          {
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            parent_code: "090121",
+            level: 8,
+            chapter: "09",
+            description_vi: "Cà phê rang, chưa khử chất cafein, chưa xay",
+            description_en: "Coffee, roasted, not decaffeinated, unground",
+            unit_vi: "kg",
+            unit_en: "kg",
+            source_doc_uri: "vn/nd/2023/26-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+            valid_range: ["2023-07-15", null],
+            updated_at: "2026-01-01T00:00:00Z",
+            mfn_rate_pct: 15,
+            mfn_rate_text: "15%",
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+            best_fta_rate_text: "0%",
+            best_fta_co_form: "REX",
+          },
+        ],
+        total: 1,
+        as_of: parsedUrl.searchParams.get("as_of") ?? "2025-12-31",
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/hs-codes/09012110") {
+      sendJson(res, 200, {
+        code: "09012110",
+        code_formatted: "0901.21.10",
+        parent_code: "090121",
+        level: 8,
+        chapter: "09",
+        description_vi: "Cà phê rang, chưa khử chất cafein, chưa xay",
+        description_en: "Coffee, roasted, not decaffeinated, unground",
+        unit_vi: "kg",
+        unit_en: "kg",
+        source_doc_uri: "vn/nd/2023/26-nd-cp",
+        source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+        valid_range: ["2023-07-15", null],
+        updated_at: "2026-01-01T00:00:00Z",
+        mfn_rate_pct: 15,
+        mfn_rate_text: "15%",
+        best_fta_regime: "EVFTA",
+        best_fta_rate_pct: 0,
+        best_fta_rate_text: "0%",
+        best_fta_co_form: "REX",
+        breadcrumb: [],
+        children: [],
+        rates: [],
+        best_preferential_rate: null,
+        as_of: parsedUrl.searchParams.get("as_of") ?? "2025-12-31",
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/procedures") {
+      sendJson(res, 200, {
+        items: [
+          {
+            id: "01950000-0000-7000-8000-000000000901",
+            dvcqg_id: "2002043",
+            procedure_code: "2.002043.H26",
+            slug: "dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp tư nhân",
+            formality_type: "public_service",
+            state: "published",
+            decision_number: "1234/QĐ-BTC",
+            decision_date: "2025-01-15",
+            publication_date: "2025-01-20",
+            promulgating_agency_code: "G12",
+            promulgating_agency_name: "Bộ Tài chính",
+            executing_agencies: "Sở Tài chính",
+            is_ministry: false,
+            is_province: true,
+            is_ward: false,
+            is_other_agency: false,
+            is_full_process: true,
+            is_non_territorial: false,
+            is_offline_only: false,
+            categories: ["Đăng ký doanh nghiệp"],
+            source_url:
+              "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+            source_updated_at: "2026-01-01T00:00:00Z",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            has_drift_alert: procedureHasDriftAlert,
+          },
+        ],
+        pagination: { page: 1, page_size: 2, total_items: 1, total_pages: 1 },
+        filters: {
+          q: parsedUrl.searchParams.get("q"),
+          level: null,
+          agency_code: null,
+          category: null,
+          full_process: null,
+        },
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === `/procedures/${encodeURIComponent("2.002043.H26")}`) {
+      sendJson(res, 200, {
+        id: "01950000-0000-7000-8000-000000000901",
+        dvcqg_id: "2002043",
+        procedure_code: "2.002043.H26",
+        slug: "dang-ky-thanh-lap-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp tư nhân",
+        formality_type: "public_service",
+        state: "published",
+        decision_number: "1234/QĐ-BTC",
+        decision_date: "2025-01-15",
+        publication_date: "2025-01-20",
+        promulgating_agency_code: "G12",
+        promulgating_agency_name: "Bộ Tài chính",
+        executing_agencies: "Sở Tài chính",
+        is_ministry: false,
+        is_province: true,
+        is_ward: false,
+        is_other_agency: false,
+        is_full_process: true,
+        is_non_territorial: false,
+        is_offline_only: false,
+        categories: ["Đăng ký doanh nghiệp"],
+        source_url:
+          "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+        source_updated_at: "2026-01-01T00:00:00Z",
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        has_drift_alert: procedureHasDriftAlert,
+        executing_agencies_details: [],
+        categories_details: [],
+        subject_types: [],
+        results: [],
+        execution_methods: [],
+        execution_steps: [],
+        execution_cases: [],
+        requirements_and_conditions: null,
+        legal_bases: [],
+        attachments: [],
+        as_of_date: parsedUrl.searchParams.get("as_of_date") ?? "2025-12-31",
+        content_sha256: "0".repeat(64),
+      });
+      return;
+    }
+
     if (req.method === "POST" && pathname === "/watch/subscriptions") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
@@ -1556,8 +1911,15 @@ async function main(): Promise<void> {
   console.log(
     `Template ID verified: ${result.mode === "offline" ? result.templateIdVerified : "n/a (live mode)"}`
   );
+  console.log(
+    `HS tariff verified: ${result.mode === "offline" ? result.hsTariffVerified : "n/a (live mode)"}`
+  );
+  console.log(
+    `Procedure DVCQG host verified: ${result.mode === "offline" ? result.procedureUrlVerified : "n/a (live mode)"}`
+  );
   console.log(`Paid tools blocked in Free mode: ${result.paidToolBlockedWhenFreeOnly}`);
   console.log(`subscribe_changes approval gate active: ${result.subscribeChangesApprovalBlocked}`);
+  console.log(`Disclaimer: ${result.disclaimer}`);
 }
 
 function isExecutedDirectly(): boolean {

@@ -1,10 +1,10 @@
-"""Zero-dependency LangGraph 20-tool stateful Vietnamese Legal Agent starter using dos-law.
+"""Zero-dependency LangGraph 22-tool stateful Vietnamese Legal Agent starter using dos-law.
 
-Exposes all 20 canonical DOS Law MCP tools (15 Free-tier read-only + 5 Paid:
+Exposes all 22 canonical DOS Law MCP tools (17 Free-tier read-only + 5 Paid:
 `check_obligations`, `assess_regulatory_impact`, `check_business_risk`,
-`check_invoice_vendor_risk`, `subscribe_changes`) via `get_law_tool_definitions`
-and `execute_law_tool`, plus a `langchain-mcp-adapters`-compatible Streamable
-HTTP MCP config builder (`build_langgraph_mcp_config`) targeting
+`check_invoice_vendor_risk`, `subscribe_changes`; 21 Read-Only / 1 Write) via
+`get_law_tool_definitions` and `execute_law_tool`, plus a `langchain-mcp-adapters`-
+compatible Streamable HTTP MCP config builder (`build_langgraph_mcp_config`) targeting
 `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
 
 Auto-upgrades cleanly to `langchain_core.tools.StructuredTool` and
@@ -17,9 +17,12 @@ Enforces Vietnamese legal safety guardrails:
 - `HOLD` / `REFUSE` invoice & business vendor risk gating
 - Strict official host & path validation (`anle.toaan.gov.vn` for precedents;
   `.gov.vn`/`vbpl.vn`/`quochoi.vn` for official templates; `curated:<slug>` +
-  `/v1/law/templates/curated:<slug>/docx` for curated templates)
+  `/v1/law/templates/curated:<slug>/docx` for curated templates;
+  `https://dichvucong.gov.vn/` for DVCQG administrative procedures; safe HTTPS
+  provenance for Vietnam HS/FTA tariff lookups)
 - Explicit human approval gate before calling `subscribe_changes`
 - Mandatory `verify_citations_node` pre-answer citation verification gate
+- Non-professional-advice disclaimer attached to every workflow response
 
 Supports both:
 - `--offline` (or `DOS_OFFLINE=1`): self-contained loopback mock HTTP demo
@@ -54,15 +57,20 @@ from dos_law import (
     ANLE_SOURCE_URL_PREFIX,
     DEFAULT_BASE_URL,
     DEFAULT_MCP_URL,
+    DVCQG_SOURCE_URL_PREFIX,
     MCP_PROTOCOL_VERSION,
     DosLawClient,
     LawToolName,
     execute_law_tool,
     get_law_tool_definitions,
     is_consolidated_legal_doc_ref,
+    is_safe_hs_source_url,
     is_valid_case_law_slug,
     is_valid_curated_template_id,
     is_valid_docx_download_path,
+    is_valid_dvcqg_source_url,
+    is_valid_hs_code,
+    is_valid_procedure_code_or_slug,
     is_valid_template_id,
     sanitize_official_gov_download_url,
 )
@@ -79,6 +87,13 @@ DEFAULT_CLAIM_TEXT = (
 )
 DEFAULT_PRECEDENT_QUERY = "hợp đồng"
 DEFAULT_TEMPLATE_QUERY = "hợp đồng lao động"
+DEFAULT_HS_QUERY = "cà phê rang"
+DEFAULT_PROCEDURE_QUERY = "đăng ký doanh nghiệp"
+NON_PROFESSIONAL_ADVICE_DISCLAIMER = (
+    "Thông tin tra cứu pháp luật, biểu thuế HS/FTA và thủ tục hành chính (TTHC) "
+    "chỉ mang tính tham khảo tự động, không thay thế tư vấn của luật sư, đại lý thuế "
+    "hoặc cơ quan hải quan/nhà nước có thẩm quyền."
+)
 
 EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 RISK_GATE_ACTIONS: tuple[str, ...] = ("ALLOW", "HOLD", "REFUSE", "SKIPPED")
@@ -140,6 +155,8 @@ class LangGraphLegalState(TypedDict, total=False):
     invoice_amount_vnd: float | None
     precedent_query: str | None
     template_query: str | None
+    hs_query: str | None
+    procedure_query: str | None
     subscribe_request: dict[str, Any] | None
     subscribe_approved: bool
     allow_partial_citation: bool
@@ -163,6 +180,8 @@ class LangGraphLegalState(TypedDict, total=False):
 
     precedents: list[dict[str, Any]]
     templates: list[dict[str, Any]]
+    hs_tariffs: list[dict[str, Any]]
+    procedures: list[dict[str, Any]]
 
     citation_verdict: str | None
     citation_verification: dict[str, Any] | None
@@ -171,6 +190,7 @@ class LangGraphLegalState(TypedDict, total=False):
 
     warnings: list[str]
     trace: list[str]
+    disclaimer: str
     final_answer: str
 
 
@@ -429,6 +449,39 @@ def validate_template_record(record: Mapping[str, Any]) -> dict[str, Any] | None
         out["download_url"] = safe_download
     if safe_source is not None:
         out["source_url"] = safe_source
+    return out
+
+
+def validate_hs_tariff_record(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Validate Vietnam HS code (2/4/6/8 digits) and safe HTTPS Decree provenance."""
+    if not isinstance(record, Mapping):
+        return None
+    code = record.get("code")
+    if not isinstance(code, str) or not is_valid_hs_code(code):
+        return None
+    raw_source_url = record.get("source_url")
+    if raw_source_url is not None:
+        if not isinstance(raw_source_url, str) or not is_safe_hs_source_url(raw_source_url):
+            return None
+    out = dict(record)
+    out["code"] = code.strip()
+    return out
+
+
+def validate_procedure_record(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Validate DVCQG TTHC procedure code/slug and strict `https://dichvucong.gov.vn/` provenance."""
+    if not isinstance(record, Mapping):
+        return None
+    code_or_slug = record.get("procedure_code") or record.get("slug")
+    if not isinstance(code_or_slug, str) or not is_valid_procedure_code_or_slug(
+        code_or_slug
+    ):
+        return None
+    source_url = record.get("source_url")
+    if not isinstance(source_url, str) or not is_valid_dvcqg_source_url(source_url):
+        return None
+    out = dict(record)
+    out["source_url"] = source_url.strip()
     return out
 
 
@@ -695,9 +748,9 @@ def build_langgraph_law_tools(
     """Build LangGraph / LangChain tools for all canonical DOS Law MCP tools.
 
     Returns `(tools, backend_name)`.
-    - `include_paid=False`: 15 Free-tier read-only tools.
-    - `include_paid=True, read_only_only=True`: 19 read-only tools.
-    - `include_paid=True, read_only_only=False`: all 20 canonical MCP tools.
+    - `include_paid=False`: 17 Free-tier read-only tools.
+    - `include_paid=True, read_only_only=True`: 21 read-only tools.
+    - `include_paid=True, read_only_only=False`: all 22 canonical MCP tools.
     `subscribe_changes` always requires explicit human approval (`approve_subscribe_changes=True`
     or an `approval_callback` returning `True`).
     """
@@ -1021,6 +1074,8 @@ def precedents_and_templates_node(
     warnings = list(state.get("warnings") or [])
     verified_precedents: list[dict[str, Any]] = []
     verified_templates: list[dict[str, Any]] = []
+    verified_hs_tariffs: list[dict[str, Any]] = []
+    verified_procedures: list[dict[str, Any]] = []
 
     precedent_query = state.get("precedent_query")
     if precedent_query and "search_precedents" in tools_by_name:
@@ -1081,9 +1136,77 @@ def precedents_and_templates_node(
                     f"Dropped template '{tmpl_id or 'unknown'}': failed official host or curated:<slug> DOCX path verification."
                 )
 
+    hs_query = state.get("hs_query")
+    if hs_query and "search_hs_codes" in tools_by_name:
+        hs_search = _invoke_tool(
+            tools_by_name["search_hs_codes"],
+            {"query": hs_query, "as_of": as_of_date, "limit": 2},
+        )
+        for item in hs_search.get("items") or []:
+            if not isinstance(item, Mapping):
+                continue
+            hs_code = item.get("code")
+            detail: Mapping[str, Any] = item
+            if hs_code is not None:
+                if not isinstance(hs_code, str) or not is_valid_hs_code(hs_code):
+                    warnings.append(
+                        f"Dropped HS code '{hs_code}': invalid 2/4/6/8-digit HS code format."
+                    )
+                    continue
+                if "get_hs_tariff" in tools_by_name:
+                    detail = _invoke_tool(
+                        tools_by_name["get_hs_tariff"],
+                        {"hs_code": hs_code.strip(), "as_of": as_of_date},
+                    )
+            sanitized_hs = validate_hs_tariff_record(detail)
+            if sanitized_hs is not None:
+                verified_hs_tariffs.append(sanitized_hs)
+            else:
+                warnings.append(
+                    f"Dropped HS tariff '{hs_code or 'unknown'}': failed safe HS code or HTTPS provenance verification."
+                )
+
+    procedure_query = state.get("procedure_query")
+    if procedure_query and "search_procedures" in tools_by_name:
+        proc_search = _invoke_tool(
+            tools_by_name["search_procedures"],
+            {"q": procedure_query, "page_size": 2},
+        )
+        for item in proc_search.get("items") or []:
+            if not isinstance(item, Mapping):
+                continue
+            proc_code = item.get("procedure_code") or item.get("slug")
+            detail = item
+            if proc_code is not None:
+                if not isinstance(proc_code, str) or not is_valid_procedure_code_or_slug(
+                    proc_code
+                ):
+                    warnings.append(
+                        f"Dropped procedure '{proc_code}': invalid canonical DVCQG code or slug."
+                    )
+                    continue
+                if "get_procedure" in tools_by_name:
+                    detail = _invoke_tool(
+                        tools_by_name["get_procedure"],
+                        {"code_or_slug": proc_code.strip(), "as_of_date": as_of_date},
+                    )
+            sanitized_proc = validate_procedure_record(detail)
+            if sanitized_proc is not None:
+                if sanitized_proc.get("has_drift_alert") is True:
+                    warnings.append(
+                        f"TTHC legal-basis drift alert on procedure '{sanitized_proc.get('procedure_code') or proc_code}'; verify linked statutes before filing."
+                    )
+                verified_procedures.append(sanitized_proc)
+            else:
+                warnings.append(
+                    f"Dropped procedure '{proc_code or 'unknown'}': source_url failed official {DVCQG_SOURCE_URL_PREFIX} verification."
+                )
+
     return {
         "precedents": verified_precedents,
         "templates": verified_templates,
+        "hs_tariffs": verified_hs_tariffs,
+        "procedures": verified_procedures,
         "warnings": warnings,
         "trace": trace,
     }
@@ -1126,6 +1249,7 @@ def verify_citations_node(
             "subscription_blocked": has_subscribe_request,
             "warnings": warnings,
             "trace": trace,
+            "disclaimer": NON_PROFESSIONAL_ADVICE_DISCLAIMER,
             "final_answer": (
                 f"Abstained ({reason}): no verified effective Vietnamese legal "
                 f"provision cleared safety and grounding gates as of {as_of_date}."
@@ -1188,6 +1312,7 @@ def verify_citations_node(
         "subscription_blocked": subscription_blocked,
         "warnings": warnings,
         "trace": trace,
+        "disclaimer": NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         "final_answer": (
             f"Verified ({verdict}): {doc_number} ({node_uri}) is "
             f"{state.get('effectiveness_status')} as of {as_of_date} "
@@ -1406,6 +1531,8 @@ def run_langgraph_legal_workflow(
     invoice_amount_vnd: float | None = None,
     precedent_query: str | None = DEFAULT_PRECEDENT_QUERY,
     template_query: str | None = DEFAULT_TEMPLATE_QUERY,
+    hs_query: str | None = None,
+    procedure_query: str | None = None,
     subscribe_request: Mapping[str, Any] | None = None,
     subscribe_approved: bool = False,
     prefer_langgraph: bool = True,
@@ -1448,6 +1575,8 @@ def run_langgraph_legal_workflow(
         "invoice_amount_vnd": invoice_amount_vnd,
         "precedent_query": precedent_query,
         "template_query": template_query,
+        "hs_query": hs_query,
+        "procedure_query": procedure_query,
         "subscribe_request": dict(subscribe_request) if subscribe_request else None,
         "subscribe_approved": subscribe_approved,
         "warnings": [],
@@ -1477,10 +1606,15 @@ def run_langgraph_legal_workflow(
         ),
         "precedents": list(final_state.get("precedents") or []),
         "templates": list(final_state.get("templates") or []),
+        "hs_tariffs": list(final_state.get("hs_tariffs") or []),
+        "procedures": list(final_state.get("procedures") or []),
         "subscription_result": final_state.get("subscription_result"),
         "subscription_blocked": bool(final_state.get("subscription_blocked", False)),
         "paid_tool_blocked": paid_tool_blocked,
         "warnings": list(final_state.get("warnings") or []),
+        "disclaimer": str(
+            final_state.get("disclaimer") or NON_PROFESSIONAL_ADVICE_DISCLAIMER
+        ),
         "final_answer": final_state.get("final_answer", ""),
     }
 
@@ -1501,6 +1635,9 @@ def _start_offline_mock_server(
     precedent_url: str = "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01",
     template_download_url: str = "https://dichvucong.gov.vn/p/home/dvc-mau-01.docx",
     curated_docx_path: str = "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    hs_source_url: str = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+    procedure_source_url: str = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    procedure_has_drift_alert: bool = False,
 ) -> ThreadingHTTPServer:
     class _MockLawHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -1642,6 +1779,206 @@ def _start_offline_mock_server(
                         "source_type": "procedure",
                         "download_url": template_download_url,
                         "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html",
+                    },
+                )
+                return
+
+            if parsed.path == "/hs-codes":
+                as_of_val = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "code": "09012110",
+                                "code_formatted": "0901.21.10",
+                                "parent_code": "090121",
+                                "level": 8,
+                                "chapter": "09",
+                                "description_vi": "Cà phê rang, chưa khử chất cafein, chưa xay",
+                                "description_en": "Coffee, roasted, not decaffeinated, unground",
+                                "unit_vi": "kg",
+                                "unit_en": "kg",
+                                "source_doc_uri": "vn/nd/2023/26-nd-cp",
+                                "source_url": hs_source_url,
+                                "valid_range": ["2023-07-15", None],
+                                "updated_at": "2026-01-01T00:00:00Z",
+                                "mfn_rate_pct": 15,
+                                "mfn_rate_text": "15%",
+                                "best_fta_regime": "EVFTA",
+                                "best_fta_rate_pct": 0,
+                                "best_fta_rate_text": "0%",
+                                "best_fta_co_form": "REX",
+                            }
+                        ],
+                        "total": 1,
+                        "as_of": as_of_val,
+                    },
+                )
+                return
+
+            if parsed.path.startswith("/hs-codes/"):
+                hs_code = urllib.parse.unquote(parsed.path.removeprefix("/hs-codes/"))
+                as_of_val = (params.get("as_of") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "code": hs_code,
+                        "code_formatted": "0901.21.10",
+                        "parent_code": "090121",
+                        "level": 8,
+                        "chapter": hs_code[:2],
+                        "description_vi": "Cà phê rang, chưa khử chất cafein, chưa xay",
+                        "description_en": "Coffee, roasted, not decaffeinated, unground",
+                        "unit_vi": "kg",
+                        "unit_en": "kg",
+                        "source_doc_uri": "vn/nd/2023/26-nd-cp",
+                        "source_url": hs_source_url,
+                        "valid_range": ["2023-07-15", None],
+                        "updated_at": "2026-01-01T00:00:00Z",
+                        "mfn_rate_pct": 15,
+                        "mfn_rate_text": "15%",
+                        "best_fta_regime": "EVFTA",
+                        "best_fta_rate_pct": 0,
+                        "best_fta_rate_text": "0%",
+                        "best_fta_co_form": "REX",
+                        "breadcrumb": [],
+                        "children": [],
+                        "rates": [
+                            {
+                                "id": "01950000-0000-7000-8000-000000000801",
+                                "hs_code": hs_code,
+                                "regime": "MFN",
+                                "rate_pct": 15,
+                                "rate_text": "15%",
+                                "in_quota_rate_pct": None,
+                                "out_quota_rate_pct": None,
+                                "co_form": None,
+                                "source_doc_uri": "vn/nd/2023/26-nd-cp",
+                                "source_url": hs_source_url,
+                                "notes": None,
+                                "effective_year": 2025,
+                                "valid_range": ["2023-07-15", None],
+                                "updated_at": "2026-01-01T00:00:00Z",
+                            }
+                        ],
+                        "best_preferential_rate": None,
+                        "as_of": as_of_val,
+                    },
+                )
+                return
+
+            if parsed.path == "/procedures":
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "01950000-0000-7000-8000-000000000901",
+                                "dvcqg_id": "2002043",
+                                "procedure_code": "2.002043.H26",
+                                "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                                "name": "Đăng ký thành lập doanh nghiệp tư nhân",
+                                "formality_type": "public_service",
+                                "state": "published",
+                                "decision_number": "1234/QĐ-BTC",
+                                "decision_date": "2025-01-15",
+                                "publication_date": "2025-01-20",
+                                "promulgating_agency_code": "G12",
+                                "promulgating_agency_name": "Bộ Tài chính",
+                                "executing_agencies": "Sở Tài chính",
+                                "is_ministry": False,
+                                "is_province": True,
+                                "is_ward": False,
+                                "is_other_agency": False,
+                                "is_full_process": True,
+                                "is_non_territorial": False,
+                                "is_offline_only": False,
+                                "categories": ["Đăng ký doanh nghiệp"],
+                                "source_url": procedure_source_url,
+                                "source_updated_at": "2026-01-01T00:00:00Z",
+                                "legal_basis_count": 1,
+                                "linked_legal_basis_count": 1,
+                                "has_drift_alert": procedure_has_drift_alert,
+                            }
+                        ],
+                        "pagination": {
+                            "page": 1,
+                            "page_size": 2,
+                            "total_items": 1,
+                            "total_pages": 1,
+                        },
+                        "filters": {
+                            "q": (params.get("q") or [None])[0],
+                            "level": None,
+                            "agency_code": None,
+                            "category": None,
+                            "full_process": None,
+                        },
+                    },
+                )
+                return
+
+            if parsed.path.startswith("/procedures/"):
+                code_or_slug = urllib.parse.unquote(
+                    parsed.path.removeprefix("/procedures/")
+                )
+                as_of_val = (params.get("as_of_date") or [DEFAULT_AS_OF_DATE])[0]
+                self._send_json(
+                    200,
+                    {
+                        "id": "01950000-0000-7000-8000-000000000901",
+                        "dvcqg_id": "2002043",
+                        "procedure_code": "2.002043.H26",
+                        "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                        "name": f"Thủ tục hành chính ({code_or_slug})",
+                        "formality_type": "public_service",
+                        "state": "published",
+                        "decision_number": "1234/QĐ-BTC",
+                        "decision_date": "2025-01-15",
+                        "publication_date": "2025-01-20",
+                        "promulgating_agency_code": "G12",
+                        "promulgating_agency_name": "Bộ Tài chính",
+                        "executing_agencies": "Sở Tài chính",
+                        "is_ministry": False,
+                        "is_province": True,
+                        "is_ward": False,
+                        "is_other_agency": False,
+                        "is_full_process": True,
+                        "is_non_territorial": False,
+                        "is_offline_only": False,
+                        "categories": ["Đăng ký doanh nghiệp"],
+                        "source_url": procedure_source_url,
+                        "source_updated_at": "2026-01-01T00:00:00Z",
+                        "legal_basis_count": 1,
+                        "linked_legal_basis_count": 1,
+                        "has_drift_alert": procedure_has_drift_alert,
+                        "executing_agencies_details": [],
+                        "categories_details": [],
+                        "subject_types": [],
+                        "results": [],
+                        "execution_methods": [],
+                        "execution_steps": [],
+                        "execution_cases": [],
+                        "requirements_and_conditions": None,
+                        "legal_bases": [
+                            {
+                                "id": "01950000-0000-7000-8000-000000000902",
+                                "raw_code": "59/2020/QH14",
+                                "doc_number": "59/2020/QH14",
+                                "title": "Luật Doanh nghiệp",
+                                "ordinal": 1,
+                                "doc_uri": "vn/luat/2020/59-2020-qh14",
+                                "effectiveness_status": "amended"
+                                if procedure_has_drift_alert
+                                else "effective",
+                                "is_partially_repealed": False,
+                                "drift_alert": procedure_has_drift_alert,
+                            }
+                        ],
+                        "attachments": [],
+                        "as_of_date": as_of_val,
+                        "content_sha256": "0" * 64,
                     },
                 )
                 return
@@ -1876,6 +2213,8 @@ def run_offline_demo(
     as_of_date: str = DEFAULT_AS_OF_DATE,
     tax_code: str | None = None,
     invoice_date: str | None = None,
+    hs_query: str | None = DEFAULT_HS_QUERY,
+    procedure_query: str | None = DEFAULT_PROCEDURE_QUERY,
 ) -> dict[str, Any]:
     """Execute the LangGraph integration template against a local loopback mock server."""
     server = _start_offline_mock_server()
@@ -1894,6 +2233,8 @@ def run_offline_demo(
             as_of_date=as_of_date,
             tax_code=tax_code,
             invoice_date=invoice_date,
+            hs_query=hs_query,
+            procedure_query=procedure_query,
         )
     finally:
         server.shutdown()
@@ -1902,7 +2243,7 @@ def run_offline_demo(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="LangGraph 20-tool stateful Vietnamese Legal Agent starter for dos-law."
+        description="LangGraph 22-tool stateful Vietnamese Legal Agent starter for dos-law."
     )
     parser.add_argument(
         "--offline",
@@ -1912,7 +2253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--include-paid",
         action="store_true",
-        help="Include all 20 canonical MCP tools (15 Free + 5 Paid).",
+        help="Include all 22 canonical MCP tools (17 Free + 5 Paid).",
     )
     parser.add_argument(
         "--query",
@@ -1934,6 +2275,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional invoice issuance date (YYYY-MM-DD) paired with --tax-code.",
     )
+    parser.add_argument(
+        "--hs-query",
+        default=None,
+        help="Optional Vietnam HS/FTA product query (e.g., 'cà phê rang').",
+    )
+    parser.add_argument(
+        "--procedure-query",
+        default=None,
+        help="Optional DVCQG Administrative Procedure (TTHC) search query.",
+    )
     args = parser.parse_args(argv)
     offline = args.offline or os.environ.get("DOS_OFFLINE") == "1"
 
@@ -1945,6 +2296,12 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 tax_code=args.tax_code,
                 invoice_date=args.invoice_date,
+                hs_query=args.hs_query if args.hs_query is not None else DEFAULT_HS_QUERY,
+                procedure_query=(
+                    args.procedure_query
+                    if args.procedure_query is not None
+                    else DEFAULT_PROCEDURE_QUERY
+                ),
             )
         else:
             api_key = os.environ.get("DOS_API_KEY", "").strip()
@@ -1973,6 +2330,8 @@ def main(argv: list[str] | None = None) -> int:
                 as_of_date=args.as_of_date,
                 tax_code=args.tax_code,
                 invoice_date=args.invoice_date,
+                hs_query=args.hs_query,
+                procedure_query=args.procedure_query,
             )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -1994,12 +2353,15 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"VBHN separated: {len(result['consolidated_vbhn_references'])} "
         f"| Precedents: {len(result['precedents'])} "
-        f"| Templates: {len(result['templates'])}"
+        f"| Templates: {len(result['templates'])} "
+        f"| HS tariffs: {len(result['hs_tariffs'])} "
+        f"| Procedures: {len(result['procedures'])}"
     )
     print(f"Top citation: {result['top_citation'] or 'none'}")
     print(f"Effectiveness: {result['effectiveness_status'] or 'n/a'}")
     print(f"Citation verdict: {result['citation_verdict'] or 'n/a'}")
     print(f"Paid tools blocked in Free mode: {result['paid_tool_blocked']}")
+    print(f"Disclaimer: {result['disclaimer']}")
     print(f"Final answer: {result['final_answer']}")
     return 0
 

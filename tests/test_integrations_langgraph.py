@@ -1,4 +1,4 @@
-"""Unit tests for the LangGraph 18-tool stateful Vietnamese Legal Agent starter."""
+"""Unit tests for the LangGraph 22-tool stateful Vietnamese Legal Agent starter."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
 
         client = DosLawClient("dos_sk_langgraph_test", transport=transport)
 
-        # Free-tier read-only tools (13 canonical Free tools in dos_law & mcp/tools.json)
+        # Free-tier read-only tools (17 canonical Free tools in dos_law & mcp/tools.json)
         free_tools, free_backend = integration_langgraph.build_langgraph_law_tools(
             client, include_paid=False, prefer_langchain_core=False
         )
@@ -110,6 +110,13 @@ class LangGraphIntegrationTests(unittest.TestCase):
             free_names,
             [d["name"] for d in get_law_tool_definitions(include_paid=False)],
         )
+        for new_free_name in (
+            "search_hs_codes",
+            "get_hs_tariff",
+            "search_procedures",
+            "get_procedure",
+        ):
+            self.assertIn(new_free_name, free_names)
         for paid_name in (
             "check_obligations",
             "assess_regulatory_impact",
@@ -119,7 +126,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
         ):
             self.assertNotIn(paid_name, free_names)
 
-        # Read-only tools with Paid enabled (17 tools; excludes write tool subscribe_changes)
+        # Read-only tools with Paid enabled (21 tools; excludes write tool subscribe_changes)
         ro_tools, _ = integration_langgraph.build_langgraph_law_tools(
             client,
             include_paid=True,
@@ -129,7 +136,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
         self.assertEqual(len(ro_tools), 21)
         self.assertNotIn("subscribe_changes", [t.name for t in ro_tools])
 
-        # Full 18 canonical MCP tools
+        # Full 22 canonical MCP tools
         full_tools, _ = integration_langgraph.build_langgraph_law_tools(
             client, include_paid=True, prefer_langchain_core=False
         )
@@ -650,6 +657,111 @@ class LangGraphIntegrationTests(unittest.TestCase):
             spoofed_server.shutdown()
             spoofed_server.server_close()
 
+    def test_hs_tariff_procedure_dvcqg_guards_drift_and_disclaimer(self) -> None:
+        # Direct HS & DVCQG TTHC record validators
+        self.assertIsNotNone(
+            integration_langgraph.validate_hs_tariff_record(
+                {
+                    "code": "09012110",
+                    "source_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160900",
+                }
+            )
+        )
+        for bad_hs in (
+            {"code": "ABC123", "source_url": "https://vbpl.vn/doc"},
+            {"code": "09012110", "source_url": "http://vbpl.vn/doc"},
+            {"code": "09012110", "source_url": "https://user:pass@vbpl.vn/doc"},
+        ):
+            self.assertIsNone(integration_langgraph.validate_hs_tariff_record(bad_hs))
+
+        self.assertIsNotNone(
+            integration_langgraph.validate_procedure_record(
+                {
+                    "procedure_code": "2.002043.H26",
+                    "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                }
+            )
+        )
+        for bad_proc in (
+            {
+                "procedure_code": "../bad",
+                "source_url": "https://dichvucong.gov.vn/p/home/dvc.html",
+            },
+            {
+                "procedure_code": "2.002043.H26",
+                "source_url": "https://dichvucong.gov.vn.evil.example/p/home/dvc.html",
+            },
+            {
+                "procedure_code": "2.002043.H26",
+                "source_url": "http://dichvucong.gov.vn/p/home/dvc.html",
+            },
+            {
+                "procedure_code": "2.002043.H26",
+                "source_url": "https://vbpl.vn/p/home/dvc.html",
+            },
+        ):
+            self.assertIsNone(integration_langgraph.validate_procedure_record(bad_proc))
+
+        # Happy path + TTHC legal-basis drift alert + disclaimer
+        drift_server = integration_langgraph._start_offline_mock_server(
+            procedure_has_drift_alert=True
+        )
+        try:
+            port = drift_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_langgraph.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            wf = integration_langgraph.run_langgraph_legal_workflow(
+                client,
+                mode="offline",
+                include_paid=False,
+                hs_query=integration_langgraph.DEFAULT_HS_QUERY,
+                procedure_query=integration_langgraph.DEFAULT_PROCEDURE_QUERY,
+            )
+            self.assertEqual(len(wf["hs_tariffs"]), 1)
+            self.assertEqual(wf["hs_tariffs"][0]["code"], "09012110")
+            self.assertEqual(len(wf["procedures"]), 1)
+            self.assertTrue(
+                wf["procedures"][0]["source_url"].startswith("https://dichvucong.gov.vn/")
+            )
+            self.assertTrue(any("drift alert" in w for w in wf["warnings"]))
+            self.assertEqual(
+                wf["disclaimer"],
+                integration_langgraph.NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+            )
+        finally:
+            drift_server.shutdown()
+            drift_server.server_close()
+
+        # Spoofed HS & DVCQG URLs dropped fail-closed with warnings
+        spoofed_hs_proc = integration_langgraph._start_offline_mock_server(
+            hs_source_url="http://evil.example/hs",
+            procedure_source_url="https://dichvucong.gov.vn.evil.example/fake",
+        )
+        try:
+            port = spoofed_hs_proc.server_address[1]
+            client = DosLawClient(
+                api_key=integration_langgraph.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            wf = integration_langgraph.run_langgraph_legal_workflow(
+                client,
+                mode="offline",
+                include_paid=False,
+                hs_query=integration_langgraph.DEFAULT_HS_QUERY,
+                procedure_query=integration_langgraph.DEFAULT_PROCEDURE_QUERY,
+            )
+            self.assertEqual(wf["hs_tariffs"], [])
+            self.assertEqual(wf["procedures"], [])
+            self.assertTrue(any("dichvucong.gov.vn" in w for w in wf["warnings"]))
+            self.assertTrue(any("HS tariff" in w for w in wf["warnings"]))
+        finally:
+            spoofed_hs_proc.shutdown()
+            spoofed_hs_proc.server_close()
+
     def test_subscribe_changes_requires_explicit_human_approval(self) -> None:
         captured_paths: list[str] = []
 
@@ -882,6 +994,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
         self.assertIn("LangGraph Tools (17):", proc_free.stdout)
         self.assertIn("Citation verdict: supported", proc_free.stdout)
         self.assertIn("Paid tools blocked in Free mode: True", proc_free.stdout)
+        self.assertIn("Disclaimer:", proc_free.stdout)
 
         proc_paid = subprocess.run(
             [
