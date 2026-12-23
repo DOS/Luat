@@ -37,7 +37,7 @@ Call `search_procedures` (Free-read tier) with:
 - `agency_code` (optional): promulgating agency code (`1..64` chars, e.g., `"G12"` for Ministry of Finance).
 - `category` (optional): domain/category filter (`1..200` chars).
 - `full_process` (optional): boolean filter for full-process online services (`true` / `false`).
-- `page` (`1..1000`, default `1`) and `page_size` (`1..100`, default `20`).
+- `page` (`1..1000`, default `1`) and `page_size` (`1..50`, default `20`).
 
 Inspect `items[]` (`procedure_code`, `slug`, `name`, `promulgating_agency_name`, `executing_agencies`, `is_full_process`, `source_url`, `legal_basis_count`, `linked_legal_basis_count`, `has_drift_alert`).
 

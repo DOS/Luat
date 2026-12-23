@@ -79,7 +79,7 @@ class HaystackIntegrationTests(unittest.TestCase):
     def test_tool_counts_and_names_match_canonical_mcp_manifest(self) -> None:
         manifest = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
         canonical_18 = [tool["name"] for tool in manifest["tools"]]
-        self.assertEqual(len(canonical_18), 20)
+        self.assertEqual(len(canonical_18), 22)
 
         client = DosLawClient("dos_sk_haystack_test")
 
@@ -88,7 +88,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         )
         self.assertIn("HaystackLawTool", free_toolset.backend)
         expected_free = [d["name"] for d in get_law_tool_definitions(include_paid=False)]
-        self.assertEqual(len(free_toolset), 15)
+        self.assertEqual(len(free_toolset), 17)
         self.assertEqual(free_toolset.tool_names(), expected_free)
         self.assertNotIn("check_obligations", free_toolset.tool_names())
         self.assertNotIn("assess_regulatory_impact", free_toolset.tool_names())
@@ -97,13 +97,13 @@ class HaystackIntegrationTests(unittest.TestCase):
         ro_toolset = integration_haystack.build_haystack_law_toolset(
             client, include_paid=True, read_only_only=True, prefer_haystack=False
         )
-        self.assertEqual(len(ro_toolset), 19)
+        self.assertEqual(len(ro_toolset), 21)
         self.assertNotIn("subscribe_changes", ro_toolset.tool_names())
 
         full_toolset = integration_haystack.build_haystack_law_toolset(
             client, include_paid=True, read_only_only=False, prefer_haystack=False
         )
-        self.assertEqual(len(full_toolset), 20)
+        self.assertEqual(len(full_toolset), 22)
         self.assertEqual(full_toolset.tool_names(), canonical_18)
         self.assertEqual(full_toolset.approval_required_tools, ("subscribe_changes",))
 
@@ -216,7 +216,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             include_paid=True,
             approve_mutations=False,
         )
-        self.assertEqual(len(safe_cfg["tool_names"]), 19)
+        self.assertEqual(len(safe_cfg["tool_names"]), 21)
         self.assertNotIn("subscribe_changes", safe_cfg["tool_names"])
         self.assertEqual(safe_cfg["blocked_mutation_tools"], ["subscribe_changes"])
 
@@ -363,7 +363,7 @@ class HaystackIntegrationTests(unittest.TestCase):
                     client, include_paid=True, prefer_haystack=True
                 )
                 self.assertEqual(toolset.backend, "haystack.tools.Tool")
-                self.assertEqual(len(toolset), 20)
+                self.assertEqual(len(toolset), 22)
                 self.assertTrue(all(isinstance(t, _FakeHaystackTool) for t in toolset))
 
                 result = integration_haystack.run_haystack_legal_pipeline(
@@ -398,7 +398,7 @@ class HaystackIntegrationTests(unittest.TestCase):
 
         res = integration_haystack.run_offline_demo(include_paid=False)
         self.assertEqual(res["mode"], "offline")
-        self.assertEqual(len(res["tool_names"]), 15)
+        self.assertEqual(len(res["tool_names"]), 17)
         self.assertEqual(res["mcp_endpoint"], "https://api.dos.ai/mcp/law")
         self.assertEqual(res["mcp_protocol_version"], "2025-03-26")
         self.assertFalse(res["abstained"])
@@ -762,7 +762,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertEqual(proc_flag.returncode, 0, proc_flag.stderr)
         self.assertIn("Mode: offline", proc_flag.stdout)
         self.assertIn("MCP Endpoint: https://api.dos.ai/mcp/law", proc_flag.stdout)
-        self.assertIn("Haystack Tools (20):", proc_flag.stdout)
+        self.assertIn("Haystack Tools (22):", proc_flag.stdout)
         self.assertIn("Citation verdict: supported", proc_flag.stdout)
 
         proc_env = subprocess.run(
@@ -774,7 +774,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(proc_env.returncode, 0, proc_env.stderr)
         self.assertIn("Mode: offline", proc_env.stdout)
-        self.assertIn("Haystack Tools (15):", proc_env.stdout)
+        self.assertIn("Haystack Tools (17):", proc_env.stdout)
 
         proc_nokey = subprocess.run(
             [sys.executable, "-W", "error", script],

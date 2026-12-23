@@ -35,6 +35,8 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | 18 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 | `search_hs_codes` | Free | Read-only | Search Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`query`, `chapter?`, `level?`, `regime?`, `as_of?`, `limit?`) |
 | `get_hs_tariff` | Free | Read-only | Fetch full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`hs_code`, `regime?`, `as_of?`) |
+| `search_procedures` | Free | Read-only | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level (`ministry`/`province`/`ward`), agency code, category, or online full-process availability |
+| `get_procedure` | Free | Read-only | Fetch full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, processing timelines, steps, attachments, `https://dichvucong.gov.vn/` provenance, and point-in-time legal-basis drift alerts (`code_or_slug`, `as_of_date?`) |
 
 ---
 

@@ -43,6 +43,8 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 18 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4 |
 | `search_hs_codes` | Miễn phí | Chỉ đọc | Tra cứu mã HS 2/4/6/8 số kèm thuế suất MFN và ưu đãi FTA tốt nhất theo thời điểm (`query`, `chapter?`, `level?`, `regime?`, `as_of?`, `limit?`) |
 | `get_hs_tariff` | Miễn phí | Chỉ đọc | Lấy đầy đủ phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định (`hs_code`, `regime?`, `as_of?`) |
+| `search_procedures` | Miễn phí | Chỉ đọc | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG theo từ khóa, cấp thực hiện (`ministry`/`province`/`ward`), cơ quan, lĩnh vực hoặc trực tuyến toàn trình |
+| `get_procedure` | Miễn phí | Chỉ đọc | Lấy đầy đủ thành phần hồ sơ, lệ phí, thời hạn giải quyết, trình tự, tệp đính kèm, nguồn `https://dichvucong.gov.vn/` và cảnh báo độ trễ căn cứ pháp lý theo ngày `as_of_date` (`code_or_slug`, `as_of_date?`) |
 
 > **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 15 công cụ chỉ đọc (1–9, 13–16); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 

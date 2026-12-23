@@ -4,7 +4,7 @@
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
   "version": "0.37.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 20 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariff, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -1013,9 +1013,9 @@
               "page_size": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100,
+                "maximum": 50,
                 "default": 20,
-                "description": "Maximum items per page (1..100, default 20)."
+                "description": "Maximum items per page (1..50, default 20)."
               }
             }
           }
@@ -1033,7 +1033,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "pattern": "^[A-Za-z0-9._-]{1,200}$",
+                "pattern": "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
                 "description": "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug."
               },
               "as_of_date": {

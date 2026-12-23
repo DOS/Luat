@@ -80,6 +80,8 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 | `GET` | `/hs-codes` | Free | Search Vietnam 2/4/6/8-digit HS nomenclature codes with MFN and best FTA tariff highlights |
 | `GET` | `/hs-codes/{code}` | Free | Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT rates |
 | `POST` | `/hs-codes/calculate` | Free | Deterministic Vietnam import duty, SCT, VAT, total tax, and landed cost estimator in VND |
+| `GET` | `/procedures` | Free | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level, agency, category & full-process availability |
+| `GET` | `/procedures/{codeOrSlug}` | Free | Fetch full Administrative Procedure (TTHC) dossier checklist, fees, timelines, attachments & point-in-time legal-basis drift alerts |
 
 ---
 

@@ -1323,11 +1323,11 @@ paths:
         - name: page_size
           in: query
           required: false
-          description: Maximum items per page (1..100, default 20).
+          description: Maximum items per page (1..50, default 20).
           schema:
             type: integer
             minimum: 1
-            maximum: 100
+            maximum: 50
             default: 20
       responses:
         "200":
@@ -1364,7 +1364,7 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
-            pattern: "^[A-Za-z0-9._-]{1,200}$"
+            pattern: "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$"
         - name: as_of_date
           in: query
           required: false
@@ -5101,67 +5101,160 @@ components:
           type: boolean
 
     ProcedureDetail:
-      allOf:
-        - $ref: "#/components/schemas/ProcedureSummary"
-        - type: object
-          required:
-            - executing_agencies_details
-            - categories_details
-            - subject_types
-            - results
-            - execution_methods
-            - execution_steps
-            - execution_cases
-            - requirements_and_conditions
-            - legal_bases
-            - attachments
-            - as_of_date
-            - content_sha256
-          properties:
-            executing_agencies_details:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureNamedRef"
-            categories_details:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureNamedRef"
-            subject_types:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureNamedRef"
-            results:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureNamedRef"
-            execution_methods:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureExecutionMethod"
-            execution_steps:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureExecutionStep"
-            execution_cases:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureExecutionCase"
-            requirements_and_conditions:
-              type: ["string", "null"]
-            legal_bases:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureLegalBasis"
-            attachments:
-              type: array
-              items:
-                $ref: "#/components/schemas/ProcedureAttachment"
-            as_of_date:
-              type: string
-              format: date
-            content_sha256:
-              type: string
-              pattern: "^[0-9a-f]{64}$"
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - dvcqg_id
+        - procedure_code
+        - slug
+        - name
+        - formality_type
+        - state
+        - decision_number
+        - decision_date
+        - publication_date
+        - promulgating_agency_code
+        - promulgating_agency_name
+        - executing_agencies
+        - is_ministry
+        - is_province
+        - is_ward
+        - is_other_agency
+        - is_full_process
+        - is_non_territorial
+        - is_offline_only
+        - categories
+        - source_url
+        - source_updated_at
+        - legal_basis_count
+        - linked_legal_basis_count
+        - has_drift_alert
+        - executing_agencies_details
+        - categories_details
+        - subject_types
+        - results
+        - execution_methods
+        - execution_steps
+        - execution_cases
+        - requirements_and_conditions
+        - legal_bases
+        - attachments
+        - as_of_date
+        - content_sha256
+      properties:
+        id:
+          type: string
+          format: uuid
+        dvcqg_id:
+          type: string
+          minLength: 1
+        procedure_code:
+          type: string
+          minLength: 1
+        slug:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        formality_type:
+          type: string
+          minLength: 1
+        state:
+          type: string
+          minLength: 1
+        decision_number:
+          type: ["string", "null"]
+        decision_date:
+          type: ["string", "null"]
+          format: date
+        publication_date:
+          type: ["string", "null"]
+          format: date
+        promulgating_agency_code:
+          type: ["string", "null"]
+        promulgating_agency_name:
+          type: ["string", "null"]
+        executing_agencies:
+          type: ["string", "null"]
+        is_ministry:
+          type: boolean
+        is_province:
+          type: boolean
+        is_ward:
+          type: boolean
+        is_other_agency:
+          type: boolean
+        is_full_process:
+          type: boolean
+        is_non_territorial:
+          type: boolean
+        is_offline_only:
+          type: boolean
+        categories:
+          type: array
+          items:
+            type: string
+        source_url:
+          type: string
+          format: uri
+          pattern: "^https://dichvucong\\.gov\\.vn/"
+        source_updated_at:
+          type: ["string", "null"]
+          format: date-time
+        legal_basis_count:
+          type: integer
+          minimum: 0
+        linked_legal_basis_count:
+          type: integer
+          minimum: 0
+        has_drift_alert:
+          type: boolean
+        executing_agencies_details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureNamedRef"
+        categories_details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureNamedRef"
+        subject_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureNamedRef"
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureNamedRef"
+        execution_methods:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureExecutionMethod"
+        execution_steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureExecutionStep"
+        execution_cases:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureExecutionCase"
+        requirements_and_conditions:
+          type: ["string", "null"]
+        legal_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureLegalBasis"
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcedureAttachment"
+        as_of_date:
+          type: string
+          format: date
+        content_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
 
     ProcedurePagination:
       type: object

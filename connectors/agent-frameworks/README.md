@@ -138,7 +138,7 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
-# Fail-closed default: bind only the 19 read-only auto-approved tools.
+# Fail-closed default: bind only the 21 read-only auto-approved tools.
 # To opt into `subscribe_changes`, pass `cfg["toolset"]["tool_names"]` and attach
 # a Haystack ConfirmationStrategy (e.g., BlockingConfirmationStrategy) for `subscribe_changes`.
 toolset = MCPToolset(

@@ -193,7 +193,7 @@ test("Template 02 (webhook-verifier-ts) runs --mock end-to-end with valid, repla
   assert.equal(output.deliveries.expired.body.code, "WEBHOOK_REPLAY_EXPIRED");
 });
 
-test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 20 tools, 6 safe calls, and never calls subscribe_changes", async () => {
+test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 22 tools, 6 safe calls, and never calls subscribe_changes", async () => {
   const res = await runTemplateProcess("mcp-agent-inspector", ["--mock"]);
   assert.equal(res.code, 0, `Expected exit 0, got ${res.code}: ${res.stderr}`);
 
@@ -201,7 +201,7 @@ test("Template 03 (mcp-agent-inspector) runs --mock end-to-end with 20 tools, 6 
   assert.equal(output.template, "mcp-agent-inspector");
   assert.equal(output.mode, "mock");
   assert.equal(output.protocol_version, "2025-03-26");
-  assert.equal(output.tools_discovered_count, 20);
+  assert.equal(output.tools_discovered_count, 22);
   assert.equal(output.safe_read_only_calls_count, 6);
   assert.ok(output.safe_read_only_calls.every((c) => c.ok === true && c.read_only === true));
   assert.equal(output.subscribe_changes_called, false);
@@ -323,7 +323,7 @@ test("mcp-agent-inspector SDK branch handles DosLawMcpClient.listTools() returni
 
   assert.equal(report.sdk_source, "@dos.ai/law");
   assert.equal(report.protocol_version, "2025-03-26");
-  assert.equal(report.tools_discovered_count, 20);
+  assert.equal(report.tools_discovered_count, 22);
   assert.equal(report.safe_read_only_calls_count, 6);
   assert.equal(report.subscribe_changes_called, false);
   assert.equal(calledTools.length, 6);

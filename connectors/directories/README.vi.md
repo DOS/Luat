@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **20 công cụ MCP**, **35 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.37.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
+Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **22 công cụ MCP**, **37 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.37.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
 
 > **Tuyên bố miễn trừ trách nhiệm:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 

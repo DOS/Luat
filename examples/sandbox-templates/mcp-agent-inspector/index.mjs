@@ -4,7 +4,7 @@
  *
  * Demonstrates:
  *  1. MCP 2025-03-26 Streamable HTTP handshake (`initialize`).
- *  2. Full 20-tool `tools/list` discovery against the DOS Law MCP server.
+ *  2. Full 22-tool `tools/list` discovery against the DOS Law MCP server.
  *  3. Executing the 6 safe read-only `tools/call` smoke checks — explicitly
  *     NEVER calling mutating `subscribe_changes`.
  *
@@ -46,6 +46,8 @@ export const CANONICAL_MCP_TOOLS = [
   "check_invoice_vendor_risk",
   "search_hs_codes",
   "get_hs_tariff",
+  "search_procedures",
+  "get_procedure",
 ];
 
 export const MUTATING_MCP_TOOLS = new Set(["subscribe_changes"]);

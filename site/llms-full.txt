@@ -1543,7 +1543,7 @@ Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) fr
 | `category` | `json` | `string` | optional | Optional procedure domain/category filter. · len: 1..200 |
 | `full_process` | `json` | `boolean` | optional | Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình). |
 | `page` | `json` | `integer` | optional | 1-based page number (1..1000, default 1). · range: 1..1000 · default: 1 |
-| `page_size` | `json` | `integer` | optional | Maximum items per page (1..100, default 20). · range: 1..100 · default: 20 |
+| `page_size` | `json` | `integer` | optional | Maximum items per page (1..50, default 20). · range: 1..50 · default: 20 |
 - Key output fields: `items`, `pagination`, `filters`
 
 ```jsonc
@@ -1605,7 +1605,7 @@ Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVC
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `code_or_slug` | `json` | `string` | required | Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug. · len: 1..200 · pattern: ^[A-Za-z0-9._-]{1,200}$ |
+| `code_or_slug` | `json` | `string` | required | Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug. · len: 1..200 · pattern: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$ |
 | `as_of_date` | `json` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation. |
 - Key output fields: `id`, `dvcqg_id`, `procedure_code`, `slug`, `name`, `formality_type`, `state`, `decision_number`, `decision_date`, `publication_date`, `promulgating_agency_code`, `promulgating_agency_name`, `executing_agencies`, `is_ministry`, `is_province`, `is_ward`, `is_other_agency`, `is_full_process`, `is_non_territorial`, `is_offline_only`, `categories`, `source_url`, `source_updated_at`, `legal_basis_count`, `linked_legal_basis_count`, `has_drift_alert`, `executing_agencies_details`, `categories_details`, `subject_types`, `results`, `execution_methods`, `execution_steps`, `execution_cases`, `requirements_and_conditions`, `legal_bases`, `attachments`, `as_of_date`, `content_sha256`
 
@@ -3404,7 +3404,7 @@ Search Vietnam's 7,145 official Administrative Procedures (Thủ tục hành ch�
 | `category` | `query` | `string` | optional | Procedure domain/category filter (1..200 chars). · len: 1..200 |
 | `full_process` | `query` | `boolean` | optional | Filter for full-process online public services (dịch vụ công trực tuyến toàn trình). |
 | `page` | `query` | `integer` | optional | 1-based page number (1..1000, default 1). · range: 1..1000 · default: 1 |
-| `page_size` | `query` | `integer` | optional | Maximum items per page (1..100, default 20). · range: 1..100 · default: 20 |
+| `page_size` | `query` | `integer` | optional | Maximum items per page (1..50, default 20). · range: 1..50 · default: 20 |
 - Responses: `200` (Paginated Administrative Procedure summaries with active filters and drift indicators), `400` (), `401` (), `429` (), `503` ()
 
 ```bash
@@ -3444,7 +3444,7 @@ Retrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `codeOrSlug` | `path` | `string` | required | Canonical DVCQG procedure code (e.g., 2.002043.H26) or URL slug (1..200 safe ASCII chars). · len: 1..200 · pattern: ^[A-Za-z0-9._-]{1,200}$ |
+| `codeOrSlug` | `path` | `string` | required | Canonical DVCQG procedure code (e.g., 2.002043.H26) or URL slug (1..200 safe ASCII chars). · len: 1..200 · pattern: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$ |
 | `as_of_date` | `query` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation. |
 - Responses: `200` (Full Administrative Procedure detail with dossier checklist, attachments, and legal-basis drift alerts), `400` (), `401` (), `404` (), `429` (), `503` ()
 

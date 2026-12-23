@@ -975,9 +975,9 @@ export const PROCEDURES_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
         page_size: {
           type: "integer",
           minimum: 1,
-          maximum: 100,
+          maximum: 50,
           default: 20,
-          description: "Maximum items per page (1..100, default 20).",
+          description: "Maximum items per page (1..50, default 20).",
         },
       },
     },
@@ -997,7 +997,7 @@ export const PROCEDURES_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           type: "string",
           minLength: 1,
           maxLength: 200,
-          pattern: "^[A-Za-z0-9._-]{1,200}$",
+          pattern: "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
           description: "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug.",
         },
         as_of_date: {
