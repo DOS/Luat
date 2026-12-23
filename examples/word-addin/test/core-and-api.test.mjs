@@ -610,24 +610,27 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
   it("flags doc-first comma ambiguity, strips defined-term parenthetical aliases, and avoids splitting tokens at 20k truncation boundary", () => {
     const text = [
       "Luật 59/2020/QH14, Điều 10, Nghị định 123/2020/NĐ-CP, Điều 4.",
+      "Luật Doanh nghiệp số 59/2020/QH14 ngày 17 tháng 6 năm 2020, Điều 10, Nghị định 123/2020/NĐ-CP.",
+      "Luật 59/2020/QH14 của Quốc hội, Điều 10, Nghị định 123/2020/NĐ-CP.",
+      "Luật Doanh nghiệp số 59/2020/QH14 (Luật Doanh nghiệp), Điều 10, Nghị định 123/2020/NĐ-CP.",
+      "Luật 59/2020/QH14 Điều 10, Nghị định 123/2020/NĐ-CP.",
       "Luật Doanh nghiệp số 59/2020/QH14 (Luật Doanh nghiệp), Điều 999.",
       'Luật Doanh nghiệp số 59/2020/QH14 (sau đây gọi là "Luật Doanh nghiệp"), Điều 888.',
     ].join(" ");
 
     const extracted = extractContractEntities(text);
-    // Doc-first comma list: both 59/2020/QH14 and 123/2020/NĐ-CP flagged ambiguous rather than mis-attaching Điều 10 to 123/2020/NĐ-CP
-    assert.equal(extracted.citations[0].citedDocNumber, "59/2020/QH14");
-    assert.equal(extracted.citations[0].articleUnresolved, true);
-    assert.equal(extracted.citations[1].citedDocNumber, "123/2020/NĐ-CP");
+    // All 5 doc-first comma forms flag both statutes as ambiguous rather than mis-attaching Điều 10 to 123/2020/NĐ-CP
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(extracted.citations[i].articleUnresolved, true, `idx ${i} should be unresolved`);
+    }
     assert.equal(extracted.citations[1].citedArticle, "Điều 4");
-    assert.equal(extracted.citations[1].articleUnresolved, true);
     // Defined-term parenthetical aliases stripped so Điều 999 & Điều 888 are extracted cleanly
     assert.deepEqual(
-      [extracted.citations[2].citedDocNumber, extracted.citations[2].citedArticle],
+      [extracted.citations[10].citedDocNumber, extracted.citations[10].citedArticle],
       ["59/2020/QH14", "Điều 999"]
     );
     assert.deepEqual(
-      [extracted.citations[3].citedDocNumber, extracted.citations[3].citedArticle],
+      [extracted.citations[11].citedDocNumber, extracted.citations[11].citedArticle],
       ["59/2020/QH14", "Điều 888"]
     );
 
