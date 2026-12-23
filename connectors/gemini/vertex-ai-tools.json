@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "dos-law-vertex-ai-tools",
+  "displayName": "DOS Law — Vertex AI Agent Builder Tool Specification (Vietnam Law, HS/FTA & DVCQG TTHC)",
+  "description": "Vertex AI Agent Builder / OpenAPI & Gemini Function Calling tool specification targeting https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law with 14 read-only operations including Vietnam HS Code/FTA tariff lookup (searchHsCodes, getHsTariff) and DVCQG Administrative Procedures (searchProcedures, getProcedure). Informational reference only — not legal, tax, customs, or professional advice.",
+  "endpoints": {
+    "restBaseUrl": "https://api.dos.ai/v1/law",
+    "betaRestBaseUrl": "https://beta-api.dos.ai/v1/law",
+    "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
+    "openApiSchemaPath": "../chatgpt/openapi-custom-gpt.json",
+    "full22ToolVertexTemplatePath": "../gemini-extensions/vertex-ai-tool.json",
+    "docsUrl": "https://luat.app/api-mcp"
+  },
+  "authentication": {
+    "type": "http_bearer",
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "envVar": "DOS_API_KEY",
+    "mcpProtocolVersion": "2025-03-26",
+    "tenantIsolation": "server_bound"
+  },
+  "guardrails": {
+    "dvcqgSourceUrlPrefix": "https://dichvucong.gov.vn/",
+    "failClosedOnLegalBasisDrift": true,
+    "driftSeverities": ["expired", "partially_repealed", "amended", "not_yet_effective"],
+    "nonProfessionalAdviceDisclaimerRequired": true
+  },
+  "systemInstruction": "You are a Vertex AI Vietnamese legal, HS/FTA customs tariff, and DVCQG Administrative Procedure (TTHC) assistant grounded on https://api.dos.ai/v1/law. Always verify statutory citations with checkEffectiveness and verifyCitation using explicit as_of_date (YYYY-MM-DD). For HS/FTA queries, invoke searchHsCodes and getHsTariff with target regime and as_of, citing 8-digit HS code, C/O form, and Decree provenance. For TTHC queries, invoke searchProcedures and getProcedure, always cite procedure_code and the official https://dichvucong.gov.vn/ source_url, and fail closed on any legal-basis drift alert (has_drift_alert: true or legal_bases[].drift_alert: true) by surfacing a top-level warning and cross-checking current statutes with checkEffectiveness before advising submission. End every substantive response with a clear disclaimer that the output is informational reference only and is not legal advice, not tax or customs advice, and not professional advice or an official public administrative service.",
+  "openApiTool": {
+    "name": "dos_law_rest_v1",
+    "description": "14 read-only DOS Law REST v1 operations (Core Vietnamese Legal Research, HS Code/FTA Tariffs, and DVCQG TTHC Procedures)",
+    "baseUrl": "https://api.dos.ai/v1/law",
+    "schemaRef": "../chatgpt/openapi-custom-gpt.json",
+    "operations": [
+      { "operationId": "searchLaws", "method": "POST", "path": "/search", "readOnly": true },
+      { "operationId": "getArticle", "method": "GET", "path": "/article", "readOnly": true },
+      { "operationId": "getLawAsOf", "method": "GET", "path": "/as-of", "readOnly": true },
+      { "operationId": "checkEffectiveness", "method": "POST", "path": "/effectiveness", "readOnly": true },
+      { "operationId": "compareVersions", "method": "POST", "path": "/compare", "readOnly": true },
+      { "operationId": "getRelatedLaws", "method": "POST", "path": "/related", "readOnly": true },
+      { "operationId": "getRecentChanges", "method": "POST", "path": "/recent-changes", "readOnly": true },
+      { "operationId": "browseCatalog", "method": "GET", "path": "/catalog", "readOnly": true },
+      { "operationId": "getWikiTopic", "method": "POST", "path": "/wiki/topics", "readOnly": true },
+      { "operationId": "verifyCitation", "method": "POST", "path": "/citations/verify", "readOnly": true },
+      { "operationId": "searchHsCodes", "method": "GET", "path": "/hs-codes", "readOnly": true },
+      { "operationId": "getHsTariff", "method": "GET", "path": "/hs-codes/{code}", "readOnly": true },
+      { "operationId": "searchProcedures", "method": "GET", "path": "/procedures", "readOnly": true },
+      { "operationId": "getProcedure", "method": "GET", "path": "/procedures/{codeOrSlug}", "readOnly": true }
+    ]
+  },
+  "functionDeclarationsRef": "./function-declarations.json"
+}

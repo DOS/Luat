@@ -3,7 +3,7 @@
   "info": {
     "title": "DOS Law Vietnamese Legal Intelligence (Custom GPT Actions)",
     "version": "1.0.0",
-    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://api.dos.ai/v1/law (10 grounded Vietnamese legal research, catalog browsing, point-in-time effectiveness, and citation verification operations)."
+    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://api.dos.ai/v1/law (14 grounded Vietnamese legal research, catalog browsing, point-in-time effectiveness, citation verification, HS Code/FTA tariff lookup, and DVCQG Administrative Procedures/TTHC operations; well within the 30-operation GPT Actions limit). Outputs are informational reference only and do not constitute legal, tax, customs, or professional advice."
   },
   "servers": [
     {
@@ -469,6 +469,358 @@
         "responses": {
           "200": {
             "description": "Citation verification verdict and EvidencePack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hs-codes": {
+      "get": {
+        "operationId": "searchHsCodes",
+        "summary": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and best preferential FTA tariff summaries",
+        "description": "Search Vietnam HS codes (Circular 31/2022/TT-BTC, Decree 26/2023/ND-CP) with point-in-time MFN and best FTA tariff rates across 21 regimes. Reference only; not legal, tax, or professional advice.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "chapter",
+            "in": "query",
+            "required": false,
+            "description": "2-digit HS chapter filter (00..99, e.g., '09' for coffee/tea, '84' for machinery).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{2}$"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line).",
+            "schema": {
+              "type": "integer",
+              "enum": [2, 4, 6, 8]
+            }
+          },
+          {
+            "name": "regime",
+            "in": "query",
+            "required": false,
+            "description": "Filter HS codes with active rates under a specific tariff regime (21 canonical regimes).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MFN",
+                "NORMAL",
+                "EXPORT",
+                "VAT",
+                "SCT",
+                "ATIGA",
+                "ACFTA",
+                "AJCEP",
+                "VJEPA",
+                "AKFTA",
+                "AANZFTA",
+                "AIFTA",
+                "VKFTA",
+                "VCFTA",
+                "VN_EAEU",
+                "CPTPP",
+                "EVFTA",
+                "UKVFTA",
+                "RCEP",
+                "AHKFTA",
+                "VIFTA"
+              ]
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "1-based page number (1..200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum items per page (1..50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated Vietnam HS code summaries with MFN and best FTA tariff highlights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hs-codes/{code}": {
+      "get": {
+        "operationId": "getHsTariff",
+        "summary": "Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates",
+        "description": "Fetch Vietnam HS code hierarchy, children, and point-in-time MFN, VAT, SCT, and FTA rates with C/O forms and Decree provenance. Reference only; not legal, tax, or professional advice.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., 09012110 or 0901.21.10).",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 16
+            }
+          },
+          {
+            "name": "regime",
+            "in": "query",
+            "required": false,
+            "description": "Optional tariff regime filter (21 canonical regimes).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MFN",
+                "NORMAL",
+                "EXPORT",
+                "VAT",
+                "SCT",
+                "ATIGA",
+                "ACFTA",
+                "AJCEP",
+                "VJEPA",
+                "AKFTA",
+                "AANZFTA",
+                "AIFTA",
+                "VKFTA",
+                "VCFTA",
+                "VN_EAEU",
+                "CPTPP",
+                "EVFTA",
+                "UKVFTA",
+                "RCEP",
+                "AHKFTA",
+                "VIFTA"
+              ]
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full Vietnam HS code detail with hierarchy breadcrumb, children, and active point-in-time tariff rates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/procedures": {
+      "get": {
+        "operationId": "searchProcedures",
+        "summary": "Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG",
+        "description": "Search Vietnamese Administrative Procedures (TTHC) from DVCQG (https://dichvucong.gov.vn/) with linked legal-basis counts and drift-alert indicators. Cite https://dichvucong.gov.vn/; reference only, not legal or professional advice.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search keyword or DVCQG procedure code (1..200 chars).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "Implementation level filter (ministry, province, or ward).",
+            "schema": {
+              "type": "string",
+              "enum": ["ministry", "province", "ward"]
+            }
+          },
+          {
+            "name": "agency_code",
+            "in": "query",
+            "required": false,
+            "description": "Promulgating agency code filter (1..64 chars, e.g., G12 for Ministry of Finance).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Procedure domain/category filter (1..200 chars).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "full_process",
+            "in": "query",
+            "required": false,
+            "description": "Filter for full-process online public services (dịch vụ công trực tuyến toàn trình).",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "1-based page number (1..1000, default 1).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Maximum items per page (1..50, default 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated DVCQG Administrative Procedure summaries with active filters and legal-basis drift indicators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/procedures/{codeOrSlug}": {
+      "get": {
+        "operationId": "getProcedure",
+        "summary": "Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts",
+        "description": "Fetch full DVCQG TTHC detail by code or slug with dossier checklist, fees, https://dichvucong.gov.vn/ source_url, and legal-basis drift alerts. Fail closed if has_drift_alert is true; not legal or professional advice.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "codeOrSlug",
+            "in": "path",
+            "required": true,
+            "description": "Canonical DVCQG procedure code (e.g., 2.002043.H26) or URL slug (1..200 safe ASCII chars).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full DVCQG Administrative Procedure detail with dossier checklist, attachments, source_url, and legal-basis drift alerts",
             "content": {
               "application/json": {
                 "schema": {

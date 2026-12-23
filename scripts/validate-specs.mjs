@@ -754,10 +754,30 @@ const expectedGptOps = [
   "browseCatalog",
   "getWikiTopic",
   "verifyCitation",
+  "searchHsCodes",
+  "getHsTariff",
+  "searchProcedures",
+  "getProcedure",
 ];
 const actualGptOps = Object.values(customGpt.paths ?? {}).flatMap((pathObj) =>
   Object.values(pathObj).map((op) => op.operationId)
 );
+assert(
+  actualGptOps.length <= 30,
+  `connectors/chatgpt/openapi-custom-gpt.json exceeds ChatGPT Custom GPT 30-operation limit: ${actualGptOps.length}`
+);
+for (const [pathKey, pathObj] of Object.entries(customGpt.paths ?? {})) {
+  for (const [method, op] of Object.entries(pathObj ?? {})) {
+    assert(
+      (op?.summary?.length ?? 0) <= 300,
+      `connectors/chatgpt/openapi-custom-gpt.json ${method.toUpperCase()} ${pathKey} summary exceeds 300-char GPT Actions limit (${op?.summary?.length})`
+    );
+    assert(
+      (op?.description?.length ?? 0) <= 300,
+      `connectors/chatgpt/openapi-custom-gpt.json ${method.toUpperCase()} ${pathKey} description exceeds 300-char GPT Actions limit (${op?.description?.length})`
+    );
+  }
+}
 assert(
   JSON.stringify(actualGptOps) === JSON.stringify(expectedGptOps),
   `connectors/chatgpt/openapi-custom-gpt.json operations mismatch: ${JSON.stringify(actualGptOps)}`
@@ -840,6 +860,57 @@ assert(
     customGptLocaleParam?.schema?.type === "string" &&
     JSON.stringify(customGptLocaleParam?.schema?.enum) === JSON.stringify(["vi", "en"]),
   "connectors/chatgpt/openapi-custom-gpt.json /as-of GET must define optional locale query param (vi|en)"
+);
+for (const [pathKey, expectedOpId] of [
+  ["/hs-codes", "searchHsCodes"],
+  ["/hs-codes/{code}", "getHsTariff"],
+  ["/procedures", "searchProcedures"],
+  ["/procedures/{codeOrSlug}", "getProcedure"],
+]) {
+  const op = customGpt.paths?.[pathKey]?.get;
+  assert(
+    op?.operationId === expectedOpId && op?.["x-openai-isConsequential"] === false,
+    `connectors/chatgpt/openapi-custom-gpt.json ${pathKey} GET must be read-only ${expectedOpId}`
+  );
+}
+
+// 5c. Validate connectors/gemini/function-declarations.json & vertex-ai-tools.json
+const geminiFuncsRaw = readFileSync(
+  join(ROOT, "connectors/gemini/function-declarations.json"),
+  "utf8"
+);
+const geminiFuncs = JSON.parse(geminiFuncsRaw);
+assert(
+  !geminiFuncsRaw.includes("tenant_org_id") &&
+    !geminiFuncsRaw.includes("additionalProperties"),
+  "connectors/gemini/function-declarations.json must omit tenant_org_id and additionalProperties"
+);
+const geminiDeclNames = (geminiFuncs.tools?.[0]?.functionDeclarations ?? []).map(
+  (d) => d.name
+);
+assert(
+  JSON.stringify(geminiDeclNames) === JSON.stringify(expectedGptOps),
+  `connectors/gemini/function-declarations.json declarations mismatch: ${JSON.stringify(geminiDeclNames)}`
+);
+for (const decl of geminiFuncs.tools?.[0]?.functionDeclarations ?? []) {
+  for (const [propName, propSchema] of Object.entries(decl.parameters?.properties ?? {})) {
+    assert(
+      !(propSchema?.enum && propSchema?.type !== "string"),
+      `connectors/gemini/function-declarations.json ${decl.name}.${propName} uses enum on non-string type '${propSchema?.type}' (Gemini API rejects non-STRING enums)`
+    );
+  }
+}
+const geminiVertexRaw = readFileSync(
+  join(ROOT, "connectors/gemini/vertex-ai-tools.json"),
+  "utf8"
+);
+const geminiVertex = JSON.parse(geminiVertexRaw);
+assert(
+  geminiVertex.endpoints?.restBaseUrl === "https://api.dos.ai/v1/law" &&
+    geminiVertex.guardrails?.dvcqgSourceUrlPrefix === "https://dichvucong.gov.vn/" &&
+    geminiVertex.guardrails?.failClosedOnLegalBasisDrift === true &&
+    !geminiVertexRaw.includes("tenant_org_id"),
+  "connectors/gemini/vertex-ai-tools.json must target api.dos.ai/v1/law with DVCQG provenance & fail-closed drift guardrails"
 );
 
 // 6. Validate docs/openapi-v1.yaml canonical structure

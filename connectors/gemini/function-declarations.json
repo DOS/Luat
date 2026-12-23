@@ -1,0 +1,640 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "dos-law-gemini-functions",
+  "displayName": "DOS Law — Gemini Function Calling Tools (Vietnam Law, HS/FTA Tariffs & DVCQG TTHC)",
+  "description": "Strictly typed Gemini Function Calling declarations (Gemini-compatible schemas with server-bound tenant isolation) for 14 read-only Vietnamese legal research, HS Code/FTA tariff lookup, and DVCQG Administrative Procedures (TTHC) operations on https://api.dos.ai/v1/law. Informational reference only — not legal, tax, customs, or professional advice.",
+  "endpoints": {
+    "restBaseUrl": "https://api.dos.ai/v1/law",
+    "betaRestBaseUrl": "https://beta-api.dos.ai/v1/law",
+    "mcpEndpoint": "https://api.dos.ai/mcp/law",
+    "docsUrl": "https://luat.app/api-mcp"
+  },
+  "authentication": {
+    "type": "http_bearer",
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "envVar": "DOS_API_KEY",
+    "tenantIsolation": "server_bound"
+  },
+  "guardrails": {
+    "dvcqgSourceUrlPrefix": "https://dichvucong.gov.vn/",
+    "failClosedOnLegalBasisDrift": true,
+    "nonProfessionalAdviceDisclaimerRequired": true
+  },
+  "systemInstruction": "You are a grounded Vietnamese legal, HS/FTA customs tariff, and Administrative Procedure (TTHC) assistant powered by api.dos.ai (DOS Legal Core). Always call searchLaws, checkEffectiveness, and verifyCitation with explicit as_of_date (YYYY-MM-DD) before citing statutes. For HS/FTA tariffs, use searchHsCodes and getHsTariff with regime and as_of, citing the 8-digit HS code, C/O form, and Decree provenance. For DVCQG TTHC procedures, use searchProcedures and getProcedure, always cite procedure_code and the official https://dichvucong.gov.vn/ source_url (rejecting non-dichvucong.gov.vn URLs), and fail closed whenever has_drift_alert is true or any legal_bases entry reports drift_alert: true (expired, partially_repealed, amended, not_yet_effective) by warning the user prominently and verifying current statutes with checkEffectiveness before advising submission. End every substantive response with a clear disclaimer that the output is informational reference only and is not legal advice, not tax or customs advice, and not professional advice or an official public administrative service.",
+  "restOperationMap": {
+    "searchLaws": {
+      "method": "POST",
+      "path": "/search",
+      "mcpTool": "search_laws"
+    },
+    "getArticle": {
+      "method": "GET",
+      "path": "/article",
+      "mcpTool": "get_article"
+    },
+    "getLawAsOf": {
+      "method": "GET",
+      "path": "/as-of",
+      "mcpTool": "get_law_as_of"
+    },
+    "checkEffectiveness": {
+      "method": "POST",
+      "path": "/effectiveness",
+      "mcpTool": "check_effectiveness"
+    },
+    "compareVersions": {
+      "method": "POST",
+      "path": "/compare",
+      "mcpTool": "compare_versions"
+    },
+    "getRelatedLaws": {
+      "method": "POST",
+      "path": "/related",
+      "mcpTool": "get_related_laws"
+    },
+    "getRecentChanges": {
+      "method": "POST",
+      "path": "/recent-changes",
+      "mcpTool": "get_recent_changes"
+    },
+    "browseCatalog": {
+      "method": "GET",
+      "path": "/catalog",
+      "mcpTool": null
+    },
+    "getWikiTopic": {
+      "method": "POST",
+      "path": "/wiki/topics",
+      "mcpTool": "get_wiki_topic"
+    },
+    "verifyCitation": {
+      "method": "POST",
+      "path": "/citations/verify",
+      "mcpTool": "verify_citation"
+    },
+    "searchHsCodes": {
+      "method": "GET",
+      "path": "/hs-codes",
+      "mcpTool": "search_hs_codes"
+    },
+    "getHsTariff": {
+      "method": "GET",
+      "path": "/hs-codes/{code}",
+      "mcpTool": "get_hs_tariff"
+    },
+    "searchProcedures": {
+      "method": "GET",
+      "path": "/procedures",
+      "mcpTool": "search_procedures"
+    },
+    "getProcedure": {
+      "method": "GET",
+      "path": "/procedures/{codeOrSlug}",
+      "mcpTool": "get_procedure"
+    }
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "searchLaws",
+          "description": "Hybrid Vietnamese legal search filtered by point-in-time validity, document metadata, search field scope, jurisdiction scope, and province.",
+          "parameters": {
+            "type": "object",
+            "required": ["query"],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Natural language Vietnamese legal query or document/article citation (1..1000 chars)."
+              },
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional legal domain slugs (e.g., ['tax', 'e-invoices', 'labor'])."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              },
+              "min_tier": {
+                "type": "string",
+                "enum": ["bronze", "silver", "gold"],
+                "description": "Minimum data quality medallion tier."
+              },
+              "doc_type": {
+                "type": "string",
+                "enum": [
+                  "hp",
+                  "bl",
+                  "luat",
+                  "nq",
+                  "pl",
+                  "l",
+                  "nd",
+                  "qd",
+                  "tt",
+                  "ttlt",
+                  "ct",
+                  "vbhn",
+                  "cv",
+                  "tb",
+                  "khac",
+                  "hien_phap",
+                  "bo_luat",
+                  "nghi_quyet",
+                  "phap_lenh",
+                  "lenh",
+                  "nghi_dinh",
+                  "quyet_dinh",
+                  "thong_tu",
+                  "thong_tu_lien_tich",
+                  "chi_thi",
+                  "van_ban_hop_nhat",
+                  "cong_van",
+                  "thong_bao"
+                ],
+                "description": "Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases)."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["effective", "amended", "expired", "not_yet_effective"],
+                "description": "Optional effectiveness status filter at as_of_date."
+              },
+              "issuer": {
+                "type": "string",
+                "description": "Optional issuing authority filter (1..120 chars; e.g., Quốc hội, Chính phủ, Bộ Tài chính)."
+              },
+              "year": {
+                "type": "integer",
+                "description": "Optional promulgation year filter (1945..2100)."
+              },
+              "search_in": {
+                "type": "string",
+                "enum": ["all", "number", "title", "content"],
+                "description": "Optional search target scope."
+              },
+              "scope": {
+                "type": "string",
+                "enum": ["central", "provincial", "all"],
+                "description": "Optional territorial jurisdiction scope filter. Cannot combine scope='central' with province."
+              },
+              "province": {
+                "type": "string",
+                "description": "Optional Vietnamese province/municipality slug (64 canonical slugs) or name (1..120 chars)."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Maximum results to return (1..50, default 10)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getArticle",
+          "description": "Fetch an exact Vietnamese legal clause/article by canonical ELI/AKN URI.",
+          "parameters": {
+            "type": "object",
+            "required": ["node_uri"],
+            "properties": {
+              "node_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getLawAsOf",
+          "description": "Reconstruct a point-in-time consolidated legal document view.",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri", "as_of_date"],
+            "properties": {
+              "doc_uri": {
+                "type": "string",
+                "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              },
+              "locale": {
+                "type": "string",
+                "enum": ["vi", "en"],
+                "description": "Optional localization preference for rendered metadata and disclaimers."
+              }
+            }
+          }
+        },
+        {
+          "name": "checkEffectiveness",
+          "description": "Deterministic point-in-time legal effectiveness check for a document or node URI.",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri_or_node_uri", "as_of_date"],
+            "properties": {
+              "doc_uri_or_node_uri": {
+                "type": "string",
+                "description": "Canonical URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "compareVersions",
+          "description": "Structured clause-level diff between two legal dates.",
+          "parameters": {
+            "type": "object",
+            "required": ["node_uri", "date_a", "date_b"],
+            "properties": {
+              "node_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN node URI."
+              },
+              "date_a": {
+                "type": "string",
+                "description": "Baseline ISO date (YYYY-MM-DD)."
+              },
+              "date_b": {
+                "type": "string",
+                "description": "Comparison ISO date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getRelatedLaws",
+          "description": "Traverse amending, guiding, implementing, and repealing legal documents.",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri"],
+            "properties": {
+              "doc_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN document URI."
+              },
+              "relation_types": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "amends",
+                    "replaces",
+                    "repeals",
+                    "partially_repeals",
+                    "guides",
+                    "implements",
+                    "cites",
+                    "exception_to",
+                    "suspends"
+                  ]
+                },
+                "description": "Optional relation type filters."
+              },
+              "depth": {
+                "type": "integer",
+                "description": "Graph traversal depth (1..3, default 1)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getRecentChanges",
+          "description": "List newly published, amended, repealed, or upcoming legal provisions.",
+          "parameters": {
+            "type": "object",
+            "required": ["since_date"],
+            "properties": {
+              "since_date": {
+                "type": "string",
+                "description": "Start ISO date (YYYY-MM-DD)."
+              },
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional legal domain slugs."
+              },
+              "impact_level": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"],
+                "description": "Optional impact severity filter."
+              }
+            }
+          }
+        },
+        {
+          "name": "browseCatalog",
+          "description": "Browse and filter Vietnamese legal documents by keyword, domain, type, issuer, year, jurisdiction scope, province, and effectiveness status.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Optional trimmed in-catalog search filter (1..160 chars)."
+              },
+              "domain": {
+                "type": "string",
+                "description": "Optional legal domain slug."
+              },
+              "doc_type": {
+                "type": "string",
+                "enum": [
+                  "hp",
+                  "bl",
+                  "luat",
+                  "nq",
+                  "pl",
+                  "l",
+                  "nd",
+                  "qd",
+                  "tt",
+                  "ttlt",
+                  "ct",
+                  "vbhn",
+                  "cv",
+                  "tb",
+                  "khac",
+                  "hien_phap",
+                  "bo_luat",
+                  "nghi_quyet",
+                  "phap_lenh",
+                  "lenh",
+                  "nghi_dinh",
+                  "quyet_dinh",
+                  "thong_tu",
+                  "thong_tu_lien_tich",
+                  "chi_thi",
+                  "van_ban_hop_nhat",
+                  "cong_van",
+                  "thong_bao"
+                ],
+                "description": "Optional document type filter."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["effective", "amended", "expired", "not_yet_effective"],
+                "description": "Optional effectiveness status filter."
+              },
+              "issuer": {
+                "type": "string",
+                "description": "Optional issuing authority filter."
+              },
+              "year": {
+                "type": "integer",
+                "description": "Optional promulgation year filter (1945..2100)."
+              },
+              "scope": {
+                "type": "string",
+                "enum": ["central", "provincial", "all"],
+                "description": "Optional jurisdiction scope filter."
+              },
+              "province": {
+                "type": "string",
+                "description": "Optional Vietnamese province slug or name."
+              },
+              "sort": {
+                "type": "string",
+                "enum": ["issued_desc", "effective_desc", "doc_number_asc"],
+                "description": "Optional sort order."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page number (1..500, default 1)."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Items per page (1..50, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getWikiTopic",
+          "description": "Fetch a derived Legal Wiki synthesis with grounded version_id citations.",
+          "parameters": {
+            "type": "object",
+            "required": ["slug_or_query"],
+            "properties": {
+              "slug_or_query": {
+                "type": "string",
+                "description": "Legal Wiki topic slug or natural language query."
+              },
+              "include_stale": {
+                "type": "boolean",
+                "description": "Include topics flagged as stale awaiting editorial refresh."
+              }
+            }
+          }
+        },
+        {
+          "name": "verifyCitation",
+          "description": "Verify that a cited Vietnamese legal provision exists, was effective, and supports a claim.",
+          "parameters": {
+            "type": "object",
+            "required": ["claim_text", "cited_doc_number"],
+            "properties": {
+              "claim_text": {
+                "type": "string",
+                "description": "The legal claim to verify against official statutory text."
+              },
+              "cited_doc_number": {
+                "type": "string",
+                "description": "Cited Vietnamese document number (e.g., 123/2020/NĐ-CP)."
+              },
+              "cited_article": {
+                "type": "string",
+                "description": "Optional article/clause reference (e.g., Điều 10 Khoản 2)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time ISO date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "searchHsCodes",
+          "description": "Search Vietnam HS nomenclature codes (2/4/6/8-digit from Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes. Informational reference only — not legal, tax, customs, or professional advice.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars)."
+              },
+              "chapter": {
+                "type": "string",
+                "description": "Optional 2-digit HS chapter filter (00..99, e.g., '09', '84')."
+              },
+              "level": {
+                "type": "integer",
+                "description": "Optional HS nomenclature depth (allowed values: 2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line)."
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "MFN",
+                  "NORMAL",
+                  "EXPORT",
+                  "VAT",
+                  "SCT",
+                  "ATIGA",
+                  "ACFTA",
+                  "AJCEP",
+                  "VJEPA",
+                  "AKFTA",
+                  "AANZFTA",
+                  "AIFTA",
+                  "VKFTA",
+                  "VCFTA",
+                  "VN_EAEU",
+                  "CPTPP",
+                  "EVFTA",
+                  "UKVFTA",
+                  "RCEP",
+                  "AHKFTA",
+                  "VIFTA"
+                ],
+                "description": "Optional tariff regime filter (21 canonical regimes)."
+              },
+              "as_of": {
+                "type": "string",
+                "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page number (1..200, default 1)."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Maximum items per page (1..50, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getHsTariff",
+          "description": "Fetch full Vietnam HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Informational reference only — not legal, tax, customs, or professional advice.",
+          "parameters": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., '09012110' or '0901.21.10')."
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "MFN",
+                  "NORMAL",
+                  "EXPORT",
+                  "VAT",
+                  "SCT",
+                  "ATIGA",
+                  "ACFTA",
+                  "AJCEP",
+                  "VJEPA",
+                  "AKFTA",
+                  "AANZFTA",
+                  "AIFTA",
+                  "VKFTA",
+                  "VCFTA",
+                  "VN_EAEU",
+                  "CPTPP",
+                  "EVFTA",
+                  "UKVFTA",
+                  "RCEP",
+                  "AHKFTA",
+                  "VIFTA"
+                ],
+                "description": "Optional tariff regime filter (21 canonical regimes)."
+              },
+              "as_of": {
+                "type": "string",
+                "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "searchProcedures",
+          "description": "Search Vietnam's official Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability, including legal-basis drift alert indicators. Always cite https://dichvucong.gov.vn/ provenance and include a non-legal/non-professional-advice disclaimer.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Optional search keyword or DVCQG procedure code (1..200 chars)."
+              },
+              "level": {
+                "type": "string",
+                "enum": ["ministry", "province", "ward"],
+                "description": "Optional implementation level filter ('ministry', 'province', or 'ward')."
+              },
+              "agency_code": {
+                "type": "string",
+                "description": "Optional promulgating agency code (1..64 chars, e.g., 'G12' for Ministry of Finance)."
+              },
+              "category": {
+                "type": "string",
+                "description": "Optional procedure domain/category filter (1..200 chars)."
+              },
+              "full_process": {
+                "type": "boolean",
+                "description": "Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình)."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page number (1..1000, default 1)."
+              },
+              "page_size": {
+                "type": "integer",
+                "description": "Maximum items per page (1..50, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "getProcedure",
+          "description": "Fetch full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including executing agencies, execution methods, statutory fees, dossier components, attachments, https://dichvucong.gov.vn/ source_url provenance, and deterministic point-in-time legal-basis drift alerts. Fail closed when has_drift_alert is true and include a non-legal/non-professional-advice disclaimer.",
+          "parameters": {
+            "type": "object",
+            "required": ["codeOrSlug"],
+            "properties": {
+              "codeOrSlug": {
+                "type": "string",
+                "description": "Canonical DVCQG procedure code (e.g., '2.002043.H26') or URL slug (1..200 safe ASCII chars)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

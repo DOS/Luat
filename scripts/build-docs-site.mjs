@@ -2719,10 +2719,12 @@ export function verifyBuiltDocsSite({
     "openapi-custom-gpt.json differs from connectors/chatgpt/openapi-custom-gpt.json"
   );
   const parsedCustomGpt = JSON.parse(customGptDist);
+  const customGptPathCount = Object.keys(parsedCustomGpt.paths ?? {}).length;
   assert(
-    Object.keys(parsedCustomGpt.paths ?? {}).length === 10 &&
+    customGptPathCount === 14 &&
+      customGptPathCount <= 30 &&
       !customGptDist.includes("tenant_org_id"),
-    "openapi-custom-gpt.json failed 10-op or tenant_org_id check"
+    "openapi-custom-gpt.json failed 14-op (<=30) or tenant_org_id check"
   );
 
   // 5b. Validate site/llms.txt, site/llms-full.txt & site/favicon.svg parity & content
