@@ -445,6 +445,10 @@ function stripTrailingPunctuation(raw) {
       out.endsWith("`") ||
       out.endsWith('"') ||
       out.endsWith("'") ||
+      out.endsWith("*") ||
+      out.endsWith("_") ||
+      out.endsWith("~") ||
+      out.endsWith("|") ||
       (out.endsWith(".") && !out.endsWith("..")))
   ) {
     out = out.slice(0, -1);
@@ -472,17 +476,17 @@ export function findProcedureCitations(text) {
   if (!text) return [];
   const lineStarts = buildLineStarts(text);
   const found = new Map();
-  const urlSpans = [];
+  const consumedSpans = [];
 
   // 1. Scan any HTTP(S) URL mentioning dichvucong.gov.vn (including spoofed subdomains/schemes/userinfo).
-  const dvcqgUrlRe = /https?:\/\/[^\s"'`<>()[\]{},;!]*dichvucong\.gov\.vn[^\s"'`<>()[\]{},;!]*/gi;
+  const dvcqgUrlRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~]*dichvucong\.gov\.vn[^\s"'`<>()[\]{},;!*|~]*/gi;
   let match;
   while ((match = dvcqgUrlRe.exec(text)) !== null) {
     const start = match.index;
     const rawUrl = stripTrailingPunctuation(match[0]);
     if (!rawUrl) continue;
     const end = start + rawUrl.length;
-    urlSpans.push([start, end]);
+    consumedSpans.push([start, end]);
     const line = getLineNumber(lineStarts, start);
 
     if (!isValidDvcqgSourceUrl(rawUrl)) {
@@ -570,16 +574,24 @@ export function findProcedureCitations(text) {
     }
   }
 
-  const isInsideUrlSpan = (idx) => urlSpans.some(([s, e]) => idx >= s && idx < e);
+  const isInsideConsumedSpan = (idx) => consumedSpans.some(([s, e]) => idx >= s && idx < e);
 
-  // 2. Scan explicitly labeled TTHC procedure codes (catches both valid & malformed candidates).
+  // 2. Scan explicitly labeled TTHC procedure codes on the same line (catches both valid & malformed candidates).
   const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_])(?:"?(?:procedure_code|procedure-code|ma_thu_tuc)"?|(?:mã\s+(?:số\s+)?(?:TTHC|thủ\s+tục(?:\s+hành\s+chính)?)|TTHC|procedure\s+code))\s*[:=#]?\s*["'`]?([0-9][^\s"'`<>()[\]{},;!?]*)/giu;
+    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|TTHC|procedure[^\S\r\n]+code))[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
   while ((match = labeledProcRe.exec(text)) !== null) {
-    const rawCandidate = stripTrailingPunctuation(match[1]);
+    const separator = match[1] ?? "";
+    const hasExplicitSep = /[:=#]/.test(separator);
+    const rawCandidate = stripTrailingPunctuation(match[2]);
     if (!rawCandidate) continue;
-    const tokenOffset = match.index + match[0].lastIndexOf(match[1]);
-    if (isInsideUrlSpan(tokenOffset)) continue;
+    const tokenOffset = match.index + match[0].lastIndexOf(match[2]);
+    if (isInsideConsumedSpan(tokenOffset)) continue;
+    // Without an explicit separator (: = #), ignore plain integers/years (e.g. "TTHC 2025")
+    // and only treat code-like tokens (containing '.' or '/') as procedure code candidates.
+    if (!hasExplicitSep && !rawCandidate.includes(".") && !rawCandidate.includes("/")) {
+      continue;
+    }
+    consumedSpans.push([tokenOffset, tokenOffset + rawCandidate.length]);
     const line = getLineNumber(lineStarts, tokenOffset);
 
     if (isValidTthcProcedureCode(rawCandidate)) {
@@ -634,50 +646,106 @@ export function findProcedureCitations(text) {
     const start = match.index;
     const raw = match[0];
     const end = start + raw.length;
-    if (isInsideUrlSpan(start)) continue;
+    if (isInsideConsumedSpan(start)) continue;
     if (isLeadingCodeBoundaryChar(text[start - 1]) || isTrailingCodeBoundaryChar(text, end)) {
       continue;
     }
     if (!isValidTthcProcedureCode(raw)) continue;
     const line = getLineNumber(lineStarts, start);
     const key = `tthc:${raw}`;
-    if (!found.has(key)) {
-      upsertFoundItem(
-        found,
+    upsertFoundItem(
+      found,
+      key,
+      () => ({
         key,
-        () => ({
-          key,
-          kind: "procedure_code",
-          matchedText: raw,
-          docType: "tthc",
-          procedureCode: raw,
-          lines: [line],
-          occurrences: [{ matchedText: raw, line }],
-          status: "EXTRACTED",
-          invalid: false,
-          warnings: [],
-          modifyingEdges: [],
-        }),
-        raw,
-        line
-      );
-    }
+        kind: "procedure_code",
+        matchedText: raw,
+        docType: "tthc",
+        procedureCode: raw,
+        lines: [line],
+        occurrences: [{ matchedText: raw, line }],
+        status: "EXTRACTED",
+        invalid: false,
+        warnings: [],
+        modifyingEdges: [],
+      }),
+      raw,
+      line
+    );
   }
 
   return Array.from(found.values());
 }
 
+function recordHsCandidate(found, rawCandidate, line) {
+  const normalized = normalizeHsCodeInput(rawCandidate);
+  if (normalized !== null) {
+    const formatted = formatHsCodeDigits(normalized);
+    const key = `hs:${normalized}`;
+    upsertFoundItem(
+      found,
+      key,
+      () => ({
+        key,
+        kind: "hs_code",
+        matchedText: rawCandidate,
+        docType: "hs",
+        hsCode: normalized,
+        codeFormatted: formatted,
+        lines: [line],
+        occurrences: [{ matchedText: rawCandidate, line }],
+        status: "EXTRACTED",
+        invalid: false,
+        warnings: [],
+        modifyingEdges: [],
+      }),
+      rawCandidate,
+      line
+    );
+  } else {
+    const key = `bad-hs:${rawCandidate}`;
+    upsertFoundItem(
+      found,
+      key,
+      () => ({
+        key,
+        kind: "hs_code",
+        matchedText: rawCandidate,
+        docType: "hs",
+        hsCode: rawCandidate,
+        lines: [line],
+        occurrences: [{ matchedText: rawCandidate, line }],
+        status: "INVALID_HS_CODE",
+        invalid: true,
+        warnings: [],
+        modifyingEdges: [],
+        error: `Invalid HS tariff code "${rawCandidate}": expected 2, 4, 6, or 8 ASCII digits (optional '.' or space separators).`,
+      }),
+      rawCandidate,
+      line
+    );
+  }
+}
+
+function splitMarkdownTableRow(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("|") || !trimmed.includes("|")) return null;
+  const inner = trimmed.replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim());
+}
+
 /**
- * Extracts labeled HS tariff codes (`HS 8471.30.20`, `mã HS 09012110`, `hs_code: "85171300"`, etc.)
- * and flags malformed HS code candidates deterministically before any HTTP call.
+ * Extracts labeled HS tariff codes (`HS 8471.30.20`, `**Mã HS:** 0901 21 10`, `` `hs_code`: `85171300` ``,
+ * and Markdown table columns headed `Mã HS` / `HS Code`) and flags malformed candidates before any HTTP call.
  */
 export function findHsCodeCitations(text) {
   if (!text) return [];
   const lineStarts = buildLineStarts(text);
   const found = new Map();
 
+  // 1. Same-line labeled HS codes (horizontal whitespace only so labels never cross newlines into numbered lists).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_])(?:"?(?:hs_code|hs-code)"?|(?:mã\s+(?:số\s+)?HS|HS(?:\s+code)?))\s*[:=#]?\s*["'`]?(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!?]*)/giu;
+    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]*(?:[^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
@@ -685,54 +753,47 @@ export function findHsCodeCitations(text) {
     if (!rawCandidate) continue;
     const tokenOffset = match.index + match[0].lastIndexOf(match[1]);
     const line = getLineNumber(lineStarts, tokenOffset);
+    recordHsCandidate(found, rawCandidate, line);
+  }
 
-    const normalized = normalizeHsCodeInput(rawCandidate);
-    if (normalized !== null) {
-      const formatted = formatHsCodeDigits(normalized);
-      const key = `hs:${normalized}`;
-      upsertFoundItem(
-        found,
-        key,
-        () => ({
-          key,
-          kind: "hs_code",
-          matchedText: rawCandidate,
-          docType: "hs",
-          hsCode: normalized,
-          codeFormatted: formatted,
-          lines: [line],
-          occurrences: [{ matchedText: rawCandidate, line }],
-          status: "EXTRACTED",
-          invalid: false,
-          warnings: [],
-          modifyingEdges: [],
-        }),
-        rawCandidate,
-        line
-      );
-    } else {
-      const key = `bad-hs:${rawCandidate}`;
-      upsertFoundItem(
-        found,
-        key,
-        () => ({
-          key,
-          kind: "hs_code",
-          matchedText: rawCandidate,
-          docType: "hs",
-          hsCode: rawCandidate,
-          lines: [line],
-          occurrences: [{ matchedText: rawCandidate, line }],
-          status: "INVALID_HS_CODE",
-          invalid: true,
-          warnings: [],
-          modifyingEdges: [],
-          error: `Invalid HS tariff code "${rawCandidate}": expected 2, 4, 6, or 8 ASCII digits (optional '.' or space separators).`,
-        }),
-        rawCandidate,
-        line
-      );
+  // 2. Markdown table columns headed by "Mã HS" / "HS Code" / "HS" / "hs_code".
+  const lines = text.split(/\r?\n/);
+  const hsHeaderRe = /^[*_`"]*(?:mã\s+(?:số\s+)?hs|hs(?:\s+code|\s*-\s*code)?|hs_code)[*_`"]*$/i;
+  const separatorCellRe = /^:?-{2,}:?$/;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const headerCells = splitMarkdownTableRow(lines[i]);
+    const sepCells = splitMarkdownTableRow(lines[i + 1]);
+    if (
+      !headerCells ||
+      !sepCells ||
+      headerCells.length === 0 ||
+      sepCells.length !== headerCells.length ||
+      !sepCells.every((c) => separatorCellRe.test(c))
+    ) {
+      continue;
     }
+    const hsColIndices = [];
+    for (let col = 0; col < headerCells.length; col++) {
+      if (hsHeaderRe.test(headerCells[col])) {
+        hsColIndices.push(col);
+      }
+    }
+    if (hsColIndices.length === 0) continue;
+
+    let rowIdx = i + 2;
+    while (rowIdx < lines.length) {
+      const rowCells = splitMarkdownTableRow(lines[rowIdx]);
+      if (!rowCells) break;
+      for (const col of hsColIndices) {
+        const rawCell = (rowCells[col] ?? "").replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
+        if (!rawCell || !/^[0-9]/.test(rawCell)) continue;
+        const cleaned = stripTrailingPunctuation(rawCell);
+        if (!cleaned) continue;
+        recordHsCandidate(found, cleaned, rowIdx + 1);
+      }
+      rowIdx += 1;
+    }
+    i = rowIdx - 1;
   }
 
   return Array.from(found.values());
@@ -794,9 +855,37 @@ export async function safeFetchJson(
     }
   }
 
-  const rawText = await response.text();
-  if (Buffer.byteLength(rawText, "utf8") > MAX_HTTP_RESPONSE_BYTES) {
-    throw new Error(`HTTP response body exceeds maximum allowed size (${MAX_HTTP_RESPONSE_BYTES} bytes).`);
+  let rawText = "";
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_HTTP_RESPONSE_BYTES) {
+            await reader.cancel().catch(() => {});
+            throw new Error(
+              `HTTP response body exceeds maximum allowed size (${MAX_HTTP_RESPONSE_BYTES} bytes).`
+            );
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock?.();
+    }
+    rawText = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+  } else {
+    rawText = await response.text();
+    if (Buffer.byteLength(rawText, "utf8") > MAX_HTTP_RESPONSE_BYTES) {
+      throw new Error(
+        `HTTP response body exceeds maximum allowed size (${MAX_HTTP_RESPONSE_BYTES} bytes).`
+      );
+    }
   }
 
   let data = null;

@@ -1158,6 +1158,109 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["8471..20", "INVALID_HS_CODE", true],
       ]
     );
+
+    // Regression tests: ordered lists after labels & prose years never false-positive;
+    // bold/backtick/compact-table Markdown forms & HS table columns parse cleanly;
+    // repeated standalone TTHC codes preserve all line numbers.
+    const noFalsePosProc = findProcedureCitations(
+      [
+        "## Danh sách TTHC",
+        "",
+        "1. Đăng ký doanh nghiệp",
+        "Cập nhật TTHC 2025 theo kế hoạch mới.",
+      ].join("\n")
+    );
+    assert.deepEqual(noFalsePosProc, []);
+
+    const noFalsePosHs = findHsCodeCitations(
+      [
+        "Các bước tra cứu mã HS:",
+        "1. Truy cập cổng Hải quan.",
+      ].join("\n")
+    );
+    assert.deepEqual(noFalsePosHs, []);
+
+    const mdProc = findProcedureCitations(
+      [
+        "**TTHC: 1.004912**",
+        "**https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410**",
+        "| 2.002043 | Row 1 |",
+        "| 2.002043 | Row 2 |",
+      ].join("\n")
+    );
+    assert.equal(mdProc.every((i) => !i.invalid), true);
+    const repeated2002043 = mdProc.find((i) => i.procedureCode === "2.002043");
+    assert.deepEqual(repeated2002043?.lines, [3, 4]);
+
+    const mdHs = findHsCodeCitations(
+      [
+        "**Mã HS: 8471.30.20**",
+        "`hs_code`: `85171300`",
+        "|HS 0901.21.10|",
+        "**Mã HS:** 847",
+        "| Sản phẩm | Mã HS |",
+        "| --- | --- |",
+        "| Ô tô | 8703.23.91 |",
+      ].join("\n")
+    );
+    assert.deepEqual(
+      mdHs.map((i) => [i.hsCode, i.status, i.invalid]),
+      [
+        ["84713020", "EXTRACTED", false],
+        ["85171300", "EXTRACTED", false],
+        ["09012110", "EXTRACTED", false],
+        ["847", "INVALID_HS_CODE", true],
+        ["87032391", "EXTRACTED", false],
+      ]
+    );
+
+    // Streaming >1 MiB chunked response without Content-Length is aborted incrementally
+    await assert.rejects(
+      () =>
+        safeFetchJson("https://api.dos.ai/v1/law/hs-codes/84713020", {
+          apiKey: "dos_sk_stream_cap_test",
+          expectedOrigin: "https://api.dos.ai",
+          fetchImpl: async () => {
+            const chunk = new Uint8Array(256 * 1024);
+            let sent = 0;
+            const stream = new ReadableStream({
+              pull(controller) {
+                if (sent >= 6) {
+                  controller.close();
+                  return;
+                }
+                sent += 1;
+                controller.enqueue(chunk);
+              },
+            });
+            return new Response(stream, { status: 200 });
+          },
+        }),
+      /exceeds maximum allowed size/i
+    );
+
+    // Oversized (>2 MiB) file fails closed when opt-in procedure/HS audit is enabled
+    const bigWs = mkdtempSync(join(tmpdir(), "dos-luat-action-big-optin-"));
+    try {
+      const bigFile = join(bigWs, "huge.md");
+      writeFileSync(bigFile, "a".repeat(2 * 1024 * 1024 + 64), "utf8");
+      const errLines = [];
+      const bigRes = await runAction({
+        cwd: bigWs,
+        env: {
+          GITHUB_WORKSPACE: bigWs,
+          INPUT_PATHS: "huge.md",
+          INPUT_AUDIT_PROCEDURES: "true",
+        },
+        stdout: () => {},
+        stderr: (l) => errLines.push(l),
+        execFileSyncImpl: () => JSON.stringify({ ok: true, mode: "offline", citations: [] }),
+      });
+      assert.equal(bigRes.exitCode, 1);
+      assert.match(errLines.join("\n"), /exceeds maximum allowed size/i);
+    } finally {
+      rmSync(bigWs, { recursive: true, force: true });
+    }
   });
 
   it("preserves default backward compatibility and runs offline dry-run fixtures + disclaimer when opt-in enabled", async () => {

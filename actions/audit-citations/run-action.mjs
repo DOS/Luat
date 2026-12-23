@@ -1186,16 +1186,48 @@ export async function runAction(options = {}) {
       }
 
       const cliCitations = Array.isArray(report.citations) ? report.citations : [];
+      const optInEnabled = inputs.auditProcedures || inputs.auditHsCodes;
       let textContent = "";
       let malformedUris = [];
       try {
         const fileStats = statSync(file.absPath);
-        if (fileStats.size <= MAX_AUDIT_FILE_BYTES) {
+        if (fileStats.size > MAX_AUDIT_FILE_BYTES) {
+          if (optInEnabled) {
+            const msg = `File "${file.relPath}" (${fileStats.size} bytes) exceeds maximum allowed size of 2 MiB (${MAX_AUDIT_FILE_BYTES} bytes) for opt-in procedure/HS-code auditing.`;
+            fatalError = msg;
+            logOut(
+              formatAnnotation("error", msg, {
+                file: file.relPath,
+                line: 1,
+                title: "Citation Audit File Size Error",
+              })
+            );
+            logErr(msg);
+            return { exitCode: 1, ...counts };
+          }
+        } else {
           textContent = readFileSync(file.absPath, "utf8");
           malformedUris = findMalformedCanonicalUris(textContent);
         }
-      } catch {
-        // Ignore read failure here since CLI already succeeded reading the file.
+      } catch (err) {
+        if (optInEnabled) {
+          const safeErr = sanitizeSingleLineError(
+            err instanceof Error ? err.message : String(err),
+            secretList
+          );
+          const msg = `Failed to read "${file.relPath}" for opt-in procedure/HS-code auditing: ${safeErr}`;
+          fatalError = msg;
+          logOut(
+            formatAnnotation("error", msg, {
+              file: file.relPath,
+              line: 1,
+              title: "Citation Audit Read Error",
+            })
+          );
+          logErr(msg);
+          return { exitCode: 1, ...counts };
+        }
+        // Ignore read failure when opt-in mode is disabled since CLI already succeeded reading the file.
       }
 
       let procHsItems = [];
