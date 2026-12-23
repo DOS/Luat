@@ -1606,6 +1606,27 @@ export function validatePlaybook(playbook) {
           `${prefix}.match.unless_any_phrases`,
           errors
         );
+        if (rule.match.unless_clause_all_groups !== undefined) {
+          const groups = rule.match.unless_clause_all_groups;
+          if (!Array.isArray(groups) || groups.length === 0 || groups.length > 5) {
+            errors.push(`${prefix}.match.unless_clause_all_groups must be an array of 1..5 phrase groups.`);
+          } else {
+            for (let g = 0; g < groups.length; g += 1) {
+              validatePhraseList(
+                groups[g],
+                `${prefix}.match.unless_clause_all_groups[${g}]`,
+                errors,
+                { required: true }
+              );
+            }
+          }
+        }
+        if (
+          rule.match.allow_exclusion_safeguard !== undefined &&
+          typeof rule.match.allow_exclusion_safeguard !== "boolean"
+        ) {
+          errors.push(`${prefix}.match.allow_exclusion_safeguard must be a boolean.`);
+        }
         if (rule.match.numeric_percent_above !== undefined) {
           const npa = rule.match.numeric_percent_above;
           if (!npa || typeof npa !== "object" || Array.isArray(npa) || hasOwnForbiddenKey(npa)) {
@@ -1803,30 +1824,50 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
   "does not involve",
   "do not involve",
   "not involve",
-  "does not process",
-  "do not process",
-  "not process",
   "does not collect",
-  "not collect",
-  "no ",
-  "without ",
-  "khong co ",
-  "khong xu ly ",
-  "khong thu thap ",
-  "khong lien quan den ",
+  "does not transfer",
+  "no personal data is",
+  "no personal data will be",
+  "khong lien quan den",
+  "khong thu thap",
+  "khong co du lieu ca nhan",
+  "khong xu ly du lieu ca nhan",
+]);
+
+const TRAILING_SAFEGUARD_NEGATIONS = Object.freeze([
+  "is not required",
+  "are not required",
+  "shall not be required",
+  "not required",
+  "is not obligated",
+  "is waived",
+  "are waived",
+  "does not apply",
+  "do not apply",
+  "shall not apply",
+  "is omitted",
+  "is excluded",
+  "khong bat buoc",
+  "khong duoc ap dung",
+  "khong ap dung",
+  "duoc mien",
 ]);
 
 /**
- * Checks whether a phrase match at `matchIdx` in a normalized/folded string is
- * negated by a directly attached prefix (`no-`/`non-`), an obligation disclaimer
- * (e.g. `shall not be required to...`, `không phải...`), or an immediate preceding
- * negation marker in the same sub-clause (ignoring enumerative/affirmative phrases
- * like `without limitation`, `not limited to`, `without delay`, `not include`, `not apply to`).
+ * Checks whether a phrase match at `matchIdx` (length `matchLen`) in a normalized/folded
+ * string is negated by a directly attached prefix (`no-`/`non-`), an obligation disclaimer
+ * (before or after a safeguard), or an immediate preceding negation marker in the same sub-clause.
  */
 function isNegatedAt(
   haystack,
   matchIdx,
-  { checkDisclaimers = false, isTopicTrigger = false } = {}
+  {
+    matchLen = 0,
+    checkDisclaimers = false,
+    isSafeguard = false,
+    isTopicTrigger = false,
+    allowExclusionSafeguard = false,
+  } = {}
 ) {
   // Directly attached hyphenated prefix (`no-` / `non-`) only when immediately before match
   if (
@@ -1834,6 +1875,22 @@ function isNegatedAt(
     (matchIdx >= 4 && haystack.slice(matchIdx - 4, matchIdx) === "non-")
   ) {
     return true;
+  }
+
+  // Forward negation check for safeguards (e.g. `a transfer impact assessment is not required`, `không bắt buộc`)
+  if (isSafeguard && matchLen > 0) {
+    const afterStart = matchIdx + matchLen;
+    const afterFolded = foldVietnameseDiacritics(
+      haystack.slice(afterStart, Math.min(haystack.length, afterStart + 48))
+    );
+    const afterSegment =
+      afterFolded
+        .split(/(?:[,;.]|\b(?:and|but|or|va|nhung|hoac)\b)/i)[0] ?? "";
+    for (const trailingNeg of TRAILING_SAFEGUARD_NEGATIONS) {
+      if (findWordBoundedPhraseIndex(afterSegment, trailingNeg) !== -1) {
+        return true;
+      }
+    }
   }
 
   // Check wider same-clause window for obligation disclaimers BEFORE splitting on `shall`/`phải`
@@ -1859,9 +1916,16 @@ function isNegatedAt(
 
   if (isTopicTrigger) {
     const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
+    // Never treat conditional restrictions (`except`, `other than`, `unless`) as topic absence
+    const afterTopic = foldVietnameseDiacritics(
+      haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 30))
+    );
+    if (/\b(?:except|other\s+than|unless|ngoai\s+tru|tru\s+khi)\b/.test(afterTopic)) {
+      return false;
+    }
     for (const marker of TOPIC_ABSENCE_MARKERS) {
-      const idx = topicSeg.lastIndexOf(marker);
-      if (idx !== -1 && (idx === 0 || !isWordChar(topicSeg[idx - 1]))) {
+      const idx = findWordBoundedPhraseIndex(topicSeg, marker);
+      if (idx !== -1) {
         const between = topicSeg.slice(idx + marker.length).trim();
         const interveningWords = between ? between.split(/\s+/).length : 0;
         if (interveningWords <= 2) {
@@ -1882,12 +1946,21 @@ function isNegatedAt(
   if (segment.includes("khong_phai")) {
     return true;
   }
-  // Strip enumerative, affirmative-exclusion, and promptness phrases that are NOT negations
-  const cleanedSegment = segment
+  // Strip enumerative and promptness phrases that are NOT negations;
+  // only strip `not include`/`apply to`/`extend to`/`không bao gồm`/`không áp dụng`
+  // when `allowExclusionSafeguard` is explicitly enabled on an exclusion-type rule.
+  let cleanedSegment = segment
     .replace(/\bwithout\s+(?:limitation|undue\s+delay|delay)\b/g, " ")
     .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
-    .replace(/\b(?:does\s+not|do\s+not|shall\s+not|not)\s+(?:include|apply\s+to|extend\s+to)\b/g, " ")
-    .replace(/\bkhong\s+(?:gioi\s+han(?:\s+(?:o|boi))?|cham\s+tre|bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
+    .replace(/\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+tre)\b/g, " ");
+  if (allowExclusionSafeguard) {
+    cleanedSegment = cleanedSegment
+      .replace(
+        /\b(?:does\s+not|do\s+not|shall\s+not|not)\s+(?:include|apply\s+to|extend\s+to)\b/g,
+        " "
+      )
+      .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
+  }
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (cleanedSegment.endsWith(marker)) {
       return true;
@@ -1907,7 +1980,13 @@ function isNegatedAt(
 function findWordBoundedMatchInString(
   haystack,
   needle,
-  { rejectNegated = false, checkDisclaimers = false, isTopicTrigger = false } = {}
+  {
+    rejectNegated = false,
+    checkDisclaimers = false,
+    isSafeguard = false,
+    isTopicTrigger = false,
+    allowExclusionSafeguard = false,
+  } = {}
 ) {
   if (!haystack || !needle) return -1;
   const checkStartBoundary = isWordChar(needle[0]);
@@ -1923,7 +2002,13 @@ function findWordBoundedMatchInString(
     if (prevOk && nextOk) {
       if (
         !rejectNegated ||
-        !isNegatedAt(haystack, idx, { checkDisclaimers, isTopicTrigger })
+        !isNegatedAt(haystack, idx, {
+          matchLen: needle.length,
+          checkDisclaimers,
+          isSafeguard,
+          isTopicTrigger,
+          allowExclusionSafeguard,
+        })
       ) {
         return idx;
       }
@@ -1936,14 +2021,22 @@ function findWordBoundedMatchInString(
 function findPhraseMatchInPreparedText(
   prepared,
   rawPhrase,
-  { rejectNegated = false, checkDisclaimers = false, isTopicTrigger = false } = {}
+  {
+    rejectNegated = false,
+    checkDisclaimers = false,
+    isSafeguard = false,
+    isTopicTrigger = false,
+    allowExclusionSafeguard = false,
+  } = {}
 ) {
   const normPhrase = normalizePlaybookString(rawPhrase);
   if (!normPhrase) return -1;
   const idx = findWordBoundedMatchInString(prepared.normalized, normPhrase, {
     rejectNegated,
     checkDisclaimers,
+    isSafeguard,
     isTopicTrigger,
+    allowExclusionSafeguard,
   });
   if (idx !== -1) {
     return idx;
@@ -1955,7 +2048,9 @@ function findPhraseMatchInPreparedText(
     return findWordBoundedMatchInString(prepared.folded, foldedPhrase, {
       rejectNegated,
       checkDisclaimers,
+      isSafeguard,
       isTopicTrigger,
+      allowExclusionSafeguard,
     });
   }
   return -1;
@@ -2011,18 +2106,18 @@ function minPrecedingSpanDistance(spans, targetStart) {
 }
 
 /**
- * Strictly linear-time scanner for numeric percentages exceeding `threshold`
- * (e.g. `12%`, `8.5%`, `12,5%`, `20 percent`, `30 phần trăm`) bound to a penalty
- * context phrase in the SAME sub-clause (never splitting Vietnamese decimal commas
- * like `12,5%`, and never letting a calculation-base noun after the percentage like
- * `20% of revenue` / `20% doanh thu` suppress a penalty).
+ * Strictly linear-time scanner for numeric percentages bound to a penalty context
+ * phrase in the SAME sub-clause (or carried into an immediately following continuation
+ * sub-clause when the penalty sub-clause had no percentage yet).
+ * Returns both percentages exceeding `threshold` (`above`) and compliant percentages
+ * `<= threshold` (`atOrBelow`) so rules can distinguish `liquidated damages <= 5%`.
  *
  * @param {{ normalized: string, folded: string, hasDiacritics: boolean }} prepared
  * @param {string[]} contextPhrases
  * @param {number} threshold
- * @returns {string[]}
+ * @returns {{ above: string[], atOrBelow: string[] }}
  */
-function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold) {
+function scanBoundPercentages(prepared, contextPhrases, threshold) {
   const useDiacritics = prepared.hasDiacritics;
   const fullText = useDiacritics ? prepared.normalized : prepared.folded;
   const nonPenaltyTerms = useDiacritics
@@ -2037,7 +2132,8 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const hits = [];
+  const above = [];
+  const atOrBelow = [];
   let carriedPenalty = false;
   for (const sub of subClauses) {
     const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
@@ -2050,6 +2146,7 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
     if (penaltySpans.length === 0 && !carriedPenalty) continue;
     const subFolded = foldVietnameseDiacritics(sub);
 
+    let boundAnyPercentInSub = false;
     let i = 0;
     while (i < sub.length) {
       const ch = sub[i];
@@ -2098,16 +2195,20 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
         }
         if (matchedUnit) {
           const val = Number(numStr);
-          if (Number.isFinite(val) && val > threshold && val <= 1000) {
-            // Only suppress if a non-penalty governing term precedes the percentage more closely than any penalty term.
-            // A noun after the percentage (e.g. `20% of revenue`, `20% doanh thu`) is the calculation base, not an exclusion.
+          if (Number.isFinite(val) && val >= 0 && val <= 1000) {
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
             const anyPenaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
             const governedByNonPenalty =
               prevNonPenaltyDist < prevPenaltyDist && prevNonPenaltyDist < anyPenaltyDist;
             if (!governedByNonPenalty) {
-              hits.push(`${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`);
+              boundAnyPercentInSub = true;
+              const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
+              if (val > threshold) {
+                above.push(formatted);
+              } else {
+                atOrBelow.push(formatted);
+              }
             }
           }
         }
@@ -2115,8 +2216,13 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
       }
       i += 1;
     }
+    // Clear carried penalty context once a percentage has been bound, so unrelated
+    // later sub-clauses (e.g. `, và đặt cọc 30%`) are never misread as penalties.
+    if (boundAnyPercentInSub) {
+      carriedPenalty = false;
+    }
   }
-  return hits;
+  return { above, atOrBelow };
 }
 
 /**
@@ -2353,14 +2459,19 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         })
       );
       let numericHits = [];
+      let allBoundPercentagesCompliant = false;
       if (rule.match.numeric_percent_above) {
         const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
-        numericHits = findBoundPercentagesAboveThreshold(clause, ctxPhrases, threshold);
+        const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold);
+        numericHits = pctScan.above;
+        allBoundPercentagesCompliant =
+          pctScan.above.length === 0 && pctScan.atOrBelow.length > 0;
       }
       if (phraseHits.length > 0 || numericHits.length > 0) {
         triggeringClauses.push({
           idx: ci,
           hasNumericHit: numericHits.length > 0,
+          allBoundPercentagesCompliant,
           phrases: Array.from(new Set([...phraseHits, ...numericHits, ...riskSignalMatches])),
         });
       }
@@ -2373,17 +2484,42 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     const unlessPhrases = Array.isArray(rule.match.unless_any_phrases)
       ? rule.match.unless_any_phrases
       : [];
+    const unlessGroups = Array.isArray(rule.match.unless_clause_all_groups)
+      ? rule.match.unless_clause_all_groups
+      : [];
+    const allowExclusionSafeguard = rule.match.allow_exclusion_safeguard === true;
+    const safeguardOpts = {
+      rejectNegated: true,
+      checkDisclaimers: true,
+      isSafeguard: true,
+      allowExclusionSafeguard,
+    };
+
+    const matchClauseGroups = (clause) => {
+      if (unlessGroups.length === 0) return [];
+      const groupHits = [];
+      for (const group of unlessGroups) {
+        const hit = group.find((p) => matchPhraseInPreparedText(clause, p, safeguardOpts));
+        if (!hit) return [];
+        groupHits.push(hit);
+      }
+      return groupHits;
+    };
 
     if (rule.mode === "missing_safeguard") {
       // Document-wide safeguard search across all clauses (e.g., NDA title in Section 1, return/destroy in Section 8)
       const safeguardMatches = unlessPhrases.filter((phrase) =>
-        clauses.some((clause) =>
-          matchPhraseInPreparedText(clause, phrase, {
-            rejectNegated: true,
-            checkDisclaimers: true,
-          })
-        )
+        clauses.some((clause) => matchPhraseInPreparedText(clause, phrase, safeguardOpts))
       );
+      if (safeguardMatches.length === 0 && unlessGroups.length > 0) {
+        for (const clause of clauses) {
+          const coHits = matchClauseGroups(clause);
+          if (coHits.length > 0) {
+            safeguardMatches.push(coHits.join(" + "));
+            break;
+          }
+        }
+      }
       if (safeguardMatches.length > 0) {
         passedRules.push({
           ruleId: rule.id,
@@ -2430,14 +2566,19 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     let firstUnguarded = null;
     for (const trigger of triggeringClauses) {
       const triggerClause = clauses[trigger.idx];
-      const localSafeguards = trigger.hasNumericHit
-        ? []
-        : unlessPhrases.filter((phrase) =>
-            matchPhraseInPreparedText(triggerClause, phrase, {
-              rejectNegated: true,
-              checkDisclaimers: true,
-            })
-          );
+      let localSafeguards = [];
+      if (!trigger.hasNumericHit) {
+        localSafeguards = unlessPhrases.filter((phrase) =>
+          matchPhraseInPreparedText(triggerClause, phrase, safeguardOpts)
+        );
+        if (localSafeguards.length === 0 && unlessGroups.length > 0) {
+          const coHits = matchClauseGroups(triggerClause);
+          if (coHits.length > 0) localSafeguards.push(coHits.join(" + "));
+        }
+        if (localSafeguards.length === 0 && trigger.allBoundPercentagesCompliant) {
+          localSafeguards.push(`<= ${rule.match.numeric_percent_above.threshold}%`);
+        }
+      }
       if (localSafeguards.length > 0) {
         for (const sg of localSafeguards) allSafeguardsFound.add(sg);
       } else if (!firstUnguarded) {

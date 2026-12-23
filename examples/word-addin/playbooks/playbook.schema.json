@@ -200,6 +200,17 @@
             "unless_any_phrases": {
               "$ref": "#/$defs/PhraseList"
             },
+            "unless_clause_all_groups": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/PhraseList"
+              }
+            },
+            "allow_exclusion_safeguard": {
+              "type": "boolean"
+            },
             "numeric_percent_above": {
               "type": "object",
               "additionalProperties": false,

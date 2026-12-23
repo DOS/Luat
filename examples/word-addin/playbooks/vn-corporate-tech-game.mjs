@@ -120,7 +120,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "độc lập phát triển",
           "tiết lộ theo yêu cầu của cơ quan nhà nước",
           "ngoại trừ thông tin đã công khai"
-        ]
+        ],
+        "allow_exclusion_safeguard": true
       },
       "risk_summary": {
         "vi": "Không có điều khoản loại trừ tiêu chuẩn khiến Bên Tiếp Nhận có nguy cơ vi phạm hợp đồng ngay cả khi thông tin đã công khai hợp pháp hoặc buộc phải cung cấp theo yêu cầu của tòa án/cơ quan quản lý.",
@@ -636,6 +637,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         "any_phrases": [
           "cross-border transfer",
           "transfer personal data outside vietnam",
+          "transfers personal data outside vietnam",
           "offshore server",
           "overseas data center",
           "chuyển dữ liệu cá nhân ra nước ngoài",
@@ -732,6 +734,30 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "vi phạm dữ liệu cá nhân trong 24 giờ",
           "thông báo sự cố dữ liệu trong 24 giờ",
           "thông báo sự cố dữ liệu trong 72 giờ"
+        ],
+        "unless_clause_all_groups": [
+          [
+            "notify",
+            "notification",
+            "notice",
+            "thông báo"
+          ],
+          [
+            "data breach",
+            "personal data breach",
+            "vi phạm dữ liệu",
+            "sự cố dữ liệu",
+            "vi phạm quy định bảo vệ dữ liệu"
+          ],
+          [
+            "24 hours",
+            "48 hours",
+            "72 hours",
+            "twenty-four (24) hours",
+            "24 giờ",
+            "48 giờ",
+            "72 giờ"
+          ]
         ]
       },
       "risk_summary": {
@@ -896,10 +922,14 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       "match": {
         "any_phrases": [
           "courts of singapore",
+          "singapore courts",
           "courts of england",
           "courts of delaware",
+          "courts of the state of delaware",
           "courts of california",
+          "courts of the state of california",
           "courts of new york",
+          "courts of the state of new york",
           "courts of hong kong",
           "foreign court",
           "tòa án có thẩm quyền tại singapore",
