@@ -351,11 +351,41 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
         ["59/2020/QH14", "Khoản 1 Điều 5"],
         ["59/2020/QH14", "Khoản 2 Điều 5"],
         ["59/2020/QH14", "Điều 10"],
+        ["59/2020/QH14", "Điều 11"],
+        ["59/2020/QH14", "Điều 12"],
+        ["59/2020/QH14", "Điều 13"],
+        ["59/2020/QH14", "Điều 14"],
         ["59/2020/QH14", "Điều 15"],
       ]
     );
     // Phone area code 028 must NOT become branch suffix; contract/currency numbers skipped
     assert.deepEqual(extracted.taxCodes, ["0312345678"]);
+  });
+
+  it("handles Điểm lists, trailing articles, unparsed-segment fail-closed flag, and space/dot-grouped MSTs", () => {
+    const text = [
+      "Điểm a Khoản 1 Điều 5 và Điểm b Khoản 2 Điều 7 Luật 59/2020/QH14.",
+      "Luật Doanh nghiệp số 59/2020/QH14, Điều 999. Nghị định 123/2020/NĐ-CP (Điều 4).",
+      "Khoản 1 Điều 10 đến Điều 15 Luật 59/2020/QH14.",
+      "MST: 0101 234 567; MST: 0101.234.568.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.slice(0, 4).map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["59/2020/QH14", "Điểm a Khoản 1 Điều 5"],
+        ["59/2020/QH14", "Điểm b Khoản 2 Điều 7"],
+        ["59/2020/QH14", "Điều 999"],
+        ["123/2020/NĐ-CP", "Điều 4"],
+      ]
+    );
+    // Complex mixed range `Khoản 1 Điều 10 đến Điều 15` must fail-closed with articleUnresolved=true
+    const complexRange = extracted.citations[4];
+    assert.equal(complexRange.citedDocNumber, "59/2020/QH14");
+    assert.equal(complexRange.articleUnresolved, true);
+
+    assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234568"]);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {
