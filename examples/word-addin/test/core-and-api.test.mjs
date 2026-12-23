@@ -457,6 +457,32 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.equal(extracted.citations[6].articleUnresolved, true);
   });
 
+  it("excludes contract own-clause articles, parses long-form Vietnamese dates & issuer qualifiers, and flags dotted trailing articles", () => {
+    const text = [
+      "Luật Thương mại 36/2005/QH11 và Điều 5 Hợp đồng này.",
+      "Điều 301 Luật Thương mại 36/2005/QH11 và Điều 8 của Hợp đồng này.",
+      "Luật Doanh nghiệp số 59/2020/QH14 ngày 17 tháng 6 năm 2020, Điều 999.",
+      "Luật 59/2020/QH14 của Quốc hội, Điều 10.",
+      "Luật Thương mại 36/2005/QH11, Điều 5.2.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [
+        c.citedDocNumber,
+        c.citedArticle,
+        c.articleUnresolved,
+      ]),
+      [
+        ["36/2005/QH11", null, false],
+        ["36/2005/QH11", "Điều 301", false],
+        ["59/2020/QH14", "Điều 999", false],
+        ["59/2020/QH14", "Điều 10", false],
+        ["36/2005/QH11", "Điều 5", true],
+      ]
+    );
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },

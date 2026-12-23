@@ -49,13 +49,19 @@ const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n
 const PRECEDING_ARTICLE_LIST_HINT_RE =
   /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
 const TRAILING_PREFIX_SKIP_RE =
-  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|n[aă]m[ \t]+\d{4})[ \t]*)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
-const TRAILING_ARTICLE_BODY_RE =
-  /^((?:[ĐđDd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:[Kk]ho[aả]n[ \t]+\d+[a-z]?[ \t]+)?[ĐđDd]i[eề]u[ \t]+\d+[a-z]?)(?![\p{L}\p{N}])(?![ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
+  /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|b[oộ][ \t]+[^.,;\n]{1,30})[ \t]*)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
+const TRAILING_NON_STATUTE_TARGET =
+  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th[oỏ]a[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|\\d{1,4}\\/)";
+const TRAILING_ARTICLE_BODY_RE = new RegExp(
+  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?![ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  "iu"
+);
 const TRAILING_CONTINUATION_RE =
-  /^[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d)/iu;
-const TRAILING_ARTICLE_HINT_BODY_RE =
-  /^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\p{L}\p{N}])(?![ \t]+\d+[a-z]?[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/))/iu;
+  /^(?:\.\d|[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d))/iu;
+const TRAILING_ARTICLE_HINT_BODY_RE = new RegExp(
+  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?![ \\t]+\\d+[a-z]?[ \\t]*(?:,|c[uủ]a)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  "iu"
+);
 
 const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
