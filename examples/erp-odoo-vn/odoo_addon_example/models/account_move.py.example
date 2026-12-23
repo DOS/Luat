@@ -23,6 +23,7 @@ from ..odoo_dos_law_bridge import (
     CATALOG_QUERY_MAX_LENGTH,
     DEFAULT_BASE_URL,
     HS_NON_ADVICE_DISCLAIMER,
+    PROCEDURE_NON_ADVICE_DISCLAIMER,
     DosLawApiError,
     InvalidTaxCodeError,
     OdooDosLawBridge,
@@ -31,6 +32,7 @@ from ..odoo_dos_law_bridge import (
     WebhookVerificationError,
     format_catalog_chatter_html,
     format_hs_duty_chatter_html,
+    format_procedure_detail_chatter_html,
     verify_legal_watch_webhook,
 )
 
@@ -531,6 +533,165 @@ class DosLegalWatchWebhookController(http.Controller):
                     "upstream_status": exc.status_code,
                     "message": str(exc),
                     "disclaimer": dict(HS_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=status,
+            )
+
+        return request.make_json_response(result, status=200)
+
+    @http.route(
+        "/dos_law/procedures",
+        type="http",
+        auth="user",
+        methods=["GET"],
+        csrf=False,
+    )
+    def search_procedures(self, **kwargs):
+        """Proxy ``GET /v1/law/procedures`` with pre-HTTP validation, DVCQG allowlist & disclaimers."""
+        try:
+            bridge = _get_bridge(request.env)
+        except UserError as exc:
+            return request.make_json_response(
+                {
+                    "error": "BRIDGE_NOT_CONFIGURED",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=500,
+            )
+
+        def _optional_int(name: str, default: int) -> int:
+            raw = kwargs.get(name)
+            if raw is None or str(raw).strip() == "":
+                return default
+            try:
+                return int(str(raw).strip())
+            except ValueError as exc:
+                raise ValueError(f"{name} must be an integer.") from exc
+
+        def _optional_str(name: str) -> str | None:
+            raw = kwargs.get(name)
+            if raw is None:
+                return None
+            trimmed = str(raw).strip()
+            return trimmed if trimmed else None
+
+        def _optional_bool(name: str) -> bool | None:
+            raw = kwargs.get(name)
+            if raw is None or str(raw).strip() == "":
+                return None
+            lower = str(raw).strip().lower()
+            if lower == "true":
+                return True
+            if lower == "false":
+                return False
+            raise ValueError(f"{name} must be 'true' or 'false'.")
+
+        try:
+            result = bridge.search_procedures(
+                q=_optional_str("q"),
+                level=_optional_str("level"),
+                agency_code=_optional_str("agency_code"),
+                category=_optional_str("category"),
+                full_process=_optional_bool("full_process"),
+                page=_optional_int("page", 1),
+                page_size=_optional_int("page_size", 20),
+            )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
+        except ValueError as exc:
+            return request.make_json_response(
+                {
+                    "error": "INVALID_PROCEDURE_QUERY",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=400,
+            )
+        except DosLawApiError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_UNAVAILABLE",
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
+
+        return request.make_json_response(result, status=200)
+
+    @http.route(
+        "/dos_law/procedures/<string:code_or_slug>",
+        type="http",
+        auth="user",
+        methods=["GET"],
+        csrf=False,
+    )
+    def get_procedure_detail(self, code_or_slug: str, **kwargs):
+        """Proxy ``GET /v1/law/procedures/{codeOrSlug}`` with drift alerts & XSS-safe Chatter HTML."""
+        try:
+            bridge = _get_bridge(request.env)
+        except UserError as exc:
+            return request.make_json_response(
+                {
+                    "error": "BRIDGE_NOT_CONFIGURED",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=500,
+            )
+
+        raw_as_of = kwargs.get("as_of_date")
+        as_of_date = str(raw_as_of).strip() if raw_as_of is not None and str(raw_as_of).strip() else None
+
+        try:
+            result = bridge.get_procedure_detail(
+                code_or_slug,
+                as_of_date=as_of_date,
+            )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_BLOCKED",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
+        except ValueError as exc:
+            return request.make_json_response(
+                {
+                    "error": "INVALID_PROCEDURE_CODE_OR_SLUG",
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=400,
+            )
+        except DosLawApiError as exc:
+            status = 404 if exc.status_code == 404 else 502
+            code_err = "PROCEDURE_NOT_FOUND" if status == 404 else "UPSTREAM_UNAVAILABLE"
+            return request.make_json_response(
+                {
+                    "error": code_err,
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                    "disclaimer": dict(PROCEDURE_NON_ADVICE_DISCLAIMER),
                 },
                 headers=[("Cache-Control", "no-store")],
                 status=status,

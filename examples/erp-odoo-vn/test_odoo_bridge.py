@@ -20,8 +20,12 @@ from odoo_dos_law_bridge import (
     ANLE_PORTAL_PREFIX,
     CATALOG_DEGRADED_WARNING,
     CATALOG_QUERY_MAX_LENGTH,
+    DVCQG_PORTAL_PREFIX,
     HS_NON_ADVICE_DISCLAIMER_EN,
     HS_NON_ADVICE_DISCLAIMER_VI,
+    PROCEDURE_NON_ADVICE_DISCLAIMER_EN,
+    PROCEDURE_NON_ADVICE_DISCLAIMER_VI,
+    DosLawApiError,
     InvalidTaxCodeError,
     OdooDosLawBridge,
     REDACTED,
@@ -29,14 +33,20 @@ from odoo_dos_law_bridge import (
     WebhookReplayCache,
     WebhookVerificationError,
     classify_vn_tax_code,
+    extract_procedure_drift_alerts,
     format_catalog_chatter_html,
     format_hs_duty_chatter_html,
+    format_procedure_detail_chatter_html,
+    format_procedure_search_chatter_html,
     normalize_hs_code,
     normalize_vn_tax_code,
     redact_secrets,
     redact_text,
+    sanitize_dvcqg_source_url,
     validate_base_url,
     validate_hs_regime,
+    validate_procedure_code_or_slug,
+    validate_procedure_level,
     verify_legal_watch_webhook,
 )
 
@@ -205,6 +215,173 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                     },
                     "as_of_date": "2026-12-20",
                     "degraded": is_degraded,
+                },
+            )
+            return
+
+        if parsed.path == "/v1/law/procedures":
+            self._send_json(
+                200,
+                {
+                    "items": [
+                        {
+                            "id": "11111111-1111-4111-8111-111111111111",
+                            "dvcqg_id": "348011",
+                            "procedure_code": "1.001532",
+                            "slug": "dang-ky-thanh-lap-doanh-nghiep",
+                            "name": "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
+                            "formality_type": "TTHC",
+                            "state": "active",
+                            "decision_number": "1234/QĐ-BTC",
+                            "decision_date": "2025-05-01",
+                            "publication_date": "2025-05-05",
+                            "promulgating_agency_code": "G12",
+                            "promulgating_agency_name": "Bộ Tài chính",
+                            "executing_agencies": "Sở Tài chính",
+                            "is_ministry": False,
+                            "is_province": True,
+                            "is_ward": False,
+                            "is_other_agency": False,
+                            "is_full_process": True,
+                            "is_non_territorial": False,
+                            "is_offline_only": False,
+                            "categories": ["Doanh nghiệp"],
+                            "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
+                            "source_updated_at": "2026-06-01T00:00:00Z",
+                            "legal_basis_count": 2,
+                            "linked_legal_basis_count": 2,
+                            "has_drift_alert": True,
+                        },
+                        {
+                            "id": "22222222-2222-4222-8222-222222222222",
+                            "dvcqg_id": "348012",
+                            "procedure_code": "2.002043.H26",
+                            "slug": "spoofed-url-slug",
+                            "name": "Thủ tục nguồn URL giả mạo",
+                            "formality_type": "TTHC",
+                            "state": "active",
+                            "decision_number": None,
+                            "decision_date": None,
+                            "publication_date": None,
+                            "promulgating_agency_code": "G12",
+                            "promulgating_agency_name": "Bộ Tài chính",
+                            "executing_agencies": None,
+                            "is_ministry": True,
+                            "is_province": False,
+                            "is_ward": False,
+                            "is_other_agency": False,
+                            "is_full_process": False,
+                            "is_non_territorial": False,
+                            "is_offline_only": True,
+                            "categories": ["Thuế"],
+                            "source_url": "https://dichvucong.gov.vn.evil.example/phish",
+                            "source_updated_at": None,
+                            "legal_basis_count": 1,
+                            "linked_legal_basis_count": 0,
+                            "has_drift_alert": False,
+                        },
+                    ],
+                    "pagination": {
+                        "page": int((query.get("page") or ["1"])[0]),
+                        "page_size": int((query.get("page_size") or ["20"])[0]),
+                        "total_items": 2,
+                        "total_pages": 1,
+                    },
+                    "filters": {
+                        "q": (query.get("q") or [None])[0],
+                        "level": (query.get("level") or [None])[0],
+                        "agency_code": (query.get("agency_code") or [None])[0],
+                        "category": (query.get("category") or [None])[0],
+                        "full_process": (
+                            None
+                            if "full_process" not in query
+                            else query["full_process"][0] == "true"
+                        ),
+                    },
+                },
+            )
+            return
+
+        if parsed.path.startswith("/v1/law/procedures/"):
+            code_or_slug = urllib.parse.unquote(parsed.path[len("/v1/law/procedures/"):])
+            if code_or_slug == "9.999999":
+                self._send_json(404, {"code": "NOT_FOUND", "message": "Procedure not found."})
+                return
+            spoofed = code_or_slug == "spoofed-url-slug"
+            self._send_json(
+                200,
+                {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "dvcqg_id": "348011",
+                    "procedure_code": "2.002043.H26" if spoofed else code_or_slug,
+                    "slug": "spoofed-url-slug" if spoofed else "dang-ky-thanh-lap-doanh-nghiep",
+                    "name": "Đăng ký thành lập doanh nghiệp <script>alert(1)</script>",
+                    "formality_type": "TTHC",
+                    "state": "active",
+                    "decision_number": "1234/QĐ-BTC",
+                    "decision_date": "2025-05-01",
+                    "publication_date": "2025-05-05",
+                    "promulgating_agency_code": "G12",
+                    "promulgating_agency_name": "Bộ Tài chính",
+                    "executing_agencies": "Sở Tài chính",
+                    "is_ministry": False,
+                    "is_province": True,
+                    "is_ward": False,
+                    "is_other_agency": False,
+                    "is_full_process": True,
+                    "is_non_territorial": False,
+                    "is_offline_only": False,
+                    "categories": ["Doanh nghiệp"],
+                    "source_url": (
+                        "http://dichvucong.gov.vn/insecure"
+                        if spoofed
+                        else "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532"
+                    ),
+                    "source_updated_at": "2026-06-01T00:00:00Z",
+                    "legal_basis_count": 2,
+                    "linked_legal_basis_count": 2,
+                    "has_drift_alert": True,
+                    "executing_agencies_details": [{"id": "1", "code": "STC", "name": "Sở Tài chính"}],
+                    "categories_details": [{"id": "2", "code": "DN", "name": "Doanh nghiệp"}],
+                    "subject_types": [{"id": "3", "code": "DN", "name": "Doanh nghiệp"}],
+                    "results": [{"id": "4", "code": "GCN", "name": "Giấy chứng nhận ĐKDN"}],
+                    "execution_methods": [],
+                    "execution_steps": [],
+                    "execution_cases": [],
+                    "requirements_and_conditions": None,
+                    "legal_bases": [
+                        {
+                            "id": "33333333-3333-4333-8333-333333333333",
+                            "raw_code": "01/2021/NĐ-CP",
+                            "doc_number": "01/2021/NĐ-CP",
+                            "title": "Nghị định về đăng ký doanh nghiệp",
+                            "ordinal": 1,
+                            "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                            "linked_doc_title": "Nghị định 01/2021/NĐ-CP <img src=x onerror=alert(1)>",
+                            "effectiveness_status": "expired",
+                            "is_partially_repealed": False,
+                            "drift_alert": True,
+                            "drift_severity": "expired",
+                            "drift_message": "Văn bản căn cứ đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP.",
+                        },
+                        {
+                            "id": "44444444-4444-4444-8444-444444444444",
+                            "raw_code": "59/2020/QH14",
+                            "doc_number": "59/2020/QH14",
+                            "title": "Luật Doanh nghiệp 2020",
+                            "ordinal": 2,
+                            "doc_uri": "vn/luat/2020/59-2020-qh14",
+                            "linked_doc_title": "Luật Doanh nghiệp 2020",
+                            "effectiveness_status": "effective",
+                            "is_partially_repealed": False,
+                            "drift_alert": False,
+                            "drift_severity": None,
+                            "drift_message": None,
+                        },
+                    ],
+                    "attachments": [],
+                    "as_of_date": (query.get("as_of_date") or ["2026-07-01"])[0],
+                    "content_sha256": "a" * 64,
                 },
             )
             return
@@ -1259,6 +1436,108 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertIn("Not legal advice, not tax advice", calc_res["chatter_html"])
         self.assertIn("Không phải tư vấn pháp lý, tư vấn thuế", calc_res["chatter_html"])
         self.assertIn("EUR.1 / REX", format_hs_duty_chatter_html(calc_res))
+
+    # ------------------------------------------------------------------
+    # Administrative Procedures (TTHC) & Legal-Basis Drift Tests
+    # ------------------------------------------------------------------
+
+    def test_procedures_lookup_drift_alerts_dvcqg_allowlist_and_xss_chatter(self) -> None:
+        self.assertEqual(DVCQG_PORTAL_PREFIX, "https://dichvucong.gov.vn/")
+        self.assertEqual(validate_procedure_code_or_slug("1.001532"), "1.001532")
+        self.assertEqual(validate_procedure_code_or_slug("2.002043.H26"), "2.002043.H26")
+        self.assertEqual(validate_procedure_level("PROVINCE"), "province")
+
+        self.assertEqual(
+            sanitize_dvcqg_source_url(
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532"
+            ),
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001532",
+        )
+        for bad_url in (
+            "http://dichvucong.gov.vn/p/home",
+            "https://dichvucong.gov.vn.evil.com/p/home",
+            "https://user:pass@dichvucong.gov.vn/p/home",
+            "https://dichvucong.gov.vn:8443/p/home",
+            "javascript:alert(1)",
+            "https://dichvucong.gov.vn/p/home\r\n",
+        ):
+            self.assertIsNone(sanitize_dvcqg_source_url(bad_url))
+
+        # 1. Pre-HTTP rejections must issue ZERO upstream HTTP requests
+        before_count = len(_MockDosLawHandler.recorded_requests)
+        for bad_code in ("../etc/passwd", "a/b", "a..b", "---", "a" * 201, "1.001532\n"):
+            with self.assertRaises(ValueError):
+                self.bridge.get_procedure_detail(bad_code)
+        with self.assertRaises(ValueError):
+            self.bridge.get_procedure_detail("1.001532", as_of_date="2026-02-30")
+        with self.assertRaises(ValueError):
+            self.bridge.search_procedures(level="district")
+        with self.assertRaises(ValueError):
+            self.bridge.search_procedures(q="a" * 201)
+        with self.assertRaises(ValueError):
+            self.bridge.search_procedures(full_process="yes")  # type: ignore[arg-type]
+        self.assertEqual(len(_MockDosLawHandler.recorded_requests), before_count)
+
+        # 2. Search procedures: valid DVCQG URL kept, spoofed URL stripped to None, XSS escaped
+        search_res = self.bridge.search_procedures(
+            q="  đăng ký doanh nghiệp  ",
+            level="province",
+            agency_code="G12",
+            full_process=True,
+            page=1,
+            page_size=10,
+        )
+        req_search = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(req_search["path"], "/v1/law/procedures")
+        self.assertEqual(req_search["query"]["level"], ["province"])
+        self.assertEqual(req_search["query"]["full_process"], ["true"])
+        self.assertEqual(len(search_res["items"]), 2)
+        self.assertTrue(search_res["items"][0]["source_url_verified"])
+        self.assertTrue(search_res["items"][0]["source_url"].startswith(DVCQG_PORTAL_PREFIX))
+        self.assertIsNone(search_res["items"][1]["source_url"])
+        self.assertFalse(search_res["items"][1]["source_url_verified"])
+        self.assertTrue(search_res["has_any_drift_alert"])
+        self.assertEqual(search_res["disclaimer"]["en"], PROCEDURE_NON_ADVICE_DISCLAIMER_EN)
+        self.assertEqual(search_res["disclaimer"]["vi"], PROCEDURE_NON_ADVICE_DISCLAIMER_VI)
+        self.assertNotIn("<script>", search_res["chatter_html"])
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", search_res["chatter_html"])
+        self.assertNotIn("evil.example", search_res["chatter_html"])
+        self.assertIn("DRIFT ALERT", format_procedure_search_chatter_html(search_res))
+
+        # 3. Procedure detail: legal-basis drift alerts + XSS-safe Chatter HTML + EN/VI disclaimers
+        detail_res = self.bridge.get_procedure_detail("1.001532", as_of_date="2026-07-01")
+        req_detail = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(req_detail["path"], "/v1/law/procedures/1.001532")
+        self.assertEqual(req_detail["query"]["as_of_date"], ["2026-07-01"])
+        self.assertTrue(detail_res["source_url_verified"])
+        self.assertTrue(detail_res["has_drift_alert"])
+        self.assertEqual(detail_res["drift_alert_count"], 1)
+        self.assertTrue(detail_res["human_review_required"])
+        self.assertEqual(detail_res["drift_alerts"][0]["drift_severity"], "expired")
+        self.assertEqual(len(extract_procedure_drift_alerts(detail_res)), 1)
+        self.assertEqual(detail_res["disclaimer"]["en"], PROCEDURE_NON_ADVICE_DISCLAIMER_EN)
+        self.assertEqual(detail_res["disclaimer"]["vi"], PROCEDURE_NON_ADVICE_DISCLAIMER_VI)
+
+        chatter = detail_res["chatter_html"]
+        self.assertNotIn("<script>", chatter)
+        self.assertNotIn("<img ", chatter)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", chatter)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", chatter)
+        self.assertIn("LEGAL-BASIS DRIFT ALERT", chatter)
+        self.assertIn("HẾT HIỆU LỰC (expired)", chatter)
+        self.assertIn("Not legal advice and not professional advice", chatter)
+        self.assertIn("Không phải tư vấn pháp lý hay tư vấn chuyên môn", chatter)
+
+        # 4. Spoofed source_url on detail is stripped and never linked in Chatter HTML
+        spoofed_res = self.bridge.get_procedure_detail("spoofed-url-slug")
+        self.assertIsNone(spoofed_res["source_url"])
+        self.assertFalse(spoofed_res["source_url_verified"])
+        self.assertNotIn('href="http://dichvucong.gov.vn', format_procedure_detail_chatter_html(spoofed_res))
+
+        # 5. Upstream 404 raises DosLawApiError(status_code=404)
+        with self.assertRaises(DosLawApiError) as ctx:
+            self.bridge.get_procedure_detail("9.999999")
+        self.assertEqual(ctx.exception.status_code, 404)
 
 
 if __name__ == "__main__":
