@@ -266,7 +266,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       { lang: "en", categories: ["saas"] }
     );
     assert.equal(
-      curlyQuote.findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      curlyQuote.findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
 
@@ -786,7 +786,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew, but Customer may opt out upon at least 30 days' prior written notice.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
 
@@ -820,7 +820,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Subscription shall automatically renew unless Customer gives ninety (90) days' prior written notice or at least thirty (30) days prior written notice.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -828,7 +828,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Subscription shall automatically renew unless either party gives not less than thirty (30) days' prior written notice.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -881,7 +881,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Hợp đồng tự động gia hạn trừ khi một bên thông báo bằng văn bản trước ít nhất 90 ngày.",
         presetPlaybook,
         { lang: "vi", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -912,7 +912,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew unless either party gives written notice of non-renewal at least thirty (30) days prior to the end of the term.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -920,7 +920,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew unless either party gives notice not to renew thirty (30) days before expiry.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -979,7 +979,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew unless either party gives at least 45 days' prior written notice.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.ok(
@@ -1024,7 +1024,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Hợp đồng tự động gia hạn trừ khi một bên gửi thông báo bằng văn bản về việc không gia hạn trước ít nhất 30 (ba mươi) ngày.",
         presetPlaybook,
         { lang: "vi", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     assert.equal(
@@ -1032,7 +1032,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew unless either party gives one hundred twenty (120) days' prior written notice.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     // Liability-list carry-over must reset on `and`/`và` + new affirmative predicate
@@ -1144,7 +1144,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall automatically renew unless either party gives written notice of termination at least 30 days before expiry.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     // Excluding Vietnamese courts (`to the exclusion of`) must NOT count as a safeguard
@@ -1263,7 +1263,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         evaluatePlaybook(silentRenewal, presetPlaybook, {
           lang: "en",
           categories: ["saas"],
-        }).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
         `Expected silent renewal trigger: ${silentRenewal}`
       );
     }
@@ -1272,7 +1272,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement automatically renews unless either party gives written notice of non-renewal 60 days prior to expiry.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
     // Vietnamese `nợ` ("debt") must NOT fold to English "no", and `không phải` describing breach must NOT suppress penalty
@@ -1289,6 +1289,75 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected >8% penalty trigger for: ${vnPenalty}`
       );
     }
+    // `không cần` and `not obliged` waive safeguards and MUST trigger findings
+    assert.ok(
+      evaluatePlaybook(
+        "Bên Tiếp Nhận không cần hoàn trả hoặc tiêu hủy Thông tin mật sau khi chấm dứt Hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Bên B được chuyển dữ liệu cá nhân ra nước ngoài mà không cần lập hồ sơ đánh giá tác động chuyển dữ liệu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall not be obliged to return or destroy Confidential Information upon termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Vendor transfers personal data outside Vietnam and is not obliged to prepare a transfer impact assessment.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    // Split SaaS rules: `shall not auto-renew` must NOT suppress unilateral pricing modification
+    assert.ok(
+      evaluatePlaybook(
+        "Provider may unilaterally modify pricing and this Agreement shall not auto-renew.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Nhà cung cấp được đơn phương thay đổi giá và Hợp đồng không tự động gia hạn.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-modification")
+    );
+    // `thi công` must NOT be misread as `thì` in CONDITION_RESULT_RE
+    assert.ok(
+      evaluatePlaybook(
+        "Bên B phải trả 12% giá trị phần thi công bị chậm làm tiền phạt vi phạm.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    // `The maximum penalty is 8%` caps a preceding accruing penalty rate (both next-sentence and same-sentence)
+    assert.equal(
+      evaluatePlaybook(
+        "A penalty of 0.1% per day applies. The maximum penalty is 8% of the breached obligation.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "A penalty of 0.1% per day applies, and the maximum penalty is 8% of the breached obligation.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
@@ -1416,7 +1485,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement automatically renews unless terminated by mutual written agreement.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
     );
     assert.equal(
       evaluatePlaybook(
@@ -1449,14 +1518,14 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "This Agreement shall be automatically renewed for successive one-year terms.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
     );
     assert.ok(
       evaluatePlaybook(
         "This Agreement shall auto-renew for successive one-year terms.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
     );
 
     // Prepositional safeguard negation (`not by arbitration under SIAC`) MUST still trigger foreign-court rule

@@ -1851,6 +1851,8 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "not be required",
   "not obligated",
   "not be obligated",
+  "not obliged",
+  "not be obliged",
   "not responsible",
   "not be responsible",
   "not be liable",
@@ -1865,6 +1867,7 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "khong co nghia vu",
   "khong chiu trach nhiem",
   "khong phai",
+  "khong can",
   "khong bat buoc",
   "mien nghia vu",
 ]);
@@ -1947,7 +1950,9 @@ function detectListMarkerStyle(raw) {
   return null;
 }
 
-const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
+const CONDITION_RESULT_DIACRITIC_RE = /(?<![\p{L}\p{N}])(?:then|thì)(?![\p{L}\p{N}])/iu;
+const CONDITION_RESULT_FOLDED_RE =
+  /\b(?:then|thi(?!\s+(?:cong|truong|hanh|nghiem|sat|diem|truoc|sau|pham|tuyen)))\b/i;
 
 const COMPENSATION_ONLY_DIACRITIC = Object.freeze([
   "bồi thường",
@@ -2080,7 +2085,7 @@ const INLINE_CAP_BEFORE_PCT_RE =
   /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:a\s+)?cap\s+of|(?:not\s+(?:to\s+)?|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+)exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
 
 const AGGREGATE_CAP_SUB_RE =
-  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+shall\s+(?:the\s+)?(?:total\s+|aggregate\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+exceed|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
+  /\b(?:(?:total|aggregate|maximum|max)\s+(?:(?:total|aggregate)\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+shall\s+(?:the\s+)?(?:total\s+|aggregate\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+exceed|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
 
 const PAYMENT_OBLIGATION_NO_BREACH_RE =
   /\b(?:payable|due\s+on|due\s+upon|paid\s+(?:on|upon|within)|on\s+signing|upon\s+signing|thanh\s+toan|ky\s+hop\s+dong)\b/i;
@@ -2296,9 +2301,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       ) {
         continue;
       }
-      if (disclaimer === "khong phai" && !isSafeguard) {
+      if ((disclaimer === "khong phai" || disclaimer === "khong can") && !isSafeguard) {
         if (
-          /\bkhong\s+phai(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
+          /\bkhong\s+(?:phai|can)(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
             cleanedWide
           )
         ) {
@@ -2430,8 +2435,10 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     return false;
   }
 
-  // Protect `khong phai` before splitting on `phai`
-  const protectedBefore = foldedBefore.replace(/\bkhong\s+phai\b/g, "khong_phai");
+  // Protect `khong phai` / `khong can` before splitting on `phai` / `can`
+  const protectedBefore = foldedBefore
+    .replace(/\bkhong\s+phai\b/g, "khong_phai")
+    .replace(/\bkhong\s+can\b/g, "khong_can");
   // Stop lookback at punctuation, conjunctions, or a new obligation verb
   // (for safeguards, carry negation across `or`/`hoặc` so `not generally known or publicly available` stays negated)
   const splitRe = isSafeguard
@@ -2439,9 +2446,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     : /(?:[,;:()]|\b(?:and|or|but|then|shall|must|will|va|hoac|nhung|thi|phai|can)\b)/i;
   const segment = protectedBefore.split(splitRe).at(-1) ?? "";
   if (
-    segment.includes("khong_phai") &&
+    (segment.includes("khong_phai") || segment.includes("khong_can")) &&
     (isSafeguard ||
-      /\bkhong_phai(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
+      /\b(?:khong_phai|khong_can)(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
         segment
       ))
   ) {
@@ -2863,7 +2870,9 @@ function scanBoundPercentages(
               penaltySpans.length > 0 &&
               start < penaltySpans[0][0] &&
               penaltySpans[0][0] - unitEnd > 4 &&
-              CONDITION_RESULT_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0]));
+              (useDiacritics
+                ? CONDITION_RESULT_DIACRITIC_RE.test(sub.slice(unitEnd, penaltySpans[0][0]))
+                : CONDITION_RESULT_FOLDED_RE.test(subFolded.slice(unitEnd, penaltySpans[0][0])));
             const prevPenaltyEnd = penaltySpans.reduce(
               (maxE, [, e]) => (e <= start && e > maxE ? e : maxE),
               -1

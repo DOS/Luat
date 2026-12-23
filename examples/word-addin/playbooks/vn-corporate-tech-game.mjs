@@ -236,19 +236,69 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
       ]
     },
     {
-      "id": "saas-unilateral-terms-or-auto-renewal",
+      "id": "saas-unilateral-terms-modification",
       "category": "saas",
       "severity": "medium",
       "mode": "risk_pattern",
       "title": {
-        "vi": "SaaS: Quyền sửa đổi điều khoản/giá đơn phương hoặc tự động gia hạn không báo trước",
-        "en": "SaaS: Unilateral amendment of terms/pricing or silent auto-renewal without notice"
+        "vi": "SaaS: Quyền sửa đổi điều khoản hoặc thay đổi giá đơn phương không báo trước",
+        "en": "SaaS: Unilateral amendment of terms or pricing without advance notice and mutual agreement"
       },
       "match": {
         "any_phrases": [
           "sole discretion without notice",
           "modify these terms at any time without notice",
           "unilaterally modify pricing",
+          "đơn phương thay đổi giá",
+          "sửa đổi điều khoản bất kỳ lúc nào mà không cần thông báo"
+        ],
+        "unless_any_phrases": [
+          "and mutual written agreement",
+          "được hai bên xác nhận bằng văn bản",
+          "sửa đổi theo thỏa thuận bằng văn bản của hai bên"
+        ]
+      },
+      "risk_summary": {
+        "vi": "Nhà cung cấp có quyền thay đổi giá hoặc điều khoản đơn phương mà không báo trước và không có sự đồng ý bằng văn bản, gây rủi ro ngân sách và bất ổn vận hành.",
+        "en": "Unilateral pricing or terms modification without advance notice and mutual written agreement creates budget surprise and operational risk."
+      },
+      "redline_suggestion": {
+        "vi": "Đề xuất sửa: \"Mọi thay đổi trọng yếu về điều khoản hoặc biểu phí chỉ có hiệu lực cho kỳ gia hạn tiếp theo sau khi thông báo bằng văn bản trước ít nhất 60 ngày và được hai Bên xác nhận bằng văn bản.\"",
+        "en": "Suggested redline: \"Any material modification to terms or pricing shall apply only to subsequent renewal terms upon at least sixty (60) days' prior written notice and mutual written agreement.\""
+      },
+      "checklist": {
+        "vi": [
+          "Yêu cầu thông báo trước tối thiểu 30–60 ngày và quyền chấm dứt không phạt nếu tăng giá.",
+          "Đặt trần tăng giá hàng năm (VD: tối đa 5% hoặc theo CPI) cho kỳ gia hạn."
+        ],
+        "en": [
+          "Require at least 30–60 days' advance written notice and penalty-free termination right for adverse changes.",
+          "Negotiate an annual renewal price cap (e.g., 5% or CPI)."
+        ]
+      },
+      "statutory_refs": [
+        {
+          "doc_number": "91/2015/QH13",
+          "article": "Điều 421",
+          "canonical_uri": "vn/bl/2015/91-2015-qh13",
+          "note": {
+            "vi": "Bộ luật Dân sự 2015 — Sửa đổi hợp đồng theo thỏa thuận các bên (xác minh qua API).",
+            "en": "Civil Code 2015 — Contract modification by mutual agreement (verify via API)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "saas-auto-renewal",
+      "category": "saas",
+      "severity": "medium",
+      "mode": "risk_pattern",
+      "title": {
+        "vi": "SaaS: Tự động gia hạn chu kỳ mới không có quyền từ chối gia hạn rõ ràng",
+        "en": "SaaS: Silent auto-renewal without clear advance opt-out notice"
+      },
+      "match": {
+        "any_phrases": [
           "automatically renew",
           "automatically renews",
           "automatically renewed",
@@ -258,9 +308,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "auto-renews",
           "auto-renewed",
           "auto-renewal",
-          "tự động gia hạn",
-          "đơn phương thay đổi giá",
-          "sửa đổi điều khoản bất kỳ lúc nào mà không cần thông báo"
+          "tự động gia hạn"
         ],
         "unless_any_phrases": [
           "at least 30 days prior written notice",
@@ -287,7 +335,6 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "at least 180 days' prior written notice",
           "one hundred eighty (180) days prior written notice",
           "one hundred eighty (180) days' prior written notice",
-          "and mutual written agreement",
           "renew only by mutual written agreement",
           "shall not auto-renew",
           "không tự động gia hạn",
@@ -296,9 +343,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "thông báo bằng văn bản trước ít nhất 60 ngày",
           "thông báo bằng văn bản trước ít nhất 90 ngày",
           "thông báo bằng văn bản trước ít nhất 120 ngày",
-          "thông báo bằng văn bản trước ít nhất 180 ngày",
-          "được hai bên xác nhận bằng văn bản",
-          "sửa đổi theo thỏa thuận bằng văn bản của hai bên"
+          "thông báo bằng văn bản trước ít nhất 180 ngày"
         ],
         "unless_clause_all_groups": [
           [
