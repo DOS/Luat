@@ -49,12 +49,12 @@ const CANONICAL_URI_GLOBAL_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 const PREFIXED_TAX_LIST_GLOBAL_RE =
-  /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d)))*)/giu;
+  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst)(?:\s+c[aá]\s+nh[aâ]n)?|c[aă]n\s*c[uư][oớ]c(?:\s+c[oô]ng\s+d[aâ]n)?|ch[uứ]ng\s*minh\s+nh[aâ]n\s+d[aâ]n|(?:s[oố]\s+)?[đd][iị]nh\s+danh\s+c[aá]\s+nh[aâ]n|cccd|cmnd|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)(?:\s*\((?:mst|msdn|cccd|cmnd)\))?\s*(?:s[oố]|l[aà])?\s*[:#-]?\s*((?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d))(?:[ \t]*(?:,|;|v[aà]|&)[ \t]*(?:\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{6,16}(?!\d)))*)/giu;
 
 const BARE_TAX_CODE_GLOBAL_RE =
-  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{13}(?!\d)|\d{10}(?!\d))/gu;
+  /(?<!\d)(\d{10}[-–]\d{3}(?!\d)|\d{10}[ \t]*[-–][ \t]*0\d{2}(?![\d/])|\d{10}[ \t]*[-–][ \t]*\d{3}(?!\d)(?![ \t]*[\p{L}/])|\d{13}(?!\d)|\d{12}(?!\d)|\d{10}(?!\d))/gu;
 const NON_TAX_CONTEXT_RE =
-  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo)(?![\p{L}\p{N}])\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])[^\d\n.;]{0,24})$/iu;
+  /(?<![\p{L}\p{N}])(?:(?:[đd]i[eệ]n\s*tho[aạ]i|s[đd]t|tel|phone|mobile|hotline|fax|zalo)(?![\p{L}\p{N}])\s*[:#-]?\s*|(?:s[oố]\s*t[aà]i\s*kho[aả]n|stk|t[aà]i\s*kho[aả]n|tk|account(?:\s*no\.?)?|iban|swift)(?![\p{L}\p{N}])(?:\s*(?:ng[aâ]n\s+h[aà]ng|s[oố]|vnd|usd|eur))*\s*[:#-]?\s*)$/iu;
 
 const DVCQG_PROCEDURE_GLOBAL_RE =
   /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
@@ -593,7 +593,12 @@ export function extractContractEntities(rawText) {
   ) {
     const rawMatch = match[0].trim().replace(/\s+/g, " ");
     const citedDocNumber = match[1].trim().toUpperCase();
-    const articleListMatches = Array.from(rawMatch.matchAll(ARTICLE_LIST_RE));
+    // Strip trailing statute number before extracting article list so e.g. `Điều 4, 123/2020/NĐ-CP` never creates `Điều 123`
+    const prefixBeforeDoc = match[0]
+      .slice(0, match[0].length - match[1].length)
+      .trim()
+      .replace(/\s+/g, " ");
+    const articleListMatches = Array.from(prefixBeforeDoc.matchAll(ARTICLE_LIST_RE));
     const lastArticleBlock = articleListMatches.at(-1)?.[1] ?? null;
 
     let citedArticles = [null];
@@ -715,8 +720,8 @@ export function extractContractEntities(rawText) {
     if (NON_TAX_CONTEXT_RE.test(prefixWindow)) {
       continue;
     }
-    // Unlabelled 13-digit run (e.g. `Chi nhánh 0101234567001`): flag in ambiguousTaxCodes
-    if (/^\d{13}$/.test(rawBare)) {
+    // Unlabelled 12-digit (potential CCCD) or 13-digit (potential branch MST): flag in ambiguousTaxCodes
+    if (/^\d{12,13}$/.test(rawBare)) {
       if (
         !seenAmbiguous.has(code) &&
         ambiguousTaxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND

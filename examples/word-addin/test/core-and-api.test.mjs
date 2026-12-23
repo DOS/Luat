@@ -295,6 +295,29 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["0101234567-009"]);
   });
 
+  it("extracts full Vietnamese CCCD labels, flags unlabelled 12-digit codes, avoids fabricated articles from `Điều 4, 123/2020/NĐ-CP`, and preserves MST after 'tài khoản của Công ty ABC'", () => {
+    const text = [
+      "Theo Điều 4, 123/2020/NĐ-CP.",
+      "Căn cước công dân số: 001090012345; Căn cước công dân (CCCD) số: 001090012346.",
+      "Số định danh cá nhân: 001090012347; MST cá nhân: 001090012348.",
+      "Chuyển vào tài khoản của Công ty ABC (0100109106). Số chưa ghi nhãn: 001090099999.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [["123/2020/NĐ-CP", "Điều 4"]]
+    );
+    assert.deepEqual(extracted.taxCodes, [
+      "001090012345",
+      "001090012346",
+      "001090012347",
+      "001090012348",
+      "0100109106",
+    ]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["001090099999"]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
