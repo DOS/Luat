@@ -482,6 +482,8 @@ const HS_EDITION_YEARS = new Set([
 ]);
 const DIGIT_COUNT_SUFFIX_RE =
   /^(?:[^\S\r\n]+|-)(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
+const DIGIT_COUNT_TOKEN_RE =
+  /^\d+(?:\/\d+)*-(?:digits?|(?:chữ-?)?số)$/iu;
 const LEGAL_DOC_NUMBER_RE = /^\d+\/(?:19|20)\d{2}\//;
 
 function extractAuthorityPortion(rawUrl) {
@@ -500,7 +502,13 @@ export function findProcedureCitations(text) {
   if (!text) return [];
   const lineStarts = buildLineStarts(text);
   const found = new Map();
-  const consumedSpans = [];
+  const consumedOffsets = new Uint8Array(text.length);
+  const markConsumed = (start, end) => {
+    const hi = Math.min(end, consumedOffsets.length);
+    for (let idx = Math.max(0, start); idx < hi; idx++) {
+      consumedOffsets[idx] = 1;
+    }
+  };
 
   // 1. Linear single-pass URL scan; inspect ONLY URLs whose authority references dichvucong.gov.vn.
   const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~]+/gi;
@@ -514,7 +522,7 @@ export function findProcedureCitations(text) {
       continue;
     }
     const end = start + rawUrl.length;
-    consumedSpans.push([start, end]);
+    markConsumed(start, end);
     const line = getLineNumber(lineStarts, start);
 
     if (!isValidDvcqgSourceUrl(rawUrl)) {
@@ -602,10 +610,10 @@ export function findProcedureCitations(text) {
     }
   }
 
-  const isInsideConsumedSpan = (idx) => consumedSpans.some(([s, e]) => idx >= s && idx < e);
+  const isInsideConsumedSpan = (idx) => idx >= 0 && idx < consumedOffsets.length && consumedOffsets[idx] === 1;
 
   const recordProcedureCandidate = (rawCandidate, tokenOffset, line) => {
-    consumedSpans.push([tokenOffset, tokenOffset + rawCandidate.length]);
+    markConsumed(tokenOffset, tokenOffset + rawCandidate.length);
     if (isValidTthcProcedureCode(rawCandidate)) {
       const key = `tthc:${rawCandidate}`;
       upsertFoundItem(
@@ -796,8 +804,8 @@ function splitMarkdownTableRow(line) {
 }
 
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep) {
-  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit".
-  if (DIGIT_COUNT_SUFFIX_RE.test(afterText)) {
+  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit", "HS 2/4/6/8-digit".
+  if (DIGIT_COUNT_SUFFIX_RE.test(afterText) || DIGIT_COUNT_TOKEN_RE.test(rawCandidate)) {
     return true;
   }
   if (!hasExplicitSep) {
@@ -815,6 +823,50 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep) {
     }
   }
   return false;
+}
+
+const CELL_DECORATION_CHARS = new Set(["*", "_", "`", '"', "'", " ", "\t"]);
+
+function stripParentheticalsLinear(str) {
+  let out = "";
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "(") {
+      depth += 1;
+      continue;
+    }
+    if (ch === ")") {
+      if (depth > 0) {
+        depth -= 1;
+        out += " ";
+      }
+      continue;
+    }
+    if (depth === 0) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function trimCellDecorationsLinear(str) {
+  let start = 0;
+  let end = str.length;
+  while (start < end && CELL_DECORATION_CHARS.has(str[start])) start += 1;
+  while (end > start && CELL_DECORATION_CHARS.has(str[end - 1])) end -= 1;
+  return str.slice(start, end);
+}
+
+function splitTableCellSegmentsLinear(cell) {
+  // Linear normalization of `<br>`, `,`, `;`, ` / `, and ` và ` / ` and ` delimiters.
+  const withoutParens = stripParentheticalsLinear(cell);
+  const replaced = withoutParens
+    .replace(/<br\s*\/?>/gi, "\u0000")
+    .replace(/[,;]/g, "\u0000")
+    .replace(/[ \t]+\/[ \t]+/g, "\u0000")
+    .replace(/[ \t]+(?:và|and)[ \t]+/gi, "\u0000");
+  return replaced.split("\u0000");
 }
 
 const CANONICAL_HS_CONTINUATION_RE =
@@ -857,11 +909,24 @@ export function findHsCodeCitations(text) {
   while ((match = labeledHsRe.exec(text)) !== null) {
     const separator = match[1] ?? "";
     const hasExplicitSep = /[:=#]/.test(separator);
-    const rawCandidate = stripTrailingPunctuation(match[2]);
+    let rawCandidate = stripTrailingPunctuation(match[2]);
     if (!rawCandidate) continue;
     const tokenOffset = match.index + match[0].lastIndexOf(match[2]);
-    const tokenEnd = tokenOffset + rawCandidate.length;
-    const afterText = text.slice(tokenEnd, tokenEnd + 32);
+    let tokenEnd = tokenOffset + rawCandidate.length;
+    let afterText = text.slice(tokenEnd, tokenEnd + 32);
+
+    // If a space-separated 4+2 match like "HS 8471 10 chiếc" is followed by a unit/noun
+    // (not a conjunction like "và"/"and"), fall back to the 4-digit heading ("8471").
+    if (
+      /^\d{4}[ ]+\d{2}$/.test(rawCandidate) &&
+      /^[^\S\r\n]+[\p{L}%$]/u.test(afterText) &&
+      !/^[^\S\r\n]+(?:và|and)(?![\p{L}\p{N}_])/iu.test(afterText)
+    ) {
+      rawCandidate = rawCandidate.slice(0, 4);
+      tokenEnd = tokenOffset + 4;
+      afterText = text.slice(tokenEnd, tokenEnd + 32);
+    }
+
     if (isProseHsNonCode(rawCandidate, afterText, hasExplicitSep)) {
       continue;
     }
@@ -872,7 +937,7 @@ export function findHsCodeCitations(text) {
     const firstNormalizedLen = firstNormalized ? firstNormalized.length : 0;
 
     // Continue consuming comma/semicolon/"và"/"and"-separated canonical HS codes on the same line.
-    let cursor = match.index + match[0].length;
+    let cursor = tokenEnd;
     while (cursor < text.length) {
       const rest = text.slice(cursor);
       const cont = hsContinuationRe.exec(rest);
@@ -895,7 +960,7 @@ export function findHsCodeCitations(text) {
   // 2. Markdown table columns headed by "Mã HS" / "HS Code" / "HS" / "hs_code".
   const lines = text.split(/\r?\n/);
   const hsHeaderRe = /^[*_`"]{0,4}(?:mã\s+(?:số\s+)?hs|hs(?:\s+code|\s*-\s*code)?|hs_code)[*_`"]{0,4}$/i;
-  const separatorCellRe = /^:?-{2,}:?$/;
+  const separatorCellRe = /^:?-+:?$/;
   const cellLeadingCodeRe =
     /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/;
 
@@ -924,11 +989,9 @@ export function findHsCodeCitations(text) {
       const rowCells = splitMarkdownTableRow(lines[rowIdx]);
       if (!rowCells) break;
       for (const col of hsColIndices) {
-        // Strip parenthetical annotations BEFORE splitting so "(laptop, 10 kg)" doesn't split on inner commas.
-        const cellWithoutParens = (rowCells[col] ?? "").replace(/\([^)]*\)/g, " ");
-        const segments = cellWithoutParens.split(/(?:<br\s*\/?>|[,;]|\s+(?:và|and)\s+)/i);
+        const segments = splitTableCellSegmentsLinear(rowCells[col] ?? "");
         for (const seg of segments) {
-          const trimmedSeg = seg.replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
+          const trimmedSeg = trimCellDecorationsLinear(seg);
           if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
           const leading = cellLeadingCodeRe.exec(trimmedSeg);
           if (!leading) continue;
@@ -1268,12 +1331,12 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
         } else if (
           typeof rangeEnd === "string" &&
           /^\d{4}-\d{2}-\d{2}$/.test(rangeEnd) &&
-          evalDate > rangeEnd
+          evalDate >= rangeEnd
         ) {
           status = "EXPIRED";
           invalid = true;
           verified = false;
-          error = `HS tariff code expired after ${rangeEnd}.`;
+          error = `HS tariff code expired on ${rangeEnd}.`;
         }
       }
 

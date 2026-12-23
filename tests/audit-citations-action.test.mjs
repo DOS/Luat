@@ -1180,7 +1180,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "Các bước tra cứu mã HS:",
         "1. Truy cập cổng Hải quan.",
-        "Hỗ trợ mã HS 8 số và Mã HS 2/4/6/8 số theo danh mục HS 2022 và biểu thuế HS 2026.",
+        "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, và Mã HS 2/4/6/8 số theo danh mục HS 2022 và biểu thuế HS 2026.",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosHs, []);
@@ -1189,6 +1189,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "Nhập khẩu HS 8471.30.20, 500 chiếc và 10 chiếc, trị giá 1.500 USD.",
         "Lô hàng HS 8517.13.00, 1.500 USD.",
+        "Số lượng HS 8471 10 chiếc máy tính.",
       ].join("\n")
     );
     assert.deepEqual(
@@ -1196,6 +1197,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         ["84713020", "EXTRACTED", false],
         ["85171300", "EXTRACTED", false],
+        ["8471", "EXTRACTED", false],
       ]
     );
 
@@ -1218,9 +1220,9 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "|HS 8703.23.91|",
         "**Mã HS:** 847",
         "| Sản phẩm | Mã HS |",
-        "| --- | --- |",
+        "| :-: | :-: |",
         "| Combo | 8471.30.20 (laptop, 10 kg)<br>8517.13.00 và 0901.21.10 |",
-        "| Khác | 8703.23.91 - Ô tô chở người |",
+        "| Khác | 8703.23.91 - Ô tô chở người / 847 |",
       ].join("\n")
     );
     assert.deepEqual(
@@ -1234,12 +1236,14 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       ]
     );
 
-    // Bounded decoration runs prevent quadratic ReDoS on long runs of '*'
+    // Bounded decoration runs and linear table-cell parsing prevent quadratic ReDoS
     const t0 = Date.now();
     const starFlood = `${"*".repeat(50_000)} TTHC 1.004912 ${"*".repeat(50_000)} HS 8471.30.20`;
     assert.equal(findProcedureCitations(starFlood).length, 1);
     assert.equal(findHsCodeCitations(starFlood).length, 1);
-    assert.ok(Date.now() - t0 < 1000, "Long star-run scan must finish in linear time");
+    const cellFlood = `| Mã HS |\n| - |\n| 8471.30.20 ${"(".repeat(30_000)}${" ".repeat(30_000)}${"*".repeat(30_000)} |`;
+    assert.equal(findHsCodeCitations(cellFlood).length, 1);
+    assert.ok(Date.now() - t0 < 1000, "Long star/cell-flood scans must finish in linear time");
 
     // Live 2xx malformed/mismatched payloads fail closed instead of marking VALID
     for (const badPayload of [{}, [], { procedure_code: "9.999999", state: "ACTIVE", source_url: "https://dichvucong.gov.vn/p", has_drift_alert: false, legal_bases: [] }]) {
@@ -1279,25 +1283,39 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       );
     }
 
-    // Live HS valid_range outside asOfDate marks EXPIRED / NOT_YET_EFFECTIVE
-    const expiredHsRes = await auditProcedureAndHsCitations({
+    // Live HS valid_range uses exclusive end-date semantics: day before is VALID, end date itself is EXPIRED
+    const mockRangeFetch = async () =>
+      new Response(
+        JSON.stringify({
+          code: "84713020",
+          valid_range: ["2022-07-01", "2026-07-01"],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const validBeforeEnd = await auditProcedureAndHsCitations({
       text: "HS 8471.30.20",
       mode: "live",
       auditHsCodes: true,
       baseUrl: "https://api.dos.ai/v1/law",
       apiKey: "dos_sk_range_test",
-      asOfDate: "2026-12-23",
-      fetchImpl: async () =>
-        new Response(
-          JSON.stringify({
-            code: "84713020",
-            valid_range: ["2020-01-01", "2025-12-31"],
-          }),
-          { status: 200, headers: { "content-type": "application/json" } }
-        ),
+      asOfDate: "2026-06-30",
+      fetchImpl: mockRangeFetch,
     });
-    assert.equal(expiredHsRes[0].status, "EXPIRED");
-    assert.equal(expiredHsRes[0].invalid, true);
+    assert.equal(validBeforeEnd[0].status, "VALID");
+    assert.equal(validBeforeEnd[0].invalid, false);
+
+    const expiredOnEnd = await auditProcedureAndHsCitations({
+      text: "HS 8471.30.20",
+      mode: "live",
+      auditHsCodes: true,
+      baseUrl: "https://api.dos.ai/v1/law",
+      apiKey: "dos_sk_range_test",
+      asOfDate: "2026-07-01",
+      fetchImpl: mockRangeFetch,
+    });
+    assert.equal(expiredOnEnd[0].status, "EXPIRED");
+    assert.equal(expiredOnEnd[0].invalid, true);
+    assert.match(expiredOnEnd[0].error, /expired on 2026-07-01/);
 
     // Streaming >1 MiB chunked response without Content-Length is aborted incrementally
     await assert.rejects(
