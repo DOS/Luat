@@ -333,6 +333,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên B phải giao hàng đúng hạn, nếu không bị phạt 20% giá trị hợp đồng.",
       "Mức phạt vi phạm: chậm giao hàng 5%, chậm thanh toán 20%.",
       "Penalties: late delivery 5%, late payment 20%.",
+      "In no event shall the total penalty exceed 20% of the contract value.",
+      "Mức phạt vi phạm như sau:\nChậm giao hàng: 5%\nChậm thanh toán: 20%",
+      "8.1 Mức phạt vi phạm:\n8.1.1 Chậm giao hàng: 5%\n8.1.2 Chậm thanh toán: 20%",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -392,6 +395,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Liquidated damages of 0.5% per day. The penalty shall not exceed 8%.",
       "Tổng mức phạt không vượt quá 8% giá trị hợp đồng. Phạt chậm giao hàng 0,05%/ngày.",
       "6. Mức phạt vi phạm:\n- Chậm giao hàng: 5%\n7. Revenue share is 30%.",
+      "Liquidated damages of 0.5% per day, provided that in no event shall the total penalty exceed 8%.",
+      "Liquidated damages of 0.5% per day but in no event exceeding 8%.",
+      "a) Phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm;\nb) Thanh toán 30% giá trị hợp đồng khi ký.",
+      "Penalty for late delivery is 5%;\nRevenue share is 30%.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -787,6 +794,29 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["nda"] }
       ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
       false
+    );
+
+    // Common unlimited-liability wording variants trigger HIGH
+    for (const unlimClause of [
+      "Vendor's liability shall be unlimited.",
+      "Bên B chịu trách nhiệm bồi thường không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(unlimClause, presetPlaybook, {
+          lang: "vi",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited-liability finding for: ${unlimClause}`
+      );
+    }
+
+    // `unless terminated by mutual written agreement` restricts exit and MUST still trigger auto-renewal rule
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews unless terminated by mutual written agreement.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
     );
     assert.equal(
       evaluatePlaybook(

@@ -1829,7 +1829,7 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
 ]);
 
 const CAP_CONTINUATION_RE =
-  /^(?:(?:but(?:\s+in\s+no\s+event)?|with\s+a|subject\s+to\s+a|nhung)\s+)?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
+  /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with\s+a|subject\s+to\s+a|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)/i;
 
@@ -1842,8 +1842,10 @@ const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
 
 function detectListMarkerStyle(raw) {
   if (/^[-•*+]\s/.test(raw)) return "bullet";
+  if (/^\d+(?:\.\d+)+\.?\s/.test(raw)) return "multidot";
   if (/^\(?[a-z0-9]{1,3}\)\s/i.test(raw)) return "paren";
   if (/^[a-z0-9]{1,3}\.\s/i.test(raw)) return "dot";
+  if (/^[^:]{2,80}:\s*\d+(?:[.,]\d+)?\s*%/.test(raw)) return "colon_item";
   return null;
 }
 
@@ -1872,10 +1874,10 @@ const STRICT_NEGATION_BRIDGE_RE =
   /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
 
 const INLINE_CAP_BEFORE_PCT_RE =
-  /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|not\s+(?:to\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
+  /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+(?:to\s+)?|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+)exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
 
 const AGGREGATE_CAP_SUB_RE =
-  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
+  /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+shall\s+(?:the\s+)?(?:total\s+|aggregate\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+exceed|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
 
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider)\s+(?:thanh\s+toan|tra|hoan\s+tra|pay|pays|shall\s+pay|refund|shall\s+refund)\b/i;
@@ -2007,8 +2009,21 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:later|more)\s+than\b/gi,
       " "
     );
+    const hasCapExceedAfter =
+      matchLen > 0 &&
+      /\b(?:exceed(?:ing)?|be\s+more\s+than)\b/i.test(
+        foldVietnameseDiacritics(
+          haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 24))
+        )
+      );
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
       if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS.has(disclaimer)) {
+        continue;
+      }
+      if (
+        hasCapExceedAfter &&
+        (disclaimer === "in no event" || disclaimer === "under no circumstances")
+      ) {
         continue;
       }
       if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
@@ -2294,9 +2309,10 @@ function scanBoundPercentages(
   let hadPenaltyInClause = inheritedPenalty;
   let isColonListInClause = false;
   for (const sub of subClauses) {
-    // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
+    // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`),
+    // passing matchLen so `in no event shall total penalty exceed 20%` is recognized as a cap, not negated.
     const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics).filter(
-      ([s]) => !isNegatedAt(sub, s, { checkDisclaimers: true })
+      ([s, e]) => !isNegatedAt(sub, s, { matchLen: e - s, checkDisclaimers: true })
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
     const compensationSpans = collectTermSpans(
@@ -2781,11 +2797,17 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           pctScan.above.length === 0 &&
           !effectivePendingAccruing;
 
-        // Track colon/semicolon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`)
+        // Track colon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`
+        // or `Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.`).
+        // Never treat a completed item ending in `;` (without a colon schedule) as a lead-in.
         const hasPenaltyTermHere = ctxPhrases.some((p) =>
           matchPhraseInPreparedText(clause, p, { rejectNegated: true, checkDisclaimers: true })
         );
-        if (hasPenaltyTermHere && (clause.raw.endsWith(":") || clause.raw.endsWith(";"))) {
+        const opensSchedule =
+          hasPenaltyTermHere &&
+          (clause.raw.endsWith(":") ||
+            (clause.raw.includes(":") && clause.raw.endsWith(";")));
+        if (opensSchedule) {
           listPenaltyLeadIn = true;
           listMarkerStyle = null;
         } else if (!isListContinuation) {

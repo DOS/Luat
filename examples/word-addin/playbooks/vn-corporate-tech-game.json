@@ -157,10 +157,14 @@
       "match": {
         "any_phrases": [
           "unlimited liability",
+          "liability shall be unlimited",
+          "liability is unlimited",
           "no cap on liability",
           "without limitation of liability",
           "all indirect and consequential damages",
           "trách nhiệm không giới hạn",
+          "trách nhiệm bồi thường không giới hạn",
+          "bồi thường không giới hạn",
           "bồi thường toàn bộ thiệt hại gián tiếp",
           "không giới hạn mức bồi thường"
         ],
@@ -242,12 +246,14 @@
           "at least 90 days' prior written notice",
           "ninety (90) days prior written notice",
           "ninety (90) days' prior written notice",
-          "mutual written agreement",
+          "and mutual written agreement",
+          "renew only by mutual written agreement",
           "shall not auto-renew",
           "không tự động gia hạn",
           "thông báo bằng văn bản trước ít nhất 30 ngày",
           "thông báo bằng văn bản trước ít nhất 60 ngày",
-          "thỏa thuận bằng văn bản của hai bên"
+          "được hai bên xác nhận bằng văn bản",
+          "sửa đổi theo thỏa thuận bằng văn bản của hai bên"
         ]
       },
       "risk_summary": {
