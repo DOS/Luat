@@ -2018,10 +2018,10 @@ const COMPENSATION_ONLY_FOLDED = Object.freeze([
 ]);
 
 const PER_PERIOD_RATE_RE =
-  /^(?:\s*mot\s+(?:ngay|tuan|thang)\b|[^%;.]{0,120}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:(?:calendar|business|working|full|additional|such|late|mot|01)\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s+a\s+(?:day|week|month)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
+  /^(?:\s*(?:mot|0?1)\s+(?:ngay|tuan|thang)\b|[^%;.]{0,120}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:(?:calendar|business|working|full|additional|such|late|mot|0?1)\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s+a\s+(?:day|week|month)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
 
 const LEADING_PERIOD_RE =
-  /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:(?:calendar|business|working|full|additional|such|late)\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:(?:mot|01)\s+)?(?:ngay|tuan|thang))\b/i;
+  /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:(?:calendar|business|working|full|additional|such|late|0?1)\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:(?:mot|0?1)\s+)?(?:ngay|tuan|thang))\b/i;
 
 const EN_UNITS = Object.freeze({
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -2468,7 +2468,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       haystack.slice(matchIdx + matchLen).split(/[.;]/)[0] ?? ""
     );
     if (
-      /\b(?:except|other\s+than|unless|until|save|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|tru\s+khi|tru\s+truong\s+hop|truoc\s+khi|khi\s+chua|neu\s+khong|neu\s+chua|cho\s+muc\s+dich\s+khac)\b/.test(
+      /\b(?:except|other\s+than|unless|until|save|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|vuot\s+qua|trai\s+(?:quy\s+dinh|phap\s+luat|voi)|khong\s+dung|tru\s+khi|tru\s+truong\s+hop|truoc\s+khi|khi\s+chua|neu\s+khong|neu\s+chua|cho\s+muc\s+dich\s+khac)\b/.test(
         afterTopic
       )
     ) {

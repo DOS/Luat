@@ -1896,17 +1896,35 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected gross-up refusal to pass: ${grossUpRefusal}`
       );
     }
-    // Recurring monthly cap (`up to 5% per month`, `tối đa 5%/tháng`) is NOT an overall 8% cap and MUST flag
+    // Recurring monthly cap (`up to 5% per month`, `tối đa 5%/tháng`, `một tháng`, `mỗi một ngày`, `each one (1) day`) MUST flag
     for (const recurringCap of [
       "A penalty of 1% per day of delay, up to 5% per month.",
       "Phạt chậm giao hàng 1%/ngày, tối đa 5%/tháng.",
+      "Phạt vi phạm 5% một tháng.",
+      "Phạt chậm giao hàng 0,5% cho mỗi một ngày chậm.",
+      "Mỗi một ngày chậm giao hàng, Bên B chịu phạt 0,5%.",
+      "A penalty of 0.5% for each one (1) day of delay.",
+      "Phạt chậm giao hàng 0,05%/ngày, không quá 8% một tháng.",
     ]) {
       assert.ok(
         evaluatePlaybook(recurringCap, presetPlaybook, {
           lang: "en",
           categories: ["governing_law_arbitration"],
         }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
-        `Expected recurring cap to flag: ${recurringCap}`
+        `Expected recurring cap/periodic penalty to flag: ${recurringCap}`
+      );
+    }
+    // Qualified Vietnamese processing restrictions (`vượt quá phạm vi`, `trái quy định pháp luật`) are NOT topic absence
+    for (const vnRestriction of [
+      "Bên B không thu thập dữ liệu cá nhân vượt quá phạm vi đã thỏa thuận.",
+      "Bên B không xử lý dữ liệu cá nhân trái quy định pháp luật.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(vnRestriction, presetPlaybook, {
+          lang: "vi",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected PDPA breach trigger on qualified restriction: ${vnRestriction}`
       );
     }
     // General liability cap followed by `and its liability for data breach is unlimited` / `và trách nhiệm ... là không giới hạn` MUST flag
