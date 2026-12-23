@@ -96,15 +96,18 @@ function formatProcedureChannels(item: ProcedureSummary): string {
 
 function formatProcedureFeeSummary(fee: ProcedureFee): string {
   const typeLabel = fee.type?.trim() || "Phí/Lệ phí";
+  const desc = fee.description?.trim()
+    ? truncatePlainText(fee.description.trim(), 70)
+    : "";
   if (typeof fee.value === "number" && Number.isFinite(fee.value)) {
-    if (fee.value === 0) {
-      return `${typeLabel}: Miễn phí`;
-    }
-    const currency = fee.currency_name?.trim() || "VND";
-    return `${typeLabel}: ${Math.round(fee.value).toLocaleString("vi-VN")} ${currency}`;
+    const amount =
+      fee.value === 0
+        ? "Miễn phí"
+        : `${Math.round(fee.value).toLocaleString("vi-VN")} ${fee.currency_name?.trim() || "VND"}`;
+    return desc ? `${typeLabel}: ${amount} (${desc})` : `${typeLabel}: ${amount}`;
   }
-  if (fee.description?.trim()) {
-    return `${typeLabel}: ${truncatePlainText(fee.description.trim(), 70)}`;
+  if (desc) {
+    return `${typeLabel}: ${desc}`;
   }
   return typeLabel;
 }
@@ -1740,6 +1743,14 @@ export function renderDiscordCommandResponse(
                 lines.join("\n")
               );
             });
+      if (result.items.length > 5) {
+        fields.push(
+          makeField(
+            "Kết quả rút gọn",
+            `(+${result.items.length - 5} thủ tục khác trên trang này — dùng \`page:\` hoặc thu hẹp từ khóa)`
+          )
+        );
+      }
 
       response = {
         type: 4,

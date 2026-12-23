@@ -2132,16 +2132,18 @@ function formatProcedureChannels(item: ProcedureSummary): string {
 
 function formatProcedureFeeSummary(fee: ProcedureFee): string {
   const typeLabel = fee.type?.trim() || "Phí/Lệ phí";
+  const desc = fee.description?.trim()
+    ? truncatePlainText(fee.description.trim(), 70)
+    : "";
   if (typeof fee.value === "number" && Number.isFinite(fee.value)) {
-    if (fee.value === 0) {
-      return `${typeLabel}: Miễn phí`;
-    }
-    const currency = fee.currency_name?.trim() || "VND";
-    const formatted = Math.round(fee.value).toLocaleString("vi-VN");
-    return `${typeLabel}: ${formatted} ${currency}`;
+    const amount =
+      fee.value === 0
+        ? "Miễn phí"
+        : `${Math.round(fee.value).toLocaleString("vi-VN")} ${fee.currency_name?.trim() || "VND"}`;
+    return desc ? `${typeLabel}: ${amount} (${desc})` : `${typeLabel}: ${amount}`;
   }
-  if (fee.description?.trim()) {
-    return `${typeLabel}: ${truncatePlainText(fee.description.trim(), 70)}`;
+  if (desc) {
+    return `${typeLabel}: ${desc}`;
   }
   return typeLabel;
 }
@@ -2197,7 +2199,7 @@ export function formatProcedureSearchResult(
     );
   }
 
-  const itemBlocks = response.items.slice(0, 5).map((item, idx) => {
+  const itemBlocks = response.items.map((item, idx) => {
     const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
     const channels = formatProcedureChannels(item);
     const lines = [
@@ -2215,13 +2217,10 @@ export function formatProcedureSearchResult(
   });
 
   const hint = `💡 Xem chi tiết hồ sơ, lệ phí & căn cứ: /thutuc <mã TTHC> [YYYY-MM-DD]`;
-  return ensureZaloMaxLength(
-    [
-      headerLines.join("\n"),
-      itemBlocks.join("\n\n"),
-      hint,
-      PROCEDURE_DISCLAIMER_TEXT,
-    ].join("\n\n")
+  return assembleWithBudget(
+    headerLines.join("\n"),
+    itemBlocks,
+    [hint, PROCEDURE_DISCLAIMER_TEXT]
   );
 }
 
@@ -2229,7 +2228,7 @@ export function formatProcedureSearchResult(
  * Formats `/thutuc <codeOrSlug> [YYYY-MM-DD]` detail output (`ProcedureDetail`) for Zalo OA plain text.
  */
 export function formatProcedureDetailResult(detail: ProcedureDetail): string {
-  const sections: string[] = [];
+  const headerParts: string[] = [];
 
   const driftedBases = detail.legal_bases.filter((b) => b.drift_alert);
   if (detail.has_drift_alert || driftedBases.length > 0) {
@@ -2241,7 +2240,7 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
             `• Thủ tục có căn cứ pháp lý đã thay đổi hoặc hết hiệu lực tại ngày ${detail.as_of_date}.`,
           ]),
     ];
-    sections.push(driftLines.join("\n"));
+    headerParts.push(driftLines.join("\n"));
   }
 
   const channels = formatProcedureChannels(detail);
@@ -2257,14 +2256,15 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
       : []),
     `• Mốc đánh giá căn cứ (as_of_date): ${detail.as_of_date} · Căn cứ: ${detail.linked_legal_basis_count}/${detail.legal_basis_count} VBQPPL`,
   ];
-  sections.push(headerLines.join("\n"));
+  headerParts.push(headerLines.join("\n"));
 
+  const bodyBlocks: string[] = [];
   if (detail.execution_methods.length > 0) {
     const methodLines = [
       `⏱️ Cách thức, thời hạn & lệ phí:`,
       ...detail.execution_methods.slice(0, 3).map(formatProcedureMethodLine),
     ];
-    sections.push(methodLines.join("\n"));
+    bodyBlocks.push(methodLines.join("\n"));
   }
 
   const dossierLines: string[] = [];
@@ -2287,14 +2287,15 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
     }
   }
   if (dossierLines.length > 0) {
-    sections.push([`📋 Thành phần hồ sơ:`, ...dossierLines].join("\n"));
+    bodyBlocks.push([`📋 Thành phần hồ sơ:`, ...dossierLines].join("\n"));
   }
 
   const safeUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+  const trailing: string[] = [];
   if (safeUrl) {
-    sections.push(`🔗 Cổng DVCQG chính thức: ${safeUrl}`);
+    trailing.push(`🔗 Cổng DVCQG chính thức: ${safeUrl}`);
   }
-  sections.push(PROCEDURE_DISCLAIMER_TEXT);
+  trailing.push(PROCEDURE_DISCLAIMER_TEXT);
 
-  return ensureZaloMaxLength(sections.join("\n\n"));
+  return assembleWithBudget(headerParts.join("\n\n"), bodyBlocks, trailing);
 }

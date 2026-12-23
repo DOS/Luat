@@ -65,7 +65,8 @@ export type CommandName =
   | "xacminh"
   | "bieumau"
   | "hopdong"
-  | "hs";
+  | "hs"
+  | "thutuc";
 
 export interface CatalogFilterOptions {
   domain?: string;
@@ -1418,9 +1419,42 @@ const PROCEDURE_LEVEL_ALIASES: Record<string, ProcedureLevel> = {
 const PROCEDURE_INLINE_FILTER_RE =
   /^(cap|level|coquan|agency|agency_code|linhvuc|category|toantrinh|full_process|ngay|as_of|as_of_date|date|page_size|limit|page|ma|code|slug):(.*)$/i;
 const DVCQG_CODE_LIKE_RE = /^\d+\.\d+(?:\.[A-Za-z0-9._-]+)*$/;
-const DVCQG_SLUG_LIKE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+const DVCQG_SLUG_LIKE_RE = /^\d+-\d+(?:-[a-z0-9]+)+$/;
 const SUSPICIOUS_PROCEDURE_TOKEN_RE =
-  /(?:\.\.|\/|\\|\?|#|%|^\d+\.\d+[^\w.-])/;
+  /(?:\.\.|^[\\/]|\\|\?|#|%|^\d+\.\d+[^\w.-])/;
+
+function tokenizeProcedureArgs(input: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+  return tokens;
+}
 
 export interface ProcedureExplicitOptions {
   asOfDate?: string;
@@ -1527,7 +1561,7 @@ export function parseProcedureCommandArgs(
     level = normalized;
   }
 
-  const tokens = trimmed ? trimmed.split(/\s+/) : [];
+  const tokens = trimmed ? tokenizeProcedureArgs(trimmed) : [];
   const queryTokens: string[] = [];
   let explicitCodeOrSlug: string | undefined;
   let agencyCode: string | undefined;
@@ -1756,7 +1790,7 @@ export function parseProcedureCommandArgs(
     };
   }
 
-  if (!hasSearchFilters && queryTokens.length === 1) {
+  if (queryTokens.length === 1) {
     const single = queryTokens[0] ?? "";
     if (SUSPICIOUS_PROCEDURE_TOKEN_RE.test(single)) {
       return {
@@ -1767,6 +1801,15 @@ export function parseProcedureCommandArgs(
       };
     }
     if (DVCQG_CODE_LIKE_RE.test(single) || DVCQG_SLUG_LIKE_RE.test(single)) {
+      if (hasSearchFilters) {
+        return {
+          ok: false,
+          code: "CONFLICTING_PROCEDURE_FILTERS",
+          summaryVi: "Không kết hợp bộ lọc tìm kiếm với mã/slug TTHC",
+          detailVi:
+            "Khi tra cứu chi tiết theo mã/slug TTHC, chỉ hỗ trợ tùy chọn as_of_date (không kết hợp level/agency_code/category/full_process).",
+        };
+      }
       if (!isValidProcedureCodeOrSlug(single)) {
         return {
           ok: false,

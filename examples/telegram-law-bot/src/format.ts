@@ -2225,15 +2225,18 @@ function formatProcedureChannels(item: ProcedureSummary): string {
 
 function formatProcedureFeeSummary(fee: ProcedureFee): string {
   const typeLabel = fee.type?.trim() || "Phí/Lệ phí";
+  const desc = fee.description?.trim()
+    ? truncatePlainText(fee.description.trim(), 80)
+    : "";
   if (typeof fee.value === "number" && Number.isFinite(fee.value)) {
-    if (fee.value === 0) {
-      return `${typeLabel}: Miễn phí`;
-    }
-    const currency = fee.currency_name?.trim() || "VND";
-    return `${typeLabel}: ${Math.round(fee.value).toLocaleString("vi-VN")} ${currency}`;
+    const amount =
+      fee.value === 0
+        ? "Miễn phí"
+        : `${Math.round(fee.value).toLocaleString("vi-VN")} ${fee.currency_name?.trim() || "VND"}`;
+    return desc ? `${typeLabel}: ${amount} (${desc})` : `${typeLabel}: ${amount}`;
   }
-  if (fee.description?.trim()) {
-    return `${typeLabel}: ${truncatePlainText(fee.description.trim(), 80)}`;
+  if (desc) {
+    return `${typeLabel}: ${desc}`;
   }
   return typeLabel;
 }
@@ -2291,7 +2294,7 @@ export function formatProcedureSearchResult(
     );
   }
 
-  const itemBlocks = response.items.slice(0, 5).map((item, idx) => {
+  const itemBlocks = response.items.map((item, idx) => {
     const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
     const channels = formatProcedureChannels(item);
     const lines = [
@@ -2311,18 +2314,14 @@ export function formatProcedureSearchResult(
   });
 
   const hint = `💡 Xem chi tiết hồ sơ, lệ phí &amp; căn cứ: <code>/thutuc &lt;mã TTHC&gt; [YYYY-MM-DD]</code>`;
-  return ensureTelegramMaxLength(
-    [header, itemBlocks.join("\n\n"), hint, PROCEDURE_DISCLAIMER_HTML].join(
-      "\n\n"
-    )
-  );
+  return assembleWithBudget(header, itemBlocks, [hint, PROCEDURE_DISCLAIMER_HTML]);
 }
 
 /**
  * Formats `/thutuc <codeOrSlug> [YYYY-MM-DD]` detail output (`ProcedureDetail`) for Telegram HTML.
  */
 export function formatProcedureDetailResult(detail: ProcedureDetail): string {
-  const sections: string[] = [];
+  const headerParts: string[] = [];
 
   const driftedBases = detail.legal_bases.filter((b) => b.drift_alert);
   if (detail.has_drift_alert || driftedBases.length > 0) {
@@ -2334,7 +2333,7 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
             `• Thủ tục có căn cứ pháp lý đã thay đổi hoặc hết hiệu lực tại ngày <code>${escapeHtml(detail.as_of_date)}</code>.`,
           ]),
     ];
-    sections.push(driftLines.join("\n"));
+    headerParts.push(driftLines.join("\n"));
   }
 
   const channels = formatProcedureChannels(detail);
@@ -2350,10 +2349,11 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
       : []),
     `• Mốc đánh giá (<code>as_of_date</code>): <code>${escapeHtml(detail.as_of_date)}</code> · Căn cứ: ${detail.linked_legal_basis_count}/${detail.legal_basis_count} VBQPPL`,
   ];
-  sections.push(headerLines.join("\n"));
+  headerParts.push(headerLines.join("\n"));
 
+  const bodyBlocks: string[] = [];
   if (detail.execution_methods.length > 0) {
-    sections.push(
+    bodyBlocks.push(
       [
         `⏱️ <b>Cách thức, thời hạn &amp; lệ phí:</b>`,
         ...detail.execution_methods.slice(0, 4).map(formatProcedureMethodLineHtml),
@@ -2381,16 +2381,17 @@ export function formatProcedureDetailResult(detail: ProcedureDetail): string {
     }
   }
   if (dossierLines.length > 0) {
-    sections.push([`📋 <b>Thành phần hồ sơ:</b>`, ...dossierLines].join("\n"));
+    bodyBlocks.push([`📋 <b>Thành phần hồ sơ:</b>`, ...dossierLines].join("\n"));
   }
 
   const safeUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+  const trailing: string[] = [];
   if (safeUrl) {
-    sections.push(
+    trailing.push(
       `🔗 <a href="${escapeHtml(safeUrl)}">Xem thủ tục chính thức trên Cổng DVCQG</a>`
     );
   }
-  sections.push(PROCEDURE_DISCLAIMER_HTML);
+  trailing.push(PROCEDURE_DISCLAIMER_HTML);
 
-  return ensureTelegramMaxLength(sections.join("\n\n"));
+  return assembleWithBudget(headerParts.join("\n\n"), bodyBlocks, trailing);
 }

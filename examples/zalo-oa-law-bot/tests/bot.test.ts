@@ -31,6 +31,8 @@ import {
   ensureZaloMaxLength,
   formatHelpMessage,
   formatLegalWatchAlert,
+  formatProcedureDetailResult,
+  formatProcedureSearchResult,
   HS_TARIFF_DISCLAIMER_TEXT,
   isCatalogItemVbhn,
   isValidCuratedTemplateId,
@@ -3032,6 +3034,92 @@ test("/thutuc validators, DVCQG URL allowlist, and parser reject invalid inputs 
   assert.equal(parseProcedureCommandArgs("khai sinh cap:invalid").ok, false);
   assert.equal(parseProcedureCommandArgs("a".repeat(201)).ok, false);
   assert.equal(parseProcedureCommandArgs("khai sinh\x00").ok, false);
+
+  // Quoted multi-word category, e-visa, and C/O route to search cleanly
+  assert.deepEqual(
+    parseProcedureCommandArgs(
+      'đăng ký linhvuc:"Thành lập doanh nghiệp" cap:province'
+    ),
+    {
+      ok: true,
+      mode: "search",
+      params: {
+        q: "đăng ký",
+        category: "Thành lập doanh nghiệp",
+        level: "province",
+        page_size: 5,
+      },
+      displayLabel: "đăng ký",
+    }
+  );
+  assert.deepEqual(parseProcedureCommandArgs("e-visa"), {
+    ok: true,
+    mode: "search",
+    params: { q: "e-visa", page_size: 5 },
+    displayLabel: "e-visa",
+  });
+  assert.deepEqual(parseProcedureCommandArgs("C/O"), {
+    ok: true,
+    mode: "search",
+    params: { q: "C/O", page_size: 5 },
+    displayLabel: "C/O",
+  });
+
+  // 5 long items & oversized detail preserve DVCQG link and disclaimer within Zalo 2000-char budget
+  const longItems = Array.from({ length: 7 }, (_, i) => ({
+    ...makeProcedureSearchResponse().items[0]!,
+    id: `proc-${i}`,
+    procedure_code: `2.00204${i}.H26`,
+    name: `Thủ tục hành chính số ${i + 1} về đăng ký thành lập doanh nghiệp và cấp giấy chứng nhận đầu tư ${"rất dài ".repeat(15)}`,
+  }));
+  const longSearchText = formatProcedureSearchResult(
+    "đăng ký doanh nghiệp",
+    makeProcedureSearchResponse({
+      items: longItems,
+      pagination: { page: 1, page_size: 10, total_items: 7, total_pages: 1 },
+    })
+  );
+  assert.ok(longSearchText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(longSearchText.includes(PROCEDURE_DISCLAIMER_TEXT));
+  assert.ok(longSearchText.includes("kết quả khác được rút gọn"));
+
+  const maxDetailText = formatProcedureDetailResult(
+    makeProcedureDetail({
+      execution_methods: Array.from({ length: 3 }, (_, i) => ({
+        submission_method: `Kênh nộp số ${i + 1} qua Cổng DVCQG trực tuyến`,
+        processing_time: 5,
+        processing_time_unit: "Ngày làm việc",
+        description: "Mô tả dài ".repeat(20),
+        fees: [
+          {
+            type: "Lệ phí thẩm định",
+            value: 100000,
+            currency_name: "VND",
+            description: "Miễn lệ phí khi nộp trực tuyến",
+          },
+        ],
+      })),
+      execution_cases: [
+        {
+          name: "Trường hợp 1",
+          profile_components: Array.from({ length: 6 }, (_, i) => ({
+            profile_component_id: `pc-${i}`,
+            code: `C${i}`,
+            name: `Thành phần hồ sơ bắt buộc số ${i + 1} ${"chi tiết ".repeat(12)}`,
+            original_qty: 1,
+            copy_qty: 1,
+            required: true,
+            attachments: [],
+          })),
+        },
+      ],
+    })
+  );
+  assert.ok(maxDetailText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(maxDetailText.includes("LEGAL-BASIS DRIFT ALERT"));
+  assert.ok(maxDetailText.includes("https://dichvucong.gov.vn/"));
+  assert.ok(maxDetailText.includes(PROCEDURE_DISCLAIMER_TEXT));
+  assert.ok(maxDetailText.includes("Miễn lệ phí khi nộp trực tuyến"));
 
   const helpText = formatHelpMessage();
   assert.ok(helpText.includes("/thutuc"));

@@ -47,6 +47,7 @@ import {
   escapeHtml,
   escapeMarkdownV2,
   formatCatalogResult,
+  formatProcedureDetailResult,
   HS_TARIFF_DISCLAIMER_HTML,
   isValidProcedureCodeOrSlug,
   LUAT_HS_CODE_URL,
@@ -2619,6 +2620,67 @@ test("/thutuc validates ProcedureCodeOrSlug & DVCQG URL pre-HTTP, escapes HTML, 
 
   assert.equal(parseProcedureCommandArgs("khai sinh page_size:51").ok, false);
   assert.equal(parseProcedureCommandArgs("2.002043.H26 2026-02-30").ok, false);
+  assert.deepEqual(
+    parseProcedureCommandArgs('đăng ký linhvuc:"Thành lập doanh nghiệp"'),
+    {
+      ok: true,
+      mode: "search",
+      params: {
+        q: "đăng ký",
+        category: "Thành lập doanh nghiệp",
+        page_size: 5,
+      },
+      displayLabel: "đăng ký",
+    }
+  );
+  assert.deepEqual(parseProcedureCommandArgs("e-visa"), {
+    ok: true,
+    mode: "search",
+    params: { q: "e-visa", page_size: 5 },
+    displayLabel: "e-visa",
+  });
+  assert.deepEqual(parseProcedureCommandArgs("C/O"), {
+    ok: true,
+    mode: "search",
+    params: { q: "C/O", page_size: 5 },
+    displayLabel: "C/O",
+  });
+
+  // Oversized detail preserves DVCQG link and disclaimer within 4096-char Telegram limit
+  const oversizedDetailHtml = formatProcedureDetailResult(
+    makeProcedureDetail({
+      execution_cases: [
+        {
+          name: "Trường hợp 1",
+          profile_components: Array.from({ length: 6 }, (_, i) => ({
+            profile_component_id: `pc-${i}`,
+            code: `C${i}`,
+            name: `Thành phần hồ sơ số ${i + 1} ${"nội dung rất dài ".repeat(20)}`,
+            original_qty: 1,
+            copy_qty: 1,
+            required: true,
+            attachments: [],
+          })),
+        },
+        {
+          name: "Trường hợp 2",
+          profile_components: Array.from({ length: 6 }, (_, i) => ({
+            profile_component_id: `pc2-${i}`,
+            code: `D${i}`,
+            name: `Tài liệu bổ sung số ${i + 1} ${"nội dung rất dài ".repeat(20)}`,
+            original_qty: 1,
+            copy_qty: 1,
+            required: false,
+            attachments: [],
+          })),
+        },
+      ],
+    })
+  );
+  assert.ok(oversizedDetailHtml.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+  assert.ok(oversizedDetailHtml.includes("https://dichvucong.gov.vn/"));
+  assert.ok(oversizedDetailHtml.includes(PROCEDURE_DISCLAIMER_HTML));
+  assert.ok(oversizedDetailHtml.includes("Miễn lệ phí khi nộp trực tuyến"));
 
   const seenRequests: { method: string; url: string }[] = [];
   const mockApi = createServer((req, res) => {

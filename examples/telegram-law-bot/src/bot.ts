@@ -706,9 +706,42 @@ const PROCEDURE_LEVEL_ALIASES: Record<string, ProcedureLevel> = {
 const PROCEDURE_INLINE_FILTER_RE =
   /^(cap|level|coquan|agency|agency_code|linhvuc|category|toantrinh|full_process|ngay|as_of|as_of_date|date|page_size|limit|page|ma|code|slug):(.*)$/i;
 const DVCQG_CODE_LIKE_RE = /^\d+\.\d+(?:\.[A-Za-z0-9._-]+)*$/;
-const DVCQG_SLUG_LIKE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+const DVCQG_SLUG_LIKE_RE = /^\d+-\d+(?:-[a-z0-9]+)+$/;
 const SUSPICIOUS_PATH_OR_CODE_RE =
-  /(?:\.\.|\/|\\|\?|#|%|^\d+\.\d+[^\w.-])/;
+  /(?:\.\.|^[\\/]|\\|\?|#|%|^\d+\.\d+[^\w.-])/;
+
+function tokenizeProcedureArgs(input: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+  return tokens;
+}
 
 function buildProcedureValidationErrorHtml(detail: string): string {
   return ensureTelegramMaxLength(
@@ -743,7 +776,7 @@ export function parseProcedureCommandArgs(
     return { ok: false, errorHtml: buildUsageHint("thutuc") };
   }
 
-  const tokens = trimmed.split(/\s+/);
+  const tokens = tokenizeProcedureArgs(trimmed);
   const queryTokens: string[] = [];
   let explicitCodeOrSlug: string | undefined;
   let asOfDate: string | undefined;

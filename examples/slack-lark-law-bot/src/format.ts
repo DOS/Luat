@@ -110,15 +110,18 @@ function formatProcedureChannels(item: ProcedureSummary): string {
 
 function formatProcedureFeeSummary(fee: ProcedureFee): string {
   const typeLabel = fee.type?.trim() || "Phí/Lệ phí";
+  const desc = fee.description?.trim()
+    ? truncatePlainText(fee.description.trim(), 70)
+    : "";
   if (typeof fee.value === "number" && Number.isFinite(fee.value)) {
-    if (fee.value === 0) {
-      return `${typeLabel}: Miễn phí`;
-    }
-    const currency = fee.currency_name?.trim() || "VND";
-    return `${typeLabel}: ${Math.round(fee.value).toLocaleString("vi-VN")} ${currency}`;
+    const amount =
+      fee.value === 0
+        ? "Miễn phí"
+        : `${Math.round(fee.value).toLocaleString("vi-VN")} ${fee.currency_name?.trim() || "VND"}`;
+    return desc ? `${typeLabel}: ${amount} (${desc})` : `${typeLabel}: ${amount}`;
   }
-  if (fee.description?.trim()) {
-    return `${typeLabel}: ${truncatePlainText(fee.description.trim(), 70)}`;
+  if (desc) {
+    return `${typeLabel}: ${desc}`;
   }
   return typeLabel;
 }
@@ -3003,6 +3006,13 @@ export function renderSlackCommandPayload(
             )
           );
         }
+        if (result.items.length > 5) {
+          blocks.push(
+            slackSection(
+              `_(+${result.items.length - 5} kết quả khác trên trang này đã rút gọn — dùng \`page:\` hoặc thu hẹp từ khóa)_`
+            )
+          );
+        }
         blocks.push(
           slackSection(
             `💡 Xem chi tiết hồ sơ, lệ phí & căn cứ: \`/luat thutuc <mã TTHC> [YYYY-MM-DD]\``
@@ -4833,8 +4843,19 @@ export function renderLarkCommandCard(
                 ...(item.has_drift_alert
                   ? [`⚠️ **CẢNH BÁO CĂN CỨ PHÁP LÝ:** Có văn bản căn cứ hết/đổi hiệu lực`]
                   : []),
-                ...(safeUrl ? [`🔗 [Xem trên Cổng DVCQG](${safeUrl})`] : []),
+                ...(safeUrl
+                  ? [`🔗 ${formatLarkLink(safeUrl, "Xem trên Cổng DVCQG")}`]
+                  : []),
               ].join("\n"),
+            },
+          });
+        }
+        if (result.items.length > 5) {
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: `*(+${result.items.length - 5} kết quả khác trên trang này đã rút gọn — dùng \`page:\` hoặc thu hẹp từ khóa)*`,
             },
           });
         }

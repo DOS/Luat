@@ -2410,6 +2410,39 @@ test("Discord /luat thutuc validates ProcedureCodeOrSlug & DVCQG URL pre-HTTP, e
     parseProcedureCommandArgs("2.002043.H26", { asOfDate: "2026-02-30" }).ok,
     false
   );
+  // Conflicting code + search-only level option fails closed with specific conflict code
+  const conflictRes = parseProcedureCommandArgs("2.002043.H26", {
+    level: "province",
+  });
+  assert.equal(conflictRes.ok, false);
+  if (!conflictRes.ok) {
+    assert.equal(conflictRes.code, "CONFLICTING_PROCEDURE_FILTERS");
+  }
+  assert.deepEqual(
+    parseProcedureCommandArgs('đăng ký linhvuc:"Thành lập doanh nghiệp"'),
+    {
+      ok: true,
+      mode: "search",
+      params: {
+        q: "đăng ký",
+        category: "Thành lập doanh nghiệp",
+        page_size: 5,
+      },
+      displayLabel: "đăng ký",
+    }
+  );
+  assert.deepEqual(parseProcedureCommandArgs("e-visa"), {
+    ok: true,
+    mode: "search",
+    params: { q: "e-visa", page_size: 5 },
+    displayLabel: "e-visa",
+  });
+  assert.deepEqual(parseProcedureCommandArgs("C/O"), {
+    ok: true,
+    mode: "search",
+    params: { q: "C/O", page_size: 5 },
+    displayLabel: "C/O",
+  });
 
   const extracted = extractDiscordCommandInput({
     type: 2,
