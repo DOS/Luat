@@ -656,7 +656,6 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "breach notification within 48 hours",
           "breach notification within 72 hours",
           "72-hour regulatory breach notification",
-          "within twenty-four (24) hours",
           "notify data breach within 24 hours",
           "notify data breach within 48 hours",
           "notify data breach within 72 hours",
@@ -668,8 +667,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "thông báo vi phạm dữ liệu trong 72 giờ",
           "thông báo vi phạm dữ liệu cá nhân trong thời hạn 72 giờ",
           "thông báo sự cố dữ liệu trong 24 giờ",
-          "thông báo sự cố dữ liệu trong 72 giờ",
-          "trong vòng không quá 24 giờ"
+          "thông báo sự cố dữ liệu trong 72 giờ"
         ]
       },
       "risk_summary": {

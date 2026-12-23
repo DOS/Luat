@@ -1656,12 +1656,33 @@ export function validatePlaybook(playbook) {
   return { valid: errors.length === 0, errors };
 }
 
+const VN_TONE_CANONICAL_MAP = Object.freeze({
+  "oá": "óa",
+  "oà": "òa",
+  "oả": "ỏa",
+  "oã": "õa",
+  "oạ": "ọa",
+  "oé": "óe",
+  "oè": "òe",
+  "oẻ": "ỏe",
+  "oẽ": "õe",
+  "oẹ": "ọe",
+  "uý": "úy",
+  "uỳ": "ùy",
+  "uỷ": "ủy",
+  "uỹ": "ũy",
+  "uỵ": "ụy",
+});
+const VN_TONE_VARIANT_RE = /o[áàảãạéèẻẽẹ]|(?<!q)u[ýỳỷỹỵ]/g;
+
 function normalizePlaybookString(value) {
   return String(value ?? "")
     .normalize("NFC")
     .replace(/[\u00AD\u001F]/g, "")
     .replace(/[\u2010\u2011\u2012\u2013\u2014\u2212\u001E]/g, "-")
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
     .toLowerCase()
+    .replace(VN_TONE_VARIANT_RE, (m) => VN_TONE_CANONICAL_MAP[m] ?? m)
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -1714,8 +1735,6 @@ const SAFEGUARD_NEGATION_MARKERS = Object.freeze([
   "never ",
   "none ",
   "zero ",
-  "no-",
-  "non-",
   "khong co ",
   "khong ap dung ",
   "chua co ",
@@ -1723,7 +1742,39 @@ const SAFEGUARD_NEGATION_MARKERS = Object.freeze([
   "khong ",
 ]);
 
-const NON_PENALTY_PERCENT_CONTEXTS = Object.freeze([
+const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
+  "not required",
+  "not be required",
+  "not obligated",
+  "not be obligated",
+  "not responsible",
+  "not be responsible",
+  "no obligation",
+  "no duty",
+  "exempt from",
+  "khong co nghia vu",
+  "khong phai",
+  "khong bat buoc",
+  "mien nghia vu",
+]);
+
+const NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC = Object.freeze([
+  "bồi thường",
+  "thiệt hại",
+  "compensation",
+  "actual damages",
+  "direct damages",
+  "vat",
+  "gtgt",
+  "thuế",
+  "tax",
+  "doanh thu",
+  "revenue",
+  "uptime",
+  "sla",
+]);
+
+const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
   "boi thuong",
   "thiet hai",
   "compensation",
@@ -1750,19 +1801,48 @@ function preparePlaybookText(raw) {
 
 /**
  * Checks whether a phrase match at `matchIdx` in a normalized/folded string is
- * immediately negated by a preceding English/Vietnamese negation marker in the
- * same sub-clause (stopping at conjunctions or new modal obligations like `shall`/`phải`,
- * and allowing affirmative exclusion phrasing like `does not include` / `không bao gồm`).
+ * negated by a directly attached prefix (`no-`/`non-`), an obligation disclaimer
+ * (for safeguards, e.g. `shall not be required to...`, `không phải...`), or an
+ * immediate preceding negation marker in the same sub-clause.
  */
-function isNegatedAt(haystack, matchIdx) {
+function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
+  // Directly attached hyphenated prefix (`no-` / `non-`) only when immediately before match
+  if (
+    (matchIdx >= 3 && haystack.slice(matchIdx - 3, matchIdx) === "no-") ||
+    (matchIdx >= 4 && haystack.slice(matchIdx - 4, matchIdx) === "non-")
+  ) {
+    return true;
+  }
+
+  // For safeguards, check wider same-clause window for obligation disclaimers BEFORE splitting on `shall`/`phải`
+  if (isSafeguard) {
+    const wideStart = Math.max(0, matchIdx - 90);
+    const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
+    const wideSegment = wideFolded.split(/[;.]/).at(-1) ?? "";
+    const afterReversal =
+      wideSegment
+        .split(/\b(?:but\s+shall|however\s+shall|nhung\s+phai|tuy\s+nhien\s+phai)\b/i)
+        .at(-1) ?? "";
+    for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
+      if (findWordBoundedPhraseIndex(afterReversal, disclaimer) !== -1) {
+        return true;
+      }
+    }
+  }
+
   const windowStart = Math.max(0, matchIdx - 32);
   const before = haystack.slice(windowStart, matchIdx);
   const foldedBefore = foldVietnameseDiacritics(before);
+  // Protect `khong phai` before splitting on `phai`
+  const protectedBefore = foldedBefore.replace(/\bkhong\s+phai\b/g, "khong_phai");
   // Stop lookback at punctuation, conjunctions, or a new obligation verb
   const segment =
-    foldedBefore
+    protectedBefore
       .split(/(?:[,;:()]|\b(?:and|or|but|shall|must|will|va|hoac|nhung|phai|can)\b)/i)
       .at(-1) ?? "";
+  if (segment.includes("khong_phai")) {
+    return true;
+  }
   // Do not treat standard exclusion-definition phrasing as negating an exclusion safeguard
   const cleanedSegment = segment
     .replace(/\b(?:does\s+not|do\s+not|shall\s+not|not)\s+include\b/g, " ")
@@ -1783,7 +1863,11 @@ function isNegatedAt(haystack, matchIdx) {
   return false;
 }
 
-function findWordBoundedMatchInString(haystack, needle, { rejectNegated = false } = {}) {
+function findWordBoundedMatchInString(
+  haystack,
+  needle,
+  { rejectNegated = false, isSafeguard = false } = {}
+) {
   if (!haystack || !needle) return -1;
   const checkStartBoundary = isWordChar(needle[0]);
   const checkEndBoundary = isWordChar(needle[needle.length - 1]);
@@ -1796,7 +1880,7 @@ function findWordBoundedMatchInString(haystack, needle, { rejectNegated = false 
     const nextOk =
       !checkEndBoundary || afterIdx >= haystack.length || !isWordChar(haystack[afterIdx]);
     if (prevOk && nextOk) {
-      if (!rejectNegated || !isNegatedAt(haystack, idx)) {
+      if (!rejectNegated || !isNegatedAt(haystack, idx, { isSafeguard })) {
         return idx;
       }
     }
@@ -1805,21 +1889,27 @@ function findWordBoundedMatchInString(haystack, needle, { rejectNegated = false 
   return -1;
 }
 
-function findPhraseMatchInPreparedText(prepared, rawPhrase, { rejectNegated = false } = {}) {
+function findPhraseMatchInPreparedText(
+  prepared,
+  rawPhrase,
+  { rejectNegated = false, isSafeguard = false } = {}
+) {
   const normPhrase = normalizePlaybookString(rawPhrase);
   if (!normPhrase) return -1;
   const idx = findWordBoundedMatchInString(prepared.normalized, normPhrase, {
     rejectNegated,
+    isSafeguard,
   });
   if (idx !== -1) {
     return idx;
   }
   // Only fall back to diacritic-folded matching when the source text itself has no diacritics,
-  // preventing distinct Vietnamese words (e.g. `phát` vs `phạt`) from colliding.
+  // preventing distinct Vietnamese words (e.g. `phát` vs `phạt`, `thuê` vs `thuế`) from colliding.
   if (!prepared.hasDiacritics) {
     const foldedPhrase = foldVietnameseDiacritics(normPhrase);
     return findWordBoundedMatchInString(prepared.folded, foldedPhrase, {
       rejectNegated,
+      isSafeguard,
     });
   }
   return -1;
@@ -1829,10 +1919,45 @@ function matchPhraseInPreparedText(prepared, rawPhrase, options) {
   return findPhraseMatchInPreparedText(prepared, rawPhrase, options) !== -1;
 }
 
+function collectTermSpans(sourceText, terms, useDiacritics) {
+  const spans = [];
+  for (const rawTerm of terms) {
+    const normTerm = normalizePlaybookString(rawTerm);
+    const needle = useDiacritics ? normTerm : foldVietnameseDiacritics(normTerm);
+    if (!needle) continue;
+    const checkStart = isWordChar(needle[0]);
+    const checkEnd = isWordChar(needle[needle.length - 1]);
+    let pos = 0;
+    while (pos <= sourceText.length - needle.length) {
+      const idx = sourceText.indexOf(needle, pos);
+      if (idx === -1) break;
+      const afterIdx = idx + needle.length;
+      const prevOk = !checkStart || idx === 0 || !isWordChar(sourceText[idx - 1]);
+      const nextOk = !checkEnd || afterIdx >= sourceText.length || !isWordChar(sourceText[afterIdx]);
+      if (prevOk && nextOk) {
+        spans.push([idx, afterIdx]);
+      }
+      pos = idx + 1;
+    }
+  }
+  return spans;
+}
+
+function minSpanDistance(spans, targetStart, targetEnd) {
+  let best = Infinity;
+  for (const [s, e] of spans) {
+    const dist =
+      targetStart >= e ? targetStart - e : s >= targetEnd ? s - targetEnd : 0;
+    if (dist < best) best = dist;
+  }
+  return best;
+}
+
 /**
  * Strictly linear-time scanner for numeric percentages exceeding `threshold`
- * (e.g. `12%`, `8.5%`, `20 percent`, `30 phần trăm`) bound to a nearby context
- * phrase (and excluding percentages attached to compensation/damages/VAT/revenue).
+ * (e.g. `12%`, `8.5%`, `20 percent`, `30 phần trăm`) bound to a nearby penalty
+ * context phrase in the SAME sub-clause (splitting at conjunctions like `và`/`and`/`plus`
+ * so a following compensation clause never suppresses a real >8% penalty).
  *
  * @param {{ normalized: string, folded: string, hasDiacritics: boolean }} prepared
  * @param {string[]} contextPhrases
@@ -1840,109 +1965,85 @@ function matchPhraseInPreparedText(prepared, rawPhrase, options) {
  * @returns {string[]}
  */
 function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold) {
-  // Collect all context phrase span positions in `prepared`
-  const contextPositions = [];
-  const searchSource = prepared.hasDiacritics ? prepared.normalized : prepared.folded;
-  for (const rawCtx of contextPhrases) {
-    const normCtx = normalizePlaybookString(rawCtx);
-    const needle = prepared.hasDiacritics ? normCtx : foldVietnameseDiacritics(normCtx);
-    if (!needle) continue;
-    let pos = 0;
-    while (pos <= searchSource.length - needle.length) {
-      const idx = findWordBoundedMatchInString(searchSource, needle, { rejectNegated: false });
-      if (idx === -1 || idx < pos) {
-        const nextIdx = searchSource.indexOf(needle, pos);
-        if (nextIdx === -1) break;
-        const prevOk = !isWordChar(needle[0]) || nextIdx === 0 || !isWordChar(searchSource[nextIdx - 1]);
-        const afterIdx = nextIdx + needle.length;
-        const nextOk =
-          !isWordChar(needle[needle.length - 1]) ||
-          afterIdx >= searchSource.length ||
-          !isWordChar(searchSource[afterIdx]);
-        if (prevOk && nextOk) {
-          contextPositions.push([nextIdx, afterIdx]);
-        }
-        pos = nextIdx + 1;
-      } else {
-        contextPositions.push([idx, idx + needle.length]);
-        pos = idx + 1;
-      }
-    }
-  }
-  if (contextPositions.length === 0) {
-    return [];
-  }
+  const useDiacritics = prepared.hasDiacritics;
+  const fullText = useDiacritics ? prepared.normalized : prepared.folded;
+  const nonPenaltyTerms = useDiacritics
+    ? NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC
+    : NON_PENALTY_PERCENT_CONTEXTS_FOLDED;
 
-  const text = prepared.folded;
+  // Split into sub-clauses at conjunctions (`và`, `and`, `plus`, `đồng thời`, `,`, `;`)
+  const subClauses = fullText
+    .split(/(?:[,;]|(?<![\p{L}\p{N}])(?:và|va|and|plus|đồng thời|dong thoi)(?![\p{L}\p{N}]))/iu)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const hits = [];
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch >= "0" && ch <= "9") {
-      if (i > 0 && isWordChar(text[i - 1])) {
-        i += 1;
-        continue;
-      }
-      const start = i;
-      while (i < text.length && text[i] >= "0" && text[i] <= "9") {
-        i += 1;
-      }
-      if (
-        i + 1 < text.length &&
-        (text[i] === "." || text[i] === ",") &&
-        text[i + 1] >= "0" &&
-        text[i + 1] <= "9"
-      ) {
-        i += 1;
-        while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+  for (const sub of subClauses) {
+    const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
+    if (penaltySpans.length === 0) continue;
+    const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
+    const subFolded = foldVietnameseDiacritics(sub);
+
+    let i = 0;
+    while (i < sub.length) {
+      const ch = sub[i];
+      if (ch >= "0" && ch <= "9") {
+        if (i > 0 && isWordChar(sub[i - 1])) {
+          i += 1;
+          continue;
+        }
+        const start = i;
+        while (i < sub.length && sub[i] >= "0" && sub[i] <= "9") {
           i += 1;
         }
-      }
-      const numStr = text.slice(start, i).replace(",", ".");
-      let afterNum = i;
-      if (afterNum < text.length && text[afterNum] === " ") {
-        afterNum += 1;
-      }
-      let matchedUnit = null;
-      let unitEnd = afterNum;
-      if (text[afterNum] === "%") {
-        matchedUnit = "%";
-        unitEnd = afterNum + 1;
-      } else if (
-        text.startsWith("percent", afterNum) &&
-        !isWordChar(text[afterNum + 7])
-      ) {
-        matchedUnit = " percent";
-        unitEnd = afterNum + 7;
-      } else if (
-        text.startsWith("phan tram", afterNum) &&
-        !isWordChar(text[afterNum + 9])
-      ) {
-        matchedUnit = " phan tram";
-        unitEnd = afterNum + 9;
-      }
-      if (matchedUnit) {
-        const val = Number(numStr);
-        if (Number.isFinite(val) && val > threshold && val <= 1000) {
-          // Verify percentage is near a penalty context phrase AND not attached to compensation/VAT/revenue
-          const nearPenalty = contextPositions.some(
-            ([cStart, cEnd]) => start - cEnd <= 40 && cStart - unitEnd <= 25
-          );
-          const localBefore = text.slice(Math.max(0, start - 28), start);
-          const localAfter = text.slice(unitEnd, Math.min(text.length, unitEnd + 24));
-          const isNonPenaltyContext = NON_PENALTY_PERCENT_CONTEXTS.some(
-            (term) =>
-              findWordBoundedPhraseIndex(localBefore, term) !== -1 ||
-              findWordBoundedPhraseIndex(localAfter, term) !== -1
-          );
-          if (nearPenalty && !isNonPenaltyContext) {
-            hits.push(`${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`);
+        if (
+          i + 1 < sub.length &&
+          (sub[i] === "." || sub[i] === ",") &&
+          sub[i + 1] >= "0" &&
+          sub[i + 1] <= "9"
+        ) {
+          i += 1;
+          while (i < sub.length && sub[i] >= "0" && sub[i] <= "9") {
+            i += 1;
           }
         }
+        const numStr = sub.slice(start, i).replace(",", ".");
+        let afterNum = i;
+        if (afterNum < sub.length && sub[afterNum] === " ") {
+          afterNum += 1;
+        }
+        let matchedUnit = null;
+        let unitEnd = afterNum;
+        if (sub[afterNum] === "%") {
+          matchedUnit = "%";
+          unitEnd = afterNum + 1;
+        } else if (
+          subFolded.startsWith("percent", afterNum) &&
+          !isWordChar(subFolded[afterNum + 7])
+        ) {
+          matchedUnit = " percent";
+          unitEnd = afterNum + 7;
+        } else if (
+          subFolded.startsWith("phan tram", afterNum) &&
+          !isWordChar(subFolded[afterNum + 9])
+        ) {
+          matchedUnit = " phan tram";
+          unitEnd = afterNum + 9;
+        }
+        if (matchedUnit) {
+          const val = Number(numStr);
+          if (Number.isFinite(val) && val > threshold && val <= 1000) {
+            const penaltyDist = minSpanDistance(penaltySpans, start, unitEnd);
+            const nonPenaltyDist = minSpanDistance(nonPenaltySpans, start, unitEnd);
+            if (penaltyDist <= 40 && penaltyDist <= nonPenaltyDist) {
+              hits.push(`${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`);
+            }
+          }
+        }
+        continue;
       }
-      continue;
+      i += 1;
     }
-    i += 1;
   }
   return hits;
 }
@@ -2087,10 +2188,14 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
   }
 
   const locale = lang === "en" ? "en" : "vi";
-  const categoryFilter =
-    Array.isArray(categories) && categories.length > 0
-      ? new Set(categories.filter((c) => PLAYBOOK_CATEGORY_SET.has(c)))
-      : null;
+  let categoryFilter = null;
+  if (Array.isArray(categories) && categories.length > 0) {
+    const unknown = categories.filter((c) => !PLAYBOOK_CATEGORY_SET.has(c));
+    if (unknown.length > 0) {
+      throw new Error(`Unknown playbook category: ${unknown.map(String).join(", ")}`);
+    }
+    categoryFilter = new Set(categories);
+  }
 
   const activeRules = playbook.rules.filter(
     (rule) => !categoryFilter || categoryFilter.has(rule.category)
@@ -2198,7 +2303,10 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // Document-wide safeguard search across all clauses (e.g., NDA title in Section 1, return/destroy in Section 8)
       const safeguardMatches = unlessPhrases.filter((phrase) =>
         clauses.some((clause) =>
-          matchPhraseInPreparedText(clause, phrase, { rejectNegated: true })
+          matchPhraseInPreparedText(clause, phrase, {
+            rejectNegated: true,
+            isSafeguard: true,
+          })
         )
       );
       if (safeguardMatches.length > 0) {
@@ -2251,7 +2359,10 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       );
       const localSafeguards = unlessPhrases.filter((phrase) =>
         neighborhood.some((clause) =>
-          matchPhraseInPreparedText(clause, phrase, { rejectNegated: true })
+          matchPhraseInPreparedText(clause, phrase, {
+            rejectNegated: true,
+            isSafeguard: true,
+          })
         )
       );
       if (localSafeguards.length > 0) {

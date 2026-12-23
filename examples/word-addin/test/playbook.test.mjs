@@ -185,6 +185,92 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       { lang: "en", categories: ["pdpa"] }
     );
     assert.ok(r5.findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"));
+
+    // 6. Spelled-out generic 24h reply times must not pass breach notification rule
+    const r6en = evaluatePlaybook(
+      "Vendor processes personal data. Support replies within twenty-four (24) hours.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.ok(r6en.findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"));
+
+    const r6vi = evaluatePlaybook(
+      "Bên cung cấp xử lý dữ liệu cá nhân. Hỗ trợ kỹ thuật phản hồi trong vòng không quá 24 giờ.",
+      presetPlaybook,
+      { lang: "vi", categories: ["pdpa"] }
+    );
+    assert.ok(r6vi.findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"));
+
+    // 7. Obligation disclaimers spanning >2 words must negate safeguards
+    const r7a = evaluatePlaybook(
+      "Vendor may transfer personal data outside Vietnam but shall not be required to prepare a transfer impact assessment.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.ok(r7a.findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"));
+
+    const r7b = evaluatePlaybook(
+      "Receiving Party shall not be obligated to return or destroy Confidential Information.",
+      presetPlaybook,
+      { lang: "en", categories: ["nda"] }
+    );
+    assert.ok(r7b.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"));
+
+    const r7c = evaluatePlaybook(
+      "Bên Tiếp Nhận không phải hoàn trả hoặc tiêu hủy thông tin mật.",
+      presetPlaybook,
+      { lang: "vi", categories: ["nda"] }
+    );
+    assert.ok(r7c.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"));
+
+    // 8. Unrelated `non-` adjective (`non-exclusive`) must NOT negate `perpetual, irrevocable, worldwide`
+    const r8 = evaluatePlaybook(
+      "Licensor grants a non-exclusive perpetual, irrevocable, worldwide license.",
+      presetPlaybook,
+      { lang: "en", categories: ["cross_border_licensing"] }
+    );
+    assert.ok(r8.findings.some((f) => f.ruleId === "cross-border-broad-sublicense-territory"));
+  });
+
+  it("canonicalizes Vietnamese oa/oe/uy tone variants, Word curly apostrophes, and rejects unknown categories", () => {
+    const newToneCourt = evaluatePlaybook(
+      "Tranh chấp do toà án nước ngoài giải quyết.",
+      presetPlaybook,
+      { lang: "vi", categories: ["governing_law_arbitration"] }
+    );
+    assert.ok(
+      newToneCourt.findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override")
+    );
+
+    const newToneNda = evaluatePlaybook(
+      "Thoả thuận bảo mật yêu cầu hoàn trả hoặc tiêu huỷ toàn bộ tài liệu khi chấm dứt.",
+      presetPlaybook,
+      { lang: "vi", categories: ["nda"] }
+    );
+    assert.equal(
+      newToneNda.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.ok(
+      newToneNda.passedRules.some((r) => r.ruleId === "nda-perpetual-or-missing-return")
+    );
+
+    // Word curly apostrophe U+2019 in `sixty (60) days’ prior written notice`
+    const curlyQuote = evaluatePlaybook(
+      "Subscription may automatically renew unless sixty (60) days\u2019 prior written notice is given.",
+      presetPlaybook,
+      { lang: "en", categories: ["saas"] }
+    );
+    assert.equal(
+      curlyQuote.findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+
+    // Fail-closed on unknown category names
+    assert.throws(
+      () => evaluatePlaybook("Confidential Information", presetPlaybook, { categories: ["NDA"] }),
+      /Unknown playbook category/
+    );
   });
 
   it("detects arbitrary commercial penalty percentages above 8% without false-flagging <= 8%", () => {
@@ -193,6 +279,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên vi phạm chịu phạt vi phạm 12% giá trị nghĩa vụ bị vi phạm.",
       "Mức phạt vi phạm là 20% tổng giá trị đơn hàng.",
       "A penalty of 8.5% applies upon late delivery.",
+      "Phạt vi phạm 20% và bồi thường thiệt hại.",
+      "A penalty of 20% plus actual damages.",
+      "Bên thuê chịu phạt vi phạm 20% giá trị nghĩa vụ bị vi phạm.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
