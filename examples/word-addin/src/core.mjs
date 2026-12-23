@@ -1799,13 +1799,35 @@ function preparePlaybookText(raw) {
   };
 }
 
+const TOPIC_ABSENCE_MARKERS = Object.freeze([
+  "does not involve",
+  "do not involve",
+  "not involve",
+  "does not process",
+  "do not process",
+  "not process",
+  "does not collect",
+  "not collect",
+  "no ",
+  "without ",
+  "khong co ",
+  "khong xu ly ",
+  "khong thu thap ",
+  "khong lien quan den ",
+]);
+
 /**
  * Checks whether a phrase match at `matchIdx` in a normalized/folded string is
  * negated by a directly attached prefix (`no-`/`non-`), an obligation disclaimer
- * (for safeguards, e.g. `shall not be required to...`, `không phải...`), or an
- * immediate preceding negation marker in the same sub-clause.
+ * (e.g. `shall not be required to...`, `không phải...`), or an immediate preceding
+ * negation marker in the same sub-clause (ignoring enumerative/affirmative phrases
+ * like `without limitation`, `not limited to`, `without delay`, `not include`, `not apply to`).
  */
-function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
+function isNegatedAt(
+  haystack,
+  matchIdx,
+  { checkDisclaimers = false, isTopicTrigger = false } = {}
+) {
   // Directly attached hyphenated prefix (`no-` / `non-`) only when immediately before match
   if (
     (matchIdx >= 3 && haystack.slice(matchIdx - 3, matchIdx) === "no-") ||
@@ -1814,13 +1836,15 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
     return true;
   }
 
-  // For safeguards, check wider same-clause window for obligation disclaimers BEFORE splitting on `shall`/`phải`
-  if (isSafeguard) {
+  // Check wider same-clause window for obligation disclaimers BEFORE splitting on `shall`/`phải`
+  if (checkDisclaimers) {
     const wideStart = Math.max(0, matchIdx - 90);
     const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
     const wideSegment =
       wideFolded
-        .split(/(?:[;.]|,\s*(?:and|but|however|va|nhung|con)\b|\b(?:and|but|however)\s+(?:shall|must|will)\b|\b(?:va|nhung|tuy\s+nhien)\s+phai\b)/i)
+        .split(
+          /(?:[;.]|,\s*(?:and|but|however|va|nhung|con)\b|\b(?:and|but|however)\s+(?:shall|must|will)\b|\b(?:va|nhung|tuy\s+nhien)\s+phai\b)/i
+        )
         .at(-1) ?? "";
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
       if (findWordBoundedPhraseIndex(wideSegment, disclaimer) !== -1) {
@@ -1829,9 +1853,25 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
     }
   }
 
-  const windowStart = Math.max(0, matchIdx - 32);
+  const windowStart = Math.max(0, matchIdx - 36);
   const before = haystack.slice(windowStart, matchIdx);
   const foldedBefore = foldVietnameseDiacritics(before);
+
+  if (isTopicTrigger) {
+    const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
+    for (const marker of TOPIC_ABSENCE_MARKERS) {
+      const idx = topicSeg.lastIndexOf(marker);
+      if (idx !== -1 && (idx === 0 || !isWordChar(topicSeg[idx - 1]))) {
+        const between = topicSeg.slice(idx + marker.length).trim();
+        const interveningWords = between ? between.split(/\s+/).length : 0;
+        if (interveningWords <= 2) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   // Protect `khong phai` before splitting on `phai`
   const protectedBefore = foldedBefore.replace(/\bkhong\s+phai\b/g, "khong_phai");
   // Stop lookback at punctuation, conjunctions, or a new obligation verb
@@ -1842,10 +1882,12 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
   if (segment.includes("khong_phai")) {
     return true;
   }
-  // Do not treat standard exclusion-definition phrasing as negating an exclusion safeguard
+  // Strip enumerative, affirmative-exclusion, and promptness phrases that are NOT negations
   const cleanedSegment = segment
+    .replace(/\bwithout\s+(?:limitation|undue\s+delay|delay)\b/g, " ")
+    .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
     .replace(/\b(?:does\s+not|do\s+not|shall\s+not|not)\s+(?:include|apply\s+to|extend\s+to)\b/g, " ")
-    .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
+    .replace(/\bkhong\s+(?:gioi\s+han(?:\s+(?:o|boi))?|cham\s+tre|bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (cleanedSegment.endsWith(marker)) {
       return true;
@@ -1865,7 +1907,7 @@ function isNegatedAt(haystack, matchIdx, { isSafeguard = false } = {}) {
 function findWordBoundedMatchInString(
   haystack,
   needle,
-  { rejectNegated = false, isSafeguard = false } = {}
+  { rejectNegated = false, checkDisclaimers = false, isTopicTrigger = false } = {}
 ) {
   if (!haystack || !needle) return -1;
   const checkStartBoundary = isWordChar(needle[0]);
@@ -1879,7 +1921,10 @@ function findWordBoundedMatchInString(
     const nextOk =
       !checkEndBoundary || afterIdx >= haystack.length || !isWordChar(haystack[afterIdx]);
     if (prevOk && nextOk) {
-      if (!rejectNegated || !isNegatedAt(haystack, idx, { isSafeguard })) {
+      if (
+        !rejectNegated ||
+        !isNegatedAt(haystack, idx, { checkDisclaimers, isTopicTrigger })
+      ) {
         return idx;
       }
     }
@@ -1891,13 +1936,14 @@ function findWordBoundedMatchInString(
 function findPhraseMatchInPreparedText(
   prepared,
   rawPhrase,
-  { rejectNegated = false, isSafeguard = false } = {}
+  { rejectNegated = false, checkDisclaimers = false, isTopicTrigger = false } = {}
 ) {
   const normPhrase = normalizePlaybookString(rawPhrase);
   if (!normPhrase) return -1;
   const idx = findWordBoundedMatchInString(prepared.normalized, normPhrase, {
     rejectNegated,
-    isSafeguard,
+    checkDisclaimers,
+    isTopicTrigger,
   });
   if (idx !== -1) {
     return idx;
@@ -1908,7 +1954,8 @@ function findPhraseMatchInPreparedText(
     const foldedPhrase = foldVietnameseDiacritics(normPhrase);
     return findWordBoundedMatchInString(prepared.folded, foldedPhrase, {
       rejectNegated,
-      isSafeguard,
+      checkDisclaimers,
+      isTopicTrigger,
     });
   }
   return -1;
@@ -1991,10 +2038,16 @@ function findBoundPercentagesAboveThreshold(prepared, contextPhrases, threshold)
     .filter(Boolean);
 
   const hits = [];
+  let carriedPenalty = false;
   for (const sub of subClauses) {
     const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
-    if (penaltySpans.length === 0) continue;
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
+    if (penaltySpans.length > 0) {
+      carriedPenalty = true;
+    } else if (nonPenaltySpans.length > 0) {
+      carriedPenalty = false;
+    }
+    if (penaltySpans.length === 0 && !carriedPenalty) continue;
     const subFolded = foldVietnameseDiacritics(sub);
 
     let i = 0;
@@ -2264,7 +2317,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
   const passedRules = [];
 
   for (const rule of activeRules) {
-    const rejectNegatedTrigger = rule.mode === "risk_pattern";
+    const isRiskPattern = rule.mode === "risk_pattern";
 
     if (Array.isArray(rule.match.all_phrases)) {
       const allOk = rule.match.all_phrases.every((phrase) =>
@@ -2279,7 +2332,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     if (Array.isArray(rule.match.require_any_risk_signals)) {
       riskSignalMatches = rule.match.require_any_risk_signals.filter((phrase) =>
         matchPhraseInPreparedText(preparedFull, phrase, {
-          rejectNegated: rejectNegatedTrigger,
+          rejectNegated: isRiskPattern,
+          checkDisclaimers: isRiskPattern,
         })
       );
       if (riskSignalMatches.length === 0) {
@@ -2293,7 +2347,9 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       const clause = clauses[ci];
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
         matchPhraseInPreparedText(clause, phrase, {
-          rejectNegated: rejectNegatedTrigger,
+          rejectNegated: true,
+          checkDisclaimers: isRiskPattern,
+          isTopicTrigger: !isRiskPattern,
         })
       );
       let numericHits = [];
@@ -2304,6 +2360,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       if (phraseHits.length > 0 || numericHits.length > 0) {
         triggeringClauses.push({
           idx: ci,
+          hasNumericHit: numericHits.length > 0,
           phrases: Array.from(new Set([...phraseHits, ...numericHits, ...riskSignalMatches])),
         });
       }
@@ -2323,7 +2380,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         clauses.some((clause) =>
           matchPhraseInPreparedText(clause, phrase, {
             rejectNegated: true,
-            isSafeguard: true,
+            checkDisclaimers: true,
           })
         )
       );
@@ -2367,17 +2424,20 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     }
 
     // `risk_pattern`: evaluate EVERY triggering clause strictly within that clause itself
-    // (never allowing an adjacent, unrelated clause to suppress a real risk trigger).
+    // (never allowing an adjacent, unrelated clause to suppress a real risk trigger,
+    // and never allowing an `unless_any_phrases` cap phrase to suppress an explicit numeric violation > threshold).
     const allSafeguardsFound = new Set();
     let firstUnguarded = null;
     for (const trigger of triggeringClauses) {
       const triggerClause = clauses[trigger.idx];
-      const localSafeguards = unlessPhrases.filter((phrase) =>
-        matchPhraseInPreparedText(triggerClause, phrase, {
-          rejectNegated: true,
-          isSafeguard: true,
-        })
-      );
+      const localSafeguards = trigger.hasNumericHit
+        ? []
+        : unlessPhrases.filter((phrase) =>
+            matchPhraseInPreparedText(triggerClause, phrase, {
+              rejectNegated: true,
+              checkDisclaimers: true,
+            })
+          );
       if (localSafeguards.length > 0) {
         for (const sg of localSafeguards) allSafeguardsFound.add(sg);
       } else if (!firstUnguarded) {

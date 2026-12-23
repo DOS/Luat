@@ -269,13 +269,13 @@
       ]
     },
     {
-      "id": "saas-missing-data-export-sla",
+      "id": "saas-missing-data-export",
       "category": "saas",
       "severity": "medium",
       "mode": "missing_safeguard",
       "title": {
-        "vi": "SaaS: Thiếu điều khoản trích xuất dữ liệu khi chấm dứt hợp đồng hoặc cam kết SLA",
-        "en": "SaaS: Missing post-termination data export transition window or SLA uptime remedies"
+        "vi": "SaaS: Thiếu điều khoản trích xuất & bàn giao dữ liệu khi chấm dứt hợp đồng",
+        "en": "SaaS: Missing post-termination customer data export transition window"
       },
       "match": {
         "any_phrases": [
@@ -288,32 +288,85 @@
         ],
         "unless_any_phrases": [
           "data export",
+          "export all customer data",
           "transition assistance",
-          "service level agreement",
-          "uptime",
           "trích xuất dữ liệu",
-          "bàn giao dữ liệu",
-          "cam kết chất lượng dịch vụ"
+          "trích xuất toàn bộ dữ liệu",
+          "bàn giao dữ liệu"
         ]
       },
       "risk_summary": {
-        "vi": "Hợp đồng SaaS/đám mây chưa quy định thời gian trích xuất dữ liệu khách hàng ở định dạng mở khi chấm dứt hoặc cơ chế khấu trừ phí (service credit) khi gián đoạn SLA.",
-        "en": "The SaaS/cloud contract omits a post-termination customer data export period in a standard machine-readable format and lacks SLA uptime commitments or service credits."
+        "vi": "Hợp đồng SaaS/đám mây chưa quy định thời gian trích xuất dữ liệu khách hàng ở định dạng mở khi chấm dứt hợp đồng, gây rủi ro mất dữ liệu hoặc bị khóa chặt nhà cung cấp.",
+        "en": "The SaaS/cloud contract omits a post-termination customer data export period in a standard machine-readable format, creating data-loss and vendor lock-in risk."
       },
       "redline_suggestion": {
-        "vi": "Bổ sung: \"Trong vòng 30 ngày sau khi chấm dứt Hợp đồng vì bất kỳ lý do nào, Nhà cung cấp phải duy trì quyền trích xuất toàn bộ Dữ liệu Khách hàng ở định dạng chuẩn (CSV/JSON) mà không thu thêm phí trước khi xóa vĩnh viễn. Nhà cung cấp cam kết thời gian hoạt động (uptime) tối thiểu 99,9%/tháng kèm cơ chế khấu trừ phí dịch vụ theo Phụ lục SLA.\"",
-        "en": "Add: \"For thirty (30) days following termination for any reason, Provider shall enable Customer to export all Customer Data in a standard machine-readable format (CSV/JSON) at no additional charge prior to secure deletion. Provider commits to a minimum 99.9% monthly uptime SLA with tiered service credits and termination right for chronic SLA failure.\""
+        "vi": "Bổ sung: \"Trong vòng 30 ngày sau khi chấm dứt Hợp đồng vì bất kỳ lý do nào, Nhà cung cấp phải duy trì quyền trích xuất toàn bộ Dữ liệu Khách hàng ở định dạng chuẩn (CSV/JSON) mà không thu thêm phí trước khi xóa vĩnh viễn và xác nhận bằng văn bản.\"",
+        "en": "Add: \"For thirty (30) days following termination for any reason, Provider shall enable Customer to export all Customer Data in a standard machine-readable format (CSV/JSON) at no additional charge prior to certified secure deletion.\""
       },
       "checklist": {
         "vi": [
           "Đảm bảo thời hạn trích xuất dữ liệu tối thiểu 30 ngày sau khi chấm dứt.",
-          "Quy định định dạng xuất dữ liệu mở (CSV/JSON/SQL) và xác nhận xóa an toàn sau bàn giao.",
-          "Bổ sung quyền chấm dứt không phạt nếu vi phạm SLA nghiêm trọng lặp lại."
+          "Quy định định dạng xuất dữ liệu mở (CSV/JSON/SQL) và xác nhận xóa an toàn sau bàn giao."
         ],
         "en": [
           "Secure at least a 30-day post-termination data retrieval window.",
-          "Specify machine-readable export format (CSV/JSON) and certified deletion afterward.",
-          "Include termination right for chronic SLA breaches (e.g., 3 consecutive months below target)."
+          "Specify machine-readable export format (CSV/JSON) and certified deletion afterward."
+        ]
+      },
+      "statutory_refs": [
+        {
+          "doc_number": "91/2015/QH13",
+          "article": "Điều 513",
+          "canonical_uri": "vn/bl/2015/91-2015-qh13",
+          "note": {
+            "vi": "Bộ luật Dân sự 2015 — Hợp đồng dịch vụ (xác minh hiệu lực qua API).",
+            "en": "Civil Code 2015 — Service contract framework (verify via API)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "saas-missing-sla-remedies",
+      "category": "saas",
+      "severity": "medium",
+      "mode": "missing_safeguard",
+      "title": {
+        "vi": "SaaS: Thiếu cam kết chất lượng dịch vụ (SLA uptime) & khấu trừ phí khi gián đoạn",
+        "en": "SaaS: Missing SLA uptime commitment & service-credit / chronic-failure remedies"
+      },
+      "match": {
+        "any_phrases": [
+          "software as a service",
+          "saas",
+          "cloud service",
+          "subscription service",
+          "dịch vụ phần mềm",
+          "dịch vụ điện toán đám mây"
+        ],
+        "unless_any_phrases": [
+          "service level agreement",
+          "uptime",
+          "service credits",
+          "cam kết chất lượng dịch vụ",
+          "khấu trừ phí dịch vụ"
+        ]
+      },
+      "risk_summary": {
+        "vi": "Hợp đồng SaaS/đám mây thiếu cam kết thời gian hoạt động (uptime SLA) và cơ chế khấu trừ phí dịch vụ hoặc quyền chấm dứt khi gián đoạn kéo dài.",
+        "en": "The SaaS/cloud contract lacks uptime SLA commitments, service credits, and a termination remedy for chronic service outages."
+      },
+      "redline_suggestion": {
+        "vi": "Bổ sung: \"Nhà cung cấp cam kết chất lượng dịch vụ (SLA) với thời gian hoạt động (uptime) tối thiểu 99,9%/tháng kèm cơ chế khấu trừ phí dịch vụ theo bậc và quyền chấm dứt Hợp đồng không phạt nếu vi phạm SLA liên tiếp 03 tháng.\"",
+        "en": "Add: \"Provider commits to a minimum 99.9% monthly uptime Service Level Agreement (SLA) with tiered service credits and a penalty-free termination right for chronic SLA failure over three (3) consecutive months.\""
+      },
+      "checklist": {
+        "vi": [
+          "Xác định mục tiêu uptime (thường 99,9%+) và cách tính thời gian bảo trì định kỳ.",
+          "Bổ sung quyền chấm dứt không phạt nếu vi phạm SLA nghiêm trọng lặp lại."
+        ],
+        "en": [
+          "Define monthly uptime target (typically 99.9%+) and scheduled maintenance exclusions.",
+          "Include penalty-free termination right for chronic SLA breaches."
         ]
       },
       "statutory_refs": [
@@ -834,20 +887,24 @@
       },
       "match": {
         "any_phrases": [
-          "exclusive jurisdiction of the courts of",
           "courts of singapore",
           "courts of england",
           "courts of delaware",
           "courts of california",
+          "courts of new york",
+          "courts of hong kong",
+          "foreign court",
           "tòa án có thẩm quyền tại singapore",
-          "tòa án nước ngoài",
-          "thẩm quyền tài phán độc quyền của tòa án"
+          "tòa án nước ngoài"
         ],
         "unless_any_phrases": [
           "viac",
           "siac",
           "icc arbitration",
           "vietnam international arbitration centre",
+          "courts of vietnam",
+          "tòa án việt nam",
+          "tòa án nhân dân",
           "trọng tài quốc tế việt nam",
           "trọng tài thương mại"
         ]
@@ -909,10 +966,15 @@
         "numeric_percent_above": {
           "context_any_phrases": [
             "penalty",
+            "penalties",
             "liquidated damages",
             "phạt vi phạm",
             "mức phạt",
-            "phạt hợp đồng"
+            "phạt hợp đồng",
+            "bị phạt",
+            "chịu phạt",
+            "tiền phạt",
+            "phạt chậm"
           ],
           "threshold": 8
         },

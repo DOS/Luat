@@ -287,6 +287,12 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Mức phạt vi phạm bằng 20% doanh thu.",
       "Breaching party owes a penalty equal to 20% of revenue.",
       "A penalty on the breaching party in an amount equal to 20% of the contract value.",
+      "The penalty for late delivery and non-performance is 20% of the contract value.",
+      "Phạt vi phạm do chậm giao hàng và không nghiệm thu là 20% giá trị hợp đồng.",
+      "Breaching party shall pay a penalty, equal to 20% of the contract value.",
+      "Bên B bị phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
+      "Penalties of 20% apply to material breaches.",
+      "Penalty for late delivery is 20%, and penalty for late payment shall not exceed 8%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -443,6 +449,72 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     );
     assert.equal(
       naturalBreachNotice.findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+
+    // Enumerative 'without limitation' / 'not limited to' must NOT negate risk triggers
+    for (const clause of [
+      "Vendor is liable for all losses, including without limitation all indirect and consequential damages.",
+      "Vendor is liable for all losses, including but not limited to all indirect and consequential damages.",
+      "Bên bán chịu trách nhiệm không giới hạn ở bồi thường toàn bộ thiệt hại gián tiếp.",
+    ]) {
+      const res = evaluatePlaybook(clause, presetPlaybook, {
+        lang: "en",
+        categories: ["saas"],
+      });
+      assert.ok(
+        res.findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited-liability trigger for: ${clause}`
+      );
+    }
+
+    // 'without delay' must NOT negate return/destroy safeguard
+    const withoutDelay = evaluatePlaybook(
+      "Receiving Party shall without delay return or destroy all Confidential Information.",
+      presetPlaybook,
+      { lang: "en", categories: ["nda"] }
+    );
+    assert.equal(
+      withoutDelay.findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+
+    // Obligation disclaimer on risk_pattern (`shall not be required to gross up`) must NOT trigger
+    const noGrossUp = evaluatePlaybook(
+      "Buyer shall not be required to gross up any payment for taxes.",
+      presetPlaybook,
+      { lang: "en", categories: ["fct_tax"] }
+    );
+    assert.equal(noGrossUp.findings.length, 0);
+
+    // Negated missing_safeguard topic (`does not involve any personal data`) must NOT trigger
+    const noPersonalData = evaluatePlaybook(
+      "This Agreement does not involve any personal data.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.equal(noPersonalData.findings.length, 0);
+
+    // Domestic Vietnamese courts must NOT trigger foreign-court rule
+    const vnCourts = evaluatePlaybook(
+      "Disputes are subject to the exclusive jurisdiction of the courts of Vietnam. Thẩm quyền tài phán độc quyền của Tòa án Việt Nam.",
+      presetPlaybook,
+      { lang: "vi", categories: ["governing_law_arbitration"] }
+    );
+    assert.equal(
+      vnCourts.findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override"),
+      false
+    );
+
+    // SaaS contract mentioning only uptime still flags missing data export
+    const saasUptimeOnly = evaluatePlaybook(
+      "This SaaS subscription commits to 99.9% monthly uptime.",
+      presetPlaybook,
+      { lang: "en", categories: ["saas"] }
+    );
+    assert.ok(saasUptimeOnly.findings.some((f) => f.ruleId === "saas-missing-data-export"));
+    assert.equal(
+      saasUptimeOnly.findings.some((f) => f.ruleId === "saas-missing-sla-remedies"),
       false
     );
   });
