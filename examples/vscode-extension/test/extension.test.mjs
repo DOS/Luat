@@ -8,12 +8,16 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  PROCEDURE_DISCLAIMERS,
   createDosLawClient,
   detectHsCode8,
+  detectProcedureCode,
   extractCanonicalUris,
   extractHsCodes,
+  extractProcedureCodes,
   isAllowedEndpointUrl,
   isConsolidatedLegalDocRef,
+  isValidDvcqgSourceUrl,
   isValidPrecedentSourceUrl,
   partitionEvidencePack,
   redactSecrets,
@@ -274,7 +278,7 @@ function createMockDocument(uri, text, languageId = "markdown") {
 }
 
 describe("VS Code Extension manifest & static hygiene", () => {
-  it("validates package.json manifest, 5 commands, baseUrl default, and zero runtime deps", () => {
+  it("validates package.json manifest, 6 commands, baseUrl default, and zero runtime deps", () => {
     const pkg = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
     assert.equal(pkg.version, "0.37.0");
     assert.ok(pkg.engines?.vscode, "engines.vscode must be set");
@@ -288,6 +292,7 @@ describe("VS Code Extension manifest & static hygiene", () => {
       "dosLaw.verifySelection",
       "dosLaw.checkEffectiveness",
       "dosLaw.lookupHsTariff",
+      "dosLaw.lookupProcedure",
     ]);
 
     const props = pkg.contributes.configuration.properties;
@@ -726,6 +731,59 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures") {
+        sendJson(200, {
+          items: [
+            {
+              procedure_code: "2.002057",
+              slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+              name: "Đăng ký thành lập doanh nghiệp",
+              promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+              is_full_process: true,
+              has_drift_alert: true,
+              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+            },
+            {
+              procedure_code: "1.004628",
+              slug: "1-004628-spoofed",
+              name: "Spoofed URL procedure",
+              source_url: "https://evil.example.com/phish",
+            },
+          ],
+          pagination: { page: 1, page_size: 10, total_items: 2, total_pages: 1 },
+        });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002057") {
+        sendJson(200, {
+          procedure_code: "2.002057",
+          slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+          name: "Đăng ký thành lập doanh nghiệp",
+          promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+          is_full_process: true,
+          has_drift_alert: true,
+          as_of_date: url.searchParams.get("as_of_date") || "2026-12-23",
+          source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+          execution_cases: [
+            { name: "Hồ sơ", profile_components: [{ name: "Giấy đề nghị", required: true }] },
+          ],
+          execution_steps: [{ step_order: 1, name: "Nộp hồ sơ", description: "Nộp trực tuyến" }],
+          legal_bases: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              title: "Nghị định 01/2021/NĐ-CP",
+              doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              effectiveness_status: "expired",
+              drift_alert: true,
+              drift_severity: "expired",
+              drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+            },
+          ],
+        });
+        return;
+      }
+
       if (req.method === "GET" && url.pathname === "/v1/law/hs-codes") {
         sendJson(200, {
           items: [
@@ -1106,5 +1164,80 @@ describe("End-to-end offline extension integration against loopback mock server"
       () => client.calculateHsTariff({ hsCode: "84713020", cifValue: 1000, sctRatePct: 500.1 }),
       /sct_rate_pct must be between 0 and 500/
     );
+  });
+
+  it("detects DVCQG TTHC codes without HS/MST/CCCD/decimal false positives and runs dosLaw.lookupProcedure + TTHC HoverProvider", async () => {
+    assert.equal(detectProcedureCode("2.002057"), "2.002057");
+    assert.equal(detectProcedureCode("1.004628"), "1.004628");
+    assert.equal(detectProcedureCode("Mã TTHC: 2.002043.h26"), "2.002043.H26");
+    for (const nonProc of [
+      "8471.30.20",
+      "84713020",
+      "0101234567",
+      "0101234567-001",
+      "001090012345",
+      "3.141592",
+      "25.400",
+      "1.2.3",
+    ]) {
+      assert.equal(detectProcedureCode(nonProc), null, `Must NOT detect ${nonProc} as TTHC`);
+    }
+
+    assert.equal(isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc.html"), true);
+    assert.equal(isValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home/dvc.html"), false);
+    assert.equal(isValidDvcqgSourceUrl("https://evil.dichvucong.gov.vn/p/home"), false);
+
+    const docText = [
+      "Nộp hồ sơ theo thủ tục 2.002057 trên DVCQG.",
+      "Mã HS 8471.30.20, MST 0101234567, CCCD 001090012345, pi 3.141592, version 1.2.3.",
+      "Template proc:1.000123-mau-01 và cuối câu: 1.004628.",
+    ].join("\n");
+    const extracted = extractProcedureCodes(docText);
+    assert.equal(extracted.length, 2);
+    assert.equal(extracted[0].code, "2.002057");
+    assert.equal(extracted[0].line, 0);
+    assert.equal(extracted[1].code, "1.004628");
+    assert.equal(extracted[1].line, 2);
+
+    // ReDoS regression guard
+    const t0 = Date.now();
+    assert.deepEqual(extractProcedureCodes(`tthc${" ".repeat(10_000)}no-digits`), []);
+    assert.ok(Date.now() - t0 < 200, "extractProcedureCodes must not backtrack catastrophically");
+
+    const doc = createMockDocument("file:///tthc.md", docText);
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    await activate(host.context, host.vscodeApi);
+
+    // Offline hover before API key
+    const hoverProvider = host.hoverProviders[0].provider;
+    const offlineHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 25));
+    assert.ok(offlineHover.contents.value.includes("2.002057"));
+    assert.ok(offlineHover.contents.value.includes(PROCEDURE_DISCLAIMERS.en));
+    assert.ok(offlineHover.contents.value.includes(PROCEDURE_DISCLAIMERS.vi));
+
+    // Store API key and verify live hover with drift alert + dichvucong.gov.vn link
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const liveHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 25));
+    assert.ok(liveHover.contents.value.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(liveHover.contents.value.includes("01/2021/NĐ-CP"));
+    assert.ok(liveHover.contents.value.includes("https://dichvucong.gov.vn/"));
+
+    const detailRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupProcedure", {
+      procedureCode: "2.002057",
+      asOfDate: "2026-12-23",
+    });
+    assert.equal(detailRes.mode, "detail");
+    assert.equal(detailRes.hasDriftAlert, true);
+    assert.ok(detailRes.verifiedUrl.startsWith("https://dichvucong.gov.vn/"));
+    assert.ok(host.notifications.warn.some((m) => m.includes("LEGAL-BASIS DRIFT ALERT")));
+
+    const searchRes = await host.vscodeApi.commands.executeCommand("dosLaw.lookupProcedure", {
+      query: "đăng ký doanh nghiệp",
+      level: "province",
+    });
+    assert.equal(searchRes.mode, "search");
+    assert.equal(searchRes.validUrlItems.length, 1);
+    assert.equal(searchRes.rejectedUrlCount, 1);
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
   });
 });

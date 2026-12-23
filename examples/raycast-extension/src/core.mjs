@@ -1,13 +1,14 @@
 /**
  * Zero-dependency Node 22 ESM core for the DOS Legal Raycast Desktop Extension.
  *
- * Implements all 5 Raycast command backends against the canonical DOS Legal REST v1
+ * Implements all 6 Raycast command backends against the canonical DOS Legal REST v1
  * OpenAPI contract (`https://api.dos.ai/v1/law`):
  *   - `search-laws`       -> POST /search
  *   - `search-precedents` -> GET /case-law & GET /case-law/{slug}
  *   - `check-vendor-risk` -> POST /risk/lookup & POST /risk/invoice-check
  *   - `verify-citation`   -> POST /citations/verify
  *   - `lookup-hs-tariff`  -> GET /hs-codes, GET /hs-codes/{code} & POST /hs-codes/calculate
+ *   - `lookup-procedure`  -> GET /procedures & GET /procedures/{codeOrSlug}
  *
  * Security & Compliance Guarantees:
  *   - Strict HTTPS / loopback-only SSRF guard (`redirect: "error"`, blocks private/metadata IPs)
@@ -23,6 +24,27 @@
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const ANLE_OFFICIAL_PREFIX = "https://anle.toaan.gov.vn/";
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+export const PROCEDURE_DRIFT_SEVERITIES = Object.freeze([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+
+export const PROCEDURE_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay dịch vụ hành chính công thay mặt cơ quan nhà nước. Luôn đối chiếu quyết định công bố TTHC hiện hành và nộp hồ sơ trực tiếp tại https://dichvucong.gov.vn/.",
+  en: "Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for informational reference only and do NOT constitute legal or professional advice. Always verify current promulgated procedure decisions and submit filings directly via https://dichvucong.gov.vn/.",
+});
+
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_CODE_BARE_RE = /^[1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4}$/i;
+const PREFIXED_PROCEDURE_CODE_RE =
+  /^(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?)?(?:tthc|th[uủ]\s{1,3}t[uụ]c(?:\s{1,3}h[aà]nh\s{1,3}ch[ií]nh)?|dvcqg)(?:\s{0,2}[:#-])?\s{1,3})([1-3]\.\d{6}(?:\.[A-Z0-9]{2,6}){0,4})$/i;
+const PROCEDURE_SLUG_RE = /^[1-3]-0\d{5}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const MAX_QUERY_CHARS = 1000;
 export const MAX_CLAIM_CHARS = 4000;
@@ -2080,5 +2102,493 @@ export async function lookupHsTariffCommand(prefs, input = {}) {
     as_of: input?.as_of,
     page: input?.page,
     limit: input?.limit,
+  });
+}
+
+/* ============================================================================
+ * Command 6: DVCQG Administrative Procedures (TTHC) Lookup
+ * (`GET /procedures`, `GET /procedures/{codeOrSlug}`)
+ * ============================================================================ */
+
+export function sanitizeDvcqgSourceUrl(raw) {
+  if (
+    typeof raw !== "string" ||
+    raw.length === 0 ||
+    raw.length > 2048 ||
+    /[\u0000-\u001F\u007F\s]/.test(raw)
+  ) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  return parsed.href.startsWith(DVCQG_SOURCE_URL_PREFIX) ? parsed.href : null;
+}
+
+export function isValidDvcqgSourceUrl(raw) {
+  return sanitizeDvcqgSourceUrl(raw) !== null;
+}
+
+export function isValidProcedureLevel(raw) {
+  return typeof raw === "string" && PROCEDURE_LEVEL_SET.has(raw);
+}
+
+export function isValidProcedureCodeOrSlug(raw) {
+  if (typeof raw !== "string" || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+export function isProcedureSlug(raw) {
+  if (typeof raw !== "string") {
+    return false;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length <= 200 && PROCEDURE_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Detects a DVCQG procedure code (e.g. `2.002057`, `1.004628`, `2.002043.H26`, `TTHC 2.002057`),
+ * strictly rejecting 8-digit HS codes, 10-digit MST, 10-3 branch MST, 12-digit CCCD,
+ * ordinary decimals (`3.141592`, `25.400`), and versions (`1.2.3`).
+ */
+export function detectProcedureCode(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (
+    !normalized ||
+    MST_10_RE.test(normalized) ||
+    MST_10_3_RE.test(normalized) ||
+    CCCD_12_RE.test(normalized) ||
+    PREFIXED_TAX_CODE_RE.test(normalized) ||
+    detectHsCode8(normalized) !== null
+  ) {
+    return null;
+  }
+  const prefixed = PREFIXED_PROCEDURE_CODE_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].toUpperCase();
+  }
+  if (PROCEDURE_CODE_BARE_RE.test(normalized)) {
+    return normalized.toUpperCase();
+  }
+  return null;
+}
+
+function procedureDisclaimerLines() {
+  return [
+    "",
+    "---",
+    `> **Disclaimer (EN):** ${PROCEDURE_DISCLAIMERS.en}`,
+    `> **Miễn trừ trách nhiệm (VI):** ${PROCEDURE_DISCLAIMERS.vi}`,
+  ];
+}
+
+export function formatProcedureSummaryItem(item) {
+  const code = String(item?.procedure_code ?? "");
+  const slug = String(item?.slug ?? "");
+  const name = String(item?.name ?? "");
+  const agency = [item?.promulgating_agency_name, item?.executing_agencies]
+    .filter((v) => typeof v === "string" && v.trim())
+    .join(" · ");
+  const hasDriftAlert = item?.has_drift_alert === true;
+  const officialUrl = sanitizeDvcqgSourceUrl(item?.source_url);
+
+  const lines = [
+    `# TTHC ${escapeMarkdownText(code || slug || "Procedure")}`,
+    "",
+    `- **Procedure:** ${escapeMarkdownText(name || "N/A")}`,
+    ...(agency ? [`- **Agency:** ${escapeMarkdownText(agency)}`] : []),
+    `- **Full-Process Online:** \`${Boolean(item?.is_full_process)}\``,
+    `- **Legal-Basis Drift Alert:** \`${hasDriftAlert ? "ALERT" : "none"}\``,
+    ...(officialUrl
+      ? [`- **Official Portal:** [dichvucong.gov.vn](${officialUrl})`]
+      : item?.source_url
+        ? ["- **Official Portal:** _Blocked (non-dichvucong.gov.vn URL)_"]
+        : []),
+    ...procedureDisclaimerLines(),
+  ];
+
+  return {
+    id: String(item?.id ?? code ?? slug),
+    code,
+    slug,
+    title: code || slug,
+    subtitle: name,
+    agency,
+    hasDriftAlert,
+    officialUrl,
+    accessories: [
+      ...(hasDriftAlert ? [{ tag: "DRIFT ALERT" }] : []),
+      ...(item?.is_full_process ? [{ text: "Full-Process Online" }] : []),
+    ],
+    detailMarkdown: lines.join("\n"),
+  };
+}
+
+export function formatProcedureDetailMarkdown(detail) {
+  const code = String(detail?.procedure_code ?? detail?.slug ?? "TTHC");
+  const name = String(detail?.name ?? "");
+  const agency = [detail?.promulgating_agency_name, detail?.executing_agencies]
+    .filter((v) => typeof v === "string" && v.trim())
+    .join(" · ");
+  const officialUrl = sanitizeDvcqgSourceUrl(detail?.source_url);
+  const legalBases = Array.isArray(detail?.legal_bases) ? detail.legal_bases : [];
+  const driftedBases = legalBases.filter(
+    (lb) =>
+      lb &&
+      typeof lb === "object" &&
+      (lb.drift_alert === true ||
+        Boolean(lb.drift_severity) ||
+        lb.is_partially_repealed === true ||
+        lb.effectiveness_status === "expired")
+  );
+  const hasDriftAlert = detail?.has_drift_alert === true || driftedBases.length > 0;
+
+  const lines = [
+    `# TTHC \`${escapeMarkdownText(code)}\` — ${escapeMarkdownText(name)}`,
+    "",
+  ];
+
+  if (hasDriftAlert) {
+    lines.push(
+      "> ⚠️ **LEGAL-BASIS DRIFT ALERT:** One or more cited legal bases are expired, partially repealed, or amended. Verify statutory currency before filing.",
+      ""
+    );
+    for (const lb of driftedBases) {
+      const sev = String(lb.drift_severity ?? lb.effectiveness_status ?? "drift").toUpperCase();
+      lines.push(
+        `- **\`[${sev}]\` \`${lb.doc_number || lb.raw_code || "Doc"}\`** — ${escapeMarkdownText(lb.drift_message || lb.title || "")}`
+      );
+    }
+    lines.push("");
+  }
+
+  if (agency) {
+    lines.push(`- **Agency:** ${escapeMarkdownText(agency)}`);
+  }
+  if (detail?.decision_number) {
+    lines.push(
+      `- **Decision:** \`${escapeMarkdownText(detail.decision_number)}\`${detail.decision_date ? ` (${detail.decision_date})` : ""}`
+    );
+  }
+  if (detail?.as_of_date) {
+    lines.push(`- **As Of:** \`${detail.as_of_date}\``);
+  }
+  lines.push(`- **Full-Process Online:** \`${Boolean(detail?.is_full_process)}\``);
+  if (officialUrl) {
+    lines.push(`- **Official Portal:** [Open on dichvucong.gov.vn](${officialUrl})`);
+  } else if (detail?.source_url) {
+    lines.push("- **Official Portal:** _Blocked (non-dichvucong.gov.vn URL)_");
+  }
+
+  const methods = Array.isArray(detail?.execution_methods) ? detail.execution_methods : [];
+  if (methods.length > 0) {
+    lines.push("", "## Submission Methods & Fees", "");
+    for (const m of methods) {
+      if (!m || typeof m !== "object") continue;
+      const timeStr =
+        m.processing_time != null
+          ? `${m.processing_time} ${m.processing_time_unit ?? ""}`.trim()
+          : "";
+      const feeStr = Array.isArray(m.fees)
+        ? m.fees
+            .map((f) => {
+              if (!f || typeof f !== "object") return "";
+              const val =
+                typeof f.value === "number" && Number.isFinite(f.value)
+                  ? `${Math.round(f.value).toLocaleString("en-US")} ${f.currency_name ?? "VND"}`
+                  : "";
+              return [f.type, val, f.description].filter(Boolean).join(": ");
+            })
+            .filter(Boolean)
+            .join("; ")
+        : "";
+      const parts = [m.submission_method, timeStr, feeStr].filter(Boolean);
+      if (parts.length > 0) {
+        lines.push(`- ${escapeMarkdownText(parts.join(" · "))}`);
+      }
+    }
+  }
+
+  const cases = Array.isArray(detail?.execution_cases) ? detail.execution_cases : [];
+  if (cases.length > 0) {
+    lines.push("", "## Dossier Components", "");
+    for (const ec of cases) {
+      if (!ec || typeof ec !== "object") continue;
+      const comps = Array.isArray(ec.profile_components) ? ec.profile_components : [];
+      for (const c of comps) {
+        if (!c || typeof c !== "object" || !c.name) continue;
+        const req = c.required ? "[Required]" : "[Optional]";
+        lines.push(`- **${req}** ${escapeMarkdownText(c.name)}`);
+      }
+    }
+  }
+
+  const steps = Array.isArray(detail?.execution_steps) ? detail.execution_steps : [];
+  if (steps.length > 0) {
+    lines.push("", "## Execution Steps", "");
+    for (const s of steps) {
+      if (!s || typeof s !== "object") continue;
+      const label = [s.step_order != null ? `Step ${s.step_order}` : "", s.name, s.description]
+        .filter(Boolean)
+        .join(": ");
+      if (label) {
+        lines.push(`- ${escapeMarkdownText(label)}`);
+      }
+    }
+  }
+
+  if (legalBases.length > 0) {
+    lines.push("", "## Legal Bases", "");
+    for (const lb of legalBases) {
+      if (!lb || typeof lb !== "object") continue;
+      const driftTag = lb.drift_alert
+        ? ` **[DRIFT: ${String(lb.drift_severity ?? lb.effectiveness_status ?? "alert").toUpperCase()}]**`
+        : "";
+      const uriPart = lb.doc_uri ? ` (\`${lb.doc_uri}\`)` : "";
+      lines.push(
+        `- **\`${lb.doc_number || lb.raw_code || "Doc"}\`** — ${escapeMarkdownText(lb.title || "")}${uriPart}${driftTag}`
+      );
+    }
+  }
+
+  lines.push(...procedureDisclaimerLines());
+  return lines.join("\n");
+}
+
+export function formatProcedureSearchMarkdown(items, total) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return ["# No matching DVCQG procedures found", ...procedureDisclaimerLines()].join("\n");
+  }
+  const lines = [
+    `# DVCQG Administrative Procedures (Showing ${items.length} of ${total})`,
+    "",
+  ];
+  for (const item of items) {
+    const driftTag = item.hasDriftAlert ? " · **[DRIFT ALERT]**" : "";
+    const urlPart = item.officialUrl ? ` · [dichvucong.gov.vn](${item.officialUrl})` : "";
+    lines.push(
+      `- **\`${escapeMarkdownText(item.code || item.slug)}\`** — ${escapeMarkdownText(item.subtitle || "N/A")}${driftTag}${urlPart}`
+    );
+  }
+  lines.push(...procedureDisclaimerLines());
+  return lines.join("\n");
+}
+
+/**
+ * Searches DVCQG administrative procedures (`GET /v1/law/procedures`).
+ */
+export async function searchProceduresCommand(prefs, input = {}) {
+  const params = new URLSearchParams();
+  if (input?.q !== undefined && input.q !== "") {
+    const trimmedQ = String(input.q).trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+      throw new Error("Procedure search query q must be between 1 and 200 characters.");
+    }
+    params.set("q", trimmedQ);
+  }
+  if (input?.level !== undefined && input.level !== "") {
+    const level = String(input.level).trim().toLowerCase();
+    if (!isValidProcedureLevel(level)) {
+      throw new Error(`Invalid procedure level "${input.level}": expected ministry, province, or ward.`);
+    }
+    params.set("level", level);
+  }
+  if (input?.agency_code !== undefined && input.agency_code !== "") {
+    const agency = String(input.agency_code).trim();
+    if (agency.length < 1 || agency.length > 64) {
+      throw new Error("agency_code must be between 1 and 64 characters.");
+    }
+    params.set("agency_code", agency);
+  }
+  if (input?.category !== undefined && input.category !== "") {
+    const cat = String(input.category).trim();
+    if (cat.length < 1 || cat.length > 200) {
+      throw new Error("category must be between 1 and 200 characters.");
+    }
+    params.set("category", cat);
+  }
+  if (typeof input?.full_process === "boolean") {
+    params.set("full_process", String(input.full_process));
+  }
+  if (typeof input?.page === "number" && Number.isInteger(input.page)) {
+    params.set("page", String(Math.max(1, Math.min(1000, input.page))));
+  }
+  if (typeof input?.page_size === "number" && Number.isInteger(input.page_size)) {
+    params.set("page_size", String(Math.max(1, Math.min(50, input.page_size))));
+  }
+
+  const qs = params.toString();
+  const res = await requestCanonicalJson({
+    baseUrl: prefs?.baseUrl,
+    apiKey: prefs?.dosApiKey,
+    method: "GET",
+    path: qs ? `/procedures?${qs}` : "/procedures",
+    timeoutMs: prefs?.timeoutMs,
+    fetchImpl: prefs?.fetchImpl,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: "search",
+      decision: "HOLD",
+      errorCode: res.errorCode,
+      errorMessage: res.errorMessage,
+      items: [],
+      total: 0,
+      disclaimers: PROCEDURE_DISCLAIMERS,
+      markdown: [
+        "# Procedure Search Unavailable (Fail-Closed)",
+        "",
+        `> **Error (\`${res.errorCode}\`):** ${res.errorMessage}`,
+        ...procedureDisclaimerLines(),
+      ].join("\n"),
+    };
+  }
+
+  const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+  const items = rawItems.map(formatProcedureSummaryItem);
+  const total = Number(res.data?.pagination?.total_items ?? items.length);
+  return {
+    ok: true,
+    mode: "search",
+    decision: "ALLOW",
+    total,
+    items,
+    disclaimers: PROCEDURE_DISCLAIMERS,
+    markdown: formatProcedureSearchMarkdown(items, total),
+  };
+}
+
+/**
+ * Fetches full DVCQG procedure detail, dossier checklist & legal-basis drift alerts
+ * (`GET /v1/law/procedures/{codeOrSlug}`).
+ */
+export async function getProcedureDetailCommand(prefs, rawCodeOrSlug, options = {}) {
+  const normalized =
+    detectProcedureCode(rawCodeOrSlug) ??
+    (typeof rawCodeOrSlug === "string" ? rawCodeOrSlug.trim() : "");
+  if (!isValidProcedureCodeOrSlug(normalized)) {
+    throw new Error(
+      `Invalid procedure codeOrSlug "${String(rawCodeOrSlug ?? "")}": expected a DVCQG code (e.g. 2.002057) or canonical slug.`
+    );
+  }
+  const params = new URLSearchParams();
+  if (options?.as_of_date) {
+    params.set("as_of_date", assertIsoDate(options.as_of_date, "as_of_date"));
+  }
+  const qs = params.toString();
+  const res = await requestCanonicalJson({
+    baseUrl: prefs?.baseUrl,
+    apiKey: prefs?.dosApiKey,
+    method: "GET",
+    path: qs
+      ? `/procedures/${encodeURIComponent(normalized)}?${qs}`
+      : `/procedures/${encodeURIComponent(normalized)}`,
+    timeoutMs: prefs?.timeoutMs,
+    fetchImpl: prefs?.fetchImpl,
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: "detail",
+      decision: "HOLD",
+      errorCode: res.errorCode,
+      errorMessage: res.errorMessage,
+      detail: null,
+      officialUrl: null,
+      hasDriftAlert: false,
+      disclaimers: PROCEDURE_DISCLAIMERS,
+      markdown: [
+        "# Procedure Detail Unavailable (Fail-Closed)",
+        "",
+        `> **Error (\`${res.errorCode}\`):** ${res.errorMessage}`,
+        ...procedureDisclaimerLines(),
+      ].join("\n"),
+    };
+  }
+
+  const officialUrl = sanitizeDvcqgSourceUrl(res.data?.source_url);
+  const legalBases = Array.isArray(res.data?.legal_bases) ? res.data.legal_bases : [];
+  const driftedBases = legalBases.filter(
+    (lb) =>
+      lb &&
+      typeof lb === "object" &&
+      (lb.drift_alert === true ||
+        Boolean(lb.drift_severity) ||
+        lb.is_partially_repealed === true ||
+        lb.effectiveness_status === "expired")
+  );
+  const hasDriftAlert = res.data?.has_drift_alert === true || driftedBases.length > 0;
+
+  return {
+    ok: true,
+    mode: "detail",
+    decision: hasDriftAlert ? "REVIEW" : "ALLOW",
+    detail: res.data,
+    officialUrl,
+    hasDriftAlert,
+    driftCount: driftedBases.length,
+    disclaimers: PROCEDURE_DISCLAIMERS,
+    markdown: formatProcedureDetailMarkdown(res.data),
+  };
+}
+
+/**
+ * Unified `lookup-procedure` command:
+ * - Routes to `GET /procedures/{codeOrSlug}` when `query` / `code_or_slug` is a detected DVCQG code or canonical slug.
+ * - Routes to `GET /procedures` for keyword searches.
+ */
+export async function lookupProcedureCommand(prefs, input = {}) {
+  const rawQuery = String(input?.code_or_slug ?? input?.query ?? "").trim();
+  if (!rawQuery) {
+    throw new Error("lookupProcedureCommand requires a non-empty code_or_slug or query.");
+  }
+
+  const detectedCode = detectProcedureCode(rawQuery);
+  const lower = rawQuery.toLowerCase();
+  if (detectedCode || isProcedureSlug(lower) || typeof input?.code_or_slug === "string") {
+    return getProcedureDetailCommand(prefs, detectedCode ?? rawQuery, {
+      as_of_date: input?.as_of_date,
+    });
+  }
+
+  return searchProceduresCommand(prefs, {
+    q: rawQuery,
+    level: input?.level,
+    agency_code: input?.agency_code,
+    category: input?.category,
+    full_process: input?.full_process,
+    page: input?.page,
+    page_size: input?.page_size,
   });
 }

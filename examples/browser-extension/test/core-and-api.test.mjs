@@ -8,28 +8,36 @@ import {
   DEFAULT_API_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
   HS_TARIFF_REGIMES,
+  PROCEDURE_DISCLAIMERS,
+  PROCEDURE_LEVELS,
   TEMPLATE_LANGUAGES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_SOURCE_TYPES,
   assertAllowedApiBaseUrl,
   classifyRiskGate,
   detectHsCode8,
+  detectProcedureCode,
   detectSelectionIntent,
   formatHsCodeDisplay,
   isAllowedApiBaseUrl,
   isConsolidatedVbhn,
+  isOfficialDvcqgUrl,
   isOfficialPrecedentUrl,
+  isProcedureSlug,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
   isValidDocxDownloadPath,
   isValidHsCode,
   isValidIsoDate,
+  isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
   normalizeHsCodeInput,
   partitionOperativeAndVbhn,
   redactSecrets,
+  sanitizeDvcqgSourceUrl,
   sanitizeOfficialGovDownloadUrl,
+  summarizeProcedureDrift,
 } from "../src/core.mjs";
 import {
   DosLawExtensionApiError,
@@ -1031,6 +1039,166 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
         /sct_rate_pct must be a finite number between 0 and 500/
       );
       await assert.rejects(() => client.getHsCodeDetail("0101234567"), /Invalid hs_code/);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+  });
+
+  test("DVCQG TTHC procedure detection, zero HS/MST/CCCD/decimal false positives, URL allowlist & REST v1 routes", async () => {
+    assert.deepEqual(PROCEDURE_LEVELS, ["ministry", "province", "ward"]);
+    assert.ok(PROCEDURE_DISCLAIMERS.vi.includes("KHÔNG phải tư vấn pháp lý"));
+    assert.ok(PROCEDURE_DISCLAIMERS.en.includes("do NOT constitute legal"));
+
+    // Valid DVCQG procedure codes & prefixed forms
+    assert.equal(detectProcedureCode("2.002057"), "2.002057");
+    assert.equal(detectProcedureCode("1.004628"), "1.004628");
+    assert.equal(detectProcedureCode("2.002043.h26"), "2.002043.H26");
+    assert.equal(detectProcedureCode("TTHC 2.002057"), "2.002057");
+    assert.equal(detectProcedureCode("Mã TTHC: 1.004628"), "1.004628");
+    assert.equal(detectProcedureCode("Mã thủ tục: 2.002043.H26"), "2.002043.H26");
+    assert.equal(isProcedureSlug("2-002043-dang-ky-thanh-lap-cong-ty-co-phan"), true);
+
+    // Zero false positives against HS codes, MST, CCCD, ordinary decimals, and versions
+    for (const nonProc of [
+      "0101.21.00",
+      "8471.30.20",
+      "84713020",
+      "0101234567",
+      "0101234567-001",
+      "001090012345",
+      "1.25",
+      "3.14159",
+      "3.141592",
+      "25.400",
+      "100.000",
+      "1.2.3",
+      "v2.0.14",
+      "proc:1.000123-mau-01",
+    ]) {
+      assert.equal(detectProcedureCode(nonProc), null, `Must NOT detect ${nonProc} as TTHC`);
+    }
+
+    // Selection intent routing keeps template_id, mst, hs_code, and procedure strictly separated
+    assert.equal(detectSelectionIntent("2.002057").intent, "procedure");
+    assert.equal(detectSelectionIntent("1.004628").intent, "procedure");
+    assert.equal(detectSelectionIntent("2-002043-dang-ky-thanh-lap-cong-ty-co-phan").intent, "procedure");
+    assert.equal(detectSelectionIntent("proc:1.000123-mau-01").intent, "template_id");
+    assert.equal(detectSelectionIntent("8471.30.20").intent, "hs_code");
+    assert.equal(detectSelectionIntent("0101234567").intent, "mst");
+    assert.equal(detectSelectionIntent("001090012345").intent, "mst");
+
+    // Strict https://dichvucong.gov.vn/ URL allowlist
+    assert.equal(
+      sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057"
+    );
+    assert.equal(isOfficialDvcqgUrl("http://dichvucong.gov.vn/p/home/dvc.html"), false);
+    assert.equal(isOfficialDvcqgUrl("https://evil.dichvucong.gov.vn/p/home"), false);
+    assert.equal(isOfficialDvcqgUrl("https://dichvucong.gov.vn.evil.com/p/home"), false);
+    assert.equal(isOfficialDvcqgUrl("https://user:pass@dichvucong.gov.vn/p/home"), false);
+    assert.equal(isOfficialDvcqgUrl("https://dichvucong.gov.vn:8443/p/home"), false);
+
+    // Code/slug validator rejects path traversal & control chars
+    assert.equal(isValidProcedureCodeOrSlug("2.002057"), true);
+    assert.equal(isValidProcedureCodeOrSlug("../etc/passwd"), false);
+    assert.equal(isValidProcedureCodeOrSlug("2.002057/../../x"), false);
+
+    const driftSummary = summarizeProcedureDrift({
+      has_drift_alert: true,
+      legal_bases: [
+        { doc_number: "01/2021/NĐ-CP", drift_alert: true, drift_severity: "expired", effectiveness_status: "expired" },
+        { doc_number: "59/2020/QH14", drift_alert: false, effectiveness_status: "effective" },
+      ],
+    });
+    assert.equal(driftSummary.hasDriftAlert, true);
+    assert.equal(driftSummary.driftedBases.length, 1);
+    assert.equal(driftSummary.highestSeverity, "expired");
+
+    const srv = http.createServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("X-Request-Id", "req-tthc-1");
+      if (req.method === "GET" && u.pathname === "/v1/law/procedures") {
+        return res.end(
+          JSON.stringify({
+            items: [
+              {
+                procedure_code: "2.002057",
+                slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+                name: "Đăng ký thành lập doanh nghiệp",
+                promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+                is_full_process: true,
+                has_drift_alert: true,
+                source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+              },
+              {
+                procedure_code: "1.004628",
+                slug: "1-004628-cap-giay-phep",
+                name: "Cấp giấy phép kinh doanh",
+                source_url: "https://evil.example.com/phish",
+              },
+            ],
+            pagination: { page: 1, page_size: 10, total_items: 2, total_pages: 1 },
+          })
+        );
+      }
+      if (req.method === "GET" && u.pathname === "/v1/law/procedures/2.002057") {
+        return res.end(
+          JSON.stringify({
+            procedure_code: "2.002057",
+            slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+            is_full_process: true,
+            has_drift_alert: true,
+            as_of_date: u.searchParams.get("as_of_date") || "2026-12-23",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+            legal_bases: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
+                doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                effectiveness_status: "expired",
+                drift_alert: true,
+                drift_severity: "expired",
+                drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+              },
+            ],
+            execution_methods: [],
+            execution_steps: [],
+            execution_cases: [],
+          })
+        );
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Not found" } }));
+    });
+
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const client = createDosLawExtensionClient({
+        baseUrl: `http://127.0.0.1:${srv.address().port}/v1/law`,
+        apiKey: "dos_sk_tthc_ext_test_key",
+      });
+
+      const searchRes = await client.searchProcedures({
+        q: "đăng ký doanh nghiệp",
+        level: "province",
+        fullProcess: true,
+        pageSize: 10,
+      });
+      assert.equal(searchRes.items.length, 2);
+      assert.equal(searchRes.items[0].source_url_valid, true);
+      assert.equal(searchRes.items[1].source_url_valid, false);
+      assert.equal(searchRes.items[1].sanitized_source_url, null);
+
+      const detailRes = await client.getProcedureDetail("2.002057", { asOfDate: "2026-12-23" });
+      assert.equal(detailRes.procedure_code, "2.002057");
+      assert.equal(detailRes.has_drift_alert, true);
+      assert.equal(detailRes.source_url_valid, true);
+
+      await assert.rejects(() => client.getProcedureDetail("../bad"), /Invalid procedure codeOrSlug/);
+      await assert.rejects(() => client.searchProcedures({ level: "invalid" }), /Invalid level/);
     } finally {
       await new Promise((r) => srv.close(r));
     }

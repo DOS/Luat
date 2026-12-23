@@ -8,21 +8,27 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  PROCEDURE_DISCLAIMERS,
   assertAllowedBaseUrl,
   calculateHsTariffCommand,
   checkVendorRiskCommand,
   classifyVendorRisk,
   detectHsCode8,
+  detectProcedureCode,
   getHsCodeDetailCommand,
   getPrecedentDetailCommand,
+  getProcedureDetailCommand,
   isAllowedBaseUrl,
   isOfficialAnLeUrl,
+  isValidDvcqgSourceUrl,
   lookupHsTariffCommand,
+  lookupProcedureCommand,
   parsePlainPositiveNumber,
   redactSecrets,
   searchHsCodesCommand,
   searchLawsCommand,
   searchPrecedentsCommand,
+  searchProceduresCommand,
   validateVietnameseTaxCode,
   verifyCitationCommand,
 } from "../src/core.mjs";
@@ -453,6 +459,68 @@ before(async () => {
       });
     }
 
+    // 5. GET /v1/law/procedures
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/procedures") {
+      if (reqUrl.searchParams.get("q") === "trigger-500") {
+        return json(500, {
+          code: "UPSTREAM_ERROR",
+          message: `TTHC lookup failed for Bearer ${TEST_API_KEY}`,
+        });
+      }
+      return json(200, {
+        items: [
+          {
+            procedure_code: "2.002057",
+            slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+            is_full_process: true,
+            has_drift_alert: true,
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+          },
+          {
+            procedure_code: "1.004628",
+            slug: "1-004628-spoofed-url",
+            name: "Thủ tục có URL giả mạo",
+            source_url: "https://evil.dichvucong.gov.vn/phish",
+          },
+        ],
+        pagination: { page: 1, page_size: 10, total_items: 2, total_pages: 1 },
+      });
+    }
+
+    // 6. GET /v1/law/procedures/{codeOrSlug}
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/procedures/2.002057") {
+      return json(200, {
+        procedure_code: "2.002057",
+        slug: "2-002057-dang-ky-thanh-lap-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp",
+        promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+        is_full_process: true,
+        has_drift_alert: true,
+        as_of_date: reqUrl.searchParams.get("as_of_date") || "2026-12-23",
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+        execution_methods: [
+          { submission_method: "Trực tuyến", processing_time: 3, processing_time_unit: "ngày", fees: [] },
+        ],
+        execution_cases: [
+          { name: "Hồ sơ chuẩn", profile_components: [{ name: "Giấy đề nghị", required: true }] },
+        ],
+        execution_steps: [{ step_order: 1, name: "Nộp hồ sơ", description: "Nộp trực tuyến qua DVCQG" }],
+        legal_bases: [
+          {
+            doc_number: "01/2021/NĐ-CP",
+            title: "Nghị định 01/2021/NĐ-CP",
+            doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            effectiveness_status: "expired",
+            drift_alert: true,
+            drift_severity: "expired",
+            drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+          },
+        ],
+      });
+    }
+
     // 5. GET /v1/law/hs-codes
     if (req.method === "GET" && reqUrl.pathname === "/v1/law/hs-codes") {
       if (reqUrl.searchParams.get("q") === "trigger-500") {
@@ -558,11 +626,11 @@ after(async () => {
 });
 
 describe("Raycast Extension Manifest (package.json)", () => {
-  it("declares all 5 canonical commands, password preference, default baseUrl, and zero runtime deps", () => {
+  it("declares all 6 canonical commands, password preference, default baseUrl, and zero runtime deps", () => {
     const manifest = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
     assert.deepEqual(
       manifest.commands.map((c) => c.name),
-      ["search-laws", "search-precedents", "check-vendor-risk", "verify-citation", "lookup-hs-tariff"]
+      ["search-laws", "search-precedents", "check-vendor-risk", "verify-citation", "lookup-hs-tariff", "lookup-procedure"]
     );
     const apiKeyPref = manifest.preferences.find((p) => p.name === "dosApiKey");
     assert.equal(apiKeyPref.type, "password");
@@ -1011,5 +1079,82 @@ describe("Command 5: lookup-hs-tariff (GET /hs-codes, GET /hs-codes/{code}, POST
       "84713020"
     );
     assert.equal(detailDirect.ok, true);
+  });
+});
+
+describe("Command 6: lookup-procedure (GET /procedures & GET /procedures/{codeOrSlug})", () => {
+  it("detects DVCQG procedure codes without false positives on HS, MST, CCCD, decimals, or versions", () => {
+    assert.equal(detectProcedureCode("2.002057"), "2.002057");
+    assert.equal(detectProcedureCode("1.004628"), "1.004628");
+    assert.equal(detectProcedureCode("Mã TTHC: 2.002043.h26"), "2.002043.H26");
+    for (const nonProc of [
+      "0101.21.00",
+      "8471.30.20",
+      "84713020",
+      "0101234567",
+      "0101234567-001",
+      "001090012345",
+      "3.14159",
+      "3.141592",
+      "25.400",
+      "1.2.3",
+    ]) {
+      assert.equal(detectProcedureCode(nonProc), null, `Must NOT detect ${nonProc} as TTHC`);
+    }
+    assert.equal(isValidDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc.html"), true);
+    assert.equal(isValidDvcqgSourceUrl("http://dichvucong.gov.vn/p/home/dvc.html"), false);
+    assert.equal(isValidDvcqgSourceUrl("https://evil.dichvucong.gov.vn/phish"), false);
+  });
+
+  it("auto-routes search and detail with drift alerts, dichvucong.gov.vn URL filtering & bilingual disclaimers", async () => {
+    const searchRes = await lookupProcedureCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "đăng ký doanh nghiệp", level: "province" }
+    );
+    assert.equal(searchRes.ok, true);
+    assert.equal(searchRes.mode, "search");
+    assert.equal(searchRes.items.length, 2);
+    assert.ok(searchRes.items[0].officialUrl.startsWith("https://dichvucong.gov.vn/"));
+    assert.equal(searchRes.items[1].officialUrl, null);
+    assert.equal(searchRes.markdown.includes("evil.dichvucong.gov.vn"), false);
+    assert.ok(searchRes.markdown.includes(PROCEDURE_DISCLAIMERS.en));
+    assert.ok(searchRes.markdown.includes(PROCEDURE_DISCLAIMERS.vi));
+
+    const detailRes = await lookupProcedureCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "2.002057", as_of_date: "2026-12-23" }
+    );
+    assert.equal(detailRes.ok, true);
+    assert.equal(detailRes.mode, "detail");
+    assert.equal(detailRes.decision, "REVIEW");
+    assert.equal(detailRes.hasDriftAlert, true);
+    assert.equal(detailRes.driftCount, 1);
+    assert.ok(detailRes.officialUrl.startsWith("https://dichvucong.gov.vn/"));
+    assert.ok(detailRes.markdown.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(detailRes.markdown.includes("01/2021/NĐ-CP"));
+    assert.ok(detailRes.markdown.includes(PROCEDURE_DISCLAIMERS.en));
+    assert.ok(detailRes.markdown.includes(PROCEDURE_DISCLAIMERS.vi));
+
+    // Direct helper rejects path traversal
+    await assert.rejects(
+      () => getProcedureDetailCommand({ dosApiKey: TEST_API_KEY, baseUrl }, "../etc/passwd"),
+      /Invalid procedure codeOrSlug/
+    );
+    await assert.rejects(
+      () => searchProceduresCommand({ dosApiKey: TEST_API_KEY, baseUrl }, { level: "invalid" }),
+      /Invalid procedure level/
+    );
+  });
+
+  it("fails closed with secret redaction on non-2xx /procedures error", async () => {
+    const res = await lookupProcedureCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "trigger-500" }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.decision, "HOLD");
+    assert.equal(res.errorMessage.includes(TEST_API_KEY), false);
+    assert.equal(res.markdown.includes(TEST_API_KEY), false);
+    assert.ok(res.markdown.includes(PROCEDURE_DISCLAIMERS.en));
   });
 });

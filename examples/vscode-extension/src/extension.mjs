@@ -8,16 +8,23 @@
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  PROCEDURE_DISCLAIMERS,
   createDosLawClient,
   detectHsCode8,
+  detectProcedureCode,
   extractCanonicalUris,
   extractHsCodes,
+  extractProcedureCodes,
   formatHsCodeDisplay,
   isConsolidatedLegalDocRef,
+  isProcedureSlug,
+  isValidDvcqgSourceUrl,
   isValidPrecedentSourceUrl,
+  isValidProcedureCodeOrSlug,
   normalizeHsCodeInput,
   partitionEvidencePack,
   redactSecrets,
+  sanitizeDvcqgSourceUrl,
   todayIsoDate,
   validateBaseUrl,
   validateCanonicalUri,
@@ -268,6 +275,77 @@ export function formatHsHoverMarkdown(hsInfo, detail = null) {
   }
 
   lines.push("", `_${HS_TARIFF_DISCLAIMERS.en}_`, `_${HS_TARIFF_DISCLAIMERS.vi}_`);
+  return lines.join("\n");
+}
+
+/**
+ * Formats a DVCQG Administrative Procedure (TTHC) hover card as Markdown,
+ * including legal-basis drift alerts, strict `https://dichvucong.gov.vn/` URL allowlisting,
+ * and bilingual EN/VI non-legal/non-professional-advice disclaimers.
+ */
+export function formatProcedureHoverMarkdown(procInfo, detail = null) {
+  const code = procInfo.code || detail?.procedure_code || "TTHC";
+  const lines = [`**DOS.AI DVCQG Procedure (TTHC)**: \`${code}\``];
+
+  if (!detail) {
+    lines.push(
+      "",
+      "_Run any DOS Law command to store your API key in VS Code SecretStorage for live DVCQG dossier checklists and legal-basis drift alerts._",
+      "",
+      `_${PROCEDURE_DISCLAIMERS.en}_`,
+      `_${PROCEDURE_DISCLAIMERS.vi}_`
+    );
+    return lines.join("\n");
+  }
+
+  if (detail.name) {
+    lines.push("", `**Procedure:** ${detail.name}`);
+  }
+  const agency = [detail.promulgating_agency_name, detail.executing_agencies]
+    .filter((v) => typeof v === "string" && v.trim())
+    .join(" · ");
+  if (agency) {
+    lines.push(`- **Agency:** ${agency}`);
+  }
+  if (detail.is_full_process === true) {
+    lines.push("- **Online Delivery:** Full-process online (Trực tuyến toàn trình)");
+  }
+
+  const legalBases = Array.isArray(detail.legal_bases) ? detail.legal_bases : [];
+  const driftedBases = legalBases.filter(
+    (lb) =>
+      lb &&
+      typeof lb === "object" &&
+      (lb.drift_alert === true ||
+        Boolean(lb.drift_severity) ||
+        lb.is_partially_repealed === true ||
+        lb.effectiveness_status === "expired")
+  );
+  if (detail.has_drift_alert === true || driftedBases.length > 0) {
+    lines.push("", "⚠️ **LEGAL-BASIS DRIFT ALERT:**");
+    for (const lb of driftedBases.slice(0, 5)) {
+      const sev = String(lb.drift_severity ?? lb.effectiveness_status ?? "drift").toUpperCase();
+      const msg = lb.drift_message ? ` — ${lb.drift_message}` : "";
+      lines.push(`- \`[${sev}]\` \`${lb.doc_number || lb.raw_code || "Doc"}\`${msg}`);
+    }
+  }
+
+  const cases = Array.isArray(detail.execution_cases) ? detail.execution_cases : [];
+  const componentCount = cases.reduce(
+    (sum, ec) => sum + (Array.isArray(ec?.profile_components) ? ec.profile_components.length : 0),
+    0
+  );
+  const stepsCount = Array.isArray(detail.execution_steps) ? detail.execution_steps.length : 0;
+  if (componentCount > 0 || stepsCount > 0) {
+    lines.push(`- **Dossier & Steps:** ${componentCount} component(s) · ${stepsCount} step(s)`);
+  }
+
+  const safeUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+  if (safeUrl) {
+    lines.push(`- **Official Portal:** [dichvucong.gov.vn](${safeUrl})`);
+  }
+
+  lines.push("", `_${PROCEDURE_DISCLAIMERS.en}_`, `_${PROCEDURE_DISCLAIMERS.vi}_`);
   return lines.join("\n");
 }
 
@@ -979,12 +1057,164 @@ export async function activate(context, vscodeApi = null, options = {}) {
     }
   );
 
+  // Command 6: dosLaw.lookupProcedure
+  const lookupProcedureCmd = api.commands.registerCommand(
+    "dosLaw.lookupProcedure",
+    async (arg = {}) => {
+      let apiKey = "";
+      try {
+        const editor = api.window.activeTextEditor;
+        let rawInput =
+          (typeof arg?.codeOrSlug === "string" && arg.codeOrSlug.trim()) ||
+          (typeof arg?.procedureCode === "string" && arg.procedureCode.trim()) ||
+          (typeof arg?.query === "string" && arg.query.trim()) ||
+          "";
+
+        if (!rawInput && editor) {
+          const selText = editor.document.getText(editor.selection).trim();
+          const detectedCode = detectProcedureCode(selText);
+          if (detectedCode) {
+            rawInput = detectedCode;
+          } else if (isProcedureSlug(selText.toLowerCase())) {
+            rawInput = selText.toLowerCase();
+          } else {
+            const inlineCodes = extractProcedureCodes(selText);
+            if (inlineCodes.length > 0) {
+              rawInput = inlineCodes[0].code;
+            } else if (selText.length <= 200) {
+              rawInput = selText;
+            }
+          }
+        }
+
+        if (!rawInput) {
+          rawInput =
+            (
+              await api.window.showInputBox({
+                prompt: "Enter DVCQG Procedure Code (e.g. 2.002057, 1.004628) or TTHC keyword",
+                placeHolder: "2.002057 or đăng ký doanh nghiệp",
+              })
+            )?.trim() ?? "";
+        }
+        if (!rawInput) return null;
+
+        apiKey = await resolveApiKey(context, api, { promptIfMissing: true });
+        if (!apiKey) {
+          api.window.showWarningMessage(
+            "DOS Law: API key is required (stored in VS Code SecretStorage)."
+          );
+          return null;
+        }
+
+        const client = buildClient(apiKey);
+        const asOfDate = arg?.asOfDate ?? arg?.as_of_date;
+        const detectedCode = detectProcedureCode(rawInput);
+        const lowerInput = rawInput.toLowerCase();
+        const detailTarget =
+          detectedCode ??
+          (isProcedureSlug(lowerInput) ? lowerInput : null) ??
+          (typeof arg?.codeOrSlug === "string" && isValidProcedureCodeOrSlug(arg.codeOrSlug)
+            ? arg.codeOrSlug.trim()
+            : null);
+
+        if (detailTarget) {
+          const detail = await client.getProcedureDetail(detailTarget, { asOfDate });
+          const legalBases = Array.isArray(detail.legal_bases) ? detail.legal_bases : [];
+          const driftedBases = legalBases.filter(
+            (lb) =>
+              lb &&
+              typeof lb === "object" &&
+              (lb.drift_alert === true ||
+                Boolean(lb.drift_severity) ||
+                lb.is_partially_repealed === true ||
+                lb.effectiveness_status === "expired")
+          );
+          const hasDriftAlert = detail.has_drift_alert === true || driftedBases.length > 0;
+          const verifiedUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+
+          logSafe(
+            `[lookupProcedure:detail] code=${detail.procedure_code} name="${detail.name ?? ""}" drift=${hasDriftAlert} bases=${legalBases.length}${verifiedUrl ? ` url=${verifiedUrl}` : " url=[BLOCKED_NON_DVCQG]"}`,
+            apiKey
+          );
+          for (const lb of driftedBases) {
+            logSafe(
+              `  [DRIFT:${String(lb.drift_severity ?? lb.effectiveness_status ?? "alert").toUpperCase()}] ${lb.doc_number ?? lb.raw_code ?? "Doc"} — ${lb.drift_message ?? lb.title ?? ""}`,
+              apiKey
+            );
+          }
+          logSafe(`  ${PROCEDURE_DISCLAIMERS.en}`, apiKey);
+          logSafe(`  ${PROCEDURE_DISCLAIMERS.vi}`, apiKey);
+
+          if (hasDriftAlert) {
+            api.window.showWarningMessage(
+              `DOS Law TTHC ${detail.procedure_code}: ${detail.name ?? "Loaded"} — LEGAL-BASIS DRIFT ALERT (${driftedBases.length} affected basis)`
+            );
+          } else {
+            api.window.showInformationMessage(
+              `DOS Law TTHC ${detail.procedure_code}: ${detail.name ?? "Loaded"}`
+            );
+          }
+          return {
+            mode: "detail",
+            detail,
+            hasDriftAlert,
+            driftedBases,
+            verifiedUrl,
+            disclaimers: PROCEDURE_DISCLAIMERS,
+          };
+        }
+
+        const searchResult = await client.searchProcedures({
+          q: rawInput,
+          level: arg?.level,
+          agencyCode: arg?.agencyCode ?? arg?.agency_code,
+          category: arg?.category,
+          fullProcess: arg?.fullProcess ?? arg?.full_process,
+          page: arg?.page,
+          pageSize: arg?.pageSize ?? arg?.page_size ?? 10,
+        });
+        const items = Array.isArray(searchResult?.items) ? searchResult.items : [];
+        const validUrlItems = items.filter((item) => isValidDvcqgSourceUrl(item.source_url));
+        const rejectedUrlCount = items.length - validUrlItems.length;
+
+        logSafe(
+          `[lookupProcedure:search] q="${rawInput}" matches=${items.length} valid_dvcqg_urls=${validUrlItems.length} rejected_urls=${rejectedUrlCount}`,
+          apiKey
+        );
+        for (const item of items) {
+          const safeUrl = sanitizeDvcqgSourceUrl(item.source_url);
+          const driftFlag = item.has_drift_alert ? " [DRIFT ALERT]" : "";
+          logSafe(
+            `  ${item.procedure_code} — ${item.name ?? ""}${driftFlag}${safeUrl ? ` (${safeUrl})` : ""}`,
+            apiKey
+          );
+        }
+        logSafe(`  ${PROCEDURE_DISCLAIMERS.en}`, apiKey);
+        logSafe(`  ${PROCEDURE_DISCLAIMERS.vi}`, apiKey);
+        api.window.showInformationMessage(
+          `DOS Law TTHC Search: Found ${items.length} matching procedure(s).`
+        );
+        return {
+          mode: "search",
+          searchResult,
+          validUrlItems,
+          rejectedUrlCount,
+          disclaimers: PROCEDURE_DISCLAIMERS,
+        };
+      } catch (err) {
+        await handleCommandError("lookupProcedure", err, apiKey);
+        return null;
+      }
+    }
+  );
+
   context.subscriptions.push(
     searchLawsCmd,
     searchPrecedentsCmd,
     verifySelectionCmd,
     checkEffectivenessCmd,
-    lookupHsTariffCmd
+    lookupHsTariffCmd,
+    lookupProcedureCmd
   );
 
   // Canonical ELI/AKN URI & 8-digit Vietnam HS Code HoverProvider
@@ -1006,7 +1236,61 @@ export async function activate(context, vscodeApi = null, options = {}) {
           (occ) => position.character >= occ.character && position.character <= occ.endCharacter
         );
         if (!hsHit) {
-          return null;
+          // Fallback: check for DVCQG Administrative Procedure Code (TTHC) at cursor position
+          const procMatches = extractProcedureCodes(lineText);
+          const procHit = procMatches.find(
+            (occ) => position.character >= occ.character && position.character <= occ.endCharacter
+          );
+          if (!procHit) {
+            return null;
+          }
+          const procRange = makeRange(
+            api,
+            position.line,
+            procHit.character,
+            position.line,
+            procHit.endCharacter
+          );
+          const apiKey = await resolveApiKey(context, api, { promptIfMissing: false });
+          if (!apiKey) {
+            const md = new api.MarkdownString(formatProcedureHoverMarkdown(procHit, null));
+            return new api.Hover(md, procRange);
+          }
+          let client;
+          try {
+            client = buildClient(apiKey);
+          } catch (err) {
+            const safe = redactSecrets(err?.message || String(err), [apiKey]);
+            const md = new api.MarkdownString(
+              `${formatProcedureHoverMarkdown(procHit, null)}\n\n⚠️ Live TTHC lookup unavailable: ${safe}`
+            );
+            return new api.Hover(md, procRange);
+          }
+          const asOfDate = todayIsoDate();
+          const cacheKey = `proc|${client.baseUrl}|${procHit.code}@${asOfDate}`;
+          let detail = hoverCache.get(cacheKey);
+          if (!detail) {
+            try {
+              detail = await client.getProcedureDetail(procHit.code, { asOfDate });
+              if (hoverCache.size >= MAX_HOVER_CACHE_ENTRIES) {
+                const firstKey = hoverCache.keys().next().value;
+                hoverCache.delete(firstKey);
+              }
+              hoverCache.set(cacheKey, detail);
+            } catch (err) {
+              if (err?.status === 401) {
+                hoverCache.clear();
+                await clearStoredApiKey(context);
+              }
+              const safe = redactSecrets(err?.message || String(err), [apiKey]);
+              const md = new api.MarkdownString(
+                `${formatProcedureHoverMarkdown(procHit, null)}\n\n⚠️ Live TTHC lookup failed: ${safe}`
+              );
+              return new api.Hover(md, procRange);
+            }
+          }
+          const md = new api.MarkdownString(formatProcedureHoverMarkdown(procHit, detail));
+          return new api.Hover(md, procRange);
         }
         const hsRange = makeRange(
           api,

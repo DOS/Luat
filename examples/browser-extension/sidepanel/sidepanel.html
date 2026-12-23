@@ -86,6 +86,16 @@
         data-tab="hs"
         data-i18n="tabHs"
       >Mã HS &amp; Thuế FTA</button>
+      <button
+        id="tab-procedure"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-procedure"
+        data-tab="procedure"
+        data-i18n="tabProcedure"
+      >Thủ tục TTHC</button>
     </nav>
 
     <main class="main-content">
@@ -291,6 +301,46 @@
             >
           </div>
           <button type="submit" class="primary-btn" data-i18n="submitHs">Tra cứu Mã HS &amp; Thuế FTA</button>
+        </form>
+      </section>
+
+      <!-- Tab 6: DVCQG Administrative Procedures (TTHC) -->
+      <section
+        id="panel-procedure"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-procedure"
+        data-panel="procedure"
+        hidden
+      >
+        <form id="form-procedure" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-procedure-query" data-i18n="procedureQueryLabel">Mã thủ tục DVCQG hoặc từ khóa TTHC</label>
+            <input
+              id="input-procedure-query"
+              name="query"
+              type="search"
+              required
+              data-i18n-placeholder="procedureQueryPlaceholder"
+              placeholder="Ví dụ: 2.002057, 1.004628 hoặc đăng ký doanh nghiệp"
+            >
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="select-procedure-level" data-i18n="procedureLevelLabel">Cấp thực hiện</label>
+              <select id="select-procedure-level" name="level">
+                <option value="" data-i18n="procedureLevelAll">Tất cả cấp</option>
+                <option value="ministry" data-i18n="procedureLevelMinistry">Cấp Bộ</option>
+                <option value="province" data-i18n="procedureLevelProvince">Cấp Tỉnh</option>
+                <option value="ward" data-i18n="procedureLevelWard">Cấp Xã/Phường</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="input-procedure-date" data-i18n="asOfDateLabel">Ngày hiệu lực</label>
+              <input id="input-procedure-date" name="asOfDate" type="date">
+            </div>
+          </div>
+          <button type="submit" class="primary-btn" data-i18n="submitProcedure">Tra cứu Thủ tục hành chính (TTHC)</button>
         </form>
       </section>
 

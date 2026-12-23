@@ -2,7 +2,7 @@
  * Zero-dependency REST v1 API client for the DOS Legal Chrome/Edge Manifest V3
  * Browser Extension Starter (`examples/browser-extension/`).
  *
- * Covers all 13 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
+ * Covers all 15 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
  * - POST /v1/law/search
  * - POST /v1/law/citations/verify
  * - POST /v1/law/effectiveness
@@ -16,6 +16,8 @@
  * - GET  /v1/law/hs-codes
  * - GET  /v1/law/hs-codes/{code}
  * - POST /v1/law/hs-codes/calculate
+ * - GET  /v1/law/procedures
+ * - GET  /v1/law/procedures/{codeOrSlug}
  *
  * @license Apache-2.0
  */
@@ -34,10 +36,13 @@ import {
   isValidHsTariffCurrency,
   isValidHsTariffRegime,
   isValidIsoDate,
+  isValidProcedureCodeOrSlug,
+  isValidProcedureLevel,
   isValidTaxCode,
   isValidTemplateId,
   normalizeHsCodeInput,
   redactSecrets,
+  sanitizeDvcqgSourceUrl,
   sanitizeOfficialGovDownloadUrl,
 } from "./core.mjs";
 
@@ -995,6 +1000,126 @@ export function createDosLawExtensionClient({
       }
 
       return requestJson("POST", "/hs-codes/calculate", { body: payload });
+    },
+
+    /**
+     * 14. GET /v1/law/procedures
+     */
+    async searchProcedures(params = {}) {
+      const query = {};
+      if (params.q !== undefined && params.q !== null && params.q !== "") {
+        if (typeof params.q !== "string") {
+          throw new Error("q must be a non-empty string (1..200 chars).");
+        }
+        const trimmedQ = params.q.trim();
+        if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+          throw new Error("q must be between 1 and 200 non-whitespace characters.");
+        }
+        query.q = trimmedQ;
+      }
+
+      if (params.level !== undefined && params.level !== null && params.level !== "") {
+        const level = String(params.level).trim().toLowerCase();
+        if (!isValidProcedureLevel(level)) {
+          throw new Error(`Invalid level "${params.level}": expected ministry, province, or ward.`);
+        }
+        query.level = level;
+      }
+
+      const agencyCode = params.agencyCode ?? params.agency_code;
+      if (agencyCode !== undefined && agencyCode !== null && agencyCode !== "") {
+        if (typeof agencyCode !== "string") {
+          throw new Error("agency_code must be a non-empty string (1..64 chars).");
+        }
+        const trimmedAgency = agencyCode.trim();
+        if (trimmedAgency.length < 1 || trimmedAgency.length > 64) {
+          throw new Error("agency_code must be between 1 and 64 non-whitespace characters.");
+        }
+        query.agency_code = trimmedAgency;
+      }
+
+      if (params.category !== undefined && params.category !== null && params.category !== "") {
+        if (typeof params.category !== "string") {
+          throw new Error("category must be a non-empty string (1..200 chars).");
+        }
+        const trimmedCategory = params.category.trim();
+        if (trimmedCategory.length < 1 || trimmedCategory.length > 200) {
+          throw new Error("category must be between 1 and 200 non-whitespace characters.");
+        }
+        query.category = trimmedCategory;
+      }
+
+      const fullProcess = params.fullProcess ?? params.full_process;
+      if (fullProcess !== undefined && fullProcess !== null && fullProcess !== "") {
+        if (typeof fullProcess !== "boolean") {
+          throw new Error("full_process must be a boolean.");
+        }
+        query.full_process = fullProcess;
+      }
+
+      if (params.page !== undefined && params.page !== null) {
+        if (!Number.isInteger(params.page) || params.page < 1 || params.page > 1000) {
+          throw new Error("page must be an integer between 1 and 1000.");
+        }
+        query.page = params.page;
+      }
+
+      const pageSize = params.pageSize ?? params.page_size;
+      if (pageSize !== undefined && pageSize !== null) {
+        if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50) {
+          throw new Error("page_size must be an integer between 1 and 50.");
+        }
+        query.page_size = pageSize;
+      }
+
+      const data = await requestJson("GET", "/procedures", { query });
+      if (Array.isArray(data.items)) {
+        return {
+          ...data,
+          items: data.items.map((item) => {
+            const sanitized = sanitizeDvcqgSourceUrl(item?.source_url);
+            return {
+              ...item,
+              sanitized_source_url: sanitized,
+              source_url_valid: sanitized !== null,
+            };
+          }),
+        };
+      }
+      return data;
+    },
+
+    /**
+     * 15. GET /v1/law/procedures/{codeOrSlug}
+     */
+    async getProcedureDetail(codeOrSlug, params = {}) {
+      const normalized = typeof codeOrSlug === "string" ? codeOrSlug.trim() : "";
+      if (!isValidProcedureCodeOrSlug(normalized)) {
+        throw new Error(
+          `Invalid procedure codeOrSlug "${normalized}": expected 1..200 ASCII alphanumeric/dot/underscore/hyphen chars (no '..' or slashes).`
+        );
+      }
+
+      const query = {};
+      const asOfDate = params?.asOfDate ?? params?.as_of_date;
+      if (asOfDate !== undefined && asOfDate !== null && asOfDate !== "") {
+        if (!isValidIsoDate(asOfDate)) {
+          throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of_date = asOfDate;
+      }
+
+      const data = await requestJson(
+        "GET",
+        `/procedures/${encodeURIComponent(normalized)}`,
+        { query }
+      );
+      const sanitized = sanitizeDvcqgSourceUrl(data?.source_url);
+      return {
+        ...data,
+        sanitized_source_url: sanitized,
+        source_url_valid: sanitized !== null,
+      };
     },
   };
 }

@@ -10,12 +10,37 @@
  * - GET  /v1/law/hs-codes
  * - GET  /v1/law/hs-codes/{code}
  * - POST /v1/law/hs-codes/calculate
+ * - GET  /v1/law/procedures
+ * - GET  /v1/law/procedures/{codeOrSlug}
  */
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 export const ALLOWED_HTTPS_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
 export const PRECEDENT_URL_PREFIX = "https://anle.toaan.gov.vn/";
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const DEFAULT_TIMEOUT_MS = 15_000;
+
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+export const PROCEDURE_DRIFT_SEVERITIES = Object.freeze([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+
+export const PROCEDURE_DISCLAIMERS = Object.freeze({
+  vi: "Lưu ý miễn trừ trách nhiệm: Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay dịch vụ hành chính công thay mặt cơ quan nhà nước. Luôn đối chiếu quyết định công bố TTHC hiện hành tại https://dichvucong.gov.vn/.",
+  en: "Disclaimer: Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for informational reference only and do NOT constitute legal or professional advice. Always verify current promulgated procedure decisions on https://dichvucong.gov.vn/.",
+});
+
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_CODE_BARE_RE = /^[1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4}$/i;
+const PREFIXED_PROCEDURE_CODE_RE =
+  /^(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?)?(?:tthc|th[uủ]\s{1,3}t[uụ]c(?:\s{1,3}h[aà]nh\s{1,3}ch[ií]nh)?|dvcqg)(?:\s{0,2}[:#-])?\s{1,3})([1-3]\.\d{6}(?:\.[A-Z0-9]{2,6}){0,4})$/i;
+const PROCEDURE_CODE_INLINE_RE =
+  /(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?)?(?:tthc|th[uủ]\s{1,3}t[uụ]c(?:\s{1,3}h[aà]nh\s{1,3}ch[ií]nh)?|dvcqg)(?:\s{0,2}[:#-])?\s{1,3})?([1-3]\.\d{6}(?:\.[A-Z0-9]{2,6}){0,4})/gi;
+const PROCEDURE_SLUG_RE = /^[1-3]-0\d{5}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const HS_TARIFF_REGIMES = Object.freeze([
   "MFN",
@@ -213,6 +238,168 @@ export function isValidPrecedentSourceUrl(raw) {
     (parsed.port === "" || parsed.port === "443") &&
     parsed.pathname.startsWith("/")
   );
+}
+
+/**
+ * Validates that a DVCQG procedure source URL belongs strictly to `https://dichvucong.gov.vn/`.
+ */
+export function sanitizeDvcqgSourceUrl(raw) {
+  if (
+    typeof raw !== "string" ||
+    raw.length === 0 ||
+    raw.length > 2048 ||
+    /[\u0000-\u001F\u007F\s]/.test(raw)
+  ) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  return parsed.href.startsWith(DVCQG_SOURCE_URL_PREFIX) ? parsed.href : null;
+}
+
+export function isValidDvcqgSourceUrl(raw) {
+  return sanitizeDvcqgSourceUrl(raw) !== null;
+}
+
+export function isValidProcedureLevel(raw) {
+  return typeof raw === "string" && PROCEDURE_LEVEL_SET.has(raw);
+}
+
+export function isValidProcedureCodeOrSlug(raw) {
+  if (typeof raw !== "string" || /[\u0000-\u001F\u007F]/.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+export function isProcedureSlug(raw) {
+  if (typeof raw !== "string") {
+    return false;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length <= 200 && PROCEDURE_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Detects a DVCQG procedure code (e.g. `2.002057`, `1.004628`, `2.002043.H26`, `TTHC 2.002057`),
+ * strictly rejecting 8-digit HS codes, 10-digit MST, 10-3 branch MST, 12-digit CCCD,
+ * ordinary decimals (`3.141592`, `25.400`), and versions (`1.2.3`).
+ */
+export function detectProcedureCode(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (
+    !normalized ||
+    TAX_CODE_RE.test(normalized) ||
+    PREFIXED_TAX_CODE_RE.test(normalized) ||
+    detectHsCode8(normalized) !== null
+  ) {
+    return null;
+  }
+  const prefixed = PREFIXED_PROCEDURE_CODE_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].toUpperCase();
+  }
+  if (PROCEDURE_CODE_BARE_RE.test(normalized)) {
+    return normalized.toUpperCase();
+  }
+  return null;
+}
+
+function isProcedureBoundaryChar(ch) {
+  if (!ch) return false;
+  if (ch === "/" || ch === "-" || ch === "_" || ch === ":") return true;
+  return /[\p{L}\p{N}\p{M}]/u.test(ch);
+}
+
+/**
+ * Extracts DVCQG administrative procedure codes from Markdown/plaintext with 0-based line/character offsets.
+ * Rejects HS codes, MST, CCCD, ordinary decimals, software versions, `proc:...` template IDs, and Canonical URIs.
+ */
+export function extractProcedureCodes(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return [];
+  }
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      lineStarts.push(i + 1);
+    }
+  }
+  const getLineCol = (offset) => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= offset) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return { line: hi, character: offset - lineStarts[hi] };
+  };
+
+  const results = [];
+  PROCEDURE_CODE_INLINE_RE.lastIndex = 0;
+  let match;
+  while ((match = PROCEDURE_CODE_INLINE_RE.exec(text)) !== null) {
+    const start = match.index;
+    const raw = match[0];
+    const codeRaw = match[1];
+    const end = start + raw.length;
+    const prevChar = text[start - 1];
+    const nextChar = text[end];
+    if (isProcedureBoundaryChar(prevChar) || isProcedureBoundaryChar(nextChar)) {
+      continue;
+    }
+    if (prevChar === "." && /\d/.test(text[start - 2] ?? "")) {
+      continue;
+    }
+    if (nextChar === "." && /[A-Za-z0-9]/.test(text[end + 1] ?? "")) {
+      continue;
+    }
+    const isUnprefixed = raw === codeRaw;
+    if (isUnprefixed && !PROCEDURE_CODE_BARE_RE.test(codeRaw)) {
+      continue;
+    }
+    const startPos = getLineCol(start);
+    const endPos = getLineCol(end);
+    results.push({
+      raw,
+      code: codeRaw.toUpperCase(),
+      start,
+      end,
+      line: startPos.line,
+      character: startPos.character,
+      endLine: endPos.line,
+      endCharacter: endPos.character,
+    });
+  }
+  return results;
 }
 
 /**
@@ -1028,6 +1215,93 @@ export function createDosLawClient({
         payload.as_of = asOf;
       }
       return requestJson("POST", "/hs-codes/calculate", { body: payload });
+    },
+
+    /**
+     * GET /v1/law/procedures
+     */
+    async searchProcedures(params = {}) {
+      const query = {};
+      if (params.q !== undefined && params.q !== null && params.q !== "") {
+        const trimmedQ = typeof params.q === "string" ? params.q.trim() : "";
+        if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+          throw new Error("searchProcedures q must be between 1 and 200 characters.");
+        }
+        query.q = trimmedQ;
+      }
+      if (params.level !== undefined && params.level !== null && params.level !== "") {
+        const level = String(params.level).trim().toLowerCase();
+        if (!isValidProcedureLevel(level)) {
+          throw new Error(`Invalid procedure level "${params.level}": expected ministry, province, or ward.`);
+        }
+        query.level = level;
+      }
+      const agencyCode = params.agencyCode ?? params.agency_code;
+      if (agencyCode !== undefined && agencyCode !== null && agencyCode !== "") {
+        const trimmedAgency = String(agencyCode).trim();
+        if (trimmedAgency.length < 1 || trimmedAgency.length > 64) {
+          throw new Error("agency_code must be between 1 and 64 characters.");
+        }
+        query.agency_code = trimmedAgency;
+      }
+      if (params.category !== undefined && params.category !== null && params.category !== "") {
+        const trimmedCategory = String(params.category).trim();
+        if (trimmedCategory.length < 1 || trimmedCategory.length > 200) {
+          throw new Error("category must be between 1 and 200 characters.");
+        }
+        query.category = trimmedCategory;
+      }
+      const fullProcess = params.fullProcess ?? params.full_process;
+      if (typeof fullProcess === "boolean") {
+        query.full_process = fullProcess;
+      }
+      if (Number.isInteger(params.page) && params.page >= 1 && params.page <= 1000) {
+        query.page = params.page;
+      }
+      const pageSize = params.pageSize ?? params.page_size;
+      if (Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 50) {
+        query.page_size = pageSize;
+      }
+      const data = await requestJson("GET", "/procedures", { query });
+      const items = Array.isArray(data.items) ? data.items : [];
+      return {
+        ...data,
+        items: items.map((item) => {
+          const sanitized = sanitizeDvcqgSourceUrl(item?.source_url);
+          return {
+            ...item,
+            sanitized_source_url: sanitized,
+            source_url_valid: sanitized !== null,
+          };
+        }),
+      };
+    },
+
+    /**
+     * GET /v1/law/procedures/{codeOrSlug}
+     */
+    async getProcedureDetail(codeOrSlug, params = {}) {
+      const normalized = typeof codeOrSlug === "string" ? codeOrSlug.trim() : "";
+      if (!isValidProcedureCodeOrSlug(normalized)) {
+        throw new Error(
+          `Invalid procedure codeOrSlug "${normalized}": expected 1..200 ASCII alphanumeric/dot/underscore/hyphen chars (no '..').`
+        );
+      }
+      const query = {};
+      const asOfDate = params.asOfDate ?? params.as_of_date;
+      if (asOfDate !== undefined && asOfDate !== null && asOfDate !== "") {
+        if (!isValidIsoDate(asOfDate)) {
+          throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+        }
+        query.as_of_date = asOfDate;
+      }
+      const data = await requestJson("GET", `/procedures/${encodeURIComponent(normalized)}`, { query });
+      const sanitized = sanitizeDvcqgSourceUrl(data?.source_url);
+      return {
+        ...data,
+        sanitized_source_url: sanitized,
+        source_url_valid: sanitized !== null,
+      };
     },
   };
 }

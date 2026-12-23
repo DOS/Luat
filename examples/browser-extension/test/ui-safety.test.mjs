@@ -280,10 +280,11 @@ describe("Domain Helpers: VBHN, Fail-Closed Risk Banner, Pending Lookup & Option
     assert.equal(classifyRiskBanner({ decision: "ALLOW", risk_level: "LOW", notices: [] }).decision, "ALLOW");
   });
 
-  it("mapPendingLookupToTab routes all 5 legal intents accurately", () => {
-    assert.equal(TABS.length, 5);
+  it("mapPendingLookupToTab routes all 6 legal intents accurately", () => {
+    assert.equal(TABS.length, 6);
     assert.equal(mapPendingLookupToTab({ intent: "mst", text: "0101234567" }).tab, "risk");
     assert.equal(mapPendingLookupToTab({ intent: "hs_code", text: "8471.30.20" }).tab, "hs");
+    assert.equal(mapPendingLookupToTab({ intent: "procedure", text: "2.002057" }).tab, "procedure");
     assert.equal(mapPendingLookupToTab({ intent: "template_id", text: "proc:01" }).tab, "template");
     assert.equal(mapPendingLookupToTab({ intent: "precedent", text: "08/2016/AL" }).tab, "precedent");
     assert.equal(mapPendingLookupToTab({ intent: "canonical_uri", text: "vn/luat/2020/59-2020-qh14" }).tab, "citation");
@@ -571,5 +572,112 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.equal(parsePlainPositiveNumber("100.000").ok, false);
     assert.equal(parsePlainPositiveNumber("100.000.000").ok, false);
     assert.equal(parsePlainPositiveNumber("100,000,000").ok, false);
+  });
+
+  it("renders DVCQG TTHC procedures safely with legal-basis drift alerts, dichvucong.gov.vn allowlist & bilingual disclaimers", () => {
+    assert.equal(TABS.includes("procedure"), true);
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "2.002057" }).tab,
+      "procedure"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "1.004628" }).tab,
+      "procedure"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "Mã TTHC: 2.002043.H26" }).tab,
+      "procedure"
+    );
+    // Ensure HS, MST, CCCD, and ordinary decimals do not collide with procedure tab
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "8471.30.20" }).tab,
+      "hs"
+    );
+    assert.equal(
+      mapPendingLookupToTab({ menuItemId: "dos-law-auto", selectionText: "3.141592" }).tab,
+      "citation"
+    );
+
+    const doc = createMockDocument();
+    const container = doc.createElement("section");
+    const xssPayload = '<img src=x onerror="alert(1)"><script>evil()</script>';
+
+    renderResultsToContainer(
+      doc,
+      container,
+      "procedure",
+      {
+        ok: true,
+        data: {
+          procedure_code: "2.002057",
+          name: `Đăng ký doanh nghiệp ${xssPayload}`,
+          promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+          is_full_process: true,
+          has_drift_alert: true,
+          as_of_date: "2026-12-23",
+          source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+          execution_methods: [
+            {
+              submission_method: "Trực tuyến",
+              processing_time: 3,
+              processing_time_unit: "ngày làm việc",
+              fees: [{ type: "Lệ phí", value: 0, currency_name: "VND" }],
+            },
+          ],
+          execution_cases: [
+            {
+              name: "Hồ sơ chuẩn",
+              profile_components: [
+                { name: "Giấy đề nghị đăng ký doanh nghiệp", original_qty: 1, required: true },
+              ],
+            },
+          ],
+          execution_steps: [{ step_order: 1, name: "Nộp hồ sơ", description: "Nộp qua DVCQG" }],
+          legal_bases: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              title: "Nghị định 01/2021/NĐ-CP",
+              doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              effectiveness_status: "expired",
+              drift_alert: true,
+              drift_severity: "expired",
+              drift_message: `Replaced ${xssPayload}`,
+            },
+          ],
+        },
+      },
+      "en"
+    );
+
+    assert.equal(container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.procedureDisclaimerBody));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.procedureDriftAlertTitle));
+    assert.ok(container.textContent.includes("01/2021/NĐ-CP"));
+    const links = container.findAll((n) => n.tagName === "A");
+    assert.equal(links.length, 1);
+    assert.ok(links[0].getAttribute("href").startsWith("https://dichvucong.gov.vn/"));
+
+    // Spoofed non-dichvucong.gov.vn URL must be blocked and never rendered as <a>
+    renderResultsToContainer(
+      doc,
+      container,
+      "procedure",
+      {
+        ok: true,
+        data: {
+          items: [
+            {
+              procedure_code: "1.004628",
+              name: "Thủ tục giả mạo URL",
+              source_url: "https://evil.dichvucong.gov.vn/phish",
+            },
+          ],
+        },
+      },
+      "vi"
+    );
+    assert.equal(container.findAll((n) => n.tagName === "A").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.procedureBlockedLink));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.procedureDisclaimerBody));
   });
 });

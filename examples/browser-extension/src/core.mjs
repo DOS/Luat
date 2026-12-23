@@ -11,7 +11,29 @@ export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const BETA_API_BASE_URL = "https://beta-api.dos.ai/v1/law";
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
+export const OFFICIAL_DVCQG_HOST = "dichvucong.gov.vn";
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const MAX_URL_LENGTH = 2048;
+
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+export const PROCEDURE_DRIFT_SEVERITIES = Object.freeze([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+
+export const PROCEDURE_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay dịch vụ hành chính công thay mặt cơ quan nhà nước. Luôn đối chiếu quyết định công bố TTHC hiện hành và nộp hồ sơ trực tiếp tại Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/).",
+  en: "Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for informational reference only and do NOT constitute legal or professional advice. Always verify current promulgated procedure decisions and submit filings directly via the National Public Service Portal (https://dichvucong.gov.vn/).",
+});
+
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_CODE_BARE_RE = /^[1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4}$/i;
+const PREFIXED_PROCEDURE_CODE_RE =
+  /^(?:(?:m[aã]\s{1,3}(?:s[oố]\s{1,3})?)?(?:tthc|th[uủ]\s{1,3}t[uụ]c(?:\s{1,3}h[aà]nh\s{1,3}ch[ií]nh)?|dvcqg)(?:\s{0,2}[:#-])?\s{1,3})([1-3]\.\d{6}(?:\.[A-Z0-9]{2,6}){0,4})$/i;
+const PROCEDURE_SLUG_RE = /^[1-3]-0\d{5}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const TEMPLATE_SOURCE_TYPES = Object.freeze([
   "procedure_attachment",
@@ -380,6 +402,172 @@ export function detectHsCode8(rawText) {
     return digits;
   }
   return null;
+}
+
+/**
+ * Returns `true` when `value` is a supported DVCQG administrative procedure level.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureLevel(value) {
+  return typeof value === "string" && PROCEDURE_LEVEL_SET.has(value);
+}
+
+/**
+ * Validates a DVCQG procedure code (e.g. `2.002057`, `2.002043.H26`) or canonical slug
+ * (`1..200` ASCII alphanumeric/dot/underscore/hyphen characters, rejecting `..`, slashes,
+ * whitespace, and ASCII control characters).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureCodeOrSlug(value) {
+  if (typeof value !== "string" || /[\u0000-\u001F\u007F]/.test(value)) {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (
+    trimmed.length < 1 ||
+    trimmed.length > 200 ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.includes("..") ||
+    /^\.+$/.test(trimmed)
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Detects a DVCQG administrative procedure code from highlighted text (e.g. `2.002057`,
+ * `1.004628`, `2.002043.H26`, `TTHC 2.002057`, `Mã TTHC: 1.004628`).
+ * Strictly rejects 8-digit HS codes, 10-digit MST, 10-3 branch MST, 12-digit CCCD,
+ * ordinary decimals (e.g. `3.14159`, `3.141592`, `25.400`), and software versions (`1.2.3`).
+ *
+ * @param {unknown} rawText
+ * @returns {string | null} Normalized uppercase DVCQG procedure code or `null`.
+ */
+export function detectProcedureCode(rawText) {
+  if (typeof rawText !== "string") {
+    return null;
+  }
+  const normalized = rawText.trim().replace(/\s+/g, " ");
+  if (
+    !normalized ||
+    isValidTaxCode(normalized) ||
+    PREFIXED_TAX_CODE_RE.test(normalized) ||
+    detectHsCode8(normalized) !== null
+  ) {
+    return null;
+  }
+  const prefixed = PREFIXED_PROCEDURE_CODE_RE.exec(normalized);
+  if (prefixed) {
+    return prefixed[1].toUpperCase();
+  }
+  if (PROCEDURE_CODE_BARE_RE.test(normalized)) {
+    return normalized.toUpperCase();
+  }
+  return null;
+}
+
+/**
+ * Returns `true` when `rawText` is a canonical DVCQG procedure slug
+ * (e.g. `2-002043-dang-ky-thanh-lap-cong-ty-co-phan`).
+ *
+ * @param {unknown} rawText
+ * @returns {boolean}
+ */
+export function isProcedureSlug(rawText) {
+  if (typeof rawText !== "string") {
+    return false;
+  }
+  const trimmed = rawText.trim();
+  return trimmed.length <= 200 && PROCEDURE_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Validates and sanitizes an official DVCQG procedure source URL.
+ * Strictly requires `https://dichvucong.gov.vn/...` with default port, no userinfo,
+ * no control characters or whitespace, and length <= 2048.
+ *
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function sanitizeDvcqgSourceUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== OFFICIAL_DVCQG_HOST ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+  return parsed.href.startsWith(DVCQG_SOURCE_URL_PREFIX) ? parsed.href : null;
+}
+
+/**
+ * Returns `true` when `url` is strictly hosted on `https://dichvucong.gov.vn/`.
+ *
+ * @param {unknown} url
+ * @returns {boolean}
+ */
+export function isOfficialDvcqgUrl(url) {
+  return sanitizeDvcqgSourceUrl(url) !== null;
+}
+
+/**
+ * Summarizes point-in-time legal-basis drift alerts on a procedure detail or summary payload.
+ *
+ * @param {unknown} payload
+ * @returns {{ hasDriftAlert: boolean, driftedBases: object[], highestSeverity: string | null }}
+ */
+export function summarizeProcedureDrift(payload) {
+  if (!payload || typeof payload !== "object") {
+    return { hasDriftAlert: false, driftedBases: [], highestSeverity: null };
+  }
+  const bases = Array.isArray(payload.legal_bases) ? payload.legal_bases : [];
+  const driftedBases = bases.filter(
+    (lb) =>
+      lb &&
+      typeof lb === "object" &&
+      (lb.drift_alert === true ||
+        Boolean(lb.drift_severity) ||
+        lb.is_partially_repealed === true ||
+        lb.effectiveness_status === "expired")
+  );
+  const hasDriftAlert = payload.has_drift_alert === true || driftedBases.length > 0;
+  let highestSeverity = null;
+  for (const sev of PROCEDURE_DRIFT_SEVERITIES) {
+    if (driftedBases.some((lb) => lb.drift_severity === sev)) {
+      highestSeverity = sev;
+      break;
+    }
+  }
+  if (!highestSeverity && driftedBases.length > 0) {
+    if (driftedBases.some((lb) => lb.effectiveness_status === "expired")) {
+      highestSeverity = "expired";
+    } else if (driftedBases.some((lb) => lb.is_partially_repealed === true)) {
+      highestSeverity = "partially_repealed";
+    }
+  }
+  return { hasDriftAlert, driftedBases, highestSeverity };
 }
 
 /**
@@ -1008,7 +1196,16 @@ export function detectSelectionIntent(rawText) {
     return { intent: "hs_code", normalized: hsCode8, raw };
   }
 
-  // 5. Supreme People's Court Precedent (Án lệ TANDTC)
+  // 5. DVCQG Administrative Procedure Code (TTHC, e.g. 2.002057, 1.004628, 2.002043.H26) or slug
+  const procCode = detectProcedureCode(normalized);
+  if (procCode) {
+    return { intent: "procedure", normalized: procCode, raw };
+  }
+  if (isProcedureSlug(lower)) {
+    return { intent: "procedure", normalized: lower, raw };
+  }
+
+  // 6. Supreme People's Court Precedent (Án lệ TANDTC)
   if (
     PRECEDENT_TEXT_RE.test(normalized) ||
     (PRECEDENT_PREFIX_RE.test(normalized) &&
