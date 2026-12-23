@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -485,6 +486,8 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
       "https://dichvucong.gov.vn/",
       "has_drift_alert",
       "drift_alert",
+      "drift_severity",
+      "drift_message",
       "insufficient_evidence",
       "https://luat.app",
       "không phải tư vấn pháp lý",
@@ -500,12 +503,41 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
 
     // Execute customFunctionAgentflow precheck offline against mock gateway
     const precheckCode = precheckNode.data.inputs.customFunctionJavascriptFunction;
+    const precheckUrls = [];
     await withMockServer(
       async (req, res) => {
+        precheckUrls.push(`${req.method} ${req.url}`);
+        const parsedUrl = new URL(req.url, "http://127.0.0.1");
+        res.setHeader("content-type", "application/json");
+        if (parsedUrl.pathname === "/v1/law/hs-codes") {
+          res.end(
+            JSON.stringify({
+              items: [{ code: "09012110", description_vi: "Cà phê rang", mfn_rate_pct: 30 }],
+              total: 1,
+              as_of: parsedUrl.searchParams.get("as_of") ?? "2026-07-01",
+            })
+          );
+          return;
+        }
+        if (parsedUrl.pathname === "/v1/law/procedures") {
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  procedure_code: "2.002043.H26",
+                  name: "Đăng ký thành lập doanh nghiệp",
+                  source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+                  has_drift_alert: true,
+                },
+              ],
+              pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+            })
+          );
+          return;
+        }
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        res.setHeader("content-type", "application/json");
         if (body.query.includes("insufficient")) {
           res.end(
             JSON.stringify({
@@ -545,7 +577,30 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           mockOrigin,
         });
         assert.equal(grounded.status, "GROUNDED");
+        assert.equal(grounded.intent, "law");
         assert.equal(JSON.stringify(grounded).includes('"status":"GROUNDED"'), true);
+
+        // HS/FTA query bypasses law-only gate and grounds via GET /v1/law/hs-codes with extracted code & date
+        const hsGrounded = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS 09012110 và thuế suất ưu đãi MFN/EVFTA tại ngày 2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(hsGrounded.status, "GROUNDED");
+        assert.equal(hsGrounded.intent, "hs_tariff");
+        assert.equal(precheckUrls.at(-1), "GET /v1/law/hs-codes?q=09012110&limit=5&as_of=2026-07-01");
+
+        // TTHC query bypasses law-only gate and grounds via GET /v1/law/procedures
+        const tthcGrounded = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính đăng ký thành lập doanh nghiệp (TTHC DVCQG) có căn cứ nào bị trôi hiệu lực không?" },
+          mockOrigin,
+        });
+        assert.equal(tthcGrounded.status, "GROUNDED");
+        assert.equal(tthcGrounded.intent, "tthc");
+        assert.ok(precheckUrls.at(-1).startsWith("GET /v1/law/procedures?q="));
 
         const insufficient = await executeFlowiseJs({
           code: precheckCode,
@@ -849,7 +904,10 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
                   doc_number: "01/2021/NĐ-CP",
                   doc_uri: "vn/nd/2021/01-nd-cp",
                   effectiveness_status: "amended",
-                  drift_alert: "amended",
+                  is_partially_repealed: false,
+                  drift_alert: true,
+                  drift_severity: "amended",
+                  drift_message: "Văn bản căn cứ đã bị sửa đổi một phần tại mốc ngày tra cứu.",
                 },
               ],
             })
@@ -1237,9 +1295,51 @@ describe("Dify OpenAPI tool & Chatflow DSL templates (workflows/dify/)", () => {
       llmNodes
         .find((n) => String(n.id) === "1734000001025")
         ?.data?.prompt_template?.find((p) => p.role === "system")?.text ?? "";
-    for (const marker of ["https://dichvucong.gov.vn/", "has_drift_alert", "drift_alert", "expired", "partially_repealed"]) {
+    for (const marker of [
+      "https://dichvucong.gov.vn/",
+      "has_drift_alert",
+      "drift_alert",
+      "drift_severity",
+      "drift_message",
+      "expired",
+      "partially_repealed",
+    ]) {
       assert.ok(tthcSysPrompt.includes(marker), `TTHC system prompt missing ${marker}`);
     }
+
+    // Execute embedded Python normalize node (1734000001002) against all built-in suggested questions
+    const normalizeMatch = raw.match(/      - data:\n          code: \|\n([\s\S]*?)\n          code_language: python3/);
+    assert.ok(normalizeMatch, "Missing normalize code node 1734000001002 block");
+    const normalizeCode = normalizeMatch[1]
+      .split("\n")
+      .map((line) => (line.startsWith("            ") ? line.slice(12) : line))
+      .join("\n");
+    const suggested = dsl.workflow?.features?.suggested_questions ?? [];
+    assert.equal(suggested.length, 5, "Expected 5 built-in suggested questions (3 law + 1 HS + 1 TTHC)");
+
+    const pyRunner = `
+import json, sys
+ns = {}
+exec(sys.argv[1], ns)
+main = ns["main"]
+cases = json.loads(sys.argv[2])
+out = [main(q, "", "all", "auto") for q in cases]
+print(json.dumps(out, ensure_ascii=False))
+`;
+    const pyRes = spawnSync("python3", ["-c", pyRunner, normalizeCode, JSON.stringify(suggested)], {
+      encoding: "utf8",
+    });
+    assert.equal(pyRes.status, 0, `Python normalize execution failed: ${pyRes.stderr}`);
+    const results = JSON.parse(pyRes.stdout);
+    assert.equal(results[0].resolved_mode, "law");
+    assert.equal(results[1].resolved_mode, "law");
+    assert.equal(results[1].effective_date, "2026-07-01");
+    assert.equal(results[2].resolved_mode, "law");
+    assert.equal(results[3].resolved_mode, "hs_tariff");
+    assert.equal(results[3].short_query, "09012110");
+    assert.equal(results[3].effective_date, "2026-07-01");
+    assert.equal(results[4].resolved_mode, "tthc");
+    assert.equal(results[4].short_query, "đăng ký thành lập doanh nghiệp");
   });
 });
 

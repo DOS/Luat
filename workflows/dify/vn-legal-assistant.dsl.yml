@@ -309,9 +309,10 @@ workflow:
           title: Bắt đầu
           type: start
           variables:
-            - default: law
-              label: Chế độ tra cứu (law / hs_tariff / tthc)
+            - default: auto
+              label: Chế độ tra cứu (auto / law / hs_tariff / tthc)
               options:
+                - auto
                 - law
                 - hs_tariff
                 - tthc
@@ -376,11 +377,31 @@ workflow:
                 "administrative": "hành chính",
             }
 
+            HS_INTENT_RE = re.compile(
+                r"(?:mã\s*hs|\bhs\s*code\b|biểu\s*thuế|thuế\s*suất\s*(?:ưu\s*đãi|mfn|fta|nhập\s*khẩu)|\b(?:evfta|cptpp|atiga|acfta|rcep|ukvfta)\b)",
+                re.IGNORECASE,
+            )
+            TTHC_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", re.IGNORECASE)
+            TTHC_INTENT_RE = re.compile(
+                r"(?:\btthc\b|thủ\s*tục\s*hành\s*chính|\bdvcqg\b|dichvucong)",
+                re.IGNORECASE,
+            )
+            HS_CODE_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{6,8})\b")
+            ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+
             def main(query: str, as_of_date: str, domain: str, lookup_mode: str) -> dict:
                 clean_q = (query or "").strip()[:950]
-                mode = (lookup_mode or "law").strip().lower()
-                if mode not in ("law", "hs_tariff", "tthc"):
-                    mode = "law"
+                mode = (lookup_mode or "auto").strip().lower()
+                if mode not in ("auto", "law", "hs_tariff", "tthc"):
+                    mode = "auto"
+
+                if mode == "auto":
+                    if HS_INTENT_RE.search(clean_q):
+                        mode = "hs_tariff"
+                    elif TTHC_CODE_RE.search(clean_q) or TTHC_INTENT_RE.search(clean_q):
+                        mode = "tthc"
+                    else:
+                        mode = "law"
 
                 dom = (domain or "").strip()
                 if mode == "law" and dom and dom != "all" and dom in DOMAIN_LABELS:
@@ -390,11 +411,47 @@ workflow:
 
                 date_val = (as_of_date or "").strip()
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_val):
-                    date_val = datetime.date.today().isoformat()
+                    inline_m = ISO_DATE_RE.search(clean_q)
+                    date_val = inline_m.group(1) if inline_m else datetime.date.today().isoformat()
+
+                short_q = clean_q[:200]
+                if mode == "hs_tariff":
+                    hs_m = HS_CODE_RE.search(clean_q)
+                    if hs_m:
+                        short_q = hs_m.group(1).replace(".", "")
+                    else:
+                        stripped = ISO_DATE_RE.sub(" ", clean_q)
+                        stripped = re.sub(
+                            r"(?:tra\s*cứu|mã\s*hs|hs\s*code|thuế\s*suất|ưu\s*đãi|tại\s*ngày|và|là\s*gì|\?)",
+                            " ",
+                            stripped,
+                            flags=re.IGNORECASE,
+                        )
+                        short_q = re.sub(r"\s+", " ", stripped).strip()[:200] or clean_q[:200]
+                elif mode == "tthc":
+                    tthc_m = TTHC_CODE_RE.search(clean_q)
+                    if tthc_m:
+                        short_q = tthc_m.group(1)
+                    else:
+                        stripped = re.sub(r"\([^)]*\)", " ", clean_q)
+                        stripped = ISO_DATE_RE.sub(" ", stripped)
+                        stripped = re.sub(
+                            r"(?:gồm\s+hồ\s+sơ.*|có\s+căn\s+cứ.*|cần\s+giấy\s+tờ.*|như\s+thế\s+nào.*|\?)",
+                            " ",
+                            stripped,
+                            flags=re.IGNORECASE,
+                        )
+                        stripped = re.sub(
+                            r"(?:tra\s*cứu|thủ\s*tục\s*hành\s*chính|\btthc\b|\bdvcqg\b)",
+                            " ",
+                            stripped,
+                            flags=re.IGNORECASE,
+                        )
+                        short_q = re.sub(r"\s+", " ", stripped).strip()[:200] or clean_q[:200]
 
                 return {
                     "clean_query": clean_q,
-                    "short_query": clean_q[:200],
+                    "short_query": short_q,
                     "effective_date": date_val,
                     "resolved_mode": mode,
                 }
@@ -752,8 +809,9 @@ workflow:
                    - Trạng thái hiệu lực (`effectiveness_at_date`) & khoảng hiệu lực (`valid_range`)
                    - Đường dẫn nguồn nhà nước chính thức (`official_url`; đối với TTHC phải là `https://dichvucong.gov.vn/`)
                 4. Nếu có nguồn ở mức `quality_tier: silver`, có cảnh báo `warnings`, hoặc có
-                   dấu hiệu trôi căn cứ pháp lý (`has_drift_alert` / `drift_alert`), PHẢI cảnh báo
-                   fail-closed và khuyến nghị đối chiếu bản gốc trên cổng thông tin nhà nước.
+                   dấu hiệu trôi căn cứ pháp lý (`has_drift_alert === true` / `drift_alert === true`
+                   kèm `drift_severity` và `drift_message`), PHẢI cảnh báo fail-closed và khuyến nghị
+                   đối chiếu bản gốc trên cổng thông tin nhà nước.
                 5. Nếu dữ liệu chưa đủ để trả lời chắc chắn phần nào của câu hỏi, PHẢI nói
                    thẳng phần đó chưa đủ căn cứ pháp lý xác thực — tuyệt đối không đoán.
                 6. MIỄN TRỪ TRÁCH NHIỆM SONG NGỮ BẮT BUỘC (PHẢI đính kèm cuối câu trả lời):
@@ -1357,12 +1415,13 @@ workflow:
                    `source_url` không thuộc `https://dichvucong.gov.vn/`, PHẢI cảnh báo rõ nguồn
                    chưa được xác minh từ Cổng Dịch vụ công Quốc gia.
                 3. XỬ LÝ TRÔI CĂN CỨ PHÁP LÝ (FAIL-CLOSED LEGAL-BASIS DRIFT): Nếu
-                   `has_drift_alert` là `true` hoặc bất kỳ mục nào trong `legal_bases` có
-                   `drift_alert` (`expired`, `partially_repealed`, `amended`, `not_yet_effective`),
+                   `has_drift_alert === true` hoặc bất kỳ mục nào trong `legal_bases` có
+                   `drift_alert === true` (kèm `drift_severity`: `expired`, `partially_repealed`,
+                   `amended`, `not_yet_effective` và `drift_message`),
                    BẮT BUỘC hiển thị cảnh báo nổi bật ở đầu câu trả lời, liệt kê chính xác văn bản
-                   bị trôi hiệu lực (`doc_number`, `doc_uri`, `effectiveness_status`, `drift_alert`),
-                   TỪ CHỐI khẳng định thành phần hồ sơ/căn cứ đó vẫn còn nguyên hiệu lực, và đề nghị
-                   kiểm tra lại trực tiếp trên `https://dichvucong.gov.vn/` và cơ quan tiếp nhận.
+                   bị trôi hiệu lực (`doc_number`, `doc_uri`, `effectiveness_status`, `drift_severity`,
+                   `drift_message`), TỪ CHỐI khẳng định thành phần hồ sơ/căn cứ đó vẫn còn nguyên hiệu lực,
+                   và đề nghị kiểm tra lại trực tiếp trên `https://dichvucong.gov.vn/` và cơ quan tiếp nhận.
                 4. MIỄN TRỪ TRÁCH NHIỆM SONG NGỮ BẮT BUỘC (PHẢI đính kèm cuối câu trả lời):
                    - Tiếng Việt: "Lưu ý: Thông tin thủ tục hành chính chỉ mang tính chất tham khảo, không phải tư vấn pháp lý hay hành chính chuyên nghiệp. Vui lòng đối chiếu trực tiếp tại Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan nhà nước có thẩm quyền trước khi nộp hồ sơ."
                    - English: "Disclaimer: Administrative procedure (TTHC) information is for reference only and does not constitute professional legal or administrative advice. Always verify directly on the National Public Service Portal (https://dichvucong.gov.vn/) or with the competent government authority before filing."
