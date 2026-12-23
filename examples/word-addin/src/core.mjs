@@ -2673,6 +2673,16 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
           }
           continue;
         }
+        if (
+          (marker.startsWith("neither party ") ||
+            marker.startsWith("no party ") ||
+            marker.startsWith("khong ben nao ")) &&
+          /\b(?:opt\s+out|cancel|refuse|reject|decline|object|contest|dispute|challenge|prevent|avoid|limit|restrict|prohibit|oppose|other\s+than|liable|responsible|required|obligated|obliged|tu\s+choi|phan\s+doi|huy|ngan\s+can|khieu\s+nai|han\s+che|cam|chiu\s+trach\s+nhiem)\b/i.test(
+            between
+          )
+        ) {
+          continue;
+        }
         const interveningWords = between ? between.split(/\s+/).length : 0;
         const maxGap = marker === "no" ? 1 : isTransferTrigger ? 6 : 2;
         if (interveningWords <= maxGap) {
@@ -2822,6 +2832,8 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   ) {
     return true;
   }
+  const PROHIBITION_REFUSAL_OR_EXCEPTION_RE =
+    /\b(?:opt\s+out|cancel|refuse|reject|decline|object|contest|dispute|challenge|prevent|avoid|limit|restrict|prohibit|oppose|other\s+than|liable|responsible|required|obligated|obliged|tu\s+choi|phan\s+doi|huy|ngan\s+can|khieu\s+nai|han\s+che|cam|chiu\s+trach\s+nhiem)\b/i;
   if (!isSafeguard) {
     const mutMatch =
       /(?:\b(?:neither\s+party|no\s+party)\s+(?:may|shall|will|can)|\bkhong\s+ben\s+nao\s+(?:duoc|co\s+quyen))\b(.*)$/i.exec(
@@ -2834,7 +2846,8 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         (/^[a-z]+(?:\s+[a-z]+){0,5}$/i.test(afterMut) &&
           !/\b(?:if|unless|except|until|when|where|because|as|since|so|neu|vi|boi|tru|khi)\b/i.test(
             afterMut
-          ))
+          ) &&
+          !PROHIBITION_REFUSAL_OR_EXCEPTION_RE.test(afterMut))
       ) {
         return true;
       }
@@ -2864,12 +2877,12 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         (marker === "not " &&
           /\b(?:shall|may|must|will)\s+$/i.test(cleanedSegment.slice(0, idx)) &&
           /^(?:be\s+)?[a-z]+(?:\s+[a-z]+){0,4}$/i.test(between) &&
-          !/\b(?:liable|responsible|required|obligated|obliged|if|unless|except|until|when|where|because|as|since|so)\b/i.test(
-            between
-          )) ||
+          !/\b(?:if|unless|except|until|when|where|because|as|since|so)\b/i.test(between) &&
+          !PROHIBITION_REFUSAL_OR_EXCEPTION_RE.test(between)) ||
         (marker === "khong " &&
           /^duoc\s+[a-z]+(?:\s+[a-z]+){0,4}$/i.test(between) &&
-          !/\b(?:neu|vi|boi|tru|khi)\b/i.test(between))
+          !/\b(?:neu|vi|boi|tru|khi)\b/i.test(between) &&
+          !PROHIBITION_REFUSAL_OR_EXCEPTION_RE.test(between))
       ) {
         return true;
       }

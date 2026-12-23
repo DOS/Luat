@@ -1577,6 +1577,26 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected qualified moral-rights waiver to pass: ${qualifiedMoralWaiver}`
       );
     }
+    // Double-negative clauses banning opt-out/objection/contest or disclaiming liability for transfers must STILL fire
+    const doubleNegRiskCases = [
+      ["Customer may not opt out of auto-renewal.", "saas", "saas-auto-renewal"],
+      ["Khách hàng không được từ chối tự động gia hạn.", "saas", "saas-auto-renewal"],
+      ["Neither party may opt out of auto-renewal.", "saas", "saas-auto-renewal"],
+      ["The parties shall not object to the courts of Singapore.", "governing_law_arbitration", "gov-law-foreign-mandatory-vn-override"],
+      ["Neither party may contest the courts of Singapore.", "governing_law_arbitration", "gov-law-foreign-mandatory-vn-override"],
+      ["Payments shall not be made other than net of all taxes.", "fct_tax", "fct-gross-up-net-of-tax"],
+      ["Neither party shall be liable for transfer of personal data outside Vietnam.", "pdpa", "pdpa-cross-border-transfer-tia"],
+      ["No party may object to transfer of personal data overseas.", "pdpa", "pdpa-cross-border-transfer-tia"],
+    ];
+    for (const [clauseText, category, expectedRuleId] of doubleNegRiskCases) {
+      assert.ok(
+        evaluatePlaybook(clauseText, presetPlaybook, {
+          lang: "en",
+          categories: [category],
+        }).findings.some((f) => f.ruleId === expectedRuleId),
+        `Expected ${expectedRuleId} to fire on double-negative/liability-disclaimer clause: ${clauseText}`
+      );
+    }
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(
