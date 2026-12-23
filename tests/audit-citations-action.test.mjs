@@ -1219,15 +1219,16 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "**Mã HS: 8471.30.20, 8517.13.00**",
         "“mã HS 8471.30.20” và Mã HS 8517.13.00? https://example.vn/?hs_code=09012110&lang=vi — HS 8703.23.91–mới",
         "HS codes: 0901.21.10",
+        "HS 8471.30.20/8517.13.00 và HS 8471-8473 và HS 8471.30.20- Laptop",
         "`hs_code`: `0901.21.10`",
         "|HS 8703.23.91|",
         "**Mã HS:** 847",
-        "| Sản phẩm | HS Codes |",
-        "| :-: | :-: |",
-        "| Laptop \\| PC | 8471.30.20 (laptop, 10 kg)<br>8517.13.00 và 0901.21.10 |",
-        "| Xe | 8703.23.91 - Ô tô, 5 chỗ |",
-        "| Máy | 8517.13.00, 500 chiếc |",
-        "| Thiết bị | 8471.30.20 - Laptop, 10 kg / 847 |",
+        "Sản phẩm | HS Codes",
+        ":- | :-",
+        "Laptop \\| PC | 8471.30.20/8517.13.00 (laptop, 10 kg)<br>0901.21.10",
+        "Xe | 8703.23.91 - Ô tô, 5 chỗ",
+        "Máy | 8517.13.00, 500 chiếc",
+        "Thiết bị | 8471.30.20 - Laptop, 10 kg / 847",
       ].join("\n")
     );
     assert.deepEqual(
@@ -1237,6 +1238,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["85171300", "EXTRACTED", false],
         ["09012110", "EXTRACTED", false],
         ["87032391", "EXTRACTED", false],
+        ["8471", "EXTRACTED", false],
+        ["8473", "EXTRACTED", false],
         ["847", "INVALID_HS_CODE", true],
       ]
     );
@@ -1271,7 +1274,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         /Malformed or mismatched ProcedureDetail/i
       );
     }
-    for (const badHsPayload of [{}, [], { code: "99999999" }]) {
+    for (const badHsPayload of [{}, [], { code: "99999999", valid_range: ["2023-07-15", null] }, { code: "84713020" }]) {
       await assert.rejects(
         () =>
           auditProcedureAndHsCitations({
@@ -1541,6 +1544,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
               code_formatted: "8471.30.20",
               description_vi: "Máy tính xách tay",
               source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+              valid_range: ["2023-07-15", null],
             })
           );
           return;

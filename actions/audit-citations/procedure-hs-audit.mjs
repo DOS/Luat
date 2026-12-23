@@ -798,16 +798,39 @@ function recordHsCandidate(found, rawCandidate, line) {
   }
 }
 
+const CANONICAL_468_HS_RE = /^(?:\d{4}(?:\.\d{2}){0,2}|\d{6}|\d{8})$/;
+
+function recordHsToken(found, rawCandidate, line) {
+  if (rawCandidate.endsWith("-")) {
+    const withoutTrail = rawCandidate.slice(0, -1);
+    if (CANONICAL_468_HS_RE.test(withoutTrail)) {
+      recordHsCandidate(found, withoutTrail, line);
+      return;
+    }
+  }
+  if (/^[0-9.]+(?:[/-][0-9.]+)+$/.test(rawCandidate)) {
+    const parts = rawCandidate.split(/[/-]/);
+    if (parts.every((p) => CANONICAL_468_HS_RE.test(p))) {
+      for (const part of parts) {
+        recordHsCandidate(found, part, line);
+      }
+      return;
+    }
+  }
+  recordHsCandidate(found, rawCandidate, line);
+}
+
 function splitMarkdownTableRow(line) {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.includes("|")) return null;
-  let start = 1;
+  if (!trimmed || !trimmed.includes("|")) return null;
+  let start = trimmed.startsWith("|") ? 1 : 0;
   let end = trimmed.length;
   if (end > start && trimmed[end - 1] === "|" && trimmed[end - 2] !== "\\") {
     end -= 1;
   }
   const cells = [];
   let current = "";
+  let sawUnescapedPipe = trimmed.startsWith("|");
   for (let i = start; i < end; i++) {
     if (trimmed[i] === "\\" && i + 1 < end && trimmed[i + 1] === "|") {
       current += "|";
@@ -815,12 +838,14 @@ function splitMarkdownTableRow(line) {
       continue;
     }
     if (trimmed[i] === "|") {
+      sawUnescapedPipe = true;
       cells.push(current.trim());
       current = "";
       continue;
     }
     current += trimmed[i];
   }
+  if (!sawUnescapedPipe) return null;
   cells.push(current.trim());
   return cells;
 }
@@ -959,7 +984,7 @@ export function findHsCodeCitations(text) {
     }
 
     const line = getLineNumber(lineStarts, tokenOffset);
-    recordHsCandidate(found, rawCandidate, line);
+    recordHsToken(found, rawCandidate, line);
     const firstNormalized = normalizeHsCodeInput(rawCandidate);
     const firstNormalizedLen = firstNormalized ? firstNormalized.length : 0;
 
@@ -1036,7 +1061,7 @@ export function findHsCodeCitations(text) {
           ) {
             continue;
           }
-          recordHsCandidate(found, cleaned, rowIdx + 1);
+          recordHsToken(found, cleaned, rowIdx + 1);
           cellCodeCount += 1;
         }
       }
@@ -1338,12 +1363,21 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
       };
     } else if (res.status >= 200 && res.status < 300) {
       const detail = res.data;
+      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+      const hasValidRange =
+        Array.isArray(detail?.valid_range) &&
+        detail.valid_range.length === 2 &&
+        typeof detail.valid_range[0] === "string" &&
+        isoRe.test(detail.valid_range[0]) &&
+        (detail.valid_range[1] === null ||
+          (typeof detail.valid_range[1] === "string" && isoRe.test(detail.valid_range[1])));
       if (
         !detail ||
         typeof detail !== "object" ||
         Array.isArray(detail) ||
         typeof detail.code !== "string" ||
-        normalizeHsCodeInput(detail.code) !== normalized
+        normalizeHsCodeInput(detail.code) !== normalized ||
+        !hasValidRange
       ) {
         throw new Error(`Malformed or mismatched HsCodeDetail payload from /hs-codes/${normalized}.`);
       }
@@ -1356,28 +1390,25 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
       let invalid = false;
       let verified = true;
       let error;
-      if (Array.isArray(detail.valid_range) && detail.valid_range.length === 2) {
-        const evalDate = asOfDate || new Date().toISOString().slice(0, 10);
-        const [rangeStart, rangeEnd] = detail.valid_range;
-        if (
-          typeof rangeStart === "string" &&
-          /^\d{4}-\d{2}-\d{2}$/.test(rangeStart) &&
-          evalDate < rangeStart
-        ) {
-          status = "NOT_YET_EFFECTIVE";
-          invalid = true;
-          verified = false;
-          error = `HS tariff code is not yet effective until ${rangeStart}.`;
-        } else if (
-          typeof rangeEnd === "string" &&
-          /^\d{4}-\d{2}-\d{2}$/.test(rangeEnd) &&
-          evalDate >= rangeEnd
-        ) {
-          status = "EXPIRED";
-          invalid = true;
-          verified = false;
-          error = `HS tariff code expired on ${rangeEnd}.`;
-        }
+      const evalDate =
+        asOfDate ||
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Ho_Chi_Minh",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+      const [rangeStart, rangeEnd] = detail.valid_range;
+      if (evalDate < rangeStart) {
+        status = "NOT_YET_EFFECTIVE";
+        invalid = true;
+        verified = false;
+        error = `HS tariff code is not yet effective until ${rangeStart}.`;
+      } else if (typeof rangeEnd === "string" && evalDate >= rangeEnd) {
+        status = "EXPIRED";
+        invalid = true;
+        verified = false;
+        error = `HS tariff code expired on ${rangeEnd}.`;
       }
 
       result = {

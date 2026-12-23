@@ -1670,6 +1670,7 @@ describe("Pre-commit opt-in TTHC procedure-code & HS-code audit mode (#526)", ()
               code_formatted: "8471.30.20",
               description_vi: "Máy tính xách tay",
               source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+              valid_range: ["2023-07-15", null],
             })
           );
           return;
