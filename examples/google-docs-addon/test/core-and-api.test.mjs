@@ -254,14 +254,24 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
     for (const sample of [
       "Bên vi phạm phải chịu phạt vi phạm 9% giá trị phần nghĩa vụ.",
       "Mức phạt vi phạm bằng 20% giá trị hợp đồng.",
+      "Mức phạt vi phạm hợp đồng là 12% tổng giá trị.",
+      "Bên B chịu phạt vi phạm với mức 15% giá trị hợp đồng.",
       "Bên B chịu phạt vi phạm 50% tổng giá trị.",
       "Bên B bị phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
       "Supplier shall pay a penalty of 12% of the contract value.",
+      "Customer may claim liquidated damages of 12% of the order value.",
     ]) {
       const r = sandbox.evaluateDocsPlaybook(sample, { lang: "vi" });
       assert.equal(r.summary.overallRisk, "HIGH", `Expected HIGH for: ${sample}`);
       assert.ok(r.findings.some((f) => f.ruleId === "commercial-penalty-exceeds-8-percent-cap"));
     }
+
+    // Bare "Background IP" inside an overly broad IP assignment must NOT suppress the IP finding
+    const ipSweep = sandbox.evaluateDocsPlaybook(
+      "All intellectual property rights shall vest exclusively in Customer, including Background IP.",
+      { lang: "en" }
+    );
+    assert.ok(ipSweep.findings.some((f) => f.ruleId === "ip-background-foreground-assignment-risk"));
 
     // Compliant 8% penalty paired with 100% actual damages must NOT false-positive
     const compliantPenalty = sandbox.evaluateDocsPlaybook(
@@ -271,17 +281,19 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
     assert.equal(compliantPenalty.summary.overallRisk, "CLEAR");
 
     // Negated safeguard phrases must NOT clear missing_safeguard rules (EN & VI)
-    const negatedEn = sandbox.evaluateDocsPlaybook(
+    for (const negatedSample of [
       "Receiving Party is not required to return or destroy Confidential Information.",
-      { lang: "en" }
-    );
-    assert.ok(negatedEn.findings.some((f) => f.ruleId === "nda-missing-return-destroy"));
-
-    const negatedVi = sandbox.evaluateDocsPlaybook(
-      "Bên Tiếp Nhận không có nghĩa vụ hoàn trả hoặc tiêu hủy thông tin mật khi chấm dứt.",
-      { lang: "vi" }
-    );
-    assert.ok(negatedVi.findings.some((f) => f.ruleId === "nda-missing-return-destroy"));
+      "Receiving Party shall not be required to return or destroy Confidential Information.",
+      "Bên Tiếp Nhận không có nghĩa vụ phải hoàn trả hoặc tiêu hủy thông tin mật khi chấm dứt.",
+      "Bên Tiếp Nhận không bắt buộc phải hoàn trả hoặc tiêu hủy thông tin mật.",
+      "Bên Tiếp Nhận không có trách nhiệm hoàn trả hoặc tiêu hủy thông tin mật.",
+    ]) {
+      const negRes = sandbox.evaluateDocsPlaybook(negatedSample, { lang: "vi" });
+      assert.ok(
+        negRes.findings.some((f) => f.ruleId === "nda-missing-return-destroy"),
+        `Expected NDA finding for negated clause: ${negatedSample}`
+      );
+    }
 
     // Blank/whitespace input must be rejected fail-closed
     assert.throws(() => sandbox.evaluateDocsPlaybook("   \n\t  ", { lang: "en" }));
@@ -417,6 +429,21 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
     assert.equal(crossed.citations.length, 1);
     assert.equal(crossed.citations[0].citedDocNumber, "123/2020/NĐ-CP");
     assert.equal(crossed.citations[0].citedArticle, "");
+
+    const crossedThongTu = sandbox.extractContractEntities_(
+      "Theo Điều 5 Luật Thương mại và Thông tư 80/2021/TT-BTC."
+    );
+    assert.equal(crossedThongTu.citations.length, 1);
+    assert.equal(crossedThongTu.citations[0].citedDocNumber, "80/2021/TT-BTC");
+    assert.equal(crossedThongTu.citations[0].citedArticle, "");
+
+    const commaSeparated = sandbox.extractContractEntities_(
+      "Theo Điều 10 Nghị định 123/2020/NĐ-CP, Thông tư 78/2021/TT-BTC."
+    );
+    assert.equal(commaSeparated.citations.length, 2);
+    assert.equal(commaSeparated.citations[0].citedArticle, "Điều 10");
+    assert.equal(commaSeparated.citations[1].citedDocNumber, "78/2021/TT-BTC");
+    assert.equal(commaSeparated.citations[1].citedArticle, "");
 
     const extraFormats = sandbox.extractContractEntities_(
       "Căn cứ 1234/QĐ-TTg, 15/CT-TTg và 01/2020/UBTVQH14."

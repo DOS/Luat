@@ -1264,47 +1264,59 @@ function extractContractEntities_(text) {
 
   const docNumRe =
     /(?<!\d)(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])/gi;
-  const leadingInstrumentRe =
-    /(?:(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị|Văn\s+bản\s+hợp\s+nhất)[^.;:\n()]{0,80}?)\s*(?:số\s*:?\s*)?$/i;
+  const instrumentTokenRe =
+    /(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị|Văn\s+bản\s+hợp\s+nhất)(?=\s|$)/gi;
   const leadingArticleRe =
     /((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)\s*(?:,|của)?\s*$/i;
   const trailingArticleRe =
     /^\s*(?:,|tại)?\s*((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)(?=\s*(?:[).,;:\n!?]|$))/i;
   const multiArticleRe = /(?:,|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
-  const crossedInstrumentRe =
-    /\b(?:và|hoặc)\s+(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị)\b/i;
 
   let m;
+  let prevDocEnd = 0;
   while ((m = docNumRe.exec(src)) !== null) {
     const citedDocNumber = m[1];
     const docStart = m.index;
     const docEnd = m.index + m[0].length;
-    const beforeDoc = src.slice(Math.max(0, docStart - 160), docStart);
+    const windowStart = Math.max(prevDocEnd, docStart - 160);
+    const beforeDoc = src.slice(windowStart, docStart);
     const afterDoc = src.slice(docEnd, Math.min(src.length, docEnd + 80));
+    prevDocEnd = docEnd;
 
     let citedArticle = '';
     let articleUnresolved = false;
     let rawStart = docStart;
     let rawEnd = docEnd;
 
-    // Locate instrument prefix immediately preceding docNumber (stopping if it crosses another instrument)
-    let prefixBeforeInstrument = beforeDoc;
-    const instrMatch = beforeDoc.match(leadingInstrumentRe);
-    if (instrMatch) {
-      const instrText = instrMatch[0];
-      if (!crossedInstrumentRe.test(instrText)) {
-        rawStart = docStart - instrText.length;
-        prefixBeforeInstrument = beforeDoc.slice(0, beforeDoc.length - instrText.length);
-      } else {
-        // Instrument text crossed "và <other instrument>" -> only keep the segment after the last "và/hoặc"
-        const parts = instrText.split(/\b(?:và|hoặc)\s+/i);
-        const lastPart = parts[parts.length - 1];
-        rawStart = docStart - lastPart.length;
-        prefixBeforeInstrument = '';
-      }
+    // Find all instrument keywords in beforeDoc (bounded by previous docEnd)
+    const instrMatches = [];
+    instrumentTokenRe.lastIndex = 0;
+    let im;
+    while ((im = instrumentTokenRe.exec(beforeDoc)) !== null) {
+      instrMatches.push({ index: im.index, text: im[0] });
     }
 
-    const leadArtMatch = prefixBeforeInstrument.match(leadingArticleRe);
+    let prefixBeforeInstrument = beforeDoc;
+    if (instrMatches.length > 0) {
+      const lastInstr = instrMatches[instrMatches.length - 1];
+      const betweenInstrAndDoc = beforeDoc.slice(lastInstr.index);
+      // Do not cross sentence/list boundaries between instrument keyword and doc number
+      if (!/[.;:\n()]/.test(betweenInstrAndDoc)) {
+        rawStart = docStart - betweenInstrAndDoc.length;
+        const segmentBeforeLastInstr = beforeDoc.slice(0, lastInstr.index);
+        // If another instrument keyword or a comma/conjunction precedes lastInstr, do not inherit an earlier article
+        const hasPriorInstrument = instrMatches.length > 1;
+        const crossedListBoundary =
+          hasPriorInstrument || /(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(segmentBeforeLastInstr);
+        prefixBeforeInstrument = crossedListBoundary ? '' : segmentBeforeLastInstr;
+      } else {
+        prefixBeforeInstrument = '';
+      }
+    } else if (/(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(beforeDoc)) {
+      prefixBeforeInstrument = '';
+    }
+
+    const leadArtMatch = prefixBeforeInstrument ? prefixBeforeInstrument.match(leadingArticleRe) : null;
     if (leadArtMatch) {
       const artText = leadArtMatch[1].trim();
       rawStart -= leadArtMatch[0].length;

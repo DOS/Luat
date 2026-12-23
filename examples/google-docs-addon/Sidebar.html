@@ -323,6 +323,7 @@
       var state = {
         lang: 'vi',
         lastPlaybookEval: null,
+        playbookRequestSeq: 0,
         selectionTruncatedCitations: false,
         selectionTruncatedPlaybook: false,
       };
@@ -755,11 +756,16 @@
             .clearUserApiKey();
         });
 
-        document.getElementById('input-clause').addEventListener('input', function () {
-          state.selectionTruncatedCitations = false;
+        document.getElementById('input-clause').addEventListener('input', function (ev) {
+          if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
+            state.selectionTruncatedCitations = false;
+          }
         });
-        document.getElementById('input-pb-text').addEventListener('input', function () {
-          state.selectionTruncatedPlaybook = false;
+        document.getElementById('input-pb-text').addEventListener('input', function (ev) {
+          if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
+            state.selectionTruncatedPlaybook = false;
+          }
+          state.playbookRequestSeq += 1;
           state.lastPlaybookEval = null;
           document.getElementById('btn-insert-note').disabled = true;
         });
@@ -770,9 +776,14 @@
               if (res && res.ok) {
                 document.getElementById(textareaId).value = res.text;
                 state[truncKey] = res.truncated === true;
+                var c = document.getElementById(resultsId);
+                clearElement(c);
+                if (resultsId === 'results-playbook') {
+                  state.playbookRequestSeq += 1;
+                  state.lastPlaybookEval = null;
+                  document.getElementById('btn-insert-note').disabled = true;
+                }
                 if (res.truncated) {
-                  var c = document.getElementById(resultsId);
-                  clearElement(c);
                   c.appendChild(createTextNodeEl(document, 'div', I18N[state.lang].truncatedWarning, 'alert alert-warn'));
                 }
               } else {
@@ -809,6 +820,8 @@
 
         document.getElementById('btn-run-playbook').addEventListener('click', function () {
           var text = document.getElementById('input-pb-text').value;
+          var reqSeq = ++state.playbookRequestSeq;
+          var textSnapshot = text;
           state.lastPlaybookEval = null;
           document.getElementById('btn-insert-note').disabled = true;
           if (!text || !text.trim()) {
@@ -817,6 +830,9 @@
           }
           google.script.run
             .withSuccessHandler(function (res) {
+              if (reqSeq !== state.playbookRequestSeq || document.getElementById('input-pb-text').value !== textSnapshot) {
+                return;
+              }
               if (!res || res.ok === false) {
                 showPanelError('results-playbook', (res && res.message) || 'Error');
                 return;
@@ -826,6 +842,9 @@
               renderPlaybookCards(document, document.getElementById('results-playbook'), res, state.lang);
             })
             .withFailureHandler(function (err) {
+              if (reqSeq !== state.playbookRequestSeq) {
+                return;
+              }
               state.lastPlaybookEval = null;
               document.getElementById('btn-insert-note').disabled = true;
               showPanelError('results-playbook', err);
@@ -921,6 +940,8 @@
       if (typeof window !== 'undefined') {
         window.__DOS_DOCS_SIDEBAR__ = {
           I18N: I18N,
+          state: state,
+          initUi: initUi,
           createSafeDvcqgLink: createSafeDvcqgLink,
           renderPlaybookCards: renderPlaybookCards,
           renderHsResults: renderHsResults,

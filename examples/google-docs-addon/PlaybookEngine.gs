@@ -401,9 +401,13 @@ const VN_CORPORATE_DOCS_PLAYBOOK = {
           'all source code and tools shall be owned by',
         ],
         unless_any_phrases: [
-          'background ip',
+          'retains its background ip',
+          'retains all background ip',
+          'retains ownership of its background ip',
+          'background ip remains',
           'pre-existing ip remains',
-          'quyền sở hữu trí tuệ nền tảng',
+          'bảo lưu quyền sở hữu trí tuệ nền tảng',
+          'quyền sở hữu trí tuệ nền tảng vẫn thuộc',
           'tài sản trí tuệ có sẵn vẫn thuộc',
         ],
       },
@@ -589,12 +593,12 @@ function splitPlaybookClauses_(text) {
   return clauses;
 }
 
-const NON_PENALTY_PCT_CONTEXT_RE =
-  /(?:bồi\s+thường|thiệt\s+hại|lãi\s*suất|tiền\s+lãi|vat|gtgt|thuế|đặt\s+cọc|deposit|damages|interest|tax|discount|chiết\s+khấu)\s*(?:bằng|là|tối\s+đa|of|at|up\s+to)?\s*$/i;
-const PENALTY_PCT_CONTEXT_RE =
-  /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|penalty|liquidated\s+damages)\s*(?:bằng|là|mức|tối\s+đa|tới|đến|lên\s+đến|of|at|equal\s+to|up\s+to)?\s*$/i;
+const NON_PENALTY_TERM_GLOBAL_RE =
+  /(?:bồi\s+thường|thiệt\s+hại|lãi\s*suất|tiền\s+lãi|\bvat\b|\bgtgt\b|thuế|đặt\s+cọc|\bdeposit\b|(?<!liquidated\s)\bdamages\b|\binterest\b|\btax\b|\bdiscount\b|chiết\s+khấu)/gi;
+const PENALTY_TERM_GLOBAL_RE =
+  /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|\bpenalty\b|\bliquidated\s+damages\b)/gi;
 const NEGATED_SAFEGUARD_PREFIX_RE =
-  /(?:not\s+required\s+to|no\s+obligation\s+to|need\s+not|not\s+obliged\s+to|without\s+(?:any\s+)?obligation\s+to|không\s+phải|không\s+có\s+nghĩa\s+vụ|không\s+bắt\s+buộc|miễn\s+nghĩa\s+vụ)\s*$/i;
+  /(?:not\s+(?:be\s+)?(?:required|obliged|obligated)\s+to|no\s+obligation\s+to|need\s+not|without\s+(?:any\s+)?obligation\s+to|không\s+(?:phải|có\s+nghĩa\s+vụ(?:\s+phải)?|bắt\s+buộc(?:\s+phải)?|có\s+trách\s+nhiệm(?:\s+phải)?)|miễn\s+nghĩa\s+vụ(?:\s+phải)?)\s*$/i;
 
 /**
  * Checks whether a phrase appears in prepared text WITHOUT being immediately preceded
@@ -634,6 +638,16 @@ function matchUnnegatedSafeguardPhrase_(prepared, phrase) {
  * @param {{ threshold: number, context_phrases: string[] }} spec
  * @return {string[]}
  */
+function findLastMatchEnd_(str, globalRe) {
+  globalRe.lastIndex = 0;
+  let lastEnd = -1;
+  let m;
+  while ((m = globalRe.exec(str)) !== null) {
+    lastEnd = m.index + m[0].length;
+  }
+  return lastEnd;
+}
+
 function matchNumericPercentAbove_(clause, spec) {
   if (!spec || typeof spec.threshold !== 'number' || !Array.isArray(spec.context_phrases)) {
     return [];
@@ -646,13 +660,16 @@ function matchNumericPercentAbove_(clause, spec) {
     if (!Number.isFinite(val) || val <= spec.threshold) {
       continue;
     }
-    const before = clause.raw.slice(Math.max(0, m.index - 55), m.index).trim();
-    if (NON_PENALTY_PCT_CONTEXT_RE.test(before)) {
+    const before = clause.raw.slice(Math.max(0, m.index - 80), m.index);
+    const lastPenaltyEnd = findLastMatchEnd_(before, PENALTY_TERM_GLOBAL_RE);
+    if (lastPenaltyEnd === -1) {
       continue;
     }
-    if (PENALTY_PCT_CONTEXT_RE.test(before)) {
-      hits.push(m[0].trim());
+    const lastNonPenaltyEnd = findLastMatchEnd_(before, NON_PENALTY_TERM_GLOBAL_RE);
+    if (lastNonPenaltyEnd > lastPenaltyEnd) {
+      continue;
     }
+    hits.push(m[0].trim());
   }
   return hits;
 }

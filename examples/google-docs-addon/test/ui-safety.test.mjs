@@ -250,4 +250,148 @@ describe("Bilingual VI/EN Parity, Disclaimers & Safe DOM Rendering", () => {
     });
     assert.match(hsBox.textContent, /Landed Cost \(VND\): 280500000/);
   });
+
+  it("initUi clears stale Playbook state on selection read, ignores out-of-order responses, and keeps truncation sticky across edits", () => {
+    const html = readFileSync(SIDEBAR_PATH, "utf8");
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
+    assert.ok(scriptMatch);
+
+    const elements = new Map();
+    function makeEl(id, tag = "div") {
+      const listeners = new Map();
+      const el = {
+        id,
+        tagName: tag.toUpperCase(),
+        value: "",
+        disabled: false,
+        attributes: new Map(),
+        childNodes: [],
+        _textContent: "",
+        classList: { toggle: () => true },
+        get firstChild() {
+          return this.childNodes[0] ?? null;
+        },
+        get textContent() {
+          return this.childNodes.length === 0
+            ? this._textContent
+            : this._textContent + this.childNodes.map((c) => c.textContent).join("");
+        },
+        set textContent(v) {
+          this._textContent = String(v ?? "");
+          this.childNodes = [];
+        },
+        setAttribute(k, v) {
+          this.attributes.set(k, String(v));
+        },
+        getAttribute(k) {
+          return this.attributes.get(k) ?? null;
+        },
+        appendChild(n) {
+          this.childNodes.push(n);
+          return n;
+        },
+        removeChild(n) {
+          const i = this.childNodes.indexOf(n);
+          if (i >= 0) this.childNodes.splice(i, 1);
+          return n;
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type) {
+          for (const fn of listeners.get(type) || []) {
+            fn({ currentTarget: this });
+          }
+        },
+      };
+      if (id) elements.set(id, el);
+      return el;
+    }
+
+    const ids = [
+      "app-title", "btn-lang", "btn-settings", "settings-box", "lbl-api-key", "input-api-key",
+      "btn-save-key", "btn-clear-key", "key-status", "tab-citations", "tab-playbook", "tab-hs",
+      "tab-tthc", "btn-read-doc", "btn-pb-read-doc", "btn-scan-citations", "btn-run-playbook",
+      "btn-insert-note", "btn-hs-lookup", "btn-hs-calc", "btn-tthc-lookup", "lbl-clause",
+      "lbl-pb-text", "lbl-hs-query", "lbl-hs-regime", "lbl-hs-cif", "lbl-tthc-query",
+      "lbl-tthc-level", "footer-disclaimer", "input-clause", "input-pb-text", "input-hs-query",
+      "select-hs-regime", "input-hs-cif", "select-hs-currency", "input-hs-fx", "input-tthc-query",
+      "select-tthc-level", "results-citations", "results-playbook", "results-hs", "results-tthc",
+    ];
+    for (const id of ids) makeEl(id);
+
+    const pendingAudits = [];
+    let nextSelectionResp = { ok: true, text: "Truncated clause...", truncated: true };
+    const auditOptsReceived = [];
+
+    function makeRunner() {
+      let okCb = () => {};
+      let errCb = () => {};
+      const runner = {
+        withSuccessHandler(fn) { okCb = fn; return runner; },
+        withFailureHandler(fn) { errCb = fn; return runner; },
+        getSelectedDocumentText() { okCb(nextSelectionResp); },
+        runPlaybookAudit(_text, opts) {
+          auditOptsReceived.push(opts);
+          pendingAudits.push({ okCb, errCb });
+        },
+      };
+      return runner;
+    }
+
+    const mockDoc = {
+      getElementById: (id) => elements.get(id),
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl("", tag),
+      addEventListener: () => {},
+    };
+    const sandbox = {
+      window: {},
+      document: mockDoc,
+      google: { script: { get run() { return makeRunner(); } } },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(scriptMatch[1], sandbox, { filename: "Sidebar.html" });
+    const ui = sandbox.window.__DOS_DOCS_SIDEBAR__;
+    ui.initUi();
+
+    // 1. Truncated selection read -> edit text slightly -> truncation flag must stay true
+    elements.get("btn-pb-read-doc").dispatch("click");
+    assert.equal(ui.state.selectionTruncatedPlaybook, true);
+    elements.get("input-pb-text").value = "Truncated clause edited";
+    elements.get("input-pb-text").dispatch("input");
+    assert.equal(ui.state.selectionTruncatedPlaybook, true);
+
+    // 2. Start audit #1, then edit text before #1 resolves -> late response #1 must be ignored
+    elements.get("btn-run-playbook").dispatch("click");
+    assert.equal(auditOptsReceived[0].inputTruncated, true);
+    elements.get("input-pb-text").value = "Different contract text";
+    elements.get("input-pb-text").dispatch("input");
+    pendingAudits[0].okCb({
+      ok: true,
+      playbookName: "Old",
+      summary: { overallRisk: "CLEAR", matchedCount: 0, totalRulesEvaluated: 7 },
+      findings: [],
+    });
+    assert.equal(ui.state.lastPlaybookEval, null);
+    assert.equal(elements.get("btn-insert-note").disabled, true);
+
+    // 3. Complete audit #2, then read a new selection -> must clear lastPlaybookEval & disable insert button
+    elements.get("btn-run-playbook").dispatch("click");
+    pendingAudits[1].okCb({
+      ok: true,
+      playbookName: "Current",
+      summary: { overallRisk: "HIGH", matchedCount: 1, totalRulesEvaluated: 7 },
+      findings: [],
+    });
+    assert.ok(ui.state.lastPlaybookEval !== null);
+    assert.equal(elements.get("btn-insert-note").disabled, false);
+
+    nextSelectionResp = { ok: true, text: "Fresh untruncated selection", truncated: false };
+    elements.get("btn-pb-read-doc").dispatch("click");
+    assert.equal(ui.state.lastPlaybookEval, null);
+    assert.equal(ui.state.selectionTruncatedPlaybook, false);
+    assert.equal(elements.get("btn-insert-note").disabled, true);
+  });
 });
