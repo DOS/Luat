@@ -589,6 +589,20 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     );
   });
 
+  it("normalizes Word non-breaking hyphens (U+2011), en-dash/spaced doc suffixes, and Eth (U+00D0)", () => {
+    const text = [
+      "Nghị định 123/2020/NĐ\u2011CP; Nghị định 124/2020/NĐ–CP; Nghị định 125/2020/NĐ - CP; Nghị định 126/2020/N\u00D0-CP.",
+      "MST: 0101234567\u2011001.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => c.citedDocNumber),
+      ["123/2020/NĐ-CP", "124/2020/NĐ-CP", "125/2020/NĐ-CP", "126/2020/NĐ-CP"]
+    );
+    assert.deepEqual(extracted.taxCodes, ["0101234567-001"]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },

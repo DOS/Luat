@@ -239,6 +239,9 @@ export function normalizeTaxCodeInput(value) {
     return "";
   }
   const trimmed = value
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
     .trim()
     .replace(/[ \t]*[-–][ \t]*/, "-")
     .replace(/[ .]+/g, "");
@@ -614,13 +617,22 @@ export function extractContractEntities(rawText) {
     };
   }
 
-  // Normalize Unicode NFC, map Word/Office.js paragraph marks (\r) and Shift+Enter (\v) to \n,
-  // and collapse horizontal whitespace runs to guarantee linear-time regex matching.
+  // Normalize Unicode NFC, map Word/Office.js typographic hyphens (U+2010..U+2012, U+2212, U+001E),
+  // strip soft hyphens (U+00AD, U+001F), map Eth (U+00D0 -> Đ), map Word CR/VT breaks to LF,
+  // collapse horizontal whitespace runs, and normalize spaced/en-dash hyphens inside doc-number suffixes.
   const normalizedInput = rawText
     .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
+    .replace(/\u00D0/g, "Đ")
+    .replace(/\u00F0/g, "đ")
     .replace(/\r\n?|[\v\f\u2028\u2029]/g, "\n")
     .replace(/[^\S\n]+/g, " ")
-    .replace(/ ?\n[ \n]*/g, "\n");
+    .replace(/ ?\n[ \n]*/g, "\n")
+    .replace(
+      /(\/(?:N[ĐD]|TT|TTLT|Q[ĐD]|NQ|CT|PL|VBHN)) ?[-–] ?(?=[A-ZĐ])/giu,
+      "$1-"
+    );
   const truncated = normalizedInput.length > MAX_SCAN_TEXT_LENGTH;
   const text = truncated
     ? normalizedInput.slice(0, MAX_SCAN_TEXT_LENGTH)
