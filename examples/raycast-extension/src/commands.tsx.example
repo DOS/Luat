@@ -666,7 +666,11 @@ export function LookupProcedureCommand() {
           <Form.Dropdown.Item key={lvl} title={lvl} value={lvl} />
         ))}
       </Form.Dropdown>
-      <Form.TextField id="asOfDate" title="As-Of Date (Optional)" placeholder="YYYY-MM-DD" />
+      <Form.TextField
+        id="asOfDate"
+        title="As-Of Date (Optional — code/slug detail only)"
+        placeholder="YYYY-MM-DD"
+      />
     </Form>
   );
 }

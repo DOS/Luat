@@ -144,6 +144,7 @@ export const I18N = Object.freeze({
     procedureLevelMinistry: "Cấp Bộ",
     procedureLevelProvince: "Cấp Tỉnh",
     procedureLevelWard: "Cấp Xã/Phường",
+    procedureAsOfDateLabel: "Ngày hiệu lực (tra theo mã/slug)",
     submitProcedure: "Tra cứu Thủ tục hành chính (TTHC)",
     procedureDisclaimerTitle: "Tuyên bố miễn trừ trách nhiệm (Không phải tư vấn pháp lý)",
     procedureDisclaimerBody: "Thông tin thủ tục hành chính (TTHC), thành phần hồ sơ, lệ phí và cảnh báo hiệu lực căn cứ pháp lý chỉ mang tính tham khảo, KHÔNG phải tư vấn pháp lý hay dịch vụ hành chính công thay mặt cơ quan nhà nước. Luôn đối chiếu quyết định công bố TTHC hiện hành và nộp hồ sơ trực tiếp tại https://dichvucong.gov.vn/.",
@@ -274,6 +275,7 @@ export const I18N = Object.freeze({
     procedureLevelMinistry: "Ministry",
     procedureLevelProvince: "Province",
     procedureLevelWard: "Ward / Commune",
+    procedureAsOfDateLabel: "As-of date (code/slug detail)",
     submitProcedure: "Lookup Procedure (TTHC)",
     procedureDisclaimerTitle: "Non-Legal / Non-Professional Advice Disclaimer",
     procedureDisclaimerBody: "Administrative procedure (TTHC) checklists, fees, and legal-basis drift alerts are for informational reference only and do NOT constitute legal or professional advice. Always verify current promulgated procedure decisions and file directly on https://dichvucong.gov.vn/.",
@@ -1493,7 +1495,7 @@ function renderProcedureResults(doc, container, data, dict) {
                 if (!f || typeof f !== "object") return "";
                 const amt =
                   typeof f.value === "number" && Number.isFinite(f.value)
-                    ? `${Math.round(f.value).toLocaleString("en-US")} ${f.currency_name ?? "VND"}`
+                    ? `${f.value.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${f.currency_name ?? "VND"}`
                     : "";
                 return [f.type, amt, f.description].filter(Boolean).join(": ");
               })
@@ -1512,10 +1514,14 @@ function renderProcedureResults(doc, container, data, dict) {
     const cases = Array.isArray(data.execution_cases) ? data.execution_cases : [];
     if (cases.length > 0) {
       card.appendChild(createEl(doc, "p", "notice-title", dict.procedureDossierHeading));
-      const cList = createEl(doc, "ul", "meta-list");
       for (const ec of cases) {
         if (!ec || typeof ec !== "object") continue;
         const comps = Array.isArray(ec.profile_components) ? ec.profile_components : [];
+        if (comps.length === 0) continue;
+        if (typeof ec.name === "string" && ec.name.trim()) {
+          card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(ec.name.trim())));
+        }
+        const cList = createEl(doc, "ul", "meta-list");
         for (const comp of comps) {
           if (!comp || typeof comp !== "object" || !comp.name) continue;
           const qtyParts = [];
@@ -1525,9 +1531,9 @@ function renderProcedureResults(doc, container, data, dict) {
           const reqTag = comp.required ? "[*]" : "[opt]";
           cList.appendChild(createEl(doc, "li", "", redactDisplayText(`${reqTag} ${comp.name}${qty}`)));
         }
-      }
-      if (cList.childNodes.length > 0) {
-        card.appendChild(cList);
+        if (cList.childNodes.length > 0) {
+          card.appendChild(cList);
+        }
       }
     }
 

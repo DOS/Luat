@@ -501,10 +501,16 @@ before(async () => {
         as_of_date: reqUrl.searchParams.get("as_of_date") || "2026-12-23",
         source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
         execution_methods: [
-          { submission_method: "Trực tuyến", processing_time: 3, processing_time_unit: "ngày", fees: [] },
+          {
+            submission_method: "Trực tuyến",
+            processing_time: 3,
+            processing_time_unit: "ngày",
+            fees: [{ type: "Lệ phí", value: 2.5, currency_name: "USD" }],
+          },
         ],
         execution_cases: [
-          { name: "Hồ sơ chuẩn", profile_components: [{ name: "Giấy đề nghị", required: true }] },
+          { name: "Trường hợp 1: Đăng ký mới", profile_components: [{ name: "Giấy đề nghị", required: true }] },
+          { name: "Trường hợp 2: Thay đổi", profile_components: [{ name: "Thông báo thay đổi", required: true }] },
         ],
         execution_steps: [{ step_order: 1, name: "Nộp hồ sơ", description: "Nộp trực tuyến qua DVCQG" }],
         legal_bases: [
@@ -1130,8 +1136,12 @@ describe("Command 6: lookup-procedure (GET /procedures & GET /procedures/{codeOr
     assert.equal(detailRes.hasDriftAlert, true);
     assert.equal(detailRes.driftCount, 1);
     assert.ok(detailRes.officialUrl.startsWith("https://dichvucong.gov.vn/"));
+    assert.ok(detailRes.markdown.includes("`2.002057`"));
     assert.ok(detailRes.markdown.includes("LEGAL-BASIS DRIFT ALERT"));
     assert.ok(detailRes.markdown.includes("01/2021/NĐ-CP"));
+    assert.ok(detailRes.markdown.includes("Trường hợp 1: Đăng ký mới"));
+    assert.ok(detailRes.markdown.includes("Trường hợp 2: Thay đổi"));
+    assert.ok(detailRes.markdown.includes("2.5 USD"));
     assert.ok(detailRes.markdown.includes(PROCEDURE_DISCLAIMERS.en));
     assert.ok(detailRes.markdown.includes(PROCEDURE_DISCLAIMERS.vi));
 

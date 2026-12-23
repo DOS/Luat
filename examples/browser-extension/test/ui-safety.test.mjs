@@ -621,14 +621,20 @@ describe("Safe DOM Builder & XSS Immunity", () => {
               submission_method: "Trực tuyến",
               processing_time: 3,
               processing_time_unit: "ngày làm việc",
-              fees: [{ type: "Lệ phí", value: 0, currency_name: "VND" }],
+              fees: [{ type: "Lệ phí", value: 2.5, currency_name: "USD" }],
             },
           ],
           execution_cases: [
             {
-              name: "Hồ sơ chuẩn",
+              name: "Trường hợp 1: Đăng ký mới",
               profile_components: [
                 { name: "Giấy đề nghị đăng ký doanh nghiệp", original_qty: 1, required: true },
+              ],
+            },
+            {
+              name: "Trường hợp 2: Thay đổi nội dung",
+              profile_components: [
+                { name: "Thông báo thay đổi nội dung đăng ký", original_qty: 1, required: true },
               ],
             },
           ],
@@ -653,6 +659,9 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.procedureDisclaimerBody));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.procedureDriftAlertTitle));
     assert.ok(container.textContent.includes("01/2021/NĐ-CP"));
+    assert.ok(container.textContent.includes("Trường hợp 1: Đăng ký mới"));
+    assert.ok(container.textContent.includes("Trường hợp 2: Thay đổi nội dung"));
+    assert.ok(container.textContent.includes("2.5 USD"));
     const links = container.findAll((n) => n.tagName === "A");
     assert.equal(links.length, 1);
     assert.ok(links[0].getAttribute("href").startsWith("https://dichvucong.gov.vn/"));

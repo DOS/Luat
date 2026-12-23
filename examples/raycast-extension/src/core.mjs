@@ -2201,6 +2201,10 @@ export function detectProcedureCode(rawText) {
   return null;
 }
 
+function sanitizeCodeSpan(text) {
+  return String(text ?? "").replace(/[`\r\n]/g, "'");
+}
+
 function procedureDisclaimerLines() {
   return [
     "",
@@ -2272,7 +2276,7 @@ export function formatProcedureDetailMarkdown(detail) {
   const hasDriftAlert = detail?.has_drift_alert === true || driftedBases.length > 0;
 
   const lines = [
-    `# TTHC \`${escapeMarkdownText(code)}\` — ${escapeMarkdownText(name)}`,
+    `# TTHC \`${sanitizeCodeSpan(code)}\` — ${escapeMarkdownText(name)}`,
     "",
   ];
 
@@ -2295,7 +2299,7 @@ export function formatProcedureDetailMarkdown(detail) {
   }
   if (detail?.decision_number) {
     lines.push(
-      `- **Decision:** \`${escapeMarkdownText(detail.decision_number)}\`${detail.decision_date ? ` (${detail.decision_date})` : ""}`
+      `- **Decision:** \`${sanitizeCodeSpan(detail.decision_number)}\`${detail.decision_date ? ` (${detail.decision_date})` : ""}`
     );
   }
   if (detail?.as_of_date) {
@@ -2323,16 +2327,26 @@ export function formatProcedureDetailMarkdown(detail) {
               if (!f || typeof f !== "object") return "";
               const val =
                 typeof f.value === "number" && Number.isFinite(f.value)
-                  ? `${Math.round(f.value).toLocaleString("en-US")} ${f.currency_name ?? "VND"}`
+                  ? `\`${f.value.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${sanitizeCodeSpan(f.currency_name ?? "VND")}\``
                   : "";
-              return [f.type, val, f.description].filter(Boolean).join(": ");
+              return [
+                f.type ? escapeMarkdownText(f.type) : "",
+                val,
+                f.description ? escapeMarkdownText(f.description) : "",
+              ]
+                .filter(Boolean)
+                .join(": ");
             })
             .filter(Boolean)
             .join("; ")
         : "";
-      const parts = [m.submission_method, timeStr, feeStr].filter(Boolean);
+      const parts = [
+        m.submission_method ? escapeMarkdownText(m.submission_method) : "",
+        timeStr ? escapeMarkdownText(timeStr) : "",
+        feeStr,
+      ].filter(Boolean);
       if (parts.length > 0) {
-        lines.push(`- ${escapeMarkdownText(parts.join(" · "))}`);
+        lines.push(`- ${parts.join(" · ")}`);
       }
     }
   }
@@ -2343,11 +2357,16 @@ export function formatProcedureDetailMarkdown(detail) {
     for (const ec of cases) {
       if (!ec || typeof ec !== "object") continue;
       const comps = Array.isArray(ec.profile_components) ? ec.profile_components : [];
+      if (comps.length === 0) continue;
+      if (typeof ec.name === "string" && ec.name.trim()) {
+        lines.push(`### ${escapeMarkdownText(ec.name.trim())}`, "");
+      }
       for (const c of comps) {
         if (!c || typeof c !== "object" || !c.name) continue;
         const req = c.required ? "[Required]" : "[Optional]";
         lines.push(`- **${req}** ${escapeMarkdownText(c.name)}`);
       }
+      lines.push("");
     }
   }
 
@@ -2395,7 +2414,7 @@ export function formatProcedureSearchMarkdown(items, total) {
     const driftTag = item.hasDriftAlert ? " · **[DRIFT ALERT]**" : "";
     const urlPart = item.officialUrl ? ` · [dichvucong.gov.vn](${item.officialUrl})` : "";
     lines.push(
-      `- **\`${escapeMarkdownText(item.code || item.slug)}\`** — ${escapeMarkdownText(item.subtitle || "N/A")}${driftTag}${urlPart}`
+      `- **\`${sanitizeCodeSpan(item.code || item.slug)}\`** — ${escapeMarkdownText(item.subtitle || "N/A")}${driftTag}${urlPart}`
     );
   }
   lines.push(...procedureDisclaimerLines());
@@ -2577,7 +2596,7 @@ export async function lookupProcedureCommand(prefs, input = {}) {
   const detectedCode = detectProcedureCode(rawQuery);
   const lower = rawQuery.toLowerCase();
   if (detectedCode || isProcedureSlug(lower) || typeof input?.code_or_slug === "string") {
-    return getProcedureDetailCommand(prefs, detectedCode ?? rawQuery, {
+    return getProcedureDetailCommand(prefs, detectedCode ?? (isProcedureSlug(lower) ? lower : rawQuery), {
       as_of_date: input?.as_of_date,
     });
   }
