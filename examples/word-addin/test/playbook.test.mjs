@@ -1253,14 +1253,42 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
-    // Renewal term length (`for successive 30 days periods`) must NOT count as a 30-day notice period
-    assert.ok(
+    // Renewal term length (`for successive 30 days periods`, `for successive periods of 30 days`) must NOT count as a 30-day notice period,
+    // while valid `non-renewal 60 days prior to expiry` without `at least` must pass
+    for (const silentRenewal of [
+      "This Agreement automatically renews for successive 30 days periods unless terminated by written notice.",
+      "This Agreement automatically renews for successive periods of 30 days unless terminated by written notice.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(silentRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+        `Expected silent renewal trigger: ${silentRenewal}`
+      );
+    }
+    assert.equal(
       evaluatePlaybook(
-        "This Agreement automatically renews for successive 30 days periods unless terminated by written notice.",
+        "This Agreement automatically renews unless either party gives written notice of non-renewal 60 days prior to expiry.",
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
-      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal")
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
     );
+    // Vietnamese `nợ` ("debt") must NOT fold to English "no", and `không phải` describing breach must NOT suppress penalty
+    for (const vnPenalty of [
+      "Bên B chậm trả nợ bị phạt 20% giá trị hợp đồng.",
+      "Bên B chậm trả nợ chịu phạt 20% giá trị hợp đồng.",
+      "Bên B giao hàng không phải chính hãng bị phạt 20%.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(vnPenalty, presetPlaybook, {
+          lang: "vi",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for: ${vnPenalty}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

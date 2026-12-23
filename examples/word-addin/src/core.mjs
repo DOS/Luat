@@ -2203,7 +2203,8 @@ function isNegatedAt(
         haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 20))
       );
       if (
-        /\b(?:successive|renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
+        /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
+        /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
         /^\s*(?:periods?|terms?)\b/i.test(afterDur)
       ) {
         return true;
@@ -2295,6 +2296,16 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       ) {
         continue;
       }
+      if (disclaimer === "khong phai" && !isSafeguard) {
+        if (
+          /\bkhong\s+phai(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
+            cleanedWide
+          )
+        ) {
+          return true;
+        }
+        continue;
+      }
       if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
         return true;
       }
@@ -2353,7 +2364,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   }
 
   const windowStart = Math.max(0, matchIdx - 36);
-  const before = haystack.slice(windowStart, matchIdx);
+  const before = haystack
+    .slice(windowStart, matchIdx)
+    .replace(/(?<![\p{L}\p{N}])nợ(?![\p{L}\p{N}])/giu, "debt");
   const foldedBefore = foldVietnameseDiacritics(before)
     .replace(/\bkhong\s+phai\s+(?:do|vi|la|tai|boi)\b/gi, " ")
     .replace(/\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi, ";");
@@ -2425,7 +2438,13 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     ? /(?:[,;:()]|\b(?:and|but|then|shall|must|will|va|nhung|thi|phai|can)\b)/i
     : /(?:[,;:()]|\b(?:and|or|but|then|shall|must|will|va|hoac|nhung|thi|phai|can)\b)/i;
   const segment = protectedBefore.split(splitRe).at(-1) ?? "";
-  if (segment.includes("khong_phai")) {
+  if (
+    segment.includes("khong_phai") &&
+    (isSafeguard ||
+      /\bkhong_phai(?:\s+(?:chiu|bi|nop|tra|thuc\s+hien|thanh\s+toan|boi\s+thuong))?\s*$/i.test(
+        segment
+      ))
+  ) {
     return true;
   }
   // Strip enumerative, promptness, and deadline-bound phrases that are NOT negations;
