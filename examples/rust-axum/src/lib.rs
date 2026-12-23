@@ -12,8 +12,10 @@ pub mod webhook_guard;
 
 pub use compliance_guard::{
     separate_operative_and_vbhn, CitationAuditReport, CitationVerdict, ConsolidatedDocRef,
-    InvoicePaymentAudit, LegalComplianceService, OperativeActRef, PaymentDecision,
-    RegulatoryImpactAudit,
+    HsCodeSearchAudit, HsTariffLookupAudit, InvoicePaymentAudit, LegalComplianceService,
+    OperativeActRef, PaymentDecision, ProcedureDriftAlert, ProcedureDriftAudit,
+    ProcedureSearchAudit, RegulatoryImpactAudit, SanitizedHsSearchItem,
+    SanitizedProcedureSearchItem,
 };
 pub use replay_cache::{ReplayCache, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_SECONDS};
 pub use webhook_guard::{

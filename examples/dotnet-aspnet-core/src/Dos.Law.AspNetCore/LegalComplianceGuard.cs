@@ -61,12 +61,137 @@ public sealed record RegulatoryImpactAuditDecision(
     IReadOnlyList<string> Warnings);
 
 /// <summary>
+/// Input payload for <see cref="LegalComplianceGuard.AuditHsTariffAsync"/>.
+/// </summary>
+public sealed record HsTariffLookupInput(
+    string HsCode,
+    string? Regime = null,
+    string? AsOf = null);
+
+/// <summary>
+/// Fail-closed HS code &amp; FTA tariff lookup decision returned by
+/// <see cref="LegalComplianceGuard.AuditHsTariffAsync"/>.
+/// </summary>
+public sealed record HsTariffLookupDecision(
+    bool Allowed,
+    string? NormalizedHsCode,
+    string? Regime,
+    bool IsFtaRegime,
+    bool FtaCoVerificationRequired,
+    string? CoForm,
+    string? SourceUrl,
+    bool SourceUrlVerified,
+    IReadOnlyList<string> Warnings,
+    string? ErrorCode,
+    string Reason);
+
+/// <summary>
+/// Sanitized HS code search item returned by <see cref="LegalComplianceGuard.SearchHsCodesAsync"/>.
+/// </summary>
+public sealed record SanitizedHsSearchItem(
+    string Code,
+    string CodeFormatted,
+    string DescriptionVi,
+    string? BestFtaRegime,
+    string? SourceUrl,
+    bool SourceUrlVerified);
+
+/// <summary>
+/// Fail-closed HS code search result returned by <see cref="LegalComplianceGuard.SearchHsCodesAsync"/>.
+/// </summary>
+public sealed record HsCodeSearchDecision(
+    bool Allowed,
+    IReadOnlyList<SanitizedHsSearchItem> Items,
+    int Total,
+    int UnverifiedSourceUrlCount,
+    IReadOnlyList<string> Warnings,
+    string? ErrorCode);
+
+/// <summary>
+/// Input payload for <see cref="LegalComplianceGuard.AuditProcedureLegalBasisDriftAsync"/>.
+/// </summary>
+public sealed record ProcedureDriftAuditInput(
+    string CodeOrSlug,
+    string? AsOfDate = null);
+
+/// <summary>
+/// Structured legal-basis drift alert extracted from a TTHC procedure detail payload.
+/// </summary>
+public sealed record ProcedureDriftAlertItem(
+    string DocNumber,
+    string? DocUri,
+    string Title,
+    string? EffectivenessStatus,
+    string DriftSeverity,
+    string? DriftMessage,
+    bool IsPartiallyRepealed);
+
+/// <summary>
+/// Sanitized TTHC search item enforcing the <c>https://dichvucong.gov.vn/</c> allowlist.
+/// </summary>
+public sealed record SanitizedProcedureSearchItem(
+    string ProcedureCode,
+    string Slug,
+    string Name,
+    string? SourceUrl,
+    bool SourceUrlVerified,
+    bool HasDriftAlert);
+
+/// <summary>
+/// Fail-closed TTHC procedure search result returned by
+/// <see cref="LegalComplianceGuard.SearchProceduresAsync"/>.
+/// </summary>
+public sealed record ProcedureSearchDecision(
+    bool Allowed,
+    IReadOnlyList<SanitizedProcedureSearchItem> Items,
+    bool HasAnyDriftAlert,
+    int UnverifiedSourceUrlCount,
+    IReadOnlyList<string> Warnings,
+    string? ErrorCode);
+
+/// <summary>
+/// Fail-closed TTHC legal-basis drift audit decision returned by
+/// <see cref="LegalComplianceGuard.AuditProcedureLegalBasisDriftAsync"/>.
+/// </summary>
+public sealed record ProcedureDriftAuditDecision(
+    bool Allowed,
+    string Decision,
+    string? ProcedureCode,
+    string? SourceUrl,
+    bool SourceUrlVerified,
+    bool HasDriftAlert,
+    bool HumanReviewRequired,
+    int UnlinkedLegalBasisCount,
+    IReadOnlyList<ProcedureDriftAlertItem> DriftAlerts,
+    IReadOnlyList<string> Warnings,
+    string? ErrorCode);
+
+/// <summary>
 /// Enterprise legal compliance guard wrapping <see cref="DosLawClient"/> with fail-closed
 /// citation/VBHN auditing, e-invoice vendor risk payment holds (<c>EXECUTION_GATE_BLOCKED</c>),
-/// and <c>impact_basis</c> regulatory impact auditing.
+/// <c>impact_basis</c> regulatory impact auditing, HS/FTA tariff lookup guards, and
+/// TTHC legal-basis drift auditing with <c>https://dichvucong.gov.vn/</c> URL allowlisting.
 /// </summary>
 public sealed class LegalComplianceGuard
 {
+    private static readonly HashSet<string> AdverseEffectivenessStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "expired",
+        "partially_expired",
+        "not_yet_effective",
+        "repealed",
+        "replaced",
+        "suspended",
+    };
+
+    private static readonly HashSet<string> ValidHsTariffRegimes = new(
+        LawConstants.HsTariffRegimes,
+        StringComparer.Ordinal);
+
+    private static readonly HashSet<string> ValidProcedureLevels = new(
+        LawConstants.ProcedureLevels,
+        StringComparer.Ordinal);
+
     private readonly DosLawClient _client;
 
     /// <summary>Initializes a new <see cref="LegalComplianceGuard"/>.</summary>
@@ -341,5 +466,524 @@ public sealed class LegalComplianceGuard
             ConsolidatedVbhnSourceRefs: consolidatedSources.AsReadOnly(),
             AffectedRuleCodes: response.AffectedRuleCodes,
             Warnings: warnings.AsReadOnly());
+    }
+
+    /// <summary>
+    /// Searches Vietnam HS codes via <c>GET /hs-codes</c> with pre-HTTP chapter and regime validation
+    /// and strict <c>https://</c> source URL sanitization.
+    /// </summary>
+    public async Task<HsCodeSearchDecision> SearchHsCodesAsync(
+        HsCodeSearchQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var effectiveQuery = query ?? new HsCodeSearchQuery();
+        if (!string.IsNullOrWhiteSpace(effectiveQuery.Chapter) &&
+            !CanonicalUri.IsValidHsChapter(effectiveQuery.Chapter))
+        {
+            return new HsCodeSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedHsSearchItem>(),
+                Total: 0,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: ["Invalid HS chapter filter; must be 2 ASCII digits. Blocked pre-HTTP."],
+                ErrorCode: "INVALID_HS_CHAPTER");
+        }
+
+        string? normalizedRegime = null;
+        if (!string.IsNullOrWhiteSpace(effectiveQuery.Regime))
+        {
+            normalizedRegime = effectiveQuery.Regime.Trim().ToUpperInvariant();
+            if (!ValidHsTariffRegimes.Contains(normalizedRegime))
+            {
+                return new HsCodeSearchDecision(
+                    Allowed: false,
+                    Items: Array.Empty<SanitizedHsSearchItem>(),
+                    Total: 0,
+                    UnverifiedSourceUrlCount: 0,
+                    Warnings: [$"Unrecognized HS tariff/FTA regime '{effectiveQuery.Regime.Trim()}'; blocked pre-HTTP."],
+                    ErrorCode: "INVALID_HS_REGIME");
+            }
+        }
+
+        HsCodeSearchResponse response;
+        try
+        {
+            response = await _client.SearchHsCodesAsync(new HsCodeSearchQuery
+            {
+                Q = effectiveQuery.Q,
+                Chapter = effectiveQuery.Chapter,
+                Level = effectiveQuery.Level,
+                Regime = normalizedRegime,
+                AsOf = effectiveQuery.AsOf,
+                Page = effectiveQuery.Page,
+                Limit = effectiveQuery.Limit,
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LawApiException ex)
+        {
+            return new HsCodeSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedHsSearchItem>(),
+                Total: 0,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"HS code search failed closed: {ex.Message}"],
+                ErrorCode: ex.Code);
+        }
+        catch (ArgumentException ex)
+        {
+            return new HsCodeSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedHsSearchItem>(),
+                Total: 0,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"Invalid HS code search parameters: {ex.Message}"],
+                ErrorCode: "INVALID_HS_SEARCH_PARAMS");
+        }
+
+        var items = new List<SanitizedHsSearchItem>(response.Items.Count);
+        var warnings = new List<string>();
+        var unverifiedCount = 0;
+
+        foreach (var item in response.Items)
+        {
+            var safeUrl = CanonicalUri.IsSafeHsSourceUrl(item.SourceUrl);
+            if (!string.IsNullOrWhiteSpace(item.SourceUrl) && !safeUrl)
+            {
+                unverifiedCount++;
+                warnings.Add($"Stripped unsafe HS source_url for code '{item.Code}'.");
+            }
+
+            items.Add(new SanitizedHsSearchItem(
+                Code: item.Code,
+                CodeFormatted: item.CodeFormatted,
+                DescriptionVi: item.DescriptionVi,
+                BestFtaRegime: item.BestFtaRegime,
+                SourceUrl: safeUrl ? item.SourceUrl : null,
+                SourceUrlVerified: safeUrl));
+        }
+
+        return new HsCodeSearchDecision(
+            Allowed: true,
+            Items: items.AsReadOnly(),
+            Total: response.Total,
+            UnverifiedSourceUrlCount: unverifiedCount,
+            Warnings: warnings.AsReadOnly(),
+            ErrorCode: null);
+    }
+
+    /// <summary>
+    /// Looks up a Vietnam HS code &amp; FTA tariff schedule via <c>GET /hs-codes/{code}</c>
+    /// with pre-HTTP HS code normalization (2/4/6/8 ASCII digits), canonical FTA regime validation,
+    /// Certificate of Origin verification flagging, and strict <c>https://</c> source URL checks.
+    /// </summary>
+    public async Task<HsTariffLookupDecision> AuditHsTariffAsync(
+        HsTariffLookupInput input,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var normalizedCode = CanonicalUri.NormalizeHsCodeInput(input.HsCode);
+        if (normalizedCode is null)
+        {
+            return new HsTariffLookupDecision(
+                Allowed: false,
+                NormalizedHsCode: null,
+                Regime: null,
+                IsFtaRegime: false,
+                FtaCoVerificationRequired: false,
+                CoForm: null,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                Warnings: ["Invalid HS code input; expected 2, 4, 6, or 8 ASCII digits (dots/spaces optional). Blocked pre-HTTP."],
+                ErrorCode: "INVALID_HS_CODE",
+                Reason: "invalid_hs_code_pre_http");
+        }
+
+        string? normalizedRegime = null;
+        if (!string.IsNullOrWhiteSpace(input.Regime))
+        {
+            normalizedRegime = input.Regime.Trim().ToUpperInvariant();
+            if (!ValidHsTariffRegimes.Contains(normalizedRegime))
+            {
+                return new HsTariffLookupDecision(
+                    Allowed: false,
+                    NormalizedHsCode: normalizedCode,
+                    Regime: null,
+                    IsFtaRegime: false,
+                    FtaCoVerificationRequired: false,
+                    CoForm: null,
+                    SourceUrl: null,
+                    SourceUrlVerified: false,
+                    Warnings: [$"Unrecognized HS tariff/FTA regime '{input.Regime.Trim()}'; blocked pre-HTTP."],
+                    ErrorCode: "INVALID_HS_REGIME",
+                    Reason: "invalid_hs_regime_pre_http");
+            }
+        }
+
+        HsCodeDetail detail;
+        try
+        {
+            detail = await _client.GetHsCodeDetailAsync(
+                normalizedCode,
+                regime: normalizedRegime,
+                asOf: input.AsOf,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (LawApiException ex)
+        {
+            return new HsTariffLookupDecision(
+                Allowed: false,
+                NormalizedHsCode: normalizedCode,
+                Regime: normalizedRegime,
+                IsFtaRegime: CanonicalUri.IsHsFtaRegime(normalizedRegime),
+                FtaCoVerificationRequired: false,
+                CoForm: null,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                Warnings: [$"HS tariff lookup failed closed: {ex.Message}"],
+                ErrorCode: ex.Code,
+                Reason: ex.Code ?? LawErrorCode.InternalError);
+        }
+        catch (ArgumentException ex)
+        {
+            return new HsTariffLookupDecision(
+                Allowed: false,
+                NormalizedHsCode: normalizedCode,
+                Regime: normalizedRegime,
+                IsFtaRegime: CanonicalUri.IsHsFtaRegime(normalizedRegime),
+                FtaCoVerificationRequired: false,
+                CoForm: null,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                Warnings: [$"Invalid HS tariff lookup parameters: {ex.Message}"],
+                ErrorCode: "INVALID_HS_REQUEST",
+                Reason: "invalid_hs_request");
+        }
+
+        var warnings = new List<string>();
+        var effectiveRegime = !string.IsNullOrWhiteSpace(normalizedRegime)
+            ? normalizedRegime
+            : detail.BestFtaRegime;
+        var isFta = CanonicalUri.IsHsFtaRegime(effectiveRegime);
+
+        var coForm = detail.BestFtaCoForm;
+        if (string.IsNullOrWhiteSpace(coForm) && detail.Rates.Count > 0)
+        {
+            foreach (var rate in detail.Rates)
+            {
+                if (!string.IsNullOrWhiteSpace(rate.CoForm) &&
+                    (effectiveRegime is null || string.Equals(rate.Regime, effectiveRegime, StringComparison.OrdinalIgnoreCase)))
+                {
+                    coForm = rate.CoForm.Trim();
+                    break;
+                }
+            }
+        }
+
+        if (isFta)
+        {
+            warnings.Add(
+                $"Preferential FTA regime '{effectiveRegime}' requires valid Certificate of Origin" +
+                (!string.IsNullOrWhiteSpace(coForm) ? $" ({coForm})" : string.Empty) +
+                " verification before customs declaration.");
+        }
+
+        var sourceUrlVerified = CanonicalUri.IsSafeHsSourceUrl(detail.SourceUrl);
+        var safeSourceUrl = sourceUrlVerified ? detail.SourceUrl : null;
+        if (!string.IsNullOrWhiteSpace(detail.SourceUrl) && !sourceUrlVerified)
+        {
+            warnings.Add("Blocked unsafe or non-HTTPS HS tariff source_url; verify directly with Vietnam Customs.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail.SourceDocUri) &&
+            CanonicalUri.IsConsolidatedLegalDocRef(docUri: detail.SourceDocUri))
+        {
+            warnings.Add("HS source_doc_uri references a consolidated text (VBHN); verify operative tariff decree.");
+        }
+
+        var allowed = sourceUrlVerified || string.IsNullOrWhiteSpace(detail.SourceUrl);
+        return new HsTariffLookupDecision(
+            Allowed: allowed,
+            NormalizedHsCode: normalizedCode,
+            Regime: effectiveRegime,
+            IsFtaRegime: isFta,
+            FtaCoVerificationRequired: isFta,
+            CoForm: coForm,
+            SourceUrl: safeSourceUrl,
+            SourceUrlVerified: sourceUrlVerified,
+            Warnings: warnings.AsReadOnly(),
+            ErrorCode: allowed ? null : "UNSAFE_HS_SOURCE_URL",
+            Reason: allowed ? "hs_tariff_verified" : "unsafe_hs_source_url");
+    }
+
+    /// <summary>
+    /// Searches Vietnamese Administrative Procedures (TTHC) via <c>GET /procedures</c> with pre-HTTP
+    /// level validation and strict <c>https://dichvucong.gov.vn/</c> URL allowlisting.
+    /// </summary>
+    public async Task<ProcedureSearchDecision> SearchProceduresAsync(
+        ProcedureSearchQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var effectiveQuery = query ?? new ProcedureSearchQuery();
+        string? normalizedLevel = null;
+        if (!string.IsNullOrWhiteSpace(effectiveQuery.Level))
+        {
+            normalizedLevel = effectiveQuery.Level.Trim().ToLowerInvariant();
+            if (!ValidProcedureLevels.Contains(normalizedLevel))
+            {
+                return new ProcedureSearchDecision(
+                    Allowed: false,
+                    Items: Array.Empty<SanitizedProcedureSearchItem>(),
+                    HasAnyDriftAlert: false,
+                    UnverifiedSourceUrlCount: 0,
+                    Warnings: [$"Invalid TTHC procedure level '{effectiveQuery.Level.Trim()}'; blocked pre-HTTP."],
+                    ErrorCode: "INVALID_PROCEDURE_LEVEL");
+            }
+        }
+
+        ProcedureSearchResponse response;
+        try
+        {
+            response = await _client.SearchProceduresAsync(new ProcedureSearchQuery
+            {
+                Q = effectiveQuery.Q,
+                Level = normalizedLevel,
+                AgencyCode = effectiveQuery.AgencyCode,
+                Category = effectiveQuery.Category,
+                FullProcess = effectiveQuery.FullProcess,
+                Page = effectiveQuery.Page,
+                PageSize = effectiveQuery.PageSize,
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LawApiException ex)
+        {
+            return new ProcedureSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedProcedureSearchItem>(),
+                HasAnyDriftAlert: false,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"TTHC procedure search failed closed: {ex.Message}"],
+                ErrorCode: ex.Code);
+        }
+        catch (ArgumentException ex)
+        {
+            return new ProcedureSearchDecision(
+                Allowed: false,
+                Items: Array.Empty<SanitizedProcedureSearchItem>(),
+                HasAnyDriftAlert: false,
+                UnverifiedSourceUrlCount: 0,
+                Warnings: [$"Invalid TTHC procedure search parameters: {ex.Message}"],
+                ErrorCode: "INVALID_PROCEDURE_SEARCH_PARAMS");
+        }
+
+        var items = new List<SanitizedProcedureSearchItem>(response.Items.Count);
+        var warnings = new List<string>();
+        var hasAnyDrift = false;
+        var unverifiedCount = 0;
+
+        foreach (var item in response.Items)
+        {
+            var safeUrl = CanonicalUri.IsValidDvcqgSourceUrl(item.SourceUrl);
+            if (!safeUrl)
+            {
+                unverifiedCount++;
+                warnings.Add(
+                    $"Blocked non-DVCQG source_url (must match {LawConstants.DvcqgSourceUrlPrefix}) for procedure '{item.ProcedureCode}'.");
+            }
+
+            if (item.HasDriftAlert)
+            {
+                hasAnyDrift = true;
+            }
+
+            items.Add(new SanitizedProcedureSearchItem(
+                ProcedureCode: item.ProcedureCode,
+                Slug: item.Slug,
+                Name: item.Name,
+                SourceUrl: safeUrl ? item.SourceUrl : null,
+                SourceUrlVerified: safeUrl,
+                HasDriftAlert: item.HasDriftAlert));
+        }
+
+        return new ProcedureSearchDecision(
+            Allowed: true,
+            Items: items.AsReadOnly(),
+            HasAnyDriftAlert: hasAnyDrift,
+            UnverifiedSourceUrlCount: unverifiedCount,
+            Warnings: warnings.AsReadOnly(),
+            ErrorCode: null);
+    }
+
+    /// <summary>
+    /// Audits a Vietnamese Administrative Procedure (TTHC) via <c>GET /procedures/{codeOrSlug}</c>
+    /// with pre-HTTP <c>ProcedureCodeOrSlug</c> validation, strict <c>https://dichvucong.gov.vn/</c>
+    /// URL allowlisting, and fail-closed legal-basis drift &amp; unlinked-basis handling.
+    /// </summary>
+    public async Task<ProcedureDriftAuditDecision> AuditProcedureLegalBasisDriftAsync(
+        ProcedureDriftAuditInput input,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        if (!CanonicalUri.IsValidProcedureCodeOrSlug(input.CodeOrSlug))
+        {
+            return new ProcedureDriftAuditDecision(
+                Allowed: false,
+                Decision: "HOLD_INVALID_INPUT",
+                ProcedureCode: null,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                HasDriftAlert: false,
+                HumanReviewRequired: true,
+                UnlinkedLegalBasisCount: 0,
+                DriftAlerts: Array.Empty<ProcedureDriftAlertItem>(),
+                Warnings: ["Invalid ProcedureCodeOrSlug; must be 1..200 ASCII [A-Za-z0-9._-] without '..'. Blocked pre-HTTP."],
+                ErrorCode: "INVALID_PROCEDURE_CODE_OR_SLUG");
+        }
+
+        var trimmedCode = input.CodeOrSlug.Trim();
+        ProcedureDetail detail;
+        try
+        {
+            detail = await _client.GetProcedureAsync(
+                trimmedCode,
+                asOfDate: input.AsOfDate,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (LawApiException ex)
+        {
+            return new ProcedureDriftAuditDecision(
+                Allowed: false,
+                Decision: "HOLD_ERROR",
+                ProcedureCode: trimmedCode,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                HasDriftAlert: false,
+                HumanReviewRequired: true,
+                UnlinkedLegalBasisCount: 0,
+                DriftAlerts: Array.Empty<ProcedureDriftAlertItem>(),
+                Warnings: [$"TTHC procedure lookup failed closed: {ex.Message}"],
+                ErrorCode: ex.Code);
+        }
+        catch (ArgumentException ex)
+        {
+            return new ProcedureDriftAuditDecision(
+                Allowed: false,
+                Decision: "HOLD_INVALID_INPUT",
+                ProcedureCode: trimmedCode,
+                SourceUrl: null,
+                SourceUrlVerified: false,
+                HasDriftAlert: false,
+                HumanReviewRequired: true,
+                UnlinkedLegalBasisCount: 0,
+                DriftAlerts: Array.Empty<ProcedureDriftAlertItem>(),
+                Warnings: [$"Invalid TTHC procedure lookup parameters: {ex.Message}"],
+                ErrorCode: "INVALID_PROCEDURE_REQUEST");
+        }
+
+        var warnings = new List<string>();
+        var procedureCode = !string.IsNullOrWhiteSpace(detail.ProcedureCode) ? detail.ProcedureCode : trimmedCode;
+        var sourceUrlVerified = CanonicalUri.IsValidDvcqgSourceUrl(detail.SourceUrl);
+        var safeSourceUrl = sourceUrlVerified ? detail.SourceUrl : null;
+        if (!sourceUrlVerified)
+        {
+            warnings.Add(
+                $"Blocked non-DVCQG source_url; official TTHC source must start with {LawConstants.DvcqgSourceUrlPrefix}");
+        }
+
+        var driftAlerts = new List<ProcedureDriftAlertItem>();
+        var unlinkedCount = 0;
+
+        foreach (var basis in detail.LegalBases)
+        {
+            if (string.IsNullOrWhiteSpace(basis.DocUri) || string.IsNullOrWhiteSpace(basis.EffectivenessStatus))
+            {
+                unlinkedCount++;
+            }
+
+            if (CanonicalUri.IsConsolidatedLegalDocRef(docUri: basis.DocUri, docNumber: basis.DocNumber))
+            {
+                warnings.Add(
+                    $"TTHC legal basis '{(!string.IsNullOrWhiteSpace(basis.DocNumber) ? basis.DocNumber : basis.DocUri)}' references consolidated text (VBHN); cite operative statutory act.");
+            }
+
+            var adverseStatus = !string.IsNullOrWhiteSpace(basis.EffectivenessStatus) &&
+                AdverseEffectivenessStatuses.Contains(basis.EffectivenessStatus.Trim());
+            var hasSeverity = !string.IsNullOrWhiteSpace(basis.DriftSeverity);
+
+            if (basis.DriftAlert || hasSeverity || basis.IsPartiallyRepealed || adverseStatus)
+            {
+                var resolvedSeverity = hasSeverity
+                    ? basis.DriftSeverity!.Trim().ToLowerInvariant()
+                    : (basis.IsPartiallyRepealed
+                        ? ProcedureDriftSeverity.PartiallyRepealed
+                        : (adverseStatus ? basis.EffectivenessStatus!.Trim().ToLowerInvariant() : ProcedureDriftSeverity.Amended));
+                driftAlerts.Add(new ProcedureDriftAlertItem(
+                    DocNumber: basis.DocNumber,
+                    DocUri: basis.DocUri,
+                    Title: basis.Title,
+                    EffectivenessStatus: basis.EffectivenessStatus,
+                    DriftSeverity: resolvedSeverity,
+                    DriftMessage: basis.DriftMessage,
+                    IsPartiallyRepealed: basis.IsPartiallyRepealed));
+            }
+        }
+
+        if (detail.LegalBasisCount > detail.LinkedLegalBasisCount)
+        {
+            unlinkedCount = Math.Max(unlinkedCount, detail.LegalBasisCount - detail.LinkedLegalBasisCount);
+        }
+
+        var hasDriftAlert = detail.HasDriftAlert || driftAlerts.Count > 0;
+        if (hasDriftAlert)
+        {
+            warnings.Add(
+                $"TTHC legal-basis drift detected ({driftAlerts.Count} flagged basis item(s)); fail-closed hold requires legal review before filing.");
+        }
+
+        if (unlinkedCount > 0)
+        {
+            warnings.Add(
+                $"Procedure has {unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.");
+        }
+
+        var humanReviewRequired = hasDriftAlert || !sourceUrlVerified || unlinkedCount > 0;
+        var allowed = !humanReviewRequired;
+
+        string decision;
+        string? errorCode;
+        if (hasDriftAlert)
+        {
+            decision = "HOLD_DRIFT_DETECTED";
+            errorCode = "TTHC_LEGAL_BASIS_DRIFT";
+        }
+        else if (!sourceUrlVerified)
+        {
+            decision = "HOLD_UNVERIFIED_SOURCE";
+            errorCode = "UNVERIFIED_DVCQG_SOURCE_URL";
+        }
+        else if (unlinkedCount > 0)
+        {
+            decision = "HOLD_UNLINKED_LEGAL_BASIS";
+            errorCode = "UNLINKED_TTHC_LEGAL_BASIS";
+        }
+        else
+        {
+            decision = "ALLOW_WITH_PORTAL_VERIFICATION";
+            errorCode = null;
+        }
+
+        return new ProcedureDriftAuditDecision(
+            Allowed: allowed,
+            Decision: decision,
+            ProcedureCode: procedureCode,
+            SourceUrl: safeSourceUrl,
+            SourceUrlVerified: sourceUrlVerified,
+            HasDriftAlert: hasDriftAlert,
+            HumanReviewRequired: humanReviewRequired,
+            UnlinkedLegalBasisCount: unlinkedCount,
+            DriftAlerts: driftAlerts.AsReadOnly(),
+            Warnings: warnings.AsReadOnly(),
+            ErrorCode: errorCode);
     }
 }
