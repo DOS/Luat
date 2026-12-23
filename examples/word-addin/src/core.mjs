@@ -649,7 +649,7 @@ export function extractContractEntities(rawText) {
 
   // 1. Vietnamese statutory citations & VBHN consolidated references
   const citations = [];
-  const seenCitations = new Set();
+  const seenCitations = new Map();
   let prevCitationEnd = -1;
   STATUTORY_NUMBER_GLOBAL_RE.lastIndex = 0;
   let match;
@@ -851,18 +851,23 @@ export function extractContractEntities(rawText) {
     for (const citedArticle of citedArticles) {
       if (citations.length >= MAX_EXTRACTED_ITEMS_PER_KIND) break;
       const dedupKey = `${citedDocNumber}|${(citedArticle ?? "").toLowerCase()}|${claimText.toLowerCase()}`;
-      if (seenCitations.has(dedupKey)) {
+      const existing = seenCitations.get(dedupKey);
+      if (existing) {
+        if (articleUnresolved) {
+          existing.articleUnresolved = true;
+        }
         continue;
       }
-      seenCitations.add(dedupKey);
-      citations.push({
+      const entry = {
         raw: rawMatch,
         claimText,
         citedDocNumber,
         citedArticle,
         articleUnresolved,
         isVbhn,
-      });
+      };
+      seenCitations.set(dedupKey, entry);
+      citations.push(entry);
     }
   }
 

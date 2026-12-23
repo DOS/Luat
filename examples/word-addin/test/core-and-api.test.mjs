@@ -639,6 +639,13 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     const truncRes = extractContractEntities(`${padding}MST: 0101234567-001`);
     assert.equal(truncRes.truncated, true);
     assert.deepEqual(truncRes.taxCodes, []);
+
+    // Dedup must preserve fail-closed articleUnresolved=true when a repeated statute has an unresolved second mention
+    const dedupRes = extractContractEntities(
+      "Theo Luật 59/2020/QH14 và Điều 5.2 Luật 59/2020/QH14."
+    );
+    assert.equal(dedupRes.citations.length, 1);
+    assert.equal(dedupRes.citations[0].articleUnresolved, true);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {

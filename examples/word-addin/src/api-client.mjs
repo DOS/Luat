@@ -465,10 +465,14 @@ export function createWordAddinApiClient({
      * with bounded concurrency and per-item error isolation.
      */
     async scanContractSelection(selectionText, { asOfDate, maxPerKind = 5 } = {}) {
-      const effectiveDate =
-        asOfDate && isValidIsoDate(asOfDate)
-          ? asOfDate
-          : formatVietnamTodayIsoDate(nowImpl());
+      let effectiveDate;
+      if (asOfDate === undefined || asOfDate === null || asOfDate === "") {
+        effectiveDate = formatVietnamTodayIsoDate(nowImpl());
+      } else if (isValidIsoDate(asOfDate)) {
+        effectiveDate = asOfDate;
+      } else {
+        throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+      }
       const entities = extractContractEntities(selectionText);
       const limit = Math.max(1, Math.min(Number(maxPerKind) || 5, 10));
 
