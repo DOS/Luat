@@ -51,7 +51,7 @@ const PRECEDING_ARTICLE_LIST_HINT_RE =
 const TRAILING_PREFIX_SKIP_RE =
   /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|th[uủ][ \t]+t[uư][oớ]ng(?:[ \t]+ch[ií]nh[ \t]+ph[uủ])?|b[oộ][ \t]+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|t[aạ]i|[đd]i[eề]u|kho[aả]n|[đd]i[eể]m)(?![\p{L}\p{N}]))[^.,;(\n]){1,30})[ \t]*)?(?:quy[ \t]+[đd][iị]nh[ \t]+)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
 const TRAILING_NON_STATUTE_TARGET =
-  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
+  "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|hi[eế]n[ \\t]+ph[aá]p|c[oô]ng[ \\t]+[uư][oớ]c|hi[eệ]p[ \\t]+[đd][iị]nh|(?:blds|bll[đd]|blttds|blhs|bltths|ldn|ltm)(?![\\p{L}\\p{N}])|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
 const POST_ARTICLE_SUBCLAUSE_SRC =
   "(?:[ \\t]*,?[ \\t]*(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?kho[aả]n[ \\t]+\\d+[a-z]?)?";
 const CONTRACT_OWN_CLAUSE_RE = new RegExp(
@@ -59,11 +59,14 @@ const CONTRACT_OWN_CLAUSE_RE = new RegExp(
   "giu"
 );
 const NEXT_STATUTE_CLAUSE_RE = new RegExp(
-  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a)?[ \\t]*(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|\\d{1,4}\\/)`,
+  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a)?[ \\t]*(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|hi[eế]n[ \\t]+ph[aá]p|c[oô]ng[ \\t]+[uư][oớ]c|hi[eệ]p[ \\t]+[đd][iị]nh|(?:blds|bll[đd]|blttds|blhs|bltths|ldn|ltm)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)`,
   "giu"
 );
+// Fail-closed allowlist: attach a trailing article ONLY when followed by end-of-clause/closing punctuation
+// (`.`, `,`, `)`, `;`, `:`, `!`, `?`, newline, or end-of-text) or a list continuation (which marks unresolved),
+// so trailing articles belonging to abbreviated statutes (`BLDS`, `BLLĐ`, etc.) or other nouns are NEVER mis-attached.
 const TRAILING_ARTICLE_BODY_RE = new RegExp(
-  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?!(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?=[ \\t]*(?:[).,;:\\n!?]|$|\\.(?=\\d)|(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\\p{L}\\p{N}])[ \\t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\\d)|[ \\t]*\\(?(?:[đd]i[eể]m|kho[aả]n)(?![\\p{L}\\p{N}])))(?!(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
 );
 const TRAILING_CONTINUATION_RE =

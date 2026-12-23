@@ -568,6 +568,8 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
       "Luật 59/2020/QH14, Điều 5 khoản 2.",
       "Luật 59/2020/QH14 và Điều 7 khoản 2 Nghị định 123/2020/NĐ-CP.",
       "Luật 59/2020/QH14 và Điều 5 khoản 2 Hợp đồng này.",
+      "Luật Doanh nghiệp số 59/2020/QH14 và Điều 117 BLDS 2015.",
+      "Luật Doanh nghiệp số 59/2020/QH14 và Điều 117 của BLDS.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
@@ -584,6 +586,8 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
         ["59/2020/QH14", "Điều 5", true],
         ["59/2020/QH14", null, false],
         ["123/2020/NĐ-CP", null, true],
+        ["59/2020/QH14", null, false],
+        ["59/2020/QH14", null, false],
         ["59/2020/QH14", null, false],
       ]
     );
