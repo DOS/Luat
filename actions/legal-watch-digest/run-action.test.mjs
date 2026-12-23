@@ -453,11 +453,36 @@ describe("actions/legal-watch-digest helpers & security guards", () => {
           {
             procedure_code: "1.002044",
             source_url: "https://dichvucong.gov.vn/p/home/tthc.html",
+            has_drift_alert: true,
             legal_bases: [{ drift_severity: "unknown_severity" }],
           },
           "1.002044"
         ),
       /drift_severity/
+    );
+    assert.throws(
+      () =>
+        validateProcedureDetail(
+          {
+            procedure_code: "1.002044",
+            source_url: "https://dichvucong.gov.vn/p/home/tthc.html",
+            has_drift_alert: false,
+          },
+          "1.002044"
+        ),
+      /legal_bases/
+    );
+    assert.throws(
+      () =>
+        validateProcedureDetail(
+          {
+            procedure_code: "1.002044",
+            source_url: "https://dichvucong.gov.vn/p/home/tthc.html",
+            legal_bases: [],
+          },
+          "1.002044"
+        ),
+      /has_drift_alert/
     );
   });
 

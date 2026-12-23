@@ -516,12 +516,17 @@ export function validateProcedureDetail(resp, requestedCodeOrSlug, fallbackAsOfD
       `Invalid procedure source_url "${sourceUrl}" for "${requestedCodeOrSlug}": must be a canonical "${DVCQG_SOURCE_URL_PREFIX}" URL.`
     );
   }
-  if (resp.legal_bases !== undefined && !Array.isArray(resp.legal_bases)) {
+  if (!Array.isArray(resp.legal_bases)) {
     throw new Error(
       `Invalid procedure legal_bases for "${requestedCodeOrSlug}": expected array.`
     );
   }
-  const legalBases = Array.isArray(resp.legal_bases) ? resp.legal_bases : [];
+  if (typeof resp.has_drift_alert !== "boolean") {
+    throw new Error(
+      `Invalid procedure has_drift_alert for "${requestedCodeOrSlug}": expected boolean.`
+    );
+  }
+  const legalBases = resp.legal_bases;
   const driftedLegalBases = [];
   for (const lb of legalBases) {
     if (!lb || typeof lb !== "object" || Array.isArray(lb)) {

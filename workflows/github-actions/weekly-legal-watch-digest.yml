@@ -44,7 +44,7 @@ jobs:
           require-live: "true"
 
       - name: Open or Update Legal Watch Issue on Changes
-        if: (steps.legal_watch.outputs.changed != '0' && steps.legal_watch.outputs.changed != '') || (steps.legal_watch.outputs.procedure-drifts != '0' && steps.legal_watch.outputs.procedure-drifts != '')
+        if: ${{ !cancelled() && ((steps.legal_watch.outputs.changed != '0' && steps.legal_watch.outputs.changed != '') || (steps.legal_watch.outputs.procedure-drifts != '0' && steps.legal_watch.outputs.procedure-drifts != '')) }}
         uses: actions/github-script@v7
         env:
           WATCHED_COUNT: ${{ steps.legal_watch.outputs.watched }}
@@ -65,8 +65,29 @@ jobs:
             const runUrl = process.env.RUN_URL || "";
 
             let reportPreview = "";
+            let driftSummaryLines = [];
             try {
               const parsed = JSON.parse(process.env.REPORT_JSON || "{}");
+              if (Array.isArray(parsed.procedures)) {
+                const drifted = parsed.procedures.filter((p) => p && p.has_drift_alert);
+                if (drifted.length > 0) {
+                  driftSummaryLines = [
+                    "### TTHC Legal-Basis Drift Alerts",
+                    "",
+                    ...drifted.slice(0, 20).map((p) => {
+                      const code = p.procedure_code || p.code_or_slug || "unknown";
+                      const bases = Array.isArray(p.drifted_legal_bases)
+                        ? p.drifted_legal_bases
+                            .slice(0, 5)
+                            .map((b) => `${b.doc_number || b.doc_uri || "unknown"} (${b.drift_severity || b.effectiveness_status || "drift"})`)
+                            .join(", ")
+                        : "";
+                      return `- \`${code}\`${p.name ? ` — ${p.name}` : ""}${bases ? `: ${bases}` : ""}`;
+                    }),
+                    "",
+                  ];
+                }
+              }
               reportPreview = "```json\n" + JSON.stringify(parsed, null, 2).slice(0, 12000) + "\n```";
             } catch {
               reportPreview = "_See workflow step summary for the full digest table._";
@@ -84,6 +105,7 @@ jobs:
               "",
               "> _Informational compliance monitoring only; not formal legal or professional advice. Verify against official government sources (`https://dichvucong.gov.vn/`) and qualified legal counsel._",
               "",
+              ...driftSummaryLines,
               "### Digest Report",
               "",
               reportPreview,
