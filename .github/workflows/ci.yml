@@ -50,6 +50,7 @@ jobs:
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
       - run: node --test examples/browser-extension/test/*.test.mjs
       - run: node --test tests/browser-extension.test.mjs
+      - run: node --test examples/word-addin/test/*.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
