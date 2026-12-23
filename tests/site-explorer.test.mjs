@@ -1186,17 +1186,19 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     }
   });
 
-  it("renders all 4 Interactive Walkthroughs & Cloud Sandbox Launcher scenarios with step switching, VI/EN toggle, simulated dry-run, and canonical deep links", () => {
+  it("renders all 5 Interactive Walkthroughs & Cloud Sandbox Launcher scenarios with step switching, VI/EN toggle, simulated dry-run, canonical deep links & non-advice disclaimer", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-walkthroughs-"));
     try {
       buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
       const html = readFileSync(join(tempOut, "index.html"), "utf8");
       const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
       const { document, portal } = bootPortalInVm(html, appJs);
 
       const expectedScenarios = [
         {
           id: "legal-search-ts",
+          sandboxId: "legal-search-ts",
           playwrightFile: "02-legal-search-and-catalog-degraded.spec.mjs.example",
           dryRunStepIdx: 1,
           expectedDryRunMarker: "CATALOG_INDEX_DEGRADED",
@@ -1204,6 +1206,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         },
         {
           id: "webhook-verifier-ts",
+          sandboxId: "webhook-verifier-ts",
           playwrightFile: "04-legal-watch-webhook-replay.spec.mjs.example",
           dryRunStepIdx: 1,
           expectedDryRunMarker: "WEBHOOK_REPLAY_EXPIRED",
@@ -1211,6 +1214,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         },
         {
           id: "mcp-agent-inspector",
+          sandboxId: "mcp-agent-inspector",
           playwrightFile: "01-docs-portal-explorer.spec.mjs.example",
           dryRunStepIdx: 0,
           expectedDryRunMarker: '"protocolVersion": "2025-03-26"',
@@ -1218,16 +1222,30 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         },
         {
           id: "templates-and-vbhn",
+          sandboxId: "templates-and-vbhn",
           playwrightFile: "03-templates-and-vbhn-badge.spec.mjs.example",
           dryRunStepIdx: 2,
           expectedDryRunMarker: '"consolidation_type": "synthesized"',
           expectedHeaderMarker: "X-Walkthrough-Mode: offline-dry-run",
         },
+        {
+          id: "hs-and-tthc",
+          sandboxId: "mcp-agent-inspector",
+          playwrightFile: "05-hs-and-tthc.spec.mjs.example",
+          dryRunStepIdx: 2,
+          expectedDryRunMarker: '"has_drift_alert": true',
+          expectedHeaderMarker: "X-Walkthrough-Mode: offline-dry-run",
+        },
       ];
 
-      assert.equal(portal.WALKTHROUGH_SCENARIOS.length, 4);
+      assert.equal(portal.WALKTHROUGH_SCENARIOS.length, 5);
       const section = document.getElementById("interactive-walkthroughs");
       assert.ok(section, "Missing #interactive-walkthroughs section");
+
+      const wtDisclaimer = document.getElementById("walkthrough-disclaimer");
+      assert.ok(wtDisclaimer, "Missing #walkthrough-disclaimer element");
+      assert.ok(wtDisclaimer.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(wtDisclaimer.textContent.includes("không phải tư vấn thuế"));
 
       const sbLink = document.getElementById("walkthrough-link-stackblitz");
       const csbLink = document.getElementById("walkthrough-link-codesandbox");
@@ -1247,9 +1265,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         const scenarioObj = portal.getWalkthroughScenario(expected.id);
         assert.equal(scenarioObj.steps.length, 3, `Scenario ${expected.id} must have exactly 3 steps`);
         assert.equal(
-          existsSync(join(REPO_ROOT, "examples/sandbox-templates", expected.id, "index.mjs")),
+          existsSync(join(REPO_ROOT, "examples/sandbox-templates", expected.sandboxId, "index.mjs")),
           true,
-          `Missing sandbox template examples/sandbox-templates/${expected.id}/index.mjs`
+          `Missing sandbox template examples/sandbox-templates/${expected.sandboxId}/index.mjs`
         );
         assert.equal(
           existsSync(join(REPO_ROOT, "examples/playwright-demos/scenarios", expected.playwrightFile)),
@@ -1264,11 +1282,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.equal(tabBtn.getAttribute("aria-selected"), "true");
         assert.equal(
           sbLink.getAttribute("href"),
-          `https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/${expected.id}`
+          `https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/${expected.sandboxId}`
         );
         assert.equal(
           csbLink.getAttribute("href"),
-          `https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/${expected.id}/index.mjs`
+          `https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/${expected.sandboxId}/index.mjs`
         );
         assert.equal(
           pwLink.getAttribute("href"),
@@ -1315,11 +1333,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(prevBtn.hasAttribute("disabled"), false);
       assert.ok(stepTitleEl.textContent.includes("Bước 2"));
 
-      // Switch to EN and verify translation + preserved step index
+      // Switch to EN and verify translation + preserved step index + disclaimer
       portal.setLanguage("en", false);
       assert.ok(titleEl.textContent.includes("Legal Search (EvidencePack)"));
       assert.ok(stepTitleEl.textContent.includes("Step 2"));
       assert.equal(runBtn.textContent, "Run Simulated Dry-Run");
+      assert.ok(wtDisclaimer.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
 
       // Switch back to VI
       portal.setLanguage("vi", false);

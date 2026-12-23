@@ -459,14 +459,17 @@
       whCurlHeading: "Lệnh curl kiểm thử local receiver",
       walkthroughsTitle: "6. Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox",
       walkthroughsLead:
-        "4 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox & kịch bản Playwright.",
-      walkthroughsCardHeading: "Chọn kịch bản tích hợp (4 mẫu Cloud Sandbox & Playwright)",
+        "5 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox & kịch bản Playwright.",
+      walkthroughsCardHeading: "Chọn kịch bản tích hợp (5 kịch bản Cloud Sandbox & Playwright)",
       wtOfflineBadge: "● Mô phỏng Dry-Run an toàn (0 kết nối mạng)",
       wtScenarioTabsAria: "Chọn kịch bản hướng dẫn tương tác",
       wtTabLegalSearch: "1. Legal Search & Catalog Degraded",
       wtTabWebhook: "2. HMAC-SHA256 Webhook & Replay Guard",
-      wtTabMcpInspector: "3. MCP 2025-03-26 Inspector (20 Tools)",
+      wtTabMcpInspector: `3. MCP 2025-03-26 Inspector (${COUNTS.mcpToolsTotal} Tools)`,
       wtTabTemplatesVbhn: "4. Curated Templates (.docx) & VBHN",
+      wtTabHsAndTthc: "5. HS Tariff & TTHC Drift Walkthrough",
+      wtDisclaimer:
+        "Chỉ nhằm mục đích tham khảo kỹ thuật — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu biểu thuế hải quan chính thức, Cổng DVCQG và văn bản quy phạm pháp luật gốc.",
       wtLaunchLabel: "Khởi chạy 1 chạm:",
       wtLaunchStackBlitz: "Mở trên StackBlitz ↗",
       wtLaunchCodeSandbox: "Mở trên CodeSandbox ↗",
@@ -975,14 +978,17 @@
       whCurlHeading: "Local Receiver curl Test Snippet",
       walkthroughsTitle: "6. Interactive Walkthroughs & Cloud Sandbox Launcher",
       walkthroughsLead:
-        "4 bilingual step-by-step integration walkthroughs with deterministic offline dry-run simulation (zero live paid calls, zero leaked secrets) plus 1-click StackBlitz, CodeSandbox & Playwright deep links.",
-      walkthroughsCardHeading: "Choose an Integration Scenario (4 Cloud Sandbox & Playwright Templates)",
+        "5 bilingual step-by-step integration walkthroughs with deterministic offline dry-run simulation (zero live paid calls, zero leaked secrets) plus 1-click StackBlitz, CodeSandbox & Playwright deep links.",
+      walkthroughsCardHeading: "Choose an Integration Scenario (5 Cloud Sandbox & Playwright Scenarios)",
       wtOfflineBadge: "● Safe Offline Dry-Run (0 Network Calls)",
       wtScenarioTabsAria: "Select interactive walkthrough scenario",
       wtTabLegalSearch: "1. Legal Search & Catalog Degraded",
       wtTabWebhook: "2. HMAC-SHA256 Webhook & Replay Guard",
-      wtTabMcpInspector: "3. MCP 2025-03-26 Inspector (20 Tools)",
+      wtTabMcpInspector: `3. MCP 2025-03-26 Inspector (${COUNTS.mcpToolsTotal} Tools)`,
       wtTabTemplatesVbhn: "4. Curated Templates (.docx) & VBHN",
+      wtTabHsAndTthc: "5. HS Tariff & TTHC Drift Walkthrough",
+      wtDisclaimer:
+        "For technical reference only — Not legal advice, not tax advice, and not professional advice. Always verify official Vietnam customs tariff schedules, DVCQG procedures, and operative legal texts.",
       wtLaunchLabel: "1-Click Launch:",
       wtLaunchStackBlitz: "Open in StackBlitz ↗",
       wtLaunchCodeSandbox: "Open in CodeSandbox ↗",
@@ -8327,6 +8333,153 @@
               consolidation_type: "synthesized",
               official_source_disclaimer: "VBHN Tổng hợp (Không thay thế văn bản gốc)",
               official_consolidated_distinguished: true,
+              status: "passed",
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: "hs-and-tthc",
+      playwrightFile: "05-hs-and-tthc.spec.mjs.example",
+      stackblitzUrl:
+        "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector",
+      codesandboxUrl:
+        "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs",
+      playwrightUrl:
+        "https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/05-hs-and-tthc.spec.mjs.example",
+      badge: { vi: "HS/FTA & TTHC · C/O & Drift Alert", en: "HS/FTA & TTHC · C/O & Drift Alert" },
+      title: {
+        vi: "Tra cứu Biểu thuế HS/FTA (EVFTA EUR.1) & Cảnh báo Độ trễ TTHC DVCQG",
+        en: "HS Tariff & TTHC Drift Walkthrough (EVFTA EUR.1 & DVCQG)",
+      },
+      summary: {
+        vi: "Thực hành tra cứu mã HS (09012110), tính thuế nhập khẩu MFN so với EVFTA 0% (C/O EUR.1), kiểm soát giới hạn page_size <= 50 và phát hiện cảnh báo độ trễ căn cứ pháp lý (legal-basis drift) trên thủ tục hành chính DVCQG (1.000123).",
+        en: "Walk through Vietnam HS code search (09012110), landed tariff calculation (MFN vs EVFTA 0% with C/O EUR.1), bounded page_size <= 50 DVCQG TTHC search, and deterministic legal-basis drift alerts on procedure 1.000123.",
+      },
+      steps: [
+        {
+          label: { vi: "Bước 1: Tra cứu HS & EVFTA", en: "Step 1: HS Search & EVFTA Detail" },
+          title: {
+            vi: "Bước 1 — Tra cứu mã HS 09012110 & biểu thuế ưu đãi EVFTA (C/O EUR.1)",
+            en: "Step 1 — Search HS Code 09012110 & Inspect EVFTA Preferential Schedule (C/O EUR.1)",
+          },
+          explanation: {
+            vi: "Gọi GET /v1/law/hs-codes và GET /v1/law/hs-codes/09012110 theo mốc as_of=2026-01-15 để lấy thuế suất EVFTA 0%, yêu cầu mẫu C/O EUR.1 và khuyến cáo miễn trừ song ngữ.",
+            en: "Query GET /v1/law/hs-codes and GET /v1/law/hs-codes/09012110 as_of=2026-01-15 to retrieve the 0% EVFTA rate, C/O EUR.1 requirement, and bilingual non-advice disclaimer.",
+          },
+          code: [
+            'import { DosLawClient } from "@dos.ai/law";',
+            "",
+            "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY });",
+            'const search = await client.searchHsCodes({ q: "cà phê", chapter: "09", as_of: "2026-01-15" });',
+            'const detail = await client.getHsCodeDetail("09012110", { regime: "EVFTA", as_of: "2026-01-15" });',
+            "console.log(search.items[0].code, detail.rates.find((r) => r.regime === \"EVFTA\"));",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Request-Id": "req_sim_wt_hs_01",
+            },
+            payload: {
+              code: "09012110",
+              chapter: "09",
+              as_of: "2026-01-15",
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+              best_fta_co_form: "EUR.1",
+              disclaimer: {
+                vi: "Thông tin tham khảo — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn.",
+                en: "For reference only — Not legal advice, not tax advice, and not professional advice.",
+              },
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 2: Tính thuế MFN vs EVFTA", en: "Step 2: Calculate MFN vs EVFTA" },
+          title: {
+            vi: "Bước 2 — So sánh tổng thuế nhập khẩu MFN và EVFTA 0% (POST /hs-codes/calculate)",
+            en: "Step 2 — Compare Landed Tariff Calculation: MFN vs EVFTA 0% (POST /hs-codes/calculate)",
+          },
+          explanation: {
+            vi: "Gọi POST /v1/law/hs-codes/calculate với CIF 10.000 USD (tỷ giá 25.000 VND) để đối chiếu thuế nhập khẩu MFN (37.500.000 VND) so với EVFTA 0% kèm C/O EUR.1 (tiết kiệm 41.250.000 VND tổng thuế).",
+            en: "Call POST /v1/law/hs-codes/calculate on USD 10,000 CIF (25,000 VND/USD) to compare MFN import duty (37,500,000 VND) against 0% EVFTA with C/O EUR.1 (saving 41,250,000 VND in total tax).",
+          },
+          code: [
+            "const mfn = await client.calculateHsTariff({",
+            '  hs_code: "09012110", cif_value: 10000, currency: "USD",',
+            '  exchange_rate_vnd: 25000, as_of: "2026-01-15",',
+            "});",
+            "const evfta = await client.calculateHsTariff({",
+            '  hs_code: "09012110", cif_value: 10000, currency: "USD",',
+            '  exchange_rate_vnd: 25000, regime: "EVFTA", as_of: "2026-01-15",',
+            "});",
+            "console.log({ mfnTotalTax: mfn.total_tax_vnd, evftaTotalTax: evfta.total_tax_vnd });",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Request-Id": "req_sim_wt_hs_02",
+            },
+            payload: {
+              hs_code: "09012110",
+              cif_value_vnd: 250000000,
+              mfn: { regime: "MFN", import_duty_vnd: 37500000, total_tax_vnd: 66250000 },
+              evfta: { regime: "EVFTA", co_form: "EUR.1", import_duty_vnd: 0, total_tax_vnd: 25000000 },
+              tax_savings_vnd: 41250000,
+              disclaimer: {
+                vi: "Ước tính tham khảo — không phải tư vấn pháp lý hay tư vấn thuế.",
+                en: "Illustrative estimate — Not legal advice or tax advice.",
+              },
+            },
+          },
+        },
+        {
+          label: { vi: "Bước 3: TTHC Drift & Playwright", en: "Step 3: TTHC Drift & Playwright" },
+          title: {
+            vi: "Bước 3 — Kiểm tra giới hạn page_size <= 50, Cảnh báo Độ trễ TTHC & Playwright",
+            en: "Step 3 — Enforce page_size <= 50, Inspect TTHC Legal-Basis Drift & Run Playwright",
+          },
+          explanation: {
+            vi: "Chặn page_size > 50 (HTTP 400), tra cứu thủ tục 1.000123 theo as_of_date=2026-01-15 để phát hiện cảnh báo độ trễ căn cứ pháp lý (has_drift_alert: true, drift_severity: warning) và chạy kịch bản 05-hs-and-tthc.spec.mjs.example.",
+            en: "Enforce page_size <= 50 (HTTP 400 on overflow), inspect procedure 1.000123 as_of_date=2026-01-15 for deterministic legal-basis drift alerts (has_drift_alert: true, drift_severity: warning), and verify via 05-hs-and-tthc.spec.mjs.example.",
+          },
+          code: [
+            "// Enforce bounded page_size <= 50 before HTTP (page_size: 51 throws/returns 400):",
+            "await client.searchProcedures({ q: \"doanh nghiệp\", page_size: 5 });",
+            'const proc = await client.getProcedure("1.000123", { as_of_date: "2026-01-15" });',
+            "console.log(proc.procedure_code, proc.has_drift_alert, proc.legal_bases.filter((b) => b.drift_alert));",
+            "",
+            "# Activate & run Playwright HS Tariff & TTHC Drift walkthrough scenario:",
+            "cd examples/playwright-demos && cp playwright.config.mjs.example playwright.config.mjs",
+            "cp scenarios/05-hs-and-tthc.spec.mjs.example scenarios/05-hs-and-tthc.spec.mjs",
+            "npx playwright test scenarios/05-hs-and-tthc.spec.mjs",
+          ].join("\n"),
+          dryRun: {
+            httpStatus: 200,
+            headers: {
+              "X-Walkthrough-Mode": "offline-dry-run",
+              "Cache-Control": "no-store",
+            },
+            payload: {
+              scenario: "hs-and-tthc",
+              playwright_spec: "05-hs-and-tthc.spec.mjs.example",
+              page_size_overflow_status: 400,
+              procedure_code: "1.000123",
+              has_drift_alert: true,
+              drifted_legal_basis: {
+                effectiveness_status: "amended",
+                drift_alert: true,
+                drift_severity: "warning",
+              },
+              disclaimer: {
+                vi: "Thông tin tham khảo — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn.",
+                en: "For reference only — Not legal advice, not tax advice, and not professional advice.",
+              },
               status: "passed",
             },
           },

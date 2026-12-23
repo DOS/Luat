@@ -6,21 +6,21 @@ Toàn bộ 5 bộ khởi tạo trong [`examples/` trên GitHub](https://github.c
 
 ---
 
-## 1. Bảng tổng hợp 5 Framework (`v0.38.0`)
+## 1. Bảng tổng hợp 5 Framework (`v0.39.0`)
 
 | Framework | Mã nguồn | SDK chính thức | Tệp Adapter dán trực tiếp (`adapters/*.example`) | Lệnh kiểm thử ngoại tuyến |
 |---|---|---|---|---|
-| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
-| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
-| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.38.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
-| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.38.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
-| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.38.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
+| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
+| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
+| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.39.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
+| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.39.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
+| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.39.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
 
 ---
 
-## 2. 6 Tuyến API Máy chủ Chuẩn (Đồng bộ 100% trên cả 5 Framework)
+## 2. Các Tuyến API Máy chủ Chuẩn (Đồng bộ 100% trên cả 5 Framework)
 
-Cả 5 bộ khởi tạo đều cung cấp cùng một bề mặt tuyến phía máy chủ để trình duyệt không bao giờ gọi trực tiếp `https://api.dos.ai/v1/law` hoặc lộ khóa bí mật:
+Cả 5 bộ khởi tạo đều cung cấp cùng một bề mặt tuyến phía máy chủ (bao gồm Mã HS/FTA & Thủ tục hành chính TTHC) để trình duyệt không bao giờ gọi trực tiếp `https://api.dos.ai/v1/law` hoặc lộ khóa bí mật:
 
 | Tuyến API | Phương thức | Tuyến Gateway Upstream | Cơ chế bảo vệ bắt buộc |
 |---|---|---|---|
@@ -29,6 +29,8 @@ Cả 5 bộ khởi tạo đều cung cấp cùng một bề mặt tuyến phía 
 | `/api/law/effectiveness` | `GET` | `GET /v1/law/effectiveness` | Kiểm tra Canonical ELI/AKN URI (`vn/...`) & ngày `as_of`, tách bạch **VBHN** (*Văn bản hợp nhất*) với văn bản sửa đổi có hiệu lực thi hành |
 | `/api/law/templates` | `GET` | `GET /v1/law/templates` (+ `/:id` & `/:id/docx`) | Lọc URL chính thức `.gov.vn` / `vbpl.vn` / `quochoi.vn` và chuyển tiếp tải `.docx` (`curated:<slug>`) kèm kiểm tra magic bytes `PK\x03\x04` |
 | `/api/law/risk` | `POST` | `POST /v1/law/risk/lookup` & `POST /v1/law/risk/invoice-check` | Kiểm tra MST Việt Nam (`10` hoặc `13` chữ số), hiển thị trạng thái fail-closed `HOLD` / `ALLOW_WITH_DOSSIER` (`issued_before_notice`) / `PASS` |
+| `/api/law/hs-codes` (+ `/:code`, `/calculate`) | `GET` / `POST` | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Chuẩn hóa Mã HS 2/4/6/8 số, kiểm tra 21 biểu thuế FTA & trị giá CIF, gắn `Cache-Control: no-store` cùng khuyến cáo miễn trừ tư vấn pháp lý/thuế song ngữ |
+| `/api/law/procedures` (+ `/:codeOrSlug`) | `GET` | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Cưỡng chế `page_size <= 50` và cú pháp `ProcedureCodeOrSlug`, lọc URL `https://dichvucong.gov.vn/`, hiển thị cảnh báo độ trễ căn cứ pháp lý & miễn trừ song ngữ |
 | `/api/law/webhooks/legal-watch` | `POST` | Webhook Legal Watch gửi đến | Xác minh chữ ký `HMAC-SHA256` hằng thời gian trên raw body (`DOS_LEGAL_WEBHOOK_SECRET`), giới hạn `1 MiB`, chống phát lại bằng bộ đệm TTL giới hạn theo `X-DOS-Legal-Delivery-Id` |
 
 ---
@@ -57,7 +59,7 @@ DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/fastapi-app
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/django-app/preview_server.py
 ```
 
-Để đưa vào dự án Next.js, Nuxt, SvelteKit, FastAPI hoặc Django 5 hiện có, chỉ cần cài `@dos.ai/law` (`^0.38.0`) hoặc `dos-law` (`>=0.38.0`) rồi sao chép các tệp trong `adapters/*.example` theo hướng dẫn tại `README.vi.md` của từng bộ khởi tạo.
+Để đưa vào dự án Next.js, Nuxt, SvelteKit, FastAPI hoặc Django 5 hiện có, chỉ cần cài `@dos.ai/law` (`^0.39.0`) hoặc `dos-law` (`>=0.39.0`) rồi sao chép các tệp trong `adapters/*.example` theo hướng dẫn tại `README.vi.md` của từng bộ khởi tạo.
 
 ---
 

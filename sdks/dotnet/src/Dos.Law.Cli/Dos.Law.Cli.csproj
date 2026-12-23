@@ -9,7 +9,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dos-law-check</ToolCommandName>
     <PackageId>Dos.Law.Cli</PackageId>
-    <Version>0.38.0</Version>
+    <Version>0.39.0</Version>
     <Authors>DOS</Authors>
     <Company>DOS</Company>
     <Description>Zero-dependency .NET 8+ CLI global tool (dos-law-check) for the DOS Legal Core REST v1 API and Streamable HTTP MCP 2025-03-26 endpoint.</Description>

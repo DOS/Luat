@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.38.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.39.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -434,6 +434,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Lệnh `/thutuc` (`/luat thutuc`) trên 5 Chat Bot** | [`#488`](https://github.com/DOS/Luat/issues/488) (PR `#495`) | **Shipped:** Bổ sung tra cứu TTHC, thành phần hồ sơ và cảnh báo độ trễ căn cứ pháp lý trên Zalo OA, Slack/Lark, Telegram, Discord và Microsoft Teams. |
 | **Kịch bản 7 Kiểm toán TTHC, Hàm Sheets/Excel & 3 Bộ Workflow n8n/Make/Zapier** | [`#491`](https://github.com/DOS/Luat/issues/491) (PR `#496`) | **Shipped:** Bổ sung Kịch bản 7 trên Bruno/Postman/Insomnia, hàm TTHC trên Google Sheets & Excel Office Scripts, cùng mẫu cảnh báo độ trễ TTHC cho n8n, Make.com và Zapier. |
 | **Docs Portal TTHC Inspector Ngoại tuyến, Kiểm thử chéo, Gắn CI & `0.38.0`** | [`#492`](https://github.com/DOS/Luat/issues/492) | **Shipped:** Bổ sung `#tthc-inspector` chạy 100% cục bộ trên `site/`, thêm `tests/tthc-ecosystem-parity.test.mjs`, nâng `verify-sdk-contract-matrix.mjs` lên 6/6 lệnh CLI, gắn CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.38.0`. |
+
+### `v0.39.0` (2026-12-23) — Playbook Pháp chế Doanh nghiệp trên Word Add-in & Đồng bộ 100% HS/TTHC trên Web, Mobile, Edge, ERP & Cloud Sandbox
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Playbook Pháp chế Doanh nghiệp (JSON Ruleset) & Checklist Redline trên Microsoft Word Add-in** | [`#499`](https://github.com/DOS/Luat/issues/499) (PR `#509`) | **Shipped:** Bổ sung bộ quy tắc Playbook pháp chế xác định (Thương mại, Lao động, SaaS/PDPA 91/2025, NDA, bẫy phạt >8% Luật Thương mại) + checklist redline trên `examples/word-addin/` và `skills/vn-contract-review/SKILL.md` với 0 `innerHTML` và miễn trừ song ngữ. |
+| **Tuyến Tra cứu Mã HS/FTA & TTHC trên 5 Bộ khởi tạo Web Full-Stack** | [`#500`](https://github.com/DOS/Luat/issues/500) (PR `#508`) | **Shipped:** Bổ sung các tuyến `/api/law/hs-codes*` và `/api/law/procedures*` kèm kiểm tra đầu vào, `Cache-Control: no-store`, cảnh báo độ trễ và miễn trừ song ngữ trên Next.js, Nuxt, SvelteKit, FastAPI và Django. |
+| **Hỗ trợ Mã HS/FTA & TTHC trên 4 Bộ khởi tạo Di động & Edge** | [`#501`](https://github.com/DOS/Luat/issues/501) (PR `#507`) | **Shipped:** Bổ sung tra cứu Mã HS/FTA và TTHC DVCQG kèm chặn `dos_sk_`, lọc URL `dichvucong.gov.vn` và miễn trừ song ngữ trên React Native/Expo, Flutter/Dart 3, Cloudflare Workers và Deno Deploy. |
+| **Tra cứu TTHC & Cảnh báo Độ trễ Căn cứ Pháp lý trên 2 ERP Việt Nam** | [`#502`](https://github.com/DOS/Luat/issues/502) (PR `#505`) | **Shipped:** Bổ sung tra cứu TTHC & cảnh báo độ trễ căn cứ pháp lý fail-closed trên bộ khởi tạo MISA/Bravo và Odoo 17/18 VN. |
+| **Cloud Sandboxes (22 Công cụ MCP) & Kịch bản Playwright 5 (`HS Tariff & TTHC Drift`)** | [`#503`](https://github.com/DOS/Luat/issues/503) (PR `#506`) | **Shipped:** Nâng cấp `mcp-agent-inspector` lên 22 công cụ MCP (10 lệnh đọc an toàn) và bổ sung Kịch bản Playwright 5 (`05-hs-and-tthc.spec.mjs.example`) cùng tuyến máy chủ demo HS/TTHC. |
+| **Kịch bản 5 trên Docs Portal, Đồng bộ GitBook Song ngữ & Chuẩn bị `0.39.0`** | [`#504`](https://github.com/DOS/Luat/issues/504) | **Shipped:** Tích hợp Kịch bản 5 (`hs-and-tthc`) vào `#interactive-walkthroughs` trên `site/` kèm khuyến cáo miễn trừ song ngữ, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.39.0`. |
 
 ---
 

@@ -6,14 +6,14 @@ Every starter in [`examples/` on GitHub](https://github.com/DOS/Luat/tree/main/e
 
 ---
 
-## 1. Platform Matrix (`v0.38.0`)
+## 1. Platform Matrix (`v0.39.0`)
 
 | Platform | Starter Location | Runtime / Manifest | Key Capabilities | Offline Verification |
 |---|---|---|---|---|
-| **React Native / Expo** | [`examples/react-native-expo`](https://github.com/DOS/Luat/tree/main/examples/react-native-expo) | `@dos.ai/law` (`^0.38.0`), TypeScript | Mobile BFF / Free-tier client, `dos_sk_` rejection guard, `anle.toaan.gov.vn` allowlist, VBHN badge, bounded LRU+TTL cache bypassing `degraded` / `no-store`, drop-in `adapters/*.example` | `npm --prefix examples/react-native-expo test` |
-| **Flutter / Dart 3** | [`examples/flutter-dart`](https://github.com/DOS/Luat/tree/main/examples/flutter-dart) | Pure Dart `>=3.3.0 <4.0.0` stdlib (`pubspec.yaml` `0.38.0`, zero external deps) | Mobile BFF / Free-tier client, `dos_sk_` rejection guard, `anle.toaan.gov.vn` allowlist, VBHN check, bounded LRU+TTL cache bypassing `degraded` / `no-store`, drop-in `adapters/lib/**.example` | `dart analyze examples/flutter-dart && dart run examples/flutter-dart/test/law_mobile_client_test.dart` |
-| **Cloudflare Workers** | [`examples/cloudflare-workers`](https://github.com/DOS/Luat/tree/main/examples/cloudflare-workers) | Pure Web Standards (`package.json` `0.38.0`, empty `dependencies`, zero `node:*` imports) | 6 canonical `/api/law/*` edge BFF routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verifier, KV-compatible replay cache, `wrangler.jsonc` Logs + Traces observability | `npm --prefix examples/cloudflare-workers test` |
-| **Deno Deploy** | [`examples/deno-deploy`](https://github.com/DOS/Luat/tree/main/examples/deno-deploy) | Pure Web Standards (`deno.json` `0.38.0`, `"lock": false`, zero `node:*` imports) | 6 canonical `/api/law/*` edge BFF routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verifier, Deno KV-compatible replay cache, XSS-safe preview UI | `deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts && deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts` |
+| **React Native / Expo** | [`examples/react-native-expo`](https://github.com/DOS/Luat/tree/main/examples/react-native-expo) | `@dos.ai/law` (`^0.39.0`), TypeScript | Mobile BFF / Free-tier client, HS/FTA & TTHC lookup, `dos_sk_` rejection guard, `anle.toaan.gov.vn` & `dichvucong.gov.vn` allowlists, VBHN badge, bounded LRU+TTL cache bypassing `degraded` / `no-store`, drop-in `adapters/*.example` | `npm --prefix examples/react-native-expo test` |
+| **Flutter / Dart 3** | [`examples/flutter-dart`](https://github.com/DOS/Luat/tree/main/examples/flutter-dart) | Pure Dart `>=3.3.0 <4.0.0` stdlib (`pubspec.yaml` `0.39.0`, zero external deps) | Mobile BFF / Free-tier client, HS/FTA & TTHC lookup, `dos_sk_` rejection guard, `anle.toaan.gov.vn` & `dichvucong.gov.vn` allowlists, VBHN check, bounded LRU+TTL cache bypassing `degraded` / `no-store`, drop-in `adapters/lib/**.example` | `dart analyze examples/flutter-dart && dart run examples/flutter-dart/test/law_mobile_client_test.dart` |
+| **Cloudflare Workers** | [`examples/cloudflare-workers`](https://github.com/DOS/Luat/tree/main/examples/cloudflare-workers) | Pure Web Standards (`package.json` `0.39.0`, empty `dependencies`, zero `node:*` imports) | Canonical `/api/law/*` edge BFF routes (incl. HS/FTA & TTHC) + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verifier, KV-compatible replay cache, `wrangler.jsonc` Logs + Traces observability | `npm --prefix examples/cloudflare-workers test` |
+| **Deno Deploy** | [`examples/deno-deploy`](https://github.com/DOS/Luat/tree/main/examples/deno-deploy) | Pure Web Standards (`deno.json` `0.39.0`, `"lock": false`, zero `node:*` imports) | Canonical `/api/law/*` edge BFF routes (incl. HS/FTA & TTHC) + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verifier, Deno KV-compatible replay cache, XSS-safe preview UI | `deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts && deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts` |
 
 ---
 
@@ -34,7 +34,7 @@ Both mobile starters enforce this rule at runtime **before any HTTP request leav
 
 ## 3. Edge Runtime BFF & Webhook Architecture (Cloudflare Workers & Deno Deploy)
 
-Both edge starters run directly on standard Fetch + Web Crypto APIs (**zero `node:*` imports** in `src/`, **zero third-party runtime dependencies**) and expose 100% route parity across all **6 canonical `/api/law/*` routes + `/health`**:
+Both edge starters run directly on standard Fetch + Web Crypto APIs (**zero `node:*` imports** in `src/`, **zero third-party runtime dependencies**) and expose 100% route parity across all canonical `/api/law/*` routes (including HS/FTA & TTHC) + `/health`:
 
 | Route | Method | Behavior & Security Guardrails |
 |---|---|---|
@@ -44,6 +44,8 @@ Both edge starters run directly on standard Fetch + Web Crypto APIs (**zero `nod
 | `/api/law/effectiveness` | `GET` | Validates Canonical ELI/AKN URI (`vn/...`) & `as_of` date, separates VBHN from operative amending acts |
 | `/api/law/templates` | `GET` | Lists & inspects official `.gov.vn` / `vbpl.vn` / `quochoi.vn` templates and proxies curated `.docx` downloads (`PK\x03\x04` check) |
 | `/api/law/risk` | `POST` | Validates Vietnamese MST (`10` or `13` digits) and enforces fail-closed `HOLD` / `ALLOW_WITH_DOSSIER` / `PASS` verdicts |
+| `/api/law/hs-codes` (+ `/:code`, `/calculate`) | `GET` / `POST` | Normalizes 2/4/6/8-digit HS codes, validates 21 FTA regimes & CIF inputs, sets `Cache-Control: no-store`, attaches bilingual non-legal/non-tax-advice disclaimers |
+| `/api/law/procedures` (+ `/:codeOrSlug`) | `GET` | Enforces `page_size <= 50` and `ProcedureCodeOrSlug` syntax, sanitizes `https://dichvucong.gov.vn/` URLs, surfaces legal-basis drift alerts & bilingual non-advice disclaimers |
 | `/api/law/webhooks/legal-watch` | `POST` | Pure Web Crypto (`crypto.subtle`) constant-time `HMAC-SHA256` signature check on raw bytes, `1 MiB` streaming cap, bounded replay cache (`LEGAL_WATCH_REPLAY_KV` / Deno KV) |
 
 ### Cloudflare Workers Observability (`wrangler.jsonc`)
@@ -67,6 +69,6 @@ Both edge starters run directly on standard Fetch + Web Crypto APIs (**zero `nod
 
 - [Full-Stack Web App Starters (5 Frameworks)](./web-starters.md)
 - [Zero-Dependency SDKs (7 Languages)](./sdks.md)
-- [REST API v1 (32 Operations)](./rest-api-v1.md)
+- [REST API v1 (37 Operations)](./rest-api-v1.md)
 - [Authentication, Tiers & Webhooks](../authentication.md)
 - [Production Observability & OpenTelemetry](../observability.md)
