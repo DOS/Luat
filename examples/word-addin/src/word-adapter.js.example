@@ -1,0 +1,128 @@
+/**
+ * Reference Microsoft Word Office.js (`Word.run`) adapter template for
+ * `examples/word-addin/`.
+ *
+ * Copy to `src/word-adapter.js` (or import from your hosted Task Pane bundle)
+ * when deploying inside Microsoft Word Desktop, Word on Mac, or Word on the Web.
+ *
+ * Zero external runtime dependencies. Requires the Office.js runtime loaded in
+ * `taskpane/taskpane.html`.
+ *
+ * @license Apache-2.0
+ */
+
+import { formatWordCommentText, redactSecrets } from "./core.mjs";
+
+/**
+ * Returns `true` when the Office.js Word host API is available in the current window.
+ *
+ * @returns {boolean}
+ */
+export function isWordHostAvailable() {
+  return (
+    typeof globalThis.Office !== "undefined" &&
+    typeof globalThis.Word !== "undefined" &&
+    typeof globalThis.Word.run === "function"
+  );
+}
+
+/**
+ * Reads the currently selected contract text from the active Microsoft Word document.
+ * Returns an empty string if nothing is selected or if running outside Word.
+ *
+ * @returns {Promise<string>}
+ */
+export async function readSelectedContractText() {
+  if (!isWordHostAvailable()) {
+    return "";
+  }
+
+  return globalThis.Word.run(async (context) => {
+    const selection = context.document.getSelection();
+    selection.load("text");
+    await context.sync();
+    return typeof selection.text === "string" ? selection.text.trim() : "";
+  });
+}
+
+/**
+ * Inserts a structured, secret-redacted compliance review comment on the current
+ * Word selection (requires WordApi 1.4+ for `selection.insertComment`).
+ *
+ * Always includes the mandatory bilingual non-legal/non-tax/non-professional-advice
+ * disclaimer and, when applicable, the VBHN non-operative warning.
+ *
+ * @param {{
+ *   lang?: "vi" | "en",
+ *   heading: string,
+ *   lines?: string[],
+ *   hasVbhn?: boolean,
+ * }} options
+ * @returns {Promise<{ inserted: boolean, commentText: string, reason?: string }>}
+ */
+export async function insertComplianceComment(options) {
+  const commentText = formatWordCommentText(options);
+
+  if (!isWordHostAvailable()) {
+    return {
+      inserted: false,
+      commentText,
+      reason: "Word host is not available (running in standalone preview mode).",
+    };
+  }
+
+  const supportsComments =
+    typeof globalThis.Office?.context?.requirements?.isSetSupported === "function" &&
+    globalThis.Office.context.requirements.isSetSupported("WordApi", "1.4");
+
+  if (!supportsComments) {
+    return {
+      inserted: false,
+      commentText,
+      reason: "WordApi 1.4 requirement set is not supported by this Word client.",
+    };
+  }
+
+  try {
+    await globalThis.Word.run(async (context) => {
+      const selection = context.document.getSelection();
+      selection.insertComment(commentText);
+      await context.sync();
+    });
+    return { inserted: true, commentText };
+  } catch (err) {
+    return {
+      inserted: false,
+      commentText,
+      reason: redactSecrets(err?.message ?? String(err)),
+    };
+  }
+}
+
+/**
+ * Optionally highlights occurrences of a flagged citation or MST inside the
+ * current Word selection using a soft review color (non-destructive).
+ *
+ * @param {string} searchText
+ * @param {string} [highlightColor="Yellow"]
+ * @returns {Promise<number>} Number of ranges highlighted.
+ */
+export async function highlightFlaggedClause(searchText, highlightColor = "Yellow") {
+  const target = typeof searchText === "string" ? searchText.trim() : "";
+  if (!target || !isWordHostAvailable()) {
+    return 0;
+  }
+
+  return globalThis.Word.run(async (context) => {
+    const selection = context.document.getSelection();
+    const matches = selection.search(target, { matchCase: false, matchWholeWord: false });
+    matches.load("items");
+    await context.sync();
+
+    for (const range of matches.items) {
+      range.font.highlightColor = highlightColor;
+    }
+    await context.sync();
+    return matches.items.length;
+  });
+}

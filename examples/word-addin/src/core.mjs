@@ -1,0 +1,895 @@
+/**
+ * Zero-dependency ESM core engine for the DOS Legal Microsoft Word Add-in Starter
+ * (`examples/word-addin/`).
+ *
+ * Pure ES module runnable in both Office.js Task Panes and Node 22+.
+ *
+ * @license Apache-2.0
+ */
+
+export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
+export const BETA_API_BASE_URL = "https://beta-api.dos.ai/v1/law";
+export const DEFAULT_TIMEOUT_MS = 15_000;
+export const MAX_URL_LENGTH = 2048;
+export const MAX_SCAN_TEXT_LENGTH = 20_000;
+export const MAX_EXTRACTED_ITEMS_PER_KIND = 20;
+
+export const LEGAL_DISCLAIMERS = Object.freeze({
+  vi: "Thông tin trích dẫn pháp luật, trạng thái hiệu lực, thủ tục hành chính và sàng lọc rủi ro MST chỉ mang tính tham khảo tự động, KHÔNG phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật gốc và tham vấn luật sư/chuyên gia có thẩm quyền trước khi ký kết hợp đồng.",
+  en: "Legal citation verification, effectiveness status, administrative procedure details, and MST risk screening results are automated informational references only and do NOT constitute legal, tax, or professional advice. Always verify against official primary statutes and consult qualified legal/tax counsel before executing contracts.",
+});
+
+export const VBHN_WARNINGS = Object.freeze({
+  vi: "Cảnh báo VBHN (Văn bản hợp nhất): Văn bản hợp nhất chỉ là tài liệu biên tập tham khảo, KHÔNG thay thế văn bản quy phạm pháp luật gốc đang có hiệu lực. Hợp đồng nên trích dẫn trực tiếp Luật/Nghị định/Thông tư gốc và các văn bản sửa đổi, bổ sung liên quan.",
+  en: "VBHN (Consolidated Text) Warning: A consolidated document (Văn bản hợp nhất) is an editorial reference only and does NOT replace operative primary statutes. Contracts should cite the underlying operative Law/Decree/Circular and amending instruments directly.",
+});
+
+const ALLOWED_HTTPS_API_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
+const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
+
+const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const TAX_CODE_RE = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
+const CANONICAL_URI_RE =
+  /^vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*$/;
+const PROCEDURE_CODE_OR_SLUG_RE =
+  /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const DVCQG_CODE_EXACT_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/;
+
+// Global extraction patterns for Vietnamese contract text
+const STATUTORY_NUMBER_GLOBAL_RE =
+  /(?:(?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?(?:[ĐđDd]i[eề]u\s+\d+[a-z]?\s+)?)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Pp]h[aá]p\s+l[eệ]nh|[Cc]h[iỉ]\s+th[iị]|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)\s+(?:s[oố]\s+)?)?(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN))\b/gi;
+
+const ARTICLE_EXTRACT_RE =
+  /((?:[Kk]ho[aả]n\s+\d+[a-z]?\s+)?[ĐđDd]i[eề]u\s+\d+[a-z]?)/i;
+
+const CANONICAL_URI_GLOBAL_RE =
+  /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+
+const MST_IN_TEXT_GLOBAL_RE =
+  /(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)\s*[:#-]?\s*)?(\b\d{10}-\d{3}\b|\b\d{10}\b)/gi;
+
+const DVCQG_PROCEDURE_GLOBAL_RE =
+  /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
+
+const REFUSE_STATUSES = new Set([
+  "refuse",
+  "refused",
+  "revoked",
+  "seller_not_found",
+  "insufficient_evidence",
+  "not_found",
+]);
+
+const HOLD_STATUSES = new Set([
+  "high",
+  "critical",
+  "hold",
+  "blocked",
+  "adverse",
+  "suspended",
+  "inactive",
+  "ceased",
+  "dissolved",
+  "abandoned",
+  "closed",
+  "terminated",
+  "adverse_bulletin_recorded",
+  "tax_status_abnormal",
+  "status_unverified",
+  "issued_during_adverse_notice_window",
+  "seller_status_abnormal_date_unknown",
+  "seller_status_unverified",
+  "verification_required_unapproved_rule",
+]);
+
+const WARN_STATUSES = new Set([
+  "medium",
+  "moderate",
+  "warn",
+  "warning",
+  "caution",
+  "review",
+  "watch",
+  "partial_coverage",
+  "issued_near_notice_window",
+  "issued_before_notice",
+]);
+
+const ALLOW_STATUSES = new Set([
+  "low",
+  "clear",
+  "clean",
+  "active",
+  "normal",
+  "safe",
+  "allow",
+  "operating",
+  "verified_active",
+  "no_adverse_record",
+  "no_notice_recorded_verify_directly",
+  "no_adverse_notice_on_date",
+]);
+
+const ACTIVE_TAXPAYER_STATUSES = new Set(["active", "operating", "normal", "00"]);
+const ADVERSE_TAX_STATUS_CODES = new Set(["01", "03", "04", "05", "06"]);
+const ADVERSE_NOTICE_TYPES = new Set([
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+  "tax_debt_public",
+  "tax_exit_ban",
+  "bhxh_delinquent",
+  "procurement_ban",
+  "food_safety_violation",
+  "securities_sanction",
+  "ecommerce_violation",
+]);
+
+export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
+const PROCEDURE_LEVEL_SET = new Set(PROCEDURE_LEVELS);
+
+/**
+ * Validates a strict ISO-8601 calendar date (`YYYY-MM-DD`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidIsoDate(value) {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+/**
+ * Validates a Vietnamese taxpayer code:
+ * - 10-digit enterprise MST (`0101234567`)
+ * - 13-digit branch MST (`0101234567-001`)
+ * - 12-digit personal CCCD (`001090012345`)
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidTaxCode(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return TAX_CODE_RE.test(value.trim());
+}
+
+/**
+ * Validates a canonical Vietnamese ELI/AKN legal URI (`vn/{doc_type}/{year}/{slug}(/...)`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidCanonicalUri(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (
+    !trimmed ||
+    trimmed.length > 240 ||
+    trimmed.includes("..") ||
+    CONTROL_OR_SPACE_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  return CANONICAL_URI_RE.test(trimmed);
+}
+
+/**
+ * Validates a DVCQG procedure code (e.g., `1.000123`, `2.002043.H26`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidDvcqgProcedureCode(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return DVCQG_CODE_EXACT_RE.test(value.trim());
+}
+
+/**
+ * Validates a DVCQG procedure code or slug per `docs/openapi-v1.yaml`.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureCodeOrSlug(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (CONTROL_OR_SPACE_RE.test(trimmed)) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Validates a procedure implementation level (`ministry`, `province`, `ward`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidProcedureLevel(value) {
+  return typeof value === "string" && PROCEDURE_LEVEL_SET.has(value);
+}
+
+/**
+ * Strict SSRF guard for DOS Legal API base URLs.
+ * Pinned strictly to `https://api.dos.ai`, `https://beta-api.dos.ai`, or local
+ * loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]` for offline tests.
+ *
+ * @param {unknown} url
+ * @returns {boolean}
+ */
+export function isAllowedApiBaseUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return false;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === "https:") {
+    return (
+      ALLOWED_HTTPS_API_HOSTS.has(host) &&
+      (parsed.port === "" || parsed.port === "443")
+    );
+  }
+
+  if (parsed.protocol === "http:") {
+    return ALLOWED_LOOPBACK_HOSTS.has(host);
+  }
+
+  return false;
+}
+
+/**
+ * Validates and normalizes an API base URL (stripping trailing slashes),
+ * throwing if the URL fails the strict SSRF allowlist.
+ *
+ * @param {unknown} [rawUrl]
+ * @returns {string}
+ */
+export function assertAllowedApiBaseUrl(rawUrl = DEFAULT_API_BASE_URL) {
+  let candidate;
+  if (rawUrl === undefined || rawUrl === null) {
+    candidate = DEFAULT_API_BASE_URL;
+  } else if (typeof rawUrl === "string") {
+    candidate = rawUrl.trim().length > 0 ? rawUrl.trim() : DEFAULT_API_BASE_URL;
+  } else {
+    throw new Error("Disallowed DOS Law API baseUrl: expected a URL string.");
+  }
+
+  if (!isAllowedApiBaseUrl(candidate)) {
+    throw new Error(
+      "Disallowed DOS Law API baseUrl: must target https://api.dos.ai, https://beta-api.dos.ai, or local loopback http://127.0.0.1 / http://localhost / http://[::1]."
+    );
+  }
+
+  const parsed = new URL(candidate);
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+
+/**
+ * Sanitizes an external HTTPS link for safe rendering in the Word Task Pane.
+ * Rejects non-HTTPS, credentials, non-default ports, and control/whitespace characters.
+ *
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function sanitizeExternalHttpsUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+
+  return parsed.href;
+}
+
+/**
+ * Validates and sanitizes an official Vietnamese government URL
+ * (`*.gov.vn`, `vbpl.vn`, or `quochoi.vn`, HTTPS-only, default port, no userinfo).
+ *
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function sanitizeOfficialGovUrl(url) {
+  const safe = sanitizeExternalHttpsUrl(url);
+  if (!safe) {
+    return null;
+  }
+  const host = new URL(safe).hostname.toLowerCase();
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return null;
+  }
+  const isGovVn = host.endsWith(".gov.vn") && host.length > ".gov.vn".length;
+  const isAllowedApex =
+    ALLOWED_GOV_APEX_HOSTS.has(host) ||
+    host.endsWith(".vbpl.vn") ||
+    host.endsWith(".quochoi.vn");
+  return isGovVn || isAllowedApex ? safe : null;
+}
+
+/**
+ * Redacts `dos_sk_...` API keys, `Bearer ...` tokens, webhook secrets,
+ * auth headers, and any caller-supplied secret literals from text.
+ *
+ * @param {unknown} text
+ * @param {string[]} [extraSecrets]
+ * @returns {string}
+ */
+export function redactSecrets(text, extraSecrets = []) {
+  let out = String(text ?? "")
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /((?:authorization|x-api-key)\s*[:=]\s*)(?!Bearer\b)[^\s"',;]+/gi,
+      "$1[REDACTED]"
+    )
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
+
+  const literals = Array.from(
+    new Set(
+      (Array.isArray(extraSecrets) ? extraSecrets : [])
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter((item) => item.length >= 4)
+    )
+  ).sort((a, b) => b.length - a.length);
+
+  for (const secret of literals) {
+    out = out.replaceAll(secret, "[REDACTED]");
+  }
+
+  return out;
+}
+
+/**
+ * Determines whether a document, citation string, or evidence item is a
+ * consolidated VBHN (Văn bản hợp nhất) rather than an operative primary statute.
+ *
+ * @param {unknown} doc
+ * @returns {boolean}
+ */
+export function isConsolidatedVbhn(doc) {
+  if (!doc) {
+    return false;
+  }
+
+  if (typeof doc === "string") {
+    const trimmed = doc.trim();
+    const lower = trimmed.toLowerCase();
+    return (
+      lower.startsWith("vn/vbhn/") ||
+      lower.includes("/vbhn-") ||
+      /\bVBHN\b/i.test(trimmed) ||
+      /\/VBHN-/i.test(trimmed) ||
+      /v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t/i.test(trimmed)
+    );
+  }
+
+  if (typeof doc !== "object") {
+    return false;
+  }
+
+  if (
+    doc.is_consolidated === true ||
+    doc.consolidation_type === "official_consolidated"
+  ) {
+    return true;
+  }
+
+  const docType =
+    typeof doc.doc_type === "string" ? doc.doc_type.trim().toLowerCase() : "";
+  if (docType === "vbhn" || docType === "van_ban_hop_nhat") {
+    return true;
+  }
+
+  const uri =
+    typeof doc.doc_uri === "string"
+      ? doc.doc_uri
+      : typeof doc.node_uri === "string"
+        ? doc.node_uri
+        : typeof doc.uri === "string"
+          ? doc.uri
+          : "";
+  const lowerUri = uri.trim().toLowerCase();
+  if (lowerUri.startsWith("vn/vbhn/") || lowerUri.includes("/vbhn-")) {
+    return true;
+  }
+
+  const docNumber =
+    typeof doc.doc_number === "string"
+      ? doc.doc_number.trim()
+      : typeof doc.cited_doc_number === "string"
+        ? doc.cited_doc_number.trim()
+        : "";
+  if (/\bVBHN\b/i.test(docNumber) || /\/VBHN-/i.test(docNumber)) {
+    return true;
+  }
+
+  const title = typeof doc.title === "string" ? doc.title.trim() : "";
+  if (/v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t/i.test(title)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Separates legal items into operative primary statutes vs consolidated VBHN references.
+ *
+ * @template T
+ * @param {T[]} items
+ * @returns {{ operative: T[], consolidatedVbhn: T[] }}
+ */
+export function partitionOperativeAndVbhn(items) {
+  const operative = [];
+  const consolidatedVbhn = [];
+  if (!Array.isArray(items)) {
+    return { operative, consolidatedVbhn };
+  }
+  for (const item of items) {
+    if (isConsolidatedVbhn(item)) {
+      consolidatedVbhn.push(item);
+    } else {
+      operative.push(item);
+    }
+  }
+  return { operative, consolidatedVbhn };
+}
+
+/**
+ * Extracts legal citations, VBHN consolidated refs, canonical ELI/AKN URIs,
+ * 10/13-digit MST tax codes, and DVCQG procedure codes from selected Word contract text.
+ *
+ * @param {unknown} rawText
+ * @returns {{
+ *   citations: Array<{ raw: string, citedDocNumber: string, citedArticle: string | null, isVbhn: boolean }>,
+ *   vbhnCitations: Array<{ raw: string, citedDocNumber: string, citedArticle: string | null, isVbhn: true }>,
+ *   canonicalUris: string[],
+ *   taxCodes: string[],
+ *   procedureCodes: string[],
+ *   truncated: boolean,
+ * }}
+ */
+export function extractContractEntities(rawText) {
+  if (typeof rawText !== "string" || rawText.trim().length === 0) {
+    return {
+      citations: [],
+      vbhnCitations: [],
+      canonicalUris: [],
+      taxCodes: [],
+      procedureCodes: [],
+      truncated: false,
+    };
+  }
+
+  const truncated = rawText.length > MAX_SCAN_TEXT_LENGTH;
+  const text = truncated ? rawText.slice(0, MAX_SCAN_TEXT_LENGTH) : rawText;
+
+  // 1. Vietnamese statutory citations & VBHN consolidated references
+  const citations = [];
+  const seenCitations = new Set();
+  STATUTORY_NUMBER_GLOBAL_RE.lastIndex = 0;
+  let match;
+  while (
+    (match = STATUTORY_NUMBER_GLOBAL_RE.exec(text)) !== null &&
+    citations.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const rawMatch = match[0].trim().replace(/\s+/g, " ");
+    const citedDocNumber = match[1].trim().toUpperCase();
+    const articleMatch = ARTICLE_EXTRACT_RE.exec(rawMatch);
+    const citedArticle = articleMatch
+      ? articleMatch[1].trim().replace(/\s+/g, " ")
+      : null;
+    const dedupKey = `${citedDocNumber}|${(citedArticle ?? "").toLowerCase()}`;
+    if (seenCitations.has(dedupKey)) {
+      continue;
+    }
+    seenCitations.add(dedupKey);
+    citations.push({
+      raw: rawMatch,
+      citedDocNumber,
+      citedArticle,
+      isVbhn: isConsolidatedVbhn(rawMatch) || isConsolidatedVbhn(citedDocNumber),
+    });
+  }
+
+  const vbhnCitations = citations.filter((item) => item.isVbhn);
+
+  // 2. Canonical ELI/AKN URIs
+  const canonicalUris = [];
+  const seenUris = new Set();
+  CANONICAL_URI_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = CANONICAL_URI_GLOBAL_RE.exec(text)) !== null &&
+    canonicalUris.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const uri = match[1].trim().toLowerCase();
+    if (!seenUris.has(uri) && isValidCanonicalUri(uri)) {
+      seenUris.add(uri);
+      canonicalUris.push(uri);
+    }
+  }
+
+  // 3. Vietnamese 10-digit / 13-digit MST tax codes
+  // Avoid matching phone numbers starting with 09/08/07/05/03 unless explicitly prefixed with MST/tax keyword.
+  const taxCodes = [];
+  const seenTaxCodes = new Set();
+  MST_IN_TEXT_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = MST_IN_TEXT_GLOBAL_RE.exec(text)) !== null &&
+    taxCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const fullMatch = match[0];
+    const code = match[1].trim();
+    const hasExplicitPrefix =
+      /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*(?:code|id)|m[aã]\s*s[oố]\s*doanh\s*nghi[eệ]p|msdn)/i.test(
+        fullMatch
+      );
+    const looksLikeVnMobile =
+      code.length === 10 && /^(?:03|05|07|08|09)\d{8}$/.test(code);
+    if (!hasExplicitPrefix && looksLikeVnMobile) {
+      continue;
+    }
+    if (!seenTaxCodes.has(code) && isValidTaxCode(code)) {
+      seenTaxCodes.add(code);
+      taxCodes.push(code);
+    }
+  }
+
+  // 4. DVCQG Administrative Procedure Codes (e.g. 1.000123, 2.002043.H26)
+  const procedureCodes = [];
+  const seenProcedures = new Set();
+  DVCQG_PROCEDURE_GLOBAL_RE.lastIndex = 0;
+  while (
+    (match = DVCQG_PROCEDURE_GLOBAL_RE.exec(text)) !== null &&
+    procedureCodes.length < MAX_EXTRACTED_ITEMS_PER_KIND
+  ) {
+    const code = match[1].trim();
+    if (!seenProcedures.has(code) && isValidDvcqgProcedureCode(code)) {
+      seenProcedures.add(code);
+      procedureCodes.push(code);
+    }
+  }
+
+  return {
+    citations,
+    vbhnCitations,
+    canonicalUris,
+    taxCodes,
+    procedureCodes,
+    truncated,
+  };
+}
+
+/**
+ * Fail-closed business/counterparty MST risk gate classifier.
+ * - `REFUSE` on missing/invalid payload, `revoked`, `seller_not_found`, or `insufficient_evidence`.
+ * - `HOLD` on high/critical/suspended/inactive/ceased/adverse status, adverse tax status codes,
+ *   degraded profile, unapproved Gate 4 regime, active/high adverse signals, or unrecognized status.
+ * - `WARN` on medium/moderate/warning status or non-critical warnings/signals.
+ * - `ALLOW` ONLY when explicitly verified low/active/clean with no adverse signals.
+ *
+ * @param {unknown} riskPayload
+ * @returns {{ decision: "ALLOW" | "WARN" | "HOLD" | "REFUSE", status: string, reasons: string[] }}
+ */
+export function classifyRiskGate(riskPayload) {
+  if (!riskPayload || typeof riskPayload !== "object" || Array.isArray(riskPayload)) {
+    return {
+      decision: "REFUSE",
+      status: "missing",
+      reasons: ["Missing or invalid risk payload (fail-closed)."],
+    };
+  }
+
+  const norm = (value) =>
+    typeof value === "string" ? value.trim().toLowerCase() : "";
+
+  const nestedSummary =
+    riskPayload.business_risk_summary &&
+    typeof riskPayload.business_risk_summary === "object" &&
+    !Array.isArray(riskPayload.business_risk_summary)
+      ? riskPayload.business_risk_summary
+      : null;
+
+  const statusFields = [
+    ["overall_status", norm(riskPayload.overall_status)],
+    ["risk_level", norm(riskPayload.risk_level)],
+    ["temporal_verdict", norm(riskPayload.temporal_verdict)],
+    ["status", norm(riskPayload.status)],
+    ["business_risk_summary.overall_status", norm(nestedSummary?.overall_status)],
+  ].filter(([, val]) => val.length > 0);
+
+  const taxpayerStatuses = [
+    norm(riskPayload.entity_profile?.taxpayer_status),
+    norm(riskPayload.taxpayer_status),
+    norm(nestedSummary?.entity_profile?.taxpayer_status),
+  ].filter((val) => val.length > 0);
+
+  const taxStatusCodes = [
+    typeof riskPayload.entity_profile?.tax_status_code === "string"
+      ? riskPayload.entity_profile.tax_status_code.trim()
+      : "",
+    typeof riskPayload.tax_status_code === "string"
+      ? riskPayload.tax_status_code.trim()
+      : "",
+    typeof nestedSummary?.entity_profile?.tax_status_code === "string"
+      ? nestedSummary.entity_profile.tax_status_code.trim()
+      : "",
+  ].filter((val) => val.length > 0);
+
+  const confirmedSignals = [
+    ...(Array.isArray(riskPayload.confirmed_signals)
+      ? riskPayload.confirmed_signals
+      : []),
+    ...(Array.isArray(riskPayload.adverse_signals)
+      ? riskPayload.adverse_signals
+      : []),
+    ...(Array.isArray(nestedSummary?.confirmed_signals)
+      ? nestedSummary.confirmed_signals
+      : []),
+  ];
+
+  const triggeringNotices = Array.isArray(riskPayload.triggering_notices)
+    ? riskPayload.triggering_notices
+    : [];
+  const warnings = Array.isArray(riskPayload.warnings) ? riskPayload.warnings : [];
+
+  const primaryStatus = statusFields[0]?.[1] ?? taxpayerStatuses[0] ?? "unknown";
+
+  // 1. REFUSE
+  const refuseReasons = [];
+  for (const [field, val] of statusFields) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to ${field}="${val}".`);
+    }
+  }
+  for (const val of taxpayerStatuses) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to taxpayer_status="${val}".`);
+    }
+  }
+  if (refuseReasons.length > 0) {
+    return {
+      decision: "REFUSE",
+      status: primaryStatus,
+      reasons: refuseReasons,
+    };
+  }
+
+  // 2. HOLD (fail-closed)
+  const holdReasons = [];
+  for (const [field, val] of statusFields) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Field ${field} is "${val}".`);
+    }
+  }
+  for (const val of taxpayerStatuses) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Taxpayer status is "${val}".`);
+    }
+  }
+  for (const code of taxStatusCodes) {
+    if (ADVERSE_TAX_STATUS_CODES.has(code)) {
+      holdReasons.push(`Adverse tax registration status code "${code}".`);
+    }
+  }
+  if (
+    riskPayload.entity_profile?.degraded === true ||
+    nestedSummary?.entity_profile?.degraded === true
+  ) {
+    holdReasons.push("Entity profile lookup is degraded/stale (fail-closed).");
+  }
+  if (riskPayload.applicable_regime?.gate4_approved === false) {
+    holdReasons.push("Applicable statutory regime lacks Gate 4 approval (fail-closed).");
+  }
+  if (triggeringNotices.length > 0) {
+    holdReasons.push(
+      `Detected ${triggeringNotices.length} triggering adverse notice(s).`
+    );
+  }
+
+  const highOrActiveAdverseSignals = confirmedSignals.filter((sig) => {
+    if (!sig || typeof sig !== "object") return true;
+    const sev = norm(sig.severity);
+    if (sev === "high" || sev === "critical" || sev === "adverse") return true;
+    const noticeType = norm(sig.notice_type);
+    if (sig.is_active === true) return true;
+    if (noticeType && ADVERSE_NOTICE_TYPES.has(noticeType) && sig.is_active !== false) {
+      return true;
+    }
+    return false;
+  });
+  if (highOrActiveAdverseSignals.length > 0) {
+    holdReasons.push(
+      `Detected ${highOrActiveAdverseSignals.length} active or high/critical adverse signal(s).`
+    );
+  }
+
+  if (holdReasons.length > 0) {
+    return {
+      decision: "HOLD",
+      status: primaryStatus,
+      reasons: holdReasons,
+    };
+  }
+
+  // 3. Fail-closed on unrecognized status
+  const unrecognizedFields = statusFields.filter(
+    ([, val]) => !ALLOW_STATUSES.has(val) && !WARN_STATUSES.has(val)
+  );
+  if (unrecognizedFields.length > 0) {
+    return {
+      decision: "HOLD",
+      status: unrecognizedFields[0][1],
+      reasons: unrecognizedFields.map(
+        ([field, val]) =>
+          `Unrecognized or unverified ${field}="${val}" (fail-closed).`
+      ),
+    };
+  }
+
+  // 4. WARN
+  const warnReasons = [];
+  for (const [field, val] of statusFields) {
+    if (WARN_STATUSES.has(val)) {
+      warnReasons.push(`Field ${field} is "${val}".`);
+    }
+  }
+  if (confirmedSignals.length > 0) {
+    warnReasons.push(
+      `Detected ${confirmedSignals.length} confirmed risk signal(s) requiring review.`
+    );
+  }
+  if (warnings.length > 0) {
+    warnReasons.push(`Payload includes ${warnings.length} warning(s).`);
+  }
+  if (warnReasons.length > 0) {
+    return {
+      decision: "WARN",
+      status: primaryStatus,
+      reasons: warnReasons,
+    };
+  }
+
+  // 5. ALLOW only when explicitly verified active/clean
+  const allTaxpayerActive =
+    taxpayerStatuses.every((val) => ACTIVE_TAXPAYER_STATUSES.has(val)) &&
+    taxStatusCodes.every((code) => code === "00");
+
+  if (
+    statusFields.length > 0 &&
+    statusFields.every(([, val]) => ALLOW_STATUSES.has(val)) &&
+    allTaxpayerActive
+  ) {
+    return {
+      decision: "ALLOW",
+      status: primaryStatus,
+      reasons: ["Explicitly verified low/active risk status with no adverse signals."],
+    };
+  }
+
+  return {
+    decision: "HOLD",
+    status: primaryStatus,
+    reasons: ["Unrecognized or unverified risk status (fail-closed)."],
+  };
+}
+
+/**
+ * Classifies a citation verification verdict into UI severity (`ok` | `warn` | `danger`).
+ *
+ * @param {unknown} verdict
+ * @returns {"ok" | "warn" | "danger"}
+ */
+export function classifyCitationVerdict(verdict) {
+  const norm = typeof verdict === "string" ? verdict.trim().toLowerCase() : "";
+  if (norm === "supported") {
+    return "ok";
+  }
+  if (norm === "partially_supported") {
+    return "warn";
+  }
+  return "danger";
+}
+
+/**
+ * Classifies an effectiveness status into UI severity (`ok` | `warn` | `danger`).
+ *
+ * @param {unknown} status
+ * @returns {"ok" | "warn" | "danger"}
+ */
+export function classifyEffectivenessStatus(status) {
+  const norm = typeof status === "string" ? status.trim().toLowerCase() : "";
+  if (norm === "effective") {
+    return "ok";
+  }
+  if (norm === "amended" || norm === "not_yet_effective") {
+    return "warn";
+  }
+  return "danger";
+}
+
+/**
+ * Formats a concise, secret-redacted plain-text Word review comment summarizing
+ * verification findings, VBHN warnings, and mandatory non-legal-advice disclaimer.
+ *
+ * @param {{
+ *   lang?: "vi" | "en",
+ *   heading: string,
+ *   lines?: string[],
+ *   hasVbhn?: boolean,
+ * }} options
+ * @returns {string}
+ */
+export function formatWordCommentText({
+  lang = "vi",
+  heading,
+  lines = [],
+  hasVbhn = false,
+} = {}) {
+  const locale = lang === "en" ? "en" : "vi";
+  const parts = [`[Luat.app] ${String(heading ?? "").trim()}`];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const clean = String(line ?? "").trim();
+    if (clean) {
+      parts.push(`- ${clean}`);
+    }
+  }
+  if (hasVbhn) {
+    parts.push(`! ${VBHN_WARNINGS[locale]}`);
+  }
+  parts.push(`* ${LEGAL_DISCLAIMERS[locale]}`);
+  return redactSecrets(parts.join("\n"));
+}

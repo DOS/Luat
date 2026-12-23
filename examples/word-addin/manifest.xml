@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+  xsi:type="TaskPaneApp">
+  <Id>8a6d9c42-4e7b-4f13-9d5a-3b2e7c104870</Id>
+  <Version>0.37.0.0</Version>
+  <ProviderName>DOS.AI (Luat.app)</ProviderName>
+  <DefaultLocale>vi-VN</DefaultLocale>
+  <DisplayName DefaultValue="Luat.app — Contract Legal &amp; MST Verification">
+    <Override Locale="vi-VN" Value="Luat.app — Kiểm tra Trích dẫn &amp; Rủi ro MST"/>
+  </DisplayName>
+  <Description DefaultValue="Verify Vietnamese legal citations, detect expired or VBHN consolidated clauses, look up DVCQG procedures, and screen counterparty MST tax codes directly inside Microsoft Word. Informational reference only — not legal, tax, or professional advice.">
+    <Override Locale="vi-VN" Value="Xác minh trích dẫn pháp luật Việt Nam, phát hiện văn bản hết hiệu lực hoặc VBHN, tra cứu thủ tục DVCQG và sàng lọc rủi ro MST đối tác ngay trong Microsoft Word. Chỉ mang tính tham khảo — không phải tư vấn pháp lý, thuế hay chuyên môn."/>
+  </Description>
+  <IconUrl DefaultValue="https://luat.app/icons/word-addin-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://luat.app/icons/word-addin-64.png"/>
+  <SupportUrl DefaultValue="https://luat.app/docs"/>
+  <AppDomains>
+    <AppDomain>https://api.dos.ai</AppDomain>
+    <AppDomain>https://beta-api.dos.ai</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://luat.app/word-addin/taskpane/taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="DosLaw.ReviewGroup">
+                <Label resid="ReviewGroup.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16x16"/>
+                  <bt:Image size="32" resid="Icon.32x32"/>
+                  <bt:Image size="80" resid="Icon.80x80"/>
+                </Icon>
+                <Control xsi:type="Button" id="DosLaw.OpenTaskpaneButton">
+                  <Label resid="TaskpaneButton.Label"/>
+                  <Supertip>
+                    <Title resid="TaskpaneButton.Label"/>
+                    <Description resid="TaskpaneButton.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16x16"/>
+                    <bt:Image size="32" resid="Icon.32x32"/>
+                    <bt:Image size="80" resid="Icon.80x80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>DosLawContractReviewPane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16x16" DefaultValue="https://luat.app/icons/word-addin-16.png"/>
+        <bt:Image id="Icon.32x32" DefaultValue="https://luat.app/icons/word-addin-32.png"/>
+        <bt:Image id="Icon.80x80" DefaultValue="https://luat.app/icons/word-addin-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://luat.app/docs"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://luat.app/word-addin/taskpane/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Luat.app Contract Review">
+          <bt:Override Locale="vi-VN" Value="Luat.app Kiểm tra Hợp đồng"/>
+        </bt:String>
+        <bt:String id="ReviewGroup.Label" DefaultValue="Luat.app Legal">
+          <bt:Override Locale="vi-VN" Value="Pháp lý Luat.app"/>
+        </bt:String>
+        <bt:String id="TaskpaneButton.Label" DefaultValue="Verify Citations &amp; MST">
+          <bt:Override Locale="vi-VN" Value="Kiểm tra Trích dẫn &amp; MST"/>
+        </bt:String>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Select any contract clause, Vietnamese legal citation, DVCQG procedure code, or counterparty MST tax code and open Luat.app to verify legal status and risk signals.">
+          <bt:Override Locale="vi-VN" Value="Chọn điều khoản hợp đồng, trích dẫn văn bản pháp luật, mã thủ tục DVCQG hoặc mã số thuế đối tác và mở Luat.app để kiểm tra hiệu lực và tín hiệu rủi ro."/>
+        </bt:String>
+        <bt:String id="TaskpaneButton.Tooltip" DefaultValue="Open the Luat.app Task Pane to verify Vietnamese legal citations, detect VBHN or expired clauses, look up DVCQG procedures, and screen counterparty MST risk.">
+          <bt:Override Locale="vi-VN" Value="Mở bảng tác vụ Luat.app để xác minh trích dẫn pháp luật Việt Nam, phát hiện VBHN hoặc điều khoản hết hiệu lực, tra cứu thủ tục DVCQG và sàng lọc rủi ro MST đối tác."/>
+        </bt:String>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

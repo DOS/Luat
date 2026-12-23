@@ -1,0 +1,465 @@
+/**
+ * Offline unit & loopback HTTP server tests for the DOS Legal Microsoft Word
+ * Add-in Starter (`examples/word-addin/src/core.mjs` & `src/api-client.mjs`).
+ *
+ * Run: `node --test examples/word-addin/test/core-and-api.test.mjs`
+ *
+ * @license Apache-2.0
+ */
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+
+import {
+  DEFAULT_API_BASE_URL,
+  BETA_API_BASE_URL,
+  LEGAL_DISCLAIMERS,
+  VBHN_WARNINGS,
+  assertAllowedApiBaseUrl,
+  classifyCitationVerdict,
+  classifyEffectivenessStatus,
+  classifyRiskGate,
+  extractContractEntities,
+  formatWordCommentText,
+  isAllowedApiBaseUrl,
+  isConsolidatedVbhn,
+  isValidCanonicalUri,
+  isValidDvcqgProcedureCode,
+  isValidIsoDate,
+  isValidProcedureCodeOrSlug,
+  isValidTaxCode,
+  partitionOperativeAndVbhn,
+  redactSecrets,
+  sanitizeExternalHttpsUrl,
+  sanitizeOfficialGovUrl,
+} from "../src/core.mjs";
+
+import {
+  DosLawWordAddinApiError,
+  createWordAddinApiClient,
+} from "../src/api-client.mjs";
+
+describe("Core Validators & SSRF Guards", () => {
+  it("validates ISO dates, MST/CCCD tax codes, canonical URIs, and DVCQG procedure codes", () => {
+    assert.equal(isValidIsoDate("2026-12-23"), true);
+    assert.equal(isValidIsoDate("2026-02-30"), false);
+    assert.equal(isValidIsoDate("23-12-2026"), false);
+
+    assert.equal(isValidTaxCode("0101234567"), true);
+    assert.equal(isValidTaxCode("0101234567-001"), true);
+    assert.equal(isValidTaxCode("001090012345"), true);
+    assert.equal(isValidTaxCode("12345"), false);
+    assert.equal(isValidTaxCode("0101234567; DROP TABLE"), false);
+
+    assert.equal(isValidCanonicalUri("vn/luat/2020/59-2020-qh14"), true);
+    assert.equal(isValidCanonicalUri("vn/nd/2020/123-2020-nd-cp/dieu-10"), true);
+    assert.equal(isValidCanonicalUri("vn/luat/2020/../../etc/passwd"), false);
+    assert.equal(isValidCanonicalUri("https://api.dos.ai/v1/law"), false);
+
+    assert.equal(isValidDvcqgProcedureCode("1.000123"), true);
+    assert.equal(isValidDvcqgProcedureCode("2.002043.H26"), true);
+    assert.equal(isValidDvcqgProcedureCode("0.000123"), false);
+    assert.equal(isValidProcedureCodeOrSlug("2.002043.H26"), true);
+    assert.equal(isValidProcedureCodeOrSlug("dang-ky-doanh-nghiep"), true);
+    assert.equal(isValidProcedureCodeOrSlug("../secret"), false);
+  });
+
+  it("enforces strict SSRF allowlist on API base URLs", () => {
+    assert.equal(isAllowedApiBaseUrl(DEFAULT_API_BASE_URL), true);
+    assert.equal(isAllowedApiBaseUrl(BETA_API_BASE_URL), true);
+    assert.equal(isAllowedApiBaseUrl("http://127.0.0.1:8787/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("http://localhost:3000/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("http://[::1]:8080/v1/law"), true);
+
+    assert.equal(isAllowedApiBaseUrl("https://evil.example.com/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedApiBaseUrl("http://10.0.0.1/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai:8443/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("https://user:pass@api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai/v1/law?x=1"), false);
+    assert.equal(
+      isAllowedApiBaseUrl(`https://${["law", "dos", "ai"].join(".")}/v1/law`),
+      false
+    );
+
+    assert.equal(
+      assertAllowedApiBaseUrl("https://api.dos.ai/v1/law///"),
+      "https://api.dos.ai/v1/law"
+    );
+    assert.throws(() => assertAllowedApiBaseUrl("https://attacker.tld/v1/law"));
+  });
+
+  it("sanitizes external HTTPS and official Vietnamese .gov.vn URLs", () => {
+    assert.equal(
+      sanitizeExternalHttpsUrl("https://luat.app/docs"),
+      "https://luat.app/docs"
+    );
+    assert.equal(sanitizeExternalHttpsUrl("http://luat.app/docs"), null);
+    assert.equal(sanitizeExternalHttpsUrl("javascript:alert(1)"), null);
+
+    assert.equal(
+      sanitizeOfficialGovUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet.html"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet.html"
+    );
+    assert.equal(
+      sanitizeOfficialGovUrl("https://vbpl.vn/TW/Pages/home.aspx"),
+      "https://vbpl.vn/TW/Pages/home.aspx"
+    );
+    assert.equal(sanitizeOfficialGovUrl("https://gov.vn.evil.com/a"), null);
+    assert.equal(sanitizeOfficialGovUrl("http://dichvucong.gov.vn/a"), null);
+  });
+
+  it("redacts API keys, Bearer tokens, auth headers, webhook secrets, and custom literals", () => {
+    const fakeKey = "dos_" + "sk_test_secret_987654321";
+    const text = `Authorization: Bearer ${fakeKey}; x-api-key=${fakeKey}; whsec_abc123456; custom=mySuperSecret99`;
+    const redacted = redactSecrets(text, ["mySuperSecret99"]);
+    assert.doesNotMatch(redacted, /test_secret_987654321/);
+    assert.doesNotMatch(redacted, /whsec_abc123456/);
+    assert.doesNotMatch(redacted, /mySuperSecret99/);
+    assert.match(redacted, /Bearer \[REDACTED\]/);
+  });
+});
+
+describe("Contract Entity Extraction & VBHN Separation", () => {
+  it("extracts Vietnamese citations, VBHN refs, canonical URIs, MST codes, and DVCQG procedure codes", () => {
+    const sampleClause = [
+      "Căn cứ Điều 10 Luật 59/2020/QH14 và Nghị định 123/2020/NĐ-CP,",
+      "tham khảo Văn bản hợp nhất 05/2024/VBHN-VPQH (vn/vbhn/2024/05-2024-vbhn-vpqh)",
+      "và URI chuẩn vn/luat/2020/59-2020-qh14.",
+      "Bên B có MST: 0101234567, chi nhánh 0101234567-001, điện thoại 0912345678.",
+      "Thủ tục thực hiện theo mã DVCQG 1.000123 và 2.002043.H26.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(sampleClause);
+
+    assert.equal(extracted.truncated, false);
+    assert.equal(extracted.citations.length, 3);
+    assert.deepEqual(
+      extracted.citations.map((c) => c.citedDocNumber),
+      ["59/2020/QH14", "123/2020/NĐ-CP", "05/2024/VBHN-VPQH"]
+    );
+    assert.equal(extracted.citations[0].citedArticle, "Điều 10");
+    assert.equal(extracted.vbhnCitations.length, 1);
+    assert.equal(extracted.vbhnCitations[0].citedDocNumber, "05/2024/VBHN-VPQH");
+
+    assert.deepEqual(extracted.canonicalUris, [
+      "vn/vbhn/2024/05-2024-vbhn-vpqh",
+      "vn/luat/2020/59-2020-qh14",
+    ]);
+
+    // Phone number 0912345678 without MST prefix must be excluded
+    assert.deepEqual(extracted.taxCodes, ["0101234567", "0101234567-001"]);
+    assert.deepEqual(extracted.procedureCodes, ["1.000123", "2.002043.H26"]);
+  });
+
+  it("partitions operative statutes from consolidated VBHN documents", () => {
+    const items = [
+      { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
+      { doc_uri: "vn/vbhn/2024/05-2024-vbhn-vpqh", doc_type: "vbhn" },
+      { doc_number: "12/2023/VBHN-BTC", title: "Văn bản hợp nhất thuế GTGT" },
+    ];
+    assert.equal(isConsolidatedVbhn(items[0]), false);
+    assert.equal(isConsolidatedVbhn(items[1]), true);
+    assert.equal(isConsolidatedVbhn(items[2]), true);
+
+    const { operative, consolidatedVbhn } = partitionOperativeAndVbhn(items);
+    assert.equal(operative.length, 1);
+    assert.equal(consolidatedVbhn.length, 2);
+  });
+
+  it("formats Word review comments with VBHN warning, bilingual disclaimer, and secret redaction", () => {
+    const fakeKey = "dos_" + "sk_leak_123456789";
+    const comment = formatWordCommentText({
+      lang: "en",
+      heading: "Citation Check",
+      lines: [`Doc 05/2024/VBHN-VPQH token=${fakeKey}`],
+      hasVbhn: true,
+    });
+    assert.doesNotMatch(comment, /leak_123456789/);
+    assert.ok(comment.includes(VBHN_WARNINGS.en));
+    assert.ok(comment.includes(LEGAL_DISCLAIMERS.en));
+  });
+});
+
+describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
+  it("classifies REFUSE, HOLD, WARN, and ALLOW fail-closed", () => {
+    assert.equal(classifyRiskGate(null).decision, "REFUSE");
+    assert.equal(
+      classifyRiskGate({ overall_status: "seller_not_found" }).decision,
+      "REFUSE"
+    );
+    assert.equal(
+      classifyRiskGate({ overall_status: "revoked" }).decision,
+      "REFUSE"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "high",
+        entity_profile: { tax_status_code: "03" },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        entity_profile: { degraded: true },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "brand_new_unknown_status",
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "medium",
+        warnings: ["Partial coverage"],
+      }).decision,
+      "WARN"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        confirmed_signals: [],
+      }).decision,
+      "ALLOW"
+    );
+  });
+
+  it("classifies citation verdicts and effectiveness statuses", () => {
+    assert.equal(classifyCitationVerdict("supported"), "ok");
+    assert.equal(classifyCitationVerdict("partially_supported"), "warn");
+    assert.equal(classifyCitationVerdict("expired"), "danger");
+    assert.equal(classifyCitationVerdict("not_found"), "danger");
+
+    assert.equal(classifyEffectivenessStatus("effective"), "ok");
+    assert.equal(classifyEffectivenessStatus("amended"), "warn");
+    assert.equal(classifyEffectivenessStatus("expired"), "danger");
+  });
+});
+
+describe("Loopback HTTP API Client Tests", () => {
+  let server;
+  let baseUrl;
+  const recordedRequests = [];
+
+  before(async () => {
+    server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const chunks = [];
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const body = rawBody ? JSON.parse(rawBody) : null;
+      recordedRequests.push({
+        method: req.method,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams.entries()),
+        auth: req.headers.authorization ?? null,
+        requestId: req.headers["x-request-id"] ?? null,
+        body,
+      });
+
+      const sendJson = (status, data) => {
+        res.writeHead(status, {
+          "Content-Type": "application/json",
+          "X-Request-Id": "srv-req-487",
+        });
+        res.end(JSON.stringify(data));
+      };
+
+      if (req.method === "POST" && url.pathname === "/v1/law/citations/verify") {
+        if (body.cited_doc_number === "05/2024/VBHN-VPQH") {
+          return sendJson(200, {
+            verdict: "partially_supported",
+            citation_exists: true,
+            effective_on_date: true,
+            evidence_pack: {
+              evidence: [
+                { doc_uri: "vn/vbhn/2024/05-2024-vbhn-vpqh", doc_type: "vbhn" },
+                { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
+              ],
+            },
+          });
+        }
+        return sendJson(200, {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            evidence: [{ doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" }],
+          },
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/effectiveness") {
+        return sendJson(200, {
+          uri: body.doc_uri_or_node_uri,
+          as_of_date: body.as_of_date,
+          effectiveness_status: body.doc_uri_or_node_uri.includes("vbhn")
+            ? "effective"
+            : "amended",
+          valid_range: ["2021-01-01", null],
+          modifying_edges: [],
+          warnings: [],
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+        if (body.tax_code === "0312345678") {
+          return sendJson(200, {
+            tax_code: body.tax_code,
+            overall_status: "high",
+            entity_profile: {
+              legal_name: "Cong ty Rủi ro TNHH",
+              taxpayer_status: "ceased",
+              tax_status_code: "03",
+            },
+            confirmed_signals: [{ notice_type: "tax_status_03_ceased", is_active: true }],
+            official_deep_links: [
+              { label: "GDT Portal", url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp" },
+            ],
+          });
+        }
+        return sendJson(200, {
+          tax_code: body.tax_code,
+          overall_status: "low",
+          entity_profile: {
+            legal_name: "Cong ty Minh Bach JSC",
+            taxpayer_status: "active",
+            tax_status_code: "00",
+          },
+          confirmed_signals: [],
+          official_deep_links: [],
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures") {
+        if (url.searchParams.get("q") === "trigger-redirect") {
+          res.writeHead(302, { Location: "https://evil.example.com/steal" });
+          return res.end();
+        }
+        if (url.searchParams.get("q") === "trigger-secret-error") {
+          return sendJson(401, {
+            error: {
+              code: "UNAUTHORIZED",
+              message: `Invalid key ${req.headers.authorization}`,
+            },
+          });
+        }
+        return sendJson(200, {
+          items: [
+            {
+              procedure_code: "1.000123",
+              title: "Đăng ký thành lập doanh nghiệp",
+              level: "province",
+              agency_name: "Sở Kế hoạch và Đầu tư",
+              legal_basis_count: 4,
+              has_drift_alert: false,
+              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            },
+          ],
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043.H26") {
+        return sendJson(200, {
+          procedure_code: "2.002043.H26",
+          title: "Thủ tục cấp giấy phép hoạt động",
+          level: "province",
+          has_drift_alert: true,
+          source_url: "https://dichvucong.gov.vn/p/home/dvc.html",
+        });
+      }
+
+      return sendJson(404, { error: { code: "NOT_FOUND", message: "Unknown route" } });
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}/v1/law`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("executes all 4 core endpoints and end-to-end scanContractSelection", async () => {
+    const fakeKey = "dos_" + "sk_loopback_unit_key_1234";
+    const client = createWordAddinApiClient({ baseUrl, apiKey: fakeKey });
+
+    const citeRes = await client.verifyCitation({
+      claimText: "Điều 10 Luật 59/2020/QH14",
+      citedDocNumber: "59/2020/QH14",
+      citedArticle: "Điều 10",
+      asOfDate: "2026-12-23",
+    });
+    assert.equal(citeRes.verdict, "supported");
+    assert.equal(citeRes.is_vbhn, false);
+    assert.equal(citeRes.operative_evidence.length, 1);
+
+    const effRes = await client.checkEffectiveness({
+      docUriOrNodeUri: "vn/luat/2020/59-2020-qh14",
+      asOfDate: "2026-12-23",
+    });
+    assert.equal(effRes.effectiveness_status, "amended");
+    assert.equal(effRes.is_vbhn, false);
+
+    const riskRes = await client.lookupBusinessRisk({ taxCode: "0312345678" });
+    assert.equal(riskRes.risk_gate.decision, "HOLD");
+
+    const procRes = await client.getProcedure("2.002043.H26", "2026-12-23");
+    assert.equal(procRes.procedure_code, "2.002043.H26");
+    assert.equal(
+      procRes.sanitized_source_url,
+      "https://dichvucong.gov.vn/p/home/dvc.html"
+    );
+
+    const scan = await client.scanContractSelection(
+      "Theo Văn bản hợp nhất 05/2024/VBHN-VPQH (vn/vbhn/2024/05-2024-vbhn-vpqh), MST 0101234567, mã thủ tục 1.000123.",
+      { asOfDate: "2026-12-23" }
+    );
+    assert.equal(scan.citationResults.length, 1);
+    assert.equal(scan.citationResults[0].ok, true);
+    assert.equal(scan.citationResults[0].data.is_vbhn, true);
+    assert.equal(scan.citationResults[0].data.vbhn_evidence.length, 1);
+    assert.equal(scan.effectivenessResults[0].data.is_vbhn, true);
+    assert.equal(scan.riskResults[0].data.risk_gate.decision, "ALLOW");
+    assert.equal(scan.procedureResults[0].data.items[0].procedure_code, "1.000123");
+
+    // Verify MST was sent strictly via POST JSON body, never in query params
+    const riskReqs = recordedRequests.filter((r) => r.path === "/v1/law/risk/lookup");
+    assert.ok(riskReqs.length >= 2);
+    for (const r of riskReqs) {
+      assert.equal(r.method, "POST");
+      assert.deepEqual(r.query, {});
+      assert.ok(typeof r.body?.tax_code === "string");
+    }
+  });
+
+  it("blocks HTTP 302 redirects via redirect: 'error' and redacts secrets from API errors", async () => {
+    const fakeKey = "dos_" + "sk_secret_never_leak_9999";
+    const client = createWordAddinApiClient({ baseUrl, apiKey: fakeKey });
+
+    await assert.rejects(
+      () => client.searchProcedures({ q: "trigger-redirect" }),
+      (err) => err instanceof DosLawWordAddinApiError && err.code === "NETWORK_ERROR"
+    );
+
+    await assert.rejects(
+      () => client.searchProcedures({ q: "trigger-secret-error" }),
+      (err) => {
+        assert.ok(err instanceof DosLawWordAddinApiError);
+        assert.equal(err.status, 401);
+        assert.doesNotMatch(err.message, /secret_never_leak_9999/);
+        assert.match(err.message, /\[REDACTED\]/);
+        return true;
+      }
+    );
+  });
+});

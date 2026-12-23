@@ -1,0 +1,25 @@
+{
+  "name": "dos-law-word-addin",
+  "version": "0.37.0",
+  "private": true,
+  "description": "Zero-dependency Microsoft Word Office.js Add-in starter for Vietnamese contract citation verification, VBHN detection, DVCQG procedure checks, and MST counterparty risk screening via DOS Legal Public API v1 (api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dos-ai",
+    "vietnam-law",
+    "microsoft-word",
+    "office-addin",
+    "office-js",
+    "legal-tech",
+    "contract-review",
+    "citation-verification",
+    "mst-risk"
+  ]
+}
