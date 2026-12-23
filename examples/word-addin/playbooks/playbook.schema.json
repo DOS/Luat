@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luat.app/schemas/corporate-legal-playbook.schema.json",
+  "title": "DOS.AI Corporate Legal Playbook Ruleset",
+  "description": "Declarative, ReDoS-safe JSON ruleset schema for offline Vietnamese corporate contract screening and bilingual EN/VI redline checklists (NDA, SaaS, Cross-border Licensing, FCT Withholding Tax, PDPA Decree 13, IP Ownership, Governing Law/Arbitration). Informational reference only — NOT legal, tax, or professional advice.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "version",
+    "name",
+    "description",
+    "disclaimers",
+    "categories",
+    "rules"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "name": {
+      "$ref": "#/$defs/BilingualText"
+    },
+    "description": {
+      "$ref": "#/$defs/BilingualText"
+    },
+    "disclaimers": {
+      "$ref": "#/$defs/BilingualText"
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/PlaybookCategory"
+      },
+      "uniqueItems": true
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/PlaybookRule"
+      }
+    }
+  },
+  "$defs": {
+    "BilingualText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vi", "en"],
+      "properties": {
+        "vi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      }
+    },
+    "BilingualChecklist": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vi", "en"],
+      "properties": {
+        "vi": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "en": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "PlaybookCategory": {
+      "type": "string",
+      "enum": [
+        "nda",
+        "saas",
+        "cross_border_licensing",
+        "fct_tax",
+        "pdpa",
+        "ip_ownership",
+        "governing_law_arbitration"
+      ]
+    },
+    "PhraseList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 200
+      }
+    },
+    "StatutoryRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["doc_number", "note"],
+      "properties": {
+        "doc_number": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "article": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "canonical_uri": {
+          "type": "string",
+          "pattern": "^vn/[a-z0-9-]+/\\d{4}/[a-z0-9._-]+(?:/[a-z0-9._-]+)*$"
+        },
+        "note": {
+          "$ref": "#/$defs/BilingualText"
+        }
+      }
+    },
+    "PlaybookRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "severity",
+        "mode",
+        "title",
+        "match",
+        "risk_summary",
+        "redline_suggestion",
+        "checklist",
+        "statutory_refs"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,63}$"
+        },
+        "category": {
+          "$ref": "#/$defs/PlaybookCategory"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["risk_pattern", "missing_safeguard"]
+        },
+        "title": {
+          "$ref": "#/$defs/BilingualText"
+        },
+        "match": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["any_phrases"],
+          "properties": {
+            "any_phrases": {
+              "$ref": "#/$defs/PhraseList"
+            },
+            "all_phrases": {
+              "$ref": "#/$defs/PhraseList"
+            },
+            "require_any_risk_signals": {
+              "$ref": "#/$defs/PhraseList"
+            },
+            "unless_any_phrases": {
+              "$ref": "#/$defs/PhraseList"
+            }
+          }
+        },
+        "risk_summary": {
+          "$ref": "#/$defs/BilingualText"
+        },
+        "redline_suggestion": {
+          "$ref": "#/$defs/BilingualText"
+        },
+        "checklist": {
+          "$ref": "#/$defs/BilingualChecklist"
+        },
+        "statutory_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/StatutoryRef"
+          }
+        }
+      }
+    }
+  }
+}

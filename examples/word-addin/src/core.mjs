@@ -1407,3 +1407,570 @@ export function formatWordCommentText({
   parts.push(`* ${LEGAL_DISCLAIMERS[locale]}`);
   return redactSecrets(parts.join("\n"));
 }
+
+// ============================================================================
+// Corporate Legal Playbook Engine (Declarative, Zero-RegExp / ReDoS-Safe)
+// ============================================================================
+
+export const PLAYBOOK_CATEGORIES = Object.freeze([
+  "nda",
+  "saas",
+  "cross_border_licensing",
+  "fct_tax",
+  "pdpa",
+  "ip_ownership",
+  "governing_law_arbitration",
+]);
+
+export const PLAYBOOK_SEVERITIES = Object.freeze(["high", "medium", "low"]);
+export const PLAYBOOK_MODES = Object.freeze(["risk_pattern", "missing_safeguard"]);
+export const MAX_PLAYBOOK_RULES = 100;
+export const MAX_PLAYBOOK_PHRASES_PER_LIST = 40;
+export const MAX_PLAYBOOK_PHRASE_LENGTH = 200;
+
+const PLAYBOOK_CATEGORY_SET = new Set(PLAYBOOK_CATEGORIES);
+const PLAYBOOK_SEVERITY_SET = new Set(PLAYBOOK_SEVERITIES);
+const PLAYBOOK_MODE_SET = new Set(PLAYBOOK_MODES);
+const PLAYBOOK_ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const PLAYBOOK_RULE_ID_RE = /^[a-z0-9][a-z0-9-]{2,63}$/;
+const PLAYBOOK_VERSION_RE = /^\d+\.\d+\.\d+$/;
+const SINGLE_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const SEVERITY_ORDER = Object.freeze({
+  high: 0,
+  medium: 1,
+  low: 2,
+});
+
+function hasOwnForbiddenKey(obj) {
+  if (!obj || typeof obj !== "object") return false;
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) return true;
+  }
+  return false;
+}
+
+function isNonEmptyBilingualText(value) {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !hasOwnForbiddenKey(value) &&
+    typeof value.vi === "string" &&
+    value.vi.trim().length > 0 &&
+    typeof value.en === "string" &&
+    value.en.trim().length > 0
+  );
+}
+
+function validatePhraseList(list, fieldPath, errors, { required = false } = {}) {
+  if (list === undefined) {
+    if (required) {
+      errors.push(`${fieldPath} is required and must be a non-empty array of phrases.`);
+    }
+    return;
+  }
+  if (!Array.isArray(list) || list.length === 0) {
+    errors.push(`${fieldPath} must be a non-empty array of phrases.`);
+    return;
+  }
+  if (list.length > MAX_PLAYBOOK_PHRASES_PER_LIST) {
+    errors.push(`${fieldPath} exceeds maximum of ${MAX_PLAYBOOK_PHRASES_PER_LIST} phrases.`);
+    return;
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    const phrase = list[i];
+    if (typeof phrase !== "string") {
+      errors.push(`${fieldPath}[${i}] must be a string.`);
+      continue;
+    }
+    const trimmed = phrase.trim();
+    if (trimmed.length < 2 || trimmed.length > MAX_PLAYBOOK_PHRASE_LENGTH) {
+      errors.push(
+        `${fieldPath}[${i}] length must be between 2 and ${MAX_PLAYBOOK_PHRASE_LENGTH} characters.`
+      );
+    }
+  }
+}
+
+/**
+ * Strictly validates a declarative Corporate Legal Playbook JSON object.
+ * Rejects malformed schemas, oversized rule/phrase counts, and prototype-pollution keys.
+ *
+ * @param {unknown} playbook
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validatePlaybook(playbook) {
+  const errors = [];
+  if (!playbook || typeof playbook !== "object" || Array.isArray(playbook)) {
+    return { valid: false, errors: ["Playbook must be a JSON object."] };
+  }
+  if (hasOwnForbiddenKey(playbook)) {
+    errors.push("Playbook contains forbidden object key.");
+  }
+  if (playbook.schema_version !== "1.0.0") {
+    errors.push('Playbook schema_version must be "1.0.0".');
+  }
+  if (typeof playbook.id !== "string" || !PLAYBOOK_ID_RE.test(playbook.id)) {
+    errors.push("Playbook id must be a lowercase slug (2..64 chars).");
+  }
+  if (typeof playbook.version !== "string" || !PLAYBOOK_VERSION_RE.test(playbook.version)) {
+    errors.push("Playbook version must be a semver string (e.g. 1.0.0).");
+  }
+  if (!isNonEmptyBilingualText(playbook.name)) {
+    errors.push("Playbook name must include non-empty vi and en strings.");
+  }
+  if (!isNonEmptyBilingualText(playbook.description)) {
+    errors.push("Playbook description must include non-empty vi and en strings.");
+  }
+  if (!isNonEmptyBilingualText(playbook.disclaimers)) {
+    errors.push("Playbook disclaimers must include non-empty vi and en strings.");
+  }
+
+  if (!Array.isArray(playbook.categories) || playbook.categories.length === 0) {
+    errors.push("Playbook categories must be a non-empty array.");
+  } else {
+    for (const cat of playbook.categories) {
+      if (!PLAYBOOK_CATEGORY_SET.has(cat)) {
+        errors.push(`Unsupported playbook category: ${String(cat)}`);
+      }
+    }
+  }
+
+  if (!Array.isArray(playbook.rules) || playbook.rules.length === 0) {
+    errors.push("Playbook rules must be a non-empty array.");
+  } else if (playbook.rules.length > MAX_PLAYBOOK_RULES) {
+    errors.push(`Playbook rules exceeds maximum of ${MAX_PLAYBOOK_RULES} rules.`);
+  } else {
+    const seenRuleIds = new Set();
+    for (let idx = 0; idx < playbook.rules.length; idx += 1) {
+      const rule = playbook.rules[idx];
+      const prefix = `rules[${idx}]`;
+      if (!rule || typeof rule !== "object" || Array.isArray(rule) || hasOwnForbiddenKey(rule)) {
+        errors.push(`${prefix} must be a valid object.`);
+        continue;
+      }
+      if (typeof rule.id !== "string" || !PLAYBOOK_RULE_ID_RE.test(rule.id)) {
+        errors.push(`${prefix}.id must be a lowercase slug (3..64 chars).`);
+      } else if (seenRuleIds.has(rule.id)) {
+        errors.push(`Duplicate rule id: ${rule.id}`);
+      } else {
+        seenRuleIds.add(rule.id);
+      }
+      if (!PLAYBOOK_CATEGORY_SET.has(rule.category)) {
+        errors.push(`${prefix}.category is invalid: ${String(rule.category)}`);
+      }
+      if (!PLAYBOOK_SEVERITY_SET.has(rule.severity)) {
+        errors.push(`${prefix}.severity must be high, medium, or low.`);
+      }
+      if (!PLAYBOOK_MODE_SET.has(rule.mode)) {
+        errors.push(`${prefix}.mode must be risk_pattern or missing_safeguard.`);
+      }
+      if (!isNonEmptyBilingualText(rule.title)) {
+        errors.push(`${prefix}.title must include non-empty vi and en strings.`);
+      }
+      if (!isNonEmptyBilingualText(rule.risk_summary)) {
+        errors.push(`${prefix}.risk_summary must include non-empty vi and en strings.`);
+      }
+      if (!isNonEmptyBilingualText(rule.redline_suggestion)) {
+        errors.push(`${prefix}.redline_suggestion must include non-empty vi and en strings.`);
+      }
+      if (
+        !rule.checklist ||
+        typeof rule.checklist !== "object" ||
+        !Array.isArray(rule.checklist.vi) ||
+        rule.checklist.vi.length === 0 ||
+        !Array.isArray(rule.checklist.en) ||
+        rule.checklist.en.length === 0 ||
+        !rule.checklist.vi.every((item) => typeof item === "string" && item.trim().length > 0) ||
+        !rule.checklist.en.every((item) => typeof item === "string" && item.trim().length > 0)
+      ) {
+        errors.push(`${prefix}.checklist must include non-empty vi and en string arrays.`);
+      }
+
+      if (!rule.match || typeof rule.match !== "object" || Array.isArray(rule.match) || hasOwnForbiddenKey(rule.match)) {
+        errors.push(`${prefix}.match must be an object.`);
+      } else {
+        validatePhraseList(rule.match.any_phrases, `${prefix}.match.any_phrases`, errors, {
+          required: true,
+        });
+        validatePhraseList(rule.match.all_phrases, `${prefix}.match.all_phrases`, errors);
+        validatePhraseList(
+          rule.match.require_any_risk_signals,
+          `${prefix}.match.require_any_risk_signals`,
+          errors
+        );
+        validatePhraseList(
+          rule.match.unless_any_phrases,
+          `${prefix}.match.unless_any_phrases`,
+          errors
+        );
+      }
+
+      if (!Array.isArray(rule.statutory_refs) || rule.statutory_refs.length === 0) {
+        errors.push(`${prefix}.statutory_refs must be a non-empty array.`);
+      } else {
+        for (let r = 0; r < rule.statutory_refs.length; r += 1) {
+          const ref = rule.statutory_refs[r];
+          if (
+            !ref ||
+            typeof ref !== "object" ||
+            typeof ref.doc_number !== "string" ||
+            ref.doc_number.trim().length < 2 ||
+            !isNonEmptyBilingualText(ref.note)
+          ) {
+            errors.push(`${prefix}.statutory_refs[${r}] must include doc_number and bilingual note.`);
+          }
+          if (ref?.canonical_uri !== undefined && !isValidCanonicalUri(ref.canonical_uri)) {
+            errors.push(`${prefix}.statutory_refs[${r}].canonical_uri is invalid.`);
+          }
+        }
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+function normalizePlaybookString(value) {
+  return String(value ?? "")
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2212\u001E]/g, "-")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function foldVietnameseDiacritics(normalizedLower) {
+  return normalizedLower
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+}
+
+function isWordChar(ch) {
+  return ch !== undefined && SINGLE_WORD_CHAR_RE.test(ch);
+}
+
+/**
+ * Strictly linear-time, zero-RegExp, word-boundary-aware phrase search.
+ * Immune to ReDoS regardless of input or declarative playbook phrase content.
+ *
+ * @param {string} haystack
+ * @param {string} needle
+ * @returns {number}
+ */
+function findWordBoundedPhraseIndex(haystack, needle) {
+  if (!haystack || !needle) return -1;
+  const checkStartBoundary = isWordChar(needle[0]);
+  const checkEndBoundary = isWordChar(needle[needle.length - 1]);
+  let fromIndex = 0;
+  while (fromIndex <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, fromIndex);
+    if (idx === -1) return -1;
+    const prevOk = !checkStartBoundary || idx === 0 || !isWordChar(haystack[idx - 1]);
+    const afterIdx = idx + needle.length;
+    const nextOk =
+      !checkEndBoundary || afterIdx >= haystack.length || !isWordChar(haystack[afterIdx]);
+    if (prevOk && nextOk) {
+      return idx;
+    }
+    fromIndex = idx + 1;
+  }
+  return -1;
+}
+
+function matchPhraseInPreparedText(prepared, rawPhrase) {
+  const normPhrase = normalizePlaybookString(rawPhrase);
+  if (!normPhrase) return false;
+  if (findWordBoundedPhraseIndex(prepared.normalized, normPhrase) !== -1) {
+    return true;
+  }
+  const foldedPhrase = foldVietnameseDiacritics(normPhrase);
+  return findWordBoundedPhraseIndex(prepared.folded, foldedPhrase) !== -1;
+}
+
+function splitContractClauses(text) {
+  const clauses = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (isSentenceDelimiter(text, i)) {
+      const end = /[.;!?]/.test(text[i]) ? i + 1 : i;
+      const slice = text.slice(start, end).trim().replace(/\s+/g, " ");
+      if (slice.length > 0) {
+        const normalized = normalizePlaybookString(slice);
+        clauses.push({
+          raw: slice.length > 320 ? `${slice.slice(0, 317).trim()}...` : slice,
+          normalized,
+          folded: foldVietnameseDiacritics(normalized),
+        });
+      }
+      start = i + 1;
+    }
+  }
+  if (start < text.length) {
+    const tail = text.slice(start).trim().replace(/\s+/g, " ");
+    if (tail.length > 0) {
+      const normalized = normalizePlaybookString(tail);
+      clauses.push({
+        raw: tail.length > 320 ? `${tail.slice(0, 317).trim()}...` : tail,
+        normalized,
+        folded: foldVietnameseDiacritics(normalized),
+      });
+    }
+  }
+  return clauses;
+}
+
+/**
+ * Evaluates contract text offline against a declarative Corporate Legal Playbook JSON ruleset.
+ * Uses strictly linear-time, zero-RegExp phrase matching (ReDoS-safe) and returns bilingual
+ * EN/VI redline suggestions, checklists, statutory reference starting points, and disclaimer.
+ *
+ * @param {unknown} rawText
+ * @param {unknown} playbook
+ * @param {{ lang?: "vi" | "en", categories?: string[] | null }} [options]
+ * @returns {{
+ *   playbookId: string,
+ *   playbookVersion: string,
+ *   playbookName: string,
+ *   lang: "vi" | "en",
+ *   truncated: boolean,
+ *   summary: {
+ *     totalRulesEvaluated: number,
+ *     matchedCount: number,
+ *     passedCount: number,
+ *     highCount: number,
+ *     mediumCount: number,
+ *     lowCount: number,
+ *     overallRisk: "HIGH" | "MEDIUM" | "LOW" | "CLEAR",
+ *   },
+ *   findings: Array<{
+ *     ruleId: string,
+ *     category: string,
+ *     severity: "high" | "medium" | "low",
+ *     mode: "risk_pattern" | "missing_safeguard",
+ *     title: string,
+ *     matchedPhrases: string[],
+ *     matchedExcerpt: string,
+ *     riskSummary: string,
+ *     redlineSuggestion: string,
+ *     checklist: string[],
+ *     statutoryRefs: Array<{ doc_number: string, article?: string, canonical_uri?: string, note: string }>,
+ *   }>,
+ *   passedRules: Array<{
+ *     ruleId: string,
+ *     category: string,
+ *     title: string,
+ *     matchedSafeguards: string[],
+ *   }>,
+ *   disclaimer: string,
+ * }}
+ */
+export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = null } = {}) {
+  const validation = validatePlaybook(playbook);
+  if (!validation.valid) {
+    throw new Error(`Invalid playbook: ${validation.errors.join(" ")}`);
+  }
+
+  const locale = lang === "en" ? "en" : "vi";
+  const categoryFilter =
+    Array.isArray(categories) && categories.length > 0
+      ? new Set(categories.filter((c) => PLAYBOOK_CATEGORY_SET.has(c)))
+      : null;
+
+  const activeRules = playbook.rules.filter(
+    (rule) => !categoryFilter || categoryFilter.has(rule.category)
+  );
+
+  const disclaimer = playbook.disclaimers?.[locale] || LEGAL_DISCLAIMERS[locale];
+
+  if (typeof rawText !== "string" || rawText.trim().length === 0) {
+    return {
+      playbookId: playbook.id,
+      playbookVersion: playbook.version,
+      playbookName: playbook.name[locale],
+      lang: locale,
+      truncated: false,
+      summary: {
+        totalRulesEvaluated: activeRules.length,
+        matchedCount: 0,
+        passedCount: 0,
+        highCount: 0,
+        mediumCount: 0,
+        lowCount: 0,
+        overallRisk: "CLEAR",
+      },
+      findings: [],
+      passedRules: [],
+      disclaimer,
+    };
+  }
+
+  const normalizedInput = rawText
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/\r\n?|[\v\f\u2028\u2029]/g, "\n");
+  const truncated = normalizedInput.length > MAX_SCAN_TEXT_LENGTH;
+  let boundedText = normalizedInput;
+  if (truncated) {
+    let cut = MAX_SCAN_TEXT_LENGTH;
+    while (cut > 0 && !/\s/.test(normalizedInput[cut - 1])) {
+      cut -= 1;
+    }
+    boundedText = normalizedInput.slice(0, cut > 0 ? cut : MAX_SCAN_TEXT_LENGTH);
+  }
+
+  const fullNormalized = normalizePlaybookString(boundedText);
+  const preparedFull = {
+    normalized: fullNormalized,
+    folded: foldVietnameseDiacritics(fullNormalized),
+  };
+  const clauses = splitContractClauses(boundedText);
+
+  const findings = [];
+  const passedRules = [];
+
+  for (const rule of activeRules) {
+    const anyMatched = rule.match.any_phrases.filter((phrase) =>
+      matchPhraseInPreparedText(preparedFull, phrase)
+    );
+    if (anyMatched.length === 0) {
+      continue;
+    }
+
+    if (Array.isArray(rule.match.all_phrases)) {
+      const allOk = rule.match.all_phrases.every((phrase) =>
+        matchPhraseInPreparedText(preparedFull, phrase)
+      );
+      if (!allOk) {
+        continue;
+      }
+    }
+
+    let riskSignalMatches = [];
+    if (Array.isArray(rule.match.require_any_risk_signals)) {
+      riskSignalMatches = rule.match.require_any_risk_signals.filter((phrase) =>
+        matchPhraseInPreparedText(preparedFull, phrase)
+      );
+      if (riskSignalMatches.length === 0) {
+        continue;
+      }
+    }
+
+    const safeguardMatches = Array.isArray(rule.match.unless_any_phrases)
+      ? rule.match.unless_any_phrases.filter((phrase) =>
+          matchPhraseInPreparedText(preparedFull, phrase)
+        )
+      : [];
+
+    if (safeguardMatches.length > 0) {
+      passedRules.push({
+        ruleId: rule.id,
+        category: rule.category,
+        title: rule.title[locale],
+        matchedSafeguards: safeguardMatches,
+      });
+      continue;
+    }
+
+    const matchedPhrases = Array.from(new Set([...anyMatched, ...riskSignalMatches]));
+    const matchingClause = clauses.find((clause) =>
+      matchedPhrases.some((phrase) => matchPhraseInPreparedText(clause, phrase))
+    );
+    const matchedExcerpt =
+      matchingClause?.raw ??
+      (boundedText.trim().length > 320
+        ? `${boundedText.trim().slice(0, 317).trim()}...`
+        : boundedText.trim());
+
+    findings.push({
+      ruleId: rule.id,
+      category: rule.category,
+      severity: rule.severity,
+      mode: rule.mode,
+      title: rule.title[locale],
+      matchedPhrases,
+      matchedExcerpt,
+      riskSummary: rule.risk_summary[locale],
+      redlineSuggestion: rule.redline_suggestion[locale],
+      checklist: [...rule.checklist[locale]],
+      statutoryRefs: rule.statutory_refs.map((ref) => ({
+        doc_number: ref.doc_number,
+        ...(ref.article ? { article: ref.article } : {}),
+        ...(ref.canonical_uri ? { canonical_uri: ref.canonical_uri } : {}),
+        note: ref.note[locale],
+      })),
+    });
+  }
+
+  findings.sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9));
+
+  const highCount = findings.filter((f) => f.severity === "high").length;
+  const mediumCount = findings.filter((f) => f.severity === "medium").length;
+  const lowCount = findings.filter((f) => f.severity === "low").length;
+  const overallRisk =
+    highCount > 0 ? "HIGH" : mediumCount > 0 ? "MEDIUM" : lowCount > 0 ? "LOW" : "CLEAR";
+
+  return {
+    playbookId: playbook.id,
+    playbookVersion: playbook.version,
+    playbookName: playbook.name[locale],
+    lang: locale,
+    truncated,
+    summary: {
+      totalRulesEvaluated: activeRules.length,
+      matchedCount: findings.length,
+      passedCount: passedRules.length,
+      highCount,
+      mediumCount,
+      lowCount,
+      overallRisk,
+    },
+    findings,
+    passedRules,
+    disclaimer,
+  };
+}
+
+/**
+ * Formats a secret-redacted plain-text Word review comment summarizing
+ * Playbook findings, redline suggestions, and mandatory non-legal-advice disclaimer.
+ *
+ * @param {ReturnType<typeof evaluatePlaybook>} evaluation
+ * @param {{ lang?: "vi" | "en", maxFindings?: number }} [options]
+ * @returns {string}
+ */
+export function formatPlaybookRedlineComment(
+  evaluation,
+  { lang, maxFindings = 5 } = {}
+) {
+  const locale = lang === "en" || (!lang && evaluation?.lang === "en") ? "en" : "vi";
+  const overall = evaluation?.summary?.overallRisk ?? "CLEAR";
+  const heading =
+    locale === "en"
+      ? `Playbook Review (${evaluation?.playbookId ?? "playbook"}) — Overall Risk: ${overall}`
+      : `Rà soát Playbook (${evaluation?.playbookId ?? "playbook"}) — Mức rủi ro: ${overall}`;
+
+  const findings = Array.isArray(evaluation?.findings)
+    ? evaluation.findings.slice(0, Math.max(1, maxFindings))
+    : [];
+  const lines = findings.map(
+    (f) => `[${String(f.severity ?? "medium").toUpperCase()}] ${f.title} -> ${f.redlineSuggestion}`
+  );
+  if (lines.length === 0) {
+    lines.push(
+      locale === "en"
+        ? "No playbook redline triggers matched the selected clause."
+        : "Không phát hiện điều khoản rủi ro theo Playbook trong đoạn chọn."
+    );
+  }
+  return formatWordCommentText({
+    lang: locale,
+    heading,
+    lines,
+    hasVbhn: false,
+  });
+}

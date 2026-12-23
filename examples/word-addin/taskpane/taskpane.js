@@ -16,6 +16,7 @@ import {
   classifyCitationResult,
   classifyEffectivenessStatus,
   classifyRiskGate,
+  evaluatePlaybook,
   isAllowedApiBaseUrl,
   isConsolidatedVbhn,
   redactSecrets,
@@ -26,8 +27,13 @@ import {
   createWordAddinApiClient,
   formatVietnamTodayIsoDate,
 } from "../src/api-client.mjs";
+import vnCorporateTechGamePlaybook from "../playbooks/vn-corporate-tech-game.json" with { type: "json" };
 
-export const TABS = Object.freeze(["scan", "citation", "risk", "procedure"]);
+export const TABS = Object.freeze(["scan", "citation", "risk", "procedure", "playbook"]);
+
+export const DEFAULT_PLAYBOOKS = Object.freeze({
+  [vnCorporateTechGamePlaybook.id]: vnCorporateTechGamePlaybook,
+});
 
 export const BASE_URL_PRESETS = Object.freeze({
   production: DEFAULT_API_BASE_URL,
@@ -53,6 +59,33 @@ export const I18N = Object.freeze({
     tabCitation: "Trích dẫn & Hiệu lực",
     tabRisk: "Rủi ro MST",
     tabProcedure: "Thủ tục DVCQG",
+    tabPlaybook: "Playbook Redline",
+    playbookPresetLabel: "Bộ quy tắc Playbook (Offline)",
+    playbookPresetVnTechGame: "VN Corporate Legal — Tech, Game & Fintech",
+    playbookCategoryLabel: "Nhóm điều khoản kiểm tra",
+    playbookCategoryAll: "Tất cả 7 nhóm (NDA, SaaS, Game, FCT, PDPA, IP, Trọng tài)",
+    playbookCatNda: "NDA / Bảo mật thông tin",
+    playbookCatSaas: "SaaS / Dịch vụ đám mây",
+    playbookCatLicensing: "Cấp phép xuyên biên giới & Game",
+    playbookCatFct: "Thuế nhà thầu nước ngoài (FCT)",
+    playbookCatPdpa: "Dữ liệu cá nhân (PDPA — NĐ 13/2023)",
+    playbookCatIp: "Sở hữu trí tuệ (IP Ownership)",
+    playbookCatGovLaw: "Luật áp dụng, Phạt 8% & Trọng tài",
+    playbookTextLabel: "Điều khoản hợp đồng cần rà soát",
+    playbookTextPlaceholder:
+      "Bấm 'Đọc vùng chọn Word' hoặc dán điều khoản NDA, SaaS, FCT net-of-tax, chuyển dữ liệu cá nhân, IP, phạt vi phạm...",
+    submitPlaybook: "Chạy Playbook & Redline",
+    playbookEmptyInput: "Hãy dán hoặc chọn một điều khoản hợp đồng để chạy Playbook.",
+    playbookClearBanner:
+      "KHÔNG PHÁT HIỆN RỦI RO PLAYBOOK (CLEAR): Không có quy tắc rủi ro nào bị kích hoạt trên đoạn văn bản này.",
+    playbookMatchedPrefix: "KẾT QUẢ PLAYBOOK",
+    playbookExcerptLabel: "Đoạn khớp",
+    playbookRedlineLabel: "Đề xuất sửa đổi (Redline)",
+    playbookChecklistLabel: "Danh mục kiểm tra pháp chế",
+    playbookStatutoryLabel: "Căn cứ pháp luật tham khảo (cần xác minh qua API)",
+    playbookPassedSection: "Biện pháp bảo vệ đã đạt",
+    playbookTruncatedWarning:
+      "Cảnh báo: Đoạn văn bản vượt quá 20.000 ký tự nên đã bị cắt ngắn khi rà soát Playbook. Hãy chia nhỏ từng điều khoản để kiểm tra đầy đủ.",
     scanTextLabel: "Đoạn hợp đồng đang chọn trong Word",
     scanTextPlaceholder:
       "Bấm 'Đọc vùng chọn Word' hoặc dán điều khoản có trích dẫn (VD: Điều 10 Luật 59/2020/QH14, MST 0101234567, 1.000123)...",
@@ -131,6 +164,33 @@ export const I18N = Object.freeze({
     tabCitation: "Citations & Status",
     tabRisk: "MST Risk",
     tabProcedure: "DVCQG Procedures",
+    tabPlaybook: "Playbook Redline",
+    playbookPresetLabel: "Playbook Ruleset (Offline)",
+    playbookPresetVnTechGame: "VN Corporate Legal — Tech, Game & Fintech",
+    playbookCategoryLabel: "Clause category filter",
+    playbookCategoryAll: "All 7 categories (NDA, SaaS, Game, FCT, PDPA, IP, Arbitration)",
+    playbookCatNda: "NDA / Confidentiality",
+    playbookCatSaas: "SaaS / Cloud Subscription",
+    playbookCatLicensing: "Cross-border Licensing & Game",
+    playbookCatFct: "Foreign Contractor Tax (FCT)",
+    playbookCatPdpa: "Personal Data (PDPA — Decree 13/2023)",
+    playbookCatIp: "IP Ownership",
+    playbookCatGovLaw: "Governing Law, 8% Cap & Arbitration",
+    playbookTextLabel: "Contract clause to review",
+    playbookTextPlaceholder:
+      "Click 'Read Word Selection' or paste NDA, SaaS, FCT net-of-tax, personal data transfer, IP, or penalty clauses...",
+    submitPlaybook: "Run Playbook & Redline",
+    playbookEmptyInput: "Paste or select a contract clause to run the Playbook check.",
+    playbookClearBanner:
+      "CLEAR — NO PLAYBOOK TRIGGERS: No risk rules were triggered on this contract text.",
+    playbookMatchedPrefix: "PLAYBOOK SUMMARY",
+    playbookExcerptLabel: "Matched Excerpt",
+    playbookRedlineLabel: "Suggested Redline",
+    playbookChecklistLabel: "Corporate Legal Checklist",
+    playbookStatutoryLabel: "Statutory Starting Points (verify via API)",
+    playbookPassedSection: "Safeguards Already Present",
+    playbookTruncatedWarning:
+      "Warning: Input exceeded 20,000 characters and was truncated for Playbook screening. Split long contracts into smaller clauses for complete review.",
     scanTextLabel: "Selected Word contract text",
     scanTextPlaceholder:
       "Click 'Read Word Selection' or paste a clause with citations (e.g., Điều 10 Luật 59/2020/QH14, MST 0101234567, 1.000123)...",
@@ -719,6 +779,155 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
   }
 }
 
+/**
+ * Renders a single Corporate Legal Playbook finding card with redline suggestion
+ * and checklist using pure DOM APIs (zero innerHTML).
+ */
+export function buildPlaybookFindingCard(doc, finding, { lang = "vi" } = {}) {
+  const strings = I18N[lang === "en" ? "en" : "vi"];
+  const card = doc.createElement("article");
+  card.setAttribute("class", "result-card");
+
+  const severity =
+    finding?.severity === "high"
+      ? "danger"
+      : finding?.severity === "medium"
+        ? "warn"
+        : "ok";
+  const badgeText = String(finding?.severity ?? "medium").toUpperCase();
+
+  const header = doc.createElement("div");
+  header.setAttribute("class", "result-header");
+  header.appendChild(
+    createTextElement(doc, "h3", "result-title", finding?.title ?? finding?.ruleId ?? "Rule")
+  );
+  header.appendChild(createBadge(doc, severity, badgeText));
+  card.appendChild(header);
+
+  if (finding?.riskSummary) {
+    card.appendChild(createTextElement(doc, "p", "redline-text", finding.riskSummary));
+  }
+
+  if (finding?.matchedExcerpt) {
+    const excerpt = doc.createElement("blockquote");
+    excerpt.setAttribute("class", "excerpt-box");
+    excerpt.textContent = redactSecrets(
+      `${strings.playbookExcerptLabel}: "${finding.matchedExcerpt}"`
+    );
+    card.appendChild(excerpt);
+  }
+
+  if (finding?.redlineSuggestion) {
+    const redlineBox = doc.createElement("div");
+    redlineBox.setAttribute("class", "redline-box");
+    redlineBox.appendChild(
+      createTextElement(doc, "p", "redline-label", strings.playbookRedlineLabel)
+    );
+    redlineBox.appendChild(
+      createTextElement(doc, "p", "redline-text", finding.redlineSuggestion)
+    );
+    card.appendChild(redlineBox);
+  }
+
+  if (Array.isArray(finding?.checklist) && finding.checklist.length > 0) {
+    card.appendChild(
+      createTextElement(doc, "p", "section-label", strings.playbookChecklistLabel)
+    );
+    const list = doc.createElement("ul");
+    list.setAttribute("class", "meta-list");
+    for (const item of finding.checklist) {
+      list.appendChild(createTextElement(doc, "li", "", item));
+    }
+    card.appendChild(list);
+  }
+
+  if (Array.isArray(finding?.statutoryRefs) && finding.statutoryRefs.length > 0) {
+    card.appendChild(
+      createTextElement(doc, "p", "section-label", strings.playbookStatutoryLabel)
+    );
+    const refList = doc.createElement("ul");
+    refList.setAttribute("class", "meta-list");
+    for (const ref of finding.statutoryRefs) {
+      const refHeader = [ref.article, ref.doc_number, ref.canonical_uri]
+        .filter(Boolean)
+        .join(" · ");
+      refList.appendChild(
+        createTextElement(doc, "li", "", `${refHeader} — ${ref.note ?? ""}`)
+      );
+    }
+    card.appendChild(refList);
+  }
+
+  return card;
+}
+
+/**
+ * Renders offline Corporate Legal Playbook evaluation results into `container`
+ * using strictly safe DOM APIs (zero innerHTML) with explicit EN/VI disclaimer.
+ */
+export function renderPlaybookResults(doc, container, evaluation, { lang = "vi" } = {}) {
+  const strings = I18N[lang === "en" ? "en" : "vi"];
+  clearChildren(container);
+
+  if (evaluation?.truncated) {
+    container.appendChild(createBanner(doc, "warn", strings.playbookTruncatedWarning));
+  }
+
+  const summary = evaluation?.summary ?? {
+    totalRulesEvaluated: 0,
+    matchedCount: 0,
+    passedCount: 0,
+    highCount: 0,
+    mediumCount: 0,
+    lowCount: 0,
+    overallRisk: "CLEAR",
+  };
+
+  if (summary.matchedCount === 0) {
+    container.appendChild(createBanner(doc, "ok", strings.playbookClearBanner));
+  } else {
+    const summarySeverity =
+      summary.overallRisk === "HIGH"
+        ? "danger"
+        : summary.overallRisk === "MEDIUM"
+          ? "warn"
+          : "ok";
+    const summaryLine = `${strings.playbookMatchedPrefix}: ${summary.overallRisk} (findings=${summary.matchedCount}, high=${summary.highCount}, medium=${summary.mediumCount}, low=${summary.lowCount}, passed=${summary.passedCount}/${summary.totalRulesEvaluated})`;
+    container.appendChild(createBanner(doc, summarySeverity, summaryLine));
+  }
+
+  for (const finding of evaluation?.findings ?? []) {
+    container.appendChild(buildPlaybookFindingCard(doc, finding, { lang }));
+  }
+
+  if (Array.isArray(evaluation?.passedRules) && evaluation.passedRules.length > 0) {
+    const passedCard = doc.createElement("article");
+    passedCard.setAttribute("class", "result-card");
+    passedCard.appendChild(
+      createTextElement(doc, "h3", "result-title", strings.playbookPassedSection)
+    );
+    const list = doc.createElement("ul");
+    list.setAttribute("class", "meta-list");
+    for (const item of evaluation.passedRules) {
+      const safeguards = Array.isArray(item.matchedSafeguards)
+        ? ` [${item.matchedSafeguards.join(", ")}]`
+        : "";
+      list.appendChild(createTextElement(doc, "li", "", `${item.title}${safeguards}`));
+    }
+    passedCard.appendChild(list);
+    container.appendChild(passedCard);
+  }
+
+  container.appendChild(
+    createTextElement(
+      doc,
+      "p",
+      "playbook-note",
+      evaluation?.disclaimer || strings.legalDisclaimer
+    )
+  );
+}
+
 function getSessionValue(key, fallback = "") {
   try {
     return globalThis.sessionStorage?.getItem(key) ?? fallback;
@@ -1020,6 +1229,55 @@ function initTaskpane() {
       setStatus("");
     } catch (err) {
       if (seq !== activeRequestSeq) return;
+      setStatus(err?.message ?? String(err), true);
+    }
+  });
+
+  // Read Word selection for Playbook tab
+  doc.getElementById("btn-playbook-read-selection")?.addEventListener("click", async () => {
+    try {
+      const { available, text } = await readSelectionFromWord();
+      if (!available) {
+        setStatus(I18N[currentLang].statusWordUnavailable, false);
+        return;
+      }
+      if (!text) {
+        setStatus(I18N[currentLang].statusSelectionEmpty, false);
+        return;
+      }
+      const textarea = doc.getElementById("input-playbook-text");
+      if (textarea) textarea.value = text;
+      setStatus(I18N[currentLang].statusSelectionLoaded, false);
+    } catch (err) {
+      setStatus(err?.message ?? String(err), true);
+    }
+  });
+
+  // Form 5: Offline Corporate Legal Playbook & Redline Checklist
+  doc.getElementById("form-playbook")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    activeRequestSeq += 1;
+    const presetId =
+      doc.getElementById("select-playbook-preset")?.value ?? "vn-corporate-tech-game";
+    const category = doc.getElementById("select-playbook-category")?.value ?? "";
+    const text = doc.getElementById("input-playbook-text")?.value ?? "";
+    if (!text.trim()) {
+      clearChildren(resultsContainer);
+      setStatus(I18N[currentLang].playbookEmptyInput, true);
+      return;
+    }
+    try {
+      const playbook =
+        DEFAULT_PLAYBOOKS[presetId] ?? vnCorporateTechGamePlaybook;
+      const evaluation = evaluatePlaybook(text, playbook, {
+        lang: currentLang,
+        categories: category ? [category] : null,
+      });
+      renderPlaybookResults(doc, resultsContainer, evaluation, {
+        lang: currentLang,
+      });
+      setStatus("");
+    } catch (err) {
       setStatus(err?.message ?? String(err), true);
     }
   });

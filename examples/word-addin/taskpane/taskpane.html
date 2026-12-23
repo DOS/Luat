@@ -113,6 +113,16 @@
         data-tab="procedure"
         data-i18n="tabProcedure"
       >Thủ tục DVCQG</button>
+      <button
+        id="tab-playbook"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-playbook"
+        data-tab="playbook"
+        data-i18n="tabPlaybook"
+      >Playbook Redline</button>
     </nav>
 
     <main class="main-content">
@@ -260,6 +270,53 @@
             </select>
           </div>
           <button type="submit" class="primary-btn" data-i18n="submitProcedure">Tra cứu thủ tục DVCQG</button>
+        </form>
+      </section>
+
+      <!-- Tab 5: Offline Corporate Legal Playbook & Redline Checklist -->
+      <section
+        id="panel-playbook"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-playbook"
+        data-panel="playbook"
+        hidden
+      >
+        <form id="form-playbook" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="select-playbook-preset" data-i18n="playbookPresetLabel">Bộ quy tắc Playbook (Offline)</label>
+            <select id="select-playbook-preset" name="preset">
+              <option value="vn-corporate-tech-game" data-i18n="playbookPresetVnTechGame">VN Corporate Legal — Tech, Game &amp; Fintech</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="select-playbook-category" data-i18n="playbookCategoryLabel">Nhóm điều khoản kiểm tra</label>
+            <select id="select-playbook-category" name="category">
+              <option value="" data-i18n="playbookCategoryAll">Tất cả 7 nhóm (NDA, SaaS, Game, FCT, PDPA, IP, Trọng tài)</option>
+              <option value="nda" data-i18n="playbookCatNda">NDA / Bảo mật thông tin</option>
+              <option value="saas" data-i18n="playbookCatSaas">SaaS / Dịch vụ đám mây</option>
+              <option value="cross_border_licensing" data-i18n="playbookCatLicensing">Cấp phép xuyên biên giới &amp; Game</option>
+              <option value="fct_tax" data-i18n="playbookCatFct">Thuế nhà thầu nước ngoài (FCT)</option>
+              <option value="pdpa" data-i18n="playbookCatPdpa">Dữ liệu cá nhân (PDPA — NĐ 13/2023)</option>
+              <option value="ip_ownership" data-i18n="playbookCatIp">Sở hữu trí tuệ (IP Ownership)</option>
+              <option value="governing_law_arbitration" data-i18n="playbookCatGovLaw">Luật áp dụng, Phạt 8% &amp; Trọng tài</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="input-playbook-text" data-i18n="playbookTextLabel">Điều khoản hợp đồng cần rà soát</label>
+            <textarea
+              id="input-playbook-text"
+              name="clauseText"
+              rows="4"
+              required
+              data-i18n-placeholder="playbookTextPlaceholder"
+              placeholder="Bấm 'Đọc vùng chọn Word' hoặc dán điều khoản NDA, SaaS, FCT net-of-tax, chuyển dữ liệu cá nhân, IP, phạt vi phạm..."
+            ></textarea>
+          </div>
+          <div class="btn-row">
+            <button id="btn-playbook-read-selection" type="button" class="secondary-btn" data-i18n="readSelection">Đọc vùng chọn Word</button>
+            <button type="submit" class="primary-btn" data-i18n="submitPlaybook">Chạy Playbook &amp; Redline</button>
+          </div>
         </form>
       </section>
 

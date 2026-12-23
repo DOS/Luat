@@ -1,0 +1,192 @@
+/**
+ * Offline unit, schema validation, bilingual EN/VI redline matching, and ReDoS
+ * linear-time safety tests for Corporate Legal Playbook rulesets
+ * (`examples/word-addin/playbooks/` & `examples/word-addin/src/core.mjs`).
+ *
+ * Run: `node --test examples/word-addin/test/playbook.test.mjs`
+ *
+ * @license Apache-2.0
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  PLAYBOOK_CATEGORIES,
+  evaluatePlaybook,
+  formatPlaybookRedlineComment,
+  validatePlaybook,
+} from "../src/core.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PLAYBOOKS_DIR = resolve(__dirname, "../playbooks");
+
+const playbookSchema = JSON.parse(
+  readFileSync(resolve(PLAYBOOKS_DIR, "playbook.schema.json"), "utf8")
+);
+const presetPlaybook = JSON.parse(
+  readFileSync(resolve(PLAYBOOKS_DIR, "vn-corporate-tech-game.json"), "utf8")
+);
+
+describe("Corporate Legal Playbook Schema & Starter Preset Validation", () => {
+  it("validates playbook.schema.json and vn-corporate-tech-game.json covering all 7 domains", () => {
+    assert.ok(playbookSchema.$schema.includes("2020-12"));
+    const result = validatePlaybook(presetPlaybook);
+    assert.equal(result.valid, true, `Validation errors: ${result.errors.join("; ")}`);
+
+    for (const category of PLAYBOOK_CATEGORIES) {
+      assert.ok(
+        presetPlaybook.categories.includes(category),
+        `Preset missing category: ${category}`
+      );
+      assert.ok(
+        presetPlaybook.rules.some((r) => r.category === category),
+        `Preset has no rules for category: ${category}`
+      );
+    }
+
+    assert.match(presetPlaybook.disclaimers.vi, /KHÔNG phải tư vấn pháp lý/i);
+    assert.match(presetPlaybook.disclaimers.en, /NOT constitute legal, tax, or professional advice/i);
+  });
+
+  it("rejects malformed playbooks, oversized rulesets, and prototype-pollution keys", () => {
+    assert.equal(validatePlaybook(null).valid, false);
+    assert.equal(validatePlaybook([]).valid, false);
+
+    const badSchema = structuredClone(presetPlaybook);
+    badSchema.schema_version = "2.0.0";
+    assert.equal(validatePlaybook(badSchema).valid, false);
+
+    const badCategory = structuredClone(presetPlaybook);
+    badCategory.rules[0].category = "unknown_domain";
+    assert.equal(validatePlaybook(badCategory).valid, false);
+
+    const badPhrase = structuredClone(presetPlaybook);
+    badPhrase.rules[0].match.any_phrases = ["x".repeat(201)];
+    assert.equal(validatePlaybook(badPhrase).valid, false);
+
+    const protoPolluted = JSON.parse('{"__proto__":{"polluted":true},"schema_version":"1.0.0"}');
+    assert.equal(validatePlaybook(protoPolluted).valid, false);
+
+    assert.throws(() => evaluatePlaybook("test", badSchema), /Invalid playbook/);
+  });
+});
+
+describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => {
+  it("flags all 7 risk domains on realistic English corporate contract clauses", () => {
+    const sampleEnContract = [
+      "1. Confidential Information disclosed under this NDA shall remain secret indefinitely.",
+      "2. Provider accepts unlimited liability for all indirect and consequential damages under this SaaS subscription and may automatically renew without notice.",
+      "3. Publisher will distribute the mobile game in Vietnam with an unrestricted right to sublicense globally.",
+      "4. All fees shall be paid net of all taxes and free and clear of any withholding.",
+      "5. Vendor may transfer personal data outside Vietnam to an offshore server for data processing.",
+      "6. Contractor assigns all moral rights and delivers source code without exception.",
+      "7. Any dispute is subject to the exclusive jurisdiction of the courts of Singapore, with liquidated damages and penalty of 20%.",
+    ].join("\n");
+
+    const evaluation = evaluatePlaybook(sampleEnContract, presetPlaybook, { lang: "en" });
+    assert.equal(evaluation.truncated, false);
+    assert.equal(evaluation.summary.overallRisk, "HIGH");
+    assert.equal(evaluation.findings[0].severity, "high");
+
+    const matchedCategories = new Set(evaluation.findings.map((f) => f.category));
+    for (const cat of PLAYBOOK_CATEGORIES) {
+      assert.ok(matchedCategories.has(cat), `Expected finding for category: ${cat}`);
+    }
+
+    for (const finding of evaluation.findings) {
+      assert.ok(finding.redlineSuggestion.length > 20);
+      assert.ok(finding.checklist.length >= 1);
+      assert.ok(finding.statutoryRefs.length >= 1);
+      assert.ok(finding.matchedExcerpt.length > 0);
+    }
+
+    assert.match(evaluation.disclaimer, /NOT constitute legal, tax, or professional advice/i);
+  });
+
+  it("matches Vietnamese clauses both with diacritics and without diacritics (diacritic-folded)", () => {
+    const viWithDiacritics =
+      "Bên mua chịu toàn bộ thuế nhà thầu khi thanh toán ra nước ngoài. Công ty chuyển dữ liệu cá nhân ra nước ngoài sang máy chủ đặt tại nước ngoài. Phạt vi phạm 20% giá trị hợp đồng.";
+    const evalVi = evaluatePlaybook(viWithDiacritics, presetPlaybook, { lang: "vi" });
+    const idsVi = new Set(evalVi.findings.map((f) => f.ruleId));
+    assert.ok(idsVi.has("fct-gross-up-net-of-tax"));
+    assert.ok(idsVi.has("pdpa-cross-border-transfer-tia"));
+    assert.ok(idsVi.has("commercial-penalty-cap-8-percent"));
+    assert.match(evalVi.disclaimer, /KHÔNG phải tư vấn pháp lý/i);
+
+    const viNoDiacritics =
+      "Ben mua chiu toan bo thue nha thau va chuyen du lieu ca nhan ra nuoc ngoai. Phat vi pham 15% gia tri hop dong.";
+    const evalFolded = evaluatePlaybook(viNoDiacritics, presetPlaybook, { lang: "vi" });
+    const idsFolded = new Set(evalFolded.findings.map((f) => f.ruleId));
+    assert.ok(idsFolded.has("fct-gross-up-net-of-tax"));
+    assert.ok(idsFolded.has("pdpa-cross-border-transfer-tia"));
+    assert.ok(idsFolded.has("commercial-penalty-cap-8-percent"));
+  });
+
+  it("suppresses findings into passedRules when mitigating safeguards are present", () => {
+    const compliantClause = [
+      "Confidential Information excludes information in the public domain or required by law, and Receiving Party shall return or destroy all copies upon termination.",
+      "Fees are inclusive of Foreign Contractor Tax and Buyer will furnish official tax receipt within 15 days.",
+      "For cross-border transfer of personal data, parties will file the Transfer Impact Assessment dossier within 60 days and notify breaches within 24 hours.",
+    ].join(" ");
+
+    const evaluation = evaluatePlaybook(compliantClause, presetPlaybook, { lang: "en" });
+    assert.equal(evaluation.summary.matchedCount, 0);
+    assert.equal(evaluation.summary.overallRisk, "CLEAR");
+    assert.ok(evaluation.passedRules.length >= 4);
+  });
+
+  it("supports category filtering and enforces word boundaries on short tokens like g1/saas", () => {
+    const text =
+      "All fees are paid net of all taxes. Personal data is processed on an offshore server. Reference fig1 and pg13.";
+    const fctOnly = evaluatePlaybook(text, presetPlaybook, {
+      lang: "en",
+      categories: ["fct_tax"],
+    });
+    assert.equal(fctOnly.findings.every((f) => f.category === "fct_tax"), true);
+    assert.ok(fctOnly.findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax"));
+
+    // Verify `fig1` does NOT false-match safeguard token `g1`
+    const gameWithoutG1 =
+      "Publisher will launch this mobile game in Vietnam per attachment fig1.";
+    const gameEval = evaluatePlaybook(gameWithoutG1, presetPlaybook, {
+      lang: "en",
+      categories: ["cross_border_licensing"],
+    });
+    assert.ok(
+      gameEval.findings.some((f) => f.ruleId === "game-local-licensing-compliance"),
+      "fig1 must not satisfy word-bounded safeguard token g1"
+    );
+  });
+
+  it("formats secret-redacted bilingual Word review comments with mandatory disclaimer", () => {
+    const evalResult = evaluatePlaybook(
+      "Fees are net of all taxes with secret dos_sk_live_1234567890abcdef.",
+      presetPlaybook,
+      { lang: "en" }
+    );
+    const comment = formatPlaybookRedlineComment(evalResult, { lang: "en" });
+    assert.ok(comment.includes("[Luat.app] Playbook Review"));
+    assert.ok(comment.includes("HIGH"));
+    assert.ok(comment.includes("NOT constitute legal, tax, or professional advice"));
+    assert.equal(comment.includes("dos_sk_live_1234567890abcdef"), false);
+  });
+});
+
+describe("ReDoS Safety & Bounded Linear-Time Performance", () => {
+  it("completes in linear time (< 50ms) on adversarial 25,000-char input and sets truncated=true", () => {
+    const adversarial = `${"confidential information ".repeat(400)}${"a".repeat(16_000)} net of all taxes`;
+    const start = performance.now();
+    const result = evaluatePlaybook(adversarial, presetPlaybook, { lang: "en" });
+    const elapsedMs = performance.now() - start;
+
+    assert.equal(result.truncated, true);
+    assert.ok(
+      elapsedMs < 50,
+      `Expected linear-time evaluation (<50ms), took ${elapsedMs.toFixed(2)}ms`
+    );
+  });
+});
