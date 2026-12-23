@@ -1135,8 +1135,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["1.004912", "EXTRACTED", false],
         ["http://dichvucong.gov.vn/p/home?ma_thu_tuc=1.004912", "INVALID_DVCQG_URL", true],
         ["https://dichvucong.gov.vn.evil.com/p/home", "INVALID_DVCQG_URL", true],
-        ["1.0049", "INVALID_PROCEDURE_CODE", true],
         ["2.002043.H26", "EXTRACTED", false],
+        ["1.0049", "INVALID_PROCEDURE_CODE", true],
       ]
     );
 
@@ -1168,6 +1168,9 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "",
         "1. Đăng ký doanh nghiệp",
         "Cập nhật TTHC 2025 theo kế hoạch mới.",
+        "Tổng số TTHC: 150 thủ tục, theo TTHC 63/2010/NĐ-CP.",
+        "Hằng số Pi là 3.141593.",
+        "Query param ignored: https://example.com/?u=dichvucong.gov.vn",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosProc, []);
@@ -1176,6 +1179,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "Các bước tra cứu mã HS:",
         "1. Truy cập cổng Hải quan.",
+        "Hỗ trợ mã HS 8 số và Mã HS 2/4/6/8 số theo danh mục HS 2022.",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosHs, []);
@@ -1194,13 +1198,13 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
 
     const mdHs = findHsCodeCitations(
       [
-        "**Mã HS: 8471.30.20**",
-        "`hs_code`: `85171300`",
-        "|HS 0901.21.10|",
+        "**Mã HS: 8471.30.20, 8517.13.00**",
+        "`hs_code`: `0901.21.10`",
+        "|HS 8703.23.91|",
         "**Mã HS:** 847",
         "| Sản phẩm | Mã HS |",
         "| --- | --- |",
-        "| Ô tô | 8703.23.91 |",
+        "| Combo | 8471.30.20 (laptop)<br>8517.13.00, 0901.21.10 |",
       ].join("\n")
     );
     assert.deepEqual(
@@ -1209,8 +1213,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["84713020", "EXTRACTED", false],
         ["85171300", "EXTRACTED", false],
         ["09012110", "EXTRACTED", false],
-        ["847", "INVALID_HS_CODE", true],
         ["87032391", "EXTRACTED", false],
+        ["847", "INVALID_HS_CODE", true],
       ]
     );
 

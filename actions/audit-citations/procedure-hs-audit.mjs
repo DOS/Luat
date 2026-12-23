@@ -468,6 +468,30 @@ function upsertFoundItem(map, key, createItem, matchedText, line) {
   }
 }
 
+const HS_EDITION_YEARS = new Set([
+  "1988",
+  "1992",
+  "1996",
+  "2002",
+  "2007",
+  "2012",
+  "2017",
+  "2022",
+  "2027",
+  "2028",
+]);
+const DIGIT_COUNT_SUFFIX_RE =
+  /^(?:[^\S\r\n]+|-)(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
+const LEGAL_DOC_NUMBER_RE = /^\d+\/(?:19|20)\d{2}\//;
+
+function extractAuthorityPortion(rawUrl) {
+  const schemeEnd = rawUrl.indexOf("://");
+  if (schemeEnd === -1) return "";
+  const rest = rawUrl.slice(schemeEnd + 3);
+  const slashIdx = rest.search(/[/?#]/);
+  return (slashIdx === -1 ? rest : rest.slice(0, slashIdx)).toLowerCase();
+}
+
 /**
  * Extracts DVCQG TTHC procedure codes (`1.00xxxx`, `2.002043.H26`, etc.), malformed labeled
  * procedure codes, and non-allowlisted `dichvucong.gov.vn` URLs from Markdown/text.
@@ -478,13 +502,17 @@ export function findProcedureCitations(text) {
   const found = new Map();
   const consumedSpans = [];
 
-  // 1. Scan any HTTP(S) URL mentioning dichvucong.gov.vn (including spoofed subdomains/schemes/userinfo).
-  const dvcqgUrlRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~]*dichvucong\.gov\.vn[^\s"'`<>()[\]{},;!*|~]*/gi;
+  // 1. Linear single-pass URL scan; inspect ONLY URLs whose authority references dichvucong.gov.vn.
+  const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~]+/gi;
   let match;
-  while ((match = dvcqgUrlRe.exec(text)) !== null) {
+  while ((match = urlTokenRe.exec(text)) !== null) {
     const start = match.index;
     const rawUrl = stripTrailingPunctuation(match[0]);
     if (!rawUrl) continue;
+    const authority = extractAuthorityPortion(rawUrl);
+    if (!authority.includes("dichvucong.gov.vn")) {
+      continue;
+    }
     const end = start + rawUrl.length;
     consumedSpans.push([start, end]);
     const line = getLineNumber(lineStarts, start);
@@ -576,24 +604,8 @@ export function findProcedureCitations(text) {
 
   const isInsideConsumedSpan = (idx) => consumedSpans.some(([s, e]) => idx >= s && idx < e);
 
-  // 2. Scan explicitly labeled TTHC procedure codes on the same line (catches both valid & malformed candidates).
-  const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|TTHC|procedure[^\S\r\n]+code))[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
-  while ((match = labeledProcRe.exec(text)) !== null) {
-    const separator = match[1] ?? "";
-    const hasExplicitSep = /[:=#]/.test(separator);
-    const rawCandidate = stripTrailingPunctuation(match[2]);
-    if (!rawCandidate) continue;
-    const tokenOffset = match.index + match[0].lastIndexOf(match[2]);
-    if (isInsideConsumedSpan(tokenOffset)) continue;
-    // Without an explicit separator (: = #), ignore plain integers/years (e.g. "TTHC 2025")
-    // and only treat code-like tokens (containing '.' or '/') as procedure code candidates.
-    if (!hasExplicitSep && !rawCandidate.includes(".") && !rawCandidate.includes("/")) {
-      continue;
-    }
+  const recordProcedureCandidate = (rawCandidate, tokenOffset, line) => {
     consumedSpans.push([tokenOffset, tokenOffset + rawCandidate.length]);
-    const line = getLineNumber(lineStarts, tokenOffset);
-
     if (isValidTthcProcedureCode(rawCandidate)) {
       const key = `tthc:${rawCandidate}`;
       upsertFoundItem(
@@ -638,10 +650,58 @@ export function findProcedureCitations(text) {
         line
       );
     }
+  };
+
+  // 2. Scan explicitly labeled TTHC procedure codes on the same line (including comma/and lists).
+  const labeledProcRe =
+    /(?:^|[^\p{L}\p{N}_])[*_`"]*((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+  const procContinuationRe =
+    /^(?:[*_`"]*(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]*)([0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
+
+  while ((match = labeledProcRe.exec(text)) !== null) {
+    const labelText = (match[1] ?? "").trim().toLowerCase();
+    const isBareTthc = labelText === "tthc";
+    const separator = match[2] ?? "";
+    const hasExplicitSep = /[:=#]/.test(separator);
+    const rawCandidate = stripTrailingPunctuation(match[3]);
+    if (!rawCandidate) continue;
+    const tokenOffset = match.index + match[0].lastIndexOf(match[3]);
+    if (isInsideConsumedSpan(tokenOffset)) continue;
+
+    // Bare "TTHC" (e.g. "Tổng số TTHC: 150", "TTHC 63/2010/NĐ-CP", "TTHC 2025") only matches
+    // tokens that resemble a DVCQG procedure code (e.g. `1.00xxxx` / `1.0049`).
+    if (isBareTthc) {
+      if (!/^\d+\.\d{3,}/.test(rawCandidate)) {
+        continue;
+      }
+    } else if (!hasExplicitSep && !rawCandidate.includes(".") && !rawCandidate.includes("/")) {
+      continue;
+    }
+
+    const line = getLineNumber(lineStarts, tokenOffset);
+    recordProcedureCandidate(rawCandidate, tokenOffset, line);
+
+    // Continue consuming comma/semicolon/"và"/"and"-separated procedure codes on the same line.
+    let cursor = match.index + match[0].length;
+    while (cursor < text.length) {
+      const rest = text.slice(cursor);
+      const cont = procContinuationRe.exec(rest);
+      if (!cont) break;
+      const nextRaw = stripTrailingPunctuation(cont[1]);
+      if (!nextRaw || (!isValidTthcProcedureCode(nextRaw) && !/^\d+\.\d{3,}/.test(nextRaw))) {
+        break;
+      }
+      const nextOffset = cursor + cont[0].lastIndexOf(cont[1]);
+      if (!isInsideConsumedSpan(nextOffset)) {
+        recordProcedureCandidate(nextRaw, nextOffset, line);
+      }
+      cursor += cont[0].length;
+    }
   }
 
-  // 3. Scan standalone valid TTHC procedure codes (e.g. inside Markdown tables or bullet lists).
-  const standaloneProcRe = /[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,12}){0,5}/g;
+  // 3. Scan standalone valid DVCQG TTHC codes (`[1-9].0xxxxx`, e.g. in Markdown tables or lists).
+  // Requiring `.0` after the leading digit avoids false positives on math constants like `3.141593`.
+  const standaloneProcRe = /[1-9]\.0\d{5}(?:\.[A-Za-z0-9]{1,12}){0,5}/g;
   while ((match = standaloneProcRe.exec(text)) !== null) {
     const start = match.index;
     const raw = match[0];
@@ -734,9 +794,32 @@ function splitMarkdownTableRow(line) {
   return inner.split("|").map((cell) => cell.trim());
 }
 
+function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep) {
+  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit".
+  if (DIGIT_COUNT_SUFFIX_RE.test(afterText)) {
+    return true;
+  }
+  if (!hasExplicitSep) {
+    // Skip digit-length enumerations like "2/4/6/8" or "4/6/8".
+    if (/^(?:2\/4(?:\/6(?:\/8)?)?|4\/6(?:\/8)?|6\/8)$/.test(rawCandidate)) {
+      return true;
+    }
+    // Skip WCO HS nomenclature edition years (e.g. "HS 2022", "HS 2017").
+    if (HS_EDITION_YEARS.has(rawCandidate)) {
+      return true;
+    }
+    // Skip Vietnamese legal doc numbers (e.g. "HS 26/2023/NĐ-CP").
+    if (LEGAL_DOC_NUMBER_RE.test(rawCandidate)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Extracts labeled HS tariff codes (`HS 8471.30.20`, `**Mã HS:** 0901 21 10`, `` `hs_code`: `85171300` ``,
- * and Markdown table columns headed `Mã HS` / `HS Code`) and flags malformed candidates before any HTTP call.
+ * comma/and-separated lists, and Markdown table columns headed `Mã HS` / `HS Code`) and flags malformed
+ * candidates before any HTTP call.
  */
 export function findHsCodeCitations(text) {
   if (!text) return [];
@@ -745,15 +828,46 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only so labels never cross newlines into numbered lists).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]*(?:[^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+    /(?:^|[^\p{L}\p{N}_])[*_`"]*(?:(?:hs_code|hs-code)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+code)?))[*_`"]*([^\S\r\n]*[:=#][*_`"]*[^\S\r\n]*[*_`"]*|[^\S\r\n]+[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/giu;
+  const hsContinuationRe =
+    /^(?:[*_`"]*(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"]*)(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
-    const rawCandidate = stripTrailingPunctuation(match[1]);
+    const separator = match[1] ?? "";
+    const hasExplicitSep = /[:=#]/.test(separator);
+    const rawCandidate = stripTrailingPunctuation(match[2]);
     if (!rawCandidate) continue;
-    const tokenOffset = match.index + match[0].lastIndexOf(match[1]);
+    const tokenOffset = match.index + match[0].lastIndexOf(match[2]);
+    const tokenEnd = tokenOffset + rawCandidate.length;
+    const afterText = text.slice(tokenEnd, tokenEnd + 32);
+    if (isProseHsNonCode(rawCandidate, afterText, hasExplicitSep)) {
+      continue;
+    }
+
     const line = getLineNumber(lineStarts, tokenOffset);
     recordHsCandidate(found, rawCandidate, line);
+
+    // Continue consuming comma/semicolon/"và"/"and"-separated HS codes on the same line.
+    let cursor = match.index + match[0].length;
+    while (cursor < text.length) {
+      const rest = text.slice(cursor);
+      const cont = hsContinuationRe.exec(rest);
+      if (!cont) break;
+      const nextRaw = stripTrailingPunctuation(cont[1]);
+      if (!nextRaw) break;
+      const nextEnd = cursor + cont[0].lastIndexOf(cont[1]) + nextRaw.length;
+      const nextAfter = text.slice(nextEnd, nextEnd + 32);
+      if (isProseHsNonCode(nextRaw, nextAfter, false)) {
+        break;
+      }
+      // Only treat continuation tokens as HS codes when they are valid HS codes or dot/digit code-like tokens.
+      if (normalizeHsCodeInput(nextRaw) === null && !/^\d{3,}(?:[./]|$)/.test(nextRaw)) {
+        break;
+      }
+      recordHsCandidate(found, nextRaw, line);
+      cursor += cont[0].length;
+    }
   }
 
   // 2. Markdown table columns headed by "Mã HS" / "HS Code" / "HS" / "hs_code".
@@ -785,11 +899,16 @@ export function findHsCodeCitations(text) {
       const rowCells = splitMarkdownTableRow(lines[rowIdx]);
       if (!rowCells) break;
       for (const col of hsColIndices) {
-        const rawCell = (rowCells[col] ?? "").replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
-        if (!rawCell || !/^[0-9]/.test(rawCell)) continue;
-        const cleaned = stripTrailingPunctuation(rawCell);
-        if (!cleaned) continue;
-        recordHsCandidate(found, cleaned, rowIdx + 1);
+        const cellRaw = rowCells[col] ?? "";
+        const segments = cellRaw.split(/(?:<br\s*\/?>|[,;])/i);
+        for (const seg of segments) {
+          const withoutParen = seg.replace(/\s*\([^)]*\)\s*$/g, "");
+          const trimmedSeg = withoutParen.replace(/^[*_`"' ]+|[*_`"' ]+$/g, "");
+          if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
+          const cleaned = stripTrailingPunctuation(trimmedSeg);
+          if (!cleaned) continue;
+          recordHsCandidate(found, cleaned, rowIdx + 1);
+        }
       }
       rowIdx += 1;
     }
