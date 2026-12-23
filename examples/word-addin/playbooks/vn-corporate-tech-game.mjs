@@ -351,12 +351,17 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "automatically be extended",
           "renew automatically",
           "renews automatically",
+          "renewed automatically",
+          "extend automatically",
+          "extends automatically",
+          "extended automatically",
           "auto-renew",
           "auto-renews",
           "auto-renewed",
           "auto-renewal",
           "tự động gia hạn",
-          "tự động được gia hạn"
+          "tự động được gia hạn",
+          "gia hạn tự động"
         ],
         "unless_any_phrases": [
           "renew only by mutual written agreement",
@@ -659,6 +664,17 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "sublicense through multiple tiers without consent",
           "cấp phép lại không cần sự đồng ý",
           "quyền sử dụng vĩnh viễn không thể hủy ngang trên toàn cầu"
+        ],
+        "trigger_clause_all_groups": [
+          [
+            "perpetual"
+          ],
+          [
+            "irrevocable"
+          ],
+          [
+            "worldwide"
+          ]
         ],
         "unless_any_phrases": [
           "prior written consent of licensor",
@@ -1056,8 +1072,12 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "waives all moral rights",
           "waive any moral rights",
           "waives any moral rights",
+          "waive any and all moral rights",
+          "waives any and all moral rights",
           "assign all moral rights",
           "assigns all moral rights",
+          "assign any and all moral rights",
+          "assigns any and all moral rights",
           "transfer of moral rights",
           "từ bỏ toàn bộ quyền nhân thân",
           "chuyển nhượng toàn bộ quyền nhân thân",

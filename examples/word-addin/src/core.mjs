@@ -2026,7 +2026,7 @@ const COMPENSATION_ONLY_FOLDED = Object.freeze([
 ]);
 
 const PER_PERIOD_RATE_RE =
-  /^(?:\s*(?:mot|0?1)\s+(?:ngay|tuan|thang)\b|[^%;.]{0,120}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:(?:calendar|business|working|full|additional|such|late|mot|0?1)\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s+a\s+(?:day|week|month)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime)\b)\b))/i;
+  /^(?:\s*(?:mot|0?1)\s+(?:ngay|tuan|thang)\b|[^%;.]{0,120}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung)|theo|per|each|every)\s+(?:(?:calendar|business|working|full|additional|such|late|mot|0?1)\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s+a\s+(?:day|week|month)\b|\s*(?:daily|weekly|monthly)(?!\s+(?:service|contract|license|licence|hosting|maintenance|support|saas|cloud|platform|recurring|base|total|gross|net|fixed|minimum|maximum|average|fee|fees|charge|charges|subscription|invoice|payment|revenue|retainer|billing|rate|limit|cap|availability|uptime|value|amount|price|cost|installment|rent)\b)\b))/i;
 
 const LEADING_PERIOD_RE =
   /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:(?:calendar|business|working|full|additional|such|late|0?1)\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:(?:mot|0?1)\s+)?(?:ngay|tuan|thang))\b/i;
@@ -2327,7 +2327,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     }
     if (
       !allowExclusionSafeguard &&
-      /\b(?:(?:is|are|shall\s+be|will\s+be)\s+not\s+(?!limited\s+to\b|later\s+than\b|exceed(?:ing)?\b|less\s+than\b|fewer\s+than\b|waived\b|excluded\b|affected\b)|(?:shall|will|must|may)\s+not\s+be\s+(?!waived\b|excluded\b|limited\s+to\b|affected\b)[a-z]+|(?:se\s+)?khong\s+duoc\s+(?!mien\b|loai\s+tru\b)[a-z]+)/i.test(
+      /\b(?:(?:is|are|shall\s+be|will\s+be)\s+not\s+(?:supported|provided|available|offered|included|applicable|required|obligated|obliged|prepared|filed|submitted|maintained|guaranteed|warranted|permitted|allowed|granted)\b|(?:shall|will|must|may)\s+not\s+be\s+(?:supported|provided|available|offered|included|prepared|filed|submitted|maintained|required|guaranteed|warranted|permitted|allowed|granted|returned|destroyed|deleted)\b|(?:se\s+)?khong\s+duoc\s+(?:lap|nop|cung\s+cap|ho\s+tro|ap\s+dung|dam\s+bao|bao\s+dam|hoan\s+tra|tieu\s+huy|thuc\s+hien)\b)/i.test(
         afterSegment
       )
     ) {
@@ -3520,9 +3520,14 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         }
         const betweenFolded = foldVietnameseDiacritics(
           scope.normalized.slice(hitIndices[0], hitIndices[1])
-        );
+        ).trimEnd();
+        const isLiabilityComplement =
+          /^(?:liability\s+(?:for|arising\s+from|relating\s+to|with\s+respect\s+to)|trach\s+nhiem(?:\s+boi\s+thuong)?(?:\s+cua\s+[^,]{1,32})?\s+(?:doi\s+voi|ve))\b/i.test(
+            betweenFolded
+          );
         if (
-          /\b(?:users?|usage|storage|bandwidth|seats?|accounts?|requests?|api\s+calls?|licenses?|nguoi\s+dung|truy\s+cap|dung\s+luong|bang\s+thong|tai\s+khoan|luot\s+goi|so\s+luong)\b/i.test(
+          !isLiabilityComplement &&
+          /\b(?:users?|usage|storage|bandwidth|seats?|accounts?|requests?|api\s+calls?|licenses?|nguoi\s+dung|truy\s+cap|dung\s+luong|bang\s+thong|tai\s+khoan|luot\s+goi|so\s+luong)\s*$/i.test(
             betweenFolded
           )
         ) {

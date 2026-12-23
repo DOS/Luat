@@ -2439,6 +2439,65 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
       false
     );
+    // Liability complements mentioning `user accounts` or `truy cập trái phép` MUST still trigger unlimited liability
+    for (const liabilityWithAccessWord of [
+      "Customer's liability for unauthorized access to user accounts shall be unlimited.",
+      "Trách nhiệm bồi thường của Bên B đối với việc truy cập trái phép là không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(liabilityWithAccessWord, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected unlimited liability trigger: ${liabilityWithAccessWord}`
+      );
+    }
+    // `renewed automatically`, `extends automatically`, `gia hạn tự động` trigger auto-renewal
+    for (const postVerbRenewal of [
+      "This Agreement shall be renewed automatically for successive one-year terms.",
+      "This Agreement extends automatically for successive one-year terms.",
+      "Hợp đồng được gia hạn tự động thêm một năm.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(postVerbRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected auto-renewal trigger: ${postVerbRenewal}`
+      );
+    }
+    // `5% of the monthly service fee` is a flat 5% penalty (NOT recurring)
+    assert.equal(
+      evaluatePlaybook(
+        "A penalty of 5% of the monthly service fee shall apply.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    // `waives any and all moral rights`, reordered `worldwide, perpetual, irrevocable license`, and favorable `data export is not subject to additional fees`
+    assert.ok(
+      evaluatePlaybook(
+        "Contractor irrevocably waives any and all moral rights in the Deliverables.",
+        presetPlaybook,
+        { lang: "en", categories: ["ip_ownership"] }
+      ).findings.some((f) => f.ruleId === "ip-moral-rights-waiver-unenforceable")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Licensor grants Licensee a worldwide, perpetual, irrevocable license to the software.",
+        presetPlaybook,
+        { lang: "en", categories: ["cross_border_licensing"] }
+      ).findings.some((f) => f.ruleId === "cross-border-broad-sublicense-territory")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "SaaS subscription services: Customer data export is not subject to additional fees.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-data-export"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
