@@ -862,13 +862,13 @@ func EvaluateHsTariffLookup(
 		effectiveRegime = *detail.BestFTARegime
 	}
 	isFTA := doslaw.IsHsFtaRegime(effectiveRegime)
-	requestedRegimeMatched := requestedRegime == ""
+	effectiveRegimeMatched := effectiveRegime == ""
 	rateCount := len(detail.Rates)
 
 	coForm := ""
 	for _, rate := range detail.Rates {
-		if requestedRegime != "" && strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(requestedRegime)) {
-			requestedRegimeMatched = true
+		if effectiveRegime != "" && strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(effectiveRegime)) {
+			effectiveRegimeMatched = true
 		}
 		if isFTA && coForm == "" && rate.COForm != nil && strings.TrimSpace(*rate.COForm) != "" {
 			if strings.EqualFold(strings.TrimSpace(string(rate.Regime)), string(effectiveRegime)) {
@@ -882,8 +882,8 @@ func EvaluateHsTariffLookup(
 		}
 	}
 
-	if !requestedRegimeMatched {
-		warnings = append(warnings, fmt.Sprintf("No statutory tariff rate row found for requested regime '%s'; fail-closed hold requires direct verification with Vietnam Customs.", requestedRegime))
+	if !effectiveRegimeMatched {
+		warnings = append(warnings, fmt.Sprintf("No statutory tariff rate row found for effective regime '%s'; fail-closed hold requires direct verification with Vietnam Customs.", effectiveRegime))
 	} else if rateCount == 0 {
 		warnings = append(warnings, "HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.")
 	}
@@ -915,11 +915,11 @@ func EvaluateHsTariffLookup(
 	}
 
 	sourceURLOk := sourceVerified || strings.TrimSpace(rawURL) == ""
-	allowed := sourceURLOk && requestedRegimeMatched && rateCount > 0
+	allowed := sourceURLOk && effectiveRegimeMatched && rateCount > 0
 	errCode := ""
 	if !sourceURLOk {
 		errCode = "UNSAFE_HS_SOURCE_URL"
-	} else if !requestedRegimeMatched {
+	} else if !effectiveRegimeMatched {
 		errCode = "HS_REGIME_RATE_NOT_FOUND"
 	} else if rateCount == 0 {
 		errCode = "HS_RATES_NOT_FOUND"

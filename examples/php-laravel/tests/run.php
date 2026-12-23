@@ -686,6 +686,8 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
                 'headers' => [],
                 'body' => json_encode([
                     'code' => '84713020',
+                    'best_fta_regime' => 'EVFTA',
+                    'best_fta_co_form' => 'EUR.1',
                     'source_url' => 'https://customs.gov.vn/hs/84713020',
                     'rates' => [['regime' => 'MFN', 'rate_pct' => 0]],
                 ]),
@@ -931,6 +933,10 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
     $mfnOnlyHs = $guard->auditHsTariff('84713020', 'EVFTA');
     assertSame(false, $mfnOnlyHs['allowed'], 'EVFTA with MFN-only rates fails closed');
     assertSame('HS_REGIME_RATE_NOT_FOUND', $mfnOnlyHs['error']['code'] ?? '', 'HS_REGIME_RATE_NOT_FOUND');
+
+    $omittedRegimeMismatch = $guard->auditHsTariff('84713020');
+    assertSame(false, $omittedRegimeMismatch['allowed'], 'omitted regime with unmatched best_fta_regime fails closed');
+    assertSame('HS_REGIME_RATE_NOT_FOUND', $omittedRegimeMismatch['error']['code'] ?? '', 'HS_REGIME_RATE_NOT_FOUND');
 
     $emptyRatesHs = $guard->auditHsTariff('84713090', 'EVFTA');
     assertSame(false, $emptyRatesHs['allowed'], 'EVFTA with empty rates fails closed');

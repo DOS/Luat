@@ -651,7 +651,7 @@ final class LegalComplianceGuard
         $warnings = [];
         $effectiveRegime = $normalizedRegime ?? (is_string($response['best_fta_regime'] ?? null) ? $response['best_fta_regime'] : null);
         $isFta = $effectiveRegime !== null && Uri::isHsFtaRegime($effectiveRegime);
-        $requestedRegimeMatched = $normalizedRegime === null;
+        $effectiveRegimeMatched = $effectiveRegime === null;
         $rateCount = 0;
 
         $coForm = null;
@@ -662,8 +662,8 @@ final class LegalComplianceGuard
                 }
                 $rateCount++;
                 $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
-                if ($normalizedRegime !== null && $rateRegime !== '' && strcasecmp($normalizedRegime, $rateRegime) === 0) {
-                    $requestedRegimeMatched = true;
+                if ($effectiveRegime !== null && $rateRegime !== '' && strcasecmp($effectiveRegime, $rateRegime) === 0) {
+                    $effectiveRegimeMatched = true;
                 }
                 if ($isFta && $coForm === null) {
                     $rateCo = is_string($rate['co_form'] ?? null) ? trim($rate['co_form']) : '';
@@ -681,8 +681,8 @@ final class LegalComplianceGuard
             }
         }
 
-        if (!$requestedRegimeMatched) {
-            $warnings[] = "No statutory tariff rate row found for requested regime '{$normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.";
+        if (!$effectiveRegimeMatched) {
+            $warnings[] = "No statutory tariff rate row found for effective regime '{$effectiveRegime}'; fail-closed hold requires direct verification with Vietnam Customs.";
         } elseif ($rateCount === 0) {
             $warnings[] = 'HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.';
         }
@@ -707,18 +707,32 @@ final class LegalComplianceGuard
         }
 
         $sourceUrlOk = $sourceUrlVerified || ($rawSourceUrl === null || trim($rawSourceUrl) === '');
-        $allowed = $sourceUrlOk && $requestedRegimeMatched && $rateCount > 0;
+        $allowed = $sourceUrlOk && $effectiveRegimeMatched && $rateCount > 0;
         $error = null;
         if (!$sourceUrlOk) {
             $error = ['code' => 'UNSAFE_HS_SOURCE_URL', 'message' => 'Unsafe HS tariff source_url blocked.'];
-        } elseif (!$requestedRegimeMatched) {
-            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for requested regime.'];
+        } elseif (!$effectiveRegimeMatched) {
+            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for effective regime.'];
         } elseif ($rateCount === 0) {
             $error = ['code' => 'HS_RATES_NOT_FOUND', 'message' => 'HS tariff response returned zero tariff rate rows.'];
         }
 
         $sanitizedRaw = $response;
         $sanitizedRaw['source_url'] = $safeSourceUrl;
+        foreach (['rates', 'children'] as $nestedKey) {
+            if (is_array($sanitizedRaw[$nestedKey] ?? null)) {
+                foreach ($sanitizedRaw[$nestedKey] as $idx => $entry) {
+                    if (is_array($entry) && array_key_exists('source_url', $entry)) {
+                        $nestedUrl = is_string($entry['source_url']) ? $entry['source_url'] : null;
+                        $sanitizedRaw[$nestedKey][$idx]['source_url'] = Uri::isSafeHsSourceUrl($nestedUrl) ? $nestedUrl : null;
+                    }
+                }
+            }
+        }
+        if (is_array($sanitizedRaw['best_preferential_rate'] ?? null) && array_key_exists('source_url', $sanitizedRaw['best_preferential_rate'])) {
+            $bestUrl = is_string($sanitizedRaw['best_preferential_rate']['source_url']) ? $sanitizedRaw['best_preferential_rate']['source_url'] : null;
+            $sanitizedRaw['best_preferential_rate']['source_url'] = Uri::isSafeHsSourceUrl($bestUrl) ? $bestUrl : null;
+        }
 
         return [
             'allowed' => $allowed,

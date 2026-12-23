@@ -615,6 +615,8 @@ public final class SpringStarterTestRunner {
             if ("GET".equals(req.method) && "/v1/law/hs-codes/84713020".equals(req.path)) {
                 Map<String, Object> detail = new LinkedHashMap<>();
                 detail.put("code", "84713020");
+                detail.put("best_fta_regime", "EVFTA");
+                detail.put("best_fta_co_form", "EUR.1");
                 detail.put("source_url", "https://customs.gov.vn/hs/84713020");
                 detail.put("rates", List.of(Map.of("regime", "MFN", "rate_pct", 0)));
                 return MockResponse.json(200, detail);
@@ -679,6 +681,11 @@ public final class SpringStarterTestRunner {
             LegalComplianceGuard.HsTariffLookupResult mfnOnly = guard.auditHsTariff("84713020", "EVFTA", null);
             assertFalse(mfnOnly.allowed(), "Requested EVFTA with only MFN rates must fail closed");
             assertEquals("HS_REGIME_RATE_NOT_FOUND", mfnOnly.errorCode(), "Expected HS_REGIME_RATE_NOT_FOUND");
+
+            // Omitted regime with best_fta_regime=EVFTA but only MFN rates[] must also fail closed
+            LegalComplianceGuard.HsTariffLookupResult omittedRegimeMismatch = guard.auditHsTariff("84713020", null, null);
+            assertFalse(omittedRegimeMismatch.allowed(), "Omitted regime with unmatched best_fta_regime must fail closed");
+            assertEquals("HS_REGIME_RATE_NOT_FOUND", omittedRegimeMismatch.errorCode(), "Expected HS_REGIME_RATE_NOT_FOUND");
 
             LegalComplianceGuard.HsTariffLookupResult emptyRates = guard.auditHsTariff("84713090", "EVFTA", null);
             assertFalse(emptyRates.allowed(), "Requested EVFTA with empty rates[] must fail closed");

@@ -800,10 +800,13 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 				},
 			})
 		case "/hs-codes/84713020":
+			evfta := doslaw.HSTariffRegimeEVFTA
 			_ = json.NewEncoder(w).Encode(doslaw.HsCodeDetail{
 				HsCodeSummary: doslaw.HsCodeSummary{
-					Code:      "84713020",
-					SourceURL: strPtr("https://customs.gov.vn/hs/84713020"),
+					Code:          "84713020",
+					BestFTARegime: &evfta,
+					BestFTACOForm: strPtr("EUR.1"),
+					SourceURL:     strPtr("https://customs.gov.vn/hs/84713020"),
 				},
 				Rates: []doslaw.HsTariffRate{{Regime: doslaw.HSTariffRegimeMFN}},
 			})
@@ -1034,6 +1037,14 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &mfnOnlyDec)
 	if mfnOnlyDec.Allowed || mfnOnlyDec.ErrorCode != "HS_REGIME_RATE_NOT_FOUND" {
 		t.Fatalf("expected MFN-only rates for EVFTA to fail closed, got %+v", mfnOnlyDec)
+	}
+
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"84713020"}`)))
+	var omittedMismatchDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &omittedMismatchDec)
+	if omittedMismatchDec.Allowed || omittedMismatchDec.ErrorCode != "HS_REGIME_RATE_NOT_FOUND" {
+		t.Fatalf("expected omitted regime with unmatched best_fta_regime=EVFTA to fail closed, got %+v", omittedMismatchDec)
 	}
 
 	rec = httptest.NewRecorder()

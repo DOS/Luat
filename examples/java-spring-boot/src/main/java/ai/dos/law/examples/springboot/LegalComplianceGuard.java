@@ -776,7 +776,7 @@ public final class LegalComplianceGuard {
             asString(response.get("best_fta_regime"))
         );
         boolean isFta = effectiveRegime != null && CanonicalUri.isHsFtaRegime(effectiveRegime);
-        boolean requestedRegimeMatched = normalizedRegime == null;
+        boolean effectiveRegimeMatched = effectiveRegime == null;
         int rateCount = 0;
         String coForm = null;
         if (response.get("rates") instanceof List<?> rates) {
@@ -784,9 +784,9 @@ public final class LegalComplianceGuard {
                 if (r instanceof Map<?, ?> rateMap) {
                     rateCount++;
                     String rateRegime = asString(rateMap.get("regime"));
-                    if (normalizedRegime != null && rateRegime != null
-                        && normalizedRegime.equalsIgnoreCase(rateRegime.trim())) {
-                        requestedRegimeMatched = true;
+                    if (effectiveRegime != null && rateRegime != null
+                        && effectiveRegime.equalsIgnoreCase(rateRegime.trim())) {
+                        effectiveRegimeMatched = true;
                     }
                     if (isFta && coForm == null) {
                         String rateCo = asString(rateMap.get("co_form"));
@@ -807,9 +807,9 @@ public final class LegalComplianceGuard {
             }
         }
 
-        if (!requestedRegimeMatched) {
+        if (!effectiveRegimeMatched) {
             warnings.add(
-                "No statutory tariff rate row found for requested regime '" + normalizedRegime
+                "No statutory tariff rate row found for effective regime '" + effectiveRegime
                     + "'; fail-closed hold requires direct verification with Vietnam Customs."
             );
         } else if (rateCount == 0) {
@@ -841,10 +841,10 @@ public final class LegalComplianceGuard {
         }
 
         boolean sourceUrlOk = sourceUrlVerified || (rawSourceUrl == null || rawSourceUrl.isBlank());
-        boolean allowed = sourceUrlOk && requestedRegimeMatched && rateCount > 0;
+        boolean allowed = sourceUrlOk && effectiveRegimeMatched && rateCount > 0;
         String errorCode = !sourceUrlOk
             ? "UNSAFE_HS_SOURCE_URL"
-            : (!requestedRegimeMatched
+            : (!effectiveRegimeMatched
                 ? "HS_REGIME_RATE_NOT_FOUND"
                 : (rateCount == 0 ? "HS_RATES_NOT_FOUND" : null));
 

@@ -818,11 +818,10 @@ impl LegalComplianceService {
         };
 
         let mut warnings = Vec::new();
-        let requested_regime = normalized_regime.clone();
         let effective_regime =
             normalized_regime.or_else(|| resp.get_str("best_fta_regime").map(ToString::to_string));
         let is_fta = effective_regime.as_deref().is_some_and(is_hs_fta_regime);
-        let mut requested_regime_matched = requested_regime.is_none();
+        let mut effective_regime_matched = effective_regime.is_none();
         let mut rate_count = 0usize;
 
         let mut co_form: Option<String> = None;
@@ -833,9 +832,9 @@ impl LegalComplianceService {
                 }
                 rate_count += 1;
                 let rate_regime = rate.get_str("regime").map(str::trim);
-                if let (Some(req_reg), Some(rreg)) = (requested_regime.as_deref(), rate_regime) {
-                    if rreg.eq_ignore_ascii_case(req_reg) {
-                        requested_regime_matched = true;
+                if let (Some(eff_reg), Some(rreg)) = (effective_regime.as_deref(), rate_regime) {
+                    if rreg.eq_ignore_ascii_case(eff_reg) {
+                        effective_regime_matched = true;
                     }
                 }
                 if is_fta && co_form.is_none() {
@@ -868,10 +867,10 @@ impl LegalComplianceService {
             }
         }
 
-        if !requested_regime_matched {
+        if !effective_regime_matched {
             warnings.push(format!(
-                "No statutory tariff rate row found for requested regime '{}'; fail-closed hold requires direct verification with Vietnam Customs.",
-                requested_regime.as_deref().unwrap_or("")
+                "No statutory tariff rate row found for effective regime '{}'; fail-closed hold requires direct verification with Vietnam Customs.",
+                effective_regime.as_deref().unwrap_or("")
             ));
         } else if rate_count == 0 {
             warnings.push(
@@ -920,10 +919,10 @@ impl LegalComplianceService {
         }
 
         let source_url_ok = source_url_verified || raw_url.map_or(true, |u| u.trim().is_empty());
-        let allowed = source_url_ok && requested_regime_matched && rate_count > 0;
+        let allowed = source_url_ok && effective_regime_matched && rate_count > 0;
         let error_code = if !source_url_ok {
             Some("UNSAFE_HS_SOURCE_URL".to_string())
-        } else if !requested_regime_matched {
+        } else if !effective_regime_matched {
             Some("HS_REGIME_RATE_NOT_FOUND".to_string())
         } else if rate_count == 0 {
             Some("HS_RATES_NOT_FOUND".to_string())

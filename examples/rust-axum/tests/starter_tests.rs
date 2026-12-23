@@ -608,7 +608,7 @@ fn regulatory_impact_audits_impact_basis_and_separates_vbhn_from_operative_acts(
 
 #[test]
 fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allowlist() {
-    let (base_url, handle) = spawn_loopback_api(17, |req| {
+    let (base_url, handle) = spawn_loopback_api(18, |req| {
         assert_eq!(req.method, "GET");
         if req.path.starts_with("/v1/law/hs-codes/85171300") {
             (
@@ -623,7 +623,7 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
         } else if req.path.starts_with("/v1/law/hs-codes/84713020") {
             (
                 200,
-                r#"{"code":"84713020","source_url":"https://customs.gov.vn/hs/84713020","rates":[{"regime":"MFN","rate_pct":0}]}"#.to_string(),
+                r#"{"code":"84713020","best_fta_regime":"EVFTA","best_fta_co_form":"EUR.1","source_url":"https://customs.gov.vn/hs/84713020","rates":[{"regime":"MFN","rate_pct":0}]}"#.to_string(),
             )
         } else if req.path.starts_with("/v1/law/hs-codes/84713090") {
             (
@@ -762,6 +762,15 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
         Some("HS_REGIME_RATE_NOT_FOUND")
     );
 
+    let omitted_regime_mismatch = service
+        .audit_hs_tariff("84713020", None, None)
+        .expect("omitted regime mismatch");
+    assert!(!omitted_regime_mismatch.allowed);
+    assert_eq!(
+        omitted_regime_mismatch.error_code.as_deref(),
+        Some("HS_REGIME_RATE_NOT_FOUND")
+    );
+
     let empty_rates_hs = service
         .audit_hs_tariff("84713090", Some("EVFTA"), None)
         .expect("empty rates hs");
@@ -875,5 +884,5 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
     assert!(proc_search.items[1].source_url.is_none());
 
     let recorded = handle.join().expect("join mock server");
-    assert_eq!(recorded.len(), 17);
+    assert_eq!(recorded.len(), 18);
 }

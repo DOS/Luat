@@ -690,7 +690,7 @@ public sealed class LegalComplianceGuard
             ? normalizedRegime
             : detail.BestFtaRegime;
         var isFta = CanonicalUri.IsHsFtaRegime(effectiveRegime);
-        var requestedRegimeMatched = string.IsNullOrWhiteSpace(normalizedRegime);
+        var effectiveRegimeMatched = string.IsNullOrWhiteSpace(effectiveRegime);
         var rateCount = 0;
 
         string? coForm = null;
@@ -702,10 +702,10 @@ public sealed class LegalComplianceGuard
             }
 
             rateCount++;
-            if (!string.IsNullOrWhiteSpace(normalizedRegime) &&
-                string.Equals(rate.Regime?.Trim(), normalizedRegime, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(effectiveRegime) &&
+                string.Equals(rate.Regime?.Trim(), effectiveRegime, StringComparison.OrdinalIgnoreCase))
             {
-                requestedRegimeMatched = true;
+                effectiveRegimeMatched = true;
             }
 
             if (isFta &&
@@ -727,10 +727,10 @@ public sealed class LegalComplianceGuard
             coForm = detail.BestFtaCoForm.Trim();
         }
 
-        if (!requestedRegimeMatched)
+        if (!effectiveRegimeMatched)
         {
             warnings.Add(
-                $"No statutory tariff rate row found for requested regime '{normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.");
+                $"No statutory tariff rate row found for effective regime '{effectiveRegime}'; fail-closed hold requires direct verification with Vietnam Customs.");
         }
         else if (rateCount == 0)
         {
@@ -764,15 +764,15 @@ public sealed class LegalComplianceGuard
         }
 
         var sourceUrlOk = sourceUrlVerified || string.IsNullOrWhiteSpace(detail.SourceUrl);
-        var allowed = sourceUrlOk && requestedRegimeMatched && rateCount > 0;
+        var allowed = sourceUrlOk && effectiveRegimeMatched && rateCount > 0;
         var errorCode = !sourceUrlOk
             ? "UNSAFE_HS_SOURCE_URL"
-            : (!requestedRegimeMatched
+            : (!effectiveRegimeMatched
                 ? "HS_REGIME_RATE_NOT_FOUND"
                 : (rateCount == 0 ? "HS_RATES_NOT_FOUND" : null));
         var reason = !sourceUrlOk
             ? "unsafe_hs_source_url"
-            : (!requestedRegimeMatched
+            : (!effectiveRegimeMatched
                 ? "hs_regime_rate_not_found"
                 : (rateCount == 0
                     ? "hs_rates_not_found"

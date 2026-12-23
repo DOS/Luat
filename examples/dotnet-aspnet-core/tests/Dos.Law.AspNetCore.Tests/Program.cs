@@ -523,6 +523,8 @@ internal static class Program
                     Chapter = "84",
                     Level = 8,
                     DescriptionVi = "MFN only fixture",
+                    BestFtaRegime = "EVFTA",
+                    BestFtaCoForm = "EUR.1",
                     SourceUrl = "https://customs.gov.vn/hs/84713020",
                     Rates = [new HsTariffRate { Regime = "MFN", RatePct = 0 }],
                 });
@@ -807,6 +809,10 @@ internal static class Program
         var mfnOnlyHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713020", "EVFTA")).ConfigureAwait(false);
         Assert(!mfnOnlyHs.Allowed && mfnOnlyHs.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
             "Requested EVFTA with MFN-only rates[] must fail closed with HS_REGIME_RATE_NOT_FOUND.");
+
+        var omittedRegimeMismatch = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713020")).ConfigureAwait(false);
+        Assert(!omittedRegimeMismatch.Allowed && omittedRegimeMismatch.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
+            "Omitted regime with unmatched best_fta_regime=EVFTA must fail closed with HS_REGIME_RATE_NOT_FOUND.");
 
         var emptyRatesHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713090", "EVFTA")).ConfigureAwait(false);
         Assert(!emptyRatesHs.Allowed && emptyRatesHs.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
