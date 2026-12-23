@@ -1267,6 +1267,40 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         { lang: "en", categories: ["governing_law_arbitration"] }
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
     );
+    // Spelled-out penalty percentage on its own line before a following clause must NOT be treated as a heading,
+    // and conditional penalty payments under a heading or colon lead-in must still trigger >8%
+    for (const headingAndConditionalPenalty of [
+      "Phạt vi phạm 12 phần trăm giá trị hợp đồng\nHợp đồng có hiệu lực từ ngày ký.",
+      "Late delivery penalty of 20 percent of contract value\nThe Agreement takes effect upon signing.",
+      "Penalties\nIf Seller delivers late, Seller shall pay Buyer 12% of the contract value.",
+      "Phạt vi phạm\nNếu Bên B chậm giao hàng, Bên B trả Bên A 12% giá trị hợp đồng.",
+      "Penalty: if Seller delivers late, Seller shall pay Buyer 12% of the contract value.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(headingAndConditionalPenalty, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for: ${headingAndConditionalPenalty}`
+      );
+    }
+    // Inflections of `notify` (`notifies`, `notified`) must satisfy auto-renewal and 72h PDPA breach safeguards
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews unless either party notifies the other in writing of its intention not to renew at least 30 days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Controller shall be notified of any personal data breach within 24 hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

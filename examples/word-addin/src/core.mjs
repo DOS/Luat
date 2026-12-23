@@ -3037,6 +3037,7 @@ function scanBoundPercentages(
   let leadingPeriodActive = false;
   let hadCompliantCapInClause = false;
   let prevUnboundSub = null;
+  let prevSubWasBreachCondition = false;
   for (const rawSub of subClauses) {
     const sub = normalizeWordPercentages(rawSub);
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
@@ -3095,6 +3096,13 @@ function scanBoundPercentages(
       !isPaymentNonTier &&
       TIER_CONTINUATION_RE.test(subFolded);
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
+    const wasBreachCondition = prevSubWasBreachCondition;
+    prevSubWasBreachCondition =
+      /\b(?:if|where|when|neu|khi)\b/i.test(subFolded) && PERIOD_DELAY_CONTEXT_RE.test(subFolded);
+    const isConditionalPenaltyPayment =
+      (inheritedPenalty || isColonListInClause) &&
+      wasBreachCondition &&
+      nonPenaltySpans.length === 0;
 
     if (penaltySpans.length > 0) {
       carriedPenalty = true;
@@ -3106,9 +3114,9 @@ function scanBoundPercentages(
       carriedPenalty = true;
     } else if (
       nonPenaltySpans.length > 0 ||
-      NEW_OBLIGATION_SUB_RE.test(subFolded) ||
-      NEW_ACTION_OBLIGATION_RE.test(subFolded) ||
-      isPaymentNonTier
+      (!isConditionalPenaltyPayment &&
+        (NEW_OBLIGATION_SUB_RE.test(subFolded) || isPaymentNonTier)) ||
+      NEW_ACTION_OBLIGATION_RE.test(subFolded)
     ) {
       if (pendingAccruing.length > 0) {
         above.push(...pendingAccruing);
@@ -3429,7 +3437,7 @@ function splitContractClauses(text) {
   }
 
 const BARE_HEADING_VERB_OR_PCT_RE =
-  /(?:%|(?<![\p{L}\p{N}])(?:shall|must|will|may|is|are|was|were|be|been|has|have|applies|apply|renews?|extends?|pays?|owes?|incurs?|bears?|accepts?|disclaims?|excludes?|waives?|notifies?|notify|transfers?|processes?|returns?|destroys?|phải|sẽ|được|chịu|bị|là|có|không|áp\s+dụng|gia\s+hạn|thanh\s+toán|chuyển|thông\s+báo|hoàn\s+trả|tiêu\s+hủy)(?![\p{L}\p{N}]))/iu;
+  /(?:%|(?<![\p{L}\p{N}])(?:percent|per\s+cent|ph[aầ]n\s+tr[aă]m|shall|must|will|may|is|are|was|were|be|been|has|have|applies|apply|renews?|extends?|pays?|owes?|incurs?|bears?|accepts?|disclaims?|excludes?|waives?|notifies?|notify|transfers?|processes?|returns?|destroys?|phải|sẽ|được|chịu|bị|là|có|không|áp\s+dụng|gia\s+hạn|thanh\s+toán|chuyển|thông\s+báo|hoàn\s+trả|tiêu\s+hủy)(?![\p{L}\p{N}]))/iu;
 
 function isBareSectionHeading(seg) {
   if (seg.length === 0 || seg.length > 64) return false;

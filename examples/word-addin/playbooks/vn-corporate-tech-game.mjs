@@ -372,6 +372,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           [
             "written notice",
             "notice",
+            "notify",
+            "notifies",
+            "notified",
             "thông báo bằng văn bản",
             "thông báo"
           ],
@@ -993,6 +996,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         "unless_clause_all_groups": [
           [
             "notify",
+            "notifies",
+            "notified",
             "notification",
             "notice",
             "thông báo"

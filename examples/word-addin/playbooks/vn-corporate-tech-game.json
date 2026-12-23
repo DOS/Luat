@@ -341,7 +341,7 @@
           "không tự động gia hạn"
         ],
         "unless_clause_all_groups": [
-          ["written notice", "notice", "thông báo bằng văn bản", "thông báo"],
+          ["written notice", "notice", "notify", "notifies", "notified", "thông báo bằng văn bản", "thông báo"],
           [
             "non-renewal",
             "opt out",
@@ -952,7 +952,7 @@
           "thông báo sự cố dữ liệu trong 72 giờ"
         ],
         "unless_clause_all_groups": [
-          ["notify", "notification", "notice", "thông báo"],
+          ["notify", "notifies", "notified", "notification", "notice", "thông báo"],
           [
             "data breach",
             "data breaches",
