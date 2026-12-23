@@ -470,6 +470,8 @@ const VN_CORPORATE_DOCS_PLAYBOOK = {
             'phạt vi phạm',
             'mức phạt',
             'tiền phạt',
+            'bị phạt',
+            'phạt',
             'penalty',
             'liquidated damages',
           ],
@@ -587,8 +589,46 @@ function splitPlaybookClauses_(text) {
   return clauses;
 }
 
+const NON_PENALTY_PCT_CONTEXT_RE =
+  /(?:bồi\s+thường|thiệt\s+hại|lãi\s*suất|tiền\s+lãi|vat|gtgt|thuế|đặt\s+cọc|deposit|damages|interest|tax|discount|chiết\s+khấu)\s*(?:bằng|là|tối\s+đa|of|at|up\s+to)?\s*$/i;
+const PENALTY_PCT_CONTEXT_RE =
+  /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|penalty|liquidated\s+damages)\s*(?:bằng|là|mức|tối\s+đa|tới|đến|lên\s+đến|of|at|equal\s+to|up\s+to)?\s*$/i;
+const NEGATED_SAFEGUARD_PREFIX_RE =
+  /(?:not\s+required\s+to|no\s+obligation\s+to|need\s+not|not\s+obliged\s+to|without\s+(?:any\s+)?obligation\s+to|không\s+phải|không\s+có\s+nghĩa\s+vụ|không\s+bắt\s+buộc|miễn\s+nghĩa\s+vụ)\s*$/i;
+
 /**
- * Checks whether a clause contains a context phrase and any numeric percentage strictly above threshold.
+ * Checks whether a phrase appears in prepared text WITHOUT being immediately preceded
+ * by a negation or obligation disclaimer (used for `missing_safeguard` rules).
+ *
+ * @param {{ normalized: string, folded: string }} prepared
+ * @param {string} phrase
+ * @return {boolean}
+ */
+function matchUnnegatedSafeguardPhrase_(prepared, phrase) {
+  if (!phrase || typeof phrase !== 'string') {
+    return false;
+  }
+  const p = preparePlaybookText_(phrase);
+  if (!p.normalized) {
+    return false;
+  }
+  const haystack = p.normalized === p.folded ? prepared.folded : prepared.normalized;
+  const needle = p.normalized === p.folded ? p.folded : p.normalized;
+  let idx = haystack.indexOf(needle);
+  while (idx !== -1) {
+    const prefix = haystack.slice(Math.max(0, idx - 48), idx);
+    if (!NEGATED_SAFEGUARD_PREFIX_RE.test(prefix)) {
+      return true;
+    }
+    idx = haystack.indexOf(needle, idx + needle.length);
+  }
+  return false;
+}
+
+/**
+ * Checks whether a clause contains a penalty percentage strictly above threshold,
+ * binding each percentage to its nearest context so compliant clauses with non-penalty
+ * percentages (e.g. "Phạt vi phạm 8% và bồi thường 100% thiệt hại thực tế") do NOT false-positive.
  *
  * @param {{ raw: string, normalized: string, folded: string }} clause
  * @param {{ threshold: number, context_phrases: string[] }} spec
@@ -598,22 +638,19 @@ function matchNumericPercentAbove_(clause, spec) {
   if (!spec || typeof spec.threshold !== 'number' || !Array.isArray(spec.context_phrases)) {
     return [];
   }
-  let hasContext = false;
-  for (let i = 0; i < spec.context_phrases.length; i += 1) {
-    if (matchPlaybookPhrase_(clause, spec.context_phrases[i])) {
-      hasContext = true;
-      break;
-    }
-  }
-  if (!hasContext) {
-    return [];
-  }
   const hits = [];
   const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|phần\s+trăm|percent)/gi;
   let m;
   while ((m = pctRe.exec(clause.raw)) !== null) {
     const val = Number(m[1].replace(',', '.'));
-    if (Number.isFinite(val) && val > spec.threshold) {
+    if (!Number.isFinite(val) || val <= spec.threshold) {
+      continue;
+    }
+    const before = clause.raw.slice(Math.max(0, m.index - 55), m.index).trim();
+    if (NON_PENALTY_PCT_CONTEXT_RE.test(before)) {
+      continue;
+    }
+    if (PENALTY_PCT_CONTEXT_RE.test(before)) {
       hits.push(m[0].trim());
     }
   }
@@ -725,6 +762,13 @@ function evaluateDocsPlaybook(text, options) {
   }
 
   const rawText = typeof text === 'string' ? text : '';
+  if (!rawText.trim()) {
+    throw new Error(
+      locale === 'en'
+        ? 'Contract text cannot be empty for Playbook evaluation.'
+        : 'Nội dung hợp đồng không được để trống khi chạy Playbook.'
+    );
+  }
   const truncated = rawText.length > MAX_PLAYBOOK_TEXT_LENGTH || opts.inputTruncated === true;
   const boundedText = rawText.length > MAX_PLAYBOOK_TEXT_LENGTH ? rawText.slice(0, MAX_PLAYBOOK_TEXT_LENGTH) : rawText;
 
@@ -779,7 +823,7 @@ function evaluateDocsPlaybook(text, options) {
     if (rule.mode === 'missing_safeguard') {
       const safeguards = [];
       for (let u = 0; u < unlessPhrases.length; u += 1) {
-        if (matchPlaybookPhrase_(fullPrepared, unlessPhrases[u])) {
+        if (matchUnnegatedSafeguardPhrase_(fullPrepared, unlessPhrases[u])) {
           safeguards.push(unlessPhrases[u]);
         }
       }

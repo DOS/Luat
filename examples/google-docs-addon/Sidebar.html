@@ -277,6 +277,8 @@
           vbhnWarning: 'Cảnh báo VBHN (Văn bản hợp nhất): Chỉ là tài liệu biên tập tham khảo, KHÔNG thay thế văn bản QPPL gốc.',
           driftAlert: 'CẢNH BÁO BIẾN ĐỘNG CĂN CỨ PHÁP LÝ (DRIFT): Cần đối chiếu văn bản gốc trước khi nộp hồ sơ.',
           truncatedWarning: 'Cảnh báo: Văn bản vượt quá 20.000 ký tự nên đã bị cắt ngắn; kết quả CHƯA ĐẦY ĐỦ (INCOMPLETE). Hãy chia nhỏ tài liệu để rà soát phần còn lại.',
+          entitiesTruncatedWarning: 'Cảnh báo: Tài liệu có hơn 20 trích dẫn/URI cùng loại; chỉ 20 mục đầu tiên được hiển thị và xác minh.',
+          emptyInputError: 'Vui lòng bôi đen hoặc dán nội dung hợp đồng trước khi chạy.',
           openDvcqg: 'Mở trên Cổng DVCQG chính thức',
           legalDisclaimer: 'Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.',
           loading: 'Đang xử lý...',
@@ -309,6 +311,8 @@
           vbhnWarning: 'VBHN (Consolidated Text) Warning: Editorial reference only; does NOT replace operative primary statutes.',
           driftAlert: 'LEGAL-BASIS DRIFT ALERT: Verify underlying primary statutes before filing.',
           truncatedWarning: 'Warning: Input exceeded 20,000 characters and was truncated; review is INCOMPLETE. Split long documents to check remaining clauses.',
+          entitiesTruncatedWarning: 'Warning: More than 20 citations/URIs of a kind were found; only the first 20 are verified.',
+          emptyInputError: 'Please select or paste contract text before running.',
           openDvcqg: 'Open on Official DVCQG Portal',
           legalDisclaimer: 'Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.',
           loading: 'Processing...',
@@ -438,6 +442,21 @@
             var alertEl = createTextNodeEl(doc, 'div', t.driftAlert, 'alert alert-danger');
             alertEl.setAttribute('role', 'alert');
             card.appendChild(alertEl);
+            if (Array.isArray(item.drifted_bases) && item.drifted_bases.length > 0) {
+              var driftUl = doc.createElement('ul');
+              for (var db = 0; db < item.drifted_bases.length; db += 1) {
+                var b = item.drifted_bases[db] || {};
+                var sevLabel = lang === 'en' ? String(b.drift_severity || 'review') : String(b.drift_severity_vi || b.drift_severity || 'cần rà soát');
+                var line =
+                  String(b.doc_number || '') +
+                  ' [' +
+                  sevLabel +
+                  ']' +
+                  (b.drift_message ? ': ' + String(b.drift_message) : '');
+                driftUl.appendChild(createTextNodeEl(doc, 'li', line));
+              }
+              card.appendChild(driftUl);
+            }
           }
           var safeLink = createSafeDvcqgLink(doc, item.source_url, t.openDvcqg);
           if (safeLink) {
@@ -535,6 +554,11 @@
           truncBanner.setAttribute('role', 'alert');
           container.appendChild(truncBanner);
         }
+        if (scanResult.entitiesTruncated) {
+          var entBanner = createTextNodeEl(doc, 'div', t.entitiesTruncatedWarning, 'alert alert-warn');
+          entBanner.setAttribute('role', 'alert');
+          container.appendChild(entBanner);
+        }
         var citations = (scanResult.entities && scanResult.entities.citations) || [];
         var uris = (scanResult.entities && scanResult.entities.canonicalUris) || [];
         if (citations.length === 0 && uris.length === 0) {
@@ -581,9 +605,10 @@
                   targetStatus.textContent = String(err && err.message ? err.message : err);
                 })
                 .verifyLegalCitation({
-                  claimText: citItem.raw,
+                  claimText: citItem.claimText || citItem.raw,
                   citedDocNumber: citItem.citedDocNumber,
                   citedArticle: citItem.citedArticle,
+                  articleUnresolved: Boolean(citItem.articleUnresolved),
                   lang: lang,
                 });
             })(card, statusEl, cit);
@@ -606,14 +631,31 @@
                     return;
                   }
                   var st = String(res.effectiveness_status || res.status || 'unknown');
-                  var bClass = st === 'effective' || st === 'valid' ? 'badge badge-low' : st === 'amended' ? 'badge badge-medium' : 'badge badge-high';
+                  var bClass =
+                    res.is_vbhn
+                      ? 'badge badge-medium'
+                      : st === 'effective' || st === 'valid'
+                      ? 'badge badge-low'
+                      : st === 'amended'
+                      ? 'badge badge-medium'
+                      : 'badge badge-high';
                   clearElement(targetStatus);
                   targetStatus.appendChild(createTextNodeEl(doc, 'span', st.toUpperCase(), bClass));
                   targetStatus.appendChild(createTextNodeEl(doc, 'span', 'as_of: ' + String(res.as_of_date || '')));
+                  var edges = res.data && Array.isArray(res.data.modifying_edges) ? res.data.modifying_edges : [];
+                  if (edges.length > 0) {
+                    targetCard.appendChild(
+                      createTextNodeEl(doc, 'div', 'Modifying instruments: ' + String(edges.length), 'muted')
+                    );
+                  }
                   if (res.vbhn_warning) {
                     var vw = createTextNodeEl(doc, 'div', res.vbhn_warning, 'alert alert-warn');
                     vw.setAttribute('role', 'alert');
                     targetCard.appendChild(vw);
+                  }
+                  var effWarnings = res.data && Array.isArray(res.data.warnings) ? res.data.warnings : [];
+                  if (effWarnings.length > 0) {
+                    targetCard.appendChild(createTextNodeEl(doc, 'div', effWarnings.join(' | '), 'alert alert-warn'));
                   }
                 })
                 .withFailureHandler(function (err) {
@@ -718,6 +760,8 @@
         });
         document.getElementById('input-pb-text').addEventListener('input', function () {
           state.selectionTruncatedPlaybook = false;
+          state.lastPlaybookEval = null;
+          document.getElementById('btn-insert-note').disabled = true;
         });
 
         function readSelectionInto(textareaId, resultsId, truncKey) {
@@ -765,13 +809,25 @@
 
         document.getElementById('btn-run-playbook').addEventListener('click', function () {
           var text = document.getElementById('input-pb-text').value;
+          state.lastPlaybookEval = null;
+          document.getElementById('btn-insert-note').disabled = true;
+          if (!text || !text.trim()) {
+            showPanelError('results-playbook', I18N[state.lang].emptyInputError);
+            return;
+          }
           google.script.run
             .withSuccessHandler(function (res) {
+              if (!res || res.ok === false) {
+                showPanelError('results-playbook', (res && res.message) || 'Error');
+                return;
+              }
               state.lastPlaybookEval = res;
               document.getElementById('btn-insert-note').disabled = false;
               renderPlaybookCards(document, document.getElementById('results-playbook'), res, state.lang);
             })
             .withFailureHandler(function (err) {
+              state.lastPlaybookEval = null;
+              document.getElementById('btn-insert-note').disabled = true;
               showPanelError('results-playbook', err);
             })
             .runPlaybookAudit(text, {

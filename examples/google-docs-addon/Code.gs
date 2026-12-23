@@ -347,6 +347,16 @@ function scanSelectedContract(inputText, options) {
   const opts = options && typeof options === 'object' ? options : {};
   const locale = opts.lang === 'en' ? 'en' : 'vi';
   const raw = typeof inputText === 'string' ? inputText : '';
+  if (!raw.trim()) {
+    return {
+      ok: false,
+      message:
+        locale === 'en'
+          ? 'Please select or paste contract text before scanning.'
+          : 'Vui lòng bôi đen hoặc dán nội dung hợp đồng trước khi quét.',
+      disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
+    };
+  }
   const truncated = raw.length > MAX_SCAN_TEXT_LENGTH || opts.inputTruncated === true;
   const bounded = raw.length > MAX_SCAN_TEXT_LENGTH ? raw.slice(0, MAX_SCAN_TEXT_LENGTH) : raw;
 
@@ -361,6 +371,7 @@ function scanSelectedContract(inputText, options) {
     ok: true,
     lang: locale,
     truncated: truncated,
+    entitiesTruncated: entities.entitiesTruncated,
     entities: entities,
     playbook: playbook,
     disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
@@ -369,13 +380,28 @@ function scanSelectedContract(inputText, options) {
 
 /**
  * Runs offline Corporate Legal Playbook evaluation without network calls.
+ * Rejects blank/whitespace-only input fail-closed.
  *
  * @param {string} text
- * @param {{ lang?: 'vi' | 'en', categories?: string[] }=} options
+ * @param {{ lang?: 'vi' | 'en', categories?: string[], inputTruncated?: boolean }=} options
  * @return {Object}
  */
 function runPlaybookAudit(text, options) {
-  return evaluateDocsPlaybook(text, options);
+  const opts = options && typeof options === 'object' ? options : {};
+  const locale = opts.lang === 'en' ? 'en' : 'vi';
+  if (typeof text !== 'string' || !text.trim()) {
+    return {
+      ok: false,
+      message:
+        locale === 'en'
+          ? 'Contract text cannot be empty for Playbook review.'
+          : 'Nội dung hợp đồng không được để trống khi chạy Playbook.',
+      disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
+    };
+  }
+  const evaluation = evaluateDocsPlaybook(text, opts);
+  evaluation.ok = true;
+  return evaluation;
 }
 
 /**
@@ -444,13 +470,15 @@ function verifyLegalCitation(params) {
       : [];
   const topWarnings = Array.isArray(data.warnings) ? data.warnings : [];
   const warnings = packWarnings.concat(topWarnings);
-  const classification = classifyCitationResult_(data, isVbhn);
+  const articleUnresolved = p.articleUnresolved === true;
+  const classification = classifyCitationResult_(data, isVbhn, articleUnresolved);
 
   return {
     ok: true,
     verdict: String(data.verdict || 'not_found'),
     citation_exists: data.citation_exists === true,
     effective_on_date: data.effective_on_date !== undefined ? data.effective_on_date : null,
+    article_unresolved: articleUnresolved,
     classification: classification,
     is_vbhn: isVbhn,
     vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : '',
@@ -467,9 +495,10 @@ function verifyLegalCitation(params) {
  *
  * @param {Object} payload
  * @param {boolean} isVbhn
+ * @param {boolean=} articleUnresolved
  * @return {{ severity: 'ok' | 'warn' | 'danger', label: string }}
  */
-function classifyCitationResult_(payload, isVbhn) {
+function classifyCitationResult_(payload, isVbhn, articleUnresolved) {
   if (!payload || typeof payload !== 'object') {
     return { severity: 'danger', label: 'INVALID' };
   }
@@ -494,6 +523,9 @@ function classifyCitationResult_(payload, isVbhn) {
   if (verdict === 'supported' && payload.effective_on_date === true) {
     if (isVbhn === true) {
       return { severity: 'warn', label: 'VBHN REFERENCE ONLY' };
+    }
+    if (articleUnresolved === true) {
+      return { severity: 'warn', label: 'ARTICLE UNRESOLVED' };
     }
     return { severity: 'ok', label: 'VERIFIED' };
   }
@@ -1186,31 +1218,131 @@ function normalizeProcedureCodeOrSlug_(rawCodeOrSlug) {
   return { ok: true, value: cleaned };
 }
 
+function isSentenceDelimiter_(text, idx) {
+  const ch = text[idx];
+  if (ch === '\n' || ch === ';' || ch === '!' || ch === '?') {
+    return true;
+  }
+  if (ch === '.') {
+    const prevIsDigit = idx > 0 && /\d/.test(text[idx - 1]);
+    const nextIsDigit = idx + 1 < text.length && /\d/.test(text[idx + 1]);
+    return !(prevIsDigit && nextIsDigit);
+  }
+  return false;
+}
+
+function extractEnclosingClause_(text, startIdx, endIdx, maxLen) {
+  const limit = maxLen || 4000;
+  let left = startIdx;
+  while (left > 0 && !isSentenceDelimiter_(text, left - 1)) {
+    left -= 1;
+  }
+  let right = endIdx;
+  while (right < text.length && !isSentenceDelimiter_(text, right)) {
+    right += 1;
+  }
+  if (right < text.length && /[.;!?]/.test(text[right])) {
+    right += 1;
+  }
+  const clause = text.slice(left, right).trim().replace(/\s+/g, ' ');
+  return clause.length <= limit ? clause : clause.slice(0, limit).trim();
+}
+
 /**
  * Extracts statutory citations, VBHN refs, canonical URIs, DVCQG procedure codes,
- * and HS codes from Vietnamese contract text.
+ * and HS codes from Vietnamese contract text with enclosing-clause claimText,
+ * trailing-article & article-list resolution, and entitiesTruncated guard.
  *
  * @param {string} text
- * @return {{ citations: Object[], canonicalUris: string[], procedureCodes: string[], hsCodes: string[] }}
+ * @return {{ citations: Object[], canonicalUris: string[], procedureCodes: string[], hsCodes: string[], entitiesTruncated: boolean }}
  */
 function extractContractEntities_(text) {
   const src = String(text || '');
   const citations = [];
   const seenCitations = {};
+  let entitiesTruncated = false;
 
-  const citationRe =
-    /(?:((?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)\s*(?:,|của)?\s*)?(?:(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Văn\s+bản\s+hợp\s+nhất)[^.;:\n()]{0,80}?\s+(?:số\s*)?)?(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24})|\d{1,5}\/VBHN-[A-ZĐ0-9-]{2,24})/gi;
+  const docNumRe =
+    /(?<!\d)(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])/gi;
+  const leadingInstrumentRe =
+    /(?:(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị|Văn\s+bản\s+hợp\s+nhất)[^.;:\n()]{0,80}?)\s*(?:số\s*:?\s*)?$/i;
+  const leadingArticleRe =
+    /((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)\s*(?:,|của)?\s*$/i;
+  const trailingArticleRe =
+    /^\s*(?:,|tại)?\s*((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)(?=\s*(?:[).,;:\n!?]|$))/i;
+  const multiArticleRe = /(?:,|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
+  const crossedInstrumentRe =
+    /\b(?:và|hoặc)\s+(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị)\b/i;
+
   let m;
-  while ((m = citationRe.exec(src)) !== null && citations.length < MAX_EXTRACTED_ITEMS) {
-    const citedDocNumber = m[2];
-    const citedArticle = m[1] ? m[1].trim() : '';
-    const key = (citedArticle + '|' + citedDocNumber).toLowerCase();
+  while ((m = docNumRe.exec(src)) !== null) {
+    const citedDocNumber = m[1];
+    const docStart = m.index;
+    const docEnd = m.index + m[0].length;
+    const beforeDoc = src.slice(Math.max(0, docStart - 160), docStart);
+    const afterDoc = src.slice(docEnd, Math.min(src.length, docEnd + 80));
+
+    let citedArticle = '';
+    let articleUnresolved = false;
+    let rawStart = docStart;
+    let rawEnd = docEnd;
+
+    // Locate instrument prefix immediately preceding docNumber (stopping if it crosses another instrument)
+    let prefixBeforeInstrument = beforeDoc;
+    const instrMatch = beforeDoc.match(leadingInstrumentRe);
+    if (instrMatch) {
+      const instrText = instrMatch[0];
+      if (!crossedInstrumentRe.test(instrText)) {
+        rawStart = docStart - instrText.length;
+        prefixBeforeInstrument = beforeDoc.slice(0, beforeDoc.length - instrText.length);
+      } else {
+        // Instrument text crossed "và <other instrument>" -> only keep the segment after the last "và/hoặc"
+        const parts = instrText.split(/\b(?:và|hoặc)\s+/i);
+        const lastPart = parts[parts.length - 1];
+        rawStart = docStart - lastPart.length;
+        prefixBeforeInstrument = '';
+      }
+    }
+
+    const leadArtMatch = prefixBeforeInstrument.match(leadingArticleRe);
+    if (leadArtMatch) {
+      const artText = leadArtMatch[1].trim();
+      rawStart -= leadArtMatch[0].length;
+      if (multiArticleRe.test(artText)) {
+        articleUnresolved = true;
+        citedArticle = '';
+      } else {
+        citedArticle = artText;
+      }
+    } else {
+      const trailArtMatch = afterDoc.match(trailingArticleRe);
+      if (trailArtMatch) {
+        const artText = trailArtMatch[1].trim();
+        rawEnd = docEnd + trailArtMatch[0].length;
+        if (multiArticleRe.test(artText)) {
+          articleUnresolved = true;
+          citedArticle = '';
+        } else {
+          citedArticle = artText;
+        }
+      }
+    }
+
+    const claimText = extractEnclosingClause_(src, rawStart, rawEnd, 4000);
+    const rawSpan = src.slice(rawStart, rawEnd).trim();
+    const key = (citedArticle + '|' + citedDocNumber + '|' + claimText).toLowerCase();
     if (!seenCitations[key]) {
+      if (citations.length >= MAX_EXTRACTED_ITEMS) {
+        entitiesTruncated = true;
+        continue;
+      }
       seenCitations[key] = true;
       citations.push({
-        raw: m[0].trim(),
+        raw: rawSpan,
+        claimText: claimText,
         citedDocNumber: citedDocNumber,
         citedArticle: citedArticle,
+        articleUnresolved: articleUnresolved,
         isVbhn: isConsolidatedVbhn_(citedDocNumber),
       });
     }
@@ -1219,9 +1351,13 @@ function extractContractEntities_(text) {
   const canonicalUris = [];
   const seenUris = {};
   const uriRe = /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
-  while ((m = uriRe.exec(src)) !== null && canonicalUris.length < MAX_EXTRACTED_ITEMS) {
+  while ((m = uriRe.exec(src)) !== null) {
     const u = m[1].toLowerCase();
     if (!seenUris[u] && isValidCanonicalUri_(u)) {
+      if (canonicalUris.length >= MAX_EXTRACTED_ITEMS) {
+        entitiesTruncated = true;
+        continue;
+      }
       seenUris[u] = true;
       canonicalUris.push(u);
     }
@@ -1230,8 +1366,12 @@ function extractContractEntities_(text) {
   const procedureCodes = [];
   const seenProcs = {};
   const procRe = /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
-  while ((m = procRe.exec(src)) !== null && procedureCodes.length < MAX_EXTRACTED_ITEMS) {
+  while ((m = procRe.exec(src)) !== null) {
     if (!seenProcs[m[1]]) {
+      if (procedureCodes.length >= MAX_EXTRACTED_ITEMS) {
+        entitiesTruncated = true;
+        continue;
+      }
       seenProcs[m[1]] = true;
       procedureCodes.push(m[1]);
     }
@@ -1240,9 +1380,13 @@ function extractContractEntities_(text) {
   const hsCodes = [];
   const seenHs = {};
   const hsRe = /(?:HS\s*(?:code)?\s*[:#-]?\s*|\b)(\d{4}\.\d{2}(?:\.\d{2})?)\b/gi;
-  while ((m = hsRe.exec(src)) !== null && hsCodes.length < MAX_EXTRACTED_ITEMS) {
+  while ((m = hsRe.exec(src)) !== null) {
     const norm = normalizeHsCodeInput_(m[1]);
     if (norm.ok && !seenHs[norm.value]) {
+      if (hsCodes.length >= MAX_EXTRACTED_ITEMS) {
+        entitiesTruncated = true;
+        continue;
+      }
       seenHs[norm.value] = true;
       hsCodes.push(norm.value);
     }
@@ -1253,6 +1397,7 @@ function extractContractEntities_(text) {
     canonicalUris: canonicalUris,
     procedureCodes: procedureCodes,
     hsCodes: hsCodes,
+    entitiesTruncated: entitiesTruncated,
   };
 }
 

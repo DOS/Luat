@@ -255,12 +255,38 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
       "Bên vi phạm phải chịu phạt vi phạm 9% giá trị phần nghĩa vụ.",
       "Mức phạt vi phạm bằng 20% giá trị hợp đồng.",
       "Bên B chịu phạt vi phạm 50% tổng giá trị.",
+      "Bên B bị phạt 20% giá trị hợp đồng nếu chậm giao hàng.",
       "Supplier shall pay a penalty of 12% of the contract value.",
     ]) {
       const r = sandbox.evaluateDocsPlaybook(sample, { lang: "vi" });
       assert.equal(r.summary.overallRisk, "HIGH", `Expected HIGH for: ${sample}`);
       assert.ok(r.findings.some((f) => f.ruleId === "commercial-penalty-exceeds-8-percent-cap"));
     }
+
+    // Compliant 8% penalty paired with 100% actual damages must NOT false-positive
+    const compliantPenalty = sandbox.evaluateDocsPlaybook(
+      "Phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm và bồi thường 100% thiệt hại thực tế.",
+      { lang: "vi" }
+    );
+    assert.equal(compliantPenalty.summary.overallRisk, "CLEAR");
+
+    // Negated safeguard phrases must NOT clear missing_safeguard rules (EN & VI)
+    const negatedEn = sandbox.evaluateDocsPlaybook(
+      "Receiving Party is not required to return or destroy Confidential Information.",
+      { lang: "en" }
+    );
+    assert.ok(negatedEn.findings.some((f) => f.ruleId === "nda-missing-return-destroy"));
+
+    const negatedVi = sandbox.evaluateDocsPlaybook(
+      "Bên Tiếp Nhận không có nghĩa vụ hoàn trả hoặc tiêu hủy thông tin mật khi chấm dứt.",
+      { lang: "vi" }
+    );
+    assert.ok(negatedVi.findings.some((f) => f.ruleId === "nda-missing-return-destroy"));
+
+    // Blank/whitespace input must be rejected fail-closed
+    assert.throws(() => sandbox.evaluateDocsPlaybook("   \n\t  ", { lang: "en" }));
+    const blankAudit = sandbox.runPlaybookAudit("   ", { lang: "en" });
+    assert.equal(blankAudit.ok, false);
 
     // Period after digit must end the sentence so sentence 2's cap cannot hide sentence 1's unlimited liability
     const splitTest = sandbox.evaluateDocsPlaybook(
@@ -361,6 +387,41 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
     const effReqBody = JSON.parse(fetchCalls[fetchCalls.length - 1].options.payload);
     assert.equal(effReqBody.doc_uri_or_node_uri, "vn/nd/2020/123-nd-cp");
     assert.match(effReqBody.as_of_date, /^\d{4}-\d{2}-\d{2}$/);
+
+    // Enclosing clause claimText, trailing articles, article-list unresolved, crossed instruments, and extra suffixes
+    const trailing = sandbox.extractContractEntities_(
+      "Quyền và nghĩa vụ theo Luật Doanh nghiệp số 59/2020/QH14, Điều 10."
+    );
+    assert.equal(trailing.citations.length, 1);
+    assert.equal(trailing.citations[0].citedDocNumber, "59/2020/QH14");
+    assert.equal(trailing.citations[0].citedArticle, "Điều 10");
+    assert.match(trailing.citations[0].claimText, /Quyền và nghĩa vụ theo Luật Doanh nghiệp/);
+
+    const multiArt = sandbox.extractContractEntities_(
+      "Áp dụng Điều 10 và Điều 11 Nghị định 123/2020/NĐ-CP."
+    );
+    assert.equal(multiArt.citations.length, 1);
+    assert.equal(multiArt.citations[0].articleUnresolved, true);
+    assert.equal(
+      sandbox.classifyCitationResult_(
+        { verdict: "supported", citation_exists: true, effective_on_date: true },
+        false,
+        true
+      ).label,
+      "ARTICLE UNRESOLVED"
+    );
+
+    const crossed = sandbox.extractContractEntities_(
+      "Theo Điều 5 Luật Thương mại và Nghị định 123/2020/NĐ-CP."
+    );
+    assert.equal(crossed.citations.length, 1);
+    assert.equal(crossed.citations[0].citedDocNumber, "123/2020/NĐ-CP");
+    assert.equal(crossed.citations[0].citedArticle, "");
+
+    const extraFormats = sandbox.extractContractEntities_(
+      "Căn cứ 1234/QĐ-TTg, 15/CT-TTg và 01/2020/UBTVQH14."
+    );
+    assert.equal(extraFormats.citations.length, 3);
 
     const badDate = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "2026-02-31", "en");
     assert.equal(badDate.ok, false);

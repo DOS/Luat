@@ -146,6 +146,13 @@ describe("Bilingual VI/EN Parity, Disclaimers & Safe DOM Rendering", () => {
             name: xssPayload,
             promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
             has_drift_alert: true,
+            drifted_bases: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                drift_severity: "amended",
+                drift_message: "Superseded in part",
+              },
+            ],
             source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
           },
           {
