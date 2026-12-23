@@ -1835,9 +1835,17 @@ const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36}$/i;
 
-const RATE_INTRODUCER_BEFORE_PCT_RE = /(?:\b(?:is|are|of|equal\s+to|la|bang)|:)\s*$/i;
+const RATE_INTRODUCER_BEFORE_PCT_RE =
+  /(?:\b(?:is|are|be|of|equal\s+to|not\s+exceed(?:ing)?|up\s+to|la|bang|toi\s+da|khong\s+(?:vuot\s+)?qua)|:)\s*$/i;
 
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}[.)]\s)/i;
+
+function detectListMarkerStyle(raw) {
+  if (/^[-•*+]\s/.test(raw)) return "bullet";
+  if (/^\(?[a-z0-9]{1,3}\)\s/i.test(raw)) return "paren";
+  if (/^[a-z0-9]{1,3}\.\s/i.test(raw)) return "dot";
+  return null;
+}
 
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
 
@@ -1969,13 +1977,26 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     }
   }
 
+const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
+  "no obligation",
+  "no duty",
+  "not liable",
+  "not be liable",
+  "neither party shall be liable",
+  "neither party is liable",
+  "khong co nghia vu",
+  "khong chiu trach nhiem",
+]);
+
   // Check same-subclause window for obligation disclaimers BEFORE splitting on `shall`/`phải`.
-  // Stop at commas, semicolons, periods, and coordinating/contrast conjunctions so an unrelated
-  // disclaimer for another clause or subject never suppresses a real risk trigger.
+  // Stop at commas, semicolons, periods, `nếu không` ("otherwise"), and coordinating/contrast conjunctions.
   if (checkDisclaimers) {
     const maxLookback = isSafeguard ? 90 : 52;
     const wideStart = Math.max(0, matchIdx - maxLookback);
-    const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx));
+    const wideFolded = foldVietnameseDiacritics(haystack.slice(wideStart, matchIdx)).replace(
+      /\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi,
+      ";"
+    );
     const wideSegment =
       wideFolded
         .split(
@@ -1987,6 +2008,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
       " "
     );
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
+      if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS.has(disclaimer)) {
+        continue;
+      }
       if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
         return true;
       }
@@ -1995,7 +2019,10 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
 
   const windowStart = Math.max(0, matchIdx - 36);
   const before = haystack.slice(windowStart, matchIdx);
-  const foldedBefore = foldVietnameseDiacritics(before);
+  const foldedBefore = foldVietnameseDiacritics(before).replace(
+    /\bneu\s+khong(?=\s+(?:phai|bi|chiu|se)\b|\s*$)/gi,
+    ";"
+  );
 
   if (isTopicTrigger) {
     const topicSeg = foldedBefore.split(/[,;:()]/).at(-1) ?? "";
@@ -2047,7 +2074,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
   let cleanedSegment = segment
     .replace(/\bwithout\s+(?:limitation|undue\s+delay|delay)\b/g, " ")
     .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
-    .replace(/\b(?:no|not)\s+(?:later|more)\s+than\b/g, " ")
+    .replace(/\b(?:no|not)\s+(?:later|more|less|fewer)\s+than\b/g, " ")
     .replace(
       /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|(?:vuot\s+)?qua)\b/g,
       " "
@@ -2265,6 +2292,7 @@ function scanBoundPercentages(
   let pendingAccruing = null;
   let carriedPenalty = inheritedPenalty;
   let hadPenaltyInClause = inheritedPenalty;
+  let isColonListInClause = false;
   for (const sub of subClauses) {
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
     const penaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics).filter(
@@ -2291,6 +2319,9 @@ function scanBoundPercentages(
       }
       carriedPenalty = true;
       hadPenaltyInClause = true;
+      if (sub.indexOf(":", penaltySpans[0][1]) !== -1) {
+        isColonListInClause = true;
+      }
     } else if (isCapContinuation || isTierContinuation) {
       carriedPenalty = true;
     } else if (nonPenaltySpans.length > 0 || NEW_OBLIGATION_SUB_RE.test(subFolded)) {
@@ -2299,6 +2330,7 @@ function scanBoundPercentages(
         pendingAccruing = null;
       }
       carriedPenalty = false;
+      isColonListInClause = false;
     }
     if (penaltySpans.length === 0 && !carriedPenalty) continue;
 
@@ -2444,9 +2476,9 @@ function scanBoundPercentages(
       }
       i += 1;
     }
-    // Clear carried penalty context once a percentage has been bound, so unrelated
-    // later sub-clauses (e.g. `, và đặt cọc 30%`) are never misread as penalties.
-    if (boundAnyPercentInSub) {
+    // Clear carried penalty context once a percentage has been bound, unless inside a
+    // colon-introduced schedule (`Mức phạt vi phạm: chậm giao hàng 5%, chậm thanh toán 20%`).
+    if (boundAnyPercentInSub && !isColonListInClause) {
       carriedPenalty = false;
     }
   }
@@ -2678,7 +2710,9 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     // Collect every triggering clause with its matched triggers
     const triggeringClauses = [];
     let listPenaltyLeadIn = false;
+    let listMarkerStyle = null;
     let openAccruing = null;
+    let prevClauseWasCompliantCap = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
@@ -2692,11 +2726,18 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       let allBoundPercentagesCompliant = false;
       if (rule.match.numeric_percent_above) {
         const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
+        const currentMarkerStyle = detectListMarkerStyle(clause.raw);
+        const matchesListStyle =
+          currentMarkerStyle !== null &&
+          (listMarkerStyle === null || currentMarkerStyle === listMarkerStyle);
         const isListContinuation =
           listPenaltyLeadIn &&
-          (LIST_ITEM_START_RE.test(clause.raw) ||
+          (matchesListStyle ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(";")) ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(":")));
+        if (isListContinuation && listMarkerStyle === null && currentMarkerStyle !== null) {
+          listMarkerStyle = currentMarkerStyle;
+        }
         const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
           inheritedPenalty: isListContinuation,
         });
@@ -2722,14 +2763,23 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           }
           openAccruing = null;
         }
-        if (pctScan.pendingAccruing) {
-          openAccruing = { clauseIdx: ci, rate: pctScan.pendingAccruing };
+        const effectivePendingAccruing =
+          pctScan.pendingAccruing && prevClauseWasCompliantCap ? null : pctScan.pendingAccruing;
+        if (effectivePendingAccruing) {
+          openAccruing = { clauseIdx: ci, rate: effectivePendingAccruing };
         }
         numericHits = pctScan.above;
         allBoundPercentagesCompliant =
           pctScan.above.length === 0 &&
+          (pctScan.atOrBelow.length > 0 || (Boolean(pctScan.pendingAccruing) && prevClauseWasCompliantCap)) &&
+          !effectivePendingAccruing;
+
+        prevClauseWasCompliantCap =
+          (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
+            CAP_CONTINUATION_RE.test(clause.folded)) &&
           pctScan.atOrBelow.length > 0 &&
-          !pctScan.pendingAccruing;
+          pctScan.above.length === 0 &&
+          !effectivePendingAccruing;
 
         // Track colon/semicolon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`)
         const hasPenaltyTermHere = ctxPhrases.some((p) =>
@@ -2737,8 +2787,10 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         );
         if (hasPenaltyTermHere && (clause.raw.endsWith(":") || clause.raw.endsWith(";"))) {
           listPenaltyLeadIn = true;
+          listMarkerStyle = null;
         } else if (!isListContinuation) {
           listPenaltyLeadIn = false;
+          listMarkerStyle = null;
         }
       }
       if (phraseHits.length > 0 || numericHits.length > 0) {

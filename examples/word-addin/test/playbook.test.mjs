@@ -327,6 +327,12 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "A penalty of 5% if under 7 days late or 20% if over 7 days.",
       "A penalty of twenty (20) percent of the contract value.",
       "A penalty of 20 per cent applies to late delivery.",
+      "The penalty where delivery is late shall be 20% of the contract value.",
+      "The penalty for late refund of the deposit shall be 20%.",
+      "Bên B phải giao hàng đúng hạn, nếu không phải chịu phạt vi phạm 20% giá trị hợp đồng.",
+      "Bên B phải giao hàng đúng hạn, nếu không bị phạt 20% giá trị hợp đồng.",
+      "Mức phạt vi phạm: chậm giao hàng 5%, chậm thanh toán 20%.",
+      "Penalties: late delivery 5%, late payment 20%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -384,6 +390,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt chậm giao hàng 0,05%/ngày, tổng số tiền phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
       "Phạt chậm giao hàng 0,05%/ngày, mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
       "Liquidated damages of 0.5% per day. The penalty shall not exceed 8%.",
+      "Tổng mức phạt không vượt quá 8% giá trị hợp đồng. Phạt chậm giao hàng 0,05%/ngày.",
+      "6. Mức phạt vi phạm:\n- Chậm giao hàng: 5%\n7. Revenue share is 30%.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -762,6 +770,22 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         presetPlaybook,
         { lang: "en", categories: ["saas"] }
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Subscription shall automatically renew unless either party gives not less than thirty (30) days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall have no obligation with respect to Confidential Information that is publicly available.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"),
       false
     );
     assert.equal(
