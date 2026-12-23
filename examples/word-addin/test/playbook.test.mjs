@@ -1089,7 +1089,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Processor processes personal data and shall notify Controller of any personal data breach within a period not exceeding 72 hours.",
       "Processor processes personal data and shall notify Controller of any personal data breach within a period not to exceed 72 hours.",
       "Processor processes personal data and shall notify Controller of any personal data breach within 12 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach in no longer than 24 hours.",
+      "Processor processes personal data and shall notify Controller of any personal data breach in no greater than 48 hours.",
       "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân trong vòng 36 giờ.",
+      "Bên xử lý dữ liệu cá nhân phải thông báo vi phạm dữ liệu cá nhân không trễ hơn 24 giờ.",
     ]) {
       assert.equal(
         evaluatePlaybook(breachClause, presetPlaybook, {
@@ -1100,6 +1103,42 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected compliant breach notification to pass: ${breachClause}`
       );
     }
+    // Over-cap penalty tiers using `đối với ... là` and `and of <N>%`
+    for (const tieredOverCap of [
+      "Mức phạt là 5% đối với vi phạm lần đầu và đối với vi phạm lần hai là 20%.",
+      "A penalty of 5% for the first breach and of 20% for any subsequent breach.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(tieredOverCap, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% tiered penalty trigger for: ${tieredOverCap}`
+      );
+    }
+    // Protective trailing exclusions (`are excluded`, `shall not apply`) and `chịu trách nhiệm <service verb>` must NOT fire unlimited liability,
+    // whereas `excluded from the liability cap` is a cap carve-out and MUST fire
+    for (const safeLiabilityClause of [
+      "To the maximum extent permitted by law, all indirect and consequential damages are excluded.",
+      "All indirect and consequential damages shall not apply under this Agreement.",
+      "Bên B chịu trách nhiệm cung cấp hỗ trợ kỹ thuật không giới hạn.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(safeLiabilityClause, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        false,
+        `Expected protective/service clause NOT to trigger saas-unlimited-liability: ${safeLiabilityClause}`
+      );
+    }
+    assert.ok(
+      evaluatePlaybook(
+        "All indirect and consequential damages are excluded from the liability cap.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

@@ -1960,7 +1960,7 @@ const CAP_CONTINUATION_RE =
   /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with(?:\s+a)?|subject\s+to(?:\s+a)?|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|cap\s+of|(?:(?:which\s+)?shall\s+)?(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
-  /^(?:(?:or|hoac|while|whereas|but|nhung)\s+)?(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:after|sau|qua)\s+\d+\s+[a-z]+\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+|(?:repeated|subsequent|further|material|continued|other)\s+[^,;:.]{1,40}\s+)?(?:(?:(?:which|that)\s+)?(?:(?:shall|will)\s+)?(?:increases?|rises?|escalates?|increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
+  /^(?:(?:or|hoac|while|whereas|but|nhung)\s+)?(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+|(?:after|sau|qua)\s+\d+\s+[a-z]+\s+|(?:neu|khi)\s+[^,;:.]{1,64}\bthi\s+|(?:doi\s+voi|cho|voi)\s+[^,;:.]{1,64}\s+(?:(?:la|bang|thi)\s+)?|(?:if|for|when|where)\s+[^,;:.]{1,64}\b(?:then\s+)?(?:(?:shall|will)\s+be\s+|is\s+|are\s+)?|(?:(?:shall|will)\s+be|is|are|la|bang|(?:an\s+)?additional|them)\s+|(?:repeated|subsequent|further|material|continued|other)\s+[^,;:.]{1,40}\s+)?(?:(?:(?:which|that)\s+)?(?:(?:shall|will)\s+)?(?:increases?|rises?|escalates?|increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+|of\s+|at\s+|(?:shall|will)\s+be\s+|is\s+|are\s+|la\s+|bang\s+|(?:an\s+)?additional\s+|them\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,64}$/i;
 
@@ -2335,6 +2335,25 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     }
   }
 
+  // Forward exclusion check for liability risk phrases (e.g. `all indirect and consequential damages are excluded` / `shall not apply`),
+  // while keeping cap carve-outs (`excluded from the liability cap`) as live risk triggers.
+  if (!isSafeguard && allowLiabilityListCarry && matchLen > 0) {
+    const afterStart = matchIdx + matchLen;
+    const afterFolded = foldVietnameseDiacritics(
+      haystack.slice(afterStart, Math.min(haystack.length, afterStart + 64))
+    );
+    const afterSegment =
+      afterFolded
+        .split(/(?:[,;.]|\b(?:and|but|or|that|which|va|nhung|hoac|ma)\b)/i)[0] ?? "";
+    if (
+      /^\s*(?:(?:is|are|shall\s+be|will\s+be)\s+(?:hereby\s+|expressly\s+)?(?:excluded|disclaimed|waived)\b(?!\s+from\s+(?:the\s+|any\s+|this\s+)?(?:liability\s+)?(?:cap|limit(?:ation)?|ceiling)\b)|(?:shall|will|does|do)\s+not\s+apply\b|(?:duoc\s+)?loai\s+tru\b(?!\s+khoi\s+(?:gioi\s+han|muc\s+tran)\b)|khong\s+(?:duoc\s+)?ap\s+dung\b)/i.test(
+        afterSegment
+      )
+    ) {
+      return true;
+    }
+  }
+
 const DIRECT_WAIVER_DISCLAIMERS = new Set([
   "not required",
   "not be required",
@@ -2384,7 +2403,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
         )
         .at(-1) ?? "";
     const cleanedWide = wideSegment.replace(
-      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/gi,
+      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more|longer|greater)\s+than|(?:to\s+)?exceed(?:ing)?)\b/gi,
       " "
     );
     const afterPenaltySubClause =
@@ -2630,13 +2649,13 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     .replace(/\b(?:but\s+)?not\s+limited\s+to\b/g, " ")
     .replace(/\b(?:not\s+to\s+renew|khong\s+gia\s+han)\b/g, " ")
     .replace(
-      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more)\s+than|(?:to\s+)?exceed(?:ing)?)\b/g,
+      /\b(?:in\s+no\s+event|under\s+no\s+circumstances)\s+(?:(?:later|more|longer|greater)\s+than|(?:to\s+)?exceed(?:ing)?)\b/g,
       " "
     )
     .replace(/\bnot\s+(?:to\s+)?exceed(?:ing)?\b/g, " ")
-    .replace(/\b(?:no|not)\s+(?:later|more|less|fewer)\s+than\b/g, " ")
+    .replace(/\b(?:no|not)\s+(?:later|more|longer|greater|less|fewer)\s+than\b/g, " ")
     .replace(
-      /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|muon\s+hon|duoi|it\s+hon|(?:vuot\s+)?qua)\b/g,
+      /\bkhong\s+(?:gioi\s+han\s+(?:o|boi)|cham\s+(?:tre|hon)|tre\s+hon|muon\s+hon|duoi|it\s+hon|(?:vuot\s+)?qua)\b/g,
       " "
     );
   if (allowExclusionSafeguard) {
@@ -3589,15 +3608,18 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         ) {
           return null;
         }
+        const isNonLiabilityDuty = (text) =>
+          /\bco\s+trach\s+nhiem\s+(?!boi\s+thuong\b|chiu\b|thanh\s+toan\b)[a-z]+/i.test(text) ||
+          /\bchiu\s+trach\s+nhiem\s+(?:cung\s+cap|ho\s+tro|bao\s+tri|thuc\s+hien|van\s+hanh|bao\s+mat)\b/i.test(
+            text
+          );
         if (hits[0] === "trách nhiệm") {
           let subjIdx = hitIndices[0];
           const isDutyAt = (idx) => {
             const around = foldVietnameseDiacritics(
               scope.normalized.slice(Math.max(0, idx - 8), Math.min(scope.normalized.length, idx + 32))
             );
-            return /\bco\s+trach\s+nhiem\s+(?!boi\s+thuong\b|chiu\b|thanh\s+toan\b)[a-z]+/i.test(
-              around
-            );
+            return isNonLiabilityDuty(around);
           };
           while (subjIdx !== -1 && isDutyAt(subjIdx)) {
             const nextRel = findWordBoundedPhraseIndex(
@@ -3614,11 +3636,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         const aroundFirstFolded = foldVietnameseDiacritics(
           scope.normalized.slice(Math.max(0, hitIndices[0] - 8), Math.min(scope.normalized.length, hitIndices[0] + 32))
         );
-        if (
-          /\bco\s+trach\s+nhiem\s+(?!boi\s+thuong\b|chiu\b|thanh\s+toan\b)[a-z]+/i.test(
-            aroundFirstFolded
-          )
-        ) {
+        if (isNonLiabilityDuty(aroundFirstFolded)) {
           return null;
         }
         if (hits[1] === "không giới hạn") {
