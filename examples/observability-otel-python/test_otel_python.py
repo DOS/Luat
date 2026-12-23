@@ -149,12 +149,14 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                 )
                 return
             if self.path.startswith("/v1/law/templates"):
+                # Authentic TemplateItem shape includes nullable procedure_code (must NOT trigger procedure drift_alert)
                 self._send_json(
                     200,
                     {
                         "items": [
                             {
                                 "id": "curated:hdld-01",
+                                "procedure_code": None,
                                 "source_type": "curated_contract",
                                 "effectiveness_status": "valid",
                                 "file_type": "docx",
@@ -947,19 +949,21 @@ class TestOtelPythonStarter(unittest.TestCase):
         ]:
             self.assertEqual(_infer_operation(method, path, "rest"), expected)
 
-        # 2. Execute HS tariff, TTHC procedure, and Template calls
-        self.wrapper.get_hs_code_detail(code="09011110", regime="EVFTA", as_of="2026-07-01")
+        # 2. Execute HS tariff (including dotted code & search), TTHC procedure, and Template calls
+        self.wrapper.get_hs_code_detail(code="0901.11.10", regime="EVFTA", as_of="2026-07-01")
         self.wrapper.calculate_hs_tariff(
             hs_code="09011110", cif_value=250_000_000, currency="VND", regime="EVFTA"
         )
         self.wrapper.get_procedure(code_or_slug="1.001234", as_of_date="2026-07-01")
         self.wrapper.get_template_by_id(template_id="proc:12345", as_of_date="2026-07-01")
+        self.wrapper.list_templates(q="hop dong")
+        self.wrapper.search_hs_codes(q="ca phe", level=8, regime="EVFTA")
         self.wrapper.call_mcp_tool("get_hs_tariff", {"hs_code": "09011110", "regime": "EVFTA"})
         self.wrapper.call_mcp_tool("get_procedure", {"code_or_slug": "1.001234"})
         self.wrapper.call_mcp_tool("get_template", {"id": "proc:12345"})
 
         snap = self.wrapper.metrics.snapshot()
-        self.assertEqual(snap.calls, 7)
+        self.assertEqual(snap.calls, 9)
         self.assertEqual(snap.procedure_drift_alerts, 1)
 
         self.wrapper.flush()
@@ -991,6 +995,15 @@ class TestOtelPythonStarter(unittest.TestCase):
         self.assertEqual(tmpl_attrs["dos.law.template.source_type"], "procedure_attachment")
         self.assertEqual(tmpl_attrs["dos.law.template.effectiveness_status"], "valid")
         self.assertEqual(tmpl_attrs["dos.law.template.file_type"], "docx")
+
+        # Span 4: list_templates with procedure_code: null must NOT emit dos.law.procedure.drift_alert
+        tmpl_list_attrs = _otlp_attrs_to_dict(exported_spans[4])
+        self.assertNotIn("dos.law.procedure.drift_alert", tmpl_list_attrs)
+
+        # Span 5: search_hs_codes preserves validated request regime & level
+        hs_search_attrs = _otlp_attrs_to_dict(exported_spans[5])
+        self.assertEqual(hs_search_attrs["dos.law.hs.regime"], "EVFTA")
+        self.assertEqual(hs_search_attrs["dos.law.hs.level"], 8)
 
         # Verify OTLP metrics include dos.law.procedure.drift_alerts
         metrics_list = (

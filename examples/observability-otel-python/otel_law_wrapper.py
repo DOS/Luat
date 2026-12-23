@@ -841,6 +841,8 @@ def _extract_semantic_signals(
     *,
     fallback_doc_uri: str | None = None,
     requested_regime: str | None = None,
+    requested_level: int | None = None,
+    operation: str | None = None,
 ) -> tuple[dict[str, Any], bool, bool]:
     """Extract standard ``dos.law.*`` attributes and SLO flags from a response dict.
 
@@ -948,6 +950,13 @@ def _extract_semantic_signals(
             attrs["dos.law.hs.level"] = raw_hs_level
         elif hs_code is not None and len(hs_code) in _ALLOWED_HS_LEVELS:
             attrs["dos.law.hs.level"] = len(hs_code)
+        elif (
+            isinstance(requested_level, int)
+            and not isinstance(requested_level, bool)
+            and requested_level in _ALLOWED_HS_LEVELS
+            and operation in ("search_hs_codes", "searchHsCodes", "get_hs_code_detail", "get_hs_tariff")
+        ):
+            attrs["dos.law.hs.level"] = requested_level
 
         req_regime = (
             requested_regime.strip().upper()
@@ -958,7 +967,11 @@ def _extract_semantic_signals(
         hs_regime: str | None = None
         if isinstance(raw_regime, str) and raw_regime.strip().upper() in _ALLOWED_HS_REGIMES:
             hs_regime = raw_regime.strip().upper()
-        elif req_regime is not None and (hs_code is not None or "rates" in payload):
+        elif req_regime is not None and (
+            hs_code is not None
+            or "rates" in payload
+            or operation in ("search_hs_codes", "searchHsCodes", "get_hs_code_detail", "get_hs_tariff")
+        ):
             hs_regime = req_regime
 
         raw_co_form = payload.get("co_form")
@@ -980,7 +993,7 @@ def _extract_semantic_signals(
                     ):
                         chosen_rate = entry
                         break
-            if chosen_rate is None:
+            else:
                 for entry in rates:
                     if isinstance(entry, Mapping):
                         chosen_rate = entry
@@ -1018,7 +1031,8 @@ def _extract_semantic_signals(
         if isinstance(payload.get("has_drift_alert"), bool):
             attrs["dos.law.procedure.drift_alert"] = payload["has_drift_alert"]
         elif isinstance(payload.get("items"), list) and any(
-            isinstance(item, Mapping) and "procedure_code" in item for item in payload["items"]
+            isinstance(item, Mapping) and isinstance(item.get("has_drift_alert"), bool)
+            for item in payload["items"]
         ):
             attrs["dos.law.procedure.drift_alert"] = any(
                 isinstance(item, Mapping) and item.get("has_drift_alert") is True
@@ -1250,12 +1264,20 @@ class OtelDosLawWrapper:
             )
 
             req_regime = None
-            if isinstance(query, Mapping) and isinstance(query.get("regime"), str):
-                req_regime = query["regime"]
+            req_level = None
+            if isinstance(query, Mapping):
+                if isinstance(query.get("regime"), str):
+                    req_regime = query["regime"]
+                if isinstance(query.get("level"), int) and not isinstance(query.get("level"), bool):
+                    req_level = query["level"]
             elif isinstance(body, Mapping) and isinstance(body.get("regime"), str):
                 req_regime = body["regime"]
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
-                parsed, fallback_doc_uri=doc_uri, requested_regime=req_regime
+                parsed,
+                fallback_doc_uri=doc_uri,
+                requested_regime=req_regime,
+                requested_level=req_level,
+                operation=operation,
             )
             attrs.update(sem_attrs)
 
@@ -1406,8 +1428,19 @@ class OtelDosLawWrapper:
                 if isinstance(arguments, Mapping) and isinstance(arguments.get("regime"), str)
                 else None
             )
+            mcp_req_level = (
+                arguments.get("level")
+                if isinstance(arguments, Mapping)
+                and isinstance(arguments.get("level"), int)
+                and not isinstance(arguments.get("level"), bool)
+                else None
+            )
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
-                tool_result, fallback_doc_uri=inferred_doc_uri, requested_regime=mcp_req_regime
+                tool_result,
+                fallback_doc_uri=inferred_doc_uri,
+                requested_regime=mcp_req_regime,
+                requested_level=mcp_req_level,
+                operation=tool_name,
             )
             attrs.update(sem_attrs)
             if is_tool_error:
@@ -1681,7 +1714,7 @@ class OtelDosLawWrapper:
         as_of: str | None = None,
         parent_traceparent: str | None = None,
     ) -> Any:
-        cleaned_code = code.strip()
+        cleaned_code = code.strip().replace(".", "")
         if not _HS_CODE_RE.match(cleaned_code):
             raise ValueError("code must be a 2, 4, 6, or 8-digit HS code.")
         return self.request_rest(

@@ -85,6 +85,13 @@ const PROCEDURE_DRIFT_SEVERITY_RANK = {
   partially_repealed: 3,
   expired: 4,
 };
+const HS_OPERATIONS = new Set([
+  "searchHsCodes",
+  "getHsCodeDetail",
+  "calculateHsTariff",
+  "search_hs_codes",
+  "get_hs_tariff",
+]);
 const PROCEDURE_OPERATIONS = new Set([
   "searchProcedures",
   "getProcedure",
@@ -536,7 +543,8 @@ export function extractLawSemantics({
     typeof responseBody?.regime === "string" &&
     ALLOWED_HS_REGIMES.has(responseBody.regime.trim().toUpperCase())
       ? responseBody.regime.trim().toUpperCase()
-      : reqHsRegime && (hsCode !== undefined || Array.isArray(responseBody?.rates))
+      : reqHsRegime &&
+          (hsCode !== undefined || Array.isArray(responseBody?.rates) || HS_OPERATIONS.has(operation))
         ? reqHsRegime
         : undefined;
   let hsCoForm =
@@ -544,14 +552,11 @@ export function extractLawSemantics({
       ? responseBody.co_form.trim()
       : undefined;
   if (Array.isArray(responseBody?.rates) && responseBody.rates.length > 0) {
-    let chosenRate = hsRegime
+    const chosenRate = hsRegime
       ? responseBody.rates.find(
           (r) => typeof r?.regime === "string" && r.regime.trim().toUpperCase() === hsRegime
         )
-      : undefined;
-    if (!chosenRate) {
-      chosenRate = responseBody.rates.find((r) => r && typeof r === "object");
-    }
+      : responseBody.rates.find((r) => r && typeof r === "object");
     if (chosenRate) {
       if (
         !hsRegime &&
@@ -588,7 +593,7 @@ export function extractLawSemantics({
     typeof responseBody?.is_full_process === "boolean" ? responseBody.is_full_process : undefined;
   const isProcedureList =
     Array.isArray(responseBody?.items) &&
-    responseBody.items.some((it) => it && typeof it === "object" && "procedure_code" in it);
+    responseBody.items.some((it) => it && typeof it === "object" && typeof it.has_drift_alert === "boolean");
   const procedureDriftAlert =
     responseBody?.has_drift_alert === true ||
     (isProcedureList && responseBody.items.some((it) => it?.has_drift_alert === true));

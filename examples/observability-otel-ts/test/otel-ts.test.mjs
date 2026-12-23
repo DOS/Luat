@@ -233,6 +233,22 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/templates") {
+        // Authentic TemplateItem shape includes nullable procedure_code (must NOT count as procedure call)
+        return sendJson(200, {
+          items: [
+            {
+              id: "curated:hdld-01",
+              procedure_code: null,
+              source_type: "curated_contract",
+              effectiveness_status: "valid",
+              file_type: "docx",
+            },
+          ],
+          total: 1,
+        });
+      }
+
       if (req.method === "GET" && url.pathname === "/v1/law/templates/proc%3A12345") {
         return sendJson(200, {
           id: "proc:12345",
@@ -696,9 +712,10 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     });
     await client.getProcedure("1.001234", { as_of_date: "2026-07-01" });
     await client.getTemplateById("proc:12345", { as_of_date: "2026-07-01" });
+    await client.listTemplates({ q: "hop dong" });
 
     const flushRes = await client.flush();
-    assert.equal(flushRes.traces.exported, 4);
+    assert.equal(flushRes.traces.exported, 5);
     assert.equal(flushRes.metrics.exported, true);
 
     const traceBatch = otlpTraceBatches[otlpTraceBatches.length - 1];
@@ -726,6 +743,10 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     assert.equal(tmplAttrs["dos.law.template.source_type"], "curated_contract");
     assert.equal(tmplAttrs["dos.law.template.effectiveness_status"], "valid");
     assert.equal(tmplAttrs["dos.law.template.file_type"], "docx");
+
+    // Span 4: listTemplates (with procedure_code: null) must NOT emit dos.law.procedure.drift_alert
+    const tmplListAttrs = attrMap(spans[4]);
+    assert.equal("dos.law.procedure.drift_alert" in tmplListAttrs, false);
 
     const snap = client.getMetricsSnapshot();
     assert.equal(snap.procedureCallCount, 1);
