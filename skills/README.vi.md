@@ -2,9 +2,9 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng xoay quanh **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26` và [`@dos.ai/law@0.36.0`](../sdks/typescript/README.md)) giúp AI Agent tra cứu pháp luật Việt Nam theo thời điểm, tra cứu Mã HS & Biểu thuế XNK – FTA, tra cứu Án lệ TANDTC, xác minh Biểu mẫu pháp lý chính thức, kiểm chứng trích dẫn chống bịa đặt, rà soát hợp đồng, kiểm tra hạn nộp thuế/hóa đơn điện tử, kiểm tra rủi ro hóa đơn & MST nhà cung cấp, đánh giá tác động quy định, kiểm tra lao động/BHXH và theo dõi tuân thủ doanh nghiệp.
+Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng xoay quanh **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26` và [`@dos.ai/law@0.37.0`](../sdks/typescript/README.md)) giúp AI Agent tra cứu pháp luật Việt Nam theo thời điểm, tra cứu Thủ tục hành chính (*TTHC — 7.145 thủ tục DVCQG*), tra cứu Mã HS & Biểu thuế XNK – FTA, tra cứu Án lệ TANDTC, xác minh Biểu mẫu pháp lý chính thức, kiểm chứng trích dẫn chống bịa đặt, rà soát hợp đồng, kiểm tra hạn nộp thuế/hóa đơn điện tử, kiểm tra rủi ro hóa đơn & MST nhà cung cấp, đánh giá tác động quy định, kiểm tra lao động/BHXH và theo dõi tuân thủ doanh nghiệp.
 
-## Danh sách 11 kỹ năng đi kèm
+## Danh sách 12 kỹ năng đi kèm
 
 | Kỹ năng | Thư mục | Công cụ MCP sử dụng | Quy trình chính |
 |---|---|---|---|
@@ -19,12 +19,13 @@ Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng x
 | **`vn-precedent-research`** | [`vn-precedent-research/SKILL.md`](./vn-precedent-research/SKILL.md) | `search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, `verify_citation` | Tra cứu Án lệ chính thức của Tòa án nhân dân tối cao (*Án lệ TANDTC*), bắt buộc nêu rõ `status` (`active`/`superseded`/`revoked`), nguồn `https://anle.toaan.gov.vn/` và kiểm chứng `legal_bases` bằng `verify_citation` + `version_id` |
 | **`vn-legal-templates`** | [`vn-legal-templates/SKILL.md`](./vn-legal-templates/SKILL.md) | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation` | Tra cứu và xác minh Biểu mẫu pháp lý chính thức (*Biểu mẫu pháp lý*) bắt buộc kiểm tra `effectiveness_status` theo `as_of_date`, chỉ chấp nhận link tải `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn` và kiểm chứng `legal_bases` bằng `verify_citation` + `version_id` |
 | **`vn-hs-tariff`** | [`vn-hs-tariff/SKILL.md`](./vn-hs-tariff/SKILL.md) | `search_hs_codes`, `get_hs_tariff`, `check_effectiveness`, `verify_citation` | Tra cứu Mã HS Việt Nam (2/4/6/8 chữ số) & 21 biểu thuế XNK – 16 FTA (MFN/VAT/SCT + ATIGA, EVFTA, CPTPP, RCEP, UKVFTA, ACFTA, AKFTA...), nhắc mẫu C/O, ước tính thuế qua `POST /hs-codes/calculate`, bắt buộc mốc ngày `as_of` & kiểm chứng Nghị định gốc |
+| **`vn-admin-procedures`** | [`vn-admin-procedures/SKILL.md`](./vn-admin-procedures/SKILL.md) | `search_procedures`, `get_procedure`, `check_effectiveness`, `verify_citation` | Tra cứu Thủ tục hành chính Việt Nam (*TTHC — 7.145 thủ tục DVCQG*), thành phần hồ sơ, lệ phí, thời hạn giải quyết, nguồn `https://dichvucong.gov.vn/` và cảnh báo độ trễ căn cứ pháp lý (*legal-basis drift alert*) theo `as_of_date` |
 
 ---
 
 ## Cài đặt nhanh (`npx skills`)
 
-Cài trực tiếp cả 11 kỹ năng từ `DOS/Luat`:
+Cài trực tiếp cả 12 kỹ năng từ `DOS/Luat`:
 
 ```bash
 # Xem danh sách kỹ năng trong DOS/Luat
@@ -32,14 +33,14 @@ npx skills add DOS/Luat --list
 
 # Cài đặt tương tác hoặc chọn đích danh từng kỹ năng
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff --skill vn-admin-procedures
 ```
 
 ---
 
 ## Điều kiện tiên quyết: Kết nối MCP Server DOS Legal
 
-Các kỹ năng này điều hướng AI Agent gọi đúng **20 công cụ chuẩn** tại `https://api.dos.ai/mcp/law` (xem [`../mcp/README.md`](../mcp/README.md) và [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+Các kỹ năng này điều hướng AI Agent gọi đúng **22 công cụ chuẩn** tại `https://api.dos.ai/mcp/law` (xem [`../mcp/README.md`](../mcp/README.md) và [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
 
 - **Endpoint MCP thống nhất:** `https://api.dos.ai/mcp/law` (`Authorization: Bearer ${DOS_API_KEY}`, tạo key tại [`https://app.dos.ai`](https://app.dos.ai))
 - **Tên trên Official MCP Registry:** `ai.dos/law` (manifest tại [`../server.json`](../server.json))
@@ -49,7 +50,7 @@ Các kỹ năng này điều hướng AI Agent gọi đúng **20 công cụ chu�
 
 ## Cài đặt thủ công theo từng AI Client
 
-Sao chép các thư mục kỹ năng (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`) vào thư mục skills của từng công cụ, kèm cấu hình MCP tương ứng trong [`../mcp/configs/`](../mcp/configs/):
+Sao chép các thư mục kỹ năng (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`, `vn-admin-procedures/`) vào thư mục skills của từng công cụ, kèm cấu hình MCP tương ứng trong [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Phạm vi dự án:** `.claude/skills/<skill-name>/SKILL.md`

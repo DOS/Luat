@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "display_name": "DOS Legal Core (Luat.app)",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",
@@ -41,7 +41,7 @@
     "tenant_isolation": "Tenant identity is bound strictly server-side from the authenticated credential; never pass client-supplied tenant organization IDs in tool arguments."
   },
   "tools": {
-    "count": 20,
+    "count": 22,
     "manifest_url": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
     "all": [
       "search_laws",
@@ -63,7 +63,9 @@
       "check_business_risk",
       "check_invoice_vendor_risk",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "read_only": [
       "search_laws",
@@ -84,7 +86,9 @@
       "check_business_risk",
       "check_invoice_vendor_risk",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "write_requires_confirmation": [
       "subscribe_changes"

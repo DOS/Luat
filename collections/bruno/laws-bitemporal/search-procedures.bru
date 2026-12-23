@@ -1,0 +1,38 @@
+meta {
+  name: Search Administrative Procedures (TTHC)
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{base_url}}/procedures
+  body: none
+  auth: bearer
+}
+
+params:query {
+  q: đăng ký doanh nghiệp
+  ~level: province
+  ~agency_code: G12
+  ~category: Đăng ký doanh nghiệp
+  ~full_process: true
+  page: 1
+  page_size: 20
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG
+
+  Search Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).
+
+  Operation ID: searchProcedures
+  Access: Free & Paid tiers
+}

@@ -555,6 +555,46 @@ function buildMockToolFixture(
         rates: [],
         as_of: typeof args["as_of"] === "string" ? args["as_of"] : "2026-12-21",
       };
+    case "search_procedures":
+      return {
+        items: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            dvcqg_id: "1000123",
+            procedure_code: "1.000123",
+            slug: "dang-ky-thanh-lap-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            formality_type: "TTHC",
+            state: "active",
+            is_full_process: true,
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            has_drift_alert: false,
+          },
+        ],
+        pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        filters: {
+          q: typeof args["q"] === "string" ? args["q"] : null,
+          level: typeof args["level"] === "string" ? args["level"] : null,
+          agency_code: typeof args["agency_code"] === "string" ? args["agency_code"] : null,
+          category: typeof args["category"] === "string" ? args["category"] : null,
+          full_process: typeof args["full_process"] === "boolean" ? args["full_process"] : null,
+        },
+      };
+    case "get_procedure":
+      return {
+        id: "11111111-1111-4111-8111-111111111111",
+        dvcqg_id: "1000123",
+        procedure_code:
+          typeof args["code_or_slug"] === "string" ? args["code_or_slug"] : "1.000123",
+        slug: "dang-ky-thanh-lap-doanh-nghiep",
+        name: "Đăng ký thành lập doanh nghiệp",
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+        as_of_date:
+          typeof args["as_of_date"] === "string" ? args["as_of_date"] : "2026-12-23",
+        has_drift_alert: false,
+        legal_bases: [],
+        attachments: [],
+      };
   }
 }
 
@@ -680,7 +720,7 @@ export async function startMockMcpServer(): Promise<MockMcpServerHandle> {
             capabilities: { tools: {} },
             serverInfo: {
               name: "dos-law-mcp-mock",
-              version: "0.36.0",
+              version: "0.37.0",
             },
           },
         },

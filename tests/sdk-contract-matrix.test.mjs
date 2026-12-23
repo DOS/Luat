@@ -157,7 +157,7 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
       readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8")
     ).tools.length;
     assert.ok(expectedMcpToolCount > 0);
-    assert.equal(report.summary.canonicalRestEndpoints, 15);
+    assert.equal(report.summary.canonicalRestEndpoints, 16);
     assert.equal(report.summary.canonicalMcpTools, expectedMcpToolCount);
 
     const ids = report.sdks.map((s) => s.id);
@@ -165,7 +165,7 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
 
     for (const sdk of report.sdks) {
       assert.equal(sdk.ok, true, `${sdk.id} failed: ${sdk.failures.join("; ")}`);
-      assert.equal(sdk.checks.rest.covered, 15);
+      assert.equal(sdk.checks.rest.covered, 16);
       assert.equal(sdk.checks.mcp.covered, expectedMcpToolCount);
       assert.equal(sdk.checks.catalog.ok, true);
       assert.equal(sdk.checks.vbhn.ok, true);
@@ -201,8 +201,8 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
 
       const summaryContent = readFileSync(summaryFile, "utf8");
       assert.match(summaryContent, /## DOS\/Luat 7-SDK & 7-CLI E2E Contract Matrix \(PASS\)/);
-      assert.match(summaryContent, /\| TypeScript \(`typescript`\) \| 15\/15 \(PASS\)/);
-      assert.match(summaryContent, /\| Rust \(`rust`\) \| 15\/15 \(PASS\)/);
+      assert.match(summaryContent, /\| TypeScript \(`typescript`\) \| 16\/16 \(PASS\)/);
+      assert.match(summaryContent, /\| Rust \(`rust`\) \| 16\/16 \(PASS\)/);
 
       const mdRes = runCli(["--check", "--markdown"]);
       assert.equal(mdRes.status, 0, `stderr: ${mdRes.stderr}`);

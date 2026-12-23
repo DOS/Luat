@@ -1,0 +1,36 @@
+meta {
+  name: Get Administrative Procedure Detail (TTHC)
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{base_url}}/procedures/:codeOrSlug
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~as_of_date: 2026-01-01
+}
+
+params:path {
+  codeOrSlug: 1.000123
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts
+
+  Retrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).
+
+  Operation ID: getProcedure
+  Access: Free & Paid tiers
+}

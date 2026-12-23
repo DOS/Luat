@@ -68,7 +68,7 @@ EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 TERMINATION_SIGNALS: frozenset[str] = frozenset({"APPROVE", "HOLD", "REFUSE"})
 MUTATING_TOOLS: frozenset[str] = frozenset({"subscribe_changes"})
 
-# Role tool assignments whose union covers all 20 canonical DOS Law MCP tools.
+# Role tool assignments whose union covers all 22 canonical DOS Law MCP tools.
 RESEARCHER_TOOLS: tuple[LawToolName, ...] = (
     "search_laws",
     "get_article",
@@ -81,6 +81,8 @@ RESEARCHER_TOOLS: tuple[LawToolName, ...] = (
     "get_precedent",
     "search_hs_codes",
     "get_hs_tariff",
+    "search_procedures",
+    "get_procedure",
 )
 CITATION_VERIFIER_TOOLS: tuple[LawToolName, ...] = (
     "verify_citation",

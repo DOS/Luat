@@ -19,9 +19,9 @@ export const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 export const CANONICAL_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const CANONICAL_MCP_URL = "https://api.dos.ai/mcp/law";
-export const EXPECTED_REST_PATH_COUNT = 32;
-export const EXPECTED_REST_OP_COUNT = 35;
-export const EXPECTED_MCP_TOOL_COUNT = 20;
+export const EXPECTED_REST_PATH_COUNT = 34;
+export const EXPECTED_REST_OP_COUNT = 37;
+export const EXPECTED_MCP_TOOL_COUNT = 22;
 export const EXPECTED_CATALOG_Q_MAX_LENGTH = 160;
 export const EXPECTED_LAW_ERROR_CODE_COUNT = 13;
 export const EXPECTED_PROVINCE_CODE_COUNT = 64;

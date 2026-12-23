@@ -124,7 +124,7 @@ https://luat.app/privacy
 
 ## Pre-Publish Review Checklist
 
-- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.36.0`).
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.37.0`).
 - [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
 - [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
 - [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
@@ -136,7 +136,7 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.36.0 | 2026-12-20 | Synchronized Wave `v0.36.0` ecosystem version parity alongside `GET /catalog` `q` search & `degraded` flag release (`DOS/DOS.AI#11405`). | Draft |
+| 0.37.0 | 2026-12-20 | Synchronized Wave `v0.37.0` ecosystem version parity alongside `GET /catalog` `q` search & `degraded` flag release (`DOS/DOS.AI#11405`). | Draft |
 | 0.24.0 | 2026-12-20 | Synchronized Wave `v0.24.0` ecosystem version parity alongside Chat Bot & Spreadsheet `/bieumau` + `/hopdong` release. | Draft |
 | 0.23.0 | 2026-12-20 | Initial Chrome Web Store & Microsoft Edge Add-ons listing metadata, plain-English permissions justifications, privacy disclosures, and packaging workflow. | Draft |
 

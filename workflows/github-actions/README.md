@@ -10,8 +10,8 @@ Ready-to-copy GitHub Actions workflow templates combining DOS Legal Core reusabl
 
 | Template | Trigger | Permissions | Reusable Actions Used |
 | --- | --- | --- | --- |
-| [`weekly-legal-watch-digest.yml`](./weekly-legal-watch-digest.yml) | Weekly Monday cron (`0 1 * * 1`, 08:00 ICT) + `workflow_dispatch` | `contents: read`, `issues: write` | `DOS/Luat/actions/legal-watch-digest@v0.36.0` |
-| [`pr-vendor-risk-and-citation-gate.yml`](./pr-vendor-risk-and-citation-gate.yml) | `pull_request` on contracts, policies, docs, and vendor/invoice manifests + `workflow_dispatch` | `contents: read` | `DOS/Luat/actions/audit-citations@v0.36.0`, `DOS/Luat/actions/vendor-risk-gate@v0.36.0` |
+| [`weekly-legal-watch-digest.yml`](./weekly-legal-watch-digest.yml) | Weekly Monday cron (`0 1 * * 1`, 08:00 ICT) + `workflow_dispatch` | `contents: read`, `issues: write` | `DOS/Luat/actions/legal-watch-digest@v0.37.0` |
+| [`pr-vendor-risk-and-citation-gate.yml`](./pr-vendor-risk-and-citation-gate.yml) | `pull_request` on contracts, policies, docs, and vendor/invoice manifests + `workflow_dispatch` | `contents: read` | `DOS/Luat/actions/audit-citations@v0.37.0`, `DOS/Luat/actions/vendor-risk-gate@v0.37.0` |
 
 ---
 

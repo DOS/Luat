@@ -27,6 +27,7 @@ export const CANONICAL_REST_ENDPOINTS = Object.freeze([
   "/templates",
   "/hs-codes",
   "/hs-codes/calculate",
+  "/procedures",
   "/compliance/impact",
   "/risk/lookup",
   "/risk/invoice-check",

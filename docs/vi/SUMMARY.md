@@ -8,6 +8,7 @@
 * [Tra cứu Án lệ TANDTC](luat-app/an-le-tandtc.md)
 * [Tra cứu Biểu mẫu Pháp lý Chính thức](luat-app/bieu-mau-phap-ly.md)
 * [Tra cứu Mã HS & Biểu thuế FTA](luat-app/ma-hs-va-bieu-thue-fta.md)
+* [Tra cứu Thủ tục hành chính (TTHC)](luat-app/thu-tuc-hanh-chinh.md)
 * [Kiểm tra rủi ro Doanh nghiệp & Hóa đơn](luat-app/rui-ro-doanh-nghiep-hoa-don.md)
 * [Kết nối AI 1-chạm (`DOS.Me` OAuth 2.1)](luat-app/ket-noi-ai-mot-cham.md)
 
@@ -20,7 +21,7 @@
 
 * [REST API v1 & OpenAPI 3.1.0](ecosystem/rest-api-v1.md)
 * [7 SDK chính thức & CLI `dos-law-check`](ecosystem/sdks.md)
-* [AI Connectors & 11 Agent Skills](ecosystem/ai-connectors-and-skills.md)
+* [AI Connectors & 12 Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Tự động hóa No-Code, Bảng tính & GitHub Actions](ecosystem/automation-workflows.md)
 * [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](ecosystem/web-starters.md)
 * [4 Bộ khởi tạo Di động & Edge (React Native/Expo, Flutter, Cloudflare Workers, Deno Deploy)](ecosystem/mobile-and-edge.md)
@@ -29,7 +30,7 @@
 
 ## Giao thức MCP & Tích hợp AI Agent
 
-* [Tài liệu 20 công cụ MCP (`MCP 2025-03-26`)](mcp-tools.md)
+* [Tài liệu 22 công cụ MCP (`MCP 2025-03-26`)](mcp-tools.md)
 * [Official MCP Registry & Xác minh Namespace](mcp-registry.md)
 * [Tích hợp AI Framework & Agent](integrations.md)
   * [Vercel AI SDK v6+](integrations-vercel-ai-sdk.md)

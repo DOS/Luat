@@ -2,9 +2,9 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 20 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariff, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -108,6 +108,14 @@
     "get_hs_tariff": {
       "method": "GET",
       "path": "/hs-codes/{code}"
+    },
+    "search_procedures": {
+      "method": "GET",
+      "path": "/procedures"
+    },
+    "get_procedure": {
+      "method": "GET",
+      "path": "/procedures/{codeOrSlug}"
     }
   },
   "tools": [
@@ -954,6 +962,84 @@
                 "type": "string",
                 "format": "date",
                 "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+              }
+            }
+          }
+        },
+        {
+          "name": "search_procedures",
+          "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Optional search keyword or DVCQG procedure code (1..200 chars)."
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "ministry",
+                  "province",
+                  "ward"
+                ],
+                "description": "Optional implementation level filter ('ministry', 'province', or 'ward')."
+              },
+              "agency_code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Optional promulgating agency code (e.g., 'G12' for Ministry of Finance)."
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Optional procedure domain/category filter."
+              },
+              "full_process": {
+                "type": "boolean",
+                "description": "Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình)."
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "default": 1,
+                "description": "1-based page number (1..1000, default 1)."
+              },
+              "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 20,
+                "description": "Maximum items per page (1..50, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_procedure",
+          "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "code_or_slug"
+            ],
+            "properties": {
+              "code_or_slug": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+                "description": "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug."
+              },
+              "as_of_date": {
+                "type": "string",
+                "format": "date",
+                "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
               }
             }
           }

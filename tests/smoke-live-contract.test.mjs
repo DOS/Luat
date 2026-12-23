@@ -114,9 +114,11 @@ function runCli(args, envOverrides = {}) {
 }
 
 describe("smoke-live-contract spec loaders & guards", () => {
-  it("loads expected 35 REST operations from docs/openapi-v1.yaml", () => {
+  it("loads expected 37 REST operations from docs/openapi-v1.yaml", () => {
     const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
-    assert.equal(operations.length, 35);
+    assert.equal(operations.length, 37);
+    assert.ok(operations.includes("GET /procedures"));
+    assert.ok(operations.includes("GET /procedures/{codeOrSlug}"));
     assert.ok(operations.includes("POST /compliance/impact"));
     assert.ok(operations.includes("GET /case-law"));
     assert.ok(operations.includes("GET /case-law/{slug}"));
@@ -138,10 +140,12 @@ describe("smoke-live-contract spec loaders & guards", () => {
     assert.ok(operations.includes("POST /risk/corrections"));
   });
 
-  it("loads expected 20 canonical MCP tools from mcp/tools.json", () => {
+  it("loads expected 22 canonical MCP tools from mcp/tools.json", () => {
     const { tools, protocolVersion } = loadExpectedMcpTools(REPO_ROOT);
     assert.equal(protocolVersion, "2025-03-26");
-    assert.equal(tools.length, 20);
+    assert.equal(tools.length, 22);
+    assert.ok(tools.includes("search_procedures"));
+    assert.ok(tools.includes("get_procedure"));
     assert.ok(tools.includes("search_laws"));
     assert.ok(tools.includes("subscribe_changes"));
     assert.ok(tools.includes("assess_regulatory_impact"));
@@ -309,13 +313,13 @@ describe("smoke-live-contract loopback integration", () => {
         const report = JSON.parse(result.stdout);
         assert.equal(report.ok, true);
         assert.equal(report.rest.ok, true);
-        assert.equal(report.rest.expectedCount, 35);
-        assert.equal(report.rest.liveCount, 35);
+        assert.equal(report.rest.expectedCount, 37);
+        assert.equal(report.rest.liveCount, 37);
         assert.deepEqual(report.rest.missing, []);
         assert.deepEqual(report.rest.extra, []);
         assert.equal(report.mcp.ok, true);
-        assert.equal(report.mcp.expectedCount, 20);
-        assert.equal(report.mcp.liveCount, 20);
+        assert.equal(report.mcp.expectedCount, 22);
+        assert.equal(report.mcp.liveCount, 22);
         assert.equal(report.mcp.sessionIdReceived, true);
         assert.deepEqual(report.mcp.missing, []);
         assert.deepEqual(report.mcp.extra, []);
@@ -428,7 +432,7 @@ describe("smoke-live-contract loopback integration", () => {
       assert.equal(report.mode, "loopback");
       assert.equal(report.rest.ok, true);
       assert.equal(report.mcp.ok, true);
-      assert.equal(report.mcp.liveCount, 20);
+      assert.equal(report.mcp.liveCount, 22);
       assert.ok(report.mcp.responseContentType.includes("text/event-stream"));
     });
   });
@@ -705,8 +709,8 @@ describe("smoke-live-contract loopback integration", () => {
     const offlineReport = JSON.parse(offlineRes.stdout);
     assert.equal(offlineReport.ok, true);
     assert.equal(offlineReport.mode, "offline-specs");
-    assert.equal(offlineReport.rest.expectedCount, 35);
-    assert.equal(offlineReport.mcp.expectedCount, 20);
+    assert.equal(offlineReport.rest.expectedCount, 37);
+    assert.equal(offlineReport.mcp.expectedCount, 22);
 
     const badUrlRes = await runCli([
       "--base-url",
@@ -1494,9 +1498,9 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
                 assert.equal(env.ok, true);
                 assert.equal(typeof env.duration_ms, "number");
                 assert.equal(env.rest.ok, true);
-                assert.equal(env.rest.liveCount, 35);
+                assert.equal(env.rest.liveCount, 37);
                 assert.equal(env.mcp.ok, true);
-                assert.equal(env.mcp.liveCount, 20);
+                assert.equal(env.mcp.liveCount, 22);
                 assert.equal(env.mcp.deepProbes.ok, true);
                 assert.equal(env.mcp.deepProbes.totalCount, 6);
                 assert.deepEqual(env.mcp.deepProbes.forbiddenToolsCalled, []);
@@ -1530,7 +1534,7 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
               const summaryMd = readFileSync(summaryFile, "utf8");
               assert.ok(
                 summaryMd.includes(
-                  "| Environment | OpenAPI 35 Ops | Catalog q/degraded | Case Law | Templates | HS Codes | EvidencePack | MCP 20 Tools | Latency (ms) | Status |"
+                  "| Environment | OpenAPI 37 Ops | Catalog q/degraded | Case Law | Templates | HS Codes | EvidencePack | MCP 22 Tools | Latency (ms) | Status |"
                 )
               );
               assert.ok(summaryMd.includes("| `prod-mock` |"));

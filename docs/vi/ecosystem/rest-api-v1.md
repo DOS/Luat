@@ -74,6 +74,8 @@
 | `GET` | `/hs-codes` | Miễn phí | Tìm kiếm mã HS 2/4/6/8 số kèm thuế suất MFN và ưu đãi FTA tốt nhất |
 | `GET` | `/hs-codes/{code}` | Miễn phí | Lấy phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT theo thời điểm |
 | `POST` | `/hs-codes/calculate` | Miễn phí | Tính thuế nhập khẩu, TTĐB, GTGT và tổng chi phí nhập khẩu bằng VND |
+| `GET` | `/procedures` | Miễn phí | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ DVCQG theo từ khóa, cấp thực hiện, cơ quan, lĩnh vực & trực tuyến toàn trình |
+| `GET` | `/procedures/{codeOrSlug}` | Miễn phí | Lấy đầy đủ thành phần hồ sơ, lệ phí, thời hạn giải quyết, tệp mẫu & cảnh báo độ trễ căn cứ pháp lý theo `as_of_date` |
 
 ---
 

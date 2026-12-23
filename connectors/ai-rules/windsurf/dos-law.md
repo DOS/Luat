@@ -23,9 +23,9 @@ Follow these rules whenever researching Vietnamese regulations, generating legal
   - Depth ordering must strictly increase: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 - **Mandatory Citation Fields:** Report `doc_number`, structural article/clause/point, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## 3. Exact 20 MCP Tools (`mcp/tools.json`)
+## 3. Exact 22 MCP Tools (`mcp/tools.json`)
 
-Only invoke or reference these exact 20 tools:
+Only invoke or reference these exact 22 tools:
 
 | Tool | Role | Key Rule |
 |---|---|---|
@@ -49,6 +49,8 @@ Only invoke or reference these exact 20 tools:
 | `check_invoice_vendor_risk` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
 | `search_hs_codes` | Search Vietnam HS codes & FTA tariffs | Free read tool (`GET /v1/law/hs-codes`); filter by `query`, `chapter`, `level`, `regime`, `as_of`, `limit` |
 | `get_hs_tariff` | Get HS code detail & tariff rates | Free read tool (`GET /v1/law/hs-codes/{code}`); returns hierarchy, children, rates, C/O forms & Decree provenance |
+| `search_procedures` | Search Administrative Procedures (TTHC) | Free read tool (`GET /v1/law/procedures`); filters 7,145 DVCQG procedures by keyword, level, agency, category & full-process status |
+| `get_procedure` | Get Administrative Procedure detail (TTHC) | Free read tool (`GET /v1/law/procedures/{codeOrSlug}`); returns dossier checklist, fees, steps, attachments & point-in-time legal-basis drift alerts |
 
 ## 4. Fail-Closed Verification Gate
 

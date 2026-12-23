@@ -527,16 +527,16 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
     def test_business_risk_tools_enabled_by_default_and_opt_out_flag(self) -> None:
         # v0.20.0 default: all 18 tools, subscribe_changes supports subscription_scope & delivery_mode
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 20)
+        self.assertEqual(len(default_defs), 22)
         self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
         sub_def = next(d for d in default_defs if d["name"] == "subscribe_changes")
         self.assertNotIn("required", sub_def["input_schema"])
         self.assertIn("anyOf", sub_def["input_schema"])
         self.assertIn("allOf", sub_def["input_schema"])
 
-        # Opt-out include_business_risk=False: 16 legal tools (11 core + assess_regulatory_impact + 2 case-law + 2 templates)
+        # Opt-out include_business_risk=False: 20 legal tools
         core_defs = get_law_tool_definitions(include_business_risk=False)
-        self.assertEqual(len(core_defs), 18)
+        self.assertEqual(len(core_defs), 20)
 
         # Business Risk tools are paid & read-only
         self.assertEqual(len(BUSINESS_RISK_LAW_TOOL_DEFINITIONS), 2)
@@ -544,15 +544,15 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
             self.assertEqual(d["tier"], "paid")
             self.assertTrue(d["read_only"])
         self.assertEqual(
-            [d["name"] for d in default_defs[-4:-2]],
+            [d["name"] for d in default_defs[-6:-4]],
             ["check_business_risk", "check_invoice_vendor_risk"],
         )
 
-        self.assertEqual(len(to_openai_tools()), 20)
-        self.assertEqual(len(to_anthropic_tools()), 20)
+        self.assertEqual(len(to_openai_tools()), 22)
+        self.assertEqual(len(to_anthropic_tools()), 22)
         self.assertEqual(
             len(to_gemini_tools()[0]["function_declarations"]),
-            20,
+            22,
         )
 
         calls: list[tuple[str, str, dict[str, Any] | None]] = []
@@ -741,7 +741,7 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_stage_a_version_stays_0_8_0(self) -> None:
-        self.assertEqual(dos_law.__version__, "0.36.0")
+        self.assertEqual(dos_law.__version__, "0.37.0")
 
 
 if __name__ == "__main__":

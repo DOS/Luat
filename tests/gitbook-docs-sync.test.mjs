@@ -448,11 +448,11 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
 test("English homepage (docs/README.md) publishes accurate v0.36.0 ecosystem counts and zero ../ links", () => {
   const readme = readFileSync(join(REPO_ROOT, "docs", "README.md"), "utf8");
   for (const token of [
-    "35 REST",
-    "32 paths",
-    "20 structured MCP tools",
+    "37 REST",
+    "34 paths",
+    "22 structured MCP tools",
     "7 zero-dep SDKs",
-    "11 Agent Skills",
+    "12 Agent Skills",
     "4 No-Code platforms",
     "3 reusable GitHub Actions",
     "3 Vietnam ERPs",

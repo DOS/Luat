@@ -2,9 +2,9 @@
 
 Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to community MCP directories (such as `punkpeye/awesome-mcp-servers`, `wong2/awesome-mcp-servers`, `appcypher/awesome-mcp-servers`, and curated legal-AI lists).
 
-- **Official MCP Registry ID:** `ai.dos/law` (`v0.36.0`)
+- **Official MCP Registry ID:** `ai.dos/law` (`v0.37.0`)
 - **Direct Streamable HTTP Endpoint:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`)
-- **REST API Base URL:** `https://api.dos.ai/v1/law` (**35 OpenAPI 3.1.0 routes**)
+- **REST API Base URL:** `https://api.dos.ai/v1/law` (**37 OpenAPI 3.1.0 routes**)
 - **Landing & Docs:** [https://luat.app/api-mcp](https://luat.app/api-mcp)
 - **Open Ecosystem Thin Edge:** [https://github.com/DOS/Luat](https://github.com/DOS/Luat) (`Apache-2.0`, zero runtime dependencies)
 
@@ -13,13 +13,13 @@ Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to co
 ## 1. One-Line Awesome-List Entry (Standard Markdown)
 
 ```markdown
-- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 20 structured MCP tools (backed by 35 OpenAPI v1 REST routes) for hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Curated `.docx` Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
+- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 22 structured MCP tools (backed by 37 OpenAPI v1 REST routes) for hybrid legal search, Vietnamese Administrative Procedures (TTHC — 7,145 DVCQG procedures with legal-basis drift alerts), Vietnam HS Code & FTA Tariffs, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Curated `.docx` Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
 ```
 
 ## 2. Short Directory Card Description (≤ 240 chars)
 
 ```text
-Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 20 MCP tools & 35 REST routes for hybrid search, Án lệ precedents, official templates & curated .docx contracts, consolidation, citations & compliance. Apache-2.0.
+Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 22 MCP tools & 37 REST routes for hybrid search, TTHC procedures, HS/FTA tariffs, Án lệ precedents, official templates & curated .docx contracts, consolidation, citations & compliance. Apache-2.0.
 ```
 
 ## 3. Detailed Directory Listing Block
@@ -32,9 +32,9 @@ Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 20 MC
 - **Remote MCP (Streamable HTTP `2025-03-26`):** `https://api.dos.ai/mcp/law`
 - **Stdio Bridge (npm):** `npx -y --package @dos.ai/law dos-law-check mcp-proxy`
 - **Authentication:** 1-click `DOS.Me` OAuth 2.1 (PKCE `S256`) or unified `dos_sk_...` Bearer API key (`DOS_API_KEY`)
-- **Surface:** **20 structured MCP tools** + **35 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
+- **Surface:** **22 structured MCP tools** + **37 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
 
-#### 20 MCP Tools
+#### 22 MCP Tools
 
 | # | Tool | Purpose |
 |---|---|---|
@@ -58,6 +58,8 @@ Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 20 MC
 | 18 | `check_invoice_vendor_risk` | Point-in-time Vietnamese e-invoice vendor legal risk check against tax notice windows and thresholds |
 | 19 | `search_hs_codes` | Search Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights |
 | 20 | `get_hs_tariff` | Fetch full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with Decree provenance |
+| 21 | `search_procedures` | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level, agency, category, or online full-process availability |
+| 22 | `get_procedure` | Fetch full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, steps, attachments, and point-in-time legal-basis drift alerts |
 ```
 
 ## 4. Quick-Connect Snippets for Directory Pages

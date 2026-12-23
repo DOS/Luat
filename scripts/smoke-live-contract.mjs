@@ -2320,7 +2320,7 @@ export function formatMatrixMarkdown(matrixReport, extraSecrets = []) {
     `- **Mode:** \`${matrixReport.mode}\``,
     `- **Generated at:** \`${matrixReport.generatedAt}\``,
     "",
-    "| Environment | OpenAPI 35 Ops | Catalog q/degraded | Case Law | Templates | HS Codes | EvidencePack | MCP 20 Tools | Latency (ms) | Status |",
+    "| Environment | OpenAPI 37 Ops | Catalog q/degraded | Case Law | Templates | HS Codes | EvidencePack | MCP 22 Tools | Latency (ms) | Status |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |",
   ];
 

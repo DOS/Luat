@@ -20,15 +20,17 @@ from dos_law import (
 class AgentToolAdaptersTests(unittest.TestCase):
     def test_filters_canonical_18_tools(self) -> None:
         all_tools = get_law_tool_definitions()
-        self.assertEqual(len(all_tools), 20)
+        self.assertEqual(len(all_tools), 22)
         self.assertEqual(all_tools[11]["name"], "assess_regulatory_impact")
         self.assertEqual(all_tools[12]["name"], "search_precedents")
         self.assertEqual(all_tools[13]["name"], "get_precedent")
         self.assertEqual(all_tools[14]["name"], "search_templates")
         self.assertEqual(all_tools[15]["name"], "get_template")
+        self.assertEqual(all_tools[20]["name"], "search_procedures")
+        self.assertEqual(all_tools[21]["name"], "get_procedure")
 
         free_tools = get_law_tool_definitions(include_paid=False)
-        self.assertEqual(len(free_tools), 15)
+        self.assertEqual(len(free_tools), 17)
         self.assertNotIn("subscribe_changes", [t["name"] for t in free_tools])
         self.assertNotIn("check_obligations", [t["name"] for t in free_tools])
         self.assertNotIn("assess_regulatory_impact", [t["name"] for t in free_tools])
@@ -36,7 +38,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
         self.assertNotIn("check_invoice_vendor_risk", [t["name"] for t in free_tools])
 
         read_only = get_law_tool_definitions(read_only_only=True)
-        self.assertEqual(len(read_only), 19)
+        self.assertEqual(len(read_only), 21)
         self.assertNotIn("subscribe_changes", [t["name"] for t in read_only])
 
         sub = next(t for t in all_tools if t["name"] == "subscribe_changes")
@@ -46,7 +48,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
     def test_formats_openai_anthropic_and_gemini_tools(self) -> None:
         openai_tools = to_openai_tools(include_paid=False)
-        self.assertEqual(len(openai_tools), 15)
+        self.assertEqual(len(openai_tools), 17)
         self.assertEqual(openai_tools[0]["type"], "function")
         self.assertEqual(openai_tools[0]["function"]["name"], "search_laws")
 
@@ -56,7 +58,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
         gemini_tools = to_gemini_tools()
         self.assertEqual(len(gemini_tools), 1)
-        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 20)
+        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 22)
         serialized_params = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
         )

@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **20 công cụ MCP**, **35 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.36.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
+Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **22 công cụ MCP**, **37 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.37.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
 
 > **Tuyên bố miễn trừ trách nhiệm:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 
@@ -17,7 +17,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
    - Vi phạm ranh giới kiến trúc Closed Core, phá vỡ khả năng kiểm soát giới hạn tốc độ (rate limit) và nhật ký kiểm toán trực tiếp tại biên `api.dos.ai`.
 3. **Không rò rỉ khóa bí mật:** Không bao giờ ghi cứng API key `dos_sk_...` thật trong tệp manifest, tài liệu hoặc biểu mẫu đăng ký thư mục. Luôn dùng biến môi trường `DOS_API_KEY` hoặc đăng nhập 1-click OAuth 2.1 `DOS.Me` (`law:read`, `law:risk:read`, `law:watch:write`).
 4. **Cô lập tenant hoàn toàn ở phía server:** Danh tính tenant đã xác thực được ánh xạ chặt chẽ ở phía server trên `api.dos.ai` và không bao giờ lộ ra dưới dạng tham số công cụ phía client.
-5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 7 SDK (`0.36.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
+5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 7 SDK (`0.37.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
 
 ---
 
@@ -41,7 +41,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
 - **Nguồn chuẩn duy nhất:** Tệp gốc [`server.json`](../../server.json) (`$schema`: `2025-12-11/server.schema.json`) và trường `mcpName: "ai.dos/law"` trong `sdks/typescript/package.json`.
 - **Thông tin công bố:**
   - Remote MCP Streamable HTTP trực tiếp: `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
-  - Cầu nối `stdio` qua npm: `@dos.ai/law` (`0.36.0`, `dos-law-check mcp-proxy`).
+  - Cầu nối `stdio` qua npm: `@dos.ai/law` (`0.37.0`, `dos-law-check mcp-proxy`).
 - **Bảo trì:** Mỗi khi phát hành phiên bản mới cập nhật `server.json` và `@dos.ai/law`, cần đồng bộ lại `server.json` lên Official MCP Registry ngay sau khi xuất bản npm.
 
 ### 2. Smithery (`smithery.yaml`)

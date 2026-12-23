@@ -1035,7 +1035,7 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
-        client_version: str = "0.36.0",
+        client_version: str = "0.37.0",
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
@@ -1705,7 +1705,7 @@ async def async_execute_law_tool(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""

@@ -2,11 +2,11 @@
   "registryName": "ai.dos/law",
   "name": "DOS Legal Core (Vietnamese Law MCP)",
   "slug": "dos-law",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "license": "Apache-2.0",
   "protocolVersion": "2025-03-26",
   "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
-  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 20 structured MCP tools (backed by 35 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated .docx Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 22 structured MCP tools (backed by 37 OpenAPI v1 REST routes): hybrid legal search, Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC, 7,145 DVCQG procedures with legal-basis drift alerts), Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated .docx Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "homepageUrl": "https://luat.app/api-mcp",
   "repositoryUrl": "https://github.com/DOS/Luat",
   "documentationUrl": "https://github.com/DOS/Luat/blob/main/connectors/README.md",
@@ -82,15 +82,15 @@
   "package": {
     "registry": "npm",
     "name": "@dos.ai/law",
-    "version": "0.36.0",
+    "version": "0.37.0",
     "registryUrl": "https://www.npmjs.com/package/@dos.ai/law"
   },
   "restApi": {
     "baseUrl": "https://api.dos.ai/v1/law",
-    "routeCount": 35,
+    "routeCount": 37,
     "openapiUrl": "https://raw.githubusercontent.com/DOS/Luat/main/docs/openapi-v1.yaml"
   },
-  "toolCount": 20,
+  "toolCount": 22,
   "tools": [
     {
       "name": "search_laws",
@@ -191,6 +191,16 @@
       "name": "get_hs_tariff",
       "scope": "law:read",
       "description": "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance."
+    },
+    {
+      "name": "search_procedures",
+      "scope": "law:read",
+      "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability."
+    },
+    {
+      "name": "get_procedure",
+      "scope": "law:read",
+      "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts."
     }
   ],
   "skills": [
@@ -204,6 +214,7 @@
     "vn-regulatory-impact",
     "vn-precedent-research",
     "vn-legal-templates",
-    "vn-hs-tariff"
+    "vn-hs-tariff",
+    "vn-admin-procedures"
   ]
 }

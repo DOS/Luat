@@ -7,6 +7,7 @@ import {
   HS_CODE_LEVELS,
   HS_TARIFF_REGIMES,
   INVOICE_TYPES,
+  PROCEDURE_LEVELS,
   SEARCH_IN_SCOPES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_STATUS_FILTERS,
@@ -27,6 +28,7 @@ import {
   type InvoiceType,
   type JurisdictionScope,
   type LegalLocale,
+  type ProcedureLevel,
   type QualityTier,
   type SearchInScope,
   type SearchLawsParams,
@@ -58,7 +60,9 @@ export type LawToolName =
   | "check_business_risk"
   | "check_invoice_vendor_risk"
   | "search_hs_codes"
-  | "get_hs_tariff";
+  | "get_hs_tariff"
+  | "search_procedures"
+  | "get_procedure";
 
 export interface LawToolDefinition {
   readonly name: LawToolName;
@@ -83,6 +87,8 @@ export interface LawToolFilterOptions {
   includeTemplates?: boolean;
   /** Include Vietnam HS Code & FTA Tariff Lookup MCP tools (`search_hs_codes`, `get_hs_tariff`). Default: `true`. */
   includeHsTariff?: boolean;
+  /** Include Vietnamese Administrative Procedures (TTHC) MCP tools (`search_procedures`, `get_procedure`). Default: `true`. */
+  includeProcedures?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -920,6 +926,91 @@ export const HS_TARIFF_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   },
 ];
 
+export const PROCEDURES_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
+  {
+    name: "search_procedures",
+    description:
+      "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        q: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Optional search keyword or DVCQG procedure code (1..200 chars).",
+        },
+        level: {
+          type: "string",
+          enum: [...PROCEDURE_LEVELS],
+          description: "Optional implementation level filter ('ministry', 'province', or 'ward').",
+        },
+        agency_code: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description: "Optional promulgating agency code (e.g., 'G12' for Ministry of Finance).",
+        },
+        category: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Optional procedure domain/category filter.",
+        },
+        full_process: {
+          type: "boolean",
+          description:
+            "Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình).",
+        },
+        page: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1000,
+          default: 1,
+          description: "1-based page number (1..1000, default 1).",
+        },
+        page_size: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          default: 20,
+          description: "Maximum items per page (1..50, default 20).",
+        },
+      },
+    },
+  },
+  {
+    name: "get_procedure",
+    description:
+      "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["code_or_slug"],
+      properties: {
+        code_or_slug: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          pattern: "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+          description: "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug.",
+        },
+        as_of_date: {
+          type: "string",
+          format: "date",
+          description:
+            "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation.",
+        },
+      },
+    },
+  },
+];
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -961,6 +1052,7 @@ export function getLawToolDefinitions(
   const includeCaseLaw = options?.includeCaseLaw ?? true;
   const includeTemplates = options?.includeTemplates ?? true;
   const includeHsTariff = options?.includeHsTariff ?? true;
+  const includeProcedures = options?.includeProcedures ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
@@ -978,6 +1070,9 @@ export function getLawToolDefinitions(
   }
   if (includeHsTariff) {
     pool.push(...HS_TARIFF_TOOL_DEFINITIONS);
+  }
+  if (includeProcedures) {
+    pool.push(...PROCEDURES_TOOL_DEFINITIONS);
   }
 
   return pool.filter((def) => {
@@ -1257,6 +1352,37 @@ export function createLawToolExecutor(
             ? { as_of: args["as_of"] as string }
             : {}),
         });
+      case "search_procedures":
+        return client.searchProcedures({
+          ...(args["q"] !== undefined && args["q"] !== null
+            ? { q: args["q"] as string }
+            : {}),
+          ...(args["level"] !== undefined && args["level"] !== null
+            ? { level: args["level"] as ProcedureLevel }
+            : {}),
+          ...(args["agency_code"] !== undefined && args["agency_code"] !== null
+            ? { agency_code: args["agency_code"] as string }
+            : {}),
+          ...(args["category"] !== undefined && args["category"] !== null
+            ? { category: args["category"] as string }
+            : {}),
+          ...(args["full_process"] !== undefined && args["full_process"] !== null
+            ? { full_process: args["full_process"] as boolean }
+            : {}),
+          ...(args["page"] !== undefined && args["page"] !== null
+            ? { page: args["page"] as number }
+            : {}),
+          ...(args["page_size"] !== undefined && args["page_size"] !== null
+            ? { page_size: args["page_size"] as number }
+            : {}),
+        });
+      case "get_procedure":
+        return client.getProcedure(
+          args["code_or_slug"] as string,
+          args["as_of_date"] !== undefined && args["as_of_date"] !== null
+            ? { as_of_date: args["as_of_date"] as string }
+            : undefined
+        );
       case "assess_regulatory_impact": {
         // Explicit pick guarantees tenant_org_id (top-level or nested) is never forwarded.
         const rawProfile = args["entity_profile"];

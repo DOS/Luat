@@ -533,8 +533,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
       const errors = verifyBuiltDocsSite({ outDir: tempOut, checkSrcLlms: true });
       assert.deepEqual(errors, [], `Build verification errors: ${errors.join("; ")}`);
-      assert.equal(data.meta.counts.restOpsTotal, 35);
-      assert.equal(data.meta.counts.mcpToolsTotal, 20);
+      assert.equal(data.meta.counts.restOpsTotal, 37);
+      assert.equal(data.meta.counts.mcpToolsTotal, 22);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const siteCss = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
@@ -650,8 +650,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const restTargets = portal.getSandboxTargets("rest");
       const mcpTargets = portal.getSandboxTargets("mcp");
-      assert.equal(restTargets.length, 35);
-      assert.equal(mcpTargets.length, 22);
+      assert.equal(restTargets.length, 37);
+      assert.equal(mcpTargets.length, 24);
       assert.deepEqual(
         Array.from(mcpTargets.slice(0, 2).map((t) => t.id)),
         ["initialize", "tools/list"]
@@ -714,11 +714,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       // DOM mode switch test: REST (32) -> MCP (20)
       const selectEl = document.getElementById("sandbox-target-select");
-      assert.equal(selectEl.children.length, 35);
+      assert.equal(selectEl.children.length, 37);
       document.getElementById("sandbox-mode-mcp").click();
       assert.equal(document.getElementById("sandbox-mode-mcp").getAttribute("aria-pressed"), "true");
       assert.equal(document.getElementById("sandbox-mode-rest").getAttribute("aria-pressed"), "false");
-      assert.equal(selectEl.children.length, 22);
+      assert.equal(selectEl.children.length, 24);
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }
@@ -992,10 +992,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-counts-"));
     try {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
-      assert.equal(data.meta.counts.restOpsTotal, 35);
-      assert.equal(data.meta.counts.restPathsTotal, 32);
-      assert.equal(data.meta.counts.mcpToolsTotal, 20);
-      assert.equal(data.meta.counts.skillsTotal, 11);
+      assert.equal(data.meta.counts.restOpsTotal, 37);
+      assert.equal(data.meta.counts.restPathsTotal, 34);
+      assert.equal(data.meta.counts.mcpToolsTotal, 22);
+      assert.equal(data.meta.counts.skillsTotal, 12);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
@@ -1035,13 +1035,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Rendered VI DOM still contains stale hardcoded string: "${stale}"`
         );
       }
-      assert.ok(viBodyText.includes("20 công cụ MCP"));
-      assert.ok(viBodyText.includes("35 thao tác REST v1"));
-      assert.ok(viBodyText.includes("32 đường dẫn"));
-      assert.ok(viBodyText.includes("11 Agent Skills"));
-      assert.ok(viBodyText.includes("Tất cả (20)"));
-      assert.ok(viBodyText.includes("Tất cả (35)"));
-      assert.ok(viBodyText.includes("15 Miễn phí · 5 Trả phí"));
+      assert.ok(viBodyText.includes("22 công cụ MCP"));
+      assert.ok(viBodyText.includes("37 thao tác REST v1"));
+      assert.ok(viBodyText.includes("34 đường dẫn"));
+      assert.ok(viBodyText.includes("12 Agent Skills"));
+      assert.ok(viBodyText.includes("Tất cả (22)"));
+      assert.ok(viBodyText.includes("Tất cả (37)"));
+      assert.ok(viBodyText.includes("17 Miễn phí · 5 Trả phí"));
 
       // Verify https://docs.luat.app link in VI
       const docsLinks = document.querySelectorAll('a[href="https://docs.luat.app"]');
@@ -1071,13 +1071,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Rendered EN DOM still contains stale hardcoded string: "${stale}"`
         );
       }
-      assert.ok(enBodyText.includes("20 MCP Tools"));
-      assert.ok(enBodyText.includes("35 REST v1"));
-      assert.ok(enBodyText.includes("32 paths"));
-      assert.ok(enBodyText.includes("11 Agent Skills"));
-      assert.ok(enBodyText.includes("All (20)"));
-      assert.ok(enBodyText.includes("All (35)"));
-      assert.ok(enBodyText.includes("15 Free · 5 Paid"));
+      assert.ok(enBodyText.includes("22 MCP Tools"));
+      assert.ok(enBodyText.includes("37 REST v1"));
+      assert.ok(enBodyText.includes("34 paths"));
+      assert.ok(enBodyText.includes("12 Agent Skills"));
+      assert.ok(enBodyText.includes("All (22)"));
+      assert.ok(enBodyText.includes("All (37)"));
+      assert.ok(enBodyText.includes("17 Free · 5 Paid"));
       assert.equal(docsCta.textContent, "GitBook Docs (docs.luat.app) ↗");
     } finally {
       rmSync(tempOut, { recursive: true, force: true });

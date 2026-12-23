@@ -11,9 +11,9 @@ import { randomBytes } from "node:crypto";
 export const DEFAULT_REST_BASE_URL = "https://api.dos.ai/v1/law";
 export const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
 export const DEFAULT_SERVICE_NAME = "dos-law-client";
-export const DEFAULT_SERVICE_VERSION = "0.36.0";
+export const DEFAULT_SERVICE_VERSION = "0.37.0";
 export const INSTRUMENTATION_SCOPE_NAME = "@dos.ai/law-otel-starter";
-export const INSTRUMENTATION_SCOPE_VERSION = "0.36.0";
+export const INSTRUMENTATION_SCOPE_VERSION = "0.37.0";
 
 const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = "0".repeat(32);

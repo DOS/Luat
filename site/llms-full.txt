@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.36.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.37.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -124,14 +124,15 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.36.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.37.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **MCP & AI Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Glama & Smithery root manifests, 20-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook
 - **OpenAI Apps & Gemini Extensions (`connectors/openai-apps/`, `connectors/gemini-extensions/`):** 20-tool OpenAI Responses API Remote MCP (`responses-mcp.json`), ChatGPT Connector (`chatgpt-connector.json`), Apps SDK manifest (`apps-sdk-manifest.json`), Gemini CLI Extension (`gemini-extension.json` + `GEMINI.md`), and Vertex AI tool template (`vertex-ai-tool.json`)
-- **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (20 tools), and 6 read-only `tools/call` checks
+- **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (22 tools), and 6 read-only `tools/call` checks
 - **Multi-Registry SDK Publishing (`docs/PUBLISHING.md` / `docs/vi/PUBLISHING.md`):** Opt-in release automation in `.github/workflows/release.yml` for npm, PyPI, NuGet.org (`Dos.Law`), crates.io (`dos-law`), Maven Central Portal (`ai.dos:dos-law`), and Packagist (`dos-ai/law`) + Go Module Proxy tag `sdks/go/v<ver>`, guarded by `scripts/validate-package-manifests.mjs`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
 - **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
-- **11 Agent Skills (`npx skills add DOS/Luat`):**
+- **12 Agent Skills (`npx skills add DOS/Luat`):**
+  - `vn-admin-procedures` (`skills/vn-admin-procedures/SKILL.md`): Search Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính — TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/), inspect dossier checklists, statutory fees, processing times, execution steps, downloadable attachments, and deterministic point-in-time legal-basis drift alerts using DOS Legal Core MCP tools (`search_procedures`, `get_procedure`, `check_effectiveness`, `verify_citation`) and REST v1 endpoints (`GET /procedures`, `GET /procedures/{codeOrSlug}`). Enforces strict `https://dichvucong.gov.vn/` source verification, `as_of_date` legal-basis drift checks, and fail-closed anti-fabrication guardrails.
   - `vn-citation-verify` (`skills/vn-citation-verify/SKILL.md`): Enforce strict anti-hallucination verification for Vietnamese legal citations using DOS Legal Core MCP tools (`verify_citation`, `check_effectiveness`) and Canonical URI checks before outputting any Vietnamese law citation. Use before finalizing any legal answer, contract review, memo, or compliance analysis that cites a Vietnamese statute, decree, circular, or article.
   - `vn-compliance-check` (`skills/vn-compliance-check/SKILL.md`): Run Vietnamese enterprise compliance obligation checks, Legal Wiki discovery, regulatory change monitoring, and HMAC-SHA256 Legal Watch webhook subscriptions via DOS Legal Core MCP tools (`check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes`). Use for tax filing deadlines, statutory thresholds, regulatory updates, or Legal Watch webhook setup.
   - `vn-contract-review` (`skills/vn-contract-review/SKILL.md`): Review Vietnamese contracts and verify every governing statutory or regulatory citation via DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `verify_citation`) with strict fail-closed `insufficient_evidence` and Canonical URI guardrails. Use when reviewing B2B commercial contracts, service agreements, employment contracts, leases, NDAs, or data-privacy clauses governed by Vietnamese law.
@@ -166,7 +167,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)
 - **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`
 - **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).
-- **Offline Sandbox Explorer, HS/FTA Inspector & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 35 REST v1 routes and 20 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator (`#hs-fta-inspector`), plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.
+- **Offline Sandbox Explorer, HS/FTA Inspector & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 37 REST v1 routes and 22 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator (`#hs-fta-inspector`), plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.
 
 ## 5. Standard Error Codes (13 `LawErrorCode` Values)
 
@@ -184,7 +185,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (20 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (22 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -1530,7 +1531,134 @@ func main() {
 }
 ```
 
-## 7. REST API v1 Reference (35 Operations across 32 Paths)
+### 21. `search_procedures` (FREE)
+
+Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `q` | `json` | `string` | optional | Optional search keyword or DVCQG procedure code (1..200 chars). · len: 1..200 |
+| `level` | `json` | `enum(ministry \| province \| ward)` | optional | Optional implementation level filter ('ministry', 'province', or 'ward'). |
+| `agency_code` | `json` | `string` | optional | Optional promulgating agency code (e.g., 'G12' for Ministry of Finance). · len: 1..64 |
+| `category` | `json` | `string` | optional | Optional procedure domain/category filter. · len: 1..200 |
+| `full_process` | `json` | `boolean` | optional | Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình). |
+| `page` | `json` | `integer` | optional | 1-based page number (1..1000, default 1). · range: 1..1000 · default: 1 |
+| `page_size` | `json` | `integer` | optional | Maximum items per page (1..50, default 20). · range: 1..50 · default: 20 |
+- Key output fields: `items`, `pagination`, `filters`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "search_procedures",
+    "arguments": {
+      "q": "đăng ký doanh nghiệp",
+      "level": "province",
+      "agency_code": "G12",
+      "full_process": true,
+      "page": 1,
+      "page_size": 20
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 22. `get_procedure` (FREE)
+
+Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `code_or_slug` | `json` | `string` | required | Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug. · len: 1..200 · pattern: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$ |
+| `as_of_date` | `json` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation. |
+- Key output fields: `id`, `dvcqg_id`, `procedure_code`, `slug`, `name`, `formality_type`, `state`, `decision_number`, `decision_date`, `publication_date`, `promulgating_agency_code`, `promulgating_agency_name`, `executing_agencies`, `is_ministry`, `is_province`, `is_ward`, `is_other_agency`, `is_full_process`, `is_non_territorial`, `is_offline_only`, `categories`, `source_url`, `source_updated_at`, `legal_basis_count`, `linked_legal_basis_count`, `has_drift_alert`, `executing_agencies_details`, `categories_details`, `subject_types`, `results`, `execution_methods`, `execution_steps`, `execution_cases`, `requirements_and_conditions`, `legal_bases`, `attachments`, `as_of_date`, `content_sha256`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_procedure",
+    "arguments": {
+      "code_or_slug": "2.002043.H26",
+      "as_of_date": "2026-12-23"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+## 7. REST API v1 Reference (37 Operations across 34 Paths)
 
 ### `POST /v1/law/search` (`searchLaws`, FREE)
 
@@ -3257,6 +3385,93 @@ func main() {
 		log.Fatal(err)
 	}
 	res, err := client.calculateHsTariff(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/procedures` (`searchProcedures`, FREE)
+
+Search Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `q` | `query` | `string` | optional | Search keyword or DVCQG procedure code (1..200 chars). · len: 1..200 |
+| `level` | `query` | `ProcedureLevel` | optional | Implementation level filter (ministry, province, or ward). |
+| `agency_code` | `query` | `string` | optional | Promulgating agency code filter (1..64 chars, e.g., G12 for Ministry of Finance). · len: 1..64 |
+| `category` | `query` | `string` | optional | Procedure domain/category filter (1..200 chars). · len: 1..200 |
+| `full_process` | `query` | `boolean` | optional | Filter for full-process online public services (dịch vụ công trực tuyến toàn trình). |
+| `page` | `query` | `integer` | optional | 1-based page number (1..1000, default 1). · range: 1..1000 · default: 1 |
+| `page_size` | `query` | `integer` | optional | Maximum items per page (1..50, default 20). · range: 1..50 · default: 20 |
+- Responses: `200` (Paginated Administrative Procedure summaries with active filters and drift indicators), `400` (), `401` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/procedures?q=%C4%91%C4%83ng+k%C3%BD+doanh+nghi%E1%BB%87p&level=province&agency_code=G12&full_process=true&page=1&page_size=20" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.searchProcedures(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/procedures/{codeOrSlug}` (`getProcedure`, FREE)
+
+Retrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `codeOrSlug` | `path` | `string` | required | Canonical DVCQG procedure code (e.g., 2.002043.H26) or URL slug (1..200 safe ASCII chars). · len: 1..200 · pattern: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$ |
+| `as_of_date` | `query` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation. |
+- Responses: `200` (Full Administrative Procedure detail with dossier checklist, attachments, and legal-basis drift alerts), `400` (), `401` (), `404` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/procedures/2.002043.H26?as_of_date=2026-12-23" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.getProcedure(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

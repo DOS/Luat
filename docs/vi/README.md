@@ -6,22 +6,22 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 - **Dành cho người dùng & doanh nghiệp — [Luat.app](https://luat.app)** (*Powered by DOS*): Cổng tra cứu văn bản quy phạm pháp luật Việt Nam (trung ương và 64 tỉnh/thành), Án lệ Tòa án nhân dân tối cao (TANDTC), hiệu lực tại từng thời điểm, so sánh điều khoản giữa hai mốc ngày và kiểm tra rủi ro MST/hóa đơn nhà cung cấp.
 - **Dành cho lập trình viên & AI Agent — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Gateway thống nhất của DOS*):
-  - **REST API v1:** `https://api.dos.ai/v1/law` (OpenAPI 3.1.0 tại [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json) — **35 thao tác trên 32 đường dẫn**).
-  - **Remote MCP Server:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26` — **20 công cụ** có `inputSchema`/`outputSchema` chuẩn hóa).
+  - **REST API v1:** `https://api.dos.ai/v1/law` (OpenAPI 3.1.0 tại [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json) — **37 thao tác trên 34 đường dẫn**).
+  - **Remote MCP Server:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26` — **22 công cụ** có `inputSchema`/`outputSchema` chuẩn hóa).
   - **Xác thực thống nhất:** 1 tên miền gốc `api.dos.ai`, kết nối 1-chạm qua **`DOS.Me` OAuth 2.1** hoặc **1 API key `dos_sk_...`** cấp tại [`app.dos.ai`](https://app.dos.ai), cùng **Legal Watch Webhooks** ký bằng `HMAC-SHA256`.
 
-> **Kiến trúc Closed Core + Open Ecosystem (`Apache-2.0`):** Toàn bộ 7 SDK không phụ thuộc ngoài, đặc tả công khai (OpenAPI, MCP, Canonical URI, `EvidencePack`), 11 Agent Skills, cấu hình AI Connector, mẫu No-Code/ERP/Bot và bộ tài liệu này được mở mã nguồn theo giấy phép `Apache-2.0` tại [`github.com/DOS/Luat`](https://github.com/DOS/Luat). Engine xử lý lõi, kho dữ liệu Gold xác thực và gateway thương mại vận hành riêng tư tại `DOS/DOS.AI`.
+> **Kiến trúc Closed Core + Open Ecosystem (`Apache-2.0`):** Toàn bộ 7 SDK không phụ thuộc ngoài, đặc tả công khai (OpenAPI, MCP, Canonical URI, `EvidencePack`), 12 Agent Skills, cấu hình AI Connector, mẫu No-Code/ERP/Bot và bộ tài liệu này được mở mã nguồn theo giấy phép `Apache-2.0` tại [`github.com/DOS/Luat`](https://github.com/DOS/Luat). Engine xử lý lõi, kho dữ liệu Gold xác thực và gateway thương mại vận hành riêng tư tại `DOS/DOS.AI`.
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.36.0`)
+## Toàn cảnh Hệ sinh thái (`v0.37.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
-| **REST API v1 (OpenAPI 3.1.0)** | **35 thao tác / 32 đường dẫn** (tra cứu, hiệu lực, diff, trích dẫn, tuân thủ, tác động quy định, Legal Watch, rủi ro MST/hóa đơn, Án lệ TANDTC, Biểu mẫu pháp lý, Hợp đồng mẫu `.docx` & Mã HS/Biểu thuế FTA) | [REST API v1 & OpenAPI](./ecosystem/rest-api-v1.md) |
-| **Remote MCP Server** | **20 công cụ** (`MCP 2025-03-26`), hỗ trợ `DOS.Me` OAuth 2.1 & `Bearer dos_sk_...` | [Tài liệu 20 công cụ MCP](./mcp-tools.md) |
+| **REST API v1 (OpenAPI 3.1.0)** | **37 thao tác / 34 đường dẫn** (tra cứu, hiệu lực, diff, trích dẫn, tuân thủ, tác động quy định, Legal Watch, rủi ro MST/hóa đơn, Án lệ TANDTC, Biểu mẫu pháp lý, Hợp đồng mẫu `.docx`, Mã HS/Biểu thuế FTA & Thủ tục hành chính TTHC) | [REST API v1 & OpenAPI](./ecosystem/rest-api-v1.md) |
+| **Remote MCP Server** | **22 công cụ** (`MCP 2025-03-26`), hỗ trợ `DOS.Me` OAuth 2.1 & `Bearer dos_sk_...` | [Tài liệu 22 công cụ MCP](./mcp-tools.md) |
 | **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` trên **cả 7/7 SDK** | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
-| **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **11 Agent Skills** pháp lý Việt Nam | [AI Connectors & 11 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
+| **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **12 Agent Skills** pháp lý Việt Nam | [AI Connectors & 12 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
 | **Tự động hóa & CI/CD** | **4 nền tảng No-Code** (n8n, Make.com, Zapier, Dify/Flowise), Google Sheets, Excel Office Scripts + **3 GitHub Actions tái sử dụng** | [Tự động hóa & GitHub Actions](./ecosystem/automation-workflows.md) |
 | **Ứng dụng Web Full-Stack** | **5 Framework Web Full-Stack** (Next.js App Router, Nuxt 3/4 Nitro, SvelteKit 2, FastAPI, Django 5 — đủ 6 tuyến `/api/law/*`, `DOS_API_KEY` phía server, webhook HMAC + replay cache, `adapters/*.example`) | [5 Bộ khởi tạo Web Full-Stack](./ecosystem/web-starters.md) |
 | **Di động & Edge Runtime** | **4 Nền tảng Di động & Edge** (React Native / Expo, Flutter / Dart 3, Cloudflare Workers, Deno Deploy — bảo mật Mobile BFF chặn khóa `dos_sk_` & Edge BFF/webhook thuần Web Crypto `crypto.subtle`) | [4 Bộ khởi tạo Di động & Edge](./ecosystem/mobile-and-edge.md) |
