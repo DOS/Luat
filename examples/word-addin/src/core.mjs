@@ -1816,7 +1816,7 @@ function normalizePlaybookString(value) {
       "$1 $2"
     )
     .replace(
-      /(?<![\p{L}\p{N}])0([1-9])\s+(giờ|ngày|tháng)(?![\p{L}\p{N}])/giu,
+      /(?<![\p{L}\p{N}])0([1-9])\s+(hours?|days?|months?|giờ|ngày|tháng)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
     .replace(/\s+/g, " ")
@@ -2658,7 +2658,8 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   ) {
     cleanedSegment = cleanedSegment
       .replace(/\b(?:does|do|shall|will)\s+not\s+(?:provide|give|send|deliver|issue)\b/g, " ")
-      .replace(/\bkhong\s+(?:co\s+)?ben\s+nao\b/g, " ");
+      .replace(/\bkhong\s+(?:co\s+)?ben\s+nao\b/g, " ")
+      .replace(/\bkhong\s+(?:co|gui|dua\s+ra|nhan\s+duoc|cung\s+cap)\b/g, " ");
   }
   const prohibWindow =
     isSafeguard
@@ -3526,15 +3527,26 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // or a non-liability responsibility verb (`có trách nhiệm cung cấp`), and not be separated by
       // an unrelated SaaS usage/capacity subject (`users`, `usage`, `storage`, `người dùng`, `dung lượng`).
       if (rule.match.party_scoped_safeguard === true && hitIndices.length === 2) {
-        if (hitIndices[0] >= hitIndices[1]) {
-          return null;
+        if (hits[0] === "liability") {
+          let subjIdx = hitIndices[0];
+          while (
+            subjIdx !== -1 &&
+            /\blimitation\s+of\s*$/i.test(
+              scope.normalized.slice(Math.max(0, subjIdx - 20), subjIdx)
+            )
+          ) {
+            const nextRel = findWordBoundedPhraseIndex(
+              scope.normalized.slice(subjIdx + "liability".length),
+              "liability"
+            );
+            subjIdx = nextRel === -1 ? -1 : subjIdx + "liability".length + nextRel;
+          }
+          if (subjIdx === -1) {
+            return null;
+          }
+          hitIndices[0] = subjIdx;
         }
-        if (
-          hits[0] === "liability" &&
-          /\blimitation\s+of\s*$/i.test(
-            scope.normalized.slice(Math.max(0, hitIndices[0] - 20), hitIndices[0])
-          )
-        ) {
+        if (hitIndices[0] >= hitIndices[1]) {
           return null;
         }
         const betweenFolded = foldVietnameseDiacritics(

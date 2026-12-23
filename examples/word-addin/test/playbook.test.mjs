@@ -2537,6 +2537,37 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
       false
     );
+    // `Notwithstanding the limitation of liability..., liability for data breaches shall be unlimited` MUST still trigger
+    assert.ok(
+      evaluatePlaybook(
+        "Notwithstanding the limitation of liability in Section 9, liability for data breaches shall be unlimited.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability")
+    );
+    // Vietnamese conditional renewal opt-outs (`không gửi thông báo`, `không có thông báo`) pass auto-renewal
+    for (const vnCondOptOut of [
+      "Hợp đồng tự động gia hạn thêm 12 tháng nếu Bên A không gửi thông báo từ chối gia hạn bằng văn bản trước ít nhất 30 ngày so với ngày hết hạn.",
+      "Hợp đồng tự động gia hạn thêm 12 tháng nếu không có thông báo bằng văn bản về việc không gia hạn trước ít nhất 30 ngày.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(vnCondOptOut, presetPlaybook, {
+          lang: "vi",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected Vietnamese conditional renewal opt-out to pass: ${vnCondOptOut}`
+      );
+    }
+    // Zero-padded English durations (`03 days`) pass breach notification
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of any personal data breach within 03 days.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
