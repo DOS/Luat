@@ -136,7 +136,8 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.38.0 | 2026-12-20 | Synchronized Wave `v0.38.0` ecosystem version parity alongside `GET /catalog` `q` search & `degraded` flag release (`DOS/DOS.AI#11405`). | Draft |
+| 0.38.0 | 2026-12-23 | Added DVCQG Administrative Procedures (TTHC) detection & lookup (`#490`) and synchronized Wave `v0.38.0` ecosystem parity. | Draft |
+| 0.27.0 | 2026-12-20 | Synchronized Wave `v0.27.0` ecosystem version parity alongside `GET /catalog` `q` search & `degraded` flag release (`DOS/DOS.AI#11405`). | Draft |
 | 0.24.0 | 2026-12-20 | Synchronized Wave `v0.24.0` ecosystem version parity alongside Chat Bot & Spreadsheet `/bieumau` + `/hopdong` release. | Draft |
 | 0.23.0 | 2026-12-20 | Initial Chrome Web Store & Microsoft Edge Add-ons listing metadata, plain-English permissions justifications, privacy disclosures, and packaging workflow. | Draft |
 

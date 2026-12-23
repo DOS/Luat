@@ -10,7 +10,7 @@
 # (DOS/DOS.AI#11357, d7e237b, v0.23.0), GET /catalog q search + degraded flag
 # (DOS/DOS.AI#11405, v0.27.0), Vietnam HS Code & FTA Tariff Lookup /
 # Biểu thuế XNK & FTA (DOS/DOS.AI#11576, cd68b82, v0.34.0), and Vietnamese
-# Administrative Procedures / Thủ tục hành chính — TTHC (DOS/DOS.AI#11643, v0.38.0).
+# Administrative Procedures / Thủ tục hành chính — TTHC (DOS/DOS.AI#11643, v0.37.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:

@@ -2,13 +2,13 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in templates (`Apache-2.0`, `v0.38.0`) for connecting **OpenAI Responses API**, **ChatGPT Remote MCP Connectors**, and **OpenAI Apps SDK** directly to **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) across all **20 canonical tools** with fail-closed Vietnamese legal guardrails.
+Drop-in templates (`Apache-2.0`, `v0.38.0`) for connecting **OpenAI Responses API**, **ChatGPT Remote MCP Connectors**, and **OpenAI Apps SDK** directly to **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) across all **22 canonical tools** with fail-closed Vietnamese legal guardrails.
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 
 | File | Purpose |
 |---|---|
-| [`responses-mcp.json`](./responses-mcp.json) | Ready-to-use OpenAI Responses API `type: "mcp"` tool object (`server_label: "dos_law"`, all 20 tools, `require_approval`: `never` for 19 read-only tools, `always` for `subscribe_changes`). |
+| [`responses-mcp.json`](./responses-mcp.json) | Ready-to-use OpenAI Responses API `type: "mcp"` tool object (`server_label: "dos_law"`, all 22 tools, `require_approval`: `never` for 21 read-only tools, `always` for `subscribe_changes`). |
 | [`chatgpt-connector.json`](./chatgpt-connector.json) | ChatGPT Remote MCP Connector metadata (OAuth 2.1 PKCE `S256` via `DOS.Me` or Bearer `dos_sk_...`) + fail-closed Vietnamese legal system instructions. |
 | [`apps-sdk-manifest.json`](./apps-sdk-manifest.json) | OpenAI Apps SDK manifest & 20-tool MCP annotation map (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json). |
 
