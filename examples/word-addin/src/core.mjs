@@ -2183,7 +2183,7 @@ const TRAILING_SAFEGUARD_NEGATIONS = Object.freeze([
   "is not required",
   "are not required",
   "shall not be required",
-  "not required",
+  "will not be required",
   "is not obligated",
   "is not guaranteed",
   "are not guaranteed",
@@ -3509,31 +3509,40 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // Merge coordinated recipients/nouns (`Controller and the competent authority within 72 hours`)
       // whenever the left fragment has no time-duration unit of its own; keep splitting when the left
       // fragment already carries a duration (`service outages within 24 hours` / `one-year terms`).
-      const subParts = [];
+      const subEntries = [];
       const NEW_ACTION_PART_RE =
         /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan)\b)/i;
       for (const part of rawSubs) {
         const startsNewAction = NEW_ACTION_PART_RE.test(foldVietnameseDiacritics(part));
         if (
-          subParts.length > 0 &&
+          subEntries.length > 0 &&
           !startsNewAction &&
           !/\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
-            foldVietnameseDiacritics(subParts[subParts.length - 1])
+            foldVietnameseDiacritics(subEntries[subEntries.length - 1].text)
           )
         ) {
-          subParts[subParts.length - 1] = `${subParts[subParts.length - 1]} and ${part}`;
+          subEntries[subEntries.length - 1].text = `${subEntries[subEntries.length - 1].text} and ${part}`;
         } else {
-          subParts.push(part);
+          subEntries.push({ text: part, startsNewAction });
         }
       }
-      const preparedSubs =
-        subParts.length > 1 ? subParts.map((s) => preparePlaybookText(s)) : [clause];
-      for (const subPrepared of preparedSubs) {
+      const preparedEntries =
+        subEntries.length > 1
+          ? subEntries.map((e) => ({ prepared: preparePlaybookText(e.text), startsNewAction: e.startsNewAction }))
+          : [{ prepared: clause, startsNewAction: false }];
+      for (const entry of preparedEntries) {
+        const localFirstHit = unlessGroups[0].find((p) =>
+          matchPhraseInPreparedText(entry.prepared, p, safeguardOpts)
+        );
+        const effectiveFirstHit = localFirstHit ?? (!entry.startsNewAction ? firstHit : null);
+        if (!effectiveFirstHit) {
+          continue;
+        }
         const restHits = [];
         let allMatched = true;
         for (let gi = 1; gi < unlessGroups.length; gi += 1) {
           const hit = unlessGroups[gi].find((p) =>
-            matchPhraseInPreparedText(subPrepared, p, safeguardOpts)
+            matchPhraseInPreparedText(entry.prepared, p, safeguardOpts)
           );
           if (!hit) {
             allMatched = false;
@@ -3542,7 +3551,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           restHits.push(hit);
         }
         if (allMatched) {
-          return [firstHit, ...restHits];
+          return [effectiveFirstHit, ...restHits];
         }
       }
       return [];

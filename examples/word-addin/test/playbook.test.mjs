@@ -1756,6 +1756,37 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
+    // Remediate-only breach clauses (even paired with an unrelated outage notify) must STILL trigger 72h breach notification
+    for (const remediateOnly of [
+      "Processor shall remediate any personal data breach within 72 hours.",
+      "Bên Xử lý phải khắc phục vi phạm dữ liệu cá nhân trong 72 giờ.",
+      "Processor shall notify Controller of service outages within 24 hours and shall remediate any personal data breach within no more than 72 hours.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(remediateOnly, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected 72h breach notification trigger for remediate-only clause: ${remediateOnly}`
+      );
+    }
+    // Injunctive-relief `seek a court order` must NOT count as NDA compelled-disclosure exclusion
+    assert.ok(
+      evaluatePlaybook(
+        "Disclosing Party may seek a court order restraining disclosure of Confidential Information.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+    // Valid return/destroy duty with `not required to be retained by law` modifier on the object must pass
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall return or destroy all Confidential Information not required to be retained by law.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
