@@ -265,13 +265,13 @@ function buildMockToolOutput(toolName) {
           {
             regime: "MFN",
             rate_pct: 15,
-            decree_provenance: "vn/nd/2023/26-2023-nd-cp",
+            source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
           },
           {
             regime: "EVFTA",
             rate_pct: 0,
             co_form: "EUR.1",
-            decree_provenance: "vn/nd/2022/116-2022-nd-cp",
+            source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
           },
         ],
       };
@@ -305,15 +305,35 @@ function buildMockToolOutput(toolName) {
         source_url:
           "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
         has_drift_alert: true,
-        drift_alerts: [
+        legal_bases: [
           {
-            severity: "warning",
-            cited_doc_uri: "vn/nd/2021/01-2021-nd-cp",
-            status: "amended",
-            summary: "Underlying enterprise registration decree amended; verify current dossier forms.",
+            id: "lb-59-2020-qh14",
+            raw_code: "59/2020/QH14",
+            doc_number: "59/2020/QH14",
+            title: "Luật Doanh nghiệp",
+            ordinal: 1,
+            doc_uri: "vn/luat/2020/59-2020-qh14",
+            effectiveness_status: "effective",
+            is_partially_repealed: false,
+            drift_alert: false,
+            drift_severity: null,
+            drift_message: null,
+          },
+          {
+            id: "lb-01-2021-nd-cp",
+            raw_code: "01/2021/NĐ-CP",
+            doc_number: "01/2021/NĐ-CP",
+            title: "Nghị định về đăng ký doanh nghiệp",
+            ordinal: 2,
+            doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            effectiveness_status: "amended",
+            is_partially_repealed: false,
+            drift_alert: true,
+            drift_severity: "warning",
+            drift_message:
+              "Underlying enterprise registration decree amended; verify current DVCQG dossier forms.",
           },
         ],
-        legal_bases: [{ doc_uri: "vn/nd/2021/01-2021-nd-cp", status: "amended" }],
         attachments: [],
       };
     default:

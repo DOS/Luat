@@ -437,27 +437,54 @@ export async function runWalkthroughScenarios(options = {}) {
           },
         ],
         [
-          "POST /api/law/hs-codes/calculate computes MFN vs EVFTA landed tariff comparison",
+          "POST /api/law/hs-codes/calculate compares MFN (default) vs EVFTA landed cost in VND",
           async () => {
-            const res = await fetch(`${baseUrl}/api/law/hs-codes/calculate`, {
+            const mfnRes = await fetch(`${baseUrl}/api/law/hs-codes/calculate`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 hs_code: "09012110",
-                customs_value_usd: 10_000,
+                cif_value: 10_000,
+                currency: "USD",
+                exchange_rate_vnd: 25_000,
+                as_of: "2026-01-15",
+              }),
+            });
+            assert.equal(mfnRes.status, 200);
+            const mfn = await mfnRes.json();
+            assert.equal(mfn.regime, "MFN");
+            assert.equal(mfn.cif_value_vnd, 250_000_000);
+            assert.equal(mfn.import_duty_vnd, 37_500_000);
+            assert.equal(mfn.vat_vnd, 28_750_000);
+            assert.equal(mfn.total_tax_vnd, 66_250_000);
+            assert.equal(mfn.landed_cost_vnd, 316_250_000);
+            assert.equal(mfn.source_doc_uri, "vn/nd/2023/26-2023-nd-cp");
+
+            const evftaRes = await fetch(`${baseUrl}/api/law/hs-codes/calculate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                hs_code: "09012110",
+                cif_value: 10_000,
+                currency: "USD",
+                exchange_rate_vnd: 25_000,
                 regime: "EVFTA",
                 as_of: "2026-01-15",
               }),
             });
-            assert.equal(res.status, 200);
-            const data = await res.json();
-            assert.equal(data.mfn_import_duty_usd, 1500);
-            assert.equal(data.applied_import_duty_usd, 0);
-            assert.equal(data.duty_savings_usd, 1500);
-            assert.equal(data.vat_usd, 1000);
+            assert.equal(evftaRes.status, 200);
+            const evfta = await evftaRes.json();
+            assert.equal(evfta.regime, "EVFTA");
+            assert.equal(evfta.co_form, "EUR.1");
+            assert.equal(evfta.import_duty_vnd, 0);
+            assert.equal(evfta.vat_vnd, 25_000_000);
+            assert.equal(evfta.total_tax_vnd, 25_000_000);
+            assert.equal(evfta.landed_cost_vnd, 275_000_000);
+            assert.ok(evfta.landed_cost_vnd < mfn.landed_cost_vnd);
             return {
-              http_status: res.status,
-              duty_savings_usd: data.duty_savings_usd,
+              http_status: evftaRes.status,
+              mfn_total_tax_vnd: mfn.total_tax_vnd,
+              evfta_total_tax_vnd: evfta.total_tax_vnd,
             };
           },
         ],
@@ -491,15 +518,19 @@ export async function runWalkthroughScenarios(options = {}) {
             const data = await res.json();
             assert.equal(data.procedure_code, "1.000123");
             assert.equal(data.has_drift_alert, true);
-            assert.ok(Array.isArray(data.drift_alerts) && data.drift_alerts.length >= 1);
-            assert.equal(data.drift_alerts[0].drift_type, "legal_basis_amended");
+            assert.ok(Array.isArray(data.legal_bases) && data.legal_bases.length >= 1);
+            const drifted = data.legal_bases.filter((b) => b.drift_alert === true);
+            assert.ok(drifted.length >= 1);
+            assert.equal(drifted[0].effectiveness_status, "amended");
+            assert.equal(drifted[0].drift_severity, "warning");
+            assert.ok(typeof drifted[0].drift_message === "string" && drifted[0].drift_message.length > 0);
             assert.ok(typeof data.disclaimer?.en === "string" && /not legal/i.test(data.disclaimer.en));
             assert.ok(
               typeof data.disclaimer?.vi === "string" && data.disclaimer.vi.includes("tư vấn pháp lý")
             );
             return {
               http_status: res.status,
-              drift_alerts_count: data.drift_alerts.length,
+              drifted_legal_bases: drifted.length,
             };
           },
         ],

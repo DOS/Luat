@@ -39,20 +39,39 @@ test.describe("05 - HS Tariff & TTHC Drift Walkthrough", () => {
     expect(detailData.disclaimer?.en).toMatch(/not legal/i);
     expect(detailData.disclaimer?.vi).toContain("tư vấn pháp lý");
 
-    // 3. Calculate landed tariff comparison (MFN 15% vs EVFTA 0%)
-    const calcRes = await request.post(`${DEMO_BASE_URL}/api/law/hs-codes/calculate`, {
+    // 3. Calculate landed tariff comparison (MFN default vs EVFTA 0%) using published HsTariffCalculateRequest/Response
+    const mfnCalcRes = await request.post(`${DEMO_BASE_URL}/api/law/hs-codes/calculate`, {
       data: {
         hs_code: "09012110",
-        customs_value_usd: 10000,
+        cif_value: 10000,
+        currency: "USD",
+        exchange_rate_vnd: 25000,
+        as_of: "2026-01-15",
+      },
+    });
+    expect(mfnCalcRes.status()).toBe(200);
+    const mfnCalcData = await mfnCalcRes.json();
+    expect(mfnCalcData.regime).toBe("MFN");
+    expect(mfnCalcData.import_duty_vnd).toBe(37500000);
+    expect(mfnCalcData.total_tax_vnd).toBe(66250000);
+
+    const evftaCalcRes = await request.post(`${DEMO_BASE_URL}/api/law/hs-codes/calculate`, {
+      data: {
+        hs_code: "09012110",
+        cif_value: 10000,
+        currency: "USD",
+        exchange_rate_vnd: 25000,
         regime: "EVFTA",
         as_of: "2026-01-15",
       },
     });
-    expect(calcRes.status()).toBe(200);
-    const calcData = await calcRes.json();
-    expect(calcData.mfn_import_duty_usd).toBe(1500);
-    expect(calcData.applied_import_duty_usd).toBe(0);
-    expect(calcData.duty_savings_usd).toBe(1500);
+    expect(evftaCalcRes.status()).toBe(200);
+    const evftaCalcData = await evftaCalcRes.json();
+    expect(evftaCalcData.regime).toBe("EVFTA");
+    expect(evftaCalcData.co_form).toBe("EUR.1");
+    expect(evftaCalcData.import_duty_vnd).toBe(0);
+    expect(evftaCalcData.total_tax_vnd).toBe(25000000);
+    expect(evftaCalcData.landed_cost_vnd).toBeLessThan(mfnCalcData.landed_cost_vnd);
 
     // 4. Enforce TTHC page_size <= 50 guardrail and list DVCQG procedures
     const overflowRes = await request.get(`${DEMO_BASE_URL}/api/law/procedures?page_size=51`);
@@ -66,15 +85,17 @@ test.describe("05 - HS Tariff & TTHC Drift Walkthrough", () => {
     expect(procListData.items[0].procedure_code).toBe("1.000123");
     expect(procListData.items[0].has_drift_alert).toBe(true);
 
-    // 5. Fetch TTHC detail with deterministic legal-basis drift alert
+    // 5. Fetch TTHC detail with deterministic legal-basis drift alert on legal_bases[]
     const procDetailRes = await request.get(
       `${DEMO_BASE_URL}/api/law/procedures/1.000123?as_of_date=2026-01-15`
     );
     expect(procDetailRes.status()).toBe(200);
     const procDetailData = await procDetailRes.json();
     expect(procDetailData.has_drift_alert).toBe(true);
-    expect(procDetailData.drift_alerts.length).toBeGreaterThanOrEqual(1);
-    expect(procDetailData.drift_alerts[0].drift_type).toBe("legal_basis_amended");
+    expect(procDetailData.legal_bases.some((b) => b.drift_alert)).toBe(true);
+    const driftedBasis = procDetailData.legal_bases.find((b) => b.drift_alert);
+    expect(driftedBasis?.effectiveness_status).toBe("amended");
+    expect(driftedBasis?.drift_severity).toBe("warning");
     expect(procDetailData.disclaimer?.en).toMatch(/not legal/i);
     expect(procDetailData.disclaimer?.vi).toContain("tư vấn pháp lý");
   });

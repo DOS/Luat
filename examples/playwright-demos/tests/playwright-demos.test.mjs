@@ -158,7 +158,7 @@ test("demo-server.mjs rejects path traversal attempts and enforces security head
   }
 });
 
-test("demo-server.mjs enforces HS tariff & TTHC input guardrails", async () => {
+test("demo-server.mjs enforces HS tariff & TTHC input guardrails, pagination, and malformed path handling", async () => {
   const server = await startDemoServer({ host: "127.0.0.1", port: 0 });
   try {
     const longHsQ = await rawHttpRequest({
@@ -168,6 +168,15 @@ test("demo-server.mjs enforces HS tariff & TTHC input guardrails", async () => {
     assert.equal(longHsQ.status, 400);
     assert.equal(longHsQ.headers["cache-control"], "no-store");
 
+    // Unrelated HS search must return empty list (no false fallback match)
+    const noMatchHs = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/hs-codes?q=nonexistent-product-xyz",
+    });
+    assert.equal(noMatchHs.status, 200);
+    assert.deepEqual(JSON.parse(noMatchHs.body).items, []);
+    assert.equal(JSON.parse(noMatchHs.body).total, 0);
+
     const badHsCode = await rawHttpRequest({
       port: server.port,
       path: "/api/law/hs-codes/not-a-code",
@@ -175,12 +184,54 @@ test("demo-server.mjs enforces HS tariff & TTHC input guardrails", async () => {
     assert.equal(badHsCode.status, 400);
     assert.equal(JSON.parse(badHsCode.body).error?.code, "INVALID_HS_CODE");
 
+    // Malformed percent-encoding must return 400 instead of 500
+    const badPctHs = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/hs-codes/%ZZ",
+    });
+    assert.equal(badPctHs.status, 400);
+    assert.equal(JSON.parse(badPctHs.body).error?.code, "INVALID_HS_CODE");
+
+    const badPctProc = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/procedures/%ZZ",
+    });
+    assert.equal(badPctProc.status, 400);
+    assert.equal(JSON.parse(badPctProc.body).error?.code, "INVALID_PROCEDURE_ID");
+
+    // Non-object JSON body (null / array) on POST /hs-codes/calculate must return 400
+    for (const badBody of ["null", "[]"]) {
+      const badCalc = await rawHttpRequest({
+        port: server.port,
+        method: "POST",
+        path: "/api/law/hs-codes/calculate",
+        headers: { "Content-Type": "application/json" },
+        body: badBody,
+      });
+      assert.equal(badCalc.status, 400);
+      assert.equal(JSON.parse(badCalc.body).error?.code, "INVALID_JSON");
+    }
+
     const badPageSize = await rawHttpRequest({
       port: server.port,
       path: "/api/law/procedures?page_size=51",
     });
     assert.equal(badPageSize.status, 400);
     assert.equal(JSON.parse(badPageSize.body).error?.code, "INVALID_QUERY_PARAM");
+
+    // Proper pagination slicing & total_pages computation
+    const page2 = await rawHttpRequest({
+      port: server.port,
+      path: "/api/law/procedures?page=2&page_size=1",
+    });
+    assert.equal(page2.status, 200);
+    const page2Data = JSON.parse(page2.body);
+    assert.equal(page2Data.pagination.page, 2);
+    assert.equal(page2Data.pagination.page_size, 1);
+    assert.equal(page2Data.pagination.total_items, 2);
+    assert.equal(page2Data.pagination.total_pages, 2);
+    assert.equal(page2Data.items.length, 1);
+    assert.equal(page2Data.items[0].procedure_code, "2.002043.H26");
   } finally {
     await server.close();
   }

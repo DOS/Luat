@@ -171,19 +171,19 @@ const MOCK_HS_CODES = Object.freeze([
         regime: "MFN",
         rate_pct: 15,
         co_form: null,
-        decree_provenance: "vn/nd/2023/26-2023-nd-cp",
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
       },
       {
         regime: "EVFTA",
         rate_pct: 0,
         co_form: "EUR.1",
-        decree_provenance: "vn/nd/2022/116-2022-nd-cp",
+        source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
       },
       {
         regime: "VAT",
         rate_pct: 10,
         co_form: null,
-        decree_provenance: "vn/luat/2024/48-2024-qh15",
+        source_doc_uri: "vn/luat/2024/48-2024-qh15",
       },
     ],
   },
@@ -203,19 +203,19 @@ const MOCK_HS_CODES = Object.freeze([
         regime: "MFN",
         rate_pct: 0,
         co_form: null,
-        decree_provenance: "vn/nd/2023/26-2023-nd-cp",
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
       },
       {
         regime: "ATIGA",
         rate_pct: 0,
         co_form: "Form D",
-        decree_provenance: "vn/nd/2022/126-2022-nd-cp",
+        source_doc_uri: "vn/nd/2022/126-2022-nd-cp",
       },
       {
         regime: "VAT",
         rate_pct: 10,
         co_form: null,
-        decree_provenance: "vn/luat/2024/48-2024-qh15",
+        source_doc_uri: "vn/luat/2024/48-2024-qh15",
       },
     ],
   },
@@ -236,21 +236,34 @@ const MOCK_PROCEDURES = Object.freeze([
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
     has_drift_alert: true,
-    drift_alerts: [
-      {
-        severity: "warning",
-        drift_type: "legal_basis_amended",
-        cited_doc_uri: "vn/nd/2021/01-2021-nd-cp",
-        status_as_of: "amended",
-        summary_en:
-          "Cited enterprise registration decree has subsequent amendments; verify latest DVCQG dossier forms.",
-        summary_vi:
-          "Nghị định đăng ký doanh nghiệp được viện dẫn đã có văn bản sửa đổi; cần đối chiếu biểu mẫu hồ sơ mới nhất trên DVCQG.",
-      },
-    ],
     legal_bases: [
-      { doc_uri: "vn/luat/2020/59-2020-qh14", status: "effective" },
-      { doc_uri: "vn/nd/2021/01-2021-nd-cp", status: "amended" },
+      {
+        id: "lb-59-2020-qh14",
+        raw_code: "59/2020/QH14",
+        doc_number: "59/2020/QH14",
+        title: "Luật Doanh nghiệp",
+        ordinal: 1,
+        doc_uri: "vn/luat/2020/59-2020-qh14",
+        effectiveness_status: "effective",
+        is_partially_repealed: false,
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+      {
+        id: "lb-01-2021-nd-cp",
+        raw_code: "01/2021/NĐ-CP",
+        doc_number: "01/2021/NĐ-CP",
+        title: "Nghị định về đăng ký doanh nghiệp",
+        ordinal: 2,
+        doc_uri: "vn/nd/2021/01-2021-nd-cp",
+        effectiveness_status: "amended",
+        is_partially_repealed: false,
+        drift_alert: true,
+        drift_severity: "warning",
+        drift_message:
+          "Cited enterprise registration decree has subsequent amendments; verify latest DVCQG dossier forms.",
+      },
     ],
     attachments: [],
   },
@@ -268,8 +281,21 @@ const MOCK_PROCEDURES = Object.freeze([
     source_url:
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
     has_drift_alert: false,
-    drift_alerts: [],
-    legal_bases: [{ doc_uri: "vn/tt/2020/11-2020-tt-bct", status: "effective" }],
+    legal_bases: [
+      {
+        id: "lb-11-2020-tt-bct",
+        raw_code: "11/2020/TT-BCT",
+        doc_number: "11/2020/TT-BCT",
+        title: "Thông tư quy định Quy tắc xuất xứ hàng hóa trong Hiệp định EVFTA",
+        ordinal: 1,
+        doc_uri: "vn/tt/2020/11-2020-tt-bct",
+        effectiveness_status: "effective",
+        is_partially_repealed: false,
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
     attachments: [],
   },
 ]);
@@ -1026,7 +1052,7 @@ export function createDemoServer(options = {}) {
       const chapter = parsedUrl.searchParams.get("chapter");
       const asOf = parsedUrl.searchParams.get("as_of") ?? "2026-01-15";
       const qLower = q.toLowerCase();
-      let items = MOCK_HS_CODES.filter((item) => {
+      const items = MOCK_HS_CODES.filter((item) => {
         if (chapter && item.chapter !== chapter) return false;
         return (
           item.code.includes(qLower) ||
@@ -1035,9 +1061,6 @@ export function createDemoServer(options = {}) {
           item.description_en.toLowerCase().includes(qLower)
         );
       });
-      if (items.length === 0 && !chapter) {
-        items = [MOCK_HS_CODES[0]];
-      }
 
       writeJson(
         res,
@@ -1089,25 +1112,60 @@ export function createDemoServer(options = {}) {
         return;
       }
 
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_JSON",
+              message: "Request body must be a JSON object.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
       const hsCode = typeof payload.hs_code === "string" ? payload.hs_code.trim() : "";
-      const customsValue = Number(payload.customs_value_usd);
+      const cifValue = Number(payload.cif_value);
+      const currency =
+        typeof payload.currency === "string" && payload.currency.trim()
+          ? payload.currency.trim().toUpperCase()
+          : "VND";
+      const allowedCurrencies = new Set(["VND", "USD", "EUR"]);
+      const exchangeRateVnd =
+        currency === "VND"
+          ? null
+          : payload.exchange_rate_vnd !== undefined
+            ? Number(payload.exchange_rate_vnd)
+            : currency === "USD"
+              ? 25_000
+              : 27_000;
       const regime =
         typeof payload.regime === "string" && payload.regime.trim()
           ? payload.regime.trim().toUpperCase()
-          : "EVFTA";
+          : "MFN";
       const asOf =
         typeof payload.as_of === "string" && payload.as_of.trim()
           ? payload.as_of.trim()
           : "2026-01-15";
 
-      if (!HS_CODE_RE.test(hsCode) || !Number.isFinite(customsValue) || customsValue <= 0) {
+      if (
+        !HS_CODE_RE.test(hsCode) ||
+        !Number.isFinite(cifValue) ||
+        cifValue <= 0 ||
+        !allowedCurrencies.has(currency) ||
+        (currency !== "VND" && (!Number.isFinite(exchangeRateVnd) || exchangeRateVnd <= 0))
+      ) {
         writeJson(
           res,
           400,
           {
             error: {
               code: "INVALID_TARIFF_CALC_INPUT",
-              message: "Valid 2/4/6/8-digit hs_code and positive customs_value_usd are required.",
+              message:
+                "Valid 2/4/6/8-digit hs_code, positive cif_value, and valid currency/exchange_rate_vnd are required.",
             },
           },
           { "Cache-Control": "no-store" }
@@ -1129,10 +1187,22 @@ export function createDemoServer(options = {}) {
       const selectedRate =
         entry.rates.find((r) => r.regime === regime) ??
         entry.rates.find((r) => r.regime === "MFN");
-      const mfnDuty = Number(((customsValue * entry.mfn_rate_pct) / 100).toFixed(2));
-      const ftaDuty = Number(((customsValue * selectedRate.rate_pct) / 100).toFixed(2));
-      const vatBase = customsValue + ftaDuty;
-      const vatAmount = Number(((vatBase * entry.vat_rate_pct) / 100).toFixed(2));
+      const cifValueVnd =
+        currency === "VND" ? Math.round(cifValue) : Math.round(cifValue * exchangeRateVnd);
+      const importDutyRatePct = selectedRate.rate_pct;
+      const importDutyVnd = Math.round((cifValueVnd * importDutyRatePct) / 100);
+      const sctRatePct =
+        typeof payload.sct_rate_pct === "number" && Number.isFinite(payload.sct_rate_pct) && payload.sct_rate_pct >= 0
+          ? payload.sct_rate_pct
+          : 0;
+      const sctVnd = Math.round(((cifValueVnd + importDutyVnd) * sctRatePct) / 100);
+      const vatRatePct =
+        typeof payload.vat_rate_pct === "number" && Number.isFinite(payload.vat_rate_pct) && payload.vat_rate_pct >= 0
+          ? payload.vat_rate_pct
+          : entry.vat_rate_pct;
+      const vatVnd = Math.round(((cifValueVnd + importDutyVnd + sctVnd) * vatRatePct) / 100);
+      const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
+      const landedCostVnd = cifValueVnd + totalTaxVnd;
 
       writeJson(
         res,
@@ -1140,19 +1210,29 @@ export function createDemoServer(options = {}) {
         {
           hs_code: entry.code,
           code_formatted: entry.code_formatted,
-          as_of: asOf,
-          customs_value_usd: customsValue,
-          applied_regime: selectedRate.regime,
-          applied_rate_pct: selectedRate.rate_pct,
+          description_vi: entry.description_vi,
+          regime: selectedRate.regime,
           co_form: selectedRate.co_form,
-          mfn_rate_pct: entry.mfn_rate_pct,
-          mfn_import_duty_usd: mfnDuty,
-          applied_import_duty_usd: ftaDuty,
-          duty_savings_usd: Number((mfnDuty - ftaDuty).toFixed(2)),
-          vat_rate_pct: entry.vat_rate_pct,
-          vat_usd: vatAmount,
-          total_tax_usd: Number((ftaDuty + vatAmount).toFixed(2)),
-          disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
+          as_of: asOf,
+          cif_value: cifValue,
+          currency,
+          exchange_rate_vnd: exchangeRateVnd,
+          cif_value_vnd: cifValueVnd,
+          import_duty_rate_pct: importDutyRatePct,
+          import_duty_rate_text: `${importDutyRatePct}%`,
+          import_duty_vnd: importDutyVnd,
+          sct_rate_pct: sctRatePct,
+          sct_vnd: sctVnd,
+          vat_rate_pct: vatRatePct,
+          vat_rate_text: `${vatRatePct}%`,
+          vat_vnd: vatVnd,
+          total_tax_vnd: totalTaxVnd,
+          landed_cost_vnd: landedCostVnd,
+          source_doc_uri: selectedRate.source_doc_uri,
+          notes: [
+            NON_PROFESSIONAL_ADVICE_DISCLAIMER.en,
+            NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi,
+          ],
         },
         { "Cache-Control": "no-store" }
       );
@@ -1161,7 +1241,23 @@ export function createDemoServer(options = {}) {
 
     const hsDetailMatch = pathname.match(/^\/api\/law\/hs-codes\/([^/]+)$/);
     if (hsDetailMatch && method === "GET") {
-      const code = decodeURIComponent(hsDetailMatch[1]);
+      let code;
+      try {
+        code = decodeURIComponent(hsDetailMatch[1]);
+      } catch {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_HS_CODE",
+              message: "Malformed percent-encoding in HS code path parameter.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
       if (!HS_CODE_RE.test(code)) {
         writeJson(
           res,
@@ -1210,6 +1306,23 @@ export function createDemoServer(options = {}) {
 
     // 8. Mock DOS Legal API: /api/law/procedures (TTHC search + legal-basis drift detail)
     if (pathname === "/api/law/procedures" && method === "GET") {
+      const rawPage = parsedUrl.searchParams.get("page");
+      const page = rawPage === null ? 1 : Number(rawPage);
+      if (!Number.isInteger(page) || page < 1 || page > 1000) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'page' must be an integer between 1 and 1000.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
       const rawPageSize = parsedUrl.searchParams.get("page_size");
       const pageSize = rawPageSize === null ? 20 : Number(rawPageSize);
       if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PROCEDURE_PAGE_SIZE) {
@@ -1239,16 +1352,20 @@ export function createDemoServer(options = {}) {
         );
       });
 
+      const offset = (page - 1) * pageSize;
+      const pageItems = items.slice(offset, offset + pageSize);
+      const totalPages = items.length === 0 ? 0 : Math.ceil(items.length / pageSize);
+
       writeJson(
         res,
         200,
         {
-          items: items.slice(0, pageSize).map(({ drift_alerts: _da, legal_bases: _lb, attachments: _att, ...summary }) => summary),
+          items: pageItems.map(({ legal_bases: _lb, attachments: _att, ...summary }) => summary),
           pagination: {
-            page: 1,
+            page,
             page_size: pageSize,
             total_items: items.length,
-            total_pages: 1,
+            total_pages: totalPages,
           },
           disclaimer: NON_PROFESSIONAL_ADVICE_DISCLAIMER,
         },
@@ -1259,7 +1376,23 @@ export function createDemoServer(options = {}) {
 
     const procDetailMatch = pathname.match(/^\/api\/law\/procedures\/([^/]+)$/);
     if (procDetailMatch && method === "GET") {
-      const codeOrSlug = decodeURIComponent(procDetailMatch[1]);
+      let codeOrSlug;
+      try {
+        codeOrSlug = decodeURIComponent(procDetailMatch[1]);
+      } catch {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_PROCEDURE_ID",
+              message: "Malformed percent-encoding in procedure path parameter.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
       if (!PROCEDURE_SLUG_RE.test(codeOrSlug)) {
         writeJson(
           res,
