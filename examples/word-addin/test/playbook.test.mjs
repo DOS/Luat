@@ -2394,6 +2394,51 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
       false
     );
+    // Comma-separated unrelated 24h restore deadline after 30-day breach notice MUST still flag PDPA breach rule
+    for (const commaUnrelatedBreach of [
+      "Processor processes personal data and shall notify Controller of any personal data breach within 30 days, restore service within 24 hours.",
+      "Bên xử lý dữ liệu cá nhân thông báo vi phạm dữ liệu trong 30 ngày, khắc phục sự cố trong 24 giờ.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(commaUnrelatedBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected comma-separated 30-day breach notice to still flag: ${commaUnrelatedBreach}`
+      );
+    }
+    // Inflected auto-renewal triggers with bare `unless` + 60 days' written notice pass
+    for (const inflectedBareUnless of [
+      "This Agreement automatically renews for successive one-year terms unless either party gives at least 60 days' written notice.",
+      "This Agreement shall automatically be renewed unless either party gives at least 60 days' written notice.",
+      "This Agreement automatically extends unless either party gives at least 60 days' written notice.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(inflectedBareUnless, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected inflected auto-renewal with bare unless + 60 days' notice to pass: ${inflectedBareUnless}`
+      );
+    }
+    // Unrelated `and invoices are payable within 30 days` must NOT satisfy auto-renewal opt-out
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew annually unless Customer gives written notice, and invoices are payable within 30 days.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    // Relative clause `Confidential Information that is not required to be retained by law` must NOT negate NDA return/destroy
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall return or destroy Confidential Information that is not required to be retained by law.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

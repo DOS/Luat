@@ -2316,7 +2316,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
     );
     const afterSegment =
       afterFolded
-        .split(/(?:[,;.]|\b(?:and|but|or|va|nhung|hoac)\b)/i)[0] ?? "";
+        .split(/(?:[,;.]|\b(?:and|but|or|that|which|va|nhung|hoac|ma)\b)/i)[0] ?? "";
     for (const trailingNeg of TRAILING_SAFEGUARD_NEGATIONS) {
       if (allowExclusionSafeguard && EXCLUSION_SAFEGUARD_ALLOWED_TRAILING.has(trailingNeg)) {
         continue;
@@ -3743,6 +3743,23 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         .split(
           /(?:;|,?\s+(?:provided\s+that|but|while|whereas|tuy\s+nhiên|nhưng)\s+|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)(?![\p{L}\p{N}])))/iu
         )
+        .flatMap((seg) => {
+          const commaParts = seg.split(",").map((s) => s.trim()).filter(Boolean);
+          if (commaParts.length <= 1) return commaParts;
+          const out = [commaParts[0]];
+          for (let ci = 1; ci < commaParts.length; ci += 1) {
+            if (
+              /\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
+                foldVietnameseDiacritics(out[out.length - 1])
+              )
+            ) {
+              out.push(commaParts[ci]);
+            } else {
+              out[out.length - 1] = `${out[out.length - 1]}, ${commaParts[ci]}`;
+            }
+          }
+          return out;
+        })
         .map((s) => s.trim())
         .filter(Boolean);
       // Merge coordinated recipients/nouns (`Controller and the competent authority within 72 hours`)
@@ -3750,7 +3767,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // fragment already carries a duration (`service outages within 24 hours` / `one-year terms`).
       const subEntries = [];
       const NEW_ACTION_PART_RE =
-        /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan)\b)/i;
+        /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan)\b|(?:all\s+|the\s+)?(?:invoices?|fees?|payments?|charges?|bills?|hoa\s+don|phi\s+dich\s+vu)\s+(?:are|is|shall\s+be|will\s+be|phai|duoc)\b)/i;
       const groupPhraseSet = new Set(
         unlessGroups.flat().map((p) => getPreparedPhrase(p).folded)
       );
@@ -3806,7 +3823,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           if (
             rule.id === "saas-auto-renewal" &&
             (restHits[0] === "unless" || restHits[0] === "trừ khi") &&
-            !/\b(?:auto(?:matically)?[\s-]renew|auto(?:matically)?[\s-]extend|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
+            !/\b(?:auto(?:matically)?[\s-](?:be\s+)?(?:renew(?:s|ed|al)?|extend(?:s|ed)?)|renew(?:s|ed)?\s+automatically|tu\s+dong(?:\s+duoc)?\s+gia\s+han|(?:before|prior\s+to)\s+(?:the\s+)?(?:expiry|expiration|end\s+of\s+(?:the\s+)?(?:initial\s+|current\s+|then-current\s+)?term|renewal)|truoc\s+(?:ngay\s+)?het\s+han|truoc\s+khi\s+gia\s+han)\b/i.test(
               entry.prepared.folded
             )
           ) {
