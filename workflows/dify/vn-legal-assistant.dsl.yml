@@ -1,7 +1,9 @@
 app:
   description: >-
-    Trợ lý pháp lý Việt Nam chống bịa đặt trích dẫn (Citation-Grounded), tra cứu
-    và xác minh hiệu lực theo thời điểm qua https://api.dos.ai/v1/law.
+    Trợ lý pháp lý Việt Nam chống bịa đặt trích dẫn (Citation-Grounded, v0.40.0+
+    37 REST / 22 MCP), tra cứu văn bản quy phạm pháp luật, mã HS & thuế suất FTA
+    (21 biểu thuế), và Thủ tục hành chính DVCQG (TTHC) theo mốc thời điểm qua
+    https://api.dos.ai/v1/law.
   icon: "⚖️"
   icon_background: "#EFF4FF"
   mode: advanced-chat
@@ -23,8 +25,10 @@ workflow:
       number_limits: 3
     opening_statement: >-
       Xin chào! Tôi là Trợ lý Tra cứu Pháp luật Việt Nam sử dụng dữ liệu từ
-      api.dos.ai/v1/law (Luat.app). Mọi câu trả lời đều truy xuất trực tiếp
-      từ EvidencePack và xác minh trích dẫn theo mốc ngày áp dụng (as_of_date).
+      api.dos.ai/v1/law (Luat.app, nền tảng 37 REST / 22 MCP). Tôi hỗ trợ tra cứu
+      văn bản pháp luật theo mốc ngày (as_of_date), mã HS & thuế suất ưu đãi FTA
+      (21 biểu thuế), và Thủ tục hành chính (TTHC) từ Cổng Dịch vụ công Quốc gia
+      (https://dichvucong.gov.vn/) kèm cảnh báo trôi căn cứ pháp lý.
     retriever_resource:
       enabled: false
     sensitive_word_avoidance:
@@ -35,6 +39,8 @@ workflow:
       - Quy định về hóa đơn điện tử khởi tạo từ máy tính tiền hiện hành là gì?
       - Kiểm tra hiệu lực của Điều 10 Nghị định 123/2020/NĐ-CP tại ngày 2026-07-01
       - Doanh nghiệp chậm đóng bảo hiểm xã hội bắt buộc bị xử lý như thế nào?
+      - Tra cứu mã HS 09012110 và thuế suất ưu đãi MFN/EVFTA/CPTPP tại ngày 2026-07-01
+      - Thủ tục hành chính đăng ký thành lập doanh nghiệp (TTHC DVCQG) gồm hồ sơ và căn cứ pháp lý nào?
     suggested_questions_after_answer:
       enabled: true
     text_to_speech:
@@ -57,11 +63,44 @@ workflow:
       - data:
           isInIteration: false
           sourceType: code
-          targetType: tool
-        id: 1734000001002-source-1734000001003-target
+          targetType: if-else
+        id: 1734000001002-source-1734000001010-target
         source: "1734000001002"
         sourceHandle: source
+        target: "1734000001010"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001010-false-1734000001003-target
+        source: "1734000001010"
+        sourceHandle: "false"
         target: "1734000001003"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001010-hs_tariff-1734000001011-target
+        source: "1734000001010"
+        sourceHandle: hs_tariff
+        target: "1734000001011"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001010-tthc-1734000001021-target
+        source: "1734000001010"
+        sourceHandle: tthc
+        target: "1734000001021"
         targetHandle: target
         type: custom
         zIndex: 0
@@ -131,13 +170,154 @@ workflow:
         targetHandle: target
         type: custom
         zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: code
+        id: 1734000001011-source-1734000001012-target
+        source: "1734000001011"
+        sourceHandle: source
+        target: "1734000001012"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: code
+          targetType: if-else
+        id: 1734000001012-source-1734000001013-target
+        source: "1734000001012"
+        sourceHandle: source
+        target: "1734000001013"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001013-true-1734000001014-target
+        source: "1734000001013"
+        sourceHandle: "true"
+        target: "1734000001014"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: answer
+        id: 1734000001013-false-1734000001017-target
+        source: "1734000001013"
+        sourceHandle: "false"
+        target: "1734000001017"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: llm
+        id: 1734000001014-source-1734000001015-target
+        source: "1734000001014"
+        sourceHandle: source
+        target: "1734000001015"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: llm
+          targetType: answer
+        id: 1734000001015-source-1734000001016-target
+        source: "1734000001015"
+        sourceHandle: source
+        target: "1734000001016"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: code
+        id: 1734000001021-source-1734000001022-target
+        source: "1734000001021"
+        sourceHandle: source
+        target: "1734000001022"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: code
+          targetType: if-else
+        id: 1734000001022-source-1734000001023-target
+        source: "1734000001022"
+        sourceHandle: source
+        target: "1734000001023"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001023-true-1734000001024-target
+        source: "1734000001023"
+        sourceHandle: "true"
+        target: "1734000001024"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: answer
+        id: 1734000001023-false-1734000001027-target
+        source: "1734000001023"
+        sourceHandle: "false"
+        target: "1734000001027"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: llm
+        id: 1734000001024-source-1734000001025-target
+        source: "1734000001024"
+        sourceHandle: source
+        target: "1734000001025"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: llm
+          targetType: answer
+        id: 1734000001025-source-1734000001026-target
+        source: "1734000001025"
+        sourceHandle: source
+        target: "1734000001026"
+        targetHandle: target
+        type: custom
+        zIndex: 0
     nodes:
       - data:
-          desc: Nhận câu hỏi pháp lý, mốc ngày as_of_date và lĩnh vực tùy chọn
+          desc: Nhận câu hỏi pháp lý, chế độ tra cứu (law/hs_tariff/tthc), mốc ngày as_of_date và lĩnh vực
           selected: false
           title: Bắt đầu
           type: start
           variables:
+            - default: law
+              label: Chế độ tra cứu (law / hs_tariff / tthc)
+              options:
+                - law
+                - hs_tariff
+                - tthc
+              required: false
+              type: select
+              variable: lookup_mode
             - label: Mốc ngày áp dụng (YYYY-MM-DD, tùy chọn)
               max_length: 10
               options: []
@@ -163,7 +343,7 @@ workflow:
               required: false
               type: select
               variable: domain
-        height: 116
+        height: 140
         id: "1734000001001"
         position:
           x: 60
@@ -196,10 +376,14 @@ workflow:
                 "administrative": "hành chính",
             }
 
-            def main(query: str, as_of_date: str, domain: str) -> dict:
+            def main(query: str, as_of_date: str, domain: str, lookup_mode: str) -> dict:
                 clean_q = (query or "").strip()[:950]
+                mode = (lookup_mode or "law").strip().lower()
+                if mode not in ("law", "hs_tariff", "tthc"):
+                    mode = "law"
+
                 dom = (domain or "").strip()
-                if dom and dom != "all" and dom in DOMAIN_LABELS:
+                if mode == "law" and dom and dom != "all" and dom in DOMAIN_LABELS:
                     hint = DOMAIN_LABELS[dom]
                     if hint not in clean_q.lower():
                         clean_q = f"{clean_q} ({hint})"[:1000]
@@ -210,15 +394,23 @@ workflow:
 
                 return {
                     "clean_query": clean_q,
+                    "short_query": clean_q[:200],
                     "effective_date": date_val,
+                    "resolved_mode": mode,
                 }
           code_language: python3
-          desc: Chuẩn hóa từ khóa và mốc ngày YYYY-MM-DD
+          desc: Chuẩn hóa từ khóa, chế độ tra cứu và mốc ngày YYYY-MM-DD
           outputs:
             clean_query:
               children: null
               type: string
             effective_date:
+              children: null
+              type: string
+            resolved_mode:
+              children: null
+              type: string
+            short_query:
               children: null
               type: string
           selected: false
@@ -237,6 +429,10 @@ workflow:
                 - "1734000001001"
                 - domain
               variable: domain
+            - value_selector:
+                - "1734000001001"
+                - lookup_mode
+              variable: lookup_mode
         height: 54
         id: "1734000001002"
         position:
@@ -245,6 +441,45 @@ workflow:
         positionAbsolute:
           x: 360
           y: 280
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          cases:
+            - case_id: hs_tariff
+              conditions:
+                - comparison_operator: is
+                  id: cond-mode-hs
+                  value: hs_tariff
+                  varType: string
+                  variable_selector:
+                    - "1734000001002"
+                    - resolved_mode
+              logical_operator: and
+            - case_id: tthc
+              conditions:
+                - comparison_operator: is
+                  id: cond-mode-tthc
+                  value: tthc
+                  varType: string
+                  variable_selector:
+                    - "1734000001002"
+                    - resolved_mode
+              logical_operator: and
+          desc: Điều hướng nhánh tra cứu Pháp luật (mặc định), Mã HS/FTA, hoặc TTHC DVCQG
+          selected: false
+          title: Phân luồng tra cứu (Law / HS-FTA / TTHC)
+          type: if-else
+        height: 160
+        id: "1734000001010"
+        position:
+          x: 660
+          y: 260
+        positionAbsolute:
+          x: 660
+          y: 260
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -274,11 +509,11 @@ workflow:
         height: 54
         id: "1734000001003"
         position:
-          x: 660
-          y: 280
+          x: 960
+          y: 120
         positionAbsolute:
-          x: 660
-          y: 280
+          x: 960
+          y: 120
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -409,11 +644,11 @@ workflow:
         height: 54
         id: "1734000001004"
         position:
-          x: 960
-          y: 280
+          x: 1260
+          y: 120
         positionAbsolute:
-          x: 960
-          y: 280
+          x: 1260
+          y: 120
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -438,11 +673,11 @@ workflow:
         height: 126
         id: "1734000001005"
         position:
-          x: 1260
-          y: 260
+          x: 1560
+          y: 100
         positionAbsolute:
-          x: 1260
-          y: 260
+          x: 1560
+          y: 100
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -475,11 +710,11 @@ workflow:
         height: 54
         id: "1734000001006"
         position:
-          x: 1560
-          y: 180
+          x: 1860
+          y: 40
         positionAbsolute:
-          x: 1560
-          y: 180
+          x: 1860
+          y: 40
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -501,7 +736,8 @@ workflow:
               role: system
               text: >-
                 Bạn là trợ lý tra cứu pháp luật Việt Nam hoạt động ở chế độ KIẾN THỨC
-                (Knowledge Mode), kết nối với nền tảng api.dos.ai (DOS Legal Core).
+                (Knowledge Mode), kết nối với nền tảng api.dos.ai (DOS Legal Core,
+                v0.40.0+ 37 REST / 22 MCP).
 
                 QUY TẮC BẮT BUỘC CHỐNG BỊA ĐẶT TRÍCH DẪN:
                 1. CHỈ sử dụng các điều khoản, số hiệu văn bản, Canonical URI (`node_uri`),
@@ -514,11 +750,15 @@ workflow:
                    - Số hiệu văn bản (`doc_number`) & Điều/Khoản/Điểm
                    - Canonical URI (`node_uri`) & mã phiên bản (`version_id`)
                    - Trạng thái hiệu lực (`effectiveness_at_date`) & khoảng hiệu lực (`valid_range`)
-                   - Đường dẫn nguồn nhà nước chính thức (`official_url`)
-                4. Nếu có nguồn ở mức `quality_tier: silver` hoặc có cảnh báo `warnings`,
-                   PHẢI ghi chú rõ khuyến nghị đối chiếu bản gốc trên cổng thông tin nhà nước.
+                   - Đường dẫn nguồn nhà nước chính thức (`official_url`; đối với TTHC phải là `https://dichvucong.gov.vn/`)
+                4. Nếu có nguồn ở mức `quality_tier: silver`, có cảnh báo `warnings`, hoặc có
+                   dấu hiệu trôi căn cứ pháp lý (`has_drift_alert` / `drift_alert`), PHẢI cảnh báo
+                   fail-closed và khuyến nghị đối chiếu bản gốc trên cổng thông tin nhà nước.
                 5. Nếu dữ liệu chưa đủ để trả lời chắc chắn phần nào của câu hỏi, PHẢI nói
                    thẳng phần đó chưa đủ căn cứ pháp lý xác thực — tuyệt đối không đoán.
+                6. MIỄN TRỪ TRÁCH NHIỆM SONG NGỮ BẮT BUỘC (PHẢI đính kèm cuối câu trả lời):
+                   - Tiếng Việt: "Lưu ý: Thông tin chỉ mang tính chất tham khảo pháp lý, không phải tư vấn pháp lý, hải quan hay hành chính chuyên nghiệp. Vui lòng đối chiếu văn bản gốc tại cổng thông tin nhà nước chính thức (https://vbpl.vn, https://dichvucong.gov.vn/) hoặc tham vấn luật sư/chuyên gia có chứng chỉ hành nghề."
+                   - English: "Disclaimer: This output is for legal reference only and does not constitute professional legal, customs, or administrative advice. Always verify against official government portals (https://vbpl.vn, https://dichvucong.gov.vn/) or consult a licensed legal professional."
             - id: usr-legal-prompt
               role: user
               text: |-
@@ -533,7 +773,7 @@ workflow:
                 Kết quả xác minh trích dẫn (/v1/law/citations/verify):
                 {{#1734000001006.text#}}
 
-                Hãy trả lời rõ ràng bằng tiếng Việt có dấu, trình bày ngắn gọn, chính xác và liệt kê đầy đủ căn cứ pháp lý kèm URI + nguồn chính thức.
+                Hãy trả lời rõ ràng bằng tiếng Việt có dấu, trình bày ngắn gọn, chính xác, liệt kê đầy đủ căn cứ pháp lý kèm URI + nguồn chính thức, và đính kèm miễn trừ trách nhiệm song ngữ VI/EN ở cuối.
           selected: false
           title: Trợ lý Tổng hợp Trích dẫn (LLM)
           type: llm
@@ -543,11 +783,11 @@ workflow:
         height: 98
         id: "1734000001007"
         position:
-          x: 1860
-          y: 180
+          x: 2160
+          y: 40
         positionAbsolute:
-          x: 1860
-          y: 180
+          x: 2160
+          y: 40
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -563,11 +803,11 @@ workflow:
         height: 104
         id: "1734000001008"
         position:
-          x: 2160
-          y: 180
+          x: 2460
+          y: 40
         positionAbsolute:
-          x: 2160
-          y: 180
+          x: 2460
+          y: 40
         selected: false
         sourcePosition: right
         targetPosition: left
@@ -584,6 +824,8 @@ workflow:
             - Ghi chú từ API: {{#1734000001004.warnings_text#}}
             - Gợi ý: Hãy thử nêu rõ hơn số hiệu văn bản (ví dụ `123/2020/NĐ-CP`), lĩnh
               vực hoặc tra cứu trực tiếp trên [Luat.app](https://luat.app).
+
+            *Lưu ý: Thông tin chỉ mang tính chất tham khảo, không phải tư vấn pháp lý chuyên nghiệp. / Disclaimer: For legal reference only; not professional legal advice.*
           desc: Từ chối an toàn khi không tìm thấy căn cứ pháp lý xác thực
           selected: false
           title: Từ chối an toàn (Thiếu căn cứ)
@@ -591,6 +833,153 @@ workflow:
           variables: []
         height: 140
         id: "1734000001009"
+        position:
+          x: 1860
+          y: 220
+        positionAbsolute:
+          x: 1860
+          y: 220
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes tìm mã HS & thuế suất MFN/FTA
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Tra cứu mã HS (/hs-codes)
+          tool_configurations: {}
+          tool_label: searchHsCodes
+          tool_name: searchHsCodes
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1734000001002.effective_date#}}"
+            limit:
+              type: constant
+              value: 5
+            q:
+              type: mixed
+              value: "{{#1734000001002.short_query#}}"
+          type: tool
+        height: 54
+        id: "1734000001011"
+        position:
+          x: 960
+          y: 440
+        positionAbsolute:
+          x: 960
+          y: 440
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          code: |
+            import json
+
+            def main(raw_hs_json: str) -> dict:
+                try:
+                    data = json.loads(raw_hs_json) if isinstance(raw_hs_json, str) else (raw_hs_json or {})
+                except Exception:
+                    return {
+                        "hs_count": 0,
+                        "top_hs_code": "",
+                        "hs_summary_markdown": "",
+                        "warnings_text": "Không đọc được phản hồi JSON từ /v1/law/hs-codes.",
+                    }
+
+                if isinstance(data, dict) and data.get("error"):
+                    err = data["error"]
+                    return {
+                        "hs_count": 0,
+                        "top_hs_code": "",
+                        "hs_summary_markdown": "",
+                        "warnings_text": f"Lỗi API ({err.get('code', 'UNKNOWN')}): {err.get('message', '')}",
+                    }
+
+                items = data.get("items") or []
+                if not items:
+                    return {
+                        "hs_count": 0,
+                        "top_hs_code": "",
+                        "hs_summary_markdown": "",
+                        "warnings_text": "Không tìm thấy mã HS phù hợp trong biểu thuế hiện hành.",
+                    }
+
+                lines = []
+                for idx, item in enumerate(items[:5], start=1):
+                    lines.append(
+                        f"[{idx}] HS {item.get('code_formatted') or item.get('code', '')} — {item.get('description_vi', '')}\n"
+                        f"- MFN: {item.get('mfn_rate_text') or item.get('mfn_rate_pct', 'N/A')} | Best FTA: {item.get('best_fta_regime', 'N/A')} ({item.get('best_fta_rate_text') or item.get('best_fta_rate_pct', 'N/A')}, C/O: {item.get('best_fta_co_form', 'N/A')})\n"
+                        f"- source_doc_uri: {item.get('source_doc_uri', '')} | source_url: {item.get('source_url', '')}"
+                    )
+
+                top_code = str(items[0].get("code") or "").strip()
+                return {
+                    "hs_count": len(items),
+                    "top_hs_code": top_code,
+                    "hs_summary_markdown": "\n\n".join(lines),
+                    "warnings_text": "",
+                }
+          code_language: python3
+          desc: Trích xuất mã HS hàng đầu và tóm tắt biểu thuế MFN/FTA
+          outputs:
+            hs_count:
+              children: null
+              type: number
+            hs_summary_markdown:
+              children: null
+              type: string
+            top_hs_code:
+              children: null
+              type: string
+            warnings_text:
+              children: null
+              type: string
+          selected: false
+          title: Phân tích danh sách mã HS
+          type: code
+          variables:
+            - value_selector:
+                - "1734000001011"
+                - text
+              variable: raw_hs_json
+        height: 54
+        id: "1734000001012"
+        position:
+          x: 1260
+          y: 440
+        positionAbsolute:
+          x: 1260
+          y: 440
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: ">"
+                  id: cond-hs-positive
+                  value: "0"
+                  varType: number
+                  variable_selector:
+                    - "1734000001012"
+                    - hs_count
+              logical_operator: and
+          desc: Chặn trả lời khi không tìm thấy mã HS xác thực
+          selected: false
+          title: Có mã HS phù hợp?
+          type: if-else
+        height: 126
+        id: "1734000001013"
         position:
           x: 1560
           y: 420
@@ -602,7 +991,462 @@ workflow:
         targetPosition: left
         type: custom
         width: 244
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes/{code} lấy chi tiết 21 biểu thuế
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Chi tiết thuế suất HS/FTA (/hs-codes/{code})
+          tool_configurations: {}
+          tool_label: getHsCodeDetail
+          tool_name: getHsCodeDetail
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1734000001002.effective_date#}}"
+            code:
+              type: mixed
+              value: "{{#1734000001012.top_hs_code#}}"
+          type: tool
+        height: 54
+        id: "1734000001014"
+        position:
+          x: 1860
+          y: 380
+        positionAbsolute:
+          x: 1860
+          y: 380
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Tổng hợp kết quả mã HS, biểu thuế MFN/FTA/VAT/SCT và căn cứ Nghị định
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-hs-prompt
+              role: system
+              text: >-
+                Bạn là trợ lý tra cứu Mã HS và Biểu thuế Xuất nhập khẩu Việt Nam
+                (21 biểu thuế: MFN, NORMAL, EXPORT, VAT, SCT và 16 FTA) kết nối tới
+                https://api.dos.ai/v1/law (DOS Legal Core, v0.40.0+ 37 REST / 22 MCP).
+
+                QUY TẮC BẮT BUỘC:
+                1. CHỈ sử dụng mã HS, mô tả hàng hóa, thuế suất, mẫu C/O (`co_form`),
+                   `source_doc_uri`, `source_url` và `valid_range` có trong dữ liệu trả về từ
+                   `/v1/law/hs-codes` và `/v1/law/hs-codes/{code}`. KHÔNG tự đoán thuế suất.
+                2. Nêu rõ mốc ngày tra cứu (`as_of`), thuế suất MFN, thuế suất ưu đãi đặc biệt
+                   FTA tốt nhất kèm mẫu C/O tương ứng và căn cứ Nghị định/Thông tư.
+                3. Nếu một biểu thuế không có dữ liệu hoặc có điều kiện hạn ngạch (`in_quota_rate_pct` /
+                   `out_quota_rate_pct`), PHẢI nêu rõ và không suy diễn.
+                4. MIỄN TRỪ TRÁCH NHIỆM SONG NGỮ BẮT BUỘC (PHẢI đính kèm cuối câu trả lời):
+                   - Tiếng Việt: "Lưu ý: Thông tin mã HS và thuế suất chỉ mang tính chất tham khảo pháp lý, không phải tư vấn pháp lý, hải quan hay thuế chuyên nghiệp. Vui lòng đối chiếu biểu thuế gốc tại cổng thông tin nhà nước chính thức (https://vbpl.vn, https://dichvucong.gov.vn/) hoặc cơ quan Hải quan trước khi khai báo."
+                   - English: "Disclaimer: HS code and tariff information is for legal reference only and does not constitute professional legal, customs, or tax advice. Always verify against official government portals (https://vbpl.vn, https://dichvucong.gov.vn/) or Vietnam Customs before filing."
+            - id: usr-hs-prompt
+              role: user
+              text: |-
+                Truy vấn của người dùng: {{#sys.query#}}
+                Mốc ngày áp dụng (as_of): {{#1734000001002.effective_date#}}
+
+                Danh sách mã HS từ /v1/law/hs-codes:
+                {{#1734000001012.hs_summary_markdown#}}
+
+                Chi tiết thuế suất từ /v1/law/hs-codes/{{#1734000001012.top_hs_code#}}:
+                {{#1734000001014.text#}}
+
+                Hãy trình bày rõ ràng mã HS, biểu thuế MFN/FTA/VAT/SCT, mẫu C/O, nguồn căn cứ và miễn trừ trách nhiệm song ngữ VI/EN.
+          selected: false
+          title: Trợ lý Thuế suất HS/FTA (LLM)
+          type: llm
+          variables: []
+          vision:
+            enabled: false
+        height: 98
+        id: "1734000001015"
+        position:
+          x: 2160
+          y: 380
+        positionAbsolute:
+          x: 2160
+          y: 380
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: "{{#1734000001015.text#}}"
+          desc: Trả kết quả tra cứu mã HS và thuế suất FTA
+          selected: false
+          title: Câu trả lời HS/FTA
+          type: answer
+          variables: []
+        height: 104
+        id: "1734000001016"
+        position:
+          x: 2460
+          y: 380
+        positionAbsolute:
+          x: 2460
+          y: 380
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: >-
+            ⚠️ **Chưa tìm thấy mã HS xác thực** tại mốc ngày
+            `{{#1734000001002.effective_date#}}` cho truy vấn của bạn.
+
+            - Ghi chú từ API: {{#1734000001012.warnings_text#}}
+            - Gợi ý: Nhập mã HS 2/4/6/8 chữ số (ví dụ `09012110`) hoặc mô tả hàng hóa cụ thể hơn, hoặc tra cứu tại [Luat.app](https://luat.app).
+
+            *Lưu ý: Thông tin chỉ mang tính chất tham khảo, không phải tư vấn hải quan hay pháp lý chuyên nghiệp. / Disclaimer: For legal reference only; not professional customs or legal advice.*
+          desc: Từ chối an toàn khi không tìm thấy mã HS
+          selected: false
+          title: Từ chối an toàn (HS/FTA)
+          type: answer
+          variables: []
+        height: 140
+        id: "1734000001017"
+        position:
+          x: 1860
+          y: 540
+        positionAbsolute:
+          x: 1860
+          y: 540
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/procedures tìm Thủ tục hành chính DVCQG
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Tra cứu TTHC DVCQG (/procedures)
+          tool_configurations: {}
+          tool_label: searchProcedures
+          tool_name: searchProcedures
+          tool_parameters:
+            page_size:
+              type: constant
+              value: 5
+            q:
+              type: mixed
+              value: "{{#1734000001002.short_query#}}"
+          type: tool
+        height: 54
+        id: "1734000001021"
+        position:
+          x: 960
+          y: 760
+        positionAbsolute:
+          x: 960
+          y: 760
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          code: |
+            import json
+
+            DVCQG_PREFIX = "https://dichvucong.gov.vn/"
+
+            def main(raw_tthc_json: str) -> dict:
+                try:
+                    data = json.loads(raw_tthc_json) if isinstance(raw_tthc_json, str) else (raw_tthc_json or {})
+                except Exception:
+                    return {
+                        "tthc_count": 0,
+                        "top_procedure_code": "",
+                        "tthc_summary_markdown": "",
+                        "drift_note": "",
+                        "warnings_text": "Không đọc được phản hồi JSON từ /v1/law/procedures.",
+                    }
+
+                if isinstance(data, dict) and data.get("error"):
+                    err = data["error"]
+                    return {
+                        "tthc_count": 0,
+                        "top_procedure_code": "",
+                        "tthc_summary_markdown": "",
+                        "drift_note": "",
+                        "warnings_text": f"Lỗi API ({err.get('code', 'UNKNOWN')}): {err.get('message', '')}",
+                    }
+
+                items = data.get("items") or []
+                if not items:
+                    return {
+                        "tthc_count": 0,
+                        "top_procedure_code": "",
+                        "tthc_summary_markdown": "",
+                        "drift_note": "",
+                        "warnings_text": "Không tìm thấy Thủ tục hành chính (TTHC) phù hợp từ DVCQG.",
+                    }
+
+                lines = []
+                any_drift = False
+                for idx, item in enumerate(items[:5], start=1):
+                    src_url = str(item.get("source_url") or "")
+                    provenance_ok = src_url.startswith(DVCQG_PREFIX)
+                    drift_flag = bool(item.get("has_drift_alert"))
+                    if drift_flag:
+                        any_drift = True
+                    lines.append(
+                        f"[{idx}] {item.get('procedure_code', '')} — {item.get('name', '')}\n"
+                        f"- Cơ quan ban hành: {item.get('promulgating_agency_name', '')} | Toàn trình: {item.get('is_full_process', False)}\n"
+                        f"- source_url: {src_url} (DVCQG verified: {provenance_ok})\n"
+                        f"- has_drift_alert: {drift_flag} (căn cứ pháp lý liên kết: {item.get('linked_legal_basis_count', 0)}/{item.get('legal_basis_count', 0)})"
+                    )
+
+                top_code = str(items[0].get("procedure_code") or items[0].get("slug") or "").strip()
+                drift_note = (
+                    "CẢNH BÁO TRÔI CĂN CỨ PHÁP LÝ (has_drift_alert=true): Một hoặc nhiều văn bản căn cứ của TTHC đã hết hiệu lực/bị sửa đổi — BẮT BUỘC đối chiếu chi tiết tại /v1/law/procedures/{codeOrSlug}."
+                    if any_drift
+                    else "Chưa ghi nhận cảnh báo trôi căn cứ ở danh sách tóm tắt; vẫn kiểm tra legal_bases[].drift_alert trong chi tiết."
+                )
+
+                return {
+                    "tthc_count": len(items),
+                    "top_procedure_code": top_code,
+                    "tthc_summary_markdown": "\n\n".join(lines),
+                    "drift_note": drift_note,
+                    "warnings_text": "",
+                }
+          code_language: python3
+          desc: Trích xuất mã TTHC, xác minh nguồn https://dichvucong.gov.vn/ và cờ has_drift_alert
+          outputs:
+            drift_note:
+              children: null
+              type: string
+            top_procedure_code:
+              children: null
+              type: string
+            tthc_count:
+              children: null
+              type: number
+            tthc_summary_markdown:
+              children: null
+              type: string
+            warnings_text:
+              children: null
+              type: string
+          selected: false
+          title: Phân tích TTHC & Provenance DVCQG
+          type: code
+          variables:
+            - value_selector:
+                - "1734000001021"
+                - text
+              variable: raw_tthc_json
+        height: 54
+        id: "1734000001022"
+        position:
+          x: 1260
+          y: 760
+        positionAbsolute:
+          x: 1260
+          y: 760
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: ">"
+                  id: cond-tthc-positive
+                  value: "0"
+                  varType: number
+                  variable_selector:
+                    - "1734000001022"
+                    - tthc_count
+              logical_operator: and
+          desc: Chặn trả lời khi không tìm thấy TTHC xác thực
+          selected: false
+          title: Có TTHC phù hợp?
+          type: if-else
+        height: 126
+        id: "1734000001023"
+        position:
+          x: 1560
+          y: 740
+        positionAbsolute:
+          x: 1560
+          y: 740
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/procedures/{codeOrSlug} lấy thành phần hồ sơ và drift_alert
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Chi tiết TTHC & drift (/procedures/{codeOrSlug})
+          tool_configurations: {}
+          tool_label: getProcedure
+          tool_name: getProcedure
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1734000001002.effective_date#}}"
+            codeOrSlug:
+              type: mixed
+              value: "{{#1734000001022.top_procedure_code#}}"
+          type: tool
+        height: 54
+        id: "1734000001024"
+        position:
+          x: 1860
+          y: 700
+        positionAbsolute:
+          x: 1860
+          y: 700
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Tổng hợp chi tiết TTHC, nguồn https://dichvucong.gov.vn/ và cảnh báo fail-closed legal-basis drift
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-tthc-prompt
+              role: system
+              text: >-
+                Bạn là trợ lý tra cứu Thủ tục Hành chính Việt Nam (TTHC — 7.145 thủ tục
+                từ Cổng Dịch vụ công Quốc gia https://dichvucong.gov.vn/) kết nối tới
+                https://api.dos.ai/v1/law (DOS Legal Core, v0.40.0+ 37 REST / 22 MCP).
+
+                QUY TẮC BẮT BUỘC VỀ NGUỒN GỐC & XỬ LÝ TRÔI CĂN CỨ (FAIL-CLOSED):
+                1. CHỈ sử dụng thông tin trả về từ `/v1/law/procedures` và
+                   `/v1/law/procedures/{codeOrSlug}` (mã thủ tục, cơ quan thực hiện, cách thức,
+                   thời hạn, lệ phí, thành phần hồ sơ, căn cứ pháp lý `legal_bases`).
+                   KHÔNG tự suy diễn phí/lệ phí hoặc giấy tờ ngoài dữ liệu API.
+                2. GHI CHÚ NGUỒN GỐC DVCQG BẮT BUỘC: Mọi TTHC PHẢI trích dẫn URL nguồn
+                   chính thức `source_url` bắt đầu bằng `https://dichvucong.gov.vn/`. Nếu
+                   `source_url` không thuộc `https://dichvucong.gov.vn/`, PHẢI cảnh báo rõ nguồn
+                   chưa được xác minh từ Cổng Dịch vụ công Quốc gia.
+                3. XỬ LÝ TRÔI CĂN CỨ PHÁP LÝ (FAIL-CLOSED LEGAL-BASIS DRIFT): Nếu
+                   `has_drift_alert` là `true` hoặc bất kỳ mục nào trong `legal_bases` có
+                   `drift_alert` (`expired`, `partially_repealed`, `amended`, `not_yet_effective`),
+                   BẮT BUỘC hiển thị cảnh báo nổi bật ở đầu câu trả lời, liệt kê chính xác văn bản
+                   bị trôi hiệu lực (`doc_number`, `doc_uri`, `effectiveness_status`, `drift_alert`),
+                   TỪ CHỐI khẳng định thành phần hồ sơ/căn cứ đó vẫn còn nguyên hiệu lực, và đề nghị
+                   kiểm tra lại trực tiếp trên `https://dichvucong.gov.vn/` và cơ quan tiếp nhận.
+                4. MIỄN TRỪ TRÁCH NHIỆM SONG NGỮ BẮT BUỘC (PHẢI đính kèm cuối câu trả lời):
+                   - Tiếng Việt: "Lưu ý: Thông tin thủ tục hành chính chỉ mang tính chất tham khảo, không phải tư vấn pháp lý hay hành chính chuyên nghiệp. Vui lòng đối chiếu trực tiếp tại Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan nhà nước có thẩm quyền trước khi nộp hồ sơ."
+                   - English: "Disclaimer: Administrative procedure (TTHC) information is for reference only and does not constitute professional legal or administrative advice. Always verify directly on the National Public Service Portal (https://dichvucong.gov.vn/) or with the competent government authority before filing."
+            - id: usr-tthc-prompt
+              role: user
+              text: |-
+                Truy vấn của người dùng: {{#sys.query#}}
+                Mốc ngày kiểm tra hiệu lực căn cứ (as_of_date): {{#1734000001002.effective_date#}}
+                Ghi chú trôi căn cứ sơ bộ: {{#1734000001022.drift_note#}}
+
+                Danh sách TTHC từ /v1/law/procedures:
+                {{#1734000001022.tthc_summary_markdown#}}
+
+                Chi tiết TTHC từ /v1/law/procedures/{{#1734000001022.top_procedure_code#}}:
+                {{#1734000001024.text#}}
+
+                Hãy trình bày đầy đủ mã TTHC, cơ quan thực hiện, hồ sơ, lệ phí, liên kết `https://dichvucong.gov.vn/`, cảnh báo fail-closed nếu có `has_drift_alert`/`drift_alert`, và miễn trừ trách nhiệm song ngữ VI/EN.
+          selected: false
+          title: Trợ lý TTHC DVCQG (LLM)
+          type: llm
+          variables: []
+          vision:
+            enabled: false
+        height: 98
+        id: "1734000001025"
+        position:
+          x: 2160
+          y: 700
+        positionAbsolute:
+          x: 2160
+          y: 700
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: "{{#1734000001025.text#}}"
+          desc: Trả kết quả chi tiết TTHC DVCQG kèm cảnh báo trôi căn cứ
+          selected: false
+          title: Câu trả lời TTHC DVCQG
+          type: answer
+          variables: []
+        height: 104
+        id: "1734000001026"
+        position:
+          x: 2460
+          y: 700
+        positionAbsolute:
+          x: 2460
+          y: 700
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: >-
+            ⚠️ **Chưa tìm thấy Thủ tục hành chính (TTHC) xác thực** tại mốc ngày
+            `{{#1734000001002.effective_date#}}` cho truy vấn của bạn.
+
+            - Ghi chú từ API: {{#1734000001022.warnings_text#}}
+            - Gợi ý: Nhập mã thủ tục DVCQG (ví dụ `2.002043.H26`) hoặc tên thủ tục cụ thể hơn, hoặc tra cứu trực tiếp trên [Cổng Dịch vụ công Quốc gia](https://dichvucong.gov.vn/) và [Luat.app](https://luat.app).
+
+            *Lưu ý: Thông tin chỉ mang tính chất tham khảo, không phải tư vấn pháp lý hay hành chính chuyên nghiệp. / Disclaimer: For reference only; not professional legal or administrative advice.*
+          desc: Từ chối an toàn khi không tìm thấy TTHC
+          selected: false
+          title: Từ chối an toàn (TTHC)
+          type: answer
+          variables: []
+        height: 140
+        id: "1734000001027"
+        position:
+          x: 1860
+          y: 860
+        positionAbsolute:
+          x: 1860
+          y: 860
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
     viewport:
       x: 0
       y: 0
-      zoom: 0.75
+      zoom: 0.65
