@@ -9,6 +9,7 @@ from .types import (
     CASE_LAW_STATUSES,
     HS_CODE_LEVELS,
     HS_TARIFF_REGIMES,
+    PROCEDURE_LEVELS,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
@@ -37,6 +38,8 @@ LawToolName = Literal[
     "check_invoice_vendor_risk",
     "search_hs_codes",
     "get_hs_tariff",
+    "search_procedures",
+    "get_procedure",
 ]
 
 
@@ -809,6 +812,88 @@ HS_TARIFF_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
 )
 
 
+PROCEDURES_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "search_procedures",
+        "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG) by keyword, implementation level, promulgating agency code, category, or full-process online availability.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Optional search keyword or procedure code (1..200 chars).",
+                },
+                "level": {
+                    "type": "string",
+                    "enum": list(PROCEDURE_LEVELS),
+                    "description": "Optional implementation level filter ('ministry', 'province', or 'ward').",
+                },
+                "agency_code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Optional promulgating agency code (e.g., 'G12' for Ministry of Finance).",
+                },
+                "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Optional procedure domain/category filter.",
+                },
+                "full_process": {
+                    "type": "boolean",
+                    "description": "Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình).",
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "default": 1,
+                    "description": "1-based page number (1..1000).",
+                },
+                "page_size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                    "description": "Items per page (1..50).",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_procedure",
+        "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and point-in-time legal-basis drift alerts.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["code_or_slug"],
+            "properties": {
+                "code_or_slug": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+                    "description": "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug.",
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation.",
+                },
+            },
+        },
+    },
+)
+
+
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize_gemini_schema(item) for item in value]
@@ -830,6 +915,7 @@ def get_law_tool_definitions(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -844,6 +930,8 @@ def get_law_tool_definitions(
         source_defs.extend(BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
     if include_hs_tariff:
         source_defs.extend(HS_TARIFF_TOOL_DEFINITIONS)
+    if include_procedures:
+        source_defs.extend(PROCEDURES_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
     for item in source_defs:
         if not include_paid and item["tier"] == "paid":
@@ -865,6 +953,7 @@ def to_openai_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -884,6 +973,7 @@ def to_openai_tools(
             include_case_law=include_case_law,
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
+            include_procedures=include_procedures,
             names=names,
         )
     ]
@@ -898,6 +988,7 @@ def to_anthropic_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -914,6 +1005,7 @@ def to_anthropic_tools(
             include_case_law=include_case_law,
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
+            include_procedures=include_procedures,
             names=names,
         )
     ]
@@ -928,6 +1020,7 @@ def to_gemini_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -946,6 +1039,7 @@ def to_gemini_tools(
                     include_case_law=include_case_law,
                     include_templates=include_templates,
                     include_hs_tariff=include_hs_tariff,
+                    include_procedures=include_procedures,
                     names=names,
                 )
             ]
@@ -965,6 +1059,7 @@ def execute_law_tool(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -977,6 +1072,7 @@ def execute_law_tool(
             include_case_law=include_case_law,
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
+            include_procedures=include_procedures,
             names=names,
         )
     }
@@ -1133,5 +1229,20 @@ def execute_law_tool(
             arguments["hs_code"],
             regime=arguments.get("regime"),
             as_of=arguments.get("as_of"),
+        )
+    if name == "search_procedures":
+        return client.search_procedures(
+            q=arguments.get("q"),
+            level=arguments.get("level"),
+            agency_code=arguments.get("agency_code"),
+            category=arguments.get("category"),
+            full_process=arguments.get("full_process"),
+            page=arguments.get("page"),
+            page_size=arguments.get("page_size"),
+        )
+    if name == "get_procedure":
+        return client.get_procedure(
+            arguments["code_or_slug"],
+            as_of_date=arguments.get("as_of_date"),
         )
     raise ValueError(f"Unsupported DOS Law tool: {name}")

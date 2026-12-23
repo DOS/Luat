@@ -1498,3 +1498,175 @@ class SearchHsCodesMcpOutput(TypedDict):
     items: list[HsCodeSummary]
     total: int
     as_of: str | None
+
+
+# ============================================================================
+# Administrative Procedures (TTHC) Contracts (DOS/DOS.AI#11643)
+# ============================================================================
+
+ProcedureLevel = Literal["ministry", "province", "ward"]
+
+PROCEDURE_LEVELS: tuple[ProcedureLevel, ...] = ("ministry", "province", "ward")
+
+ProcedureDriftSeverity = Literal[
+    "expired",
+    "partially_repealed",
+    "amended",
+    "not_yet_effective",
+]
+
+PROCEDURE_DRIFT_SEVERITIES: tuple[ProcedureDriftSeverity, ...] = (
+    "expired",
+    "partially_repealed",
+    "amended",
+    "not_yet_effective",
+)
+
+
+class ProcedureNamedRef(TypedDict):
+    id: NotRequired[str | None]
+    code: NotRequired[str | None]
+    name: str
+
+
+class ProcedureFee(TypedDict):
+    type: NotRequired[str | None]
+    value: NotRequired[int | float | None]
+    currency_name: NotRequired[str | None]
+    description: NotRequired[str | None]
+
+
+class ProcedureExecutionMethod(TypedDict):
+    submission_method: str
+    processing_time: NotRequired[int | float | None]
+    processing_time_unit: NotRequired[str | None]
+    description: NotRequired[str | None]
+    fees: list[ProcedureFee]
+
+
+class ProcedureExecutionStep(TypedDict):
+    step_order: int
+    name: NotRequired[str | None]
+    description: str
+
+
+class ProcedureProfileAttachmentRef(TypedDict):
+    id: str
+    file_name: str
+
+
+class ProcedureProfileComponent(TypedDict):
+    profile_component_id: NotRequired[str | None]
+    code: NotRequired[str | None]
+    name: str
+    original_qty: NotRequired[int | None]
+    copy_qty: NotRequired[int | None]
+    required: bool
+    attachments: list[ProcedureProfileAttachmentRef]
+
+
+class ProcedureExecutionCase(TypedDict):
+    name: str
+    profile_components: list[ProcedureProfileComponent]
+
+
+class ProcedureAttachment(TypedDict):
+    id: str
+    dvcqg_file_id: str
+    file_name: str
+    component_name: str | None
+    case_name: str | None
+    storage_uri: str | None
+    mime_type: str | None
+    byte_size: int | None
+    ordinal: int
+
+
+class ProcedureLegalBasis(TypedDict):
+    id: str
+    raw_code: str
+    doc_number: str
+    title: str
+    ordinal: int
+    doc_uri: str | None
+    linked_doc_title: NotRequired[str | None]
+    effectiveness_status: EffectivenessStatus | None
+    is_partially_repealed: bool
+    drift_alert: bool
+    drift_severity: NotRequired[ProcedureDriftSeverity | None]
+    drift_message: NotRequired[str | None]
+
+
+class ProcedureSummary(TypedDict):
+    id: str
+    dvcqg_id: str
+    procedure_code: str
+    slug: str
+    name: str
+    formality_type: str
+    state: str
+    decision_number: str | None
+    decision_date: str | None
+    publication_date: str | None
+    promulgating_agency_code: str | None
+    promulgating_agency_name: str | None
+    executing_agencies: str | None
+    is_ministry: bool
+    is_province: bool
+    is_ward: bool
+    is_other_agency: bool
+    is_full_process: bool
+    is_non_territorial: bool
+    is_offline_only: bool
+    categories: list[str]
+    source_url: str
+    source_updated_at: str | None
+    legal_basis_count: int
+    linked_legal_basis_count: int
+    has_drift_alert: bool
+
+
+class ProcedureDetail(ProcedureSummary):
+    executing_agencies_details: list[ProcedureNamedRef]
+    categories_details: list[ProcedureNamedRef]
+    subject_types: list[ProcedureNamedRef]
+    results: list[ProcedureNamedRef]
+    execution_methods: list[ProcedureExecutionMethod]
+    execution_steps: list[ProcedureExecutionStep]
+    execution_cases: list[ProcedureExecutionCase]
+    requirements_and_conditions: str | None
+    legal_bases: list[ProcedureLegalBasis]
+    attachments: list[ProcedureAttachment]
+    as_of_date: str
+    content_sha256: str
+
+
+class ProcedurePagination(TypedDict):
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+
+
+class ProcedureSearchFilters(TypedDict):
+    q: str | None
+    level: ProcedureLevel | None
+    agency_code: str | None
+    category: str | None
+    full_process: bool | None
+
+
+class ProcedureSearchResponse(TypedDict):
+    items: list[ProcedureSummary]
+    pagination: ProcedurePagination
+    filters: ProcedureSearchFilters
+
+
+class ProcedureSearchInput(TypedDict, total=False):
+    q: str
+    level: ProcedureLevel
+    agency_code: str
+    category: str
+    full_process: bool
+    page: int
+    page_size: int

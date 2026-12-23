@@ -37,12 +37,14 @@ from .client import (
     _build_hs_tariff_calculate_payload,
     _build_hs_tariff_mcp_get_args,
     _build_list_templates_params,
+    _build_procedure_search_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
     _validate_curated_template_id,
     _validate_hs_code,
+    _validate_procedure_code_or_slug,
     _validate_retry_config,
     _validate_template_id,
 )
@@ -89,6 +91,9 @@ from .types import (
     LegalLocale,
     ListMstWatchlistResponse,
     PractitionerRole,
+    ProcedureDetail,
+    ProcedureLevel,
+    ProcedureSearchResponse,
     QualityTier,
     SearchInScope,
     SubscribeChangesResponse,
@@ -967,6 +972,55 @@ class AsyncDosLawClient(_AsyncHttpBase):
             retryable=True,
         )
 
+    async def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: ProcedureLevel | str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> ProcedureSearchResponse:
+        query = _build_procedure_search_params(
+            q=q,
+            level=level,
+            agency_code=agency_code,
+            category=category,
+            full_process=full_process,
+            page=page,
+            page_size=page_size,
+        )
+        return await self._request(
+            "GET",
+            "/procedures",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def get_procedure(
+        self,
+        code_or_slug: str,
+        *,
+        as_of_date: str | None = None,
+    ) -> ProcedureDetail:
+        validated = _validate_procedure_code_or_slug(code_or_slug)
+        query: dict[str, Any] | None = None
+        if as_of_date is not None:
+            query = {
+                "as_of_date": _validate_iso_date(
+                    as_of_date, field_name="as_of_date"
+                )
+            }
+        encoded = urllib.parse.quote(validated, safe="")
+        return await self._request(
+            "GET",
+            f"/procedures/{encoded}",
+            query=query,
+            retryable=True,
+        )
+
     async def get_openapi_spec(self) -> dict[str, Any]:
         return await self._request("GET", "/openapi.json", retryable=True)
 
@@ -1456,6 +1510,42 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         )
         return await self.call_tool("get_hs_tariff", args)
 
+    async def search_procedures(
+        self,
+        *,
+        q: str | None = None,
+        level: ProcedureLevel | str | None = None,
+        agency_code: str | None = None,
+        category: str | None = None,
+        full_process: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> Any:
+        args = _build_procedure_search_params(
+            q=q,
+            level=level,
+            agency_code=agency_code,
+            category=category,
+            full_process=full_process,
+            page=page,
+            page_size=page_size,
+        )
+        return await self.call_tool("search_procedures", args)
+
+    async def get_procedure(
+        self,
+        code_or_slug: str,
+        *,
+        as_of_date: str | None = None,
+    ) -> Any:
+        validated = _validate_procedure_code_or_slug(code_or_slug)
+        args: dict[str, Any] = {"code_or_slug": validated}
+        if as_of_date is not None:
+            args["as_of_date"] = _validate_iso_date(
+                as_of_date, field_name="as_of_date"
+            )
+        return await self.call_tool("get_procedure", args)
+
 
 _ASYNC_TOOL_DISPATCH: dict[
     str, Callable[[AsyncDosLawClient, Mapping[str, Any]], Awaitable[Any]]
@@ -1587,6 +1677,19 @@ _ASYNC_TOOL_DISPATCH: dict[
         regime=a.get("regime"),
         as_of=a.get("as_of"),
     ),
+    "search_procedures": lambda c, a: c.search_procedures(
+        q=a.get("q"),
+        level=a.get("level"),
+        agency_code=a.get("agency_code"),
+        category=a.get("category"),
+        full_process=a.get("full_process"),
+        page=a.get("page"),
+        page_size=a.get("page_size"),
+    ),
+    "get_procedure": lambda c, a: c.get_procedure(
+        a["code_or_slug"],
+        as_of_date=a.get("as_of_date"),
+    ),
 }
 
 
@@ -1602,6 +1705,7 @@ async def async_execute_law_tool(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
+    include_procedures: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
@@ -1615,6 +1719,7 @@ async def async_execute_law_tool(
             include_case_law=include_case_law,
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
+            include_procedures=include_procedures,
             names=names,
         )
     }
