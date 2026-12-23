@@ -217,7 +217,7 @@ runTest('doctor --mock --json passes all checks, reports version, and redacts se
     }
     assertSame('pass', $byName['rest_health']['status'] ?? null, 'rest_health must pass');
     assertSame('pass', $byName['mcp_handshake']['status'] ?? null, 'mcp_handshake must pass');
-    assertSame(20, $byName['mcp_handshake']['details']['tool_count'] ?? null, 'mcp_handshake 20 tools');
+    assertSame(22, $byName['mcp_handshake']['details']['tool_count'] ?? null, 'mcp_handshake 22 tools');
 
     $afterRouters = glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dos_law_mock_*.php') ?: [];
     assertSame(count($beforeRouters), count($afterRouters), 'doctor --mock must unlink temporary router script');
@@ -259,8 +259,8 @@ runTest('mcp-test --mock --all --json verifies 20 canonical tools & 6 safe read-
     assertSame(true, $report['ok'], 'mcp-test report.ok');
     assertSame('mock', $report['mode'], 'mcp-test report.mode');
     assertSame(Version::MCP_PROTOCOL_VERSION, $report['protocol_version'], 'mcp-test protocol_version');
-    assertSame(20, $report['tool_count'], 'mcp-test tool_count');
-    assertSame(20, $report['expected_tool_count'], 'mcp-test expected_tool_count');
+    assertSame(22, $report['tool_count'], 'mcp-test tool_count');
+    assertSame(22, $report['expected_tool_count'], 'mcp-test expected_tool_count');
     assertSame([], $report['missing_tools'], 'mcp-test missing_tools');
 
     $expectedSteps = [

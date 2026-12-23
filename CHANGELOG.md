@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-23
+
+### Added
+- **Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC, `DOS/DOS.AI#11643`):**
+  - **OpenAPI v1 (`docs/openapi-v1.yaml`):** Expanded from 35 operations / 32 paths to **37 operations / 34 paths** with 2 new Free-tier (`AccessFreeRead`) endpoints: `GET /procedures` (`searchProcedures`) and `GET /procedures/{codeOrSlug}` (`getProcedure`), plus 16 `Procedure*` component schemas covering 7,145 DVCQG procedures, dossier checklists, fees, timelines, attachments, and deterministic Legal-Basis Drift Alerts (`#477`).
+  - **MCP 2025-03-26 (`mcp/tools.json`):** Expanded from 20 to **22 canonical tools** (17 Free + 5 Paid; 21 Read-Only + 1 Write) with `search_procedures` and `get_procedure` Draft 2020-12 input/output schemas (`#477`).
+  - **All 7 Zero-Dependency SDKs & 7/7 Conformance (`0.37.0`):** Added Administrative Procedures (TTHC) REST & MCP methods, validators, and `dos-law-check procedures` CLI support across TypeScript (`#472`), Python sync/async (`#473`), Go & PHP (`#474`), .NET & Java (`#475`), and Rust (`#476`), flipped `CANONICAL_MCP_TOOLS` to 22 tools across all 7 SDKs, and enabled `enableProcedures: true` across all 7/7 SDKs in `scripts/run-conformance.mjs` (37 REST v1 endpoints + 22 MCP tools E2E) (`#477`).
+  - **12th Vietnamese Legal Agent Skill (`skills/vn-admin-procedures/SKILL.md`):** Added `vn-admin-procedures` covering 7,145 DVCQG procedures, `search_procedures`, `get_procedure`, strict `https://dichvucong.gov.vn/` source verification, `as_of_date` legal-basis drift alerts, and canonical bilingual non-professional-advice disclaimers (`#477`).
+  - **Bilingual GitBook Guides & API Collections (`collections/`):** Published `docs/luat-app/administrative-procedures.md` and `docs/vi/luat-app/thu-tuc-hanh-chinh.md`, regenerated `collections/{bruno,insomnia,postman}` (38 total ops), updated all connectors/agent frameworks/validators/contract matrix, synced `docs/en/**`, rebuilt `site/**`, and atomically bumped all 18 SDK/`server.json` version anchors plus starters/extensions/connectors/workflows to `0.37.0` (`#477`).
+
 ## [0.36.0] - 2026-12-22
 
 ### Added

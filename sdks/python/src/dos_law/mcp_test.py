@@ -23,7 +23,7 @@ from .mcp_proxy import (
 
 DEFAULT_MCP_TEST_TIMEOUT_MS = 15_000.0
 DEFAULT_MCP_TEST_ENDPOINT = DEFAULT_MCP_URL
-_MOCK_SERVER_VERSION = "0.36.0"
+_MOCK_SERVER_VERSION = "0.37.0"
 _MOCK_INTERNAL_TOKEN = "mock-offline-token"
 
 _ALL_LAW_TOOL_DEFINITIONS = get_law_tool_definitions()
@@ -526,7 +526,7 @@ class _DaemonThreadingHTTPServer(ThreadingHTTPServer):
 class MockMcpServer:
     """Ephemeral loopback Streamable HTTP MCP 2025-03-26 mock server for offline `--mock` testing."""
 
-    def __init__(self, *, enable_procedures: bool = False) -> None:
+    def __init__(self, *, enable_procedures: bool = True) -> None:
         self._server: _DaemonThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.called_tools: list[tuple[str, dict[str, Any]]] = []
@@ -799,7 +799,7 @@ def run_mcp_test(
     tool_args: Mapping[str, Any] | None = None,
     run_all: bool = False,
     mock: bool = False,
-    enable_procedures: bool = False,
+    enable_procedures: bool = True,
     timeout_ms: float = DEFAULT_MCP_TEST_TIMEOUT_MS,
     transport: HttpTransport | None = None,
     extra_secrets: tuple[str | None, ...] = (),

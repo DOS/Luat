@@ -158,7 +158,7 @@ fn constants_match_canonical_spec() {
     assert_eq!(MCP_PROTOCOL_VERSION, "2025-03-26");
     assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
     assert_eq!(LAW_ERROR_CODES.len(), 13);
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 22);
     assert_eq!(
         REGULATORY_IMPACT_BASES,
         &["mapped_obligations", "unmapped_text_change", "no_change"]
@@ -524,7 +524,7 @@ fn e2e_all_20_mcp_tools_with_sse_and_session_id() {
         }
         if method == "initialize" {
             let body = format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.36.0"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.37.0"}}}}}}"#
             );
             return (
                 200,
@@ -1791,7 +1791,7 @@ fn hs_tariff_constants_and_helpers_match_contract() {
     assert_eq!(HS_TARIFF_CURRENCIES, ["VND", "USD"]);
     assert_eq!(HS_MCP_TOOL_NAMES, ["search_hs_codes", "get_hs_tariff"]);
     // CANONICAL_MCP_TOOLS stays 18 until Stage B atomic flip.
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 22);
 
     // Every FTA regime is in HS_TARIFF_REGIMES, and the 5 non-FTA regimes are excluded.
     for regime in HS_TARIFF_REGIMES {
@@ -2217,7 +2217,7 @@ fn procedure_constants_and_validators() {
         ["search_procedures", "get_procedure"]
     );
     // Keep CANONICAL_MCP_TOOLS at 20 until Stage B (#477) flips the manifest.
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 22);
 
     assert!(is_valid_procedure_code_or_slug("1.002044"));
     assert!(is_valid_procedure_code_or_slug("2.002043.H26"));

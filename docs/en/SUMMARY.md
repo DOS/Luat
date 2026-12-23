@@ -8,6 +8,7 @@
 * [Supreme Court Precedents (Án lệ)](luat-app/supreme-court-precedents.md)
 * [Official Legal Templates & Forms](luat-app/legal-templates-and-forms.md)
 * [Vietnam HS Codes & FTA Tariff Schedules](luat-app/hs-codes-and-fta-tariffs.md)
+* [Vietnam Administrative Procedures (TTHC)](luat-app/administrative-procedures.md)
 * [Business & E-Invoice Risk](luat-app/business-and-invoice-risk.md)
 * [1-Click AI Connectors](luat-app/one-click-ai-connectors.md)
 
@@ -18,7 +19,7 @@
 
 ## Open Ecosystem Hubs
 
-* [REST API v1 (35 Operations)](ecosystem/rest-api-v1.md)
+* [REST API v1 (37 Operations)](ecosystem/rest-api-v1.md)
 * [Zero-Dependency SDKs (7 Languages)](ecosystem/sdks.md)
 * [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Automation & Workflows](ecosystem/automation-workflows.md)
@@ -29,7 +30,7 @@
 
 ## MCP Protocol & Registry
 
-* [MCP Server Tool Reference (20 Tools)](mcp-tools.md)
+* [MCP Server Tool Reference (22 Tools)](mcp-tools.md)
 * [Official MCP Registry Guide](mcp-registry.md)
 
 ## AI Agent & Framework Integrations

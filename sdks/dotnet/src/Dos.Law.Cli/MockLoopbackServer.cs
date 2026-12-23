@@ -31,6 +31,8 @@ public sealed class MockLoopbackServer : IAsyncDisposable
         "check_invoice_vendor_risk",
         "search_hs_codes",
         "get_hs_tariff",
+        "search_procedures",
+        "get_procedure",
         "assess_regulatory_impact",
         "search_precedents",
         "get_precedent",

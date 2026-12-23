@@ -41,7 +41,7 @@ DOS_WEBHOOK_SECRET="<webhook-secret-cua-ban>" node examples/sandbox-templates/we
 
 ## Cam kết Bảo mật & Vệ sinh Mã nguồn
 
-- **Không phụ thuộc thư viện bên thứ ba:** Mỗi mẫu chỉ khai báo `@dos.ai/law` (`^0.36.0`) trong `package.json` và tự động fallback sang Node.js 22+ stdlib khi chạy offline không có `node_modules/`.
+- **Không phụ thuộc thư viện bên thứ ba:** Mỗi mẫu chỉ khai báo `@dos.ai/law` (`^0.37.0`) trong `package.json` và tự động fallback sang Node.js 22+ stdlib khi chạy offline không có `node_modules/`.
 - **Kiểm tra URL nghiêm ngặt:** Mọi URL `http://` không phải loopback hoặc chứa thông tin đăng nhập trong `DOS_LAW_BASE_URL` / `DOS_LAW_MCP_URL` đều bị từ chối trước khi gửi request mạng.
 - **Ẩn bí mật tự động:** API key, Bearer token và webhook secret luôn được che trước khi xuất ra stdout/stderr.
 - **An toàn MCP chỉ đọc:** `mcp-agent-inspector` chỉ chạy 6 công cụ chỉ đọc và tuyệt đối từ chối gọi công cụ thay đổi trạng thái `subscribe_changes`.

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
     "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-    "description": "Canonical REST v1 (35 operations across 32 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu), Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 20-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
+    "description": "Canonical REST v1 (37 operations across 34 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu), Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA), Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC, 7,145 DVCQG procedures with legal-basis drift alerts), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 22-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -843,6 +843,114 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Search Administrative Procedures (TTHC)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/procedures?q=đăng ký doanh nghiệp&page=1&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "procedures"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "đăng ký doanh nghiệp",
+                  "disabled": false,
+                  "description": "Search keyword or DVCQG procedure code (1..200 chars)."
+                },
+                {
+                  "key": "level",
+                  "value": "province",
+                  "disabled": true,
+                  "description": "Implementation level filter (ministry, province, or ward)."
+                },
+                {
+                  "key": "agency_code",
+                  "value": "G12",
+                  "disabled": true,
+                  "description": "Promulgating agency code filter (1..64 chars, e.g., G12 for Ministry of Finance)."
+                },
+                {
+                  "key": "category",
+                  "value": "Đăng ký doanh nghiệp",
+                  "disabled": true,
+                  "description": "Procedure domain/category filter (1..200 chars)."
+                },
+                {
+                  "key": "full_process",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "Filter for full-process online public services (dịch vụ công trực tuyến toàn trình)."
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "1-based page number (1..1000, default 1)."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "disabled": false,
+                  "description": "Maximum items per page (1..100, default 20)."
+                }
+              ]
+            },
+            "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG\n\nSearch Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).\n\nOperation ID: searchProcedures\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Administrative Procedure Detail (TTHC)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/procedures/:codeOrSlug",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "procedures",
+                ":codeOrSlug"
+              ],
+              "variable": [
+                {
+                  "key": "codeOrSlug",
+                  "value": "1.000123",
+                  "description": "Canonical DVCQG procedure code (e.g., 2.002043.H26) or URL slug (1..200 safe ASCII chars)."
+                }
+              ],
+              "query": [
+                {
+                  "key": "as_of_date",
+                  "value": "2026-01-01",
+                  "disabled": true,
+                  "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
+                }
+              ]
+            },
+            "description": "Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers"
           },
           "response": []
         }

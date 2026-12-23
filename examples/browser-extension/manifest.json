@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Luat.app — DOS Vietnamese Legal Assistant",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "Verify Vietnamese legal citations, effectiveness, court precedents, .gov.vn templates, and tax/invoice risk from any webpage.",
   "icons": {
     "16": "icons/icon-16.png",

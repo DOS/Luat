@@ -243,7 +243,7 @@ async function startMockMcpServer() {
             result: {
               protocolVersion: MCP_PROTOCOL_VERSION,
               capabilities: { tools: { listChanged: false } },
-              serverInfo: { name: "dos-law-mcp-mock", version: "0.36.0" },
+              serverInfo: { name: "dos-law-mcp-mock", version: "0.37.0" },
             },
           })
         );
@@ -478,7 +478,7 @@ export async function runSandbox({ mock = false, env = process.env, sdkLoader = 
         {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.36.0" },
+          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.37.0" },
         },
         1,
         null

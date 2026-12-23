@@ -22,9 +22,9 @@ Drop-in `CLAUDE.md` / `AGENTS.md` instructions for AI coding agents working with
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6); normalize via NFD diacritic stripping (`Đ`/`đ` -> `d`).
 4. **Required Citation Output Fields:** Every cited provision must surface `doc_number`, `node_uri`, immutable `uuidv7` `version_id`, `effectiveness_at_date` + `valid_range`, `official_url`, and any `silver` `quality_tier` / `warnings` caveats.
 
-## 3. Exact 20 MCP Tools (`mcp/tools.json`)
+## 3. Exact 22 MCP Tools (`mcp/tools.json`)
 
-Only call or document these exact 20 canonical tools:
+Only call or document these exact 22 canonical tools:
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` — Never combine `province` with `scope: "central"`.
 2. `get_article(node_uri, as_of_date?)` — Exact clause/article, hierarchy breadcrumbs, and active amendments.
@@ -46,6 +46,8 @@ Only call or document these exact 20 canonical tools:
 18. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
 19. `search_hs_codes(query, chapter?, level?, regime?, as_of?, limit?)` — Free-read search across Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`GET /v1/law/hs-codes`).
 20. `get_hs_tariff(hs_code, regime?, as_of?)` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`GET /v1/law/hs-codes/{code}`).
+21. `search_procedures(q?, level?, agency_code?, category?, full_process?, page?, page_size?)` — Free-read search across 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG (`GET /v1/law/procedures`).
+22. `get_procedure(code_or_slug, as_of_date?)` — Free-read full Vietnamese Administrative Procedure (TTHC) detail including dossier components, fees, steps, attachments, `https://dichvucong.gov.vn/` provenance, and point-in-time legal-basis drift alerts (`GET /v1/law/procedures/{codeOrSlug}`).
 
 ## 4. Fail-Closed Verification & Knowledge-vs-Execution Split
 

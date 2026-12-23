@@ -33,6 +33,7 @@ Audit the files or diff specified in `$ARGUMENTS` for citation integrity, tempor
    - **Official Legal Templates (`search_templates`, `get_template`):** Verify callers check `effectiveness_status` at `as_of_date`, validate `download_url`/`source_url` strictly on `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn`, verify `legal_bases` via `verify_citation` + `version_id`, and never recommend expired forms or fabricated download links.
    - **Business Risk & E-Invoice Checks (`check_business_risk`, `check_invoice_vendor_risk`):** Verify seller tax codes (`MST` / `CCCD` HKD) are sent via `POST /v1/law/risk/lookup` JSON body (never GET query params), surface `official_deep_links` & `coverage_disclaimers`, and fail closed on `verification_required_unapproved_rule` (`EXECUTION_GATE_BLOCKED`).
    - **Vietnam HS Codes & FTA Tariffs (`search_hs_codes`, `get_hs_tariff`):** Verify 2/4/6/8-digit HS codes, 21 canonical tariff regimes, point-in-time `as_of` dates, official `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn` `source_url`, and statutory Decree provenance (`source_doc_uri`).
+   - **Vietnam Administrative Procedures (`search_procedures`, `get_procedure`):** Verify DVCQG procedure codes/slugs, `https://dichvucong.gov.vn/` `source_url`, implementation level (`ministry`/`province`/`ward`), and point-in-time `legal_bases[].drift_alert` warnings (`expired`, `partially_repealed`, `amended`, `not_yet_effective`).
 
 ## Output Format
 

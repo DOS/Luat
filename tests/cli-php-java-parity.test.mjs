@@ -289,11 +289,11 @@ describe("Wave v0.29.0 PHP & Java/Kotlin dos-law-check cross-CLI parity & hygien
         "2025-03-26",
         `${cli.label} mcp-test protocol_version must be 2025-03-26`
       );
-      assert.equal(report.tool_count, 20, `${cli.label} mcp-test tool_count must be 20`);
+      assert.equal(report.tool_count, 22, `${cli.label} mcp-test tool_count must be 22`);
       assert.equal(
         report.expected_tool_count,
-        20,
-        `${cli.label} mcp-test expected_tool_count must be 20`
+        22,
+        `${cli.label} mcp-test expected_tool_count must be 22`
       );
       assert.deepEqual(
         report.missing_tools,

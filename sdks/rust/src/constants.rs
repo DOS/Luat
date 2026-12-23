@@ -10,10 +10,10 @@ pub const DEFAULT_MCP_URL: &str = "https://api.dos.ai/mcp/law";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
 /// Semantic version of the `dos-law` Rust SDK.
-pub const SDK_VERSION: &str = "0.36.0";
+pub const SDK_VERSION: &str = "0.37.0";
 
 /// Default `User-Agent` header value sent by REST and MCP clients.
-pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.36.0";
+pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.37.0";
 
 /// HTTP header carrying the Unix timestamp (seconds) for Legal Watch webhook deliveries.
 pub const HEADER_WEBHOOK_TIMESTAMP: &str = "X-DOS-Legal-Timestamp";
@@ -230,8 +230,8 @@ pub const WEBHOOK_EVENT_TYPES: [&str; 7] = [
     "business.status.changed",
 ];
 
-/// All 18 canonical MCP tool names in exact manifest order (`mcp/tools.json`).
-pub const CANONICAL_MCP_TOOLS: [&str; 20] = [
+/// All 22 canonical MCP tool names in exact manifest order (`mcp/tools.json`).
+pub const CANONICAL_MCP_TOOLS: [&str; 22] = [
     "search_laws",
     "get_article",
     "get_law_as_of",
@@ -252,6 +252,8 @@ pub const CANONICAL_MCP_TOOLS: [&str; 20] = [
     "check_invoice_vendor_risk",
     "search_hs_codes",
     "get_hs_tariff",
+    "search_procedures",
+    "get_procedure",
 ];
 
 /// All 64 canonical Vietnamese province and municipality slugs

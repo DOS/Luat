@@ -91,6 +91,8 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 18 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 | 19 | `search_hs_codes` | Free (Knowledge) | Search Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights across 21 regimes |
 | 20 | `get_hs_tariff` | Free (Knowledge) | Fetch full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms & Decree provenance |
+| 21 | `search_procedures` | Free (Knowledge) | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level, agency, category, or full-process online availability |
+| 22 | `get_procedure` | Free (Knowledge) | Fetch full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, steps, attachments, and point-in-time legal-basis drift alerts |
 
 ---
 

@@ -2,12 +2,12 @@
   "schema_version": "1.0.0",
   "name": "dos-law-autogen-mcp-workbench",
   "display_name": "DOS Legal Core (Luat.app) — AutoGen v0.4+ MCP Workbench Config",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "framework": "AutoGen",
   "framework_version": ">=0.4.0",
   "package": "autogen-ext[mcp]",
   "client_class": "McpWorkbench",
-  "description": "Streamable HTTP MCP configuration for AutoGen v0.4+ (StreamableHttpServerParams + McpWorkbench) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 20 Vietnamese legal intelligence tools.",
+  "description": "Streamable HTTP MCP configuration for AutoGen v0.4+ (StreamableHttpServerParams + McpWorkbench) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 22 Vietnamese legal intelligence tools.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",
   "repository_url": "https://github.com/DOS/Luat",
@@ -41,7 +41,7 @@
     "tenant_isolation": "Tenant identity is strictly bound server-side from the verified credential; never pass client-supplied tenant organization IDs in tool arguments."
   },
   "tools": {
-    "count": 20,
+    "count": 22,
     "all": [
       "search_laws",
       "get_article",
@@ -62,7 +62,9 @@
       "check_business_risk",
       "check_invoice_vendor_risk",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "free": [
       "search_laws",
@@ -79,7 +81,9 @@
       "search_templates",
       "get_template",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "paid": [
       "check_obligations",
@@ -107,7 +111,9 @@
       "check_business_risk",
       "check_invoice_vendor_risk",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "write_requires_approval": [
       "subscribe_changes"
@@ -138,7 +144,9 @@
       "check_business_risk",
       "check_invoice_vendor_risk",
       "search_hs_codes",
-      "get_hs_tariff"
+      "get_hs_tariff",
+      "search_procedures",
+      "get_procedure"
     ],
     "notes": "Gate subscribe_changes behind explicit human confirmation (e.g., UserProxyAgent or a custom workbench call_tool approval hook) before registering Legal Watch / HTTPS webhooks."
   }

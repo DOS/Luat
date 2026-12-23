@@ -2478,6 +2478,299 @@
           "as_of": { "type": "string", "format": "date" }
         }
       }
+    },
+    {
+      "name": "search_procedures",
+      "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Optional search keyword or DVCQG procedure code (1..200 chars)."
+          },
+          "level": {
+            "type": "string",
+            "enum": ["ministry", "province", "ward"],
+            "description": "Optional implementation level filter ('ministry', 'province', or 'ward')."
+          },
+          "agency_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Optional promulgating agency code (e.g., 'G12' for Ministry of Finance)."
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Optional procedure domain/category filter."
+          },
+          "full_process": {
+            "type": "boolean",
+            "description": "Optional filter for full-process online public services (dịch vụ công trực tuyến toàn trình)."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1,
+            "description": "1-based page number (1..1000, default 1)."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Maximum items per page (1..100, default 20)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["items", "pagination", "filters"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "dvcqg_id",
+                "procedure_code",
+                "slug",
+                "name",
+                "formality_type",
+                "state",
+                "decision_number",
+                "decision_date",
+                "publication_date",
+                "promulgating_agency_code",
+                "promulgating_agency_name",
+                "executing_agencies",
+                "is_ministry",
+                "is_province",
+                "is_ward",
+                "is_other_agency",
+                "is_full_process",
+                "is_non_territorial",
+                "is_offline_only",
+                "categories",
+                "source_url",
+                "source_updated_at",
+                "legal_basis_count",
+                "linked_legal_basis_count",
+                "has_drift_alert"
+              ],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "dvcqg_id": { "type": "string", "minLength": 1 },
+                "procedure_code": { "type": "string", "minLength": 1 },
+                "slug": { "type": "string", "minLength": 1 },
+                "name": { "type": "string", "minLength": 1 },
+                "formality_type": { "type": "string", "minLength": 1 },
+                "state": { "type": "string", "minLength": 1 },
+                "decision_number": { "type": ["string", "null"] },
+                "decision_date": { "type": ["string", "null"], "format": "date" },
+                "publication_date": { "type": ["string", "null"], "format": "date" },
+                "promulgating_agency_code": { "type": ["string", "null"] },
+                "promulgating_agency_name": { "type": ["string", "null"] },
+                "executing_agencies": { "type": ["string", "null"] },
+                "is_ministry": { "type": "boolean" },
+                "is_province": { "type": "boolean" },
+                "is_ward": { "type": "boolean" },
+                "is_other_agency": { "type": "boolean" },
+                "is_full_process": { "type": "boolean" },
+                "is_non_territorial": { "type": "boolean" },
+                "is_offline_only": { "type": "boolean" },
+                "categories": { "type": "array", "items": { "type": "string" } },
+                "source_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^https://dichvucong\\.gov\\.vn/"
+                },
+                "source_updated_at": { "type": ["string", "null"], "format": "date-time" },
+                "legal_basis_count": { "type": "integer", "minimum": 0 },
+                "linked_legal_basis_count": { "type": "integer", "minimum": 0 },
+                "has_drift_alert": { "type": "boolean" }
+              }
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": ["page", "page_size", "total_items", "total_pages"],
+            "properties": {
+              "page": { "type": "integer", "minimum": 1 },
+              "page_size": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "total_items": { "type": "integer", "minimum": 0 },
+              "total_pages": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "filters": {
+            "type": "object",
+            "required": ["q", "level", "agency_code", "category", "full_process"],
+            "properties": {
+              "q": { "type": ["string", "null"] },
+              "level": {
+                "type": ["string", "null"],
+                "enum": ["ministry", "province", "ward", null]
+              },
+              "agency_code": { "type": ["string", "null"] },
+              "category": { "type": ["string", "null"] },
+              "full_process": { "type": ["boolean", "null"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "get_procedure",
+      "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code_or_slug"],
+        "properties": {
+          "code_or_slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._-]{1,200}$",
+            "description": "Canonical DVCQG procedure code (e.g., '2.002043.H26') or slug."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "dvcqg_id",
+          "procedure_code",
+          "slug",
+          "name",
+          "formality_type",
+          "state",
+          "decision_number",
+          "decision_date",
+          "publication_date",
+          "promulgating_agency_code",
+          "promulgating_agency_name",
+          "executing_agencies",
+          "is_ministry",
+          "is_province",
+          "is_ward",
+          "is_other_agency",
+          "is_full_process",
+          "is_non_territorial",
+          "is_offline_only",
+          "categories",
+          "source_url",
+          "source_updated_at",
+          "legal_basis_count",
+          "linked_legal_basis_count",
+          "has_drift_alert",
+          "executing_agencies_details",
+          "categories_details",
+          "subject_types",
+          "results",
+          "execution_methods",
+          "execution_steps",
+          "execution_cases",
+          "requirements_and_conditions",
+          "legal_bases",
+          "attachments",
+          "as_of_date",
+          "content_sha256"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "dvcqg_id": { "type": "string", "minLength": 1 },
+          "procedure_code": { "type": "string", "minLength": 1 },
+          "slug": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "formality_type": { "type": "string", "minLength": 1 },
+          "state": { "type": "string", "minLength": 1 },
+          "decision_number": { "type": ["string", "null"] },
+          "decision_date": { "type": ["string", "null"], "format": "date" },
+          "publication_date": { "type": ["string", "null"], "format": "date" },
+          "promulgating_agency_code": { "type": ["string", "null"] },
+          "promulgating_agency_name": { "type": ["string", "null"] },
+          "executing_agencies": { "type": ["string", "null"] },
+          "is_ministry": { "type": "boolean" },
+          "is_province": { "type": "boolean" },
+          "is_ward": { "type": "boolean" },
+          "is_other_agency": { "type": "boolean" },
+          "is_full_process": { "type": "boolean" },
+          "is_non_territorial": { "type": "boolean" },
+          "is_offline_only": { "type": "boolean" },
+          "categories": { "type": "array", "items": { "type": "string" } },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://dichvucong\\.gov\\.vn/"
+          },
+          "source_updated_at": { "type": ["string", "null"], "format": "date-time" },
+          "legal_basis_count": { "type": "integer", "minimum": 0 },
+          "linked_legal_basis_count": { "type": "integer", "minimum": 0 },
+          "has_drift_alert": { "type": "boolean" },
+          "executing_agencies_details": { "type": "array", "items": { "type": "object" } },
+          "categories_details": { "type": "array", "items": { "type": "object" } },
+          "subject_types": { "type": "array", "items": { "type": "object" } },
+          "results": { "type": "array", "items": { "type": "object" } },
+          "execution_methods": { "type": "array", "items": { "type": "object" } },
+          "execution_steps": { "type": "array", "items": { "type": "object" } },
+          "execution_cases": { "type": "array", "items": { "type": "object" } },
+          "requirements_and_conditions": { "type": ["string", "null"] },
+          "legal_bases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "raw_code",
+                "doc_number",
+                "title",
+                "ordinal",
+                "doc_uri",
+                "effectiveness_status",
+                "is_partially_repealed",
+                "drift_alert"
+              ],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "raw_code": { "type": "string", "minLength": 1 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "title": { "type": "string" },
+                "ordinal": { "type": "integer", "minimum": 0 },
+                "doc_uri": { "type": ["string", "null"], "minLength": 8, "maxLength": 256 },
+                "linked_doc_title": { "type": ["string", "null"] },
+                "effectiveness_status": {
+                  "type": ["string", "null"],
+                  "enum": ["effective", "amended", "expired", "not_yet_effective", null]
+                },
+                "is_partially_repealed": { "type": "boolean" },
+                "drift_alert": { "type": "boolean" },
+                "drift_severity": {
+                  "type": ["string", "null"],
+                  "enum": ["expired", "partially_repealed", "amended", "not_yet_effective", null]
+                },
+                "drift_message": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "attachments": { "type": "array", "items": { "type": "object" } },
+          "as_of_date": { "type": "string", "format": "date" },
+          "content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
     }
   ]
 }

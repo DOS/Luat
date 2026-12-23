@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.36.0",
-  "description": "OpenAI Apps SDK manifest and 20-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "version": "0.37.0",
+  "description": "OpenAI Apps SDK manifest and 22-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariffs, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "license": "Apache-2.0",
   "publisher": {
     "name": "DOS",
@@ -288,6 +288,32 @@
       "name": "get_hs_tariff",
       "title": "Get Vietnam HS Code Detail & Tariff Rates",
       "description": "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "search_procedures",
+      "title": "Search Vietnamese Administrative Procedures (TTHC)",
+      "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính / TTHC) from the National Public Service Portal (DVCQG, https://dichvucong.gov.vn/) by keyword, implementation level, promulgating agency code, category, or full-process online availability.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_procedure",
+      "title": "Get Vietnamese Administrative Procedure Detail (TTHC)",
+      "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.",
       "tier": "free",
       "approval_policy": "never",
       "annotations": {

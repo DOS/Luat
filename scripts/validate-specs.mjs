@@ -457,10 +457,12 @@ const expectedTools = [
   "check_invoice_vendor_risk",
   "search_hs_codes",
   "get_hs_tariff",
+  "search_procedures",
+  "get_procedure",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 20,
-  `mcp/tools.json must define exactly 20 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 22,
+  `mcp/tools.json must define exactly 22 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -891,6 +893,8 @@ const expectedPaths = [
   "/hs-codes:",
   "/hs-codes/{code}:",
   "/hs-codes/calculate:",
+  "/procedures:",
+  "/procedures/{codeOrSlug}:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
@@ -1021,6 +1025,22 @@ for (const schemaName of [
   "HsCodeDetail",
   "HsTariffCalculateRequest",
   "HsTariffCalculateResponse",
+  "ProcedureLevel",
+  "ProcedureDriftSeverity",
+  "ProcedureNamedRef",
+  "ProcedureFee",
+  "ProcedureExecutionMethod",
+  "ProcedureExecutionStep",
+  "ProcedureProfileAttachmentRef",
+  "ProcedureProfileComponent",
+  "ProcedureExecutionCase",
+  "ProcedureAttachment",
+  "ProcedureLegalBasis",
+  "ProcedureSummary",
+  "ProcedureDetail",
+  "ProcedurePagination",
+  "ProcedureSearchFilters",
+  "ProcedureSearchResponse",
 ]) {
   assert(
     Boolean(oaSchemas[schemaName]),
@@ -1046,6 +1066,21 @@ assert(
     mcpGetHsTool.inputSchema.required.includes("hs_code") &&
     mcpGetHsTool?.inputSchema?.properties?.regime?.enum?.length === 21,
   "mcp/tools.json search_hs_codes and get_hs_tariff must define required inputs and 21-regime enum"
+);
+const openApiProcSearchOp = parsedOpenApi?.paths?.["/procedures"]?.get;
+const openApiProcDetailOp = parsedOpenApi?.paths?.["/procedures/{codeOrSlug}"]?.get;
+assert(
+  openApiProcSearchOp?.operationId === "searchProcedures" &&
+    openApiProcDetailOp?.operationId === "getProcedure",
+  "docs/openapi-v1.yaml /procedures* operations must define operationIds searchProcedures and getProcedure"
+);
+const mcpSearchProcTool = (mcpManifest.tools ?? []).find((t) => t.name === "search_procedures");
+const mcpGetProcTool = (mcpManifest.tools ?? []).find((t) => t.name === "get_procedure");
+assert(
+  mcpSearchProcTool?.inputSchema?.properties?.level?.enum?.length === 3 &&
+    Array.isArray(mcpGetProcTool?.inputSchema?.required) &&
+    mcpGetProcTool.inputSchema.required.includes("code_or_slug"),
+  "mcp/tools.json search_procedures and get_procedure must define level enum and required code_or_slug"
 );
 const openApiDocxOp = parsedOpenApi?.paths?.["/templates/{id}/docx"]?.get;
 assert(
@@ -1628,6 +1663,7 @@ if (existsSync(skillsDir)) {
     "vn-precedent-research",
     "vn-legal-templates",
     "vn-hs-tariff",
+    "vn-admin-procedures",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
@@ -1820,5 +1856,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 20-tool MCP manifest, 13 MCP client configs, 35-route OpenAPI v1, 11 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 22-tool MCP manifest, 13 MCP client configs, 37-route OpenAPI v1, 12 Agent Skills, and Closed-Core boundary checks PASSED."
 );

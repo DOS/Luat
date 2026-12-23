@@ -915,7 +915,7 @@ def get_law_tool_definitions(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -953,7 +953,7 @@ def to_openai_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -988,7 +988,7 @@ def to_anthropic_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1020,7 +1020,7 @@ def to_gemini_tools(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1059,7 +1059,7 @@ def execute_law_tool(
     include_case_law: bool = True,
     include_templates: bool = True,
     include_hs_tariff: bool = True,
-    include_procedures: bool = False,
+    include_procedures: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {

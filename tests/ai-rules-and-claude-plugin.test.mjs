@@ -112,7 +112,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       readRepoText("connectors/claude-code-plugin/.claude-plugin/plugin.json")
     );
     assert.equal(pluginJson.name, "dos-law");
-    assert.equal(pluginJson.version, "0.36.0");
+    assert.equal(pluginJson.version, "0.37.0");
     assert.equal(pluginJson.license, "Apache-2.0");
     assert.equal(typeof pluginJson.description, "string");
     assert.ok(pluginJson.description.trim().length >= 30);
@@ -163,7 +163,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
   it("validates slash commands (frontmatter, as_of_date, Canonical URIs, fail-closed checks, and 20 MCP tools)", () => {
     const mcpManifest = readMcpManifest();
     const canonicalToolNames = mcpManifest.tools.map((t) => t.name);
-    assert.equal(canonicalToolNames.length, 20);
+    assert.equal(canonicalToolNames.length, 22);
 
     const commandFiles = [
       "connectors/claude-code-plugin/commands/luat-search.md",

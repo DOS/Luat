@@ -291,6 +291,35 @@ const OPERATION_METADATA = {
       as_of: "2026-01-01",
     },
   },
+  searchProcedures: {
+    group: "laws-bitemporal",
+    displayName: "Search Administrative Procedures (TTHC)",
+    slug: "search-procedures",
+    tier: "free",
+    writeRoleRequired: false,
+    sampleQuery: {
+      q: { value: "đăng ký doanh nghiệp", enabled: true },
+      level: { value: "province", enabled: false },
+      agency_code: { value: "G12", enabled: false },
+      category: { value: "Đăng ký doanh nghiệp", enabled: false },
+      full_process: { value: "true", enabled: false },
+      page: { value: "1", enabled: true },
+      page_size: { value: "20", enabled: true },
+    },
+  },
+  getProcedure: {
+    group: "laws-bitemporal",
+    displayName: "Get Administrative Procedure Detail (TTHC)",
+    slug: "get-procedure",
+    tier: "free",
+    writeRoleRequired: false,
+    samplePath: {
+      codeOrSlug: "1.000123",
+    },
+    sampleQuery: {
+      as_of_date: { value: "2026-01-01", enabled: false },
+    },
+  },
   getWikiTopic: {
     group: "citations-wiki",
     displayName: "Get Wiki Topic",
@@ -1845,11 +1874,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 35) {
-    errors.push(`Expected 35 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 37) {
+    errors.push(`Expected 37 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 36) {
-    errors.push(`Expected 36 total operations (35 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 38) {
+    errors.push(`Expected 38 total operations (37 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
   if (scenarios.length !== 6 || expectedScenarioRequestCount !== 24) {
     errors.push(
@@ -1922,9 +1951,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 36) {
+  if (postmanDomainRequests.length !== 38) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 36 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 38 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1990,9 +2019,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 36) {
+  if (insomniaDomainReqs.length !== 38) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 36 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 38 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

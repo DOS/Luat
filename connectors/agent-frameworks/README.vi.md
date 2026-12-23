@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu cấu hình sẵn dùng **20 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.36.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Bộ mẫu cấu hình sẵn dùng **20 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.37.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | Tệp cấu hình | Framework & Gói thư viện | Lớp / Hàm Client |
 |---|---|---|
@@ -233,6 +233,8 @@ try {
 | 18 | `check_invoice_vendor_risk` | Trả phí | Chỉ đọc | Tự động (`never`) |
 | 19 | `search_hs_codes` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 20 | `get_hs_tariff` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 21 | `search_procedures` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 22 | `get_procedure` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 
 ---
 

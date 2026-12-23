@@ -19,7 +19,7 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 4. **Required Attribution Metadata:** Include `doc_number`, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## Exact 20 MCP Tools (`mcp/tools.json`)
+## Exact 22 MCP Tools (`mcp/tools.json`)
 
 - **Knowledge / Read-Only (15 free tools):**
   - `search_laws` — hybrid bitemporal search (never combine `province` with `scope: "central"`).
@@ -37,6 +37,8 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
   - `get_template` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and linked statutory `legal_bases` (`GET /v1/law/templates/{id}`).
   - `search_hs_codes` — Free-read search across Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`GET /v1/law/hs-codes`).
   - `get_hs_tariff` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`GET /v1/law/hs-codes/{code}`).
+  - `search_procedures` — Free-read search across 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG (`GET /v1/law/procedures`).
+  - `get_procedure` — Free-read full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, steps, attachments, `https://dichvucong.gov.vn/` provenance, and point-in-time legal-basis drift alerts (`GET /v1/law/procedures/{codeOrSlug}`).
 - **Execution, Watch, Regulatory Impact & Business Risk (5 paid tools):**
   - `check_obligations` — deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
   - `subscribe_changes` — Legal Watch in-app or HTTPS webhook subscription (`subscription_scope`, `delivery_mode`, public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).

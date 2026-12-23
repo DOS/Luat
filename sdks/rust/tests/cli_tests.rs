@@ -229,8 +229,8 @@ fn doctor_mock_and_offline_and_redaction() {
         .find(|c| c.get_str("name") == Some("mcp_tools_list"))
         .expect("mcp_tools_list check");
     assert_eq!(mcp_tools.get_bool("ok"), Some(true));
-    assert_eq!(mcp_tools.get_i64("tool_count"), Some(20));
-    assert_eq!(mcp_tools.get_i64("expected_tool_count"), Some(20));
+    assert_eq!(mcp_tools.get_i64("tool_count"), Some(22));
+    assert_eq!(mcp_tools.get_i64("expected_tool_count"), Some(22));
 
     // Offline mode (zero network)
     let offline = run_cmd(&["doctor", "--offline", "--json"], &[]);
@@ -264,8 +264,8 @@ fn mcp_test_mock_runs_initialize_list_20_tools_and_6_safe_calls() {
     assert_eq!(parsed.get_bool("ok"), Some(true));
     assert_eq!(parsed.get_str("mode"), Some("mock"));
     assert_eq!(parsed.get_str("protocol_version"), Some("2025-03-26"));
-    assert_eq!(parsed.get_i64("tool_count"), Some(20));
-    assert_eq!(parsed.get_i64("expected_tool_count"), Some(20));
+    assert_eq!(parsed.get_i64("tool_count"), Some(22));
+    assert_eq!(parsed.get_i64("expected_tool_count"), Some(22));
     assert_eq!(parsed.get_array("missing_tools").map(|a| a.len()), Some(0));
 
     let steps = parsed.get_array("steps").expect("steps array");

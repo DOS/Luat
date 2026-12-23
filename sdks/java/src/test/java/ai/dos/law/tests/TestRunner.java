@@ -106,7 +106,7 @@ public final class TestRunner {
     // -------------------------------------------------------------------------
 
     private static void testConstants() {
-        assertEquals("0.36.0", LawConstants.SDK_VERSION, "SDK_VERSION");
+        assertEquals("0.37.0", LawConstants.SDK_VERSION, "SDK_VERSION");
         assertEquals("https://api.dos.ai/v1/law", LawConstants.DEFAULT_BASE_URL, "DEFAULT_BASE_URL");
         assertEquals("https://api.dos.ai/mcp/law", LawConstants.DEFAULT_MCP_URL, "DEFAULT_MCP_URL");
         assertEquals("2025-03-26", LawConstants.MCP_PROTOCOL_VERSION, "MCP_PROTOCOL_VERSION");
@@ -118,7 +118,7 @@ public final class TestRunner {
         assertEquals(15, LawConstants.DOC_TYPES.size(), "15 doc types");
         assertEquals(28, LawConstants.CATALOG_DOC_TYPE_INPUTS.size(), "28 catalog doc type inputs");
         assertEquals(160, LawConstants.CATALOG_QUERY_MAX_LENGTH, "CATALOG_QUERY_MAX_LENGTH");
-        assertEquals(20, LawConstants.CANONICAL_MCP_TOOLS.size(), "20 MCP tools");
+        assertEquals(22, LawConstants.CANONICAL_MCP_TOOLS.size(), "22 MCP tools");
         assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
         assertEquals("search_precedents", LawConstants.CANONICAL_MCP_TOOLS.get(12), "13th MCP tool");
         assertEquals("get_precedent", LawConstants.CANONICAL_MCP_TOOLS.get(13), "14th MCP tool");
@@ -126,7 +126,9 @@ public final class TestRunner {
         assertEquals("get_template", LawConstants.CANONICAL_MCP_TOOLS.get(15), "16th MCP tool");
         assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(17), "18th MCP tool");
         assertEquals("search_hs_codes", LawConstants.CANONICAL_MCP_TOOLS.get(18), "19th MCP tool");
-        assertEquals("get_hs_tariff", LawConstants.CANONICAL_MCP_TOOLS.get(19), "last MCP tool");
+        assertEquals("get_hs_tariff", LawConstants.CANONICAL_MCP_TOOLS.get(19), "20th MCP tool");
+        assertEquals("search_procedures", LawConstants.CANONICAL_MCP_TOOLS.get(20), "21st MCP tool");
+        assertEquals("get_procedure", LawConstants.CANONICAL_MCP_TOOLS.get(21), "last MCP tool");
         assertEquals(
             List.of("mapped_obligations", "unmapped_text_change", "no_change"),
             LawConstants.REGULATORY_IMPACT_BASES,
@@ -704,7 +706,7 @@ public final class TestRunner {
             mcp.ping();
 
             List<Object> tools = Json.asArray(mcp.listTools().get("tools"));
-            assertEquals(20, tools.size(), "20 MCP tools listed");
+            assertEquals(22, tools.size(), "22 MCP tools listed");
 
             List<DosLawMcpClient.ToolCallResult> results = List.of(
                 mcp.searchLaws(Map.of("query", "hoa don")),
@@ -726,10 +728,12 @@ public final class TestRunner {
                 mcp.checkBusinessRisk(Map.of("tax_code", "0101234567")),
                 mcp.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15")),
                 mcp.searchHsCodes(Map.of("query", "cà phê", "chapter", "09", "level", 8, "regime", "EVFTA", "limit", 10)),
-                mcp.getHsTariff(Map.of("hs_code", "09012110", "regime", "EVFTA"))
+                mcp.getHsTariff(Map.of("hs_code", "09012110", "regime", "EVFTA")),
+                mcp.searchProcedures(Map.of("q", "đăng ký doanh nghiệp", "level", "province", "page", 1, "page_size", 20)),
+                mcp.getProcedure("2.002043.H26", "2026-12-23")
             );
-            assertEquals(20, results.size(), "all 20 canonical MCP tools called");
-            for (int i = 0; i < 20; i++) {
+            assertEquals(22, results.size(), "all 22 canonical MCP tools called");
+            for (int i = 0; i < 22; i++) {
                 Map<String, Object> sc = results.get(i).structuredContent();
                 assertEquals(LawConstants.CANONICAL_MCP_TOOLS.get(i), sc.get("tool"), "tool[" + i + "]");
                 assertEquals("seen", sc.get("session"), "session propagated on tool[" + i + "]");
@@ -1147,7 +1151,7 @@ public final class TestRunner {
         assertEquals(List.of(2, 4, 6, 8), LawConstants.HS_CODE_LEVELS, "HS_CODE_LEVELS order");
         assertEquals(List.of("VND", "USD"), LawConstants.HS_TARIFF_CURRENCIES, "HS_TARIFF_CURRENCIES order");
         assertEquals(List.of("search_hs_codes", "get_hs_tariff"), LawConstants.HS_MCP_TOOL_NAMES, "HS_MCP_TOOL_NAMES order");
-        assertEquals(20, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS flipped to 20 in Stage B");
+        assertEquals(22, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS flipped to 22 in Stage B");
 
         // 2. Normalization & helper guards
         assertEquals("85", CanonicalUri.normalizeHsCodeInput("85"), "2-digit HS");
@@ -1365,7 +1369,7 @@ public final class TestRunner {
             "PROCEDURE_DRIFT_SEVERITIES"
         );
         assertEquals(List.of("search_procedures", "get_procedure"), LawConstants.PROCEDURE_MCP_TOOL_NAMES, "PROCEDURE_MCP_TOOL_NAMES");
-        assertEquals(20, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS stays 20 until Stage B #477");
+        assertEquals(22, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS flipped to 22 in Stage B #477");
 
         // 2. Strict ProcedureCodeOrSlug validator
         assertTrue(CanonicalUri.isValidProcedureCodeOrSlug("1.002044"), "numeric dotted code");

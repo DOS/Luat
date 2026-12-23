@@ -541,11 +541,12 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
         )
 
     def test_default_20_tool_list_unchanged_and_opt_in_procedures_hook(self) -> None:
-        # Stage A invariant: default remains 20 tools until Stage B #477 flips mcp/tools.json
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 20)
-        self.assertEqual(len(get_law_tool_definitions()), 20)
-        self.assertNotIn("search_procedures", EXPECTED_MCP_TOOL_NAMES)
-        self.assertNotIn("get_procedure", EXPECTED_MCP_TOOL_NAMES)
+        # Stage B #477: default exposes all 22 canonical tools; include_procedures=False opts out to 20
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 22)
+        self.assertEqual(len(get_law_tool_definitions()), 22)
+        self.assertIn("search_procedures", EXPECTED_MCP_TOOL_NAMES)
+        self.assertIn("get_procedure", EXPECTED_MCP_TOOL_NAMES)
+        self.assertEqual(len(get_law_tool_definitions(include_procedures=False)), 20)
 
         # Opt-in include_procedures=True exposes 22 tools across all adapters
         all_with_proc = get_law_tool_definitions(include_procedures=True)
@@ -575,7 +576,9 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
 
         client = DosLawClient("dos_sk_tool", transport=transport)
         with self.assertRaises(ValueError):
-            execute_law_tool(client, "search_procedures", {"q": "khai sinh"})
+            execute_law_tool(
+                client, "search_procedures", {"q": "khai sinh"}, include_procedures=False
+            )
         execute_law_tool(
             client, "search_procedures", {"q": "khai sinh"}, include_procedures=True
         )
@@ -599,11 +602,11 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
         asyncio.run(run_async_exec())
         self.assertEqual(paths[-1], "/v1/law/procedures/1.004567")
 
-        # Conformance runner enable_procedures hook (default False -> 20, True -> 22)
+        # Stage B #477: default enable_procedures=True -> 22 tools
         report_default = run_mcp_test(mock=True)
         self.assertTrue(report_default["ok"])
-        self.assertEqual(report_default["tool_count"], 20)
-        self.assertEqual(report_default["expected_tool_count"], 20)
+        self.assertEqual(report_default["tool_count"], 22)
+        self.assertEqual(report_default["expected_tool_count"], 22)
 
         report_proc = run_mcp_test(
             mock=True,

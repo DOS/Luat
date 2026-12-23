@@ -91,6 +91,8 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 18 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
 | 19 | `search_hs_codes` | Miễn phí (Knowledge) | Tìm kiếm mã HS 2/4/6/8 chữ số kèm thuế suất MFN và ưu đãi FTA tốt nhất theo thời điểm trên 21 biểu thuế |
 | 20 | `get_hs_tariff` | Miễn phí (Knowledge) | Lấy đầy đủ phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định |
+| 21 | `search_procedures` | Miễn phí (Knowledge) | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG theo từ khóa, cấp thực hiện, cơ quan, lĩnh vực hoặc trực tuyến toàn trình |
+| 22 | `get_procedure` | Miễn phí (Knowledge) | Lấy đầy đủ thành phần hồ sơ, lệ phí, trình tự, tệp đính kèm và cảnh báo độ trễ căn cứ pháp lý theo ngày `as_of_date` |
 
 ---
 

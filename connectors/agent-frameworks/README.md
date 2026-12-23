@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in **20-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.36.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Drop-in **20-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.37.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | File | Framework & Package | Client Class / Function |
 |---|---|---|
@@ -233,6 +233,8 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`15` Free read-only +
 | 18 | `check_invoice_vendor_risk` | Paid | Read-only | Auto (`never`) |
 | 19 | `search_hs_codes` | Free | Read-only | Auto (`never`) |
 | 20 | `get_hs_tariff` | Free | Read-only | Auto (`never`) |
+| 21 | `search_procedures` | Free | Read-only | Auto (`never`) |
+| 22 | `get_procedure` | Free | Read-only | Auto (`never`) |
 
 ---
 
