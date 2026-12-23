@@ -1428,6 +1428,37 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "ip-background-foreground-blur"),
       false
     );
+    // Multi-item numbered schedules under a penalty heading, same-line second sentences in list items,
+    // and section-level aggregate caps before unrelated sentences
+    for (const multiItemPenalty of [
+      "Điều 8. Phạt vi phạm\n8.1 Chậm giao hàng: 5%\n8.2 Hàng lỗi: 20%",
+      "Section 8. Penalties\n8.1 Late delivery: 5%\n8.2 Defective goods: 20%",
+      "Mức phạt vi phạm như sau:\n1. Chậm giao hàng: 5%. Áp dụng cho từng đơn hàng.\n2. Hàng lỗi: 20%.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(multiItemPenalty, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for multi-item schedule: ${multiItemPenalty}`
+      );
+    }
+    assert.equal(
+      evaluatePlaybook(
+        "Điều 8. Phạt vi phạm\n8.1 Chậm giao hàng: 5%\n9. Thanh toán\n9.1 Đợt 1: 30%",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Total penalties shall not exceed 8%. Penalties are payable within 30 days. The penalty for late delivery is 0.5% per day.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(

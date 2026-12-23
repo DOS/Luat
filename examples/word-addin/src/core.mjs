@@ -3425,17 +3425,29 @@ function splitContractClauses(text) {
         continue;
       }
       const end = /[.;!?]/.test(text[i]) ? i + 1 : i;
-      const slice = text.slice(start, end).trim().replace(/\s+/g, " ");
+      const rawSlice = text.slice(start, end);
+      const slice = rawSlice.trim().replace(/\s+/g, " ");
       if (slice.length > 0) {
-        rawSegments.push(slice);
+        const leadingWsLen = rawSlice.length - rawSlice.trimStart().length;
+        const startsNewLine =
+          start === 0 ||
+          /[\r\n]/.test(text[start - 1]) ||
+          /[\r\n]/.test(rawSlice.slice(0, leadingWsLen));
+        rawSegments.push({ text: slice, startsNewLine });
       }
       start = i + 1;
     }
   }
   if (start < text.length) {
-    const tail = text.slice(start).trim().replace(/\s+/g, " ");
+    const rawTail = text.slice(start);
+    const tail = rawTail.trim().replace(/\s+/g, " ");
     if (tail.length > 0) {
-      rawSegments.push(tail);
+      const leadingWsLen = rawTail.length - rawTail.trimStart().length;
+      const startsNewLine =
+        start === 0 ||
+        /[\r\n]/.test(text[start - 1]) ||
+        /[\r\n]/.test(rawTail.slice(0, leadingWsLen));
+      rawSegments.push({ text: tail, startsNewLine });
     }
   }
 
@@ -3454,29 +3466,42 @@ function isBareSectionHeading(seg) {
   // heading word like `Penalties` in `5. Payment and Penalties` to an ordinary payment instalment.
   const merged = [];
   let pendingHeading = null;
+  let pendingHeadingNewLine = true;
   for (let i = 0; i < rawSegments.length; i += 1) {
-    const seg = rawSegments[i];
+    const { text: seg, startsNewLine } = rawSegments[i];
     if (BARE_CLAUSE_NUMBER_RE.test(seg) && i + 1 < rawSegments.length) {
-      rawSegments[i + 1] = `${seg} ${rawSegments[i + 1]}`;
+      rawSegments[i + 1] = {
+        text: `${seg} ${rawSegments[i + 1].text}`,
+        startsNewLine,
+      };
       continue;
     }
     if (isBareSectionHeading(seg) && i + 1 < rawSegments.length) {
+      if (!pendingHeading) {
+        pendingHeadingNewLine = startsNewLine;
+      }
       pendingHeading = pendingHeading ? `${pendingHeading} — ${seg}` : seg;
       continue;
     }
     if (pendingHeading) {
-      merged.push({ raw: `${pendingHeading} — ${seg}`, heading: pendingHeading, bodyRaw: seg });
+      merged.push({
+        raw: `${pendingHeading} — ${seg}`,
+        heading: pendingHeading,
+        bodyRaw: seg,
+        startsNewLine: pendingHeadingNewLine,
+      });
       pendingHeading = null;
     } else {
-      merged.push({ raw: seg, heading: null, bodyRaw: null });
+      merged.push({ raw: seg, heading: null, bodyRaw: null, startsNewLine });
     }
   }
 
-  return merged.map(({ raw, heading, bodyRaw }) => ({
+  return merged.map(({ raw, heading, bodyRaw, startsNewLine }) => ({
     raw,
     ...preparePlaybookText(raw),
     heading: heading ? preparePlaybookText(heading) : null,
     body: bodyRaw ? preparePlaybookText(bodyRaw) : null,
+    startsNewLine,
   }));
 }
 
@@ -3745,6 +3770,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     let listMarkerStyle = null;
     const openAccruings = [];
     let prevClauseWasCompliantCap = false;
+    let activeSectionAggregateCap = false;
     let prevClauseBoundPenaltySemi = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
@@ -3779,15 +3805,25 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
         const currentMarkerStyle = detectListMarkerStyle(clause.raw);
         const closesOuterSection =
-          listLeadInStyle !== null && currentMarkerStyle === listLeadInStyle;
+          Boolean(clause.heading) ||
+          (listLeadInStyle !== null && currentMarkerStyle === listLeadInStyle);
+        if (closesOuterSection) {
+          activeSectionAggregateCap = false;
+        }
         const matchesListStyle =
           !closesOuterSection &&
           currentMarkerStyle !== null &&
           (listMarkerStyle === null || currentMarkerStyle === listMarkerStyle);
+        const isSameLineContinuation =
+          listPenaltyLeadIn &&
+          !closesOuterSection &&
+          currentMarkerStyle === null &&
+          !clause.startsNewLine;
         const isListContinuation =
           listPenaltyLeadIn &&
           !closesOuterSection &&
           (matchesListStyle ||
+            isSameLineContinuation ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(";")) ||
             (ci > 0 && clauses[ci - 1].raw.endsWith(":")));
         if (isListContinuation && listMarkerStyle === null && currentMarkerStyle !== null) {
@@ -3835,7 +3871,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           pctScan.atOrBelow.length > 0 &&
           pctScan.above.length === 0 &&
           pctScan.pendingAccruing.length === 0;
-        if (openAccruings.length > 0 && isFollowingCap) {
+        let specificCapBreach = null;
+        if (isFollowingCap) {
           const capBreachMatch =
             /\b(?:penalt(?:y|ies)|liquidated\s+damages)\s+for\s+(?!breach\b|any\s+breach\b|all\s+breaches\b|violations?\b|non-performance\b)([a-z0-9\s]{3,32}?)\s+(?:shall|will|is|are|may|not|capped)\b/i.exec(
               clause.folded
@@ -3843,11 +3880,13 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
             /\bphat\s+(?:doi\s+voi|cho|vi)\s+(?!vi\s+pham\b|moi\s+vi\s+pham\b)([a-z0-9\s]{3,32}?)\s+(?:khong|toi\s+da|la)\b/i.exec(
               clause.folded
             );
-          const specificBreach = capBreachMatch ? capBreachMatch[1].trim() : null;
+          specificCapBreach = capBreachMatch ? capBreachMatch[1].trim() : null;
+        }
+        if (openAccruings.length > 0 && isFollowingCap) {
           const remainingAccruings = [];
           for (const acc of openAccruings) {
             const coversAcc =
-              !specificBreach || clauses[acc.clauseIdx].folded.includes(specificBreach);
+              !specificCapBreach || clauses[acc.clauseIdx].folded.includes(specificCapBreach);
             if (coversAcc) {
               for (const prevTrigger of triggeringClauses) {
                 if (prevTrigger.idx === acc.clauseIdx && !prevTrigger.hasNumericHit) {
@@ -3861,7 +3900,8 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           openAccruings.length = 0;
           openAccruings.push(...remainingAccruings);
         }
-        const effectivePendingList = prevClauseWasCompliantCap ? [] : pctScan.pendingAccruing;
+        const hasCompliantCapContext = prevClauseWasCompliantCap || activeSectionAggregateCap;
+        const effectivePendingList = hasCompliantCapContext ? [] : pctScan.pendingAccruing;
         for (const rate of effectivePendingList) {
           openAccruings.push({ clauseIdx: ci, rate });
         }
@@ -3869,18 +3909,23 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         allBoundPercentagesCompliant =
           pctScan.above.length === 0 &&
           (pctScan.atOrBelow.length > 0 ||
-            (pctScan.pendingAccruing.length > 0 && prevClauseWasCompliantCap)) &&
+            (pctScan.pendingAccruing.length > 0 && hasCompliantCapContext)) &&
           effectivePendingList.length === 0;
 
-        // Keep `prevClauseWasCompliantCap` set through consecutive accruing clauses under a shared cap
+        // Keep `prevClauseWasCompliantCap` set through consecutive accruing clauses under a shared cap,
+        // and keep an overall section aggregate cap active until the next section heading/outer marker.
         if (isFollowingCap && effectivePendingList.length === 0) {
           prevClauseWasCompliantCap = true;
+          if (AGGREGATE_CAP_SUB_RE.test(clause.folded) && !specificCapBreach) {
+            activeSectionAggregateCap = true;
+          }
         } else if (pctScan.pendingAccruing.length === 0) {
           prevClauseWasCompliantCap = false;
         }
 
         // Track colon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`
-        // or `Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.`).
+        // or `Mức phạt vi phạm như sau: chậm giao hàng 5%; chậm thanh toán 20%.`) as well as
+        // numbered sub-clause schedules under a penalty section heading (`Điều 8. Phạt vi phạm\n8.1 ...`).
         // Never treat a completed item ending in `;` (without a colon schedule) as a lead-in.
         const hasPenaltyTermHere = ctxPhrases.some((p) =>
           matchPhraseInPreparedText(clause, p, { rejectNegated: true, checkDisclaimers: true })
@@ -3889,10 +3934,15 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           hasPenaltyTermHere &&
           (clause.raw.endsWith(":") ||
             (clause.raw.includes(":") && clause.raw.endsWith(";")));
+        const bodyMarkerStyle = clause.body ? detectListMarkerStyle(clause.body.normalized) : null;
         if (opensSchedule) {
           listPenaltyLeadIn = true;
           listLeadInStyle = currentMarkerStyle;
           listMarkerStyle = null;
+        } else if (headingPenaltyCarry && bodyMarkerStyle !== null) {
+          listPenaltyLeadIn = true;
+          listLeadInStyle = clause.heading ? detectListMarkerStyle(clause.heading.normalized) : null;
+          listMarkerStyle = bodyMarkerStyle;
         } else if (!isListContinuation) {
           listPenaltyLeadIn = false;
           listLeadInStyle = null;
