@@ -2188,9 +2188,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     );
     const hasCapExceedAfter =
       matchLen > 0 &&
-      /\b(?:exceed(?:ing)?|be\s+more\s+than)\b/i.test(
+      /\b(?:exceed(?:ing)?|be\s+(?:more|less|lower)\s+than|fall\s+below)\b/i.test(
         foldVietnameseDiacritics(
-          haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 24))
+          haystack.slice(matchIdx + matchLen, Math.min(haystack.length, matchIdx + matchLen + 28))
         )
       );
     for (const disclaimer of OBLIGATION_DISCLAIMER_MARKERS) {
@@ -2328,21 +2328,28 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       )
       .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
   }
+  const prohibWindow =
+    isSafeguard
+      ? (
+          foldVietnameseDiacritics(
+            haystack.slice(Math.max(0, matchIdx - 96), matchIdx)
+          )
+            .split(
+              /(?:[;.]|\b(?:but|however|nhung|tuy\s+nhien)\b|\bmay\s+(?!not\b)|(?<!\bkhong\s)\bduoc\b)/i
+            )
+            .at(-1) ?? ""
+        )
+      : "";
   const hasProhibitionInClause =
     isSafeguard &&
-    /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not|khong\s+duoc)\b/i.test(
-      foldVietnameseDiacritics(
-        haystack.slice(Math.max(0, matchIdx - 96), matchIdx)
-      )
-        .split(/[;.]/)
-        .at(-1) ?? ""
-    );
+    /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not|khong\s+duoc)\b/i.test(prohibWindow);
+  if (hasProhibitionInClause) {
+    // Double negative (`shall not transfer ... without completing a TIA`, `không được chuyển ... nếu không có / khi chưa có ...`)
+    // makes the safeguard mandatory rather than negated.
+    cleanedSegment = cleanedSegment.replace(/\b(?:without|khong\s+co|chua\s+co)\b/g, " ");
+  }
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
     if (marker === "thieu " && !isSafeguard) {
-      continue;
-    }
-    // Double negative (`shall not transfer ... without completing a TIA`) makes the safeguard mandatory
-    if (hasProhibitionInClause && (marker === "without " || marker === "khong co ")) {
       continue;
     }
     if (cleanedSegment.endsWith(marker)) {

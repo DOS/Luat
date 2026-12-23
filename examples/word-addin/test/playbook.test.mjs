@@ -362,6 +362,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Chậm giao hàng không phải do sự kiện bất khả kháng bị phạt 20% giá trị hợp đồng.",
       "Liquidated damages of 5% for the first week, then 20% thereafter.",
       "Phạt vi phạm 5% trong tuần đầu, sau đó 20%.",
+      "In no event shall the penalty be less than 20% of the contract value.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -927,6 +928,29 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         "Vendor shall not transfer personal data outside Vietnam without completing a transfer impact assessment.",
         presetPlaybook,
         { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Processor shall not sell personal data, but may make a cross-border transfer without a transfer impact assessment.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài khi chưa có hồ sơ đánh giá tác động chuyển dữ liệu.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
       ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
       false
     );
