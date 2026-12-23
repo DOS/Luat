@@ -2447,6 +2447,13 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     const matchedSliceFolded = foldVietnameseDiacritics(
       haystack.slice(matchIdx, matchIdx + matchLen)
     );
+    if (
+      matchedSliceFolded === "personal data" &&
+      /\bno$/i.test(topicSeg.trimEnd()) &&
+      /^(?:is|will\s+be|shall\s+be)\b/i.test(afterTopic.trimStart())
+    ) {
+      return true;
+    }
     const isTransferTrigger = /transfer|chuyen|offshore|overseas|nuoc\s+ngoai/i.test(
       matchedSliceFolded
     );
@@ -3469,12 +3476,28 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // Require groups 1..N (e.g. `personal data breach` + `24/48/72 hours`) to co-occur within the
       // same conjunction-delimited sub-clause so an unrelated deadline (`service outages within 24 hours
       // and personal data breach within 30 days`) cannot satisfy the safeguard.
-      const subParts = clause.raw
+      const rawSubs = clause.raw
         .split(
           /(?:;|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)(?![\p{L}\p{N}])))/iu
         )
         .map((s) => s.trim())
         .filter(Boolean);
+      // Merge coordinated recipients/nouns (`Controller and the competent authority within 72 hours`)
+      // whenever the left fragment has no time-duration unit of its own; keep splitting when the left
+      // fragment already carries a duration (`service outages within 24 hours` / `one-year terms`).
+      const subParts = [];
+      for (const part of rawSubs) {
+        if (
+          subParts.length > 0 &&
+          !/\b(?:hours?|days?|months?|years?|gio|ngay|thang|nam)\b/i.test(
+            foldVietnameseDiacritics(subParts[subParts.length - 1])
+          )
+        ) {
+          subParts[subParts.length - 1] = `${subParts[subParts.length - 1]} and ${part}`;
+        } else {
+          subParts.push(part);
+        }
+      }
       const preparedSubs =
         subParts.length > 1 ? subParts.map((s) => preparePlaybookText(s)) : [clause];
       for (const subPrepared of preparedSubs) {

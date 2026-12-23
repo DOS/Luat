@@ -1646,6 +1646,42 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected protective neither-party clause to pass: ${neitherUnlim}`
       );
     }
+    // Coordinated recipients before trailing deadline (`Controller and the competent authority within 72 hours`, `Bên A và cơ quan có thẩm quyền trong vòng 72 giờ`) pass
+    for (const coordBreach of [
+      "Upon discovering a personal data breach, Processor shall notify Controller and the competent authority within 72 hours.",
+      "Khi phát hiện vi phạm dữ liệu cá nhân, Bên B phải thông báo cho Bên A và cơ quan có thẩm quyền trong vòng 72 giờ.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(coordBreach, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected coordinated recipient breach notice to pass: ${coordBreach}`
+      );
+    }
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews unless either party gives written notice of non-renewal to the other party and its representative at least 30 days before expiry.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    // Outright personal-data absence (`No personal data is ...`, `No personal data will be ...`) does not trigger PDPA breach rule
+    for (const noDataClause of [
+      "No personal data is collected or processed under this Agreement.",
+      "No personal data will be stored or processed under this Agreement.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(noDataClause, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        false,
+        `Expected personal-data absence clause to pass: ${noDataClause}`
+      );
+    }
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
