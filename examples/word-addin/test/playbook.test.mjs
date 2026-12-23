@@ -982,6 +982,59 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
       false
     );
+    assert.ok(
+      evaluatePlaybook(
+        "Penalty for late payment shall not exceed 8%, and penalty for late delivery is 1% per day.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Penalty for late delivery is 1% per day, and penalty for late payment shall not exceed 8%.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Phạt vi phạm nghĩa vụ đặt cọc 20% giá trị hợp đồng.",
+        presetPlaybook,
+        { lang: "vi", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Liquidated damages of 0.5% per day, subject to a cap of 8%.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Liquidated damages of 0.5% per day, which shall not exceed 8%.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Hợp đồng tự động gia hạn trừ khi một bên gửi thông báo bằng văn bản về việc không gia hạn trước ít nhất 30 (ba mươi) ngày.",
+        presetPlaybook,
+        { lang: "vi", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement shall automatically renew unless either party gives one hundred twenty (120) days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unilateral-terms-or-auto-renewal"),
+      false
+    );
     assert.equal(
       evaluatePlaybook(
         "Bên B không được chuyển dữ liệu cá nhân ra nước ngoài nếu không có hồ sơ đánh giá tác động chuyển dữ liệu.",

@@ -1853,7 +1853,7 @@ const OBLIGATION_DISCLAIMER_MARKERS = Object.freeze([
   "mien nghia vu",
 ]);
 
-const NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC = Object.freeze([
+const STRICT_NON_PENALTY_OVERRIDE_DIACRITIC = Object.freeze([
   "bồi thường",
   "thiệt hại",
   "compensation",
@@ -1865,13 +1865,9 @@ const NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC = Object.freeze([
   "interest",
   "chiết khấu",
   "discount",
-  "đặt cọc",
-  "deposit",
-  "tạm ứng",
-  "advance payment",
 ]);
 
-const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
+const STRICT_NON_PENALTY_OVERRIDE_FOLDED = Object.freeze([
   "boi thuong",
   "thiet hai",
   "compensation",
@@ -1883,6 +1879,18 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
   "interest",
   "chiet khau",
   "discount",
+]);
+
+const NON_PENALTY_PERCENT_CONTEXTS_DIACRITIC = Object.freeze([
+  ...STRICT_NON_PENALTY_OVERRIDE_DIACRITIC,
+  "đặt cọc",
+  "deposit",
+  "tạm ứng",
+  "advance payment",
+]);
+
+const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
+  ...STRICT_NON_PENALTY_OVERRIDE_FOLDED,
   "dat coc",
   "deposit",
   "tam ung",
@@ -1890,7 +1898,7 @@ const NON_PENALTY_PERCENT_CONTEXTS_FOLDED = Object.freeze([
 ]);
 
 const CAP_CONTINUATION_RE =
-  /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with\s+a|subject\s+to\s+a|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
+  /^(?:(?:provided\s+that\s+)?(?:(?:but(?:\s+in\s+no\s+event)?|in\s+no\s+event|under\s+no\s+circumstances|with(?:\s+a)?|subject\s+to(?:\s+a)?|nhung)\s+))?(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|cap\s+of|(?:(?:which\s+)?shall\s+)?(?:not\s+)?exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\b/i;
 
 const TIER_CONTINUATION_RE =
   /^(?:(?:(?:and\s+)?then|thereafter|followed\s+by|sau\s+do)\s+)?(?:(?:increasing|rising|escalating)\s+to\s+|tang\s+(?:len|thanh)\s+|muc\s+)?\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i;
@@ -2023,7 +2031,7 @@ const STRICT_NEGATION_BRIDGE_RE =
   /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
 
 const INLINE_CAP_BEFORE_PCT_RE =
-  /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:not\s+(?:to\s+)?|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+)exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
+  /\b(?:up\s+to(?:\s+a\s+maximum\s+of)?|maximum(?:\s+of)?|max|capped\s+at|(?:a\s+)?cap\s+of|(?:not\s+(?:to\s+)?|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+)exceed(?:ing)?|toi\s+da|khong\s+(?:vuot\s+)?qua)\s*$/i;
 
 const AGGREGATE_CAP_SUB_RE =
   /\b(?:(?:total|aggregate)\s+(?:penalt(?:y|ies)|liquidated\s+damages)|(?:the\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+(?:shall\s+)?(?:not\s+exceed(?:ing)?|be\s+capped\s+at)|(?:in\s+no\s+event|under\s+no\s+circumstances)\s+shall\s+(?:the\s+)?(?:total\s+|aggregate\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)\s+exceed|tong\s+(?:so\s+)?(?:muc|tien)?\s*phat|(?:muc|tien)\s+phat\s+(?:toi\s+da|khong\s+(?:vuot\s+)?qua))\b/i;
@@ -2584,6 +2592,11 @@ function scanBoundPercentages(
         !isNegatedAt(sub, s, { matchLen: e - s, checkDisclaimers: true })
     );
     const nonPenaltySpans = collectTermSpans(sub, nonPenaltyTerms, useDiacritics);
+    const strictNonPenaltySpans = collectTermSpans(
+      sub,
+      useDiacritics ? STRICT_NON_PENALTY_OVERRIDE_DIACRITIC : STRICT_NON_PENALTY_OVERRIDE_FOLDED,
+      useDiacritics
+    );
     const compensationSpans = collectTermSpans(
       sub,
       useDiacritics ? COMPENSATION_ONLY_DIACRITIC : COMPENSATION_ONLY_FOLDED,
@@ -2711,7 +2724,13 @@ function scanBoundPercentages(
                 (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
                   !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor)));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
-            const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
+            // When a penalty term already precedes the percentage in this sub-clause, base-value/breach-object
+            // nouns (`đặt cọc`, `deposit`, `tạm ứng`, `advance payment`) describe the breach rather than overriding
+            // the penalty rate; keep strict overrides (`bồi thường`, `VAT`, `lãi suất`, `chiết khấu`).
+            const prevNonPenaltyDist = minPrecedingSpanDistance(
+              prevPenaltyDist < Infinity ? strictNonPenaltySpans : nonPenaltySpans,
+              start
+            );
             // Apply following-noun exemption ONLY to compensation nouns (`100% of actual damages`, `100% thiệt hại`),
             // NOT base-value nouns (`20% of the deposit`, `20% giá trị đặt cọc`).
             const nextCompSpan = findNearestFollowingSpan(compensationSpans, unitEnd);
@@ -2770,7 +2789,9 @@ function scanBoundPercentages(
               } else {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;
-                  hadCompliantCapInClause = true;
+                  if (AGGREGATE_CAP_SUB_RE.test(subFolded)) {
+                    hadCompliantCapInClause = true;
+                  }
                 }
                 atOrBelow.push(formatted);
               }
