@@ -620,10 +620,13 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           "vàng trang sức"
         );
 
-        // Regression: FTA/Decree legal questions stay on law search instead of being hijacked to HS
+        // Regression: Ordinary legal, tax, and decree questions stay on law search
         for (const lawQuery of [
           "Quy định về quy tắc xuất xứ trong CPTPP",
           "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
+          "Lương 15000000 đồng/tháng đóng thuế TNCN thế nào?",
+          "Thuế suất thuế TNDN ưu đãi cho doanh nghiệp công nghệ cao?",
+          "Nghị định 61/2018/NĐ-CP về cơ chế một cửa trong giải quyết thủ tục hành chính còn hiệu lực không?",
         ]) {
           const resLaw = await executeFlowiseJs({
             code: precheckCode,
@@ -635,6 +638,30 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           assert.equal(resLaw.intent, "law");
           assert.equal(precheckUrls.at(-1), "POST /v1/law/search");
         }
+
+        // Regression: HS query strips regime token and passes single regime param; TTHC strips 'tại ngày'
+        const hsRegimeExtract = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Tra cứu mã HS cà phê và thuế suất EVFTA" },
+          mockOrigin,
+        });
+        assert.equal(hsRegimeExtract.status, "GROUNDED");
+        assert.equal(hsRegimeExtract.intent, "hs_tariff");
+        const hsParsed = new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1");
+        assert.equal(hsParsed.searchParams.get("q"), "cà phê");
+        assert.equal(hsParsed.searchParams.get("regime"), "EVFTA");
+
+        const tthcDateStrip = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "Thủ tục hành chính đăng ký kết hôn tại ngày 2026-07-01" },
+          mockOrigin,
+        });
+        assert.equal(tthcDateStrip.status, "GROUNDED");
+        assert.equal(tthcDateStrip.intent, "tthc");
+        const tthcParsed = new URL(precheckUrls.at(-1).slice(4), "http://127.0.0.1");
+        assert.equal(tthcParsed.searchParams.get("q"), "đăng ký kết hôn");
 
         // Regression: Explicit TTHC procedure code takes precedence over EVFTA/HS keywords
         const tthcWithFta = await executeFlowiseJs({
@@ -1382,11 +1409,26 @@ cases = json.loads(sys.argv[2])
 out = [main(q, "", "all", "auto") for q in cases]
 print(json.dumps(out, ensure_ascii=False))
 `;
+    // Zero-result HS/TTHC branches fall back to searchLaws (1734000001003) instead of dead-ending
+    const hsFalseEdge = edges.find(
+      (e) => String(e.source) === "1734000001013" && String(e.sourceHandle) === "false"
+    );
+    const tthcFalseEdge = edges.find(
+      (e) => String(e.source) === "1734000001023" && String(e.sourceHandle) === "false"
+    );
+    assert.equal(String(hsFalseEdge?.target), "1734000001003", "HS zero-result branch must fall back to searchLaws");
+    assert.equal(String(tthcFalseEdge?.target), "1734000001003", "TTHC zero-result branch must fall back to searchLaws");
+
     const extraCases = [
       "Tra cứu mã HS vàng trang sức",
       "Quy định về quy tắc xuất xứ trong CPTPP",
       "Nghị định 116/2022/NĐ-CP về biểu thuế EVFTA còn hiệu lực không?",
       "Thủ tục hành chính 2.002043.H26 cấp C/O EVFTA",
+      "Lương 15000000 đồng/tháng đóng thuế TNCN thế nào?",
+      "Thuế suất thuế TNDN ưu đãi cho doanh nghiệp công nghệ cao?",
+      "Nghị định 61/2018/NĐ-CP về cơ chế một cửa trong giải quyết thủ tục hành chính còn hiệu lực không?",
+      "Thủ tục hành chính đăng ký kết hôn tại ngày 2026-07-01",
+      "Tra cứu mã HS cà phê và thuế suất EVFTA",
     ];
     const pyRes = spawnSync(
       "python3",
@@ -1404,13 +1446,22 @@ print(json.dumps(out, ensure_ascii=False))
     assert.equal(results[3].effective_date, "2026-07-01");
     assert.equal(results[4].resolved_mode, "tthc");
     assert.equal(results[4].short_query, "đăng ký thành lập doanh nghiệp");
-    // Regressions: Unicode word boundary, FTA/Decree law routing, and TTHC precedence
+    // Regressions: Unicode word boundary, FTA/Decree/salary/CIT law routing, TTHC precedence, date & regime extraction
     assert.equal(results[5].resolved_mode, "hs_tariff");
     assert.equal(results[5].short_query, "vàng trang sức");
     assert.equal(results[6].resolved_mode, "law");
     assert.equal(results[7].resolved_mode, "law");
     assert.equal(results[8].resolved_mode, "tthc");
     assert.equal(results[8].short_query, "2.002043.H26");
+    assert.equal(results[9].resolved_mode, "law");
+    assert.equal(results[10].resolved_mode, "law");
+    assert.equal(results[11].resolved_mode, "law");
+    assert.equal(results[12].resolved_mode, "tthc");
+    assert.equal(results[12].short_query, "đăng ký kết hôn");
+    assert.equal(results[12].effective_date, "2026-07-01");
+    assert.equal(results[13].resolved_mode, "hs_tariff");
+    assert.equal(results[13].short_query, "cà phê");
+    assert.equal(results[13].detected_regime, "EVFTA");
   });
 });
 

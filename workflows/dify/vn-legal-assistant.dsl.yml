@@ -206,11 +206,11 @@ workflow:
       - data:
           isInIteration: false
           sourceType: if-else
-          targetType: answer
-        id: 1734000001013-false-1734000001017-target
+          targetType: tool
+        id: 1734000001013-false-1734000001003-target
         source: "1734000001013"
         sourceHandle: "false"
-        target: "1734000001017"
+        target: "1734000001003"
         targetHandle: target
         type: custom
         zIndex: 0
@@ -272,11 +272,11 @@ workflow:
       - data:
           isInIteration: false
           sourceType: if-else
-          targetType: answer
-        id: 1734000001023-false-1734000001027-target
+          targetType: tool
+        id: 1734000001023-false-1734000001003-target
         source: "1734000001023"
         sourceHandle: "false"
-        target: "1734000001027"
+        target: "1734000001003"
         targetHandle: target
         type: custom
         zIndex: 0
@@ -379,7 +379,7 @@ workflow:
 
             TTHC_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", re.IGNORECASE)
             TTHC_INTENT_RE = re.compile(
-                r"(?:\btthc\b|thủ\s+tục\s+hành\s+chính|\bdvcqg\b|dichvucong)",
+                r"(?:\btthc\b|\bthủ\s+tục\s+hành\s+chính\b|\bdvcqg\b|\bdichvucong\b)",
                 re.IGNORECASE,
             )
             LAW_DOC_OR_RULE_RE = re.compile(
@@ -391,10 +391,18 @@ workflow:
                 re.IGNORECASE,
             )
             HS_RATE_REGIME_RE = re.compile(
-                r"\bthuế\s+suất\b.*\b(?:ưu\s+đãi|mfn|fta|nhập\s+khẩu|evfta|cptpp|atiga|acfta|rcep|ukvfta)\b",
+                r"\bthuế\s+suất\b.*\b(?:mfn|fta|nhập\s+khẩu|evfta|cptpp|atiga|acfta|rcep|ukvfta)\b",
                 re.IGNORECASE,
             )
-            HS_CODE_RE = re.compile(r"(?<!\d\.)\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{6,8})\b")
+            HS_DOTTED_CODE_RE = re.compile(r"(?<!\d\.)\b(\d{4}\.\d{2}(?:\.\d{2})?)\b")
+            HS_DIGITS_WITH_CTX_RE = re.compile(r"(?<!\d\.)\b(\d{6,8})\b(?!\s*(?:đồng|vnd|triệu|tỷ|nghìn))", re.IGNORECASE)
+            HS_BARE_QUERY_RE = re.compile(r"^\d{4}(?:\d{2}){0,2}$")
+            CANONICAL_REGIMES = [
+                "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "ATIGA", "ACFTA", "AJCEP",
+                "VJEPA", "AKFTA", "AANZFTA", "AIFTA", "VKFTA", "VCFTA", "VN_EAEU",
+                "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+            ]
+            REGIME_TOKEN_RE = re.compile(r"\b(" + "|".join(CANONICAL_REGIMES) + r"|FTA)\b", re.IGNORECASE)
             ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
             def main(query: str, as_of_date: str, domain: str, lookup_mode: str) -> dict:
@@ -404,11 +412,18 @@ workflow:
                     mode = "auto"
 
                 if mode == "auto":
-                    if TTHC_CODE_RE.search(clean_q) or TTHC_INTENT_RE.search(clean_q):
+                    if TTHC_CODE_RE.search(clean_q):
                         mode = "tthc"
                     elif LAW_DOC_OR_RULE_RE.search(clean_q) and not HS_EXPLICIT_RE.search(clean_q):
                         mode = "law"
-                    elif HS_EXPLICIT_RE.search(clean_q) or HS_RATE_REGIME_RE.search(clean_q) or HS_CODE_RE.search(clean_q):
+                    elif TTHC_INTENT_RE.search(clean_q):
+                        mode = "tthc"
+                    elif (
+                        HS_EXPLICIT_RE.search(clean_q)
+                        or HS_RATE_REGIME_RE.search(clean_q)
+                        or HS_DOTTED_CODE_RE.search(clean_q)
+                        or HS_BARE_QUERY_RE.match(clean_q)
+                    ):
                         mode = "hs_tariff"
                     else:
                         mode = "law"
@@ -425,14 +440,20 @@ workflow:
                     date_val = inline_m.group(1) if inline_m else datetime.date.today().isoformat()
 
                 short_q = clean_q[:200]
+                detected_regime = ""
                 if mode == "hs_tariff":
-                    hs_m = HS_CODE_RE.search(clean_q)
+                    matched_regimes = [r.upper() for r in REGIME_TOKEN_RE.findall(clean_q) if r.upper() in CANONICAL_REGIMES]
+                    unique_regimes = list(dict.fromkeys(matched_regimes))
+                    if len(unique_regimes) == 1:
+                        detected_regime = unique_regimes[0]
+                    hs_m = HS_DOTTED_CODE_RE.search(clean_q) or HS_DIGITS_WITH_CTX_RE.search(clean_q)
                     if hs_m:
                         short_q = hs_m.group(1).replace(".", "")
                     else:
                         stripped = ISO_DATE_RE.sub(" ", clean_q)
+                        stripped = REGIME_TOKEN_RE.sub(" ", stripped)
                         stripped = re.sub(
-                            r"\b(?:tra\s+cứu|mã\s+hs|hs\s+code|thuế\s+suất|ưu\s+đãi|tại\s+ngày|và|là\s+gì)\b|\?",
+                            r"\b(?:tra\s+cứu|mã\s+hs|hs\s+code|thuế\s+suất|ưu\s+đãi|nhập\s+khẩu|tại\s+ngày|và|là\s+gì)\b|[/?]",
                             " ",
                             stripped,
                             flags=re.IGNORECASE,
@@ -452,7 +473,7 @@ workflow:
                             flags=re.IGNORECASE,
                         )
                         stripped = re.sub(
-                            r"(?:tra\s*cứu|thủ\s*tục\s*hành\s*chính|\btthc\b|\bdvcqg\b)",
+                            r"\b(?:tra\s+cứu|thủ\s+tục\s+hành\s+chính|tthc|dvcqg|tại\s+ngày)\b",
                             " ",
                             stripped,
                             flags=re.IGNORECASE,
@@ -464,11 +485,15 @@ workflow:
                     "short_query": short_q,
                     "effective_date": date_val,
                     "resolved_mode": mode,
+                    "detected_regime": detected_regime,
                 }
           code_language: python3
           desc: Chuẩn hóa từ khóa, chế độ tra cứu và mốc ngày YYYY-MM-DD
           outputs:
             clean_query:
+              children: null
+              type: string
+            detected_regime:
               children: null
               type: string
             effective_date:
@@ -1173,33 +1198,6 @@ workflow:
         type: custom
         width: 244
       - data:
-          answer: >-
-            ⚠️ **Chưa tìm thấy mã HS xác thực** tại mốc ngày
-            `{{#1734000001002.effective_date#}}` cho truy vấn của bạn.
-
-            - Ghi chú từ API: {{#1734000001012.warnings_text#}}
-            - Gợi ý: Nhập mã HS 2/4/6/8 chữ số (ví dụ `09012110`) hoặc mô tả hàng hóa cụ thể hơn, hoặc tra cứu tại [Luat.app](https://luat.app).
-
-            *Lưu ý: Thông tin chỉ mang tính chất tham khảo, không phải tư vấn hải quan hay pháp lý chuyên nghiệp. / Disclaimer: For legal reference only; not professional customs or legal advice.*
-          desc: Từ chối an toàn khi không tìm thấy mã HS
-          selected: false
-          title: Từ chối an toàn (HS/FTA)
-          type: answer
-          variables: []
-        height: 140
-        id: "1734000001017"
-        position:
-          x: 1860
-          y: 540
-        positionAbsolute:
-          x: 1860
-          y: 540
-        selected: false
-        sourcePosition: right
-        targetPosition: left
-        type: custom
-        width: 244
-      - data:
           desc: Gọi GET https://api.dos.ai/v1/law/procedures tìm Thủ tục hành chính DVCQG
           provider_id: dos-law-api
           provider_name: dos-law-api
@@ -1483,33 +1481,6 @@ workflow:
         positionAbsolute:
           x: 2460
           y: 700
-        selected: false
-        sourcePosition: right
-        targetPosition: left
-        type: custom
-        width: 244
-      - data:
-          answer: >-
-            ⚠️ **Chưa tìm thấy Thủ tục hành chính (TTHC) xác thực** tại mốc ngày
-            `{{#1734000001002.effective_date#}}` cho truy vấn của bạn.
-
-            - Ghi chú từ API: {{#1734000001022.warnings_text#}}
-            - Gợi ý: Nhập mã thủ tục DVCQG (ví dụ `2.002043.H26`) hoặc tên thủ tục cụ thể hơn, hoặc tra cứu trực tiếp trên [Cổng Dịch vụ công Quốc gia](https://dichvucong.gov.vn/) và [Luat.app](https://luat.app).
-
-            *Lưu ý: Thông tin chỉ mang tính chất tham khảo, không phải tư vấn pháp lý hay hành chính chuyên nghiệp. / Disclaimer: For reference only; not professional legal or administrative advice.*
-          desc: Từ chối an toàn khi không tìm thấy TTHC
-          selected: false
-          title: Từ chối an toàn (TTHC)
-          type: answer
-          variables: []
-        height: 140
-        id: "1734000001027"
-        position:
-          x: 1860
-          y: 860
-        positionAbsolute:
-          x: 1860
-          y: 860
         selected: false
         sourcePosition: right
         targetPosition: left
