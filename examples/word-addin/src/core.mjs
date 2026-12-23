@@ -1437,6 +1437,55 @@ const PLAYBOOK_VERSION_RE = /^\d+\.\d+\.\d+$/;
 const SINGLE_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
 const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+const ALLOWED_PLAYBOOK_KEYS = new Set([
+  "$schema",
+  "schema_version",
+  "id",
+  "version",
+  "name",
+  "description",
+  "disclaimers",
+  "categories",
+  "rules",
+]);
+const ALLOWED_RULE_KEYS = new Set([
+  "id",
+  "category",
+  "severity",
+  "mode",
+  "title",
+  "match",
+  "risk_summary",
+  "redline_suggestion",
+  "checklist",
+  "statutory_refs",
+]);
+const ALLOWED_MATCH_KEYS = new Set([
+  "any_phrases",
+  "all_phrases",
+  "require_any_risk_signals",
+  "unless_any_phrases",
+  "unless_clause_all_groups",
+  "allow_exclusion_safeguard",
+  "party_scoped_safeguard",
+  "numeric_percent_above",
+]);
+const ALLOWED_NUMERIC_PERCENT_KEYS = new Set(["context_any_phrases", "threshold"]);
+const ALLOWED_STATUTORY_REF_KEYS = new Set([
+  "doc_number",
+  "article",
+  "canonical_uri",
+  "note",
+]);
+
+function checkAllowedKeys(obj, allowedSet, pathLabel, errors) {
+  for (const key of Object.keys(obj)) {
+    if (!allowedSet.has(key)) {
+      errors.push(`${pathLabel} contains unexpected property "${key}".`);
+    }
+  }
+}
+
 const SEVERITY_ORDER = Object.freeze({
   high: 0,
   medium: 1,
@@ -1509,6 +1558,7 @@ export function validatePlaybook(playbook) {
   if (hasOwnForbiddenKey(playbook)) {
     errors.push("Playbook contains forbidden object key.");
   }
+  checkAllowedKeys(playbook, ALLOWED_PLAYBOOK_KEYS, "playbook", errors);
   if (playbook.schema_version !== "1.0.0") {
     errors.push('Playbook schema_version must be "1.0.0".');
   }
@@ -1551,6 +1601,7 @@ export function validatePlaybook(playbook) {
         errors.push(`${prefix} must be a valid object.`);
         continue;
       }
+      checkAllowedKeys(rule, ALLOWED_RULE_KEYS, prefix, errors);
       if (typeof rule.id !== "string" || !PLAYBOOK_RULE_ID_RE.test(rule.id)) {
         errors.push(`${prefix}.id must be a lowercase slug (3..64 chars).`);
       } else if (seenRuleIds.has(rule.id)) {
@@ -1592,6 +1643,7 @@ export function validatePlaybook(playbook) {
       if (!rule.match || typeof rule.match !== "object" || Array.isArray(rule.match) || hasOwnForbiddenKey(rule.match)) {
         errors.push(`${prefix}.match must be an object.`);
       } else {
+        checkAllowedKeys(rule.match, ALLOWED_MATCH_KEYS, `${prefix}.match`, errors);
         validatePhraseList(rule.match.any_phrases, `${prefix}.match.any_phrases`, errors, {
           required: true,
         });
@@ -1638,6 +1690,12 @@ export function validatePlaybook(playbook) {
           if (!npa || typeof npa !== "object" || Array.isArray(npa) || hasOwnForbiddenKey(npa)) {
             errors.push(`${prefix}.match.numeric_percent_above must be an object.`);
           } else {
+            checkAllowedKeys(
+              npa,
+              ALLOWED_NUMERIC_PERCENT_KEYS,
+              `${prefix}.match.numeric_percent_above`,
+              errors
+            );
             validatePhraseList(
               npa.context_any_phrases,
               `${prefix}.match.numeric_percent_above.context_any_phrases`,
@@ -1663,6 +1721,9 @@ export function validatePlaybook(playbook) {
       } else {
         for (let r = 0; r < rule.statutory_refs.length; r += 1) {
           const ref = rule.statutory_refs[r];
+          if (ref && typeof ref === "object" && !Array.isArray(ref)) {
+            checkAllowedKeys(ref, ALLOWED_STATUTORY_REF_KEYS, `${prefix}.statutory_refs[${r}]`, errors);
+          }
           if (
             !ref ||
             typeof ref !== "object" ||
@@ -1863,6 +1924,9 @@ const COMPENSATION_ONLY_DIACRITIC = Object.freeze([
   "compensation",
   "actual damages",
   "direct damages",
+  "vat",
+  "gtgt",
+  "thuế gtgt",
 ]);
 
 const COMPENSATION_ONLY_FOLDED = Object.freeze([
@@ -1871,10 +1935,68 @@ const COMPENSATION_ONLY_FOLDED = Object.freeze([
   "compensation",
   "actual damages",
   "direct damages",
+  "vat",
+  "gtgt",
+  "thue gtgt",
 ]);
 
 const PER_PERIOD_RATE_RE =
-  /^(?:[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?moi|per|each|every)\s+(?:calendar\s+|business\s+)?(?:day|week|month|ngay|tuan|thang)\b))/i;
+  /^(?:[^%;.,]{0,48}?(?:\s*\/\s*(?:ngay|tuan|thang|day|week|month)\b|\s*(?:(?:cho\s+)?(?:moi|tung|mot)|theo|per|each|every)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month|ngay|tuan|thang)\b|\s*(?:daily|weekly|monthly)\b))/i;
+
+const LEADING_PERIOD_RE =
+  /\b(?:(?:for\s+)?(?:each|every|per)\s+(?:calendar\s+|business\s+|working\s+)?(?:day|week|month)|(?:cu\s+)?(?:moi|tung)\s+(?:ngay|tuan|thang)|daily|weekly|monthly)\b/i;
+
+const WORD_PERCENT_MAP = Object.freeze([
+  ["one hundred", "100"],
+  ["mot tram", "100"],
+  ["fifty", "50"],
+  ["nam muoi", "50"],
+  ["forty", "40"],
+  ["bon muoi", "40"],
+  ["thirty", "30"],
+  ["ba muoi", "30"],
+  ["twenty-five", "25"],
+  ["twenty five", "25"],
+  ["hai muoi lam", "25"],
+  ["twenty", "20"],
+  ["hai muoi", "20"],
+  ["fifteen", "15"],
+  ["muoi lam", "15"],
+  ["twelve", "12"],
+  ["muoi hai", "12"],
+  ["ten", "10"],
+  ["muoi", "10"],
+  ["nine", "9"],
+  ["chin", "9"],
+]);
+
+function normalizeWordPercentages(subText) {
+  let out = subText;
+  const folded = foldVietnameseDiacritics(out);
+  if (!/(?:percent|per\s+cent|phan\s+tram)/i.test(folded)) {
+    return out;
+  }
+  for (const [word, digits] of WORD_PERCENT_MAP) {
+    const re = new RegExp(
+      `(?<![\\p{L}\\p{N}])${word.replace(/ /g, "\\s+")}(?=\\s+(?:percent|per\\s+cent|phần\\s+trăm|phan\\s+tram)(?![\\p{L}\\p{N}]))`,
+      "giu"
+    );
+    out = out.replace(re, digits);
+  }
+  // Also handle Vietnamese diacritic forms before `phần trăm`
+  out = out
+    .replace(/(?<![\p{L}\p{N}])một\s+trăm(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "100")
+    .replace(/(?<![\p{L}\p{N}])năm\s+mươi(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "50")
+    .replace(/(?<![\p{L}\p{N}])bốn\s+mươi(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "40")
+    .replace(/(?<![\p{L}\p{N}])ba\s+mươi(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "30")
+    .replace(/(?<![\p{L}\p{N}])hai\s+mươi\s+lăm(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "25")
+    .replace(/(?<![\p{L}\p{N}])hai\s+mươi(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "20")
+    .replace(/(?<![\p{L}\p{N}])mười\s+lăm(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "15")
+    .replace(/(?<![\p{L}\p{N}])mười\s+hai(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "12")
+    .replace(/(?<![\p{L}\p{N}])mười(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "10")
+    .replace(/(?<![\p{L}\p{N}])chín(?=\s+phần\s+trăm(?![\p{L}\p{N}]))/giu, "9");
+  return out;
+}
 
 const STRICT_NEGATION_BRIDGE_RE =
   /^(?:(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)(?:\s+(?:any|a|an|the|be|accept|assume|have|bear|bi|phai|chiu|duoc|chap|nhan)){0,2})?$/i;
@@ -1911,6 +2033,10 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
   "not involve",
   "does not collect",
   "does not transfer",
+  "shall not transfer",
+  "must not transfer",
+  "may not transfer",
+  "khong duoc chuyen",
   "no personal data is",
   "no personal data will be",
   "khong lien quan den",
@@ -1925,6 +2051,8 @@ const TRAILING_SAFEGUARD_NEGATIONS = Object.freeze([
   "shall not be required",
   "not required",
   "is not obligated",
+  "is not guaranteed",
+  "are not guaranteed",
   "is waived",
   "are waived",
   "does not apply",
@@ -1934,9 +2062,20 @@ const TRAILING_SAFEGUARD_NEGATIONS = Object.freeze([
   "is excluded",
   "khong bat buoc",
   "khong duoc ap dung",
+  "khong duoc dam bao",
+  "khong duoc bao dam",
   "khong ap dung",
   "duoc mien",
 ]);
+
+const NDA_PROHIBITION_BEFORE_EXCLUSION_RE =
+  /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not|khong\s+duoc)\s+(?:make|disclose|release|publish|reveal|lam|tiet\s+lo|cong\s+bo)\b/i;
+
+const LIABILITY_EXCLUSION_LIST_RE =
+  /\b(?:neither\s+party\s+(?:shall\s+be|is)\s+liable|in\s+no\s+event\s+shall\s+[^;]{0,30}\bbe\s+liable|under\s+no\s+circumstances\s+shall\s+[^;]{0,30}\bbe\s+liable|shall\s+not\s+be\s+liable\s+for|khong\s+chiu\s+trach\s+nhiem)\b/i;
+
+const LIABILITY_AFFIRMATIVE_RESET_RE =
+  /\b(?:accepts|assumes|bears|shall\s+be\s+liable|is\s+liable|chiu\s+trach\s+nhiem)\b/i;
 
 /**
  * Checks whether a phrase match at `matchIdx` (length `matchLen`) in a normalized/folded
@@ -2040,6 +2179,35 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       if (findWordBoundedPhraseIndex(cleanedWide, disclaimer) !== -1) {
         return true;
       }
+    }
+
+    // Carry protective liability exclusions across comma-separated noun lists
+    // (e.g. `Neither party shall be liable for lost profits, loss of data, or all indirect and consequential damages.`)
+    if (!isSafeguard) {
+      const listStart = Math.max(0, matchIdx - 110);
+      const listFolded = foldVietnameseDiacritics(haystack.slice(listStart, matchIdx))
+        .split(/[;.]/)
+        .at(-1) ?? "";
+      const exclMatch = LIABILITY_EXCLUSION_LIST_RE.exec(listFolded);
+      if (exclMatch) {
+        const afterExcl = listFolded.slice(exclMatch.index + exclMatch[0].length);
+        if (!LIABILITY_AFFIRMATIVE_RESET_RE.test(afterExcl)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  // For exclusion-type safeguards (e.g. `nda-missing-standard-exclusions`), reject matches
+  // governed by a prohibition (`shall not make Confidential Information publicly available`)
+  // regardless of word distance within the same clause.
+  if (allowExclusionSafeguard) {
+    const prohibStart = Math.max(0, matchIdx - 72);
+    const prohibFolded = foldVietnameseDiacritics(haystack.slice(prohibStart, matchIdx))
+      .split(/[;.]/)
+      .at(-1) ?? "";
+    if (NDA_PROHIBITION_BEFORE_EXCLUSION_RE.test(prohibFolded)) {
+      return true;
     }
   }
 
@@ -2323,7 +2491,9 @@ function scanBoundPercentages(
   let carriedPenalty = inheritedPenalty;
   let hadPenaltyInClause = inheritedPenalty;
   let isColonListInClause = false;
-  for (const sub of subClauses) {
+  let leadingPeriodActive = false;
+  for (const rawSub of subClauses) {
+    const sub = normalizeWordPercentages(rawSub);
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
     // and `penalty-free` / `penalty free`, passing matchLen so `in no event shall total penalty exceed 20%` stays a cap.
     const rawPenaltySpans = collectTermSpans(sub, contextPhrases, useDiacritics);
@@ -2346,6 +2516,9 @@ function scanBoundPercentages(
       useDiacritics
     );
     const subFolded = foldVietnameseDiacritics(sub);
+    if (LEADING_PERIOD_RE.test(subFolded)) {
+      leadingPeriodActive = true;
+    }
     const isCapContinuation = hadPenaltyInClause && CAP_CONTINUATION_RE.test(subFolded);
     const isTierContinuation = hadPenaltyInClause && TIER_CONTINUATION_RE.test(subFolded);
     const isAggregateCapSub = hadPenaltyInClause && AGGREGATE_CAP_SUB_RE.test(subFolded);
@@ -2491,15 +2664,18 @@ function scanBoundPercentages(
               boundAnyPercentInSub = true;
               lastBoundPctEnd = unitEnd;
               const formatted = `${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`;
-              const isPerPeriod = PER_PERIOD_RATE_RE.test(
-                subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 64))
-              );
               const isCapForPending =
                 isCapContinuation ||
                 isAggregateCapSub ||
                 INLINE_CAP_BEFORE_PCT_RE.test(
                   subFolded.slice(Math.max(0, start - 36), start)
                 );
+              const isPerPeriod =
+                !isCapForPending &&
+                (PER_PERIOD_RATE_RE.test(
+                  subFolded.slice(unitEnd, Math.min(subFolded.length, unitEnd + 64))
+                ) ||
+                  leadingPeriodActive);
               if (val > threshold) {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;
@@ -2507,6 +2683,7 @@ function scanBoundPercentages(
                 above.push(formatted);
               } else if (isPerPeriod) {
                 pendingAccruing.push(formatted);
+                leadingPeriodActive = false;
               } else {
                 if (isCapForPending) {
                   pendingAccruing.length = 0;

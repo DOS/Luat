@@ -77,6 +77,10 @@ describe("Corporate Legal Playbook Schema & Starter Preset Validation", () => {
     const protoPolluted = JSON.parse('{"__proto__":{"polluted":true},"schema_version":"1.0.0"}');
     assert.equal(validatePlaybook(protoPolluted).valid, false);
 
+    const misspelledKey = structuredClone(presetPlaybook);
+    misspelledKey.rules[0].match.unless_any_phrase = ["return or destroy"];
+    assert.equal(validatePlaybook(misspelledKey).valid, false);
+
     assert.throws(() => evaluatePlaybook("test", badSchema), /Invalid playbook/);
   });
 });
@@ -341,6 +345,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Bên B phải nộp phạt 20% giá trị hợp đồng.",
       "Liquidated damages of 5%, increasing to 20% after 30 days.",
       "Phạt vi phạm 5% giá trị hợp đồng, tăng lên 20% nếu chậm quá 30 ngày.",
+      "For each day of delay, Vendor shall pay liquidated damages of 1% of the contract value.",
+      "Mỗi ngày chậm giao hàng, Bên B bị phạt 1% giá trị hợp đồng.",
+      "A penalty of twenty percent of the contract value.",
+      "Phạt vi phạm hai mươi phần trăm giá trị hợp đồng.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -407,6 +415,9 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Liquidated damages of 0.5% per day for late delivery, 0.5% per day for late acceptance, total liquidated damages not exceeding 8%.",
       "a) Phạt chậm giao hàng 0,05%/ngày;\nb) Phạt chậm nghiệm thu 0,05%/ngày;\nc) Tổng mức phạt không vượt quá 8%.",
       "Customer may terminate penalty-free if Provider fails to maintain 99.9% uptime.",
+      "For each day of delay, Vendor shall pay liquidated damages of 1% of the contract value, not exceeding 8%.",
+      "Mỗi ngày chậm giao hàng, Bên B bị phạt 1% giá trị hợp đồng, tổng mức phạt không vượt quá 8%.",
+      "Phạt vi phạm 8% giá trị đơn hàng (chưa bao gồm 10% VAT).",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -878,6 +889,39 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       false
     );
 
+    // NDA prohibitions must NOT pass exclusions rule
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall not make Confidential Information publicly available.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall not release Confidential Information into the public domain.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-missing-standard-exclusions")
+    );
+
+    // Absolute ban on overseas transfer passes TIA rule; uptime disclaimer still triggers SLA rule
+    assert.equal(
+      evaluatePlaybook(
+        "Vendor shall not transfer personal data outside Vietnam.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "This SaaS service is provided as is; uptime is not guaranteed.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-sla-remedies")
+    );
+
     // `unless terminated by mutual written agreement` restricts exit and MUST still trigger auto-renewal rule
     assert.ok(
       evaluatePlaybook(
@@ -921,6 +965,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Vendor does not accept unlimited liability.",
       "Vendor shall not assume unlimited liability.",
       "In no event shall Vendor be liable for all indirect and consequential damages.",
+      "Neither party shall be liable for lost profits, loss of data, or all indirect and consequential damages.",
     ]) {
       assert.equal(
         evaluatePlaybook(protectiveClause, presetPlaybook, {
