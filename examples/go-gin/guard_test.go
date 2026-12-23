@@ -946,6 +946,25 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 					},
 				},
 			})
+		case "/procedures/4.000004":
+			eff := doslaw.EffectivenessStatus("effective")
+			_ = json.NewEncoder(w).Encode(doslaw.ProcedureDetail{
+				ProcedureSummary: doslaw.ProcedureSummary{
+					ProcedureCode:         "4.000004",
+					SourceURL:             "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004",
+					HasDriftAlert:         false,
+					LegalBasisCount:       1,
+					LinkedLegalBasisCount: 1,
+				},
+				LegalBases: []doslaw.ProcedureLegalBasis{
+					{
+						DocNumber:           "01/VBHN-BTC",
+						DocURI:              strPtr("vn/vbhn/2024/01-vbhn-btc"),
+						EffectivenessStatus: &eff,
+						DriftAlert:          false,
+					},
+				},
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -1025,6 +1044,14 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 		t.Fatalf("expected empty rates for EVFTA to fail closed, got %+v", emptyRatesDec)
 	}
 
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"84713090"}`)))
+	var emptyNoRegimeDec HsLookupDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &emptyNoRegimeDec)
+	if emptyNoRegimeDec.Allowed || emptyNoRegimeDec.ErrorCode != "HS_RATES_NOT_FOUND" {
+		t.Fatalf("expected empty rates without explicit regime to fail closed, got %+v", emptyNoRegimeDec)
+	}
+
 	// 3. Unsafe HS source_url fails closed
 	rec = httptest.NewRecorder()
 	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/hs-lookup", strings.NewReader(`{"hs_code":"09012110"}`)))
@@ -1096,6 +1123,15 @@ func TestHsFtaAndProcedureDriftGuards(t *testing.T) {
 		if stProc.Allowed || stProc.Decision != "HOLD_DRIFT_DETECTED" {
 			t.Fatalf("expected non-effective status on %s to fail closed with HOLD_DRIFT_DETECTED, got %+v", code, stProc)
 		}
+	}
+
+	// 7d. VBHN-only legal_bases fails closed with HOLD_CONSOLIDATED_BASIS_ONLY
+	rec = httptest.NewRecorder()
+	guard.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/guard/procedure-drift", strings.NewReader(`{"code_or_slug":"4.000004"}`)))
+	var vbhnProc ProcedureDriftDecision
+	_ = json.Unmarshal(rec.Body.Bytes(), &vbhnProc)
+	if vbhnProc.Allowed || vbhnProc.Decision != "HOLD_CONSOLIDATED_BASIS_ONLY" || vbhnProc.ErrorCode != "TTHC_CONSOLIDATED_VBHN_ONLY" {
+		t.Fatalf("expected VBHN-only TTHC to fail closed with HOLD_CONSOLIDATED_BASIS_ONLY, got %+v", vbhnProc)
 	}
 
 	// 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com host & aggregates drift

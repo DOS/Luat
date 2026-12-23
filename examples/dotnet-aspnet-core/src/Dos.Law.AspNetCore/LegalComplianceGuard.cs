@@ -521,7 +521,7 @@ public sealed class LegalComplianceGuard
                 Total: 0,
                 UnverifiedSourceUrlCount: 0,
                 Warnings: [$"HS code search failed closed: {ex.Message}"],
-                ErrorCode: ex.Code);
+                ErrorCode: !string.IsNullOrWhiteSpace(ex.Code) ? ex.Code : "UPSTREAM_ERROR");
         }
         catch (ArgumentException ex)
         {
@@ -544,12 +544,17 @@ public sealed class LegalComplianceGuard
                 ErrorCode: "UPSTREAM_ERROR");
         }
 
-        var items = new List<SanitizedHsSearchItem>(response.Items.Count);
+        var rawItems = response.Items ?? Array.Empty<HsCodeSummary>();
+        var items = new List<SanitizedHsSearchItem>(rawItems.Count);
         var warnings = new List<string>();
         var unverifiedCount = 0;
 
-        foreach (var item in response.Items)
+        foreach (var item in rawItems)
         {
+            if (item is null)
+            {
+                continue;
+            }
             var safeUrl = CanonicalUri.IsSafeHsSourceUrl(item.SourceUrl);
             if (!string.IsNullOrWhiteSpace(item.SourceUrl) && !safeUrl)
             {
@@ -635,6 +640,7 @@ public sealed class LegalComplianceGuard
         }
         catch (LawApiException ex)
         {
+            var code = !string.IsNullOrWhiteSpace(ex.Code) ? ex.Code : "UPSTREAM_ERROR";
             return new HsTariffLookupDecision(
                 Allowed: false,
                 NormalizedHsCode: normalizedCode,
@@ -645,8 +651,8 @@ public sealed class LegalComplianceGuard
                 SourceUrl: null,
                 SourceUrlVerified: false,
                 Warnings: [$"HS tariff lookup failed closed: {ex.Message}"],
-                ErrorCode: ex.Code,
-                Reason: ex.Code ?? LawErrorCode.InternalError);
+                ErrorCode: code,
+                Reason: code);
         }
         catch (ArgumentException ex)
         {
@@ -685,10 +691,17 @@ public sealed class LegalComplianceGuard
             : detail.BestFtaRegime;
         var isFta = CanonicalUri.IsHsFtaRegime(effectiveRegime);
         var requestedRegimeMatched = string.IsNullOrWhiteSpace(normalizedRegime);
+        var rateCount = 0;
 
         string? coForm = null;
-        foreach (var rate in detail.Rates)
+        foreach (var rate in detail.Rates ?? Array.Empty<HsTariffRate>())
         {
+            if (rate is null)
+            {
+                continue;
+            }
+
+            rateCount++;
             if (!string.IsNullOrWhiteSpace(normalizedRegime) &&
                 string.Equals(rate.Regime?.Trim(), normalizedRegime, StringComparison.OrdinalIgnoreCase))
             {
@@ -719,6 +732,11 @@ public sealed class LegalComplianceGuard
             warnings.Add(
                 $"No statutory tariff rate row found for requested regime '{normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.");
         }
+        else if (rateCount == 0)
+        {
+            warnings.Add(
+                "HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.");
+        }
 
         if (isFta)
         {
@@ -746,15 +764,19 @@ public sealed class LegalComplianceGuard
         }
 
         var sourceUrlOk = sourceUrlVerified || string.IsNullOrWhiteSpace(detail.SourceUrl);
-        var allowed = requestedRegimeMatched && sourceUrlOk;
-        var errorCode = !requestedRegimeMatched
-            ? "HS_REGIME_RATE_NOT_FOUND"
-            : (sourceUrlOk ? null : "UNSAFE_HS_SOURCE_URL");
-        var reason = !requestedRegimeMatched
-            ? "hs_regime_rate_not_found"
-            : (!sourceUrlOk
-                ? "unsafe_hs_source_url"
-                : (sourceUrlVerified ? "hs_tariff_verified" : "hs_tariff_source_unverified"));
+        var allowed = sourceUrlOk && requestedRegimeMatched && rateCount > 0;
+        var errorCode = !sourceUrlOk
+            ? "UNSAFE_HS_SOURCE_URL"
+            : (!requestedRegimeMatched
+                ? "HS_REGIME_RATE_NOT_FOUND"
+                : (rateCount == 0 ? "HS_RATES_NOT_FOUND" : null));
+        var reason = !sourceUrlOk
+            ? "unsafe_hs_source_url"
+            : (!requestedRegimeMatched
+                ? "hs_regime_rate_not_found"
+                : (rateCount == 0
+                    ? "hs_rates_not_found"
+                    : (sourceUrlVerified ? "hs_tariff_verified" : "hs_tariff_source_unverified")));
 
         return new HsTariffLookupDecision(
             Allowed: allowed,
@@ -817,7 +839,7 @@ public sealed class LegalComplianceGuard
                 HasAnyDriftAlert: false,
                 UnverifiedSourceUrlCount: 0,
                 Warnings: [$"TTHC procedure search failed closed: {ex.Message}"],
-                ErrorCode: ex.Code);
+                ErrorCode: !string.IsNullOrWhiteSpace(ex.Code) ? ex.Code : "UPSTREAM_ERROR");
         }
         catch (ArgumentException ex)
         {
@@ -840,13 +862,18 @@ public sealed class LegalComplianceGuard
                 ErrorCode: "UPSTREAM_ERROR");
         }
 
-        var items = new List<SanitizedProcedureSearchItem>(response.Items.Count);
+        var rawItems = response.Items ?? Array.Empty<ProcedureSummary>();
+        var items = new List<SanitizedProcedureSearchItem>(rawItems.Count);
         var warnings = new List<string>();
         var hasAnyDrift = false;
         var unverifiedCount = 0;
 
-        foreach (var item in response.Items)
+        foreach (var item in rawItems)
         {
+            if (item is null)
+            {
+                continue;
+            }
             var safeUrl = CanonicalUri.IsValidDvcqgSourceUrl(item.SourceUrl);
             if (!safeUrl)
             {
@@ -927,7 +954,7 @@ public sealed class LegalComplianceGuard
                 UnlinkedLegalBasisCount: 0,
                 DriftAlerts: Array.Empty<ProcedureDriftAlertItem>(),
                 Warnings: [$"TTHC procedure lookup failed closed: {ex.Message}"],
-                ErrorCode: ex.Code);
+                ErrorCode: !string.IsNullOrWhiteSpace(ex.Code) ? ex.Code : "UPSTREAM_ERROR");
         }
         catch (ArgumentException ex)
         {
@@ -972,9 +999,10 @@ public sealed class LegalComplianceGuard
 
         var driftAlerts = new List<ProcedureDriftAlertItem>();
         var evaluatedBasisCount = 0;
+        var operativeBasisCount = 0;
         var unlinkedCount = 0;
 
-        foreach (var basis in detail.LegalBases)
+        foreach (var basis in detail.LegalBases ?? Array.Empty<ProcedureLegalBasis>())
         {
             if (basis is null)
             {
@@ -991,6 +1019,10 @@ public sealed class LegalComplianceGuard
             {
                 warnings.Add(
                     $"TTHC legal basis '{(!string.IsNullOrWhiteSpace(basis.DocNumber) ? basis.DocNumber : basis.DocUri)}' references consolidated text (VBHN); cite operative statutory act.");
+            }
+            else
+            {
+                operativeBasisCount++;
             }
 
             var adverseStatus = IsAdverseEffectivenessStatus(basis.EffectivenessStatus);
@@ -1025,6 +1057,7 @@ public sealed class LegalComplianceGuard
         }
 
         var noLegalBasesEvaluated = evaluatedBasisCount == 0;
+        var consolidatedOnly = evaluatedBasisCount > 0 && operativeBasisCount == 0;
         var hasDriftAlert = detail.HasDriftAlert || driftAlerts.Count > 0;
         if (hasDriftAlert)
         {
@@ -1037,13 +1070,18 @@ public sealed class LegalComplianceGuard
             warnings.Add("Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.");
         }
 
+        if (consolidatedOnly)
+        {
+            warnings.Add("Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required.");
+        }
+
         if (unlinkedCount > 0)
         {
             warnings.Add(
                 $"Procedure has {unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.");
         }
 
-        var humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || unlinkedCount > 0;
+        var humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || consolidatedOnly || unlinkedCount > 0;
         var allowed = !humanReviewRequired;
 
         string decision;
@@ -1062,6 +1100,11 @@ public sealed class LegalComplianceGuard
         {
             decision = "HOLD_NO_LEGAL_BASIS";
             errorCode = "NO_VERIFIED_TTHC_LEGAL_BASIS";
+        }
+        else if (consolidatedOnly)
+        {
+            decision = "HOLD_CONSOLIDATED_BASIS_ONLY";
+            errorCode = "TTHC_CONSOLIDATED_VBHN_ONLY";
         }
         else if (unlinkedCount > 0)
         {

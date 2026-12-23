@@ -759,6 +759,23 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
             ];
         }
 
+        if ($method === 'GET' && str_ends_with($path, '/procedures/4.000004')) {
+            return [
+                'status' => 200,
+                'headers' => [],
+                'body' => json_encode([
+                    'procedure_code' => '4.000004',
+                    'source_url' => 'https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004',
+                    'has_drift_alert' => false,
+                    'legal_basis_count' => 1,
+                    'linked_legal_basis_count' => 1,
+                    'legal_bases' => [
+                        ['doc_number' => '01/VBHN-BTC', 'doc_uri' => 'vn/vbhn/2024/01-vbhn-btc', 'effectiveness_status' => 'effective', 'drift_alert' => false],
+                    ],
+                ]),
+            ];
+        }
+
         if ($method === 'GET' && str_ends_with($path, '/procedures/1.002044')) {
             return [
                 'status' => 200,
@@ -919,6 +936,10 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
     assertSame(false, $emptyRatesHs['allowed'], 'EVFTA with empty rates fails closed');
     assertSame('HS_REGIME_RATE_NOT_FOUND', $emptyRatesHs['error']['code'] ?? '', 'HS_REGIME_RATE_NOT_FOUND');
 
+    $emptyNoRegimeHs = $guard->auditHsTariff('84713090');
+    assertSame(false, $emptyNoRegimeHs['allowed'], 'empty rates without explicit regime fails closed');
+    assertSame('HS_RATES_NOT_FOUND', $emptyNoRegimeHs['error']['code'] ?? '', 'HS_RATES_NOT_FOUND');
+
     // Unsafe HS source_url fails closed
     $unsafeHs = $guard->auditHsTariff('09012110');
     assertSame(false, $unsafeHs['allowed'], 'unsafe HS source_url fails closed');
@@ -970,6 +991,11 @@ runTest('LegalComplianceGuard enforces HS/FTA pre-HTTP validation, DVCQG allowli
     $unknownStatusProc = $guard->auditProcedureLegalBasisDrift('4.000003');
     assertSame(false, $unknownStatusProc['allowed'], 'unknown status fails closed');
     assertSame('HOLD_DRIFT_DETECTED', $unknownStatusProc['decision'], 'HOLD_DRIFT_DETECTED for unknown status');
+
+    $vbhnOnlyProc = $guard->auditProcedureLegalBasisDrift('4.000004');
+    assertSame(false, $vbhnOnlyProc['allowed'], 'VBHN-only TTHC fails closed');
+    assertSame('HOLD_CONSOLIDATED_BASIS_ONLY', $vbhnOnlyProc['decision'], 'HOLD_CONSOLIDATED_BASIS_ONLY');
+    assertSame('TTHC_CONSOLIDATED_VBHN_ONLY', $vbhnOnlyProc['error']['code'] ?? '', 'TTHC_CONSOLIDATED_VBHN_ONLY');
 
     // TTHC search blocks spoofed host & aggregates drift
     $procSearch = $guard->searchProcedures(['q' => 'doanh nghiep', 'level' => 'ministry']);

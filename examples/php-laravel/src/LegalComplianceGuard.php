@@ -540,6 +540,8 @@ final class LegalComplianceGuard
         }
 
         $total = is_int($response['total'] ?? null) ? $response['total'] : count($sanitizedItems);
+        $sanitizedRaw = $response;
+        $sanitizedRaw['items'] = $sanitizedItems;
 
         return [
             'allowed' => true,
@@ -548,7 +550,7 @@ final class LegalComplianceGuard
             'total' => $total,
             'unverified_source_url_count' => $unverifiedCount,
             'warnings' => $warnings,
-            'raw' => $response,
+            'raw' => $sanitizedRaw,
         ];
     }
 
@@ -650,6 +652,7 @@ final class LegalComplianceGuard
         $effectiveRegime = $normalizedRegime ?? (is_string($response['best_fta_regime'] ?? null) ? $response['best_fta_regime'] : null);
         $isFta = $effectiveRegime !== null && Uri::isHsFtaRegime($effectiveRegime);
         $requestedRegimeMatched = $normalizedRegime === null;
+        $rateCount = 0;
 
         $coForm = null;
         if (is_array($response['rates'] ?? null)) {
@@ -657,6 +660,7 @@ final class LegalComplianceGuard
                 if (!is_array($rate)) {
                     continue;
                 }
+                $rateCount++;
                 $rateRegime = is_string($rate['regime'] ?? null) ? trim($rate['regime']) : '';
                 if ($normalizedRegime !== null && $rateRegime !== '' && strcasecmp($normalizedRegime, $rateRegime) === 0) {
                     $requestedRegimeMatched = true;
@@ -679,6 +683,8 @@ final class LegalComplianceGuard
 
         if (!$requestedRegimeMatched) {
             $warnings[] = "No statutory tariff rate row found for requested regime '{$normalizedRegime}'; fail-closed hold requires direct verification with Vietnam Customs.";
+        } elseif ($rateCount === 0) {
+            $warnings[] = 'HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.';
         }
 
         if ($isFta) {
@@ -701,13 +707,18 @@ final class LegalComplianceGuard
         }
 
         $sourceUrlOk = $sourceUrlVerified || ($rawSourceUrl === null || trim($rawSourceUrl) === '');
-        $allowed = $requestedRegimeMatched && $sourceUrlOk;
+        $allowed = $sourceUrlOk && $requestedRegimeMatched && $rateCount > 0;
         $error = null;
-        if (!$requestedRegimeMatched) {
-            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for requested regime.'];
-        } elseif (!$sourceUrlOk) {
+        if (!$sourceUrlOk) {
             $error = ['code' => 'UNSAFE_HS_SOURCE_URL', 'message' => 'Unsafe HS tariff source_url blocked.'];
+        } elseif (!$requestedRegimeMatched) {
+            $error = ['code' => 'HS_REGIME_RATE_NOT_FOUND', 'message' => 'No tariff rate row found for requested regime.'];
+        } elseif ($rateCount === 0) {
+            $error = ['code' => 'HS_RATES_NOT_FOUND', 'message' => 'HS tariff response returned zero tariff rate rows.'];
         }
+
+        $sanitizedRaw = $response;
+        $sanitizedRaw['source_url'] = $safeSourceUrl;
 
         return [
             'allowed' => $allowed,
@@ -721,7 +732,7 @@ final class LegalComplianceGuard
             'source_url_verified' => $sourceUrlVerified,
             'warnings' => $warnings,
             'error' => $error,
-            'raw' => $response,
+            'raw' => $sanitizedRaw,
         ];
     }
 
@@ -815,6 +826,9 @@ final class LegalComplianceGuard
             $sanitizedItems[] = $item;
         }
 
+        $sanitizedRaw = $response;
+        $sanitizedRaw['items'] = $sanitizedItems;
+
         return [
             'allowed' => true,
             'fail_closed' => false,
@@ -822,7 +836,7 @@ final class LegalComplianceGuard
             'has_any_drift_alert' => $hasAnyDrift,
             'unverified_source_url_count' => $unverifiedCount,
             'warnings' => $warnings,
-            'raw' => $response,
+            'raw' => $sanitizedRaw,
         ];
     }
 
@@ -912,6 +926,7 @@ final class LegalComplianceGuard
 
         $driftAlerts = [];
         $evaluatedBasisCount = 0;
+        $operativeBasisCount = 0;
         $unlinkedCount = 0;
         $legalBases = is_array($response['legal_bases'] ?? null) ? $response['legal_bases'] : [];
 
@@ -936,6 +951,8 @@ final class LegalComplianceGuard
             if (Uri::isConsolidatedLegalDocRef($docUri, $docNumber)) {
                 $label = $docNumber ?? $docUri ?? 'unknown';
                 $warnings[] = "TTHC legal basis '{$label}' references consolidated text (VBHN); cite operative statutory act.";
+            } else {
+                $operativeBasisCount++;
             }
 
             $adverseStatus = self::isAdverseEffectivenessStatus($effectiveness);
@@ -966,6 +983,7 @@ final class LegalComplianceGuard
         }
 
         $noLegalBasesEvaluated = $evaluatedBasisCount === 0;
+        $consolidatedOnly = $evaluatedBasisCount > 0 && $operativeBasisCount === 0;
         $hasDriftAlert = (($response['has_drift_alert'] ?? false) === true) || $driftAlerts !== [];
         if ($hasDriftAlert) {
             $warnings[] = 'TTHC legal-basis drift detected (' . count($driftAlerts) . ' flagged basis item(s)); fail-closed hold requires legal review before filing.';
@@ -973,11 +991,14 @@ final class LegalComplianceGuard
         if ($noLegalBasesEvaluated) {
             $warnings[] = 'Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.';
         }
+        if ($consolidatedOnly) {
+            $warnings[] = 'Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required.';
+        }
         if ($unlinkedCount > 0) {
             $warnings[] = "Procedure has {$unlinkedCount} unlinked/unverified legal basis document(s); fail-closed human review required.";
         }
 
-        $humanReviewRequired = $hasDriftAlert || !$sourceUrlVerified || $noLegalBasesEvaluated || $unlinkedCount > 0;
+        $humanReviewRequired = $hasDriftAlert || !$sourceUrlVerified || $noLegalBasesEvaluated || $consolidatedOnly || $unlinkedCount > 0;
         $allowed = !$humanReviewRequired;
 
         if ($hasDriftAlert) {
@@ -989,6 +1010,9 @@ final class LegalComplianceGuard
         } elseif ($noLegalBasesEvaluated) {
             $decision = 'HOLD_NO_LEGAL_BASIS';
             $errorCode = 'NO_VERIFIED_TTHC_LEGAL_BASIS';
+        } elseif ($consolidatedOnly) {
+            $decision = 'HOLD_CONSOLIDATED_BASIS_ONLY';
+            $errorCode = 'TTHC_CONSOLIDATED_VBHN_ONLY';
         } elseif ($unlinkedCount > 0) {
             $decision = 'HOLD_UNLINKED_LEGAL_BASIS';
             $errorCode = 'UNLINKED_TTHC_LEGAL_BASIS';
@@ -996,6 +1020,9 @@ final class LegalComplianceGuard
             $decision = 'ALLOW_WITH_PORTAL_VERIFICATION';
             $errorCode = null;
         }
+
+        $sanitizedRaw = $response;
+        $sanitizedRaw['source_url'] = $safeSourceUrl;
 
         return [
             'allowed' => $allowed,
@@ -1010,7 +1037,7 @@ final class LegalComplianceGuard
             'drift_alerts' => $driftAlerts,
             'warnings' => $warnings,
             'error' => $errorCode !== null ? ['code' => $errorCode, 'message' => $decision] : null,
-            'raw' => $response,
+            'raw' => $sanitizedRaw,
         ];
     }
 }

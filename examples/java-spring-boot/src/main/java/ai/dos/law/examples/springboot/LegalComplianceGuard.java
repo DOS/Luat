@@ -777,10 +777,12 @@ public final class LegalComplianceGuard {
         );
         boolean isFta = effectiveRegime != null && CanonicalUri.isHsFtaRegime(effectiveRegime);
         boolean requestedRegimeMatched = normalizedRegime == null;
+        int rateCount = 0;
         String coForm = null;
         if (response.get("rates") instanceof List<?> rates) {
             for (Object r : rates) {
                 if (r instanceof Map<?, ?> rateMap) {
+                    rateCount++;
                     String rateRegime = asString(rateMap.get("regime"));
                     if (normalizedRegime != null && rateRegime != null
                         && normalizedRegime.equalsIgnoreCase(rateRegime.trim())) {
@@ -810,6 +812,10 @@ public final class LegalComplianceGuard {
                 "No statutory tariff rate row found for requested regime '" + normalizedRegime
                     + "'; fail-closed hold requires direct verification with Vietnam Customs."
             );
+        } else if (rateCount == 0) {
+            warnings.add(
+                "HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs."
+            );
         }
 
         boolean coRequired = isFta;
@@ -835,10 +841,12 @@ public final class LegalComplianceGuard {
         }
 
         boolean sourceUrlOk = sourceUrlVerified || (rawSourceUrl == null || rawSourceUrl.isBlank());
-        boolean allowed = requestedRegimeMatched && sourceUrlOk;
-        String errorCode = !requestedRegimeMatched
-            ? "HS_REGIME_RATE_NOT_FOUND"
-            : (sourceUrlOk ? null : "UNSAFE_HS_SOURCE_URL");
+        boolean allowed = sourceUrlOk && requestedRegimeMatched && rateCount > 0;
+        String errorCode = !sourceUrlOk
+            ? "UNSAFE_HS_SOURCE_URL"
+            : (!requestedRegimeMatched
+                ? "HS_REGIME_RATE_NOT_FOUND"
+                : (rateCount == 0 ? "HS_RATES_NOT_FOUND" : null));
 
         return new HsTariffLookupResult(
             allowed,
@@ -1129,6 +1137,7 @@ public final class LegalComplianceGuard {
 
         List<ProcedureDriftAlert> driftAlerts = new ArrayList<>();
         int evaluatedBasisCount = 0;
+        int operativeBasisCount = 0;
         int unlinkedCount = 0;
 
         if (response.get("legal_bases") instanceof List<?> rawBases) {
@@ -1155,6 +1164,8 @@ public final class LegalComplianceGuard {
                         "TTHC legal basis '" + firstNonBlankString(docNumber, docUri)
                             + "' references consolidated text (VBHN); cite operative statutory act."
                     );
+                } else {
+                    operativeBasisCount++;
                 }
 
                 boolean adverseStatus = isAdverseEffectivenessStatus(effectiveness);
@@ -1187,6 +1198,7 @@ public final class LegalComplianceGuard {
         }
 
         boolean noLegalBasesEvaluated = evaluatedBasisCount == 0;
+        boolean consolidatedOnly = evaluatedBasisCount > 0 && operativeBasisCount == 0;
         boolean hasDriftAlert = Boolean.TRUE.equals(response.get("has_drift_alert")) || !driftAlerts.isEmpty();
         if (hasDriftAlert) {
             warnings.add(
@@ -1199,6 +1211,11 @@ public final class LegalComplianceGuard {
                 "Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification."
             );
         }
+        if (consolidatedOnly) {
+            warnings.add(
+                "Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required."
+            );
+        }
         if (unlinkedCount > 0) {
             warnings.add(
                 "Procedure has " + unlinkedCount
@@ -1206,7 +1223,7 @@ public final class LegalComplianceGuard {
             );
         }
 
-        boolean humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || unlinkedCount > 0;
+        boolean humanReviewRequired = hasDriftAlert || !sourceUrlVerified || noLegalBasesEvaluated || consolidatedOnly || unlinkedCount > 0;
         boolean allowed = !humanReviewRequired;
 
         String decision;
@@ -1220,6 +1237,9 @@ public final class LegalComplianceGuard {
         } else if (noLegalBasesEvaluated) {
             decision = "HOLD_NO_LEGAL_BASIS";
             errorCode = "NO_VERIFIED_TTHC_LEGAL_BASIS";
+        } else if (consolidatedOnly) {
+            decision = "HOLD_CONSOLIDATED_BASIS_ONLY";
+            errorCode = "TTHC_CONSOLIDATED_VBHN_ONLY";
         } else if (unlinkedCount > 0) {
             decision = "HOLD_UNLINKED_LEGAL_BASIS";
             errorCode = "UNLINKED_TTHC_LEGAL_BASIS";

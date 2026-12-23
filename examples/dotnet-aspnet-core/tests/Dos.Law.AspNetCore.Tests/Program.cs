@@ -703,6 +703,31 @@ internal static class Program
                 });
             }
 
+            if (codeOrSlug == "4.000004")
+            {
+                return Results.Ok(new ProcedureDetail
+                {
+                    ProcedureCode = "4.000004",
+                    Slug = "vbhn-only-basis",
+                    Name = "VBHN only basis fixture",
+                    SourceUrl = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004",
+                    HasDriftAlert = false,
+                    LegalBasisCount = 1,
+                    LinkedLegalBasisCount = 1,
+                    LegalBases =
+                    [
+                        new ProcedureLegalBasis
+                        {
+                            DocNumber = "01/VBHN-BTC",
+                            DocUri = "vn/vbhn/2024/01-vbhn-btc",
+                            Title = "Van ban hop nhat 01",
+                            EffectivenessStatus = "effective",
+                            DriftAlert = false,
+                        },
+                    ],
+                });
+            }
+
             return Results.Ok(new ProcedureDetail
             {
                 ProcedureCode = codeOrSlug,
@@ -787,6 +812,10 @@ internal static class Program
         Assert(!emptyRatesHs.Allowed && emptyRatesHs.ErrorCode == "HS_REGIME_RATE_NOT_FOUND",
             "Requested EVFTA with empty rates[] must fail closed with HS_REGIME_RATE_NOT_FOUND.");
 
+        var emptyNoRegimeHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("84713090")).ConfigureAwait(false);
+        Assert(!emptyNoRegimeHs.Allowed && emptyNoRegimeHs.ErrorCode == "HS_RATES_NOT_FOUND",
+            "Empty rates[] without explicit regime must fail closed with HS_RATES_NOT_FOUND.");
+
         // 4. Unsafe HS source_url fails closed
         var unsafeHs = await guard.AuditHsTariffAsync(new HsTariffLookupInput("09012110")).ConfigureAwait(false);
         Assert(!unsafeHs.Allowed && unsafeHs.ErrorCode == "UNSAFE_HS_SOURCE_URL" && unsafeHs.SourceUrl is null,
@@ -832,6 +861,10 @@ internal static class Program
         var unknownStatus = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000003")).ConfigureAwait(false);
         Assert(!unknownStatus.Allowed && unknownStatus.Decision == "HOLD_DRIFT_DETECTED",
             "Unknown effectiveness_status must fail closed with HOLD_DRIFT_DETECTED.");
+
+        var vbhnOnly = await guard.AuditProcedureLegalBasisDriftAsync(new ProcedureDriftAuditInput("4.000004")).ConfigureAwait(false);
+        Assert(!vbhnOnly.Allowed && vbhnOnly.Decision == "HOLD_CONSOLIDATED_BASIS_ONLY" && vbhnOnly.ErrorCode == "TTHC_CONSOLIDATED_VBHN_ONLY",
+            "VBHN-only TTHC legal_bases must fail closed with HOLD_CONSOLIDATED_BASIS_ONLY.");
 
         // 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com URL & aggregates drift
         var procSearch = await guard.SearchProceduresAsync(new ProcedureSearchQuery { Q = "doanh nghiep", Level = ProcedureLevel.Ministry }).ConfigureAwait(false);

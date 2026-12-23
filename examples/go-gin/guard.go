@@ -710,7 +710,9 @@ func (h *LegalGuardHandler) HandleHsSearch(w http.ResponseWriter, r *http.Reques
 		status := http.StatusBadGateway
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
-			code = string(apiErr.Code)
+			if apiErr.Code != "" {
+				code = string(apiErr.Code)
+			}
 		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_HS_SEARCH_PARAMS"
 			status = http.StatusBadRequest
@@ -817,7 +819,9 @@ func (h *LegalGuardHandler) HandleHsLookup(w http.ResponseWriter, r *http.Reques
 		status := http.StatusBadGateway
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
-			code = string(apiErr.Code)
+			if apiErr.Code != "" {
+				code = string(apiErr.Code)
+			}
 		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_HS_REQUEST"
 			status = http.StatusBadRequest
@@ -859,6 +863,7 @@ func EvaluateHsTariffLookup(
 	}
 	isFTA := doslaw.IsHsFtaRegime(effectiveRegime)
 	requestedRegimeMatched := requestedRegime == ""
+	rateCount := len(detail.Rates)
 
 	coForm := ""
 	for _, rate := range detail.Rates {
@@ -879,6 +884,8 @@ func EvaluateHsTariffLookup(
 
 	if !requestedRegimeMatched {
 		warnings = append(warnings, fmt.Sprintf("No statutory tariff rate row found for requested regime '%s'; fail-closed hold requires direct verification with Vietnam Customs.", requestedRegime))
+	} else if rateCount == 0 {
+		warnings = append(warnings, "HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs.")
 	}
 
 	if isFTA {
@@ -908,12 +915,14 @@ func EvaluateHsTariffLookup(
 	}
 
 	sourceURLOk := sourceVerified || strings.TrimSpace(rawURL) == ""
-	allowed := requestedRegimeMatched && sourceURLOk
+	allowed := sourceURLOk && requestedRegimeMatched && rateCount > 0
 	errCode := ""
-	if !requestedRegimeMatched {
-		errCode = "HS_REGIME_RATE_NOT_FOUND"
-	} else if !sourceURLOk {
+	if !sourceURLOk {
 		errCode = "UNSAFE_HS_SOURCE_URL"
+	} else if !requestedRegimeMatched {
+		errCode = "HS_REGIME_RATE_NOT_FOUND"
+	} else if rateCount == 0 {
+		errCode = "HS_RATES_NOT_FOUND"
 	}
 
 	return HsLookupDecision{
@@ -1031,7 +1040,9 @@ func (h *LegalGuardHandler) HandleProcedureSearch(w http.ResponseWriter, r *http
 		status := http.StatusBadGateway
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
-			code = string(apiErr.Code)
+			if apiErr.Code != "" {
+				code = string(apiErr.Code)
+			}
 		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_PROCEDURE_SEARCH_PARAMS"
 			status = http.StatusBadRequest
@@ -1125,7 +1136,9 @@ func (h *LegalGuardHandler) HandleProcedureDrift(w http.ResponseWriter, r *http.
 		decision := "HOLD_ERROR"
 		var apiErr *doslaw.APIError
 		if errors.As(err, &apiErr) {
-			code = string(apiErr.Code)
+			if apiErr.Code != "" {
+				code = string(apiErr.Code)
+			}
 		} else if isDoslawClientValidationError(err) {
 			code = "INVALID_PROCEDURE_REQUEST"
 			status = http.StatusBadRequest
@@ -1177,6 +1190,7 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 
 	driftAlerts := make([]ProcedureDriftAlert, 0)
 	evaluatedBasisCount := len(detail.LegalBases)
+	operativeBasisCount := 0
 	unlinkedCount := 0
 
 	for _, basis := range detail.LegalBases {
@@ -1207,6 +1221,8 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 				label = docURI
 			}
 			warnings = append(warnings, fmt.Sprintf("TTHC legal basis '%s' references consolidated text (VBHN); cite operative statutory act.", label))
+		} else {
+			operativeBasisCount++
 		}
 
 		adverse := isAdverseEffectivenessStatus(effectiveness)
@@ -1247,6 +1263,7 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 	}
 
 	noLegalBasesEvaluated := evaluatedBasisCount == 0
+	consolidatedOnly := evaluatedBasisCount > 0 && operativeBasisCount == 0
 	hasDrift := detail.HasDriftAlert || len(driftAlerts) > 0
 	if hasDrift {
 		warnings = append(warnings, fmt.Sprintf("TTHC legal-basis drift detected (%d flagged basis item(s)); fail-closed hold requires legal review before filing.", len(driftAlerts)))
@@ -1254,11 +1271,14 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 	if noLegalBasesEvaluated {
 		warnings = append(warnings, "Procedure returned zero verifiable legal_bases entries; fail-closed hold requires manual legal verification.")
 	}
+	if consolidatedOnly {
+		warnings = append(warnings, "Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required.")
+	}
 	if unlinkedCount > 0 {
 		warnings = append(warnings, fmt.Sprintf("Procedure has %d unlinked/unverified legal basis document(s); fail-closed human review required.", unlinkedCount))
 	}
 
-	humanReview := hasDrift || !sourceVerified || noLegalBasesEvaluated || unlinkedCount > 0
+	humanReview := hasDrift || !sourceVerified || noLegalBasesEvaluated || consolidatedOnly || unlinkedCount > 0
 	allowed := !humanReview
 
 	decision := "ALLOW_WITH_PORTAL_VERIFICATION"
@@ -1273,6 +1293,9 @@ func EvaluateProcedureDrift(requestedCode string, detail *doslaw.ProcedureDetail
 	case noLegalBasesEvaluated:
 		decision = "HOLD_NO_LEGAL_BASIS"
 		errCode = "NO_VERIFIED_TTHC_LEGAL_BASIS"
+	case consolidatedOnly:
+		decision = "HOLD_CONSOLIDATED_BASIS_ONLY"
+		errCode = "TTHC_CONSOLIDATED_VBHN_ONLY"
 	case unlinkedCount > 0:
 		decision = "HOLD_UNLINKED_LEGAL_BASIS"
 		errCode = "UNLINKED_TTHC_LEGAL_BASIS"

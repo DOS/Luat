@@ -608,7 +608,7 @@ fn regulatory_impact_audits_impact_basis_and_separates_vbhn_from_operative_acts(
 
 #[test]
 fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allowlist() {
-    let (base_url, handle) = spawn_loopback_api(15, |req| {
+    let (base_url, handle) = spawn_loopback_api(17, |req| {
         assert_eq!(req.method, "GET");
         if req.path.starts_with("/v1/law/hs-codes/85171300") {
             (
@@ -669,6 +669,11 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
             (
                 200,
                 r#"{"procedure_code":"4.000003","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000003","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"10/2023/ND-CP","doc_uri":"vn/nd/2023/10-2023-nd-cp","effectiveness_status":"future_unknown_status","drift_alert":false}]}"#.to_string(),
+            )
+        } else if req.path.starts_with("/v1/law/procedures/4.000004") {
+            (
+                200,
+                r#"{"procedure_code":"4.000004","source_url":"https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004","has_drift_alert":false,"legal_basis_count":1,"linked_legal_basis_count":1,"legal_bases":[{"doc_number":"01/VBHN-BTC","doc_uri":"vn/vbhn/2024/01-vbhn-btc","effectiveness_status":"effective","drift_alert":false}]}"#.to_string(),
             )
         } else if req.path.starts_with("/v1/law/procedures") {
             (
@@ -766,6 +771,15 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
         Some("HS_REGIME_RATE_NOT_FOUND")
     );
 
+    let empty_no_regime_hs = service
+        .audit_hs_tariff("84713090", None, None)
+        .expect("empty no regime hs");
+    assert!(!empty_no_regime_hs.allowed);
+    assert_eq!(
+        empty_no_regime_hs.error_code.as_deref(),
+        Some("HS_RATES_NOT_FOUND")
+    );
+
     // 3. Unsafe HS source_url fails closed
     let unsafe_hs = service
         .audit_hs_tariff("09012110", None, None)
@@ -841,6 +855,16 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
     assert!(!unknown_status.allowed);
     assert_eq!(unknown_status.decision, "HOLD_DRIFT_DETECTED");
 
+    let vbhn_only = service
+        .audit_procedure_legal_basis_drift("4.000004", None)
+        .expect("vbhn only");
+    assert!(!vbhn_only.allowed);
+    assert_eq!(vbhn_only.decision, "HOLD_CONSOLIDATED_BASIS_ONLY");
+    assert_eq!(
+        vbhn_only.error_code.as_deref(),
+        Some("TTHC_CONSOLIDATED_VBHN_ONLY")
+    );
+
     // 8. TTHC search blocks spoofed dichvucong.gov.vn.evil.com host & aggregates drift
     let proc_search = service
         .search_procedures(Some("doanh nghiep"), Some("ministry"), None, None)
@@ -851,5 +875,5 @@ fn hs_fta_and_procedure_drift_guards_enforce_pre_http_validation_and_dvcqg_allow
     assert!(proc_search.items[1].source_url.is_none());
 
     let recorded = handle.join().expect("join mock server");
-    assert_eq!(recorded.len(), 15);
+    assert_eq!(recorded.len(), 17);
 }

@@ -684,6 +684,10 @@ public final class SpringStarterTestRunner {
             assertFalse(emptyRates.allowed(), "Requested EVFTA with empty rates[] must fail closed");
             assertEquals("HS_REGIME_RATE_NOT_FOUND", emptyRates.errorCode(), "Expected HS_REGIME_RATE_NOT_FOUND");
 
+            LegalComplianceGuard.HsTariffLookupResult emptyNoRegime = guard.auditHsTariff("84713090", null, null);
+            assertFalse(emptyNoRegime.allowed(), "Empty rates[] without explicit regime must fail closed");
+            assertEquals("HS_RATES_NOT_FOUND", emptyNoRegime.errorCode(), "Expected HS_RATES_NOT_FOUND");
+
             // Unsafe source_url + VBHN doc_uri must fail closed
             LegalComplianceGuard.HsTariffLookupResult unsafeDetail = guard.auditHsTariff("09012110", null, null);
             assertFalse(unsafeDetail.allowed(), "Unsafe HS source_url must fail closed");
@@ -830,6 +834,21 @@ public final class SpringStarterTestRunner {
                 )));
                 return MockResponse.json(200, detail);
             }
+            if ("GET".equals(req.method) && "/v1/law/procedures/4.000004".equals(req.path)) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("procedure_code", "4.000004");
+                detail.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=4.000004");
+                detail.put("has_drift_alert", false);
+                detail.put("legal_basis_count", 1);
+                detail.put("linked_legal_basis_count", 1);
+                detail.put("legal_bases", List.of(Map.of(
+                    "doc_number", "01/VBHN-BTC",
+                    "doc_uri", "vn/vbhn/2024/01-vbhn-btc",
+                    "effectiveness_status", "effective",
+                    "drift_alert", false
+                )));
+                return MockResponse.json(200, detail);
+            }
             return MockResponse.json(404, Map.of("code", LawConstants.ERR_NOT_FOUND));
         };
 
@@ -894,6 +913,12 @@ public final class SpringStarterTestRunner {
             LegalComplianceGuard.ProcedureDriftAuditResult unknownStatus = guard.auditProcedureLegalBasisDrift("4.000003", null);
             assertFalse(unknownStatus.allowed(), "Unrecognized effectiveness_status must fail closed");
             assertEquals("HOLD_DRIFT_DETECTED", unknownStatus.decision(), "Expected HOLD_DRIFT_DETECTED for unknown status");
+
+            // VBHN-only legal_bases must fail closed (HOLD_CONSOLIDATED_BASIS_ONLY)
+            LegalComplianceGuard.ProcedureDriftAuditResult vbhnOnly = guard.auditProcedureLegalBasisDrift("4.000004", null);
+            assertFalse(vbhnOnly.allowed(), "VBHN-only TTHC legal_bases must fail closed");
+            assertEquals("HOLD_CONSOLIDATED_BASIS_ONLY", vbhnOnly.decision(), "Expected HOLD_CONSOLIDATED_BASIS_ONLY");
+            assertEquals("TTHC_CONSOLIDATED_VBHN_ONLY", vbhnOnly.errorCode(), "Expected TTHC_CONSOLIDATED_VBHN_ONLY");
 
             // Search sanitizes spoofed dichvucong.gov.vn.evil.com URL & aggregates drift
             LegalComplianceGuard.ProcedureSearchResult search = guard.searchProcedures(Map.of("q", "doanh nghiep", "level", "ministry"));

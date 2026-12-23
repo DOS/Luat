@@ -823,10 +823,15 @@ impl LegalComplianceService {
             normalized_regime.or_else(|| resp.get_str("best_fta_regime").map(ToString::to_string));
         let is_fta = effective_regime.as_deref().is_some_and(is_hs_fta_regime);
         let mut requested_regime_matched = requested_regime.is_none();
+        let mut rate_count = 0usize;
 
         let mut co_form: Option<String> = None;
         if let Some(rates) = resp.get_array("rates") {
             for rate in rates {
+                if rate.as_object().is_none() {
+                    continue;
+                }
+                rate_count += 1;
                 let rate_regime = rate.get_str("regime").map(str::trim);
                 if let (Some(req_reg), Some(rreg)) = (requested_regime.as_deref(), rate_regime) {
                     if rreg.eq_ignore_ascii_case(req_reg) {
@@ -868,6 +873,11 @@ impl LegalComplianceService {
                 "No statutory tariff rate row found for requested regime '{}'; fail-closed hold requires direct verification with Vietnam Customs.",
                 requested_regime.as_deref().unwrap_or("")
             ));
+        } else if rate_count == 0 {
+            warnings.push(
+                "HS tariff response returned zero tariff rate rows; fail-closed hold requires direct verification with Vietnam Customs."
+                    .to_string(),
+            );
         }
 
         if is_fta {
@@ -910,11 +920,13 @@ impl LegalComplianceService {
         }
 
         let source_url_ok = source_url_verified || raw_url.map_or(true, |u| u.trim().is_empty());
-        let allowed = requested_regime_matched && source_url_ok;
-        let error_code = if !requested_regime_matched {
-            Some("HS_REGIME_RATE_NOT_FOUND".to_string())
-        } else if !source_url_ok {
+        let allowed = source_url_ok && requested_regime_matched && rate_count > 0;
+        let error_code = if !source_url_ok {
             Some("UNSAFE_HS_SOURCE_URL".to_string())
+        } else if !requested_regime_matched {
+            Some("HS_REGIME_RATE_NOT_FOUND".to_string())
+        } else if rate_count == 0 {
+            Some("HS_RATES_NOT_FOUND".to_string())
         } else {
             None
         };
@@ -1138,6 +1150,7 @@ impl LegalComplianceService {
 
         let mut drift_alerts = Vec::new();
         let mut evaluated_basis_count = 0usize;
+        let mut operative_basis_count = 0usize;
         let mut unlinked_count = 0usize;
 
         if let Some(bases) = resp.get_array("legal_bases") {
@@ -1178,6 +1191,8 @@ impl LegalComplianceService {
                     warnings.push(format!(
                         "TTHC legal basis '{label}' references consolidated text (VBHN); cite operative statutory act."
                     ));
+                } else {
+                    operative_basis_count += 1;
                 }
 
                 let adverse = effectiveness
@@ -1227,6 +1242,7 @@ impl LegalComplianceService {
         }
 
         let no_legal_bases_evaluated = evaluated_basis_count == 0;
+        let consolidated_only = evaluated_basis_count > 0 && operative_basis_count == 0;
         let has_drift_alert =
             resp.get_bool("has_drift_alert").unwrap_or(false) || !drift_alerts.is_empty();
         if has_drift_alert {
@@ -1241,6 +1257,12 @@ impl LegalComplianceService {
                     .to_string(),
             );
         }
+        if consolidated_only {
+            warnings.push(
+                "Procedure legal_bases contain only consolidated VBHN references without an operative statutory act; fail-closed hold required."
+                    .to_string(),
+            );
+        }
         if unlinked_count > 0 {
             warnings.push(format!(
                 "Procedure has {unlinked_count} unlinked/unverified legal basis document(s); fail-closed human review required."
@@ -1250,6 +1272,7 @@ impl LegalComplianceService {
         let human_review_required = has_drift_alert
             || !source_url_verified
             || no_legal_bases_evaluated
+            || consolidated_only
             || unlinked_count > 0;
         let allowed = !human_review_required;
 
@@ -1267,6 +1290,11 @@ impl LegalComplianceService {
             (
                 "HOLD_NO_LEGAL_BASIS".to_string(),
                 Some("NO_VERIFIED_TTHC_LEGAL_BASIS".to_string()),
+            )
+        } else if consolidated_only {
+            (
+                "HOLD_CONSOLIDATED_BASIS_ONLY".to_string(),
+                Some("TTHC_CONSOLIDATED_VBHN_ONLY".to_string()),
             )
         } else if unlinked_count > 0 {
             (
