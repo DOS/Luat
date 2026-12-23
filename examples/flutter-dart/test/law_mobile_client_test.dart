@@ -889,6 +889,16 @@ Future<void> main() async {
         );
         _expectEquals(list.items.length, 1, 'hs search item count');
         _expectEquals(list.items[0].bestFtaRegime, 'EVFTA', 'best FTA regime');
+        _expectEquals(
+          list.items[0].sourceUrl,
+          'https://customs.gov.vn/bieu-thue/84713020',
+          'official customs.gov.vn sourceUrl preserved',
+        );
+        _expectEquals(
+          isSafeHttpsSourceUrl('https://customs.gov.vn.evil.test/phish'),
+          false,
+          'spoofed HS sourceUrl host rejected',
+        );
         _expect(
           list.disclaimerEn.contains('not a binding customs ruling'),
           'EN customs disclaimer present',
@@ -1020,7 +1030,16 @@ Future<void> main() async {
           () => client.searchProcedures(pageSize: 51),
           'pageSize > 50 rejected pre-HTTP',
         );
+        await _expectThrowsAsync<ArgumentError>(
+          () => client.searchProcedures(page: 1001),
+          'page > 1000 rejected pre-HTTP',
+        );
         _expectEquals(harness.requestCount, 0, 'zero HTTP calls on invalid TTHC input');
+
+        final page201 = await client.searchProcedures(page: 201);
+        _expectEquals(page201.items.length, 2, 'page=201 accepted');
+        final page1000 = await client.searchProcedures(page: 1000);
+        _expectEquals(page1000.items.length, 2, 'page=1000 accepted');
 
         final list = await client.searchProcedures(
           q: 'đăng ký doanh nghiệp',

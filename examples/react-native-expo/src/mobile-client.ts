@@ -28,6 +28,7 @@ import type {
   HsCodeSummary,
   HsTariffCalculateRequest,
   HsTariffCalculateResponse,
+  HsTariffRate,
   HsTariffRegime,
   LawErrorCode,
   ListTemplatesParams,
@@ -164,9 +165,16 @@ export interface MobileHsCodeSearchResult
   disclaimer: MobileBilingualDisclaimer;
 }
 
-export interface MobileHsCodeDetail extends Omit<HsCodeDetail, "children"> {
+export interface MobileHsTariffRate extends HsTariffRate {
+  safe_source_url: string | null;
+}
+
+export interface MobileHsCodeDetail
+  extends Omit<HsCodeDetail, "children" | "rates" | "best_preferential_rate"> {
   safe_source_url: string | null;
   children: MobileHsCodeSummary[];
+  rates: MobileHsTariffRate[];
+  best_preferential_rate?: MobileHsTariffRate | null;
   disclaimer: MobileBilingualDisclaimer;
 }
 
@@ -1229,11 +1237,26 @@ export class MobileDosLawClient {
       ...child,
       safe_source_url: sanitizeExternalLegalUrl(child.source_url),
     }));
+    const rates: MobileHsTariffRate[] = (raw.rates ?? []).map((rate) => ({
+      ...rate,
+      safe_source_url: sanitizeExternalLegalUrl(rate.source_url),
+    }));
+    const bestPreferentialRate: MobileHsTariffRate | null =
+      raw.best_preferential_rate
+        ? {
+            ...raw.best_preferential_rate,
+            safe_source_url: sanitizeExternalLegalUrl(
+              raw.best_preferential_rate.source_url
+            ),
+          }
+        : null;
 
     return {
       ...raw,
       safe_source_url: sanitizeExternalLegalUrl(raw.source_url),
       children,
+      rates,
+      best_preferential_rate: bestPreferentialRate,
       disclaimer: {
         en: HS_CUSTOMS_DISCLAIMER_EN,
         vi: HS_CUSTOMS_DISCLAIMER_VI,
@@ -1421,9 +1444,9 @@ export class MobileDosLawClient {
       if (params.category !== undefined) {
         const trimmedCategory =
           typeof params.category === "string" ? params.category.trim() : "";
-        if (trimmedCategory.length < 1 || trimmedCategory.length > 120) {
+        if (trimmedCategory.length < 1 || trimmedCategory.length > 200) {
           throw new RangeError(
-            "category must be between 1 and 120 non-whitespace characters."
+            "category must be between 1 and 200 non-whitespace characters."
           );
         }
         query["category"] = trimmedCategory;
@@ -1439,9 +1462,9 @@ export class MobileDosLawClient {
           typeof params.page !== "number" ||
           !Number.isInteger(params.page) ||
           params.page < 1 ||
-          params.page > 200
+          params.page > 1000
         ) {
-          throw new RangeError("page must be an integer between 1 and 200.");
+          throw new RangeError("page must be an integer between 1 and 1000.");
         }
         query["page"] = params.page;
       }

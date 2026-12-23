@@ -875,7 +875,10 @@ async function handleSearchRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1221,7 +1224,10 @@ async function handleTemplateDetailRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1551,7 +1557,10 @@ async function handleHsCodesListRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1646,7 +1655,10 @@ async function handleHsCodeDetailRoute(
     );
   }
 
-  const asOf = url.searchParams.get("as_of")?.trim();
+  const asOf =
+    url.searchParams.get("as_of")?.trim() ||
+    url.searchParams.get("as_of_date")?.trim() ||
+    undefined;
   if (asOf && !isValidIsoDate(asOf)) {
     return errorResponse(
       400,
@@ -1770,15 +1782,21 @@ async function handleHsTariffCalculateRoute(
     );
   }
 
-  const currency =
-    typeof record["currency"] === "string" ? record["currency"] : undefined;
-  if (currency !== undefined && !VALID_HS_TARIFF_CURRENCIES.has(currency)) {
-    return errorResponse(
-      400,
-      "INVALID_CURRENCY",
-      "Field 'currency' must be 'VND' or 'USD'.",
-      requestId
-    );
+  const rawCurrency = record["currency"];
+  let currency: string | undefined;
+  if (rawCurrency !== undefined) {
+    if (
+      typeof rawCurrency !== "string" ||
+      !VALID_HS_TARIFF_CURRENCIES.has(rawCurrency)
+    ) {
+      return errorResponse(
+        400,
+        "INVALID_CURRENCY",
+        "Field 'currency' must be 'VND' or 'USD'.",
+        requestId
+      );
+    }
+    currency = rawCurrency;
   }
 
   const exchangeRateVnd = record["exchange_rate_vnd"];
@@ -1806,15 +1824,21 @@ async function handleHsTariffCalculateRoute(
     );
   }
 
-  const regime =
-    typeof record["regime"] === "string" ? record["regime"] : undefined;
-  if (regime !== undefined && !VALID_HS_TARIFF_REGIMES.has(regime)) {
-    return errorResponse(
-      400,
-      "INVALID_TARIFF_REGIME",
-      "Field 'regime' is not a recognized HS tariff regime.",
-      requestId
-    );
+  const rawRegime = record["regime"];
+  let regime: string | undefined;
+  if (rawRegime !== undefined) {
+    if (
+      typeof rawRegime !== "string" ||
+      !VALID_HS_TARIFF_REGIMES.has(rawRegime)
+    ) {
+      return errorResponse(
+        400,
+        "INVALID_TARIFF_REGIME",
+        "Field 'regime' is not a recognized HS tariff regime.",
+        requestId
+      );
+    }
+    regime = rawRegime;
   }
 
   const vatRatePct = record["vat_rate_pct"];
@@ -1849,15 +1873,18 @@ async function handleHsTariffCalculateRoute(
     );
   }
 
-  const asOf =
-    typeof record["as_of"] === "string" ? record["as_of"].trim() : undefined;
-  if (asOf && !isValidIsoDate(asOf)) {
-    return errorResponse(
-      400,
-      "INVALID_DATE",
-      "Field 'as_of' must be a valid YYYY-MM-DD date.",
-      requestId
-    );
+  const rawAsOf = record["as_of"];
+  let asOf: string | undefined;
+  if (rawAsOf !== undefined) {
+    if (typeof rawAsOf !== "string" || !isValidIsoDate(rawAsOf.trim())) {
+      return errorResponse(
+        400,
+        "INVALID_DATE",
+        "Field 'as_of' must be a valid YYYY-MM-DD date.",
+        requestId
+      );
+    }
+    asOf = rawAsOf.trim();
   }
 
   try {
@@ -1948,11 +1975,11 @@ async function handleProceduresListRoute(
   }
 
   const category = url.searchParams.get("category")?.trim();
-  if (category && category.length > 120) {
+  if (category && category.length > 200) {
     return errorResponse(
       400,
       "INVALID_CATEGORY",
-      "Query parameter 'category' must be at most 120 characters.",
+      "Query parameter 'category' must be at most 200 characters.",
       requestId
     );
   }
@@ -1977,7 +2004,7 @@ async function handleProceduresListRoute(
   const pageParsed = parseOptionalInt(
     url.searchParams.get("page"),
     1,
-    200,
+    1000,
     "page"
   );
   if (!pageParsed.ok) {

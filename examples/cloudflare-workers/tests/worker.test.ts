@@ -1034,12 +1034,25 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
       makeEnv()
     );
     assert.equal(badCalc.status, 400);
+    const badCalcType = await handler.fetch(
+      new Request("https://edge.example.com/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: ["USD"],
+        }),
+      }),
+      makeEnv()
+    );
+    assert.equal(badCalcType.status, 400);
     assert.equal(upstreamRequests.length, 0);
 
-    // GET /api/law/hs-codes (normal + degraded)
+    // GET /api/law/hs-codes (normal + as_of_date alias + degraded)
     const listRes = await handler.fetch(
       new Request(
-        "https://edge.example.com/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA"
+        "https://edge.example.com/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA&as_of_date=2026-01-01"
       ),
       makeEnv()
     );
@@ -1115,7 +1128,24 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
       makeEnv()
     );
     assert.equal(badPageSize.status, 400);
+    const badPage = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=1001"),
+      makeEnv()
+    );
+    assert.equal(badPage.status, 400);
     assert.equal(upstreamRequests.length, 0);
+
+    // Boundary pages 201 and 1000 are accepted
+    const p201 = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=201"),
+      makeEnv()
+    );
+    assert.equal(p201.status, 200);
+    const p1000 = await handler.fetch(
+      new Request("https://edge.example.com/api/law/procedures?page=1000"),
+      makeEnv()
+    );
+    assert.equal(p1000.status, 200);
 
     // GET /api/law/procedures
     const listRes = await handler.fetch(

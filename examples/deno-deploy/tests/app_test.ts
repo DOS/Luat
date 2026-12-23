@@ -947,11 +947,24 @@ Deno.test("GET /api/law/hs-codes, /:code, and POST /api/law/hs-codes/calculate e
       config
     );
     assertEquals(badCalc.status, 400);
+    const badCalcType = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/hs-codes/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hs_code: "84713020",
+          cif_value: 1000,
+          currency: ["USD"],
+        }),
+      }),
+      config
+    );
+    assertEquals(badCalcType.status, 400);
     assertEquals(mock.requests.length, 0, "Invalid HS inputs must fail pre-HTTP");
 
     const listRes = await handleLawRequest(
       new Request(
-        "http://127.0.0.1:8000/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA"
+        "http://127.0.0.1:8000/api/law/hs-codes?q=laptop&chapter=84&level=8&regime=EVFTA&as_of_date=2026-01-01"
       ),
       config
     );
@@ -1030,7 +1043,24 @@ Deno.test("GET /api/law/procedures and /:codeOrSlug enforce https://dichvucong.g
       config
     );
     assertEquals(badPageSize.status, 400);
+
+    const badPage = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=1001"),
+      config
+    );
+    assertEquals(badPage.status, 400);
     assertEquals(mock.requests.length, 0, "Invalid TTHC inputs must fail pre-HTTP");
+
+    const p201 = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=201"),
+      config
+    );
+    assertEquals(p201.status, 200);
+    const p1000 = await handleLawRequest(
+      new Request("http://127.0.0.1:8000/api/law/procedures?page=1000"),
+      config
+    );
+    assertEquals(p1000.status, 200);
 
     const listRes = await handleLawRequest(
       new Request(

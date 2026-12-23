@@ -1033,6 +1033,10 @@ describe("MobileDosLawClient & view-models", () => {
     });
     assert.equal(hsDetail.code, "84713020");
     assert.equal(hsDetail.rates.length, 1);
+    assert.equal(
+      hsDetail.rates[0]?.safe_source_url,
+      "https://customs.gov.vn/evfta/84713020"
+    );
     assert.ok(hsDetail.disclaimer.en.length > 20);
 
     // Tariff calculation (no-store response must not be cached)
@@ -1130,7 +1134,7 @@ describe("MobileDosLawClient & view-models", () => {
     assert.equal(sanitizeDvcqgPortalUrl("https://dichvucong.gov.vn:8443/p/home"), null);
     assert.equal(sanitizeDvcqgPortalUrl("https://user@dichvucong.gov.vn/p/home"), null);
 
-    // Pre-HTTP rejection of path traversal / invalid procedure code
+    // Pre-HTTP rejection of path traversal / invalid procedure code / page > 1000
     const beforeInvalid = requests.length;
     await assert.rejects(() => client.getProcedure("../etc/passwd"), RangeError);
     await assert.rejects(() => client.getProcedure(".."), RangeError);
@@ -1138,7 +1142,17 @@ describe("MobileDosLawClient & view-models", () => {
       () => client.searchProcedures({ page_size: 51 }),
       RangeError
     );
+    await assert.rejects(
+      () => client.searchProcedures({ page: 1001 }),
+      RangeError
+    );
     assert.equal(requests.length, beforeInvalid);
+
+    // Boundary pages 201 and 1000 are accepted
+    const page201 = await client.searchProcedures({ page: 201 });
+    assert.equal(page201.items.length, 2);
+    const page1000 = await client.searchProcedures({ page: 1000 });
+    assert.equal(page1000.items.length, 2);
 
     // Degraded TTHC search must NOT be cached
     catalogMode = "degraded";

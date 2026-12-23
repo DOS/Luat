@@ -161,6 +161,9 @@ final RegExp _hsChapterPattern = RegExp(r'^[0-9]{2}$');
 final RegExp _procedureCodeOrSlugPattern =
     RegExp(r'^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$');
 final RegExp _onlyDotsPattern = RegExp(r'^\.+$');
+final RegExp _officialLegalHostnamePattern = RegExp(
+  r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn|api\.dos\.ai)$',
+);
 
 /// Operating mode for [DosLawMobileClient].
 enum LawClientMode {
@@ -559,7 +562,9 @@ Uri validateDvcqgPortalUrl(String rawUrl) {
   return Uri.parse(rawUrl.trim());
 }
 
-/// Validates an external `https://` source URL (no credentials, control chars, or whitespace).
+/// Validates an official Vietnamese legal `https://` source URL (`*.gov.vn`,
+/// `vbpl.vn`, `quochoi.vn`, `api.dos.ai`) on default port 443 with no credentials,
+/// control chars, or whitespace.
 bool isSafeHttpsSourceUrl(String? rawUrl) {
   if (rawUrl == null) {
     return false;
@@ -575,10 +580,11 @@ bool isSafeHttpsSourceUrl(String? rawUrl) {
   if (parsed == null ||
       parsed.scheme.toLowerCase() != 'https' ||
       parsed.host.isEmpty ||
-      parsed.userInfo.isNotEmpty) {
+      parsed.userInfo.isNotEmpty ||
+      (parsed.hasPort && parsed.port != 443)) {
     return false;
   }
-  return true;
+  return _officialLegalHostnamePattern.hasMatch(parsed.host.toLowerCase());
 }
 
 /// Returns `true` when [id] is a valid `curated:*` template identifier.
@@ -2656,16 +2662,16 @@ final class DosLawMobileClient {
     }
     if (category != null) {
       final trimmed = category.trim();
-      if (trimmed.isEmpty || trimmed.length > 120) {
+      if (trimmed.isEmpty || trimmed.length > 200) {
         throw ArgumentError.value(
           category,
           'category',
-          'category must be between 1 and 120 characters.',
+          'category must be between 1 and 200 characters.',
         );
       }
     }
-    if (page != null && (page < 1 || page > 200)) {
-      throw ArgumentError.value(page, 'page', 'page must be between 1 and 200.');
+    if (page != null && (page < 1 || page > 1000)) {
+      throw ArgumentError.value(page, 'page', 'page must be between 1 and 1000.');
     }
     if (pageSize != null && (pageSize < 1 || pageSize > 50)) {
       throw ArgumentError.value(
