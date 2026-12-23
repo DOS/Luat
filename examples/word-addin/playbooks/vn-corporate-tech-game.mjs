@@ -876,6 +876,8 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "transfers personal data outside the territory of vietnam",
           "transfer personal data overseas",
           "transfer personal data abroad",
+          "cross-border transfer of personal data",
+          "cross-border personal data transfer",
           "offshore server",
           "offshore servers",
           "overseas data center",
@@ -907,19 +909,24 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
             "dữ liệu khách hàng"
           ],
           [
-            "cross-border transfer",
-            "transferred outside vietnam",
-            "transferred outside of vietnam",
-            "transferred outside the territory of vietnam",
-            "transfer outside of vietnam",
-            "transfer outside the territory of vietnam",
-            "transferred out of vietnam",
-            "transferred overseas",
-            "transferred abroad",
-            "chuyển ra nước ngoài",
-            "chuyển ra khỏi việt nam",
-            "chuyển ra khỏi lãnh thổ việt nam",
-            "chuyển xuyên biên giới"
+            "transfer",
+            "transfers",
+            "transferring",
+            "transferred",
+            "chuyển"
+          ],
+          [
+            "outside vietnam",
+            "outside of vietnam",
+            "outside the territory of vietnam",
+            "out of vietnam",
+            "overseas",
+            "abroad",
+            "cross-border",
+            "ra nước ngoài",
+            "ra khỏi việt nam",
+            "ra khỏi lãnh thổ việt nam",
+            "xuyên biên giới"
           ]
         ],
         "unless_any_phrases": [
@@ -1189,6 +1196,7 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
         ],
         "unless_any_phrases": [
           "background ip",
+          "background intellectual property",
           "pre-existing ip",
           "pre-existing intellectual property",
           "sở hữu trí tuệ sẵn có",

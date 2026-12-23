@@ -2393,6 +2393,8 @@ const DIRECT_WAIVER_DISCLAIMERS = new Set([
   "not be entitled to",
   "not responsible",
   "not be responsible",
+  "not liable",
+  "not be liable",
   "no obligation",
   "no duty",
   "no right to",
@@ -2401,6 +2403,7 @@ const DIRECT_WAIVER_DISCLAIMERS = new Set([
   "exempt from",
   "khong co nghia vu",
   "khong co quyen",
+  "khong chiu trach nhiem",
   "khong phai",
   "khong can",
   "khong bat buoc",
@@ -2591,7 +2594,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       haystack.slice(matchIdx + matchLen).split(/[.;]/)[0] ?? ""
     );
     if (
-      /\b(?:except|other\s+than|unless|until|save|without|beyond|outside|for\s+any\s+other\s+purpose|ngoai\s+tru|ngoai|vuot\s+qua|trai\s+(?:quy\s+dinh|phap\s+luat|voi)|khong\s+dung|tru\s+khi|tru\s+truong\s+hop|truoc\s+khi|khi\s+chua|neu\s+khong|neu\s+chua|cho\s+muc\s+dich\s+khac)\b/.test(
+      /\b(?:except|other\s+than|unless|until|save|without|beyond|outside(?!\s+(?:of\s+)?(?:the\s+territory\s+of\s+)?vietnam\b)|for\s+any\s+other\s+purpose|ngoai\s+tru|(?<!\bnuoc\s)ngoai|vuot\s+qua|trai\s+(?:quy\s+dinh|phap\s+luat|voi)|khong\s+dung|tru\s+khi|tru\s+truong\s+hop|truoc\s+khi|khi\s+chua|neu\s+khong|neu\s+chua|cho\s+muc\s+dich\s+khac)\b/.test(
         afterTopic
       )
     ) {

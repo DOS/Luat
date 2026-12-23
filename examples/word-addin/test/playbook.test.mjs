@@ -1379,6 +1379,55 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
       false
     );
+    // Non-contiguous English PDPA cross-border transfer wording (`transfer Customer's personal data outside Vietnam`, `to servers located outside Vietnam`)
+    for (const [posTransfer, negTransfer] of [
+      [
+        "Provider may transfer Customer's personal data outside Vietnam.",
+        "Provider shall not transfer Customer's personal data outside Vietnam.",
+      ],
+      [
+        "Provider may transfer personal data to servers located outside Vietnam.",
+        "Provider shall not transfer personal data to servers located outside Vietnam.",
+      ],
+    ]) {
+      assert.ok(
+        evaluatePlaybook(posTransfer, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected TIA trigger on: ${posTransfer}`
+      );
+      assert.equal(
+        evaluatePlaybook(negTransfer, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        false,
+        `Expected prohibited transfer NOT to trigger TIA: ${negTransfer}`
+      );
+    }
+    // Unrelated liability disclaimer (`not be liable for taxes as all fees are net of all taxes`) must NOT suppress FCT gross-up
+    for (const fctWithLiabilityDisclaimer of [
+      "Vendor shall not be liable for taxes as all fees are net of all taxes.",
+      "Bên B không chịu trách nhiệm về thuế vì giá chưa bao gồm thuế nhà thầu.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(fctWithLiabilityDisclaimer, presetPlaybook, {
+          lang: "en",
+          categories: ["fct_tax"],
+        }).findings.some((f) => f.ruleId === "fct-gross-up-net-of-tax"),
+        `Expected FCT gross-up to fire despite unrelated liability disclaimer: ${fctWithLiabilityDisclaimer}`
+      );
+    }
+    // Spelled-out `Background Intellectual Property` must satisfy ip-background-foreground-blur safeguard
+    assert.equal(
+      evaluatePlaybook(
+        "Each party retains its Background Intellectual Property; Customer owns all Foreground Intellectual Property.",
+        presetPlaybook,
+        { lang: "en", categories: ["ip_ownership"] }
+      ).findings.some((f) => f.ruleId === "ip-background-foreground-blur"),
+      false
+    );
     // Party-contrast split on `except that` / `ngoại trừ` must NOT let one party's cap suppress the other's unlimited liability
     assert.ok(
       evaluatePlaybook(
