@@ -749,7 +749,9 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           ],
           [
             "data breach",
+            "data breaches",
             "personal data breach",
+            "personal data breaches",
             "vi phạm dữ liệu",
             "sự cố dữ liệu",
             "vi phạm quy định bảo vệ dữ liệu"

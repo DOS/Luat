@@ -1833,6 +1833,8 @@ const TIER_CONTINUATION_RE = /^\d+(?:[.,]\d+)?\s*(?:%|(?:percent|phan\s+tram)\b)
 
 const TRAILING_CONDITION_BEFORE_PCT_RE = /\b(?:if|when|where|neu|khi)\b[^%]{0,36}$/i;
 
+const RATE_INTRODUCER_BEFORE_PCT_RE = /(?:\b(?:is|are|of|equal\s+to|la|bang)|:)\s*$/i;
+
 const LIST_ITEM_START_RE = /^(?:[-•*+]\s|\(?[a-z0-9]{1,3}\)\s)/i;
 
 const CONDITION_RESULT_RE = /\b(?:then|thi)\b/i;
@@ -2023,6 +2025,9 @@ const EXCLUSION_SAFEGUARD_ALLOWED_TRAILING = new Set([
       .replace(/\bkhong\s+(?:bao\s+gom|ap\s+dung\s+(?:doi\s+voi|cho))\b/g, " ");
   }
   for (const marker of SAFEGUARD_NEGATION_MARKERS) {
+    if (marker === "thieu " && !isSafeguard) {
+      continue;
+    }
     if (cleanedSegment.endsWith(marker)) {
       return true;
     }
@@ -2318,11 +2323,12 @@ function scanBoundPercentages(
               -1
             );
             const trailingAnchorEnd = Math.max(lastBoundPctEnd, prevPenaltyEnd);
+            const sliceAfterAnchor =
+              trailingAnchorEnd >= 0 ? subFolded.slice(trailingAnchorEnd, start) : "";
             const isTrailingCondition =
               trailingAnchorEnd >= 0 &&
-              TRAILING_CONDITION_BEFORE_PCT_RE.test(
-                subFolded.slice(trailingAnchorEnd, start)
-              );
+              TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+              !(lastBoundPctEnd < 0 && RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor));
             const prevPenaltyDist = minPrecedingSpanDistance(penaltySpans, start);
             const prevNonPenaltyDist = minPrecedingSpanDistance(nonPenaltySpans, start);
             const nextNonPenaltySpan = findNearestFollowingSpan(nonPenaltySpans, unitEnd);
@@ -2381,10 +2387,7 @@ function scanBoundPercentages(
       carriedPenalty = false;
     }
   }
-  if (pendingAccruing) {
-    above.push(pendingAccruing);
-  }
-  return { above, atOrBelow };
+  return { above, atOrBelow, pendingAccruing };
 }
 
 /**
@@ -2612,6 +2615,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     // Collect every triggering clause with its matched triggers
     const triggeringClauses = [];
     let listPenaltyLeadIn = false;
+    let openAccruing = null;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
@@ -2633,9 +2637,30 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         const pctScan = scanBoundPercentages(clause, ctxPhrases, threshold, {
           inheritedPenalty: isListContinuation,
         });
+        if (openAccruing) {
+          const isFollowingCap =
+            (AGGREGATE_CAP_SUB_RE.test(clause.folded) ||
+              CAP_CONTINUATION_RE.test(clause.folded)) &&
+            pctScan.atOrBelow.length > 0 &&
+            pctScan.above.length === 0;
+          if (!isFollowingCap) {
+            triggeringClauses.push({
+              idx: openAccruing.clauseIdx,
+              hasNumericHit: true,
+              allBoundPercentagesCompliant: false,
+              phrases: [openAccruing.rate],
+            });
+          }
+          openAccruing = null;
+        }
+        if (pctScan.pendingAccruing) {
+          openAccruing = { clauseIdx: ci, rate: pctScan.pendingAccruing };
+        }
         numericHits = pctScan.above;
         allBoundPercentagesCompliant =
-          pctScan.above.length === 0 && pctScan.atOrBelow.length > 0;
+          pctScan.above.length === 0 &&
+          pctScan.atOrBelow.length > 0 &&
+          !pctScan.pendingAccruing;
 
         // Track colon/semicolon list lead-ins (e.g. `Mức phạt vi phạm như sau:\n- Chậm giao hàng: 20%`)
         const hasPenaltyTermHere = ctxPhrases.some((p) =>
@@ -2655,6 +2680,14 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
           phrases: Array.from(new Set([...phraseHits, ...numericHits, ...riskSignalMatches])),
         });
       }
+    }
+    if (openAccruing) {
+      triggeringClauses.push({
+        idx: openAccruing.clauseIdx,
+        hasNumericHit: true,
+        allBoundPercentagesCompliant: false,
+        phrases: [openAccruing.rate],
+      });
     }
 
     if (triggeringClauses.length === 0) {

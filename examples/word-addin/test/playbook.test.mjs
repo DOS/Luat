@@ -312,6 +312,10 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Nếu chậm giao hàng thì bị phạt 20% giá trị hợp đồng.",
       "Where delivery is late the penalty is 20%.",
       "Nếu không phải do bất khả kháng thì Bên B chịu phạt 20% giá trị hợp đồng.",
+      "Mức phạt vi phạm khi chậm giao hàng là 20% giá trị hợp đồng.",
+      "The penalty if delivery is late is 20%.",
+      "Bên B giao hàng thiếu bị phạt 20% giá trị hợp đồng.",
+      "Thanh toán thiếu chịu phạt vi phạm 12%.",
     ]) {
       const res = evaluatePlaybook(clause, presetPlaybook, {
         lang: "vi",
@@ -361,6 +365,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       "Phạt vi phạm theo quy định pháp luật, và Bên Mua tạm ứng 30% giá trị hợp đồng.",
       "Phạt chậm giao hàng 0,05%/ngày, tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
       "A penalty of 1% per day of delay up to a maximum of 8% of the contract value.",
+      "Phạt chậm giao hàng 0,05%/ngày. Tổng mức phạt không vượt quá 8% giá trị phần nghĩa vụ bị vi phạm.",
     ]) {
       const ldRes = evaluatePlaybook(compliantLd, presetPlaybook, {
         lang: "vi",
@@ -674,10 +679,18 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       false
     );
 
-    // Spelled-out legal breach deadlines (`seventy-two (72) hours`, `72 (bảy mươi hai) giờ`) pass
+    // Spelled-out & plural breach notifications (`seventy-two (72) hours`, `personal data breaches`) pass
     assert.equal(
       evaluatePlaybook(
         "Processor processes personal data and shall notify Controller of any personal data breach within seventy-two (72) hours.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall notify Controller of personal data breaches within 24 hours.",
         presetPlaybook,
         { lang: "en", categories: ["pdpa"] }
       ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),

@@ -734,7 +734,7 @@
         ],
         "unless_clause_all_groups": [
           ["notify", "notification", "notice", "thông báo"],
-          ["data breach", "personal data breach", "vi phạm dữ liệu", "sự cố dữ liệu", "vi phạm quy định bảo vệ dữ liệu"],
+          ["data breach", "data breaches", "personal data breach", "personal data breaches", "vi phạm dữ liệu", "sự cố dữ liệu", "vi phạm quy định bảo vệ dữ liệu"],
           [
             "24 hours",
             "48 hours",
