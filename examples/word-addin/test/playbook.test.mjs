@@ -1202,6 +1202,8 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     for (const transferBan of [
       "No cross-border transfer of personal data is permitted.",
       "Vendor shall not use an offshore server.",
+      "Vendor will not transfer personal data outside Vietnam.",
+      "Bên B không chuyển dữ liệu cá nhân ra nước ngoài.",
     ]) {
       assert.equal(
         evaluatePlaybook(transferBan, presetPlaybook, {
@@ -1212,6 +1214,41 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected outright transfer ban to pass: ${transferBan}`
       );
     }
+    // Permissive `no restriction/limit on ...` must NOT be treated as transfer absence
+    for (const permissiveTransfer of [
+      "There is no restriction on cross-border transfer of personal data.",
+      "There is no limit on offshore server hosting of personal data.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(permissiveTransfer, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"),
+        `Expected permissive transfer wording to trigger TIA: ${permissiveTransfer}`
+      );
+    }
+    // Non-contiguous unlimited liability wording (`Vendor's liability under this Agreement shall be unlimited`, `Trách nhiệm của Nhà cung cấp là không giới hạn`)
+    for (const nonContigUnlim of [
+      "Vendor's liability under this Agreement shall be unlimited.",
+      "Trách nhiệm của Nhà cung cấp là không giới hạn.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(nonContigUnlim, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+        `Expected non-contiguous unlimited liability trigger: ${nonContigUnlim}`
+      );
+    }
+    // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
+    assert.equal(
+      evaluatePlaybook(
+        "Bên Xử lý phải thông báo vi phạm dữ liệu cá nhân ngay lập tức và không quá 24 giờ.",
+        presetPlaybook,
+        { lang: "vi", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
     // Unrelated 24h outage deadline must NOT satisfy 72h data-breach safeguard
     assert.ok(
       evaluatePlaybook(

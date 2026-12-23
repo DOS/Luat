@@ -1464,6 +1464,7 @@ const ALLOWED_MATCH_KEYS = new Set([
   "any_phrases",
   "all_phrases",
   "require_any_risk_signals",
+  "trigger_clause_all_groups",
   "unless_any_phrases",
   "unless_clause_all_groups",
   "allow_exclusion_safeguard",
@@ -1653,6 +1654,21 @@ export function validatePlaybook(playbook) {
           `${prefix}.match.require_any_risk_signals`,
           errors
         );
+        if (rule.match.trigger_clause_all_groups !== undefined) {
+          const groups = rule.match.trigger_clause_all_groups;
+          if (!Array.isArray(groups) || groups.length === 0 || groups.length > 5) {
+            errors.push(`${prefix}.match.trigger_clause_all_groups must be an array of 1..5 phrase groups.`);
+          } else {
+            for (let g = 0; g < groups.length; g += 1) {
+              validatePhraseList(
+                groups[g],
+                `${prefix}.match.trigger_clause_all_groups[${g}]`,
+                errors,
+                { required: true }
+              );
+            }
+          }
+        }
         validatePhraseList(
           rule.match.unless_any_phrases,
           `${prefix}.match.unless_any_phrases`,
@@ -2105,12 +2121,16 @@ const TRANSFER_ONLY_ABSENCE_MARKERS = Object.freeze([
   "shall not transfer",
   "must not transfer",
   "may not transfer",
+  "will not transfer",
   "shall not use",
   "must not use",
   "may not use",
+  "will not use",
   "shall not make",
   "must not make",
   "may not make",
+  "will not make",
+  "khong chuyen",
   "khong duoc chuyen",
   "khong su dung",
   "khong duoc su dung",
@@ -2354,11 +2374,20 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
       const idxBefore = findWordBoundedPhraseIndex(topicSeg, marker);
       if (idxBefore !== -1) {
         const between = topicSeg.slice(idxBefore + marker.length).trim();
+        if (
+          marker === "no" &&
+          /\b(?:restrictions?|limits?|limitations?|prohibitions?|objections?|bans?|bars?|barriers?|han\s+che|cam|ngan\s+can)\b/i.test(
+            between
+          )
+        ) {
+          continue;
+        }
         const interveningWords = between ? between.split(/\s+/).length : 0;
-        if (interveningWords <= 2) {
+        const maxGap = marker === "no" ? 1 : 2;
+        if (interveningWords <= maxGap) {
           return true;
         }
-      } else if (findWordBoundedPhraseIndex(topicWithMatch, marker) !== -1) {
+      } else if (marker !== "no" && findWordBoundedPhraseIndex(topicWithMatch, marker) !== -1) {
         return true;
       }
     }
@@ -3128,14 +3157,46 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     let prevClauseBoundPenaltySemi = false;
     for (let ci = 0; ci < clauses.length; ci += 1) {
       const clause = clauses[ci];
+      const phraseOpts = {
+        rejectNegated: true,
+        checkDisclaimers: isRiskPattern,
+        isTopicTrigger: !isRiskPattern,
+        allowLiabilityListCarry: rule.match.party_scoped_safeguard === true,
+      };
       const phraseHits = rule.match.any_phrases.filter((phrase) =>
-        matchPhraseInPreparedText(clause, phrase, {
-          rejectNegated: true,
-          checkDisclaimers: isRiskPattern,
-          isTopicTrigger: !isRiskPattern,
-          allowLiabilityListCarry: rule.match.party_scoped_safeguard === true,
-        })
+        matchPhraseInPreparedText(clause, phrase, phraseOpts)
       );
+      if (
+        Array.isArray(rule.match.trigger_clause_all_groups) &&
+        rule.match.trigger_clause_all_groups.length > 0
+      ) {
+        const triggerScopes =
+          rule.match.party_scoped_safeguard === true
+            ? clause.raw
+                .split(PARTY_CONTRAST_SPLIT_RE)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((s) => preparePlaybookText(s))
+            : [clause];
+        for (const scope of triggerScopes) {
+          const hits = [];
+          let allMatched = true;
+          for (const group of rule.match.trigger_clause_all_groups) {
+            const hit = group.find((p) => matchPhraseInPreparedText(scope, p, phraseOpts));
+            if (!hit) {
+              allMatched = false;
+              break;
+            }
+            hits.push(hit);
+          }
+          if (allMatched) {
+            const anchorHit = hits[hits.length - 1];
+            if (!phraseHits.includes(anchorHit)) {
+              phraseHits.push(anchorHit);
+            }
+          }
+        }
+      }
       let numericHits = [];
       let allBoundPercentagesCompliant = false;
       if (rule.match.numeric_percent_above) {
@@ -3261,7 +3322,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // and personal data breach within 30 days`) cannot satisfy the safeguard.
       const subParts = clause.raw
         .split(
-          /(?:;|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)\b))/i
+          /(?:;|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)(?![\p{L}\p{N}])))/iu
         )
         .map((s) => s.trim())
         .filter(Boolean);

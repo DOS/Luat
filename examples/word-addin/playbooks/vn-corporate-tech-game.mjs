@@ -181,6 +181,19 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "bồi thường toàn bộ thiệt hại gián tiếp",
           "không giới hạn mức bồi thường"
         ],
+        "trigger_clause_all_groups": [
+          [
+            "liability",
+            "trách nhiệm",
+            "bồi thường"
+          ],
+          [
+            "shall be unlimited",
+            "is unlimited",
+            "be unlimited",
+            "là không giới hạn"
+          ]
+        ],
         "unless_any_phrases": [
           "aggregate liability shall not exceed",
           "total liability shall not exceed",

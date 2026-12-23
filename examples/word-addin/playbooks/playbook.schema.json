@@ -197,6 +197,14 @@
             "require_any_risk_signals": {
               "$ref": "#/$defs/PhraseList"
             },
+            "trigger_clause_all_groups": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/PhraseList"
+              }
+            },
             "unless_any_phrases": {
               "$ref": "#/$defs/PhraseList"
             },
