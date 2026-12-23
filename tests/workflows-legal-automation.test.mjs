@@ -1199,3 +1199,270 @@ describe("HS Code & FTA customs duty workflow templates (n8n, Make, Zapier)", ()
     );
   });
 });
+
+describe("Administrative Procedures (TTHC) lookup & legal-basis drift alert workflow templates (n8n, Make, Zapier)", () => {
+  it("validates and executes n8n tthc-procedure-drift-alert.workflow.json via Node vm", async () => {
+    const tthcWfPath = join(N8N_DIR, "tthc-procedure-drift-alert.workflow.json");
+    assert.ok(existsSync(tthcWfPath), "Missing workflows/n8n/tthc-procedure-drift-alert.workflow.json");
+    const raw = readFileSync(tthcWfPath, "utf8");
+    assert.equal(RETIRED_HOST_RE.test(raw), false);
+    assert.equal(REAL_KEY_RE.test(raw), false);
+    assert.equal(TENANT_ORG_RE.test(raw), false);
+
+    const wf = JSON.parse(raw);
+    const valNode = wf.nodes.find((n) => n.name === "Validate TTHC Input & Route Mode");
+    const auditNode = wf.nodes.find((n) => n.name === "Audit TTHC Legal-Basis Drift & Format Alert");
+    const respNode = wf.nodes.find((n) => n.name === "Respond TTHC Drift Audit Result");
+    assert.ok(valNode?.parameters?.jsCode);
+    assert.ok(auditNode?.parameters?.jsCode);
+    assert.ok(String(respNode?.parameters?.options?.responseCode).includes("$json.ok"));
+
+    // 1. Valid detail mode
+    const [detRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: "1.000123", as_of_date: "2026-01-01" } } },
+    });
+    assert.equal(detRes.json.valid_input, true);
+    assert.equal(detRes.json.mode, "detail");
+    assert.equal(detRes.json.code_or_slug, "1.000123");
+
+    // 2. Reject path traversal & invalid calendar date & invalid level
+    const [badCode] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: "../etc/passwd" } } },
+    });
+    assert.equal(badCode.json.valid_input, false);
+    assert.equal(badCode.json.error_code, "INVALID_PROCEDURE_CODE");
+
+    const [badDate] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: "1.000123", as_of_date: "2026-02-31" } } },
+    });
+    assert.equal(badDate.json.valid_input, false);
+    assert.equal(badDate.json.error_code, "INVALID_AS_OF_DATE");
+
+    const [badLevel] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { q: "đăng ký", level: "district" } } },
+    });
+    assert.equal(badLevel.json.valid_input, false);
+    assert.equal(badLevel.json.error_code, "INVALID_TTHC_LEVEL");
+
+    // 3. Valid search mode
+    const [srchRes] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { q: "đăng ký doanh nghiệp", level: "province", full_process: true } } },
+    });
+    assert.equal(srchRes.json.valid_input, true);
+    assert.equal(srchRes.json.mode, "search");
+
+    // 4. Audit node detects drift, enforces https://dichvucong.gov.vn/ allowlist, and includes disclaimers
+    const [auditOk] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: { "Validate TTHC Input & Route Mode": detRes.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            procedure_code: "1.000123",
+            name: "Đăng ký thành lập doanh nghiệp",
+            as_of_date: "2026-01-01",
+            has_drift_alert: true,
+            source_url: "https://evil.example.com/spoofed",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            legal_bases: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                drift_alert: true,
+                drift_severity: "expired",
+                drift_message: "Hết hiệu lực",
+              },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(auditOk.json.ok, true);
+    assert.equal(auditOk.json.has_drift_alert, true);
+    assert.equal(auditOk.json.drift_count, 1);
+    assert.equal(auditOk.json.source_url, "");
+    assert.equal(auditOk.json.rejected_non_dvcqg_urls, 1);
+    assert.equal(auditOk.json.human_review_required, true);
+    assert.ok(auditOk.json.disclaimer.en.includes("Not legal advice"));
+    assert.ok(auditOk.json.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
+
+    // 5. Non-2xx fails closed
+    const [auditErr] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: { "Validate TTHC Input & Route Mode": detRes.json },
+      inputItem: { json: { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } } },
+    });
+    assert.equal(auditErr.json.ok, false);
+    assert.equal(auditErr.json.upstream_status, 503);
+  });
+
+  it("validates Make tthc-procedure-drift-alert.blueprint.json structure, metadata.version: 1, DVCQG allowlist, and hygiene", () => {
+    const bpPath = join(MAKE_DIR, "tthc-procedure-drift-alert.blueprint.json");
+    assert.ok(existsSync(bpPath), "Missing workflows/make/tthc-procedure-drift-alert.blueprint.json");
+    const raw = readFileSync(bpPath, "utf8");
+    assert.equal(RETIRED_HOST_RE.test(raw), false);
+    assert.equal(REAL_KEY_RE.test(raw), false);
+    assert.equal(TENANT_ORG_RE.test(raw), false);
+
+    const bp = JSON.parse(raw);
+    assert.equal(bp.metadata?.version, 1);
+    const modules = flattenMakeModules(bp.flow);
+    assert.ok(modules.length >= 10);
+    const ids = modules.map((m) => m.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const s of collectStrings(bp.flow)) {
+      for (const expr of extractMakeExpressions(s)) {
+        assert.equal(/["']\s*\+|\+\s*["']/.test(expr), false, `IML must not use '+' concat: {{${expr}}}`);
+      }
+    }
+    const httpMods = modules.filter((m) => m.module === "http:ActionSendData");
+    assert.equal(httpMods.length, 2);
+    for (const hm of httpMods) assert.equal(hm.parameters?.handleErrors, false);
+    assert.ok(raw.includes("escapeJSON("));
+    assert.ok(raw.includes("https://dichvucong.gov.vn/"));
+    assert.ok(raw.includes("Not legal advice"));
+    assert.ok(raw.includes("Không phải tư vấn pháp lý"));
+    assert.ok(modules.some((m) => m.module === "json:TransformToJSON"));
+    assert.ok(modules.filter((m) => m.filter?.fallback === true).length >= 2);
+
+    const detailMod = httpMods.find(
+      (m) => typeof m.mapper?.url === "string" && m.mapper.url.startsWith("https://api.dos.ai/v1/law/procedures/{{")
+    );
+    const searchMod = httpMods.find(
+      (m) => typeof m.mapper?.url === "string" && m.mapper.url.startsWith("https://api.dos.ai/v1/law/procedures?")
+    );
+    assert.ok(detailMod && searchMod);
+    assert.equal(searchMod.mapper.qs.length, 0);
+  });
+
+  it("validates Zapier tthc-procedure-drift-alert-zap.json, CLI schema, and executes audit-tthc-procedure-drift.js via Node vm", async () => {
+    const zapPath = join(ZAPIER_DIR, "tthc-procedure-drift-alert-zap.json");
+    const codePath = join(ZAPIER_DIR, "code-steps/audit-tthc-procedure-drift.js");
+    const schemaPath = join(ZAPIER_DIR, "dos-law-zapier-cli-schema.json");
+    for (const p of [zapPath, codePath, schemaPath]) {
+      assert.ok(existsSync(p));
+      const raw = readFileSync(p, "utf8");
+      assert.equal(RETIRED_HOST_RE.test(raw), false);
+      assert.equal(REAL_KEY_RE.test(raw), false);
+      assert.equal(TENANT_ORG_RE.test(raw), false);
+    }
+
+    const zap = JSON.parse(readFileSync(zapPath, "utf8"));
+    const pathAConditions = zap.steps[2].branches[0].filter.conditions[0];
+    assert.ok(pathAConditions.some((c) => c.field === "{{2__has_drift_alert}}"));
+
+    const cliSchema = JSON.parse(readFileSync(schemaPath, "utf8"));
+    assert.equal(cliSchema.creates?.search_procedures?.operation?.method, "GET");
+    assert.equal(cliSchema.creates?.get_procedure?.operation?.method, "GET");
+
+    const code = readFileSync(codePath, "utf8");
+    const apiKey = "dos_sk_test_mock_tthc_0004";
+
+    await withLoopbackServer(
+      async (req, res) => {
+        const url = new URL(req.url, "http://127.0.0.1");
+        assert.equal(req.headers.authorization, `Bearer ${apiKey}`);
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.000123") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.000123",
+              name: "Đăng ký doanh nghiệp",
+              as_of_date: "2026-01-01",
+              has_drift_alert: true,
+              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                  drift_alert: true,
+                  drift_severity: "amended",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  procedure_code: "1.000123",
+                  name: "Đăng ký doanh nghiệp",
+                  has_drift_alert: false,
+                  source_url: "https://evil.example.com/spoof",
+                },
+              ],
+              pagination: { page: 1, page_size: 10, total_items: 1, total_pages: 1 },
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      },
+      async (origin) => {
+        // 1. Detail mode with drift alert & verified DVCQG URL
+        const det = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: "1.000123",
+          as_of_date: "2026-01-01",
+        });
+        assert.equal(det.ok, true);
+        assert.equal(det.mode, "detail");
+        assert.equal(det.has_drift_alert, true);
+        assert.equal(det.drift_count, 1);
+        assert.equal(det.drift_severities, "amended");
+        assert.ok(det.source_url.startsWith("https://dichvucong.gov.vn/"));
+        assert.equal(det.rejected_non_dvcqg_urls, 0);
+        assert.ok(det.disclaimer_en.includes("Not legal advice"));
+        assert.ok(det.disclaimer_vi.includes("Không phải tư vấn pháp lý"));
+
+        // 2. Search mode rejects spoofed non-DVCQG source_url
+        const srch = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          q: "đăng ký doanh nghiệp",
+          level: "province",
+        });
+        assert.equal(srch.ok, true);
+        assert.equal(srch.mode, "search");
+        assert.equal(srch.source_url, "");
+        assert.equal(srch.rejected_non_dvcqg_urls, 1);
+
+        // 3. Rejects SSRF, traversal code_or_slug, and invalid calendar date
+        const ssrf = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: "https://evil.example.com/v1/law",
+          code_or_slug: "1.000123",
+        });
+        assert.equal(ssrf.ok, false);
+        assert.equal(ssrf.code, "SSRF_GUARD_BLOCKED");
+
+        const badCode = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: "../etc/passwd",
+        });
+        assert.equal(badCode.ok, false);
+        assert.equal(badCode.code, "INVALID_PROCEDURE_CODE");
+
+        const badDate = await runZapierCodeStep(code, {
+          api_key: apiKey,
+          api_base_url: `${origin}/v1/law`,
+          allow_loopback_base_url: "true",
+          code_or_slug: "1.000123",
+          as_of_date: "2026-02-31",
+        });
+        assert.equal(badDate.ok, false);
+        assert.equal(badDate.code, "INVALID_AS_OF_DATE");
+      }
+    );
+  });
+});

@@ -409,6 +409,62 @@
           { "key": "landed_cost_vnd", "label": "Landed Cost (VND)", "type": "number" }
         ]
       }
+    },
+    "search_procedures": {
+      "key": "search_procedures",
+      "noun": "Administrative Procedure Search",
+      "display": {
+        "label": "Search Vietnam Administrative Procedures (TTHC — DVCQG)",
+        "description": "Searches Vietnam's official Administrative Procedures (TTHC) from https://dichvucong.gov.vn/ by keyword, level (ministry/province/ward), agency_code, category, or full_process with legal-basis drift indicators. Not legal, tax, or professional advice."
+      },
+      "operation": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/procedures",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          { "key": "q", "label": "Search Keyword or Procedure Code (1-200 chars)", "type": "string", "required": false },
+          { "key": "level", "label": "Implementation Level", "type": "string", "required": false, "choices": ["ministry", "province", "ward"] },
+          { "key": "agency_code", "label": "Promulgating Agency Code (e.g., G12)", "type": "string", "required": false },
+          { "key": "category", "label": "Procedure Category", "type": "string", "required": false },
+          { "key": "full_process", "label": "Full-Process Online Service Only", "type": "boolean", "required": false },
+          { "key": "page", "label": "Page Number (1-1000)", "type": "integer", "required": false, "default": "1" },
+          { "key": "page_size", "label": "Items Per Page (1-50)", "type": "integer", "required": false, "default": "20" }
+        ],
+        "outputFields": [
+          { "key": "items", "label": "Procedure Summaries", "type": "string" },
+          { "key": "pagination", "label": "Pagination Metadata", "type": "string" }
+        ]
+      }
+    },
+    "get_procedure": {
+      "key": "get_procedure",
+      "noun": "Administrative Procedure Detail",
+      "display": {
+        "label": "Get Vietnam Administrative Procedure Detail & Drift Audit (TTHC)",
+        "description": "Fetches full DVCQG Administrative Procedure detail by code or slug (https://dichvucong.gov.vn/), including dossier checklist, fees, attachments, and point-in-time legal-basis drift alerts. Not legal, tax, or professional advice."
+      },
+      "operation": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/procedures/{{bundle.inputData.codeOrSlug}}",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          { "key": "codeOrSlug", "label": "DVCQG Procedure Code or Slug (e.g., 1.000123)", "type": "string", "required": true },
+          { "key": "as_of_date", "label": "Point-in-Time Legal-Basis Date (YYYY-MM-DD)", "type": "string", "required": false }
+        ],
+        "outputFields": [
+          { "key": "procedure_code", "label": "Procedure Code", "type": "string" },
+          { "key": "name", "label": "Procedure Name", "type": "string" },
+          { "key": "has_drift_alert", "label": "Has Legal-Basis Drift Alert", "type": "boolean" },
+          { "key": "source_url", "label": "Official DVCQG URL", "type": "string" },
+          { "key": "legal_bases", "label": "Linked Legal Bases & Drift Alerts", "type": "string" }
+        ]
+      }
     }
   }
 }

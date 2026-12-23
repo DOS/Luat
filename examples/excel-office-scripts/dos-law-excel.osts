@@ -21,6 +21,9 @@
  *  11. hs_detail               — chiTietMaHs(): GET /v1/law/hs-codes/{code}
  *  12. hs_calculate            — tinhThueNhapKhauHs(): POST /v1/law/hs-codes/calculate
  *  13. hs_tariff_batch         — lookupHsTariffBatch(): batch HS/FTA lookup & landed-cost calculator over active table
+ *  14. procedures_search       — traCuuThuTucHanhChinh(): GET /v1/law/procedures
+ *  15. procedure_detail        — chiTietThuTucHanhChinh(): GET /v1/law/procedures/{codeOrSlug}
+ *  16. procedures_batch        — lookupProceduresBatch(): batch TTHC lookup & legal-basis drift audit over active table
  *
  * Disclaimer: Not legal advice, not tax advice, and not professional advice.
  *
@@ -67,6 +70,15 @@ const HS_TARIFF_REGIMES: string[] = [
 ];
 
 const HS_TARIFF_CURRENCIES: string[] = ["VND", "USD"];
+
+const PROCEDURE_LEVELS: string[] = ["ministry", "province", "ward"];
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_DRIFT_SEVERITY_VI: Record<string, string> = {
+  expired: "Hết hiệu lực",
+  partially_repealed: "Bãi bỏ một phần",
+  amended: "Đã sửa đổi",
+  not_yet_effective: "Chưa có hiệu lực",
+};
 
 const NON_ADVICE_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice.";
@@ -122,7 +134,10 @@ type OfficeAction =
   | "hs_search"
   | "hs_detail"
   | "hs_calculate"
-  | "hs_tariff_batch";
+  | "hs_tariff_batch"
+  | "procedures_search"
+  | "procedure_detail"
+  | "procedures_batch";
 
 interface ApiCallResult {
   ok: boolean;
@@ -202,6 +217,9 @@ async function main(
     "hs_detail",
     "hs_calculate",
     "hs_tariff_batch",
+    "procedures_search",
+    "procedure_detail",
+    "procedures_batch",
   ];
   if (validActions.indexOf(action) === -1) {
     throw new Error(
@@ -243,6 +261,9 @@ async function main(
   }
   if (action === "hs_tariff_batch") {
     return lookupHsTariffBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
+  }
+  if (action === "procedures_batch") {
+    return lookupProceduresBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
   }
 
   const activeCell = workbook.getActiveCell();
@@ -306,6 +327,10 @@ async function main(
         trimmedDate
       );
     }
+  } else if (action === "procedures_search") {
+    result = await traCuuThuTucHanhChinh(keyCheck.value, effectiveInput, domains, "", "", "", limit);
+  } else if (action === "procedure_detail") {
+    result = await chiTietThuTucHanhChinh(keyCheck.value, effectiveInput, trimmedDate);
   } else {
     throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
   }
@@ -2073,6 +2098,376 @@ async function lookupHsTariffBatch(
   };
 }
 
+/**
+ * Tra cứu Thủ tục hành chính (TTHC) từ Cổng DVCQG qua GET /v1/law/procedures.
+ * Not legal advice, not tax advice, and not professional advice.
+ */
+async function traCuuThuTucHanhChinh(
+  apiKey: string,
+  query: string = "",
+  level: string = "",
+  agencyCode: string = "",
+  category: string = "",
+  fullProcess: string = "",
+  pageSize: number = 10
+): Promise<LawRowResult> {
+  const cleanQuery = String(query ?? "").trim();
+  const cleanLevel = String(level ?? "").trim().toLowerCase();
+  const cleanAgency = String(agencyCode ?? "").trim();
+  const cleanCategory = String(category ?? "").trim();
+  const fpText = String(fullProcess ?? "").trim().toLowerCase();
+
+  let fpParam = "";
+  if (fpText) {
+    if (fpText === "true" || fpText === "1" || fpText === "yes" || fpText === "co" || fpText === "có") {
+      fpParam = "true";
+    } else if (fpText === "false" || fpText === "0" || fpText === "no" || fpText === "khong" || fpText === "không") {
+      fpParam = "false";
+    } else {
+      const msg = `Tham số full_process không hợp lệ ("${fpText}"). Chỉ chấp nhận true hoặc false.`;
+      return {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi đầu vào",
+        validRangeText: "",
+        officialUrl: "",
+        notes: escapeSpreadsheetFormula_(msg),
+        summary: escapeSpreadsheetFormula_(msg),
+      };
+    }
+  }
+
+  if (!cleanQuery && !cleanLevel && !cleanAgency && !cleanCategory && !fpParam) {
+    const msg =
+      "Thiếu điều kiện tra cứu TTHC (cần nhập query, level, agencyCode, category hoặc fullProcess).";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+  if (cleanQuery.length > 200 || /[\u0000-\u001F\u007F]/.test(cleanQuery)) {
+    const msg = "Từ khóa TTHC (q) tối đa 200 ký tự và không chứa ký tự điều khiển.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+  if (cleanLevel && PROCEDURE_LEVELS.indexOf(cleanLevel) === -1) {
+    const msg = `Cấp thực hiện TTHC (level) không hợp lệ ("${cleanLevel}"). Chỉ chấp nhận: ministry, province, ward.`;
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(msg),
+      summary: escapeSpreadsheetFormula_(msg),
+    };
+  }
+  if (cleanAgency && (cleanAgency.length > 64 || /[\u0000-\u001F\u007F]/.test(cleanAgency))) {
+    const msg = "Mã cơ quan (agency_code) tối đa 64 ký tự và không chứa ký tự điều khiển.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+  if (cleanCategory && (cleanCategory.length > 200 || /[\u0000-\u001F\u007F]/.test(cleanCategory))) {
+    const msg = "Lĩnh vực TTHC (category) tối đa 200 ký tự và không chứa ký tự điều khiển.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const queryParams: Record<string, string | undefined> = {
+    page: "1",
+    page_size: String(normalizeLimit_(pageSize, 10)),
+  };
+  if (cleanQuery) queryParams.q = cleanQuery;
+  if (cleanLevel) queryParams.level = cleanLevel;
+  if (cleanAgency) queryParams.agency_code = cleanAgency;
+  if (cleanCategory) queryParams.category = cleanCategory;
+  if (fpParam) queryParams.full_process = fpParam;
+
+  const apiRes = await callDosLawApi_(apiKey, "GET", "/procedures", undefined, queryParams);
+  if (!apiRes.ok) {
+    const safeErr = escapeSpreadsheetFormula_(sanitizeSecrets_(apiRes.message || "", apiKey));
+    return {
+      ok: false,
+      status: apiRes.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${apiRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: safeErr,
+      summary: safeErr,
+    };
+  }
+
+  const rawItems = apiRes.data?.items;
+  if (!Array.isArray(rawItems)) {
+    const errMsg = "Lỗi phản hồi API: Phản hồi /procedures không hợp lệ (thiếu mảng items).";
+    return {
+      ok: false,
+      status: apiRes.status,
+      canonicalUri: "",
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+  if (rawItems.length === 0) {
+    const emptyMsg = "Không tìm thấy Thủ tục hành chính phù hợp.";
+    return {
+      ok: true,
+      status: apiRes.status,
+      canonicalUri: "",
+      statusVi: "Không tìm thấy",
+      validRangeText: "",
+      officialUrl: "",
+      notes: emptyMsg,
+      summary: `${emptyMsg} ${NON_ADVICE_DISCLAIMER}`,
+    };
+  }
+
+  const top = (rawItems[0] as Record<string, unknown>) || {};
+  const topCode = String(top.procedure_code ?? "");
+  const topName = String(top.name ?? "");
+  const topDrift = Boolean(top.has_drift_alert);
+  const topUrl = sanitizeDvcqgSourceUrl_(String(top.source_url ?? ""));
+  const statusVi = topDrift
+    ? `CẢNH BÁO BIẾN ĐỘNG (${rawItems.length} TTHC)`
+    : `Ổn định (${rawItems.length} TTHC)`;
+  const summaryLines = (rawItems as Record<string, unknown>[]).slice(0, 5).map(
+    (it, idx) =>
+      `[${idx + 1}] ${String(it.procedure_code ?? "")} — ${String(it.name ?? "")}` +
+      ` | ${it.has_drift_alert ? "CẢNH BÁO DRIFT" : "Ổn định"}`
+  );
+  summaryLines.push(`Lưu ý: ${NON_ADVICE_DISCLAIMER}`);
+
+  return {
+    ok: true,
+    status: apiRes.status,
+    canonicalUri: escapeSpreadsheetFormula_(topCode),
+    statusVi: escapeSpreadsheetFormula_(statusVi),
+    validRangeText: `${String(top.linked_legal_basis_count ?? 0)}/${String(top.legal_basis_count ?? 0)} VBQPPL`,
+    officialUrl: escapeSpreadsheetFormula_(topUrl),
+    notes: escapeSpreadsheetFormula_(sanitizeSecrets_(topName, apiKey)),
+    summary: escapeSpreadsheetFormula_(sanitizeSecrets_(summaryLines.join("\n"), apiKey)),
+  };
+}
+
+/**
+ * Xem chi tiết Thủ tục hành chính (TTHC) & cảnh báo biến động căn cứ pháp lý (drift)
+ * qua GET /v1/law/procedures/{codeOrSlug}.
+ * Not legal advice, not tax advice, and not professional advice.
+ */
+async function chiTietThuTucHanhChinh(
+  apiKey: string,
+  codeOrSlug: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const codeCheck = normalizeProcedureCodeOrSlug_(codeOrSlug);
+  if (!codeCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi mã TTHC",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(codeCheck.message),
+      summary: escapeSpreadsheetFormula_(codeCheck.message),
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: codeCheck.value,
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: escapeSpreadsheetFormula_(dateCheck.message),
+      summary: escapeSpreadsheetFormula_(dateCheck.message),
+    };
+  }
+
+  const apiRes = await callDosLawApi_(
+    apiKey,
+    "GET",
+    `/procedures/${encodeURIComponent(codeCheck.value)}`,
+    undefined,
+    dateCheck.value ? { as_of_date: dateCheck.value } : undefined
+  );
+  if (!apiRes.ok) {
+    const safeErr = escapeSpreadsheetFormula_(sanitizeSecrets_(apiRes.message || "", apiKey));
+    return {
+      ok: false,
+      status: apiRes.status,
+      canonicalUri: codeCheck.value,
+      statusVi: `Lỗi HTTP ${apiRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: safeErr,
+      summary: safeErr,
+    };
+  }
+
+  const d = (apiRes.data as Record<string, unknown>) || {};
+  if (typeof d.procedure_code !== "string" || !d.procedure_code.trim()) {
+    const errMsg =
+      "Lỗi phản hồi API: Phản hồi /procedures/{codeOrSlug} không hợp lệ (thiếu procedure_code).";
+    return {
+      ok: false,
+      status: apiRes.status,
+      canonicalUri: codeCheck.value,
+      statusVi: "Lỗi phản hồi API",
+      validRangeText: "",
+      officialUrl: "",
+      notes: errMsg,
+      summary: errMsg,
+    };
+  }
+
+  const verifiedUrl = sanitizeDvcqgSourceUrl_(String(d.source_url ?? ""));
+  const legalBases = Array.isArray(d.legal_bases) ? (d.legal_bases as Record<string, unknown>[]) : [];
+  const drifted = legalBases.filter((lb) => lb && lb.drift_alert === true);
+  const hasDrift = Boolean(d.has_drift_alert) || drifted.length > 0;
+  const driftDetails = drifted
+    .slice(0, 5)
+    .map((lb) => {
+      const sev =
+        PROCEDURE_DRIFT_SEVERITY_VI[String(lb.drift_severity ?? "")] ||
+        String(lb.drift_severity || "cần kiểm tra");
+      return `${String(lb.doc_number || lb.raw_code || "")} [${sev}]${
+        lb.doc_uri ? ` (${String(lb.doc_uri)})` : ""
+      }`;
+    })
+    .join("; ");
+
+  const statusVi = hasDrift
+    ? `CẢNH BÁO BIẾN ĐỘNG (${drifted.length} căn cứ)`
+    : "Ổn định (Không có drift)";
+  const notesText = hasDrift
+    ? `${String(d.name || "")} | Drift: ${driftDetails}`
+    : `${String(d.name || "")} | ${String(d.linked_legal_basis_count ?? 0)}/${String(d.legal_basis_count ?? legalBases.length)} VBQPPL`;
+  const summaryText =
+    `${String(d.procedure_code)} — ${String(d.name || "")} | ${statusVi}` +
+    (verifiedUrl ? ` | Nguồn: ${verifiedUrl}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: true,
+    status: apiRes.status,
+    canonicalUri: escapeSpreadsheetFormula_(String(d.procedure_code)),
+    statusVi: escapeSpreadsheetFormula_(statusVi),
+    validRangeText: escapeSpreadsheetFormula_(String(d.as_of_date ?? dateCheck.value ?? "")),
+    officialUrl: escapeSpreadsheetFormula_(verifiedUrl),
+    notes: escapeSpreadsheetFormula_(sanitizeSecrets_(notesText, apiKey)),
+    summary: escapeSpreadsheetFormula_(sanitizeSecrets_(summaryText, apiKey)),
+  };
+}
+
+/**
+ * Tra cứu hàng loạt Thủ tục hành chính (TTHC) & kiểm toán biến động căn cứ pháp lý (drift)
+ * trên bảng Excel đang mở.
+ */
+async function lookupProceduresBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = "",
+  tableName: string = ""
+): Promise<ScriptRunResult> {
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+  const cols = resolveBatchColumns_(ctx);
+
+  const outBuffers: string[][] = [[], [], [], [], []];
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+  let stopReason = "";
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const row = ctx.rows[r] || [];
+    const inputText = String(row[cols.effectiveInputCol] ?? "").trim();
+    const rowDate =
+      cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() || defaultAsOfDate : defaultAsOfDate;
+
+    if (!inputText) {
+      for (let i = 0; i < 5; i += 1) {
+        outBuffers[i].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    const isCode = PROCEDURE_CODE_OR_SLUG_RE.test(inputText) && !/\s/.test(inputText);
+    const res = isCode
+      ? await chiTietThuTucHanhChinh(apiKey, inputText, rowDate)
+      : await traCuuThuTucHanhChinh(apiKey, inputText, "", "", "", "", 10);
+
+    outBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    outBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    outBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    outBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    outBuffers[4].push(escapeSpreadsheetFormula_(res.notes));
+
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+      if (res.status === 401 || res.status === 402 || res.status === 429) {
+        stopReason = `Dừng sớm do lỗi HTTP ${res.status}: ${res.notes}`;
+        break;
+      }
+    }
+  }
+
+  writeBatchBuffers_(ctx, cols, outBuffers, outBuffers[0].length);
+
+  const message = stopReason
+    ? `${stopReason} (Đã xử lý ${processedRows} dòng: ${succeededRows} thành công, ${errorRows} lỗi.)`
+    : `Hoàn tất tra cứu TTHC ${processedRows} dòng trên ${ctx.targetName}: ${succeededRows} thành công, ${errorRows} lỗi. ${NON_ADVICE_DISCLAIMER}`;
+
+  return {
+    ok: errorRows === 0,
+    action: "procedures_batch",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: errorRows === 0 ? "Hoàn tất" : "Có lỗi một phần",
+    validRangeText: "",
+    officialUrl: "",
+    message,
+  };
+}
+
 // ============================================================================
 // Table resolution & formatting helpers (zero external dependencies)
 // ============================================================================
@@ -3192,6 +3587,60 @@ function parseStrictSpreadsheetNumber_(
     return { ok: false, message: `${label} không hợp lệ ("${text}").` };
   }
   return { ok: true, value: n };
+}
+
+function normalizeProcedureCodeOrSlug_(
+  rawCodeOrSlug: string
+): { ok: true; value: string } | { ok: false; message: string } {
+  const cleaned = String(rawCodeOrSlug ?? "").trim();
+  if (!cleaned) {
+    return {
+      ok: false,
+      message:
+        'Thiếu mã TTHC (codeOrSlug): Vui lòng nhập mã thủ tục DVCQG (vd: "1.000123") hoặc slug hợp lệ.',
+    };
+  }
+  if (CONTROL_OR_SPACE_RE.test(cleaned) || !PROCEDURE_CODE_OR_SLUG_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã TTHC không hợp lệ: Chỉ chấp nhận 1..200 ký tự ASCII [A-Za-z0-9._-], chứa ít nhất 1 chữ/số và không chứa ".." hoặc ký tự điều hướng.',
+    };
+  }
+  return { ok: true, value: cleaned };
+}
+
+function sanitizeDvcqgSourceUrl_(url: string): string {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return "";
+  }
+  const match = url.match(/^https:\/\/([^/?#\\]+)((?:\/[^?#\\]*)?(?:\?[^#\\]*)?(?:#[^\\]*)?)$/i);
+  if (!match) {
+    return "";
+  }
+  const authority = match[1];
+  const rest = match[2] || "/";
+  if (authority.indexOf("@") !== -1) {
+    return "";
+  }
+  let hostPart = authority;
+  const colonIdx = authority.indexOf(":");
+  if (colonIdx !== -1) {
+    if (authority.slice(colonIdx + 1) !== "443") {
+      return "";
+    }
+    hostPart = authority.slice(0, colonIdx);
+  }
+  if (hostPart.toLowerCase() !== "dichvucong.gov.vn") {
+    return "";
+  }
+  const normalizedRest = rest.charAt(0) === "/" ? rest : `/${rest}`;
+  return `https://dichvucong.gov.vn${normalizedRest}`;
 }
 
 function normalizeHsCodeInput_(

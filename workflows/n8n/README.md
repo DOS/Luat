@@ -6,7 +6,7 @@ Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Co
 
 ---
 
-## Included Templates (5 Workflows)
+## Included Templates (6 Workflows)
 
 | Workflow JSON | Trigger | DOS Legal Core Endpoints | Purpose |
 |---|---|---|---|
@@ -15,6 +15,7 @@ Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Co
 | [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json) | Webhook (`POST /dos-regulatory-impact-watch`, `rawBody: true`) | `POST /v1/law/compliance/impact`, `GET /v1/law/case-law` | Verifies HMAC-SHA256 Legal Watch webhooks (rejecting missing, short `< 16` chars, or placeholder secrets with HTTP `401`), assesses deterministic before-vs-after regulatory impact while strictly separating operative amending acts from consolidated VBHN references (`consolidated_source_doc_*`), fetches linked Supreme People's Court Precedents (`Án lệ TANDTC`, validating canonical `https://anle.toaan.gov.vn/` URLs & `status`), and routes bilingual/Vietnamese alerts to disabled-by-default Slack, Telegram, Zalo OA, and Email nodes. |
 | [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) | Manual / Authenticated Webhook (`POST /dos-invoice-vendor-risk`) | `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Receives ERP/e-invoice/procurement webhooks protected by inbound Header Auth, strictly validates Vietnamese tax IDs (`MST` 10-digit, 10-3 branch, or 12-digit CCCD/HKD `^(?:\d{10}(?:-\d{3})?|\d{12})$`, failing closed HTTP `400` on invalid MST/date/invoice_type), routes to `/risk/invoice-check` when invoice fields are present or `/risk/lookup` when only `tax_code` is supplied, fails closed (`block_payment: true`, `decision: "HOLD"`) on `HIGH`/`CRITICAL` risk or non-2xx upstream responses, and routes Vietnamese alerts to disabled-by-default Accounting/Procurement Slack, Telegram, and Email nodes. |
 | [`hs-code-fta-tariff-lookup.workflow.json`](./hs-code-fta-tariff-lookup.workflow.json) | Manual / Authenticated Webhook (`POST /dos-hs-code-fta-lookup`) | `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate` | Pre-HTTP validates 2/4/6/8-digit Vietnam HS codes, 21 canonical tariff/FTA regimes, positive CIF value (`<= 1e15`), and required `exchange_rate_vnd` for `USD`, routes across search, detail, and duty-calculation modes with redirects disabled, redacts secrets, and includes explicit bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers. |
+| [`tthc-procedure-drift-alert.workflow.json`](./tthc-procedure-drift-alert.workflow.json) | Manual / Authenticated Webhook (`POST /dos-tthc-procedure-audit`) | `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Pre-HTTP validates DVCQG procedure code/slug (`^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$`), `level` (`ministry`/`province`/`ward`), `full_process`, and calendar-valid `as_of_date`, enforces a strict `https://dichvucong.gov.vn/` URL allowlist, audits linked VBQPPL legal-basis drift alerts (`has_drift_alert`), routes to a disabled-by-default Slack alert node, and attaches bilingual EN/VI non-legal/non-tax/non-professional-advice disclaimers. |
 
 ---
 

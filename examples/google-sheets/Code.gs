@@ -13,6 +13,8 @@
  *      =DOS_LAW_HS_SEARCH("cà phê", "09", "EVFTA", "2026-01-01", 10)
  *      =DOS_LAW_HS_DETAIL("0901.21.10", "", "2026-01-01")
  *      =DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", 25500, "EVFTA", "2026-01-01")
+ *      =DOS_LAW_PROCEDURES("đăng ký doanh nghiệp", "province", "", "", TRUE, 10)
+ *      =DOS_LAW_PROCEDURE_DETAIL("1.000123", "2026-01-01")
  *
  * Disclaimer: Not legal advice, not tax advice, and not professional advice.
  *
@@ -67,6 +69,15 @@ const HS_TARIFF_REGIMES = [
 ];
 
 const HS_TARIFF_CURRENCIES = ['VND', 'USD'];
+
+const PROCEDURE_LEVELS = ['ministry', 'province', 'ward'];
+const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+const PROCEDURE_DRIFT_SEVERITY_VI = {
+  expired: 'Hết hiệu lực',
+  partially_repealed: 'Bãi bỏ một phần',
+  amended: 'Đã sửa đổi',
+  not_yet_effective: 'Chưa có hiệu lực',
+};
 
 const NON_ADVICE_DISCLAIMER =
   'Not legal advice, not tax advice, and not professional advice.';
@@ -1091,6 +1102,430 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
       'Nguồn pháp lý',
       escapeSpreadsheetFormula_(calc.source_doc_uri ? String(calc.source_doc_uri) : ''),
       escapeSpreadsheetFormula_(calc.notes ? String(calc.notes) : ''),
+    ],
+    ['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, ''],
+  ];
+
+  putCachedString_(cacheKey, JSON.stringify(rows));
+  return rows;
+}
+
+/**
+ * Chuẩn hóa và kiểm tra chặt mã thủ tục hành chính (TTHC) DVCQG hoặc slug
+ * theo đặc tả OpenAPI: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$.
+ *
+ * @param {string} rawCodeOrSlug Mã TTHC (vd: "1.000123", "2.002043.H26") hoặc slug.
+ * @return {{ok: boolean, value?: string, message?: string}}
+ */
+function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
+  const cleaned = normalizeCellString_(rawCodeOrSlug);
+  if (!cleaned) {
+    return {
+      ok: false,
+      message:
+        'Thiếu mã TTHC (codeOrSlug): Vui lòng nhập mã thủ tục DVCQG (vd: "1.000123") hoặc slug hợp lệ.',
+    };
+  }
+  if (/[\u0000-\u001F\u007F\s]/.test(cleaned) || !PROCEDURE_CODE_OR_SLUG_RE.test(cleaned)) {
+    return {
+      ok: false,
+      message:
+        'Mã TTHC không hợp lệ: Chỉ chấp nhận 1..200 ký tự ASCII [A-Za-z0-9._-], chứa ít nhất 1 chữ/số và không chứa ".." hoặc ký tự điều hướng.',
+    };
+  }
+  return { ok: true, value: cleaned };
+}
+
+/**
+ * Chỉ cho phép URL nguồn DVCQG chính thức bắt đầu bằng https://dichvucong.gov.vn/.
+ *
+ * @param {string} url URL nguồn từ API.
+ * @return {string} URL đã xác thực hoặc chuỗi rỗng nếu không thuộc dichvucong.gov.vn.
+ */
+function sanitizeDvcqgUrl_(url) {
+  if (
+    typeof url !== 'string' ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    /[\u0000-\u001F\u007F\s]/.test(url)
+  ) {
+    return '';
+  }
+  const match = url.match(/^https:\/\/([^/?#\\]+)((?:\/[^?#\\]*)?(?:\?[^#\\]*)?(?:#[^\\]*)?)$/i);
+  if (!match) {
+    return '';
+  }
+  const authority = match[1];
+  const rest = match[2] || '/';
+  if (authority.indexOf('@') !== -1) {
+    return '';
+  }
+  let hostPart = authority;
+  const colonIdx = authority.indexOf(':');
+  if (colonIdx !== -1) {
+    if (authority.slice(colonIdx + 1) !== '443') {
+      return '';
+    }
+    hostPart = authority.slice(0, colonIdx);
+  }
+  const host = hostPart.toLowerCase();
+  if (host !== 'dichvucong.gov.vn') {
+    return '';
+  }
+  const normalizedRest = rest.charAt(0) === '/' ? rest : '/' + rest;
+  return 'https://dichvucong.gov.vn' + normalizedRest;
+}
+
+function parseOptionalBooleanArg_(rawVal, label) {
+  let unwrapped = rawVal;
+  if (Array.isArray(unwrapped)) {
+    unwrapped = unwrapped.length > 0 && Array.isArray(unwrapped[0]) ? unwrapped[0][0] : unwrapped[0];
+  }
+  if (unwrapped === null || unwrapped === undefined || unwrapped === '') {
+    return { ok: true, value: null };
+  }
+  if (typeof unwrapped === 'boolean') {
+    return { ok: true, value: unwrapped };
+  }
+  const text = String(unwrapped).trim().toLowerCase();
+  if (!text) {
+    return { ok: true, value: null };
+  }
+  if (text === 'true' || text === '1' || text === 'yes') {
+    return { ok: true, value: true };
+  }
+  if (text === 'false' || text === '0' || text === 'no') {
+    return { ok: true, value: false };
+  }
+  return {
+    ok: false,
+    message: 'Lỗi tham số ' + label + ': Chỉ chấp nhận TRUE hoặc FALSE.',
+  };
+}
+
+function formatProcedureLevelsVi_(item) {
+  const levels = [];
+  if (item && item.is_ministry) levels.push('Cấp Bộ');
+  if (item && item.is_province) levels.push('Cấp Tỉnh');
+  if (item && item.is_ward) levels.push('Cấp Xã');
+  if (item && item.is_other_agency) levels.push('Cơ quan khác');
+  return levels.length > 0 ? levels.join(', ') : 'Chưa rõ';
+}
+
+/**
+ * Tra cứu Thủ tục hành chính (TTHC) Việt Nam từ Cổng DVCQG qua GET /v1/law/procedures.
+ * Lưu ý: Not legal advice, not tax advice, and not professional advice.
+ *
+ * @param {string=} query Từ khóa hoặc mã TTHC (1..200 ký tự, vd: "đăng ký doanh nghiệp").
+ * @param {string=} level Cấp thực hiện ("ministry", "province", hoặc "ward").
+ * @param {string=} agencyCode Mã cơ quan ban hành (1..64 ký tự, vd: "G12").
+ * @param {string=} category Lĩnh vực TTHC (1..200 ký tự).
+ * @param {boolean|string=} fullProcess Lọc dịch vụ công trực tuyến toàn trình (TRUE/FALSE).
+ * @param {number=} limit Số lượng kết quả mỗi trang (1..50, mặc định 10).
+ * @return {Array<Array<string>>|string} Bảng kết quả TTHC kèm chỉ báo biến động căn cứ pháp lý (drift) và liên kết DVCQG.
+ * @customfunction
+ */
+function DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, limit) {
+  const cleanQuery = normalizeCellString_(query);
+  const cleanLevel = normalizeCellString_(level).toLowerCase();
+  const cleanAgency = normalizeCellString_(agencyCode);
+  const cleanCategory = normalizeCellString_(category);
+
+  const fpCheck = parseOptionalBooleanArg_(fullProcess, 'fullProcess');
+  if (!fpCheck.ok) {
+    return escapeSpreadsheetFormula_(fpCheck.message);
+  }
+
+  if (!cleanQuery && !cleanLevel && !cleanAgency && !cleanCategory && fpCheck.value === null) {
+    return escapeSpreadsheetFormula_(
+      'Thiếu tham số tra cứu TTHC: Vui lòng nhập ít nhất một điều kiện (query, level, agencyCode, category hoặc fullProcess).'
+    );
+  }
+  if (cleanQuery.length > 200 || /[\u0000-\u001F\u007F]/.test(cleanQuery)) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số query: Từ khóa TTHC tối đa 200 ký tự và không chứa ký tự điều khiển.'
+    );
+  }
+  if (cleanLevel && PROCEDURE_LEVELS.indexOf(cleanLevel) === -1) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số level: Chỉ chấp nhận "ministry", "province" hoặc "ward".'
+    );
+  }
+  if (cleanAgency && (cleanAgency.length > 64 || /[\u0000-\u001F\u007F]/.test(cleanAgency))) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số agencyCode: Mã cơ quan tối đa 64 ký tự và không chứa ký tự điều khiển.'
+    );
+  }
+  if (cleanCategory && (cleanCategory.length > 200 || /[\u0000-\u001F\u007F]/.test(cleanCategory))) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số category: Lĩnh vực tối đa 200 ký tự và không chứa ký tự điều khiển.'
+    );
+  }
+
+  const parsedPageSize = parseLimitArg_(limit, 10);
+  const queryParams = {
+    page: 1,
+    page_size: parsedPageSize,
+  };
+  if (cleanQuery) queryParams.q = cleanQuery;
+  if (cleanLevel) queryParams.level = cleanLevel;
+  if (cleanAgency) queryParams.agency_code = cleanAgency;
+  if (cleanCategory) queryParams.category = cleanCategory;
+  if (fpCheck.value !== null) queryParams.full_process = fpCheck.value ? 'true' : 'false';
+
+  const cacheKey = buildCacheKey_('procedures_search', queryParams);
+  const cached = getCachedString_(cacheKey);
+  if (cached !== null) {
+    try {
+      const parsedCache = JSON.parse(cached);
+      if (Array.isArray(parsedCache)) {
+        return parsedCache;
+      }
+    } catch (_cacheErr) {
+      // Fall through to live fetch
+    }
+  }
+
+  const apiResult = callDosLawApi_('GET', '/procedures', null, queryParams);
+  if (!apiResult.ok) {
+    return escapeSpreadsheetFormula_(apiResult.message);
+  }
+
+  const items = apiResult.data && Array.isArray(apiResult.data.items) ? apiResult.data.items : null;
+  if (!items) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi phản hồi API: Phản hồi /procedures không hợp lệ (thiếu mảng items).'
+    );
+  }
+  if (items.length === 0) {
+    return escapeSpreadsheetFormula_(
+      'Không tìm thấy Thủ tục hành chính phù hợp. ' + NON_ADVICE_DISCLAIMER
+    );
+  }
+
+  const rows = [
+    [
+      'Mã TTHC',
+      'Tên thủ tục',
+      'Cơ quan ban hành',
+      'Cấp thực hiện',
+      'Trực tuyến toàn trình',
+      'Căn cứ pháp lý',
+      'Cảnh báo biến động (Drift)',
+      'Nguồn DVCQG',
+    ],
+  ];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i] || {};
+    const safeUrl = sanitizeDvcqgUrl_(typeof it.source_url === 'string' ? it.source_url : '');
+    const legalBasisSummary =
+      String(it.linked_legal_basis_count !== undefined ? it.linked_legal_basis_count : 0) +
+      '/' +
+      String(it.legal_basis_count !== undefined ? it.legal_basis_count : 0) +
+      ' liên kết VBQPPL';
+    const driftLabel = it.has_drift_alert ? 'CẢNH BÁO BIẾN ĐỘNG (Cần rà soát)' : 'Ổn định';
+    rows.push([
+      escapeSpreadsheetFormula_(String(it.procedure_code || it.slug || '')),
+      escapeSpreadsheetFormula_(String(it.name || '')),
+      escapeSpreadsheetFormula_(String(it.promulgating_agency_name || it.promulgating_agency_code || '')),
+      escapeSpreadsheetFormula_(formatProcedureLevelsVi_(it)),
+      it.is_full_process ? 'Có' : 'Không',
+      escapeSpreadsheetFormula_(legalBasisSummary),
+      escapeSpreadsheetFormula_(driftLabel),
+      escapeSpreadsheetFormula_(safeUrl),
+    ]);
+  }
+  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, '', '', '', '', '', '']);
+
+  putCachedString_(cacheKey, JSON.stringify(rows));
+  return rows;
+}
+
+/**
+ * Xem chi tiết Thủ tục hành chính (TTHC), thành phần hồ sơ, phí/lệ phí và cảnh báo biến động
+ * căn cứ pháp lý (legal-basis drift) qua GET /v1/law/procedures/{codeOrSlug}.
+ * Lưu ý: Not legal advice, not tax advice, and not professional advice.
+ *
+ * @param {string} codeOrSlug Mã TTHC DVCQG (vd: "1.000123", "2.002043.H26") hoặc slug.
+ * @param {string|Date=} asOfDate Ngày tra cứu hiệu lực căn cứ pháp lý (YYYY-MM-DD, tùy chọn).
+ * @return {Array<Array<string>>|string} Bảng chi tiết TTHC, hồ sơ, cách thức thực hiện và cảnh báo drift.
+ * @customfunction
+ */
+function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
+  const codeCheck = normalizeProcedureCodeOrSlug(codeOrSlug);
+  if (!codeCheck.ok) {
+    return escapeSpreadsheetFormula_(codeCheck.message);
+  }
+  const cleanCode = codeCheck.value;
+
+  let dateStr = '';
+  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
+    const dateInfo = normalizeDateArg_(asOfDate);
+    if (!dateInfo.ok) {
+      return escapeSpreadsheetFormula_(dateInfo.message);
+    }
+    dateStr = dateInfo.value;
+  }
+
+  const queryParams = {};
+  if (dateStr) queryParams.as_of_date = dateStr;
+
+  const cacheKey = buildCacheKey_('procedure_detail', {
+    codeOrSlug: cleanCode,
+    as_of_date: dateStr,
+  });
+  const cached = getCachedString_(cacheKey);
+  if (cached !== null) {
+    try {
+      const parsedCache = JSON.parse(cached);
+      if (Array.isArray(parsedCache)) {
+        return parsedCache;
+      }
+    } catch (_cacheErr) {
+      // Fall through to live fetch
+    }
+  }
+
+  const apiResult = callDosLawApi_(
+    'GET',
+    '/procedures/' + encodeURIComponent(cleanCode),
+    null,
+    queryParams
+  );
+  if (!apiResult.ok) {
+    return escapeSpreadsheetFormula_(apiResult.message);
+  }
+
+  const d = apiResult.data || {};
+  if (typeof d.procedure_code !== 'string' || !d.procedure_code.trim()) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi phản hồi API: Phản hồi /procedures/{codeOrSlug} không hợp lệ (thiếu procedure_code).'
+    );
+  }
+
+  const safeUrl = sanitizeDvcqgUrl_(typeof d.source_url === 'string' ? d.source_url : '');
+  const methods = Array.isArray(d.execution_methods) ? d.execution_methods : [];
+  const methodsSummary = methods
+    .slice(0, 4)
+    .map(function (m) {
+      const timeText =
+        m && m.processing_time !== null && m.processing_time !== undefined
+          ? String(m.processing_time) + ' ' + String(m.processing_time_unit || '')
+          : '';
+      const fees = m && Array.isArray(m.fees) ? m.fees : [];
+      const feeText = fees
+        .map(function (f) {
+          if (!f) return '';
+          if (f.value !== null && f.value !== undefined) {
+            return String(f.value) + ' ' + String(f.currency_name || 'VND');
+          }
+          return String(f.description || '');
+        })
+        .filter(Boolean)
+        .join(', ');
+      return [
+        m && m.submission_method ? String(m.submission_method) : '',
+        timeText ? 'Thời hạn: ' + timeText.trim() : '',
+        feeText ? 'Phí/lệ phí: ' + feeText : '',
+      ]
+        .filter(Boolean)
+        .join(' — ');
+    })
+    .filter(Boolean)
+    .join(' | ');
+
+  const cases = Array.isArray(d.execution_cases) ? d.execution_cases : [];
+  const componentNames = [];
+  for (let c = 0; c < cases.length; c += 1) {
+    const comps = cases[c] && Array.isArray(cases[c].profile_components) ? cases[c].profile_components : [];
+    for (let k = 0; k < comps.length; k += 1) {
+      if (comps[k] && comps[k].name) {
+        componentNames.push(String(comps[k].name) + (comps[k].required ? ' (Bắt buộc)' : ''));
+      }
+    }
+  }
+
+  const legalBases = Array.isArray(d.legal_bases) ? d.legal_bases : [];
+  const driftedBases = legalBases.filter(function (lb) {
+    return lb && lb.drift_alert === true;
+  });
+  const driftSummary =
+    driftedBases.length > 0
+      ? driftedBases
+          .slice(0, 5)
+          .map(function (lb) {
+            const sev =
+              PROCEDURE_DRIFT_SEVERITY_VI[lb.drift_severity] ||
+              String(lb.drift_severity || 'cần kiểm tra');
+            return (
+              String(lb.doc_number || lb.raw_code || '') +
+              ' [' +
+              sev +
+              ']' +
+              (lb.doc_uri ? ' (' + String(lb.doc_uri) + ')' : '') +
+              (lb.drift_message ? ': ' + String(lb.drift_message) : '')
+            );
+          })
+          .join(' | ')
+      : 'Không có cảnh báo biến động căn cứ pháp lý';
+
+  const attachments = Array.isArray(d.attachments) ? d.attachments : [];
+
+  const rows = [
+    ['Mục', 'Giá trị', 'Ghi chú'],
+    [
+      'Mã TTHC',
+      escapeSpreadsheetFormula_(String(d.procedure_code)),
+      escapeSpreadsheetFormula_(String(d.slug || '')),
+    ],
+    [
+      'Tên thủ tục',
+      escapeSpreadsheetFormula_(String(d.name || '')),
+      escapeSpreadsheetFormula_(
+        [d.decision_number ? 'QĐ công bố: ' + String(d.decision_number) : '', d.as_of_date ? 'Mốc ngày: ' + String(d.as_of_date) : '']
+          .filter(Boolean)
+          .join(' | ')
+      ),
+    ],
+    [
+      'Cơ quan ban hành / thực hiện',
+      escapeSpreadsheetFormula_(String(d.promulgating_agency_name || d.promulgating_agency_code || '')),
+      escapeSpreadsheetFormula_(String(d.executing_agencies || '')),
+    ],
+    [
+      'Cấp thực hiện & Trực tuyến',
+      escapeSpreadsheetFormula_(formatProcedureLevelsVi_(d)),
+      escapeSpreadsheetFormula_(d.is_full_process ? 'Dịch vụ công trực tuyến toàn trình' : 'Một phần / Trực tiếp'),
+    ],
+    [
+      'Cách thức, thời hạn & phí',
+      escapeSpreadsheetFormula_(methodsSummary || 'Xem chi tiết trên Cổng DVCQG'),
+      escapeSpreadsheetFormula_(String(methods.length) + ' cách thức thực hiện'),
+    ],
+    [
+      'Thành phần hồ sơ',
+      escapeSpreadsheetFormula_(
+        componentNames.length > 0
+          ? componentNames.slice(0, 6).join(' | ') + (componentNames.length > 6 ? ' | ...' : '')
+          : 'Không có thành phần hồ sơ liệt kê'
+      ),
+      escapeSpreadsheetFormula_(String(componentNames.length) + ' giấy tờ / ' + String(attachments.length) + ' biểu mẫu đính kèm'),
+    ],
+    [
+      'Cảnh báo biến động pháp lý (Drift)',
+      escapeSpreadsheetFormula_(d.has_drift_alert || driftedBases.length > 0 ? 'CẢNH BÁO BIẾN ĐỘNG (' + driftedBases.length + ' căn cứ)' : 'Ổn định'),
+      escapeSpreadsheetFormula_(driftSummary),
+    ],
+    [
+      'Nguồn DVCQG chính thức',
+      escapeSpreadsheetFormula_(safeUrl),
+      escapeSpreadsheetFormula_(
+        String(d.linked_legal_basis_count !== undefined ? d.linked_legal_basis_count : 0) +
+          '/' +
+          String(d.legal_basis_count !== undefined ? d.legal_basis_count : legalBases.length) +
+          ' căn cứ liên kết VBQPPL'
+      ),
     ],
     ['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, ''],
   ];

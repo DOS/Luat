@@ -18,6 +18,8 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside Google Shee
 | `=DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit)` | `query` (optional product description or HS prefix), `chapter` (optional 2-digit chapter e.g. `"09"`), `regime` (optional 21 canonical regimes e.g. `"EVFTA"`), `asOfDate` (optional `YYYY-MM-DD`), `limit` (optional `1..50`, default `10`) | Searches Vietnam HS nomenclature via `GET /v1/law/hs-codes` and returns a formula-safe table with HS code, formatted code, description, unit, MFN rate, best FTA regime/rate, C/O form, and statutory provenance. |
 | `=DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate)` | `hsCode` (required 2/4/6/8-digit HS code, e.g. `"09012110"` or `"0901.21.10"`, validated via `normalizeHsCodeInput`), `regime` (optional filter), `asOfDate` (optional `YYYY-MM-DD`) | Fetches full HS code detail and active MFN/FTA/VAT/SCT tariff schedules via `GET /v1/law/hs-codes/{code}` with C/O form metadata and statutory Decree provenance. |
 | `=DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regime, asOfDate)` | `hsCode` (required 2/4/6/8-digit HS code), `cifValue` (required `> 0`), `currency` (`"VND"` default or `"USD"`), `exchangeRateVnd` (**required `> 0` when `currency="USD"`**), `regime` (default `"MFN"`, e.g. `"EVFTA"`, `"ATIGA"`), `asOfDate` (optional `YYYY-MM-DD`) | Deterministic Vietnam import duty, SCT, VAT, total tax, and VND landed-cost breakdown via `POST /v1/law/hs-codes/calculate`. |
+| `=DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, limit)` | `query` (optional keyword/code, 1..200 chars), `level` (optional `"ministry"`, `"province"`, or `"ward"`), `agencyCode` (optional e.g. `"G12"`), `category` (optional), `fullProcess` (optional `TRUE`/`FALSE`), `limit` (optional `1..50`, default `10`) | Searches Vietnam Administrative Procedures (TTHC) from DVCQG via `GET /v1/law/procedures` and returns a formula-safe table with legal-basis drift indicators and strictly verified `https://dichvucong.gov.vn/` URLs. |
+| `=DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate)` | `codeOrSlug` (required DVCQG code e.g. `"1.000123"` or slug, validated via `normalizeProcedureCodeOrSlug`), `asOfDate` (optional `YYYY-MM-DD`) | Fetches full TTHC detail via `GET /v1/law/procedures/{codeOrSlug}` including execution methods, fees, dossier checklist, legal-basis drift alerts (`expired`, `partially_repealed`, `amended`, `not_yet_effective`), and verified `https://dichvucong.gov.vn/` URL. |
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. Always verify HS classification, C/O eligibility, and customs declarations with a licensed customs broker or Vietnamese customs authorities.
 
@@ -50,6 +52,8 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside Google Shee
    - Cell `A25`: `=DOS_LAW_HS_SEARCH("cà phê", "09", "EVFTA", "2026-01-01", 10)`
    - Cell `A38`: `=DOS_LAW_HS_DETAIL("0901.21.10", "", "2026-01-01")`
    - Cell `A52`: `=DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", 25500, "EVFTA", "2026-01-01")`
+   - Cell `A66`: `=DOS_LAW_PROCEDURES("đăng ký doanh nghiệp", "province", "", "", TRUE, 10)`
+   - Cell `A80`: `=DOS_LAW_PROCEDURE_DETAIL("1.000123", "2026-01-01")`
 
 ---
 
