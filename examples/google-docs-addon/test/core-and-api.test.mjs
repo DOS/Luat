@@ -250,11 +250,37 @@ describe("Corporate Legal Playbook Engine (Offline, Fail-Closed)", () => {
     assert.match(note, /không phải tư vấn pháp lý/i);
   });
 
+  it("flags dynamic commercial penalties > 8% (numeric_percent_above) and splits sentences after digits", () => {
+    for (const sample of [
+      "Bên vi phạm phải chịu phạt vi phạm 9% giá trị phần nghĩa vụ.",
+      "Mức phạt vi phạm bằng 20% giá trị hợp đồng.",
+      "Bên B chịu phạt vi phạm 50% tổng giá trị.",
+      "Supplier shall pay a penalty of 12% of the contract value.",
+    ]) {
+      const r = sandbox.evaluateDocsPlaybook(sample, { lang: "vi" });
+      assert.equal(r.summary.overallRisk, "HIGH", `Expected HIGH for: ${sample}`);
+      assert.ok(r.findings.some((f) => f.ruleId === "commercial-penalty-exceeds-8-percent-cap"));
+    }
+
+    // Period after digit must end the sentence so sentence 2's cap cannot hide sentence 1's unlimited liability
+    const splitTest = sandbox.evaluateDocsPlaybook(
+      "Vendor has unlimited liability under Section 5. Total liability shall not exceed 12 months fees.",
+      { lang: "en" }
+    );
+    assert.equal(splitTest.summary.overallRisk, "HIGH");
+    assert.ok(splitTest.findings.some((f) => f.ruleId === "saas-unlimited-liability"));
+  });
+
   it("fails closed with overallRisk=INCOMPLETE when oversized input is truncated with 0 findings", () => {
     const hugeCleanText = "Standard administrative header text. ".repeat(700);
     const res = sandbox.evaluateDocsPlaybook(hugeCleanText, { lang: "en" });
     assert.equal(res.truncated, true);
     assert.equal(res.summary.overallRisk, "INCOMPLETE");
+
+    // Pre-truncated selection flag also fails closed
+    const preTrunc = sandbox.evaluateDocsPlaybook("Clean text.", { lang: "en", inputTruncated: true });
+    assert.equal(preTrunc.truncated, true);
+    assert.equal(preTrunc.summary.overallRisk, "INCOMPLETE");
   });
 });
 
@@ -266,7 +292,11 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
         if (url.endsWith("/citations/verify")) {
           return mockHttpResponse(200, {
             verdict: "supported",
+            citation_exists: true,
+            effective_on_date: true,
             evidence_pack: {
+              confidence: "high",
+              warnings: ["Verify amending decree 70/2025/NĐ-CP."],
               evidence: [
                 { doc_number: "123/2020/NĐ-CP", doc_type: "nd", uri: "vn/nd/2020/123-nd-cp" },
                 { doc_number: "05/VBHN-BTC", doc_type: "vbhn", uri: "vn/vbhn/2023/05-vbhn-btc" },
@@ -275,7 +305,7 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
           });
         }
         if (url.endsWith("/effectiveness")) {
-          return mockHttpResponse(200, { status: "effective", doc_number: "123/2020/NĐ-CP" });
+          return mockHttpResponse(200, { effectiveness_status: "effective", doc_number: "123/2020/NĐ-CP" });
         }
         return mockHttpResponse(404, { error: { code: "NOT_FOUND" } });
       },
@@ -298,14 +328,39 @@ describe("Citation Verification, VBHN Separation & Effectiveness", () => {
     });
     assert.equal(verified.ok, true);
     assert.equal(verified.is_vbhn, true);
+    assert.equal(verified.classification.label, "VBHN REFERENCE ONLY");
     assert.match(verified.vbhn_warning, /editorial reference/i);
     assert.equal(verified.operative_evidence.length, 1);
     assert.equal(verified.vbhn_evidence.length, 1);
+    assert.equal(verified.warnings.length, 1);
     assert.equal(fetchCalls[0].options.followRedirects, false);
 
-    const eff = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "2026-07-01", "en");
+    // Primary statute citation must NOT be marked is_vbhn just because evidence contains a VBHN item
+    const primaryVerified = sandbox.verifyLegalCitation({
+      claimText: "Theo Nghị định 123/2020/NĐ-CP",
+      citedDocNumber: "123/2020/NĐ-CP",
+      lang: "en",
+    });
+    assert.equal(primaryVerified.is_vbhn, false);
+    assert.equal(primaryVerified.classification.label, "VERIFIED");
+
+    // Fail-closed classifier checks
+    assert.equal(
+      sandbox.classifyCitationResult_({ verdict: "supported", citation_exists: true, effective_on_date: false }, false).label,
+      "NOT EFFECTIVE ON DATE"
+    );
+    assert.equal(
+      sandbox.classifyCitationResult_({ verdict: "supported", citation_exists: false, effective_on_date: true }, false).label,
+      "NOT FOUND"
+    );
+
+    const eff = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "", "en");
     assert.equal(eff.ok, true);
+    assert.equal(eff.effectiveness_status, "effective");
     assert.equal(eff.status, "effective");
+    const effReqBody = JSON.parse(fetchCalls[fetchCalls.length - 1].options.payload);
+    assert.equal(effReqBody.doc_uri_or_node_uri, "vn/nd/2020/123-nd-cp");
+    assert.match(effReqBody.as_of_date, /^\d{4}-\d{2}-\d{2}$/);
 
     const badDate = sandbox.checkEffectiveness("vn/nd/2020/123-nd-cp", "2026-02-31", "en");
     assert.equal(badDate.ok, false);

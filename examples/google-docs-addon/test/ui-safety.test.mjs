@@ -175,4 +175,72 @@ describe("Bilingual VI/EN Parity, Disclaimers & Safe DOM Rendering", () => {
     assert.equal(alerts.length, 1);
     assert.match(alerts[0].textContent, /DRIFT ALERT/i);
   });
+
+  it("renders canonical URIs, truncation warnings, and HS/FTA tariff rates & landed-cost breakdown", () => {
+    const doc = createMockDocument();
+
+    // Canonical URIs + truncation warning
+    const citBox = doc.createElement("div");
+    sidebar.renderCitationResults(
+      doc,
+      citBox,
+      {
+        ok: true,
+        truncated: true,
+        entities: { citations: [], canonicalUris: ["vn/nd/2020/123-nd-cp"] },
+      },
+      "en"
+    );
+    assert.ok(citBox.textContent.includes("vn/nd/2020/123-nd-cp"));
+    assert.match(citBox.textContent, /INCOMPLETE/i);
+
+    // Truncated Playbook INCOMPLETE must show truncation warning, never "No playbook redline triggers"
+    const pbBox = doc.createElement("div");
+    sidebar.renderPlaybookCards(
+      doc,
+      pbBox,
+      {
+        playbookName: "Test Playbook",
+        truncated: true,
+        summary: { overallRisk: "INCOMPLETE", matchedCount: 0, totalRulesEvaluated: 7 },
+        findings: [],
+      },
+      "en"
+    );
+    assert.match(pbBox.textContent, /INCOMPLETE/i);
+    assert.ok(!pbBox.textContent.includes("No playbook redline triggers"));
+
+    // HS detail & calculate rendering
+    const hsBox = doc.createElement("div");
+    sidebar.renderHsResults(doc, hsBox, {
+      ok: true,
+      mode: "detail",
+      detail: {
+        code: "09012110",
+        code_formatted: "0901.21.10",
+        description_vi: "Cà phê rang",
+        mfn_rate_pct: 15,
+        best_fta_regime: "EVFTA",
+        best_fta_rate_pct: 0,
+        rates: [{ regime: "EVFTA", rate_pct: 0, co_form: "EUR.1", valid_range: ["2026-01-01", "2026-12-31"] }],
+      },
+    });
+    assert.match(hsBox.textContent, /EVFTA: 0% \(C\/O: EUR\.1\)/);
+
+    sidebar.renderHsResults(doc, hsBox, {
+      ok: true,
+      mode: "calculate",
+      calculation: {
+        code_formatted: "0901.21.10",
+        regime: "EVFTA",
+        cif_value_vnd: 255000000,
+        import_duty_vnd: 0,
+        sct_vnd: 0,
+        vat_vnd: 25500000,
+        total_tax_vnd: 25500000,
+        landed_cost_vnd: 280500000,
+      },
+    });
+    assert.match(hsBox.textContent, /Landed Cost \(VND\): 280500000/);
+  });
 });

@@ -464,6 +464,16 @@ const VN_CORPORATE_DOCS_PLAYBOOK = {
           'mức phạt 15%',
           'mức phạt 20%',
         ],
+        numeric_percent_above: {
+          threshold: 8,
+          context_phrases: [
+            'phạt vi phạm',
+            'mức phạt',
+            'tiền phạt',
+            'penalty',
+            'liquidated damages',
+          ],
+        },
         unless_any_phrases: [
           'không quá 8%',
           'tối đa 8%',
@@ -559,7 +569,8 @@ function matchPlaybookPhrase_(prepared, phrase) {
  * @return {Array<{ raw: string, normalized: string, folded: string }>}
  */
 function splitPlaybookClauses_(text) {
-  const rawChunks = String(text || '').split(/(?:\r?\n)+|[;!?]+|(?<!\d)\.(?!\d)/);
+  // Split on newlines, ; ! ?, and periods EXCEPT decimal/thousands periods between two digits (e.g. 1.000, 8.5)
+  const rawChunks = String(text || '').split(/(?:\r?\n)+|[;!?]+|(?<!\d)\.(?!\d)|(?<=\d)\.(?!\d)|(?<!\d)\.(?=\d)/);
   const clauses = [];
   for (let i = 0; i < rawChunks.length; i += 1) {
     const trimmed = rawChunks[i].trim();
@@ -574,6 +585,39 @@ function splitPlaybookClauses_(text) {
     });
   }
   return clauses;
+}
+
+/**
+ * Checks whether a clause contains a context phrase and any numeric percentage strictly above threshold.
+ *
+ * @param {{ raw: string, normalized: string, folded: string }} clause
+ * @param {{ threshold: number, context_phrases: string[] }} spec
+ * @return {string[]}
+ */
+function matchNumericPercentAbove_(clause, spec) {
+  if (!spec || typeof spec.threshold !== 'number' || !Array.isArray(spec.context_phrases)) {
+    return [];
+  }
+  let hasContext = false;
+  for (let i = 0; i < spec.context_phrases.length; i += 1) {
+    if (matchPlaybookPhrase_(clause, spec.context_phrases[i])) {
+      hasContext = true;
+      break;
+    }
+  }
+  if (!hasContext) {
+    return [];
+  }
+  const hits = [];
+  const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|phần\s+trăm|percent)/gi;
+  let m;
+  while ((m = pctRe.exec(clause.raw)) !== null) {
+    const val = Number(m[1].replace(',', '.'));
+    if (Number.isFinite(val) && val > spec.threshold) {
+      hits.push(m[0].trim());
+    }
+  }
+  return hits;
 }
 
 /**
@@ -681,8 +725,8 @@ function evaluateDocsPlaybook(text, options) {
   }
 
   const rawText = typeof text === 'string' ? text : '';
-  const truncated = rawText.length > MAX_PLAYBOOK_TEXT_LENGTH;
-  const boundedText = truncated ? rawText.slice(0, MAX_PLAYBOOK_TEXT_LENGTH) : rawText;
+  const truncated = rawText.length > MAX_PLAYBOOK_TEXT_LENGTH || opts.inputTruncated === true;
+  const boundedText = rawText.length > MAX_PLAYBOOK_TEXT_LENGTH ? rawText.slice(0, MAX_PLAYBOOK_TEXT_LENGTH) : rawText;
 
   const categoryFilter =
     Array.isArray(opts.categories) && opts.categories.length > 0 ? opts.categories : null;
@@ -700,6 +744,7 @@ function evaluateDocsPlaybook(text, options) {
     const rule = activeRules[i];
     const anyPhrases = rule.match.any_phrases || [];
     const unlessPhrases = rule.match.unless_any_phrases || [];
+    const numericSpec = rule.match.numeric_percent_above || null;
 
     const triggeringClauses = [];
     for (let c = 0; c < clauses.length; c += 1) {
@@ -710,8 +755,20 @@ function evaluateDocsPlaybook(text, options) {
           matched.push(anyPhrases[p]);
         }
       }
+      let hasNumericHit = false;
+      if (numericSpec) {
+        const numHits = matchNumericPercentAbove_(clause, numericSpec);
+        if (numHits.length > 0) {
+          hasNumericHit = true;
+          for (let nh = 0; nh < numHits.length; nh += 1) {
+            if (matched.indexOf(numHits[nh]) === -1) {
+              matched.push(numHits[nh]);
+            }
+          }
+        }
+      }
       if (matched.length > 0) {
-        triggeringClauses.push({ idx: c, phrases: matched });
+        triggeringClauses.push({ idx: c, phrases: matched, hasNumericHit: hasNumericHit });
       }
     }
 
@@ -767,11 +824,13 @@ function evaluateDocsPlaybook(text, options) {
       const trig = triggeringClauses[t];
       const clause = clauses[trig.idx];
       let guarded = false;
-      for (let u = 0; u < unlessPhrases.length; u += 1) {
-        if (matchPlaybookPhrase_(clause, unlessPhrases[u])) {
-          guarded = true;
-          if (foundSafeguards.indexOf(unlessPhrases[u]) === -1) {
-            foundSafeguards.push(unlessPhrases[u]);
+      if (!trig.hasNumericHit) {
+        for (let u = 0; u < unlessPhrases.length; u += 1) {
+          if (matchPlaybookPhrase_(clause, unlessPhrases[u])) {
+            guarded = true;
+            if (foundSafeguards.indexOf(unlessPhrases[u]) === -1) {
+              foundSafeguards.push(unlessPhrases[u]);
+            }
           }
         }
       }

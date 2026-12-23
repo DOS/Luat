@@ -103,8 +103,16 @@ function onOpen(_e) {
   DocumentApp.getUi()
     .createAddonMenu()
     .addItem('Mở trợ lý Pháp luật DOS.AI', 'showDosLawSidebar')
-    .addItem('Kiểm tra kết nối API', 'testDosLawConnection')
+    .addItem('Kiểm tra kết nối API', 'testDosLawConnectionMenu')
     .addToUi();
+}
+
+/**
+ * Menu wrapper that displays API connectivity status in a Google Docs UI alert dialog.
+ */
+function testDosLawConnectionMenu() {
+  const res = testDosLawConnection();
+  DocumentApp.getUi().alert(res.message);
 }
 
 /**
@@ -339,13 +347,14 @@ function scanSelectedContract(inputText, options) {
   const opts = options && typeof options === 'object' ? options : {};
   const locale = opts.lang === 'en' ? 'en' : 'vi';
   const raw = typeof inputText === 'string' ? inputText : '';
-  const truncated = raw.length > MAX_SCAN_TEXT_LENGTH;
-  const bounded = truncated ? raw.slice(0, MAX_SCAN_TEXT_LENGTH) : raw;
+  const truncated = raw.length > MAX_SCAN_TEXT_LENGTH || opts.inputTruncated === true;
+  const bounded = raw.length > MAX_SCAN_TEXT_LENGTH ? raw.slice(0, MAX_SCAN_TEXT_LENGTH) : raw;
 
   const entities = extractContractEntities_(bounded);
   const playbook = evaluateDocsPlaybook(bounded, {
     lang: locale,
     categories: opts.categories,
+    inputTruncated: truncated,
   });
 
   return {
@@ -428,24 +437,88 @@ function verifyLegalCitation(params) {
       ? data.evidence_pack.evidence
       : [];
   const partitioned = partitionOperativeAndVbhn_(evidence);
-  const isVbhn = isConsolidatedVbhn_(citedDocNumber) || partitioned.consolidatedVbhn.length > 0;
+  const isVbhn = isConsolidatedVbhn_(citedDocNumber);
+  const packWarnings =
+    data.evidence_pack && Array.isArray(data.evidence_pack.warnings)
+      ? data.evidence_pack.warnings
+      : [];
+  const topWarnings = Array.isArray(data.warnings) ? data.warnings : [];
+  const warnings = packWarnings.concat(topWarnings);
+  const classification = classifyCitationResult_(data, isVbhn);
 
   return {
     ok: true,
     verdict: String(data.verdict || 'not_found'),
+    citation_exists: data.citation_exists === true,
+    effective_on_date: data.effective_on_date !== undefined ? data.effective_on_date : null,
+    classification: classification,
     is_vbhn: isVbhn,
     vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : '',
     operative_evidence: partitioned.operative,
     vbhn_evidence: partitioned.consolidatedVbhn,
-    warnings: Array.isArray(data.warnings) ? data.warnings : [],
+    warnings: warnings,
     raw: data,
     disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
   };
 }
 
 /**
+ * Fail-closed citation classifier mirroring `examples/word-addin/src/core.mjs`.
+ *
+ * @param {Object} payload
+ * @param {boolean} isVbhn
+ * @return {{ severity: 'ok' | 'warn' | 'danger', label: string }}
+ */
+function classifyCitationResult_(payload, isVbhn) {
+  if (!payload || typeof payload !== 'object') {
+    return { severity: 'danger', label: 'INVALID' };
+  }
+  const verdict = typeof payload.verdict === 'string' ? payload.verdict.trim().toLowerCase() : '';
+  const confidence =
+    payload.evidence_pack && typeof payload.evidence_pack.confidence === 'string'
+      ? payload.evidence_pack.confidence.trim().toLowerCase()
+      : '';
+
+  if (payload.citation_exists !== true) {
+    return { severity: 'danger', label: 'NOT FOUND' };
+  }
+  if (payload.effective_on_date === false) {
+    return {
+      severity: 'danger',
+      label: verdict === 'expired' ? 'EXPIRED' : 'NOT EFFECTIVE ON DATE',
+    };
+  }
+  if (confidence === 'insufficient_evidence') {
+    return { severity: 'danger', label: 'INSUFFICIENT EVIDENCE' };
+  }
+  if (verdict === 'supported' && payload.effective_on_date === true) {
+    if (isVbhn === true) {
+      return { severity: 'warn', label: 'VBHN REFERENCE ONLY' };
+    }
+    return { severity: 'ok', label: 'VERIFIED' };
+  }
+  if (verdict === 'supported' && payload.effective_on_date === null) {
+    return { severity: 'warn', label: 'UNVERIFIED DATE' };
+  }
+  if (verdict === 'partially_supported') {
+    return { severity: 'warn', label: 'PARTIALLY SUPPORTED' };
+  }
+  return {
+    severity: 'danger',
+    label: (verdict || 'UNVERIFIED').toUpperCase(),
+  };
+}
+
+function formatVietnamTodayIsoDate_() {
+  if (typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function') {
+    return Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
+  }
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+}
+
+/**
  * Checks point-in-time effectiveness of a canonical ELI/AKN URI via
- * POST https://api.dos.ai/v1/law/effectiveness.
+ * POST https://api.dos.ai/v1/law/effectiveness (`doc_uri_or_node_uri`, `as_of_date`).
  *
  * @param {string} canonicalUri
  * @param {string=} asOfDate
@@ -466,18 +539,22 @@ function checkEffectiveness(canonicalUri, asOfDate, lang) {
     };
   }
 
-  const payload = { uri: cleanUri };
-  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
-    const cleanDate = String(asOfDate).trim();
-    if (!isValidIsoDate_(cleanDate)) {
-      return {
-        ok: false,
-        message: 'Ngày as_of_date không hợp lệ (cần định dạng YYYY-MM-DD).',
-        disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
-      };
-    }
-    payload.as_of_date = cleanDate;
+  const resolvedDate =
+    asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== ''
+      ? String(asOfDate).trim()
+      : formatVietnamTodayIsoDate_();
+  if (!isValidIsoDate_(resolvedDate)) {
+    return {
+      ok: false,
+      message: 'Ngày as_of_date không hợp lệ (cần định dạng YYYY-MM-DD).',
+      disclaimer: DOCS_LEGAL_DISCLAIMERS[locale],
+    };
   }
+
+  const payload = {
+    doc_uri_or_node_uri: cleanUri,
+    as_of_date: resolvedDate,
+  };
 
   const apiResult = callDosLawApi_('POST', '/effectiveness', payload);
   if (!apiResult.ok) {
@@ -489,11 +566,14 @@ function checkEffectiveness(canonicalUri, asOfDate, lang) {
   }
 
   const data = apiResult.data || {};
+  const effStatus = String(data.effectiveness_status || 'unknown');
   const isVbhn = isConsolidatedVbhn_(cleanUri) || isConsolidatedVbhn_(data.doc_number || '');
   return {
     ok: true,
     uri: cleanUri,
-    status: String(data.status || 'unknown'),
+    as_of_date: resolvedDate,
+    effectiveness_status: effStatus,
+    status: effStatus,
     is_vbhn: isVbhn,
     vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : '',
     data: data,

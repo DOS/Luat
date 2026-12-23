@@ -209,6 +209,18 @@
     <div class="row">
       <button type="button" class="primary" id="btn-hs-lookup">Tra cứu HS / FTA</button>
     </div>
+    <label for="input-hs-cif" id="lbl-hs-cif">Ước tính giá vốn (CIF, tùy chọn)</label>
+    <input type="number" id="input-hs-cif" min="0" step="any" placeholder="VD: 10000">
+    <div class="row">
+      <select id="select-hs-currency">
+        <option value="VND">VND</option>
+        <option value="USD">USD</option>
+      </select>
+      <input type="number" id="input-hs-fx" min="0" step="any" placeholder="Tỷ giá VND/USD (vd: 25500)">
+    </div>
+    <div class="row">
+      <button type="button" id="btn-hs-calc">Tính thuế &amp; Giá vốn (CIF)</button>
+    </div>
     <div id="results-hs"></div>
   </section>
 
@@ -253,15 +265,18 @@
           btnRunPlaybook: 'Chạy Playbook (Offline)',
           btnInsertNote: 'Chèn ghi chú Docs',
           btnHsLookup: 'Tra cứu HS / FTA',
+          btnHsCalc: 'Tính thuế & Giá vốn (CIF)',
           btnTthcLookup: 'Tra cứu TTHC',
           lblClause: 'Đoạn hợp đồng / Trích dẫn pháp lý',
           lblPbText: 'Nội dung hợp đồng cần rà soát Playbook',
           lblHsQuery: 'Mã HS (2/4/6/8 số) hoặc từ khóa hàng hóa',
           lblHsRegime: 'Biểu thuế / FTA',
+          lblHsCif: 'Ước tính giá vốn (CIF, tùy chọn)',
           lblTthcQuery: 'Mã TTHC DVCQG (vd: 1.000123) hoặc từ khóa',
           lblTthcLevel: 'Cấp thực hiện',
           vbhnWarning: 'Cảnh báo VBHN (Văn bản hợp nhất): Chỉ là tài liệu biên tập tham khảo, KHÔNG thay thế văn bản QPPL gốc.',
           driftAlert: 'CẢNH BÁO BIẾN ĐỘNG CĂN CỨ PHÁP LÝ (DRIFT): Cần đối chiếu văn bản gốc trước khi nộp hồ sơ.',
+          truncatedWarning: 'Cảnh báo: Văn bản vượt quá 20.000 ký tự nên đã bị cắt ngắn; kết quả CHƯA ĐẦY ĐỦ (INCOMPLETE). Hãy chia nhỏ tài liệu để rà soát phần còn lại.',
           openDvcqg: 'Mở trên Cổng DVCQG chính thức',
           legalDisclaimer: 'Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.',
           loading: 'Đang xử lý...',
@@ -282,15 +297,18 @@
           btnRunPlaybook: 'Run Playbook (Offline)',
           btnInsertNote: 'Insert Docs Note',
           btnHsLookup: 'Lookup HS / FTA',
+          btnHsCalc: 'Calculate Duty & Landed Cost',
           btnTthcLookup: 'Lookup TTHC',
           lblClause: 'Contract Clause / Legal Citation',
           lblPbText: 'Contract Text for Playbook Screening',
           lblHsQuery: 'HS Code (2/4/6/8 digits) or Product Keyword',
           lblHsRegime: 'Tariff Regime / FTA',
+          lblHsCif: 'Landed Cost Estimate (CIF, optional)',
           lblTthcQuery: 'DVCQG Procedure Code (e.g. 1.000123) or Keyword',
           lblTthcLevel: 'Administrative Level',
           vbhnWarning: 'VBHN (Consolidated Text) Warning: Editorial reference only; does NOT replace operative primary statutes.',
           driftAlert: 'LEGAL-BASIS DRIFT ALERT: Verify underlying primary statutes before filing.',
+          truncatedWarning: 'Warning: Input exceeded 20,000 characters and was truncated; review is INCOMPLETE. Split long documents to check remaining clauses.',
           openDvcqg: 'Open on Official DVCQG Portal',
           legalDisclaimer: 'Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.',
           loading: 'Processing...',
@@ -301,6 +319,8 @@
       var state = {
         lang: 'vi',
         lastPlaybookEval: null,
+        selectionTruncatedCitations: false,
+        selectionTruncatedPlaybook: false,
       };
 
       function clearElement(el) {
@@ -356,9 +376,17 @@
         );
         container.appendChild(summaryCard);
 
+        if (evaluation.truncated) {
+          var truncBanner = createTextNodeEl(doc, 'div', t.truncatedWarning, 'alert alert-warn');
+          truncBanner.setAttribute('role', 'alert');
+          container.appendChild(truncBanner);
+        }
+
         var findings = Array.isArray(evaluation.findings) ? evaluation.findings : [];
         if (findings.length === 0) {
-          container.appendChild(createTextNodeEl(doc, 'div', t.noFindings, 'card'));
+          if (!evaluation.truncated) {
+            container.appendChild(createTextNodeEl(doc, 'div', t.noFindings, 'card'));
+          }
           return;
         }
 
@@ -421,12 +449,91 @@
         }
       }
 
+      function renderHsResults(doc, container, res) {
+        clearElement(container);
+        if (!res || !res.ok) {
+          container.appendChild(createTextNodeEl(doc, 'div', (res && res.message) || 'Error', 'alert alert-danger'));
+          return;
+        }
+        if (res.mode === 'calculate' && res.calculation) {
+          var calc = res.calculation;
+          var calcCard = doc.createElement('div');
+          calcCard.setAttribute('class', 'card');
+          calcCard.appendChild(
+            createTextNodeEl(
+              doc,
+              'strong',
+              'HS ' + String(calc.code_formatted || calc.hs_code || '') + ' (' + String(calc.regime || 'MFN') + ')'
+            )
+          );
+          var ul = doc.createElement('ul');
+          ul.appendChild(createTextNodeEl(doc, 'li', 'CIF (VND): ' + String(calc.cif_value_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Import Duty (VND): ' + String(calc.import_duty_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'SCT (VND): ' + String(calc.sct_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'VAT (VND): ' + String(calc.vat_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Total Tax (VND): ' + String(calc.total_tax_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Landed Cost (VND): ' + String(calc.landed_cost_vnd)));
+          calcCard.appendChild(ul);
+          container.appendChild(calcCard);
+          return;
+        }
+        if (res.mode === 'detail' && res.detail) {
+          var d = res.detail;
+          var card = doc.createElement('div');
+          card.setAttribute('class', 'card');
+          card.appendChild(createTextNodeEl(doc, 'strong', (d.code_formatted || d.code) + ' — ' + (d.description_vi || '')));
+          var mfnText = d.mfn_rate_text || (d.mfn_rate_pct !== null && d.mfn_rate_pct !== undefined ? String(d.mfn_rate_pct) + '%' : 'N/A');
+          var ftaSummary = d.best_fta_regime
+            ? String(d.best_fta_regime) + ' ' + String(d.best_fta_rate_text || (d.best_fta_rate_pct !== undefined ? d.best_fta_rate_pct + '%' : ''))
+            : 'N/A';
+          card.appendChild(createTextNodeEl(doc, 'div', 'MFN: ' + mfnText + ' | Best FTA: ' + ftaSummary, 'muted'));
+          var rates = Array.isArray(d.rates) ? d.rates : [];
+          if (rates.length > 0) {
+            var rateList = doc.createElement('ul');
+            for (var r = 0; r < rates.length; r += 1) {
+              var rt = rates[r] || {};
+              var rateVal = rt.rate_text || (rt.rate_pct !== null && rt.rate_pct !== undefined ? String(rt.rate_pct) + '%' : 'N/A');
+              var coTxt = rt.co_form ? ' (C/O: ' + String(rt.co_form) + ')' : '';
+              var rangeTxt = Array.isArray(rt.valid_range) && rt.valid_range.length === 2
+                ? ' [' + (rt.valid_range[0] || '...') + ' -> ' + (rt.valid_range[1] || 'now') + ']'
+                : '';
+              rateList.appendChild(createTextNodeEl(doc, 'li', String(rt.regime || '') + ': ' + rateVal + coTxt + rangeTxt));
+            }
+            card.appendChild(rateList);
+          }
+          container.appendChild(card);
+          return;
+        }
+        var items = Array.isArray(res.items) ? res.items : [];
+        if (items.length === 0) {
+          container.appendChild(createTextNodeEl(doc, 'div', '0 results', 'card'));
+          return;
+        }
+        for (var idx = 0; idx < items.length; idx += 1) {
+          var it = items[idx] || {};
+          var c = doc.createElement('div');
+          c.setAttribute('class', 'card');
+          c.appendChild(createTextNodeEl(doc, 'strong', (it.code_formatted || it.code || '') + ' — ' + (it.description_vi || '')));
+          var itemMfn = it.mfn_rate_text || (it.mfn_rate_pct !== null && it.mfn_rate_pct !== undefined ? String(it.mfn_rate_pct) + '%' : 'N/A');
+          var itemFta = it.best_fta_regime
+            ? ' | Best FTA: ' + String(it.best_fta_regime) + ' ' + String(it.best_fta_rate_text || (it.best_fta_rate_pct !== undefined ? it.best_fta_rate_pct + '%' : ''))
+            : '';
+          c.appendChild(createTextNodeEl(doc, 'div', 'MFN: ' + itemMfn + itemFta, 'muted'));
+          container.appendChild(c);
+        }
+      }
+
       function renderCitationResults(doc, container, scanResult, lang) {
         clearElement(container);
         var t = I18N[lang === 'en' ? 'en' : 'vi'];
         if (!scanResult || !scanResult.ok) {
           container.appendChild(createTextNodeEl(doc, 'div', (scanResult && scanResult.message) || 'Error', 'alert alert-danger'));
           return;
+        }
+        if (scanResult.truncated) {
+          var truncBanner = createTextNodeEl(doc, 'div', t.truncatedWarning, 'alert alert-warn');
+          truncBanner.setAttribute('role', 'alert');
+          container.appendChild(truncBanner);
         }
         var citations = (scanResult.entities && scanResult.entities.citations) || [];
         var uris = (scanResult.entities && scanResult.entities.canonicalUris) || [];
@@ -448,10 +555,27 @@
           card.appendChild(statusEl);
           container.appendChild(card);
           if (typeof google !== 'undefined' && google.script && google.script.run) {
-            (function (targetStatus, citItem) {
+            (function (targetCard, targetStatus, citItem) {
               google.script.run
                 .withSuccessHandler(function (res) {
-                  targetStatus.textContent = res && res.ok ? 'Verdict: ' + res.verdict : (res && res.message) || 'Failed';
+                  if (!res || !res.ok) {
+                    targetStatus.textContent = (res && res.message) || 'Failed';
+                    return;
+                  }
+                  var cls = res.classification || { severity: 'danger', label: String(res.verdict || 'UNVERIFIED').toUpperCase() };
+                  var badgeCls =
+                    cls.severity === 'ok' ? 'badge badge-low' : cls.severity === 'warn' ? 'badge badge-medium' : 'badge badge-high';
+                  clearElement(targetStatus);
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', cls.label, badgeCls));
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', 'verdict: ' + String(res.verdict || '')));
+                  if (res.vbhn_warning && !citItem.isVbhn) {
+                    var vw = createTextNodeEl(doc, 'div', res.vbhn_warning, 'alert alert-warn');
+                    vw.setAttribute('role', 'alert');
+                    targetCard.appendChild(vw);
+                  }
+                  if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+                    targetCard.appendChild(createTextNodeEl(doc, 'div', res.warnings.join(' | '), 'alert alert-warn'));
+                  }
                 })
                 .withFailureHandler(function (err) {
                   targetStatus.textContent = String(err && err.message ? err.message : err);
@@ -462,7 +586,41 @@
                   citedArticle: citItem.citedArticle,
                   lang: lang,
                 });
-            })(statusEl, cit);
+            })(card, statusEl, cit);
+          }
+        }
+        for (var u = 0; u < uris.length; u += 1) {
+          var uri = uris[u];
+          var uriCard = doc.createElement('div');
+          uriCard.setAttribute('class', 'card');
+          uriCard.appendChild(createTextNodeEl(doc, 'strong', uri));
+          var uriStatus = createTextNodeEl(doc, 'div', t.loading, 'muted');
+          uriCard.appendChild(uriStatus);
+          container.appendChild(uriCard);
+          if (typeof google !== 'undefined' && google.script && google.script.run) {
+            (function (targetCard, targetStatus, targetUri) {
+              google.script.run
+                .withSuccessHandler(function (res) {
+                  if (!res || !res.ok) {
+                    targetStatus.textContent = (res && res.message) || 'Failed';
+                    return;
+                  }
+                  var st = String(res.effectiveness_status || res.status || 'unknown');
+                  var bClass = st === 'effective' || st === 'valid' ? 'badge badge-low' : st === 'amended' ? 'badge badge-medium' : 'badge badge-high';
+                  clearElement(targetStatus);
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', st.toUpperCase(), bClass));
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', 'as_of: ' + String(res.as_of_date || '')));
+                  if (res.vbhn_warning) {
+                    var vw = createTextNodeEl(doc, 'div', res.vbhn_warning, 'alert alert-warn');
+                    vw.setAttribute('role', 'alert');
+                    targetCard.appendChild(vw);
+                  }
+                })
+                .withFailureHandler(function (err) {
+                  targetStatus.textContent = String(err && err.message ? err.message : err);
+                })
+                .checkEffectiveness(targetUri, '', lang);
+            })(uriCard, uriStatus, uri);
           }
         }
       }
@@ -484,14 +642,24 @@
         document.getElementById('btn-run-playbook').textContent = t.btnRunPlaybook;
         document.getElementById('btn-insert-note').textContent = t.btnInsertNote;
         document.getElementById('btn-hs-lookup').textContent = t.btnHsLookup;
+        document.getElementById('btn-hs-calc').textContent = t.btnHsCalc;
         document.getElementById('btn-tthc-lookup').textContent = t.btnTthcLookup;
         document.getElementById('lbl-clause').textContent = t.lblClause;
         document.getElementById('lbl-pb-text').textContent = t.lblPbText;
         document.getElementById('lbl-hs-query').textContent = t.lblHsQuery;
         document.getElementById('lbl-hs-regime').textContent = t.lblHsRegime;
+        document.getElementById('lbl-hs-cif').textContent = t.lblHsCif;
         document.getElementById('lbl-tthc-query').textContent = t.lblTthcQuery;
         document.getElementById('lbl-tthc-level').textContent = t.lblTthcLevel;
         document.getElementById('footer-disclaimer').textContent = t.legalDisclaimer;
+      }
+
+      function showPanelError(containerId, err) {
+        var el = document.getElementById(containerId);
+        if (!el) return;
+        clearElement(el);
+        var msg = err && err.message ? err.message : String(err || 'Error');
+        el.appendChild(createTextNodeEl(document, 'div', msg, 'alert alert-danger'));
       }
 
       function initUi() {
@@ -525,8 +693,11 @@
           var keyVal = document.getElementById('input-api-key').value;
           google.script.run
             .withSuccessHandler(function (res) {
-              document.getElementById('key-status').textContent = res.message;
+              document.getElementById('key-status').textContent = (res && res.message) || '';
               document.getElementById('input-api-key').value = '';
+            })
+            .withFailureHandler(function (err) {
+              document.getElementById('key-status').textContent = String(err && err.message ? err.message : err);
             })
             .saveUserApiKey(keyVal);
         });
@@ -534,26 +705,47 @@
         document.getElementById('btn-clear-key').addEventListener('click', function () {
           google.script.run
             .withSuccessHandler(function (res) {
-              document.getElementById('key-status').textContent = res.message;
+              document.getElementById('key-status').textContent = (res && res.message) || '';
+            })
+            .withFailureHandler(function (err) {
+              document.getElementById('key-status').textContent = String(err && err.message ? err.message : err);
             })
             .clearUserApiKey();
         });
 
-        function readSelectionInto(textareaId) {
+        document.getElementById('input-clause').addEventListener('input', function () {
+          state.selectionTruncatedCitations = false;
+        });
+        document.getElementById('input-pb-text').addEventListener('input', function () {
+          state.selectionTruncatedPlaybook = false;
+        });
+
+        function readSelectionInto(textareaId, resultsId, truncKey) {
           google.script.run
             .withSuccessHandler(function (res) {
               if (res && res.ok) {
                 document.getElementById(textareaId).value = res.text;
+                state[truncKey] = res.truncated === true;
+                if (res.truncated) {
+                  var c = document.getElementById(resultsId);
+                  clearElement(c);
+                  c.appendChild(createTextNodeEl(document, 'div', I18N[state.lang].truncatedWarning, 'alert alert-warn'));
+                }
+              } else {
+                showPanelError(resultsId, (res && res.message) || 'No selection found.');
               }
+            })
+            .withFailureHandler(function (err) {
+              showPanelError(resultsId, err);
             })
             .getSelectedDocumentText();
         }
 
         document.getElementById('btn-read-doc').addEventListener('click', function () {
-          readSelectionInto('input-clause');
+          readSelectionInto('input-clause', 'results-citations', 'selectionTruncatedCitations');
         });
         document.getElementById('btn-pb-read-doc').addEventListener('click', function () {
-          readSelectionInto('input-pb-text');
+          readSelectionInto('input-pb-text', 'results-playbook', 'selectionTruncatedPlaybook');
         });
 
         document.getElementById('btn-scan-citations').addEventListener('click', function () {
@@ -562,7 +754,13 @@
             .withSuccessHandler(function (res) {
               renderCitationResults(document, document.getElementById('results-citations'), res, state.lang);
             })
-            .scanSelectedContract(text, { lang: state.lang });
+            .withFailureHandler(function (err) {
+              showPanelError('results-citations', err);
+            })
+            .scanSelectedContract(text, {
+              lang: state.lang,
+              inputTruncated: state.selectionTruncatedCitations,
+            });
         });
 
         document.getElementById('btn-run-playbook').addEventListener('click', function () {
@@ -573,14 +771,32 @@
               document.getElementById('btn-insert-note').disabled = false;
               renderPlaybookCards(document, document.getElementById('results-playbook'), res, state.lang);
             })
-            .runPlaybookAudit(text, { lang: state.lang });
+            .withFailureHandler(function (err) {
+              showPanelError('results-playbook', err);
+            })
+            .runPlaybookAudit(text, {
+              lang: state.lang,
+              inputTruncated: state.selectionTruncatedPlaybook,
+            });
         });
 
         document.getElementById('btn-insert-note').addEventListener('click', function () {
           if (!state.lastPlaybookEval) return;
           google.script.run
             .withSuccessHandler(function (noteText) {
-              google.script.run.insertReviewNoteIntoDoc(noteText, state.lang);
+              google.script.run
+                .withSuccessHandler(function (res) {
+                  var container = document.getElementById('results-playbook');
+                  var cls = res && res.ok ? 'alert alert-ok' : 'alert alert-danger';
+                  container.appendChild(createTextNodeEl(document, 'div', (res && res.message) || '', cls));
+                })
+                .withFailureHandler(function (err) {
+                  showPanelError('results-playbook', err);
+                })
+                .insertReviewNoteIntoDoc(noteText, state.lang);
+            })
+            .withFailureHandler(function (err) {
+              showPanelError('results-playbook', err);
             })
             .formatPlaybookReviewNote(state.lastPlaybookEval, state.lang);
         });
@@ -594,28 +810,36 @@
             : { mode: 'search', query: q, regime: regime, lang: state.lang };
           google.script.run
             .withSuccessHandler(function (res) {
-              var container = document.getElementById('results-hs');
-              clearElement(container);
-              if (!res || !res.ok) {
-                container.appendChild(createTextNodeEl(document, 'div', (res && res.message) || 'Error', 'alert alert-danger'));
-                return;
-              }
-              if (res.mode === 'detail' && res.detail) {
-                var card = document.createElement('div');
-                card.setAttribute('class', 'card');
-                card.appendChild(createTextNodeEl(document, 'strong', (res.detail.code_formatted || res.detail.code) + ' — ' + (res.detail.description_vi || '')));
-                container.appendChild(card);
-              } else {
-                var items = Array.isArray(res.items) ? res.items : [];
-                for (var idx = 0; idx < items.length; idx += 1) {
-                  var c = document.createElement('div');
-                  c.setAttribute('class', 'card');
-                  c.appendChild(createTextNodeEl(document, 'strong', (items[idx].code_formatted || items[idx].code || '') + ' — ' + (items[idx].description_vi || '')));
-                  container.appendChild(c);
-                }
-              }
+              renderHsResults(document, document.getElementById('results-hs'), res);
+            })
+            .withFailureHandler(function (err) {
+              showPanelError('results-hs', err);
             })
             .lookupHsTariff(req);
+        });
+
+        document.getElementById('btn-hs-calc').addEventListener('click', function () {
+          var q = document.getElementById('input-hs-query').value.trim();
+          var regime = document.getElementById('select-hs-regime').value;
+          var cif = document.getElementById('input-hs-cif').value;
+          var currency = document.getElementById('select-hs-currency').value;
+          var fx = document.getElementById('input-hs-fx').value;
+          google.script.run
+            .withSuccessHandler(function (res) {
+              renderHsResults(document, document.getElementById('results-hs'), res);
+            })
+            .withFailureHandler(function (err) {
+              showPanelError('results-hs', err);
+            })
+            .lookupHsTariff({
+              mode: 'calculate',
+              hsCode: q,
+              regime: regime,
+              cifValue: cif ? Number(cif) : 0,
+              currency: currency,
+              exchangeRateVnd: fx ? Number(fx) : undefined,
+              lang: state.lang,
+            });
         });
 
         document.getElementById('btn-tthc-lookup').addEventListener('click', function () {
@@ -629,6 +853,9 @@
             .withSuccessHandler(function (res) {
               renderTthcCards(document, document.getElementById('results-tthc'), res, state.lang);
             })
+            .withFailureHandler(function (err) {
+              showPanelError('results-tthc', err);
+            })
             .lookupTthcProcedures(req);
         });
 
@@ -640,6 +867,7 @@
           I18N: I18N,
           createSafeDvcqgLink: createSafeDvcqgLink,
           renderPlaybookCards: renderPlaybookCards,
+          renderHsResults: renderHsResults,
           renderTthcCards: renderTthcCards,
           renderCitationResults: renderCitationResults,
         };
