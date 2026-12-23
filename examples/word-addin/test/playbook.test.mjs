@@ -1967,6 +1967,66 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     evaluatePlaybook(multiClauseInput, presetPlaybook, { lang: "en" });
     const tMultiMs = performance.now() - tMultiStart;
     assert.ok(tMultiMs < 500, `Expected <500ms for 500 short clauses, got ${tMultiMs.toFixed(1)}ms`);
+    // Waiving or excluding Vietnamese courts (`waive the jurisdiction of the courts of Vietnam`, `shall not be submitted to the courts of Vietnam`) MUST still flag foreign-court risk
+    for (const vnCourtRejected of [
+      "The parties submit to the courts of Singapore and waive the jurisdiction of the courts of Vietnam.",
+      "Disputes shall not be submitted to the courts of Vietnam but to the courts of Singapore.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(vnCourtRejected, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "gov-law-foreign-mandatory-vn-override"),
+        `Expected foreign-court trigger when VN courts are waived/excluded: ${vnCourtRejected}`
+      );
+    }
+    // `unless otherwise agreed, provided that Provider may increase fees on 30 days' notice` MUST still flag auto-renewal
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement will automatically renew for successive terms unless otherwise agreed, provided that Provider may increase fees on 30 days' notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    // Appositive penalty label after comma (`20% ..., as a penalty`, `20% ..., coi như tiền phạt`) MUST flag >8% penalty
+    for (const appositivePenalty of [
+      "Vendor shall pay Customer 20% of the contract value, as a penalty for late delivery.",
+      "Bên B phải trả 20% giá trị hợp đồng, coi như tiền phạt vi phạm.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(appositivePenalty, presetPlaybook, {
+          lang: "en",
+          categories: ["governing_law_arbitration"],
+        }).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected appositive penalty trigger: ${appositivePenalty}`
+      );
+    }
+    // Unrelated `users is unlimited, subject to the limitation of liability` must NOT flag unlimited liability
+    assert.equal(
+      evaluatePlaybook(
+        "The number of authorized users is unlimited, subject to the limitation of liability in Section 9.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-unlimited-liability"),
+      false
+    );
+    // Hyphenated durations (`60-day`, `24-hour`) pass notice/breach safeguards
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews unless either party gives 60-day written notice of non-renewal.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "Processor processes personal data and shall provide 24-hour notice of any personal data breach.",
+        presetPlaybook,
+        { lang: "en", categories: ["pdpa"] }
+      ).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

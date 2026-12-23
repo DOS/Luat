@@ -1804,6 +1804,10 @@ function normalizePlaybookString(value) {
       (m) => parseViWordNumber(foldVietnameseDiacritics(m))
     )
     .replace(
+      /(?<![\p{L}\p{N}])(\d{1,3})-(day|hour|month)(?![\p{L}\p{N}])/giu,
+      (_m, n, unit) => `${n} ${n === "1" ? unit : `${unit}s`}`
+    )
+    .replace(
       /(?<![\p{L}\p{N}])(\d{1,3})\s+(?:calendar|business|working)\s+(days?|hours?|months?)(?![\p{L}\p{N}])/giu,
       "$1 $2"
     )
@@ -2131,6 +2135,9 @@ const PAYMENT_OBLIGATION_NO_BREACH_RE =
 
 const NEW_OBLIGATION_SUB_RE =
   /\b(?:ben\s+(?:mua|ban|[ab]|cung\s+cap|su\s+dung)|buyer|seller|customer|vendor|provider|licensor|licensee|publisher|contractor|company)\s+(?:thanh\s+toan|tra|hoan\s+tra|nhan|huong|pay|pays|shall\s+pay|refund|shall\s+refund|receives?|retains?|earns?|shares?|gets?)\b/i;
+
+const APPOSITIVE_PENALTY_RE =
+  /^(?:as\s+(?:a\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)|by\s+way\s+of\s+(?:a\s+)?(?:penalt(?:y|ies)|liquidated\s+damages)|(?:coi\s+nhu|nhu\s+la|la)\s+(?:tien\s+|muc\s+)?phat)\b/i;
 
 const NEW_ACTION_OBLIGATION_RE =
   /^(?:(?:phai|se|can|shall|must|will)\s+)?(?:hoan\s+thanh|thuc\s+hien|ban\s+giao|cung\s+cap|dat|duy\s+tri|complete|deliver|perform|achieve|maintain|provide|supply)\b/i;
@@ -2627,9 +2634,24 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
   if (
     isSafeguard &&
     !allowExclusionSafeguard &&
-    /\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
+    (/\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
       cleanedSegment
-    )
+    ) ||
+      /\b(?:waives?|tu\s+bo)\b/i.test(cleanedSegment) ||
+      /\b(?:shall|must|may|will)\s+not\s+be\s+[a-z]+\s+to\b/i.test(
+        foldVietnameseDiacritics(
+          haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
+        )
+          .split(/(?:[,;.]|\b(?:and|but|however|va|nhung)\b)/i)
+          .at(-1) ?? ""
+      ) ||
+      /\bkhong\s+(?:duoc\s+)?(?:dua\s+ra|giai\s+quyet\s+tai)\b/i.test(
+        foldVietnameseDiacritics(
+          haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
+        )
+          .split(/(?:[,;.]|\b(?:and|but|however|va|nhung)\b)/i)
+          .at(-1) ?? ""
+      ))
   ) {
     return true;
   }
@@ -2867,6 +2889,7 @@ function scanBoundPercentages(
   let isColonListInClause = false;
   let leadingPeriodActive = false;
   let hadCompliantCapInClause = false;
+  let prevUnboundSub = null;
   for (const rawSub of subClauses) {
     const sub = normalizeWordPercentages(rawSub);
     // Filter out negated penalty terms (e.g. `without penalty`, `no penalty`, `không bị phạt`)
@@ -2896,6 +2919,18 @@ function scanBoundPercentages(
       useDiacritics
     );
     const subFolded = foldVietnameseDiacritics(sub);
+    if (prevUnboundSub !== null && APPOSITIVE_PENALTY_RE.test(subFolded)) {
+      const backScan = scanBoundPercentages(
+        preparePlaybookText(`penalty ${prevUnboundSub}`),
+        contextPhrases,
+        threshold,
+        { inheritedPenalty: true }
+      );
+      above.push(...backScan.above);
+      atOrBelow.push(...backScan.atOrBelow);
+      pendingAccruing.push(...backScan.pendingAccruing);
+      prevUnboundSub = null;
+    }
     if (
       LEADING_PERIOD_RE.test(subFolded) &&
       (penaltySpans.length > 0 || PERIOD_DELAY_CONTEXT_RE.test(subFolded))
@@ -2934,7 +2969,15 @@ function scanBoundPercentages(
       carriedPenalty = false;
       isColonListInClause = false;
     }
-    if (penaltySpans.length === 0 && !carriedPenalty) continue;
+    if (penaltySpans.length === 0 && !carriedPenalty) {
+      prevUnboundSub =
+        nonPenaltySpans.length === 0 &&
+        /\d+(?:[.,]\d+)?\s*(?:%|(?:percent|per\s+cent|phan\s+tram)\b)/i.test(subFolded)
+          ? rawSub
+          : null;
+      continue;
+    }
+    prevUnboundSub = null;
 
     let boundAnyPercentInSub = false;
     let lastBoundPctEnd = -1;
@@ -3395,10 +3438,32 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         return null;
       }
       const hits = [];
+      const hitIndices = [];
       for (const group of rule.match.trigger_clause_all_groups) {
-        const hit = group.find((p) => matchPhraseInPreparedText(scope, p, rulePhraseOpts));
-        if (!hit) return null;
-        hits.push(hit);
+        let matchedPhrase = null;
+        let matchedIdx = -1;
+        for (const p of group) {
+          const idx = findPhraseMatchInPreparedText(scope, p, rulePhraseOpts);
+          if (idx !== -1) {
+            matchedPhrase = p;
+            matchedIdx = idx;
+            break;
+          }
+        }
+        if (matchedPhrase === null) return null;
+        hits.push(matchedPhrase);
+        hitIndices.push(matchedIdx);
+      }
+      // For party-scoped subject-predicate trigger groups (e.g. `liability` ... `is unlimited`),
+      // require the subject noun to precede the predicate with no comma between them so
+      // `authorized users is unlimited, subject to the limitation of liability` cannot false-trigger.
+      if (
+        rule.match.party_scoped_safeguard === true &&
+        hitIndices.length === 2 &&
+        (hitIndices[0] >= hitIndices[1] ||
+          scope.normalized.slice(hitIndices[0], hitIndices[1]).includes(","))
+      ) {
+        return null;
       }
       return hits;
     };
@@ -3585,7 +3650,7 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       // and personal data breach within 30 days`) cannot satisfy the safeguard.
       const rawSubs = clause.raw
         .split(
-          /(?:;|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)(?![\p{L}\p{N}])))/iu
+          /(?:;|,?\s+(?:provided\s+that|but|while|whereas|tuy\s+nhiên|nhưng)\s+|\s+(?:and|và|va)\s+(?!(?:in\s+(?:no|any)\s+event|no\s+later|not\s+(?:later|exceed(?:ing)?|to\s+exceed)|within|không\s+quá|trong\s+vòng)(?![\p{L}\p{N}])))/iu
         )
         .map((s) => s.trim())
         .filter(Boolean);
@@ -3624,8 +3689,10 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
         const restHits = [];
         let allMatched = true;
         for (let gi = 1; gi < unlessGroups.length; gi += 1) {
-          const hit = unlessGroups[gi].find((p) =>
-            matchPhraseInPreparedText(entry.prepared, p, safeguardOpts)
+          const hit = unlessGroups[gi].find(
+            (p) =>
+              !(p === "unless" && /\bunless\s+otherwise\s+agreed\b/i.test(entry.prepared.folded)) &&
+              matchPhraseInPreparedText(entry.prepared, p, safeguardOpts)
           );
           if (!hit) {
             allMatched = false;
