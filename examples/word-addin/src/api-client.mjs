@@ -523,7 +523,7 @@ export function createWordAddinApiClient({
       const procedureResults = [];
       for (const code of entities.procedureCodes.slice(0, limit)) {
         try {
-          const result = await client.searchProcedures({ q: code, limit: 3 });
+          const result = await client.getProcedure(code, effectiveDate);
           procedureResults.push({ ok: true, input: code, data: result });
         } catch (err) {
           procedureResults.push({

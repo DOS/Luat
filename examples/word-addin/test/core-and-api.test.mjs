@@ -189,28 +189,32 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, ["0355555555"]);
   });
 
-  it("handles 13-digit unhyphenated branch MST, flags 11-digit typos, avoids cross-statute article attachment, preserves thousands dots, and skips bank accounts", () => {
+  it("handles 13-digit/spaced branch MST, flags 9/11-digit typos, avoids Unicode cross-statute article attachment, preserves thousands dots, extracts yearless CT/NQ, and skips bank accounts", () => {
     const text = [
-      "Áp dụng Điều 10 Luật Doanh nghiệp 2020 và Nghị định 123/2020/NĐ-CP.",
+      "Áp dụng Điều 10 Luật Doanh nghiệp 2020 và Thông tư 78/2021/TT-BTC.",
       "Đồng thời áp dụng Điều 10 Luật Doanh nghiệp 2020 và Điều 4 Nghị định 123/2020/NĐ-CP.",
+      "Tuân thủ Chỉ thị 16/CT-TTg và Nghị quyết 01/NQ-CP.",
       "Phạt tối đa 8% trên giá trị 1.000.000.000 đồng theo Điều 301 Luật Thương mại 36/2005/QH11.",
-      "MST: 0101234567001. MST: 01012345678. Số tài khoản: 1012345678.",
+      "MST: 0101234567001. MST: 0101234567 - 002. MST: 01012345678. MST: 010123456. Tài khoản số: 1012345678.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
-    // First 123/2020/NĐ-CP must NOT inherit Điều 10 from Luật Doanh nghiệp 2020
-    assert.equal(extracted.citations[0].citedDocNumber, "123/2020/NĐ-CP");
+    // Thông tư 78/2021/TT-BTC after `và` must NOT inherit Điều 10 from Luật Doanh nghiệp 2020
+    assert.equal(extracted.citations[0].citedDocNumber, "78/2021/TT-BTC");
     assert.equal(extracted.citations[0].citedArticle, null);
-    // Second 123/2020/NĐ-CP must inherit nearest Điều 4, not Điều 10
+    // Second citation must inherit nearest Điều 4, not Điều 10
     assert.equal(extracted.citations[1].citedDocNumber, "123/2020/NĐ-CP");
     assert.equal(extracted.citations[1].citedArticle, "Điều 4");
+    // Yearless CT and NQ extracted
+    assert.equal(extracted.citations[2].citedDocNumber, "16/CT-TTG");
+    assert.equal(extracted.citations[3].citedDocNumber, "01/NQ-CP");
     // Thousands separator 1.000.000.000 must not truncate claimText
-    assert.equal(extracted.citations[2].citedDocNumber, "36/2005/QH11");
-    assert.ok(extracted.citations[2].claimText.includes("1.000.000.000 đồng"));
+    assert.equal(extracted.citations[4].citedDocNumber, "36/2005/QH11");
+    assert.ok(extracted.citations[4].claimText.includes("1.000.000.000 đồng"));
 
-    // 13-digit branch MST normalized to 10-3; bank account 1012345678 skipped; 11-digit typo flagged
-    assert.deepEqual(extracted.taxCodes, ["0101234567-001"]);
-    assert.deepEqual(extracted.ambiguousTaxCodes, ["01012345678"]);
+    // 13-digit & spaced branch MST normalized to 10-3; `Tài khoản số:` skipped; 9/11-digit typos flagged
+    assert.deepEqual(extracted.taxCodes, ["0101234567-001", "0101234567-002"]);
+    assert.deepEqual(extracted.ambiguousTaxCodes, ["01012345678", "010123456"]);
   });
 
   it("partitions operative statutes from consolidated VBHN documents", () => {
@@ -466,6 +470,20 @@ describe("Loopback HTTP API Client Tests", () => {
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.000123") {
+        return sendJson(200, {
+          procedure_code: "1.000123",
+          name: "Đăng ký thành lập doanh nghiệp",
+          is_ministry: false,
+          is_province: true,
+          is_ward: false,
+          promulgating_agency_name: "Sở Kế hoạch và Đầu tư",
+          legal_basis_count: 4,
+          has_drift_alert: false,
+          source_url: "https://dichvucong.gov.vn/p/home/dvc.html",
+        });
+      }
+
       if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043.H26") {
         return sendJson(200, {
           procedure_code: "2.002043.H26",
@@ -532,7 +550,11 @@ describe("Loopback HTTP API Client Tests", () => {
     assert.equal(scan.citationResults[0].data.vbhn_evidence.length, 1);
     assert.equal(scan.effectivenessResults[0].data.is_vbhn, true);
     assert.equal(scan.riskResults[0].data.risk_gate.decision, "ALLOW");
-    assert.equal(scan.procedureResults[0].data.items[0].procedure_code, "1.000123");
+    assert.equal(scan.procedureResults[0].data.procedure_code, "1.000123");
+    const procDetailReq = recordedRequests.find(
+      (r) => r.path === "/v1/law/procedures/1.000123"
+    );
+    assert.equal(procDetailReq?.query?.as_of_date, "2026-12-23");
 
     // Verify skipped counts when >5 MSTs are present
     const manyMstScan = await client.scanContractSelection(
