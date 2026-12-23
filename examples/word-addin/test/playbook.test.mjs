@@ -2141,6 +2141,7 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
     for (const compliantBreach of [
       "Processor processes personal data and shall notify Controller of any personal data breach within 8 hours.",
       "Processor processes personal data and shall notify Controller of any personal data breach within 2 days.",
+      "Processor shall contain any personal data breach and shall notify Controller within 72 hours.",
     ]) {
       assert.equal(
         evaluatePlaybook(compliantBreach, presetPlaybook, {
@@ -2151,6 +2152,51 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
         `Expected compliant breach notice to pass: ${compliantBreach}`
       );
     }
+    // Renewal cycle lengths (`every 3 months`, `theo chu kỳ 1 tháng`, `với thời hạn 6 tháng`) must NOT count as opt-out notice periods
+    for (const cycleOnlyRenewal of [
+      "This Agreement automatically renews every 3 months unless either party gives notice.",
+      "Hợp đồng tự động gia hạn theo chu kỳ 1 tháng, trừ khi một bên thông báo chấm dứt.",
+      "Hợp đồng tự động gia hạn với thời hạn 6 tháng trừ khi một bên thông báo chấm dứt.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(cycleOnlyRenewal, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected renewal cycle without notice period to flag: ${cycleOnlyRenewal}`
+      );
+    }
+    // Cycle length followed by real notice period + spelled-out hyphenated durations (`sixty-day`, `sixty (60)-day`) pass
+    for (const validCycleAndHyphen of [
+      "This Agreement automatically renews every 3 months unless either party gives written notice of non-renewal at least 30 days before expiry.",
+      "This Agreement automatically renews unless either party gives sixty-day written notice of non-renewal.",
+      "This Agreement automatically renews unless either party gives sixty (60)-day written notice of non-renewal.",
+    ]) {
+      assert.equal(
+        evaluatePlaybook(validCycleAndHyphen, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        false,
+        `Expected valid renewal opt-out to pass: ${validCycleAndHyphen}`
+      );
+    }
+    // Non-contiguous `return ... and destroy` NDA safeguard passes; SLA `disclaims any uptime commitment` triggers missing SLA
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall return all Confidential Information and destroy all electronic copies.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "This SaaS is provided as is and Provider disclaims any uptime commitment.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-missing-sla-remedies")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

@@ -1792,11 +1792,11 @@ function normalizePlaybookString(value) {
       "$1 "
     )
     .replace(
-      /(?<![\p{L}\p{N}])(?:(?:one\s+hundred\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|một\s+trăm(?:\s+(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi)?|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?|một|hai|ba|bốn|năm|sáu|bảy|tám|chín)\s*\(0?(\d{1,3})\)\s*(?=(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?|giờ|ngày|tháng)(?![\p{L}\p{N}]))/giu,
-      "$1 "
+      /(?<![\p{L}\p{N}])(?:(?:one\s+hundred\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|một\s+trăm(?:\s+(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi)?|mười(?:\s+(?:một|hai|ba|bốn|năm|lăm|sáu|bảy|tám|chín))?|(?:hai|ba|bốn|năm|sáu|bảy|tám|chín)\s+mươi(?:\s+(?:mốt|một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín))?|một|hai|ba|bốn|năm|sáu|bảy|tám|chín)\s*\(0?(\d{1,3})\)(?=[\s-]+(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?|giờ|ngày|tháng)(?![\p{L}\p{N}]))/giu,
+      "$1"
     )
     .replace(
-      /(?<![\p{L}\p{N}])(one\s+hundred\s+(?:twenty|eighty)|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)(?=\s+(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?)(?![\p{L}\p{N}]))/giu,
+      /(?<![\p{L}\p{N}])(one\s+hundred\s+(?:twenty|eighty)|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one\s+hundred|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)(?=[\s-]+(?:(?:calendar|business|working)\s+)?(?:hours?|days?|months?)(?![\p{L}\p{N}]))/giu,
       (m) => parseEnWordNumber(m)
     )
     .replace(
@@ -2269,13 +2269,13 @@ function isNegatedAt(
       );
       if (
         /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
-        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+for(?:\s+(?:a|an|another|each|additional|further|successive))*\s*$/i.test(
+        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+(?:for|every|each|on\s+a)(?:\s+(?:a|an|another|each|additional|further|successive))*\s*$/i.test(
           beforeDur
         ) ||
         /\bfor(?:\s+(?:a|an))?\s+(?:another|additional|further|successive)(?:\s+(?:additional|further|successive))*\s*$/i.test(
           beforeDur
         ) ||
-        /(?<!\bkhong\s)(?<!\btu\s+choi\s)\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi))*\s*$/i.test(
+        /(?<!\bkhong\s)(?<!\btu\s+choi\s)\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi|theo|voi|trong|chu|la))*\s*$/i.test(
           beforeDur
         ) ||
         /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
@@ -2662,7 +2662,7 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     (/\b(?:to\s+the\s+exclusion\s+of|excluding|loai\s+tru)(?:\s+(?:the|any|all|cac))?\s*$/i.test(
       cleanedSegment
     ) ||
-      /\b(?:waives?|tu\s+bo)\b/i.test(cleanedSegment) ||
+      /\b(?:waives?|disclaims?|disclaiming|tu\s+bo)\b/i.test(cleanedSegment) ||
       /\b(?:shall|must|may|will)\s+not\s+be\s+[a-z]+\s+to\b/i.test(
         foldVietnameseDiacritics(
           haystack.slice(Math.max(0, matchIdx - 64), matchIdx)
@@ -3688,8 +3688,19 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       const subEntries = [];
       const NEW_ACTION_PART_RE =
         /^(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|processor|controller|party|either\s+party|ben\s+[ab]|nha\s+cung\s+cap|khach\s+hang)\s+(?:may|shall|will|must|can|gives?|changes?|modifies?|increases?|notifies?|restores?|phai|se|duoc|co\s+quyen)\b|(?:shall|must|may|will|restore|remediate|fix|resolve|pay|change|modify|increase|update|provide|deliver|return|destroy|implement|maintain|khac\s+phuc|sua\s+chua|thay\s+doi|tang|cap\s+nhat|cung\s+cap|thanh\s+toan)\b)/i;
+      const groupPhraseSet = new Set(
+        unlessGroups.flat().map((p) => getPreparedPhrase(p).folded)
+      );
       for (const part of rawSubs) {
-        const startsNewAction = NEW_ACTION_PART_RE.test(foldVietnameseDiacritics(part));
+        const foldedPart = foldVietnameseDiacritics(part);
+        const leadingVerb = foldedPart
+          .replace(/^(?:shall|must|may|will|phai|se)\s+/i, "")
+          .split(/\s+/)[0];
+        const leadsWithRuleGroupTerm =
+          Boolean(leadingVerb) &&
+          (groupPhraseSet.has(leadingVerb) ||
+            (leadingVerb === "thong" && foldedPart.startsWith("thong bao")));
+        const startsNewAction = !leadsWithRuleGroupTerm && NEW_ACTION_PART_RE.test(foldedPart);
         if (
           subEntries.length > 0 &&
           !startsNewAction &&
