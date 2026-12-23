@@ -2145,7 +2145,6 @@ const TOPIC_ABSENCE_MARKERS = Object.freeze([
   "no personal data will be",
   "khong lien quan den",
   "khong thu thap",
-  "khong co du lieu ca nhan",
   "khong xu ly du lieu ca nhan",
 ]);
 
@@ -2461,7 +2460,18 @@ const EXCLUSION_SAFEGUARD_ALLOWED_DISCLAIMERS = new Set([
     if (
       matchedSliceFolded === "personal data" &&
       /\bno$/i.test(topicSeg.trimEnd()) &&
-      /^(?:is|will\s+be|shall\s+be)\b/i.test(afterTopic.trimStart())
+      /^(?:is|will\s+be|shall\s+be)\s+(?:collected|processed|stored|received|involved|handled|gathered|obtained|captured|used)\b/i.test(
+        afterTopic.trimStart()
+      )
+    ) {
+      return true;
+    }
+    if (
+      matchedSliceFolded === "du lieu ca nhan" &&
+      /\bkhong\s+co$/i.test(topicSeg.trimEnd()) &&
+      /^(?:(?:nao\s+)?(?:duoc\s+)?(?:thu\s+thap|xu\s+ly|luu\s+tru|tiep\s+nhan|lien\s+quan)\b|$)/i.test(
+        afterTopic.trimStart()
+      )
     ) {
       return true;
     }
@@ -2979,6 +2989,7 @@ function scanBoundPercentages(
               trailingAnchorEnd >= 0 &&
               TRAILING_CONDITION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
               !ESCALATION_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
+              !INLINE_CAP_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
               (lastBoundPctEnd >= 0 ||
                 (CONDITION_COMPARATOR_BEFORE_PCT_RE.test(sliceAfterAnchor) &&
                   !RATE_INTRODUCER_BEFORE_PCT_RE.test(sliceAfterAnchor)));
@@ -3127,11 +3138,22 @@ function buildCenteredExcerpt(rawClause, matchedPhrases, maxLen = 320) {
 
 const BARE_CLAUSE_NUMBER_RE = /^(?:(?:section|article|clause|[đd]i[eề]u|kho[aả]n)\s+)?(?:\d+(?:\.\d+)*|[a-zA-Z])\.$/iu;
 
+const ABBREV_BEFORE_DOT_RE =
+  /(?:^|[\s(])(?:co|ltd|inc|corp|pte|llc|no|art|sec|mr|ms|mrs|dr|tp|st|vs|etc)$/i;
+
 function splitContractClauses(text) {
   const rawSegments = [];
   let start = 0;
   for (let i = 0; i < text.length; i += 1) {
     if (isSentenceDelimiter(text, i)) {
+      if (
+        text[i] === "." &&
+        i + 1 < text.length &&
+        text[i + 1] !== "\n" &&
+        ABBREV_BEFORE_DOT_RE.test(text.slice(Math.max(start, i - 10), i))
+      ) {
+        continue;
+      }
       const end = /[.;!?]/.test(text[i]) ? i + 1 : i;
       const slice = text.slice(start, end).trim().replace(/\s+/g, " ");
       if (slice.length > 0) {
@@ -3651,12 +3673,20 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
               /\b(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\s+(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
                 foldedText
               );
-            if (!hasProviderSubject) return false;
+            const hasProviderPassive =
+              /\b(?:terminated|cancelled|canceled|given|sent|delivered|issued|notified|notice|cham\s+dut|huy\s+bo|gui|thong\s+bao)\s+(?:by|boi)\s+(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\b/i.test(
+                foldedText
+              );
+            if (!hasProviderSubject && !hasProviderPassive) return false;
             const hasCustomerOrMutualSubject =
               /\b(?:either\s+party|both\s+parties|each\s+party|the\s+parties|(?:the\s+)?(?:customer|client|buyer|licensee|subscriber|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben|cac\s+ben))\s+(?:(?:or|and|hoac|va)\s+(?:the\s+)?(?:provider|vendor|licensor|supplier|customer|client|buyer|licensee|subscriber|nha\s+cung\s+cap|khach\s+hang)\s+)?(?:(?:may|shall|will|can|co\s+quyen|duoc)\s+)?(?:gives?|provides?|sends?|delivers?|notifies?|opts?\s+out|terminates?|gui|thong\s+bao|tu\s+choi|cham\s+dut)\b/i.test(
                 foldedText
               );
-            return !hasCustomerOrMutualSubject;
+            const hasCustomerOrMutualPassive =
+              /\b(?:by|boi)\s+(?:(?:the\s+)?(?:provider|vendor|licensor|supplier|nha\s+cung\s+cap)\s+(?:or|and|hoac|va)\s+)?(?:either\s+party|both\s+parties|each\s+party|the\s+parties|(?:the\s+)?(?:customer|client|buyer|licensee|subscriber|khach\s+hang|ben\s+su\s+dung|mot\s+ben|moi\s+ben|hai\s+ben|cac\s+ben))\b/i.test(
+                foldedText
+              );
+            return !hasCustomerOrMutualSubject && !hasCustomerOrMutualPassive;
           };
           const RENEWAL_EXPLICIT_OPTOUT_TERMS = new Set([
             "non-renewal",

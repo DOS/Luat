@@ -1787,6 +1787,58 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
       false
     );
+    // Disclosure prohibitions on personal data are NOT topic absence and MUST still trigger PDPA breach rule
+    for (const disclosureBan of [
+      "No personal data shall be disclosed to any third party.",
+      "Không có dữ liệu cá nhân nào được tiết lộ cho bên thứ ba.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(disclosureBan, presetPlaybook, {
+          lang: "en",
+          categories: ["pdpa"],
+        }).findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"),
+        `Expected PDPA breach trigger on disclosure ban: ${disclosureBan}`
+      );
+    }
+    // Penalty cap following an `if` condition (`up to a maximum of 20%` triggers; `up to a maximum of 8%` caps `0.5% per day`) + `Co., Ltd.` abbreviation
+    assert.ok(
+      evaluatePlaybook(
+        "A penalty of 5% applies if delivery is late up to a maximum of 20% of the contract value.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "A penalty of 0.5% per day if delivery is late up to a maximum of 8% of the contract value.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "The penalty payable by ABC Co., Ltd. shall be 20% of the contract value.",
+        presetPlaybook,
+        { lang: "en", categories: ["governing_law_arbitration"] }
+      ).findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent")
+    );
+    // Passive provider-only termination (`terminated by Provider`) still flags, while `terminated by either party` passes
+    assert.ok(
+      evaluatePlaybook(
+        "This Agreement automatically renews for successive one-year terms unless terminated by Provider upon 30 days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal")
+    );
+    assert.equal(
+      evaluatePlaybook(
+        "This Agreement automatically renews for successive one-year terms unless terminated by either party upon 30 days' prior written notice.",
+        presetPlaybook,
+        { lang: "en", categories: ["saas"] }
+      ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+      false
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(
