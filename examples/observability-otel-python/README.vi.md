@@ -2,7 +2,7 @@
 
 [English (README.md)](./README.md)
 
-Bộ khởi tạo giám sát OpenTelemetry **không phụ thuộc thư viện bên thứ ba** (chỉ dùng thư viện chuẩn Python 3.11+) cho các lệnh gọi pháp lý Việt Nam qua `dos-law` (REST v1 tại `https://api.dos.ai/v1/law` và Streamable HTTP MCP tại `https://api.dos.ai/mcp/law`).
+Bộ khởi tạo giám sát OpenTelemetry **không phụ thuộc thư viện bên thứ ba** (chỉ dùng thư viện chuẩn Python 3.11+) cho các lệnh gọi pháp lý Việt Nam qua `dos-law` (**37 thao tác REST v1** tại `https://api.dos.ai/v1/law` và **22 công cụ Streamable HTTP MCP** tại `https://api.dos.ai/mcp/law`).
 
 Đi kèm sẵn mẫu adapter tùy chọn ([`otel_sdk_adapter.py.example`](./otel_sdk_adapter.py.example)) để chuyển sang bộ SDK chính thức `opentelemetry-api` / `opentelemetry-sdk` khi cần.
 
@@ -86,6 +86,9 @@ Mỗi lệnh gọi REST và MCP tự động gửi kèm header W3C `traceparent`
 | `dos.law.verdict` | `string` | `grounded`, `supported`, `effective`, `insufficient_evidence`, `risk_hold` |
 | `dos.law.confidence` | `string` / `double` | `high`, `medium`, `low` |
 | `dos.law.risk_level` | `string` | `low`, `medium`, `high`, `critical` |
+| `dos.law.hs.code`, `dos.law.hs.level`, `dos.law.hs.regime`, `dos.law.hs.co_form` | `string` / `int` | `09011110`, `8`, `EVFTA`, `EUR.1` |
+| `dos.law.procedure.code`, `dos.law.procedure.level`, `dos.law.procedure.full_process`, `dos.law.procedure.drift_alert`, `dos.law.procedure.drift_severity` | `string` / `bool` | `1.001234`, `ministry`, `true`, `true`, `expired` |
+| `dos.law.template.source_type`, `dos.law.template.effectiveness_status`, `dos.law.template.file_type` | `string` | `curated_contract`, `valid`, `docx` |
 | `http.response.status_code` | `int` | `200`, `429`, `500` |
 
 ## Chỉ số tổng hợp (`POST /v1/metrics`)
@@ -98,6 +101,7 @@ Mỗi lệnh gọi REST và MCP tự động gửi kèm header W3C `traceparent`
 | `dos.law.latency.p95` | Gauge | `ms` | Độ trễ phân vị 95 (p95) |
 | `dos.law.insufficient_evidence` | Cumulative Sum | `1` | Số phản hồi có trạng thái `insufficient_evidence` |
 | `dos.law.risk_hold` | Cumulative Sum | `1` | Số phản hồi rủi ro hóa đơn/nhà cung cấp kích hoạt `risk_hold` hoặc mức `high`/`critical` |
+| `dos.law.procedure.drift_alerts` | Cumulative Sum | `1` | Số phản hồi Thủ tục hành chính (TTHC) phát hiện cảnh báo độ trễ căn cứ pháp lý |
 
 ## Bảo mật & Quyền riêng tư
 

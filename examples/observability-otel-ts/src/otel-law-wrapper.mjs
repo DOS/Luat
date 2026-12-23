@@ -41,6 +41,18 @@ const ALLOWED_SPAN_ATTRIBUTES = new Set([
   "dos.law.latency_ms",
   "dos.law.insufficient_evidence",
   "dos.law.risk_hold",
+  "dos.law.hs.code",
+  "dos.law.hs.level",
+  "dos.law.hs.regime",
+  "dos.law.hs.co_form",
+  "dos.law.procedure.code",
+  "dos.law.procedure.level",
+  "dos.law.procedure.full_process",
+  "dos.law.procedure.drift_alert",
+  "dos.law.procedure.drift_severity",
+  "dos.law.template.source_type",
+  "dos.law.template.effectiveness_status",
+  "dos.law.template.file_type",
   "http.request.method",
   "http.response.status_code",
   "url.path",
@@ -51,6 +63,54 @@ const ALLOWED_SPAN_ATTRIBUTES = new Set([
 
 const RISK_LEVEL_NORMALIZED = new Set(["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"]);
 const HIGH_RISK_LEVELS = new Set(["HIGH", "CRITICAL"]);
+
+const HS_CODE_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const ALLOWED_HS_REGIMES = new Set([
+  "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+  "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA",
+  "AANZFTA", "AIFTA", "VKFTA", "VCFTA", "VN_EAEU",
+  "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+]);
+const ALLOWED_HS_LEVELS = new Set([2, 4, 6, 8]);
+const ALLOWED_PROCEDURE_LEVELS = new Set(["ministry", "province", "ward"]);
+const ALLOWED_PROCEDURE_DRIFT_SEVERITIES = new Set([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+const PROCEDURE_DRIFT_SEVERITY_RANK = {
+  amended: 1,
+  not_yet_effective: 2,
+  partially_repealed: 3,
+  expired: 4,
+};
+const HS_OPERATIONS = new Set([
+  "searchHsCodes",
+  "getHsCodeDetail",
+  "calculateHsTariff",
+  "search_hs_codes",
+  "get_hs_tariff",
+]);
+const PROCEDURE_OPERATIONS = new Set([
+  "searchProcedures",
+  "getProcedure",
+  "search_procedures",
+  "get_procedure",
+]);
+const ALLOWED_TEMPLATE_SOURCE_TYPES = new Set([
+  "procedure_attachment",
+  "statutory_appendix",
+  "curated_contract",
+]);
+const ALLOWED_TEMPLATE_EFFECTIVENESS = new Set([
+  "valid",
+  "amended",
+  "expired",
+  "not_yet_effective",
+  "unknown",
+]);
+const ALLOWED_TEMPLATE_FILE_TYPES = new Set(["docx", "doc", "pdf", "html"]);
 
 const CANONICAL_URI_SAFE_RE = /^[a-z0-9/_-]+$/i;
 
@@ -279,9 +339,9 @@ export function redactSensitiveString(input) {
   out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{4,}/gi, "Bearer [REDACTED]");
   out = out.replace(/\bBasic\s+[A-Za-z0-9+/=]{4,}/gi, "Basic [REDACTED]");
 
-  // Redact key=value secret patterns
+  // Redact key=value secret & domain PII patterns
   out = out.replace(
-    /\b(api[_-]?key|webhook[_-]?secret|authorization|access[_-]?token|secret)\s*[:=]\s*[^\s,;]+/gi,
+    /\b(api[_-]?key|webhook[_-]?secret|authorization|access[_-]?token|secret|cif[_-]?value(?:_vnd)?|landed[_-]?cost(?:_vnd)?|applicant[_-]?name|dossier[_-]?payload|template[_-]?body)\s*[:=]\s*[^\s,;]+/gi,
     "$1=[REDACTED]"
   );
 
@@ -455,6 +515,146 @@ export function extractLawSemantics({
   const insufficientEvidence = confidence === "insufficient_evidence";
   const riskHold = riskLevel !== undefined && HIGH_RISK_LEVELS.has(riskLevel);
 
+  // HS Code / FTA tariff semantic attributes (dos.law.hs.*) — never export CIF/customs values
+  // HsTariffCalculateResponse has hs_code/regime/co_form (no level);
+  // HsCodeDetail has code/level/rates[{regime, co_form}].
+  const rawHsCode =
+    typeof responseBody?.hs_code === "string"
+      ? responseBody.hs_code.trim()
+      : typeof responseBody?.code === "string" &&
+          ("rates" in responseBody || "code_formatted" in responseBody || "level" in responseBody)
+        ? responseBody.code.trim()
+        : typeof payload?.hs_code === "string"
+          ? payload.hs_code.trim()
+          : undefined;
+  const hsCode = rawHsCode && HS_CODE_RE.test(rawHsCode) ? rawHsCode : undefined;
+  const rawHsLevel = responseBody?.level ?? payload?.level;
+  const hsLevel =
+    typeof rawHsLevel === "number" && ALLOWED_HS_LEVELS.has(rawHsLevel)
+      ? rawHsLevel
+      : hsCode && ALLOWED_HS_LEVELS.has(hsCode.length)
+        ? hsCode.length
+        : undefined;
+  const reqHsRegime =
+    typeof payload?.regime === "string" && ALLOWED_HS_REGIMES.has(payload.regime.trim().toUpperCase())
+      ? payload.regime.trim().toUpperCase()
+      : undefined;
+  let hsRegime =
+    typeof responseBody?.regime === "string" &&
+    ALLOWED_HS_REGIMES.has(responseBody.regime.trim().toUpperCase())
+      ? responseBody.regime.trim().toUpperCase()
+      : reqHsRegime &&
+          (hsCode !== undefined || Array.isArray(responseBody?.rates) || HS_OPERATIONS.has(operation))
+        ? reqHsRegime
+        : undefined;
+  let hsCoForm =
+    typeof responseBody?.co_form === "string" && responseBody.co_form.trim()
+      ? responseBody.co_form.trim()
+      : undefined;
+  if (Array.isArray(responseBody?.rates) && responseBody.rates.length > 0) {
+    const chosenRate = hsRegime
+      ? responseBody.rates.find(
+          (r) => typeof r?.regime === "string" && r.regime.trim().toUpperCase() === hsRegime
+        )
+      : responseBody.rates.find((r) => r && typeof r === "object");
+    if (chosenRate) {
+      if (
+        !hsRegime &&
+        typeof chosenRate.regime === "string" &&
+        ALLOWED_HS_REGIMES.has(chosenRate.regime.trim().toUpperCase())
+      ) {
+        hsRegime = chosenRate.regime.trim().toUpperCase();
+      }
+      if (!hsCoForm && typeof chosenRate.co_form === "string" && chosenRate.co_form.trim()) {
+        hsCoForm = chosenRate.co_form.trim();
+      }
+    }
+  }
+
+  // Administrative Procedures / TTHC semantic attributes (dos.law.procedure.*)
+  const procCode =
+    typeof responseBody?.procedure_code === "string" && responseBody.procedure_code.trim()
+      ? responseBody.procedure_code.trim()
+      : undefined;
+  let procLevel;
+  if (
+    typeof responseBody?.level === "string" &&
+    ALLOWED_PROCEDURE_LEVELS.has(responseBody.level.trim().toLowerCase())
+  ) {
+    procLevel = responseBody.level.trim().toLowerCase();
+  } else if (responseBody?.is_ministry === true) {
+    procLevel = "ministry";
+  } else if (responseBody?.is_province === true) {
+    procLevel = "province";
+  } else if (responseBody?.is_ward === true) {
+    procLevel = "ward";
+  }
+  const procFullProcess =
+    typeof responseBody?.is_full_process === "boolean" ? responseBody.is_full_process : undefined;
+  const isProcedureList =
+    Array.isArray(responseBody?.items) &&
+    responseBody.items.some((it) => it && typeof it === "object" && typeof it.has_drift_alert === "boolean");
+  const procedureDriftAlert =
+    responseBody?.has_drift_alert === true ||
+    (isProcedureList && responseBody.items.some((it) => it?.has_drift_alert === true));
+  const procDriftAttr =
+    typeof responseBody?.has_drift_alert === "boolean"
+      ? responseBody.has_drift_alert
+      : isProcedureList
+        ? procedureDriftAlert
+        : undefined;
+  const isProcedureCall =
+    PROCEDURE_OPERATIONS.has(operation) ||
+    typeof responseBody?.has_drift_alert === "boolean" ||
+    isProcedureList;
+  let procDriftSeverity;
+  if (
+    typeof responseBody?.drift_severity === "string" &&
+    ALLOWED_PROCEDURE_DRIFT_SEVERITIES.has(responseBody.drift_severity.trim().toLowerCase())
+  ) {
+    procDriftSeverity = responseBody.drift_severity.trim().toLowerCase();
+  } else if (Array.isArray(responseBody?.legal_bases)) {
+    let worstRank = 0;
+    for (const basis of responseBody.legal_bases) {
+      if (typeof basis?.drift_severity === "string") {
+        const cand = basis.drift_severity.trim().toLowerCase();
+        const rank = PROCEDURE_DRIFT_SEVERITY_RANK[cand] ?? 0;
+        if (rank > worstRank) {
+          worstRank = rank;
+          procDriftSeverity = cand;
+        }
+      }
+    }
+  }
+
+  // Legal Templates & Curated Contracts semantic attributes (dos.law.template.*)
+  const rawTmplSource =
+    typeof responseBody?.source_type === "string"
+      ? responseBody.source_type.trim().toLowerCase()
+      : undefined;
+  const tmplSourceType =
+    rawTmplSource && ALLOWED_TEMPLATE_SOURCE_TYPES.has(rawTmplSource) ? rawTmplSource : undefined;
+  const rawTmplEff =
+    typeof responseBody?.effectiveness_status === "string"
+      ? responseBody.effectiveness_status.trim().toLowerCase()
+      : undefined;
+  const isTemplateResponse =
+    responseBody &&
+    typeof responseBody === "object" &&
+    ("source_type" in responseBody || "file_type" in responseBody || "form_code" in responseBody);
+  const tmplEffectiveness =
+    isTemplateResponse && rawTmplEff && ALLOWED_TEMPLATE_EFFECTIVENESS.has(rawTmplEff)
+      ? rawTmplEff
+      : undefined;
+  const rawTmplFileType =
+    typeof responseBody?.file_type === "string"
+      ? responseBody.file_type.trim().toLowerCase()
+      : undefined;
+  const tmplFileType =
+    rawTmplFileType && ALLOWED_TEMPLATE_FILE_TYPES.has(rawTmplFileType)
+      ? rawTmplFileType
+      : undefined;
+
   return {
     attributes: sanitizeSpanAttributes({
       "dos.law.operation": operation,
@@ -466,10 +666,24 @@ export function extractLawSemantics({
       "dos.law.latency_ms": Number.isFinite(latencyMs) ? Number(latencyMs.toFixed(2)) : undefined,
       "dos.law.insufficient_evidence": insufficientEvidence,
       "dos.law.risk_hold": riskHold,
+      "dos.law.hs.code": hsCode,
+      "dos.law.hs.level": hsLevel,
+      "dos.law.hs.regime": hsRegime,
+      "dos.law.hs.co_form": hsCoForm,
+      "dos.law.procedure.code": procCode,
+      "dos.law.procedure.level": procLevel,
+      "dos.law.procedure.full_process": procFullProcess,
+      "dos.law.procedure.drift_alert": procDriftAttr,
+      "dos.law.procedure.drift_severity": procDriftSeverity,
+      "dos.law.template.source_type": tmplSourceType,
+      "dos.law.template.effectiveness_status": tmplEffectiveness,
+      "dos.law.template.file_type": tmplFileType,
       "http.response.status_code": statusCode,
     }),
     insufficientEvidence,
     riskHold,
+    procedureDriftAlert,
+    isProcedureCall,
     riskLevel,
     confidence,
     verdict,
@@ -501,15 +715,17 @@ export class LawMetricsAggregator {
     this.errorCount = 0;
     this.insufficientEvidenceCount = 0;
     this.riskHoldCount = 0;
+    this.procedureCallCount = 0;
+    this.procedureDriftAlertCount = 0;
     /** @type {number[]} */
     this.latenciesMs = [];
-    /** @type {Map<string, { calls: number, errors: number, insufficientEvidence: number, riskHolds: number }>} */
+    /** @type {Map<string, { calls: number, errors: number, insufficientEvidence: number, riskHolds: number, procedureDriftAlerts: number }>} */
     this.byOperation = new Map();
   }
 
   /**
    * Records a single completed call.
-   * @param {{ operation: string, latencyMs: number, isError: boolean, insufficientEvidence?: boolean, riskHold?: boolean }} sample
+   * @param {{ operation: string, latencyMs: number, isError: boolean, insufficientEvidence?: boolean, riskHold?: boolean, procedureDriftAlert?: boolean, isProcedureCall?: boolean }} sample
    */
   record({
     operation,
@@ -517,11 +733,15 @@ export class LawMetricsAggregator {
     isError,
     insufficientEvidence = false,
     riskHold = false,
+    procedureDriftAlert = false,
+    isProcedureCall = false,
   }) {
     this.totalCalls += 1;
     if (isError) this.errorCount += 1;
     if (insufficientEvidence) this.insufficientEvidenceCount += 1;
     if (riskHold) this.riskHoldCount += 1;
+    if (isProcedureCall || procedureDriftAlert) this.procedureCallCount += 1;
+    if (procedureDriftAlert) this.procedureDriftAlertCount += 1;
 
     if (Number.isFinite(latencyMs) && latencyMs >= 0) {
       if (this.latenciesMs.length >= this.maxLatencySamples) {
@@ -536,11 +756,13 @@ export class LawMetricsAggregator {
       errors: 0,
       insufficientEvidence: 0,
       riskHolds: 0,
+      procedureDriftAlerts: 0,
     };
     existing.calls += 1;
     if (isError) existing.errors += 1;
     if (insufficientEvidence) existing.insufficientEvidence += 1;
     if (riskHold) existing.riskHolds += 1;
+    if (procedureDriftAlert) existing.procedureDriftAlerts += 1;
     this.byOperation.set(opKey, existing);
   }
 
@@ -565,6 +787,12 @@ export class LawMetricsAggregator {
       riskHoldCount: this.riskHoldCount,
       riskHoldRate:
         this.totalCalls === 0 ? 0 : Number((this.riskHoldCount / denom).toFixed(4)),
+      procedureCallCount: this.procedureCallCount,
+      procedureDriftAlertCount: this.procedureDriftAlertCount,
+      procedureDriftAlertRate:
+        this.procedureCallCount === 0
+          ? 0
+          : Number((this.procedureDriftAlertCount / this.procedureCallCount).toFixed(4)),
       byOperation,
     };
   }
@@ -761,6 +989,14 @@ export class OtlpHttpJsonExporter {
         unit: "1",
         gauge: {
           dataPoints: [{ timeUnixNano, asDouble: snapshot.riskHoldRate }],
+        },
+      },
+      {
+        name: "dos.law.client.procedure_drift_alert_rate",
+        description: "Ratio of Administrative Procedure (TTHC) responses with legal-basis drift alerts",
+        unit: "1",
+        gauge: {
+          dataPoints: [{ timeUnixNano, asDouble: snapshot.procedureDriftAlertRate ?? 0 }],
         },
       },
     ];
@@ -1001,6 +1237,8 @@ export function createInstrumentedLawClient(options = {}) {
       isError,
       insufficientEvidence: semantics.insufficientEvidence,
       riskHold: semantics.riskHold,
+      procedureDriftAlert: semantics.procedureDriftAlert,
+      isProcedureCall: semantics.isProcedureCall,
     });
 
     await recordAndMaybeExport(span);
@@ -1151,6 +1389,8 @@ export function createInstrumentedLawClient(options = {}) {
       isError,
       insufficientEvidence: semantics.insufficientEvidence,
       riskHold: semantics.riskHold,
+      procedureDriftAlert: semantics.procedureDriftAlert,
+      isProcedureCall: semantics.isProcedureCall,
     });
 
     await recordAndMaybeExport(span);
@@ -1230,6 +1470,50 @@ export function createInstrumentedLawClient(options = {}) {
       }),
     getArticle: (query, opts = {}) =>
       requestRest({ operation: "getArticle", method: "GET", path: "/article", query, ...opts }),
+    listTemplates: (query, opts = {}) =>
+      requestRest({ operation: "listTemplates", method: "GET", path: "/templates", query, ...opts }),
+    getTemplateById: (id, query, opts = {}) =>
+      requestRest({
+        operation: "getTemplateById",
+        method: "GET",
+        path: `/templates/${encodeURIComponent(String(id).trim())}`,
+        query,
+        ...opts,
+      }),
+    searchHsCodes: (query, opts = {}) =>
+      requestRest({ operation: "searchHsCodes", method: "GET", path: "/hs-codes", query, ...opts }),
+    getHsCodeDetail: (code, query, opts = {}) =>
+      requestRest({
+        operation: "getHsCodeDetail",
+        method: "GET",
+        path: `/hs-codes/${encodeURIComponent(String(code).trim())}`,
+        query,
+        ...opts,
+      }),
+    calculateHsTariff: (body, opts = {}) =>
+      requestRest({
+        operation: "calculateHsTariff",
+        method: "POST",
+        path: "/hs-codes/calculate",
+        body,
+        ...opts,
+      }),
+    searchProcedures: (query, opts = {}) =>
+      requestRest({
+        operation: "searchProcedures",
+        method: "GET",
+        path: "/procedures",
+        query,
+        ...opts,
+      }),
+    getProcedure: (codeOrSlug, query, opts = {}) =>
+      requestRest({
+        operation: "getProcedure",
+        method: "GET",
+        path: `/procedures/${encodeURIComponent(String(codeOrSlug).trim())}`,
+        query,
+        ...opts,
+      }),
 
     // Generic REST & MCP helpers
     requestRest,

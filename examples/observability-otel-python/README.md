@@ -2,7 +2,7 @@
 
 [Tiếng Việt (README.vi.md)](./README.vi.md)
 
-Zero-dependency OpenTelemetry observability starter for Vietnamese legal intelligence calls using `dos-law` (REST v1 at `https://api.dos.ai/v1/law` and Streamable HTTP MCP at `https://api.dos.ai/mcp/law`).
+Zero-dependency OpenTelemetry observability starter for Vietnamese legal intelligence calls using `dos-law` (**37 REST v1** operations at `https://api.dos.ai/v1/law` and **22 Streamable HTTP MCP** tools at `https://api.dos.ai/mcp/law`).
 
 Built strictly with the **Python 3.11+ standard library** — no third-party runtime dependencies required. Includes an optional drop-in adapter ([`otel_sdk_adapter.py.example`](./otel_sdk_adapter.py.example)) when you want to export through the official `opentelemetry-api` / `opentelemetry-sdk` packages.
 
@@ -86,6 +86,9 @@ Every outbound REST and MCP call propagates a W3C `traceparent` header (`00-<32h
 | `dos.law.verdict` | `string` | `grounded`, `supported`, `effective`, `insufficient_evidence`, `risk_hold` |
 | `dos.law.confidence` | `string` / `double` | `high`, `medium`, `low` |
 | `dos.law.risk_level` | `string` | `low`, `medium`, `high`, `critical` |
+| `dos.law.hs.code`, `dos.law.hs.level`, `dos.law.hs.regime`, `dos.law.hs.co_form` | `string` / `int` | `09011110`, `8`, `EVFTA`, `EUR.1` |
+| `dos.law.procedure.code`, `dos.law.procedure.level`, `dos.law.procedure.full_process`, `dos.law.procedure.drift_alert`, `dos.law.procedure.drift_severity` | `string` / `bool` | `1.001234`, `ministry`, `true`, `true`, `expired` |
+| `dos.law.template.source_type`, `dos.law.template.effectiveness_status`, `dos.law.template.file_type` | `string` | `curated_contract`, `valid`, `docx` |
 | `http.response.status_code` | `int` | `200`, `429`, `500` |
 
 ## Aggregated Metrics (`POST /v1/metrics`)
@@ -98,6 +101,7 @@ Every outbound REST and MCP call propagates a W3C `traceparent` header (`00-<32h
 | `dos.law.latency.p95` | Gauge | `ms` | p95 call latency |
 | `dos.law.insufficient_evidence` | Cumulative Sum | `1` | Responses returning `insufficient_evidence` |
 | `dos.law.risk_hold` | Cumulative Sum | `1` | Vendor/invoice checks triggering `risk_hold` or `high`/`critical` risk |
+| `dos.law.procedure.drift_alerts` | Cumulative Sum | `1` | Administrative Procedure (TTHC) responses with legal-basis drift alerts |
 
 ## Security & Privacy Guardrails
 

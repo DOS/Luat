@@ -55,6 +55,7 @@ var (
 	bearerPattern    = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	signaturePattern = regexp.MustCompile(`(?i)\bv1=[0-9a-f]{64}\b`)
 	taxCodePattern   = regexp.MustCompile(`\b\d{10}(?:-\d{3})?\b|\b\d{12}\b`)
+	hsCodePattern    = regexp.MustCompile(`^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$`)
 	traceparentRegex = regexp.MustCompile(`^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
 	uuidPattern      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	secretKeyNames   = map[string]struct{}{
@@ -88,6 +89,18 @@ var (
 		"dos.law.raw_body":            {},
 		"dos.law.webhook_secret":      {},
 		"dos.law.signing_secret_once": {},
+		"cif_value":                   {},
+		"cif_value_vnd":               {},
+		"landed_cost_vnd":             {},
+		"applicant_name":              {},
+		"dossier_payload":             {},
+		"template_body":               {},
+		"dos.law.cif_value":           {},
+		"dos.law.cif_value_vnd":       {},
+		"dos.law.landed_cost_vnd":     {},
+		"dos.law.applicant_name":      {},
+		"dos.law.dossier_payload":     {},
+		"dos.law.template_body":       {},
 	}
 
 	blockedMetadataHosts = map[string]struct{}{
@@ -124,8 +137,78 @@ var (
 		"payload_too_large": {},
 	}
 
+	allowedHsRegimes = map[string]struct{}{
+		"MFN": {}, "NORMAL": {}, "EXPORT": {}, "VAT": {}, "SCT": {},
+		"ATIGA": {}, "ACFTA": {}, "AJCEP": {}, "VJEPA": {}, "AKFTA": {},
+		"AANZFTA": {}, "AIFTA": {}, "VKFTA": {}, "VCFTA": {}, "VN_EAEU": {},
+		"CPTPP": {}, "EVFTA": {}, "UKVFTA": {}, "RCEP": {}, "AHKFTA": {}, "VIFTA": {},
+	}
+
+	allowedHsLevels = map[int]struct{}{
+		2: {}, 4: {}, 6: {}, 8: {},
+	}
+
+	allowedProcedureLevels = map[string]struct{}{
+		"ministry": {},
+		"province": {},
+		"ward":     {},
+	}
+
+	allowedProcedureDriftSeverities = map[string]struct{}{
+		"expired":            {},
+		"partially_repealed": {},
+		"amended":            {},
+		"not_yet_effective":  {},
+	}
+
+	allowedTemplateSourceTypes = map[string]struct{}{
+		"procedure_attachment": {},
+		"statutory_appendix":   {},
+		"curated_contract":     {},
+	}
+
+	allowedTemplateEffectiveness = map[string]struct{}{
+		"valid":             {},
+		"amended":           {},
+		"expired":           {},
+		"not_yet_effective": {},
+		"unknown":           {},
+	}
+
+	allowedTemplateFileTypes = map[string]struct{}{
+		"docx": {},
+		"doc":  {},
+		"pdf":  {},
+		"html": {},
+	}
+
+	mcpOperations = map[string]struct{}{
+		"search_laws":               {},
+		"get_article":               {},
+		"get_law_as_of":             {},
+		"check_effectiveness":       {},
+		"compare_versions":          {},
+		"get_related_laws":          {},
+		"get_recent_changes":        {},
+		"get_wiki_topic":            {},
+		"verify_citation":           {},
+		"check_obligations":         {},
+		"subscribe_changes":         {},
+		"assess_regulatory_impact":  {},
+		"search_precedents":         {},
+		"get_precedent":             {},
+		"search_templates":          {},
+		"get_template":              {},
+		"check_business_risk":       {},
+		"check_invoice_vendor_risk": {},
+		"search_hs_codes":           {},
+		"get_hs_tariff":             {},
+		"search_procedures":         {},
+		"get_procedure":             {},
+	}
+
 	allowedOperations = map[string]struct{}{
-		// 29 canonical REST v1 operationIds
+		// 37 canonical REST v1 operationIds
 		"searchLaws":                   {},
 		"getArticle":                   {},
 		"getLawAsOf":                   {},
@@ -155,7 +238,15 @@ var (
 		"createBusinessRiskCorrection": {},
 		"searchCaseLawPrecedents":      {},
 		"getCaseLawPrecedent":          {},
-		// 16 canonical MCP tool names
+		"listTemplates":                {},
+		"getTemplateById":              {},
+		"downloadTemplateDocx":         {},
+		"searchHsCodes":                {},
+		"getHsCodeDetail":              {},
+		"calculateHsTariff":            {},
+		"searchProcedures":             {},
+		"getProcedure":                 {},
+		// 22 canonical MCP tool names
 		"search_laws":               {},
 		"get_article":               {},
 		"get_law_as_of":             {},
@@ -170,8 +261,14 @@ var (
 		"assess_regulatory_impact":  {},
 		"search_precedents":         {},
 		"get_precedent":             {},
+		"search_templates":          {},
+		"get_template":              {},
 		"check_business_risk":       {},
 		"check_invoice_vendor_risk": {},
+		"search_hs_codes":           {},
+		"get_hs_tariff":             {},
+		"search_procedures":         {},
+		"get_procedure":             {},
 	}
 )
 
@@ -364,13 +461,16 @@ type Exporter struct {
 	maxBufferedSpans int
 	httpClient       *http.Client
 
-	mu             sync.Mutex
-	spans          []spanRecord
-	requests       map[metricKey]int64
-	errCounts      map[metricKey]int64
-	durations      map[metricKey]*histogramState
-	evidenceCounts map[evidenceMetricKey]int64
-	startUnix      uint64
+	mu              sync.Mutex
+	spans           []spanRecord
+	requests        map[metricKey]int64
+	errCounts       map[metricKey]int64
+	durations       map[metricKey]*histogramState
+	evidenceCounts  map[evidenceMetricKey]int64
+	hsTariffCounts  map[hsMetricKey]int64
+	procedureCounts map[procedureMetricKey]int64
+	templateCounts  map[templateMetricKey]int64
+	startUnix       uint64
 }
 
 type spanRecord struct {
@@ -398,6 +498,27 @@ type evidenceMetricKey struct {
 	AnswerMode      string
 	Confidence      string
 	CitationVerdict string
+}
+
+type hsMetricKey struct {
+	Operation string
+	Regime    string
+	Level     int
+}
+
+type procedureMetricKey struct {
+	Operation     string
+	Level         string
+	FullProcess   bool
+	DriftAlert    bool
+	DriftSeverity string
+}
+
+type templateMetricKey struct {
+	Operation           string
+	SourceType          string
+	EffectivenessStatus string
+	FileType            string
 }
 
 type histogramState struct {
@@ -465,6 +586,9 @@ func NewExporter(cfg Config) (*Exporter, error) {
 		errCounts:        make(map[metricKey]int64),
 		durations:        make(map[metricKey]*histogramState),
 		evidenceCounts:   make(map[evidenceMetricKey]int64),
+		hsTariffCounts:   make(map[hsMetricKey]int64),
+		procedureCounts:  make(map[procedureMetricKey]int64),
+		templateCounts:   make(map[templateMetricKey]int64),
 		startUnix:        uint64(time.Now().UnixNano()),
 	}, nil
 }
@@ -765,6 +889,274 @@ func (e *Exporter) RecordEvidenceOutcome(
 	e.evidenceCounts[evKey]++
 }
 
+// RecordHsTariffOutcome records bounded-cardinality HS Code / FTA tariff semantic
+// attributes (dos.law.hs.*) and increments the dedicated dos.law.client.hs_tariff counter.
+// High-cardinality dos.law.hs.code (validated 2/4/6/8 digits) and dos.law.hs.co_form are
+// attached to spans only; Prometheus metric labels stay strictly bounded (operation, regime, level).
+func (e *Exporter) RecordHsTariffOutcome(
+	ctx context.Context,
+	operation string,
+	hsCode string,
+	regime string,
+	coForm string,
+	level int,
+) {
+	now := time.Now()
+	parentTC, _ := TraceFromContext(ctx)
+
+	traceID := parentTC.TraceID
+	if traceID == "" {
+		traceID = newRandomHex(16)
+	}
+	spanID := newRandomHex(8)
+
+	cleanOp := strings.TrimSpace(operation)
+	if _, ok := allowedOperations[cleanOp]; !ok {
+		cleanOp = "unknown"
+	}
+	cleanCode := strings.TrimSpace(hsCode)
+	if !hsCodePattern.MatchString(cleanCode) {
+		cleanCode = ""
+	}
+	cleanRegime := strings.ToUpper(strings.TrimSpace(regime))
+	if _, ok := allowedHsRegimes[cleanRegime]; !ok {
+		cleanRegime = ""
+	}
+	cleanLevel := 0
+	if _, ok := allowedHsLevels[level]; ok {
+		cleanLevel = level
+	}
+	cleanCoForm := e.RedactString(strings.TrimSpace(coForm))
+
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
+	attrs := map[string]any{
+		"dos.law.surface":   surface,
+		"dos.law.operation": cleanOp,
+	}
+	if cleanCode != "" {
+		attrs["dos.law.hs.code"] = cleanCode
+	}
+	if cleanLevel > 0 {
+		attrs["dos.law.hs.level"] = cleanLevel
+	}
+	if cleanRegime != "" {
+		attrs["dos.law.hs.regime"] = cleanRegime
+	}
+	if cleanCoForm != "" {
+		attrs["dos.law.hs.co_form"] = cleanCoForm
+	}
+
+	span := spanRecord{
+		TraceID:      traceID,
+		SpanID:       spanID,
+		ParentSpanID: parentTC.SpanID,
+		Name:         "dos.law.hs " + cleanOp,
+		Kind:         1, // SPAN_KIND_INTERNAL
+		StartTimeNs:  uint64(now.UnixNano()),
+		EndTimeNs:    uint64(now.UnixNano()),
+		StatusCode:   1,
+		Attributes:   e.SanitizeAttributes(attrs),
+	}
+	key := hsMetricKey{
+		Operation: cleanOp,
+		Regime:    cleanRegime,
+		Level:     cleanLevel,
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.spans) >= e.maxBufferedSpans {
+		copy(e.spans, e.spans[1:])
+		e.spans[len(e.spans)-1] = span
+	} else {
+		e.spans = append(e.spans, span)
+	}
+	e.hsTariffCounts[key]++
+}
+
+// RecordProcedureOutcome records bounded-cardinality Administrative Procedure (TTHC)
+// semantic attributes (dos.law.procedure.*) and increments dos.law.client.procedure.
+// High-cardinality dos.law.procedure.code is placed on spans only.
+func (e *Exporter) RecordProcedureOutcome(
+	ctx context.Context,
+	operation string,
+	procedureCode string,
+	level string,
+	fullProcess bool,
+	driftAlert bool,
+	driftSeverity string,
+) {
+	now := time.Now()
+	parentTC, _ := TraceFromContext(ctx)
+
+	traceID := parentTC.TraceID
+	if traceID == "" {
+		traceID = newRandomHex(16)
+	}
+	spanID := newRandomHex(8)
+
+	cleanOp := strings.TrimSpace(operation)
+	if _, ok := allowedOperations[cleanOp]; !ok {
+		cleanOp = "unknown"
+	}
+	cleanCode := e.RedactString(strings.TrimSpace(procedureCode))
+	cleanLevel := strings.ToLower(strings.TrimSpace(level))
+	if _, ok := allowedProcedureLevels[cleanLevel]; !ok {
+		cleanLevel = ""
+	}
+	cleanSeverity := strings.ToLower(strings.TrimSpace(driftSeverity))
+	if _, ok := allowedProcedureDriftSeverities[cleanSeverity]; !ok {
+		cleanSeverity = ""
+	}
+
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
+	attrs := map[string]any{
+		"dos.law.surface":                surface,
+		"dos.law.operation":              cleanOp,
+		"dos.law.procedure.full_process": fullProcess,
+		"dos.law.procedure.drift_alert":  driftAlert,
+	}
+	if cleanCode != "" {
+		attrs["dos.law.procedure.code"] = cleanCode
+	}
+	if cleanLevel != "" {
+		attrs["dos.law.procedure.level"] = cleanLevel
+	}
+	if cleanSeverity != "" {
+		attrs["dos.law.procedure.drift_severity"] = cleanSeverity
+	}
+
+	spanStatus := 1
+	if driftAlert && (cleanSeverity == "expired" || cleanSeverity == "partially_repealed") {
+		spanStatus = 2
+	}
+
+	span := spanRecord{
+		TraceID:      traceID,
+		SpanID:       spanID,
+		ParentSpanID: parentTC.SpanID,
+		Name:         "dos.law.procedure " + cleanOp,
+		Kind:         1, // SPAN_KIND_INTERNAL
+		StartTimeNs:  uint64(now.UnixNano()),
+		EndTimeNs:    uint64(now.UnixNano()),
+		StatusCode:   spanStatus,
+		Attributes:   e.SanitizeAttributes(attrs),
+	}
+	key := procedureMetricKey{
+		Operation:     cleanOp,
+		Level:         cleanLevel,
+		FullProcess:   fullProcess,
+		DriftAlert:    driftAlert,
+		DriftSeverity: cleanSeverity,
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.spans) >= e.maxBufferedSpans {
+		copy(e.spans, e.spans[1:])
+		e.spans[len(e.spans)-1] = span
+	} else {
+		e.spans = append(e.spans, span)
+	}
+	e.procedureCounts[key]++
+}
+
+// RecordTemplateOutcome records bounded-cardinality Legal Template & Curated Contract
+// semantic attributes (dos.law.template.*) and increments dos.law.client.template.
+func (e *Exporter) RecordTemplateOutcome(
+	ctx context.Context,
+	operation string,
+	sourceType string,
+	effectivenessStatus string,
+	fileType string,
+) {
+	now := time.Now()
+	parentTC, _ := TraceFromContext(ctx)
+
+	traceID := parentTC.TraceID
+	if traceID == "" {
+		traceID = newRandomHex(16)
+	}
+	spanID := newRandomHex(8)
+
+	cleanOp := strings.TrimSpace(operation)
+	if _, ok := allowedOperations[cleanOp]; !ok {
+		cleanOp = "unknown"
+	}
+	cleanSource := strings.ToLower(strings.TrimSpace(sourceType))
+	if _, ok := allowedTemplateSourceTypes[cleanSource]; !ok {
+		cleanSource = ""
+	}
+	cleanEff := strings.ToLower(strings.TrimSpace(effectivenessStatus))
+	if _, ok := allowedTemplateEffectiveness[cleanEff]; !ok {
+		cleanEff = ""
+	}
+	cleanFile := strings.ToLower(strings.TrimSpace(fileType))
+	if _, ok := allowedTemplateFileTypes[cleanFile]; !ok {
+		cleanFile = ""
+	}
+
+	surface := "rest"
+	if _, isMCP := mcpOperations[cleanOp]; isMCP {
+		surface = "mcp"
+	}
+
+	attrs := map[string]any{
+		"dos.law.surface":   surface,
+		"dos.law.operation": cleanOp,
+	}
+	if cleanSource != "" {
+		attrs["dos.law.template.source_type"] = cleanSource
+	}
+	if cleanEff != "" {
+		attrs["dos.law.template.effectiveness_status"] = cleanEff
+	}
+	if cleanFile != "" {
+		attrs["dos.law.template.file_type"] = cleanFile
+	}
+
+	spanStatus := 1
+	if cleanEff == "expired" {
+		spanStatus = 2
+	}
+
+	span := spanRecord{
+		TraceID:      traceID,
+		SpanID:       spanID,
+		ParentSpanID: parentTC.SpanID,
+		Name:         "dos.law.template " + cleanOp,
+		Kind:         1, // SPAN_KIND_INTERNAL
+		StartTimeNs:  uint64(now.UnixNano()),
+		EndTimeNs:    uint64(now.UnixNano()),
+		StatusCode:   spanStatus,
+		Attributes:   e.SanitizeAttributes(attrs),
+	}
+	key := templateMetricKey{
+		Operation:           cleanOp,
+		SourceType:          cleanSource,
+		EffectivenessStatus: cleanEff,
+		FileType:            cleanFile,
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.spans) >= e.maxBufferedSpans {
+		copy(e.spans, e.spans[1:])
+		e.spans[len(e.spans)-1] = span
+	} else {
+		e.spans = append(e.spans, span)
+	}
+	e.templateCounts[key]++
+}
+
 func (e *Exporter) recordSpanAndMetrics(span spanRecord, key metricKey, durationMs float64, isErr bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -890,6 +1282,18 @@ func (e *Exporter) Flush(ctx context.Context) error {
 	for k, v := range e.evidenceCounts {
 		evSnap[k] = v
 	}
+	hsSnap := make(map[hsMetricKey]int64, len(e.hsTariffCounts))
+	for k, v := range e.hsTariffCounts {
+		hsSnap[k] = v
+	}
+	procSnap := make(map[procedureMetricKey]int64, len(e.procedureCounts))
+	for k, v := range e.procedureCounts {
+		procSnap[k] = v
+	}
+	tmplSnap := make(map[templateMetricKey]int64, len(e.templateCounts))
+	for k, v := range e.templateCounts {
+		tmplSnap[k] = v
+	}
 	startUnix := e.startUnix
 	e.mu.Unlock()
 
@@ -901,8 +1305,8 @@ func (e *Exporter) Flush(ctx context.Context) error {
 			flushErrs = append(flushErrs, err)
 		}
 	}
-	if len(reqSnap) > 0 || len(errSnap) > 0 || len(durSnap) > 0 || len(evSnap) > 0 {
-		metricsPayload := e.buildMetricsPayload(startUnix, uint64(time.Now().UnixNano()), reqSnap, errSnap, durSnap, evSnap)
+	if len(reqSnap) > 0 || len(errSnap) > 0 || len(durSnap) > 0 || len(evSnap) > 0 || len(hsSnap) > 0 || len(procSnap) > 0 || len(tmplSnap) > 0 {
+		metricsPayload := e.buildMetricsPayload(startUnix, uint64(time.Now().UnixNano()), reqSnap, errSnap, durSnap, evSnap, hsSnap, procSnap, tmplSnap)
 		if err := e.postOTLP(ctx, "/v1/metrics", metricsPayload); err != nil {
 			flushErrs = append(flushErrs, err)
 		}
@@ -954,7 +1358,7 @@ func (e *Exporter) postOTLP(ctx context.Context, path string, payload any) error
 }
 
 // ClassifyRequest maps a DOS Legal API HTTP method and path to (surface, dos.law.operation, parameterized http.route)
-// covering all 29 canonical REST v1 operations and the MCP Streamable HTTP endpoint.
+// covering all 37 canonical REST v1 operations and the MCP Streamable HTTP endpoint.
 func ClassifyRequest(method, rawPath string) (surface, operation, route string) {
 	m := strings.ToUpper(strings.TrimSpace(method))
 	p := strings.TrimRight(strings.TrimSpace(rawPath), "/")
@@ -1034,6 +1438,22 @@ func ClassifyRequest(method, rawPath string) (surface, operation, route string) 
 		return "rest", "searchCaseLawPrecedents", "/v1/law/case-law"
 	case m == http.MethodGet && strings.HasPrefix(rel, "/case-law/"):
 		return "rest", "getCaseLawPrecedent", "/v1/law/case-law/{slug}"
+	case m == http.MethodGet && rel == "/templates":
+		return "rest", "listTemplates", "/v1/law/templates"
+	case m == http.MethodGet && strings.HasPrefix(rel, "/templates/") && strings.HasSuffix(rel, "/docx"):
+		return "rest", "downloadTemplateDocx", "/v1/law/templates/{id}/docx"
+	case m == http.MethodGet && strings.HasPrefix(rel, "/templates/"):
+		return "rest", "getTemplateById", "/v1/law/templates/{id}"
+	case m == http.MethodGet && rel == "/hs-codes":
+		return "rest", "searchHsCodes", "/v1/law/hs-codes"
+	case m == http.MethodPost && rel == "/hs-codes/calculate":
+		return "rest", "calculateHsTariff", "/v1/law/hs-codes/calculate"
+	case m == http.MethodGet && strings.HasPrefix(rel, "/hs-codes/"):
+		return "rest", "getHsCodeDetail", "/v1/law/hs-codes/{code}"
+	case m == http.MethodGet && rel == "/procedures":
+		return "rest", "searchProcedures", "/v1/law/procedures"
+	case m == http.MethodGet && strings.HasPrefix(rel, "/procedures/"):
+		return "rest", "getProcedure", "/v1/law/procedures/{codeOrSlug}"
 	default:
 		return "rest", "unknown", "/v1/law/unknown"
 	}
@@ -1199,6 +1619,9 @@ func (e *Exporter) buildMetricsPayload(
 	reqSnap, errSnap map[metricKey]int64,
 	durSnap map[metricKey]histogramState,
 	evSnap map[evidenceMetricKey]int64,
+	hsSnap map[hsMetricKey]int64,
+	procSnap map[procedureMetricKey]int64,
+	tmplSnap map[templateMetricKey]int64,
 ) otlpMetricsPayload {
 	startStr := strconv.FormatUint(startUnix, 10)
 	nowStr := strconv.FormatUint(nowUnix, 10)
@@ -1297,6 +1720,69 @@ func (e *Exporter) buildMetricsPayload(
 			},
 		})
 	}
+	if len(hsSnap) > 0 {
+		points := make([]otlpNumberDataPoint, 0, len(hsSnap))
+		for k, v := range hsSnap {
+			points = append(points, otlpNumberDataPoint{
+				Attributes:        hsMetricKeyAttrs(k),
+				StartTimeUnixNano: startStr,
+				TimeUnixNano:      nowStr,
+				AsInt:             strconv.FormatInt(v, 10),
+			})
+		}
+		metrics = append(metrics, otlpMetric{
+			Name:        "dos.law.client.hs_tariff",
+			Description: "Total DOS Legal HS Code and FTA tariff lookups and calculations",
+			Unit:        "{outcome}",
+			Sum: &otlpSum{
+				DataPoints:             points,
+				AggregationTemporality: 2,
+				IsMonotonic:            true,
+			},
+		})
+	}
+	if len(procSnap) > 0 {
+		points := make([]otlpNumberDataPoint, 0, len(procSnap))
+		for k, v := range procSnap {
+			points = append(points, otlpNumberDataPoint{
+				Attributes:        procedureMetricKeyAttrs(k),
+				StartTimeUnixNano: startStr,
+				TimeUnixNano:      nowStr,
+				AsInt:             strconv.FormatInt(v, 10),
+			})
+		}
+		metrics = append(metrics, otlpMetric{
+			Name:        "dos.law.client.procedure",
+			Description: "Total DOS Legal Administrative Procedure (TTHC) outcomes and legal-basis drift alerts",
+			Unit:        "{outcome}",
+			Sum: &otlpSum{
+				DataPoints:             points,
+				AggregationTemporality: 2,
+				IsMonotonic:            true,
+			},
+		})
+	}
+	if len(tmplSnap) > 0 {
+		points := make([]otlpNumberDataPoint, 0, len(tmplSnap))
+		for k, v := range tmplSnap {
+			points = append(points, otlpNumberDataPoint{
+				Attributes:        templateMetricKeyAttrs(k),
+				StartTimeUnixNano: startStr,
+				TimeUnixNano:      nowStr,
+				AsInt:             strconv.FormatInt(v, 10),
+			})
+		}
+		metrics = append(metrics, otlpMetric{
+			Name:        "dos.law.client.template",
+			Description: "Total DOS Legal Template & Curated Contract lookup and download outcomes",
+			Unit:        "{outcome}",
+			Sum: &otlpSum{
+				DataPoints:             points,
+				AggregationTemporality: 2,
+				IsMonotonic:            true,
+			},
+		})
+	}
 
 	return otlpMetricsPayload{
 		ResourceMetrics: []otlpResourceMetrics{
@@ -1337,6 +1823,50 @@ func evidenceMetricKeyAttrs(k evidenceMetricKey) []otlpKeyValue {
 	}
 	if k.CitationVerdict != "" {
 		attrs["dos.law.citation.verdict"] = k.CitationVerdict
+	}
+	return toOTLPAttributes(attrs)
+}
+
+func hsMetricKeyAttrs(k hsMetricKey) []otlpKeyValue {
+	attrs := map[string]any{
+		"dos.law.operation": k.Operation,
+	}
+	if k.Regime != "" {
+		attrs["dos.law.hs.regime"] = k.Regime
+	}
+	if k.Level > 0 {
+		attrs["dos.law.hs.level"] = k.Level
+	}
+	return toOTLPAttributes(attrs)
+}
+
+func procedureMetricKeyAttrs(k procedureMetricKey) []otlpKeyValue {
+	attrs := map[string]any{
+		"dos.law.operation":              k.Operation,
+		"dos.law.procedure.full_process": k.FullProcess,
+		"dos.law.procedure.drift_alert":  k.DriftAlert,
+	}
+	if k.Level != "" {
+		attrs["dos.law.procedure.level"] = k.Level
+	}
+	if k.DriftSeverity != "" {
+		attrs["dos.law.procedure.drift_severity"] = k.DriftSeverity
+	}
+	return toOTLPAttributes(attrs)
+}
+
+func templateMetricKeyAttrs(k templateMetricKey) []otlpKeyValue {
+	attrs := map[string]any{
+		"dos.law.operation": k.Operation,
+	}
+	if k.SourceType != "" {
+		attrs["dos.law.template.source_type"] = k.SourceType
+	}
+	if k.EffectivenessStatus != "" {
+		attrs["dos.law.template.effectiveness_status"] = k.EffectivenessStatus
+	}
+	if k.FileType != "" {
+		attrs["dos.law.template.file_type"] = k.FileType
 	}
 	return toOTLPAttributes(attrs)
 }

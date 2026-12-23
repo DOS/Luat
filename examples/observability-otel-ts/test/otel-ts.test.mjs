@@ -194,6 +194,72 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/09011110") {
+        // Authentic HsCodeDetail OpenAPI shape (code, level, rates[])
+        return sendJson(200, {
+          code: "09011110",
+          code_formatted: "0901.11.10",
+          level: 8,
+          rates: [
+            { regime: "MFN", rate_pct: 15, co_form: null },
+            { regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" },
+          ],
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/hs-codes/calculate") {
+        // Authentic HsTariffCalculateResponse OpenAPI shape (no top-level level)
+        return sendJson(200, {
+          hs_code: body?.hs_code ?? "09011110",
+          code_formatted: "0901.11.10",
+          regime: body?.regime ?? "EVFTA",
+          co_form: "EUR.1",
+          cif_value: 250000000,
+          cif_value_vnd: 250000000,
+          landed_cost_vnd: 275000000,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.001234") {
+        // Mixed-severity legal_bases: amended comes first, expired must win
+        return sendJson(200, {
+          procedure_code: "1.001234",
+          is_ministry: true,
+          is_full_process: true,
+          has_drift_alert: true,
+          applicant_name: "Nguyen Van A",
+          legal_bases: [{ drift_severity: "amended" }, { drift_severity: "expired" }],
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/templates") {
+        // Authentic TemplateItem shape includes nullable procedure_code (must NOT count as procedure call)
+        return sendJson(200, {
+          items: [
+            {
+              id: "curated:hdld-01",
+              procedure_code: null,
+              source_type: "curated_contract",
+              effectiveness_status: "valid",
+              file_type: "docx",
+            },
+          ],
+          total: 1,
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/templates/proc%3A12345") {
+        return sendJson(200, {
+          id: "proc:12345",
+          form_code: "M-01",
+          source_type: "curated_contract",
+          effectiveness_status: "valid",
+          file_type: "docx",
+          template_body: "Confidential filled contract clause for Nguyen Van A",
+        });
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/law/simulate-error") {
         return sendJson(503, {
           error: {
@@ -616,7 +682,7 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     assert.match(safeHeaders.traceparent, TRACEPARENT_RE);
 
     const redacted = redactSensitiveString(
-      `Bearer ${FAKE_API_KEY} Basic dXNlcjpwYXNz mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=0912-345-678 wh=${FAKE_WEBHOOK_SECRET}`
+      `Bearer ${FAKE_API_KEY} Basic dXNlcjpwYXNz mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=0912-345-678 wh=${FAKE_WEBHOOK_SECRET} cif_value=250000000 applicant_name=NguyenVanA`
     );
     assert.equal(redacted.includes(FAKE_API_KEY), false);
     assert.equal(redacted.includes("dXNlcjpwYXNz"), false);
@@ -624,5 +690,81 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     assert.equal(redacted.includes(FAKE_EMAIL), false);
     assert.equal(redacted.includes("0912-345-678"), false);
     assert.equal(redacted.includes(FAKE_WEBHOOK_SECRET), false);
+    assert.equal(redacted.includes("250000000"), false);
+    assert.equal(redacted.includes("NguyenVanA"), false);
+  });
+
+  it("extracts dos.law.hs.*, dos.law.procedure.*, and dos.law.template.* attributes with zero domain PII leakage", async () => {
+    const client = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: otlpOrigin,
+      serviceName: "domain-37-rest-22-mcp-svc",
+    });
+
+    await client.getHsCodeDetail("09011110", { regime: "EVFTA", as_of: "2026-07-01" });
+    await client.calculateHsTariff({
+      hs_code: "09011110",
+      cif_value: 250000000,
+      currency: "VND",
+      regime: "EVFTA",
+    });
+    await client.getProcedure("1.001234", { as_of_date: "2026-07-01" });
+    await client.getTemplateById("proc:12345", { as_of_date: "2026-07-01" });
+    await client.listTemplates({ q: "hop dong" });
+
+    const flushRes = await client.flush();
+    assert.equal(flushRes.traces.exported, 5);
+    assert.equal(flushRes.metrics.exported, true);
+
+    const traceBatch = otlpTraceBatches[otlpTraceBatches.length - 1];
+    const spans = traceBatch.resourceSpans[0].scopeSpans[0].spans;
+    const hsDetailAttrs = attrMap(spans[0]);
+    assert.equal(hsDetailAttrs["dos.law.hs.code"], "09011110");
+    assert.equal(hsDetailAttrs["dos.law.hs.level"], 8);
+    assert.equal(hsDetailAttrs["dos.law.hs.regime"], "EVFTA");
+    assert.equal(hsDetailAttrs["dos.law.hs.co_form"], "EUR.1");
+
+    const hsAttrs = attrMap(spans[1]);
+    assert.equal(hsAttrs["dos.law.hs.code"], "09011110");
+    assert.equal(hsAttrs["dos.law.hs.level"], 8);
+    assert.equal(hsAttrs["dos.law.hs.regime"], "EVFTA");
+    assert.equal(hsAttrs["dos.law.hs.co_form"], "EUR.1");
+
+    const procAttrs = attrMap(spans[2]);
+    assert.equal(procAttrs["dos.law.procedure.code"], "1.001234");
+    assert.equal(procAttrs["dos.law.procedure.level"], "ministry");
+    assert.equal(procAttrs["dos.law.procedure.full_process"], true);
+    assert.equal(procAttrs["dos.law.procedure.drift_alert"], true);
+    assert.equal(procAttrs["dos.law.procedure.drift_severity"], "expired");
+
+    const tmplAttrs = attrMap(spans[3]);
+    assert.equal(tmplAttrs["dos.law.template.source_type"], "curated_contract");
+    assert.equal(tmplAttrs["dos.law.template.effectiveness_status"], "valid");
+    assert.equal(tmplAttrs["dos.law.template.file_type"], "docx");
+
+    // Span 4: listTemplates (with procedure_code: null) must NOT emit dos.law.procedure.drift_alert
+    const tmplListAttrs = attrMap(spans[4]);
+    assert.equal("dos.law.procedure.drift_alert" in tmplListAttrs, false);
+
+    const snap = client.getMetricsSnapshot();
+    assert.equal(snap.procedureCallCount, 1);
+    assert.equal(snap.procedureDriftAlertCount, 1);
+    assert.equal(snap.procedureDriftAlertRate, 1);
+
+    const metricBatch = otlpMetricBatches[otlpMetricBatches.length - 1];
+    const metricList = metricBatch.resourceMetrics[0].scopeMetrics[0].metrics;
+    const byName = Object.fromEntries(metricList.map((m) => [m.name, m]));
+    assert.equal(
+      byName["dos.law.client.procedure_drift_alert_rate"].gauge.dataPoints[0].asDouble,
+      1
+    );
+
+    // Zero leakage of CIF values, applicant names, or filled contract bodies
+    const serialized = JSON.stringify({ traceBatch, metricBatch });
+    for (const forbidden of ["250000000", "275000000", "Nguyen Van A", "Confidential filled contract"]) {
+      assert.equal(serialized.includes(forbidden), false, `Must not leak ${forbidden}`);
+    }
   });
 });
