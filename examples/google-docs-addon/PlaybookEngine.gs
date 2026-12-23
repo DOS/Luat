@@ -594,11 +594,13 @@ function splitPlaybookClauses_(text) {
 }
 
 const NON_PENALTY_TERM_GLOBAL_RE =
-  /(?:bồi\s+thường|thiệt\s+hại|lãi\s*suất|tiền\s+lãi|\bvat\b|\bgtgt\b|thuế|đặt\s+cọc|\bdeposit\b|(?<!liquidated\s)\bdamages\b|\binterest\b|\btax\b|\bdiscount\b|chiết\s+khấu)/gi;
+  /(?:bồi\s+thường|thiệt\s+hại|lãi\s*suất|lãi\s+(?:chậm|quá\s+hạn)|tiền\s+lãi|\bvat\b|\bgtgt\b|thuế|đặt\s+cọc|\bdeposit\b|(?<!liquidated\s)\bdamages\b|\binterest\b|\btax\b|\bdiscount\b|chiết\s+khấu)/gi;
 const PENALTY_TERM_GLOBAL_RE =
   /(?:phạt\s+vi\s+phạm|mức\s+phạt|tiền\s+phạt|bị\s+phạt|phạt|\bpenalty\b|\bliquidated\s+damages\b)/gi;
-const NEGATED_SAFEGUARD_PREFIX_RE =
-  /(?:not\s+(?:be\s+)?(?:required|obliged|obligated)\s+to|no\s+obligation\s+to|need\s+not|without\s+(?:any\s+)?obligation\s+to|không\s+(?:phải|có\s+nghĩa\s+vụ(?:\s+phải)?|bắt\s+buộc(?:\s+phải)?|có\s+trách\s+nhiệm(?:\s+phải)?)|miễn\s+nghĩa\s+vụ(?:\s+phải)?)\s*$/i;
+const PENALTY_AFTER_PCT_RE =
+  /^\s*(?:contractual\s+)?(?:penalty|liquidated\s+damages|tiền\s+phạt|phạt\s+vi\s+phạm|phạt(?=\s|[.,;!?]|$))/i;
+const NEGATED_SAFEGUARD_FOLDED_PREFIX_RE =
+  /(?:without|does\s+not\s+have\s+to|do\s+not\s+have\s+to|shall\s+not(?:\s+be\s+(?:required|obliged|obligated)\s+to)?|not\s+(?:be\s+)?(?:required|obliged|obligated)\s+to|no\s+obligation\s+to|need\s+not|khong\s+(?:phai|can|co(?:\s+(?:nghia\s+vu|trach\s+nhiem))?(?:\s+phai)?|bat\s+buoc(?:\s+phai)?)|chua\s+co|mien\s+nghia\s+vu(?:\s+phai)?)\s*(?:any\s+|obtain\s+|obtaining\s+|having\s+|prior\s+)?$/i;
 
 /**
  * Checks whether a phrase appears in prepared text WITHOUT being immediately preceded
@@ -620,8 +622,8 @@ function matchUnnegatedSafeguardPhrase_(prepared, phrase) {
   const needle = p.normalized === p.folded ? p.folded : p.normalized;
   let idx = haystack.indexOf(needle);
   while (idx !== -1) {
-    const prefix = haystack.slice(Math.max(0, idx - 48), idx);
-    if (!NEGATED_SAFEGUARD_PREFIX_RE.test(prefix)) {
+    const foldedPrefix = preparePlaybookText_(haystack.slice(Math.max(0, idx - 64), idx)).folded;
+    if (!NEGATED_SAFEGUARD_FOLDED_PREFIX_RE.test(foldedPrefix)) {
       return true;
     }
     idx = haystack.indexOf(needle, idx + needle.length);
@@ -661,12 +663,15 @@ function matchNumericPercentAbove_(clause, spec) {
       continue;
     }
     const before = clause.raw.slice(Math.max(0, m.index - 80), m.index);
+    const after = clause.raw.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    const hasPenaltyAfter = PENALTY_AFTER_PCT_RE.test(after);
     const lastPenaltyEnd = findLastMatchEnd_(before, PENALTY_TERM_GLOBAL_RE);
-    if (lastPenaltyEnd === -1) {
+    const lastNonPenaltyEnd = findLastMatchEnd_(before, NON_PENALTY_TERM_GLOBAL_RE);
+    if (hasPenaltyAfter) {
+      hits.push(m[0].trim());
       continue;
     }
-    const lastNonPenaltyEnd = findLastMatchEnd_(before, NON_PENALTY_TERM_GLOBAL_RE);
-    if (lastNonPenaltyEnd > lastPenaltyEnd) {
+    if (lastPenaltyEnd === -1 || lastNonPenaltyEnd > lastPenaltyEnd) {
       continue;
     }
     hits.push(m[0].trim());

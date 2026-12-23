@@ -324,6 +324,7 @@
         lang: 'vi',
         lastPlaybookEval: null,
         playbookRequestSeq: 0,
+        citationRequestSeq: 0,
         selectionTruncatedCitations: false,
         selectionTruncatedPlaybook: false,
       };
@@ -486,14 +487,20 @@
               'HS ' + String(calc.code_formatted || calc.hs_code || '') + ' (' + String(calc.regime || 'MFN') + ')'
             )
           );
+          var dutyRate = calc.import_duty_rate_text || (calc.import_duty_rate_pct !== null && calc.import_duty_rate_pct !== undefined ? String(calc.import_duty_rate_pct) + '%' : 'N/A');
+          var sctRate = calc.sct_rate_pct !== null && calc.sct_rate_pct !== undefined ? String(calc.sct_rate_pct) + '%' : 'N/A';
+          var vatRate = calc.vat_rate_text || (calc.vat_rate_pct !== null && calc.vat_rate_pct !== undefined ? String(calc.vat_rate_pct) + '%' : 'N/A');
           var ul = doc.createElement('ul');
           ul.appendChild(createTextNodeEl(doc, 'li', 'CIF (VND): ' + String(calc.cif_value_vnd)));
-          ul.appendChild(createTextNodeEl(doc, 'li', 'Import Duty (VND): ' + String(calc.import_duty_vnd)));
-          ul.appendChild(createTextNodeEl(doc, 'li', 'SCT (VND): ' + String(calc.sct_vnd)));
-          ul.appendChild(createTextNodeEl(doc, 'li', 'VAT (VND): ' + String(calc.vat_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Import Duty (VND): ' + String(calc.import_duty_vnd) + ' (' + dutyRate + ')'));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'SCT (VND): ' + String(calc.sct_vnd) + ' (' + sctRate + ')'));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'VAT (VND): ' + String(calc.vat_vnd) + ' (' + vatRate + ')'));
           ul.appendChild(createTextNodeEl(doc, 'li', 'Total Tax (VND): ' + String(calc.total_tax_vnd)));
           ul.appendChild(createTextNodeEl(doc, 'li', 'Landed Cost (VND): ' + String(calc.landed_cost_vnd)));
           calcCard.appendChild(ul);
+          if (calc.notes) {
+            calcCard.appendChild(createTextNodeEl(doc, 'div', String(calc.notes), 'muted'));
+          }
           container.appendChild(calcCard);
           return;
         }
@@ -760,6 +767,7 @@
           if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
             state.selectionTruncatedCitations = false;
           }
+          state.citationRequestSeq += 1;
         });
         document.getElementById('input-pb-text').addEventListener('input', function (ev) {
           if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
@@ -782,6 +790,8 @@
                   state.playbookRequestSeq += 1;
                   state.lastPlaybookEval = null;
                   document.getElementById('btn-insert-note').disabled = true;
+                } else if (resultsId === 'results-citations') {
+                  state.citationRequestSeq += 1;
                 }
                 if (res.truncated) {
                   c.appendChild(createTextNodeEl(document, 'div', I18N[state.lang].truncatedWarning, 'alert alert-warn'));
@@ -805,11 +815,19 @@
 
         document.getElementById('btn-scan-citations').addEventListener('click', function () {
           var text = document.getElementById('input-clause').value;
+          var reqSeq = ++state.citationRequestSeq;
+          var textSnapshot = text;
           google.script.run
             .withSuccessHandler(function (res) {
+              if (reqSeq !== state.citationRequestSeq || document.getElementById('input-clause').value !== textSnapshot) {
+                return;
+              }
               renderCitationResults(document, document.getElementById('results-citations'), res, state.lang);
             })
             .withFailureHandler(function (err) {
+              if (reqSeq !== state.citationRequestSeq) {
+                return;
+              }
               showPanelError('results-citations', err);
             })
             .scanSelectedContract(text, {

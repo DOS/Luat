@@ -1268,8 +1268,12 @@ function extractContractEntities_(text) {
     /(?:Bộ\s+luật|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|Pháp\s+lệnh|Chỉ\s+thị|Văn\s+bản\s+hợp\s+nhất)(?=\s|$)/gi;
   const leadingArticleRe =
     /((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)\s*(?:,|của)?\s*$/i;
-  const trailingArticleRe =
-    /^\s*(?:,|tại)?\s*((?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?:\s*(?:,|và|hoặc|đến|-|–)\s*(?:(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?(?:Điều\s+)?\d+[a-z]?))*)(?=\s*(?:[).,;:\n!?]|$))/i;
+  const trailingSingleArticleRe =
+    /^\s*(?:,|tại)?\s*((?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?)(?=\s*(?:[).,;:\n!?]|quy\s+định|nêu|về|và|hoặc|đến|-|–|$))/i;
+  const trailingContinuationRe =
+    /^\s*(?:,|;|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
+  const adjacentUnresolvedHintRe =
+    /^\s*(?:,|tại)?\s*(?:Điểm\s+[a-zđ]|Khoản\s+\d|Điều\s+\d)/i;
   const multiArticleRe = /(?:,|và|hoặc|đến|-|–)\s*(?:Điểm|Khoản|Điều|\d)/i;
 
   let m;
@@ -1300,11 +1304,18 @@ function extractContractEntities_(text) {
     if (instrMatches.length > 0) {
       const lastInstr = instrMatches[instrMatches.length - 1];
       const betweenInstrAndDoc = beforeDoc.slice(lastInstr.index);
-      // Do not cross sentence/list boundaries between instrument keyword and doc number
-      if (!/[.;:\n()]/.test(betweenInstrAndDoc)) {
+      const segmentBeforeLastInstr = beforeDoc.slice(0, lastInstr.index);
+      // Parenthesized same-instrument pattern e.g. "Điều 10 Luật Doanh nghiệp (Luật số 59/2020/QH14)"
+      const isParenthesizedSameInstr =
+        instrMatches.length === 2 &&
+        /\(\s*$/.test(segmentBeforeLastInstr) &&
+        !/(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(beforeDoc.slice(0, instrMatches[0].index));
+
+      if (isParenthesizedSameInstr) {
+        rawStart = docStart - (beforeDoc.length - instrMatches[0].index);
+        prefixBeforeInstrument = beforeDoc.slice(0, instrMatches[0].index);
+      } else if (!/[.;:\n()]/.test(betweenInstrAndDoc)) {
         rawStart = docStart - betweenInstrAndDoc.length;
-        const segmentBeforeLastInstr = beforeDoc.slice(0, lastInstr.index);
-        // If another instrument keyword or a comma/conjunction precedes lastInstr, do not inherit an earlier article
         const hasPriorInstrument = instrMatches.length > 1;
         const crossedListBoundary =
           hasPriorInstrument || /(?:,|;|(?:\s|^)(?:và|hoặc))\s*$/i.test(segmentBeforeLastInstr);
@@ -1327,16 +1338,18 @@ function extractContractEntities_(text) {
         citedArticle = artText;
       }
     } else {
-      const trailArtMatch = afterDoc.match(trailingArticleRe);
+      const trailArtMatch = afterDoc.match(trailingSingleArticleRe);
       if (trailArtMatch) {
-        const artText = trailArtMatch[1].trim();
+        const afterMatch = afterDoc.slice(trailArtMatch[0].length);
         rawEnd = docEnd + trailArtMatch[0].length;
-        if (multiArticleRe.test(artText)) {
+        if (trailingContinuationRe.test(afterMatch)) {
           articleUnresolved = true;
           citedArticle = '';
         } else {
-          citedArticle = artText;
+          citedArticle = trailArtMatch[1].trim();
         }
+      } else if (adjacentUnresolvedHintRe.test(afterDoc)) {
+        articleUnresolved = true;
       }
     }
 
