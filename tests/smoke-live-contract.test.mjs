@@ -1251,6 +1251,7 @@ function createDeepMockGatewayHandler({
     warnings: [],
   },
   failMcpTool = null,
+  mcpToolOverrides = {},
   echoSecretOnError = null,
   onRequest = () => {},
   onMcpToolCall = () => {},
@@ -1371,7 +1372,36 @@ function createDeepMockGatewayHandler({
       }
       if (body.method === "tools/call") {
         const toolName = body.params?.name;
-        onMcpToolCall(toolName, body.params?.arguments ?? {});
+        const toolArgs = body.params?.arguments ?? {};
+        onMcpToolCall(toolName, toolArgs);
+        const override = mcpToolOverrides[toolName];
+        if (override) {
+          const overridePayload =
+            typeof override === "function" ? override(body, toolArgs) : override;
+          const status = overridePayload.httpStatus ?? 200;
+          res.writeHead(status, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "sess-matrix-1",
+          });
+          if (overridePayload.error) {
+            res.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: body.id,
+                error: overridePayload.error,
+              })
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: overridePayload.result ?? overridePayload,
+            })
+          );
+          return;
+        }
         res.writeHead(200, {
           "Content-Type": "application/json",
           "Mcp-Session-Id": "sess-matrix-1",
@@ -1384,6 +1414,26 @@ function createDeepMockGatewayHandler({
               result: {
                 isError: true,
                 content: [{ type: "text", text: `Probe failure for ${toolName}` }],
+              },
+            })
+          );
+          return;
+        }
+        if (toolName === "verify_citation") {
+          const verdictPayload = {
+            verdict: "supported",
+            citation_exists: true,
+            effective_on_date: true,
+            evidence_pack: evidencePackBody,
+          };
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                isError: false,
+                content: [{ type: "text", text: JSON.stringify(verdictPayload) }],
+                structuredContent: verdictPayload,
               },
             })
           );
@@ -1441,7 +1491,7 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
     assert.equal(untrustedCli.stderr.includes(secret), false);
   });
 
-  it("runs multi-target loopback matrix (prod-mock + beta-mock), verifies 6 read-only MCP probes without subscribe_changes, and outputs JSON + Markdown + GITHUB_STEP_SUMMARY", async () => {
+  it("runs multi-target loopback matrix (prod-mock + beta-mock), verifies 8 read-only MCP probes including verify_citation without subscribe_changes, and outputs JSON + Markdown + GITHUB_STEP_SUMMARY", async () => {
     const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
     const { tools } = loadExpectedMcpTools(REPO_ROOT);
     const prodCalls = [];
@@ -1502,7 +1552,9 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
                 assert.equal(env.mcp.ok, true);
                 assert.equal(env.mcp.liveCount, 22);
                 assert.equal(env.mcp.deepProbes.ok, true);
-                assert.equal(env.mcp.deepProbes.totalCount, 6);
+                assert.equal(env.mcp.deepProbes.totalCount, SAFE_READ_ONLY_MCP_PROBES.length);
+                assert.equal(env.mcp.deepProbes.totalCount, 8);
+                assert.ok(env.mcp.deepProbes.calledTools.includes("verify_citation"));
                 assert.deepEqual(env.mcp.deepProbes.forbiddenToolsCalled, []);
                 assert.equal(
                   env.mcp.deepProbes.calledTools.includes("subscribe_changes"),
@@ -1524,8 +1576,8 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
               // Assert subscribe_changes was NEVER called and no DELETE endpoints were called.
               assert.equal(prodCalls.includes("subscribe_changes"), false);
               assert.equal(betaCalls.includes("subscribe_changes"), false);
-              assert.equal(prodCalls.length, 6);
-              assert.equal(betaCalls.length, 6);
+              assert.equal(prodCalls.length, 8);
+              assert.equal(betaCalls.length, 8);
               assert.ok(
                 observedMethods.every((line) => !line.includes("DELETE ")),
                 "Matrix smoke check must never issue DELETE requests"
@@ -1649,8 +1701,8 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
         assert.ok(env.probes.evidencePack.missingFields.includes("confidence"));
         assert.equal(env.mcp.ok, false);
         assert.equal(env.mcp.deepProbes.ok, false);
-        assert.equal(env.mcp.deepProbes.passedCount, 5);
-        assert.equal(env.mcp.deepProbes.totalCount, 6);
+        assert.equal(env.mcp.deepProbes.passedCount, 7);
+        assert.equal(env.mcp.deepProbes.totalCount, 8);
       }
     );
   });
@@ -1711,5 +1763,206 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
         }
       }
     );
+  });
+
+  it("runs verify_citation read-only MCP probe with valid verdict and passes --deep-mcp smoke check", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    const verifyCitationCalls = [];
+
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        onMcpToolCall: (name, args) => {
+          if (name === "verify_citation") {
+            verifyCitationCalls.push(args);
+          }
+        },
+      }),
+      async (origin) => {
+        const res = await runCli([
+          "--base-url",
+          `${origin}/v1/law`,
+          "--mcp-url",
+          `${origin}/mcp/law`,
+          "--deep-mcp",
+          "--offline",
+          "--json",
+        ]);
+        assert.equal(res.status, 0, res.stderr);
+        const report = JSON.parse(res.stdout);
+        assert.equal(report.ok, true);
+        assert.equal(report.mcp.ok, true);
+        assert.equal(report.mcp.deepProbes.ok, true);
+        assert.equal(report.mcp.deepProbes.totalCount, 8);
+
+        const verifyProbe = report.mcp.deepProbes.probes.find(
+          (p) => p.name === "verify_citation"
+        );
+        assert.ok(verifyProbe, "verify_citation probe must be executed in --deep-mcp");
+        assert.equal(verifyProbe.ok, true);
+        assert.equal(verifyProbe.status, "pass");
+        assert.equal(verifyProbe.isError, false);
+
+        assert.equal(verifyCitationCalls.length, 1);
+        assert.equal(verifyCitationCalls[0].cited_doc_number, "13/2023/NĐ-CP");
+        assert.equal(verifyCitationCalls[0].as_of_date, "2026-12-23");
+        assert.equal(typeof verifyCitationCalls[0].claim_text, "string");
+        assert.ok(verifyCitationCalls[0].claim_text.length > 0);
+      }
+    );
+  });
+
+  it("fails --deep-mcp smoke check with redacted diagnostics when verify_citation returns isError=true with INTERNAL_ERROR", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    const secret = "dos_sk_verify_citation_secret_48400";
+
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        mcpToolOverrides: {
+          verify_citation: {
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: {
+                      code: "INTERNAL_ERROR",
+                      message: `Citation verifier backend failed for Bearer ${secret}`,
+                    },
+                  }),
+                },
+              ],
+            },
+          },
+        },
+      }),
+      async (origin) => {
+        const res = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+            "--deep-mcp",
+            "--offline",
+            "--json",
+          ],
+          { DOS_API_KEY: secret }
+        );
+        assert.equal(res.status, 1);
+        assert.equal(res.stdout.includes(secret), false);
+        assert.equal(res.stderr.includes(secret), false);
+
+        const report = JSON.parse(res.stdout);
+        assert.equal(report.ok, false);
+        assert.equal(report.mcp.ok, false);
+        assert.equal(report.mcp.status, "fail");
+        assert.equal(report.mcp.deepProbes.ok, false);
+        assert.equal(report.mcp.deepProbes.passedCount, 7);
+        assert.equal(report.mcp.deepProbes.totalCount, 8);
+
+        const verifyProbe = report.mcp.deepProbes.probes.find(
+          (p) => p.name === "verify_citation"
+        );
+        assert.ok(verifyProbe);
+        assert.equal(verifyProbe.ok, false);
+        assert.equal(verifyProbe.status, "fail");
+        assert.equal(verifyProbe.isError, true);
+        assert.match(verifyProbe.error, /isError=true/);
+        assert.match(verifyProbe.error, /INTERNAL_ERROR/);
+        assert.ok(verifyProbe.error.includes("[REDACTED]"));
+      }
+    );
+  });
+
+  it("fails verify_citation probe when INTERNAL_ERROR, 5xx payload, or JSON-RPC error appears without isError=true", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    const secret = "dos_sk_verify_payload_err_48401";
+
+    const cases = [
+      {
+        label: "content JSON INTERNAL_ERROR with isError=false",
+        override: {
+          result: {
+            isError: false,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: {
+                    code: "INTERNAL_ERROR",
+                    message: `Unexpected DB error (${secret})`,
+                  },
+                }),
+              },
+            ],
+          },
+        },
+        expectedPattern: /INTERNAL_ERROR/,
+      },
+      {
+        label: "structuredContent 5xx status with isError=false",
+        override: {
+          result: {
+            isError: false,
+            structuredContent: {
+              error: {
+                status: 503,
+                message: `Upstream citation service unavailable (${secret})`,
+              },
+            },
+          },
+        },
+        expectedPattern: /503/,
+      },
+      {
+        label: "JSON-RPC error envelope",
+        override: {
+          error: {
+            code: -32603,
+            message: `INTERNAL_ERROR for Bearer ${secret}`,
+          },
+        },
+        expectedPattern: /JSON-RPC error -32603.*INTERNAL_ERROR/,
+      },
+    ];
+
+    for (const tc of cases) {
+      await withMockGateway(
+        createDeepMockGatewayHandler({
+          operations,
+          tools,
+          mcpToolOverrides: {
+            verify_citation: tc.override,
+          },
+        }),
+        async (origin) => {
+          const report = await runSmokeCheck({
+            baseUrl: `${origin}/v1/law`,
+            mcpUrl: `${origin}/mcp/law`,
+            offline: true,
+            deepMcp: true,
+            apiKey: secret,
+          });
+          assert.equal(report.ok, false, tc.label);
+          assert.equal(report.mcp.ok, false, tc.label);
+          const verifyProbe = report.mcp.deepProbes.probes.find(
+            (p) => p.name === "verify_citation"
+          );
+          assert.ok(verifyProbe, tc.label);
+          assert.equal(verifyProbe.ok, false, tc.label);
+          assert.match(verifyProbe.error, tc.expectedPattern, tc.label);
+          assert.equal(verifyProbe.error.includes(secret), false, tc.label);
+          assert.ok(verifyProbe.error.includes("[REDACTED]"), tc.label);
+        }
+      );
+    }
   });
 });
