@@ -94,7 +94,7 @@ import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law"
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const tools = toGeminiTools({ includePaid: true }); // Đủ 20 công cụ chuẩn
+const tools = toGeminiTools({ includePaid: true }); // Đủ 22 công cụ chuẩn
 const executeTool = createLawToolExecutor(law, { includePaid: true });
 
 const response = await ai.models.generateContent({
@@ -113,7 +113,7 @@ import os
 from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
-tools = to_gemini_tools(include_paid=True)  # Đủ 20 công cụ chuẩn
+tools = to_gemini_tools(include_paid=True)  # Đủ 22 công cụ chuẩn
 
 # Khi Gemini trả về function_call(name, args):
 result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)

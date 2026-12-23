@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](../vi/integrations.md)
 
-Connect any AI agent, IDE assistant, or backend workflow to **[Luat.app API & MCP](https://luat.app/api-mcp)** on the unified **`api.dos.ai`** gateway (**1 base domain `api.dos.ai` + 1 `dos_sk_...` API key across the entire DOS ecosystem**) for grounded, point-in-time Vietnamese legal intelligence (**20 canonical MCP tools**: 15 Free read-only + 5 Paid).
+Connect any AI agent, IDE assistant, or backend workflow to **[Luat.app API & MCP](https://luat.app/api-mcp)** on the unified **`api.dos.ai`** gateway (**1 base domain `api.dos.ai` + 1 `dos_sk_...` API key across the entire DOS ecosystem**) for grounded, point-in-time Vietnamese legal intelligence (**22 canonical MCP tools**: 17 Free read-only + 5 Paid).
 
 ## Choosing MCP vs REST SDK
 
@@ -22,12 +22,12 @@ Always configure your agent prompt and tool policy around the two safety modes:
 | Guide | Target Stack |
 |---|---|
 | [`mcp-clients.md`](./mcp-clients.md) | **13 Local MCP Clients** (**Claude Desktop/Code**, **Gemini CLI**, **Codex CLI**, **VS Code**, **Cursor**, **Windsurf**, **Zed**, **Cline / Roo Code**, **JetBrains AI**, **Cherry Studio**, **Antigravity**, and **OpenClaw / DOSClaw**) |
-| [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK v6+** (TypeScript `ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `toUIMessageStreamResponse()` + `@ai-sdk/mcp` 20-tool Streamable HTTP) |
+| [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK v6+** (TypeScript `ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `toUIMessageStreamResponse()` + `@ai-sdk/mcp` 22-tool Streamable HTTP) |
 | [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
 | [`langchain.md`](./langchain.md) | **LangChain** (Python `dos-law` `@tool` / `StructuredTool` wrappers + citation verification guard) |
-| [`langgraph.md`](./langgraph.md) | **LangGraph** (Python 20-tool stateful 4-node `StateGraph` + `langchain-mcp-adapters` Streamable HTTP + `VBHN`/risk/citation gates) |
-| [`autogen.md`](./autogen.md) | **Microsoft AutoGen v0.4+** (Python `AsyncDosLawClient` 20-tool `FunctionTool` + 3-role `AutoGenLegalTeam` + `McpWorkbench`) |
-| [`haystack.md`](./haystack.md) | **deepset Haystack 2.x** (Python 20-tool `Tool`/`Toolset` + 3-component Legal GraphRAG pipeline + `MCPToolset`) |
+| [`langgraph.md`](./langgraph.md) | **LangGraph** (Python 22-tool stateful 4-node `StateGraph` + `langchain-mcp-adapters` Streamable HTTP + `VBHN`/risk/citation gates) |
+| [`autogen.md`](./autogen.md) | **Microsoft AutoGen v0.4+** (Python `AsyncDosLawClient` 22-tool `FunctionTool` + 3-role `AutoGenLegalTeam` + `McpWorkbench`) |
+| [`haystack.md`](./haystack.md) | **deepset Haystack 2.x** (Python 22-tool `Tool`/`Toolset` + 3-component Legal GraphRAG pipeline + `MCPToolset`) |
 | [`crewai.md`](./crewai.md) | **CrewAI** (Python `dos-law` `BaseTool` wrappers + 2-role `Knowledge Researcher` / `Citation Verifier` crew) |
 | [`llamaindex.md`](./llamaindex.md) | **LlamaIndex** (Python `AsyncDosLawClient` async `FunctionTool`s + concurrent citation verification guard) |
 | [`google-adk.md`](./google-adk.md) | **Google ADK** (Python `dos-law` `FunctionTool` / `BaseToolset` + 2-agent `LlmAgent` / `SequentialAgent` + `McpToolset`) |
@@ -51,11 +51,11 @@ Zero-dependency framework bridge templates (each runnable immediately with `--of
 
 | Framework | Template | SDK Helpers Demonstrated |
 |---|---|---|
-| **Vercel AI SDK v6+** (TypeScript) | [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) | `createLawToolMap`, `createVercelAiToolLoopAgent`, `GROUNDED_LEGAL_ANSWER_SCHEMA`, `createVercelAiMcpConfig` (20 MCP tools) |
+| **Vercel AI SDK v6+** (TypeScript) | [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) | `createLawToolMap`, `createVercelAiToolLoopAgent`, `GROUNDED_LEGAL_ANSWER_SCHEMA`, `createVercelAiMcpConfig` (22 MCP tools) |
 | **LangChain** (Python) | [`examples/python/integration_langchain.py`](../../examples/python/integration_langchain.py) | `get_law_tool_definitions`, `execute_law_tool`, citation verification guard |
-| **LangGraph** (Python) | [`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py) | `build_langgraph_law_tools`, `build_langgraph_workflow`, `build_langgraph_mcp_config`, 4-node stateful `LangGraphLegalState` (20 MCP tools) |
-| **Microsoft AutoGen v0.4+** (Python) | [`examples/python/integration_autogen.py`](../../examples/python/integration_autogen.py) | `AsyncDosLawClient`, `build_autogen_law_toolkit`, `AutoGenLegalTeam` (3 roles), `build_autogen_mcp_workbench_config` (20 MCP tools) |
-| **deepset Haystack 2.x** (Python) | [`examples/python/integration_haystack.py`](../../examples/python/integration_haystack.py) | `build_haystack_law_toolset`, `HaystackLegalPipeline` (3 `@component` nodes), `build_haystack_mcp_toolset` (20 MCP tools) |
+| **LangGraph** (Python) | [`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py) | `build_langgraph_law_tools`, `build_langgraph_workflow`, `build_langgraph_mcp_config`, 4-node stateful `LangGraphLegalState` (22 MCP tools) |
+| **Microsoft AutoGen v0.4+** (Python) | [`examples/python/integration_autogen.py`](../../examples/python/integration_autogen.py) | `AsyncDosLawClient`, `build_autogen_law_toolkit`, `AutoGenLegalTeam` (3 roles), `build_autogen_mcp_workbench_config` (22 MCP tools) |
+| **deepset Haystack 2.x** (Python) | [`examples/python/integration_haystack.py`](../../examples/python/integration_haystack.py) | `build_haystack_law_toolset`, `HaystackLegalPipeline` (3 `@component` nodes), `build_haystack_mcp_toolset` (22 MCP tools) |
 | **OpenAI Agents SDK** (Python) | [`examples/python/integration_openai_agents.py`](../../examples/python/integration_openai_agents.py) | `AsyncDosLawClient`, `to_openai_tools`, `async_execute_law_tool` |
 | **CrewAI** (Python) | [`examples/python/integration_crewai.py`](../../examples/python/integration_crewai.py) | `get_law_tool_definitions`, `execute_law_tool`, `CrewAiLawTool`, `verify_citations_guard` |
 | **LlamaIndex** (Python) | [`examples/python/integration_llamaindex.py`](../../examples/python/integration_llamaindex.py) | `AsyncDosLawClient`, `async_execute_law_tool`, `LlamaIndexLawTool`, `async_verify_citations_guard` |

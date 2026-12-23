@@ -14,7 +14,7 @@ Orchestrate multi-agent Vietnamese legal research, citation verification, and co
 2. **`CitationVerifierAgent` (`CITATION_VERIFIER_TOOLS`):** Concurrent `check_effectiveness` + `verify_citation` via `validate_citation_verdict` and strict official host verification (`validate_official_legal_url` on `.gov.vn`, `vbpl.vn`, `quochoi.vn`).
 3. **`RiskAndTemplateAuditorAgent` (`RISK_AND_TEMPLATE_AUDITOR_TOOLS`):** Official & curated template auditing (`validate_template_reference` for `proc:`, `app:`, `curated:<slug>`), optional Paid checks (`check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`), and explicit owner-approval gating on `subscribe_changes`.
 
-The union of the 3 roles covers all **20 canonical MCP tools** (**15 Free read-only + 5 Paid**: `17` read-only + `1` write `subscribe_changes`).
+The union of the 3 roles covers all **22 canonical MCP tools** (**17 Free read-only + 5 Paid**: `17` read-only + `1` write `subscribe_changes`).
 
 Run immediately with `--offline` (or `DOS_OFFLINE=1`, zero external dependencies or API keys) or live against `https://api.dos.ai/v1/law`:
 
@@ -49,7 +49,7 @@ async def main() -> None:
         api_key=os.environ["DOS_API_KEY"],
         base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
     ) as client:
-        # 15 Free read-only tools (pass include_paid=True, read_only_only=True for 19 read-only)
+        # 17 Free read-only tools (pass include_paid=True, read_only_only=True for 21 read-only)
         toolkit = build_autogen_law_toolkit(
             client,
             include_paid=False,
@@ -111,7 +111,7 @@ async def main() -> None:
     require_approval = set(cfg["approval_policy"]["require_approval_tools"])
     async with McpWorkbench(server_params) as workbench:
         tools = await workbench.list_tools()
-        # Fail-closed default: 19 read-only tools auto-exposed; gate `subscribe_changes` behind human approval
+        # Fail-closed default: 21 read-only tools auto-exposed; gate `subscribe_changes` behind human approval
         safe_tools = [t for t in tools if t["name"] not in require_approval]
         print(f"Loaded {len(safe_tools)} auto-approved tools; gated {len(tools) - len(safe_tools)} write tool(s)")
 
@@ -123,7 +123,7 @@ asyncio.run(main())
 
 ## 4. Safety Split & Termination Signals
 
-- **Tool Partition:** **15 Free read-only** (`include_paid=False`) · **19 read-only** (`include_paid=True, read_only_only=True`) · **20 Full** (`include_paid=True, read_only_only=False`).
+- **Tool Partition:** **17 Free read-only** (`include_paid=False`) · **21 read-only** (`include_paid=True, read_only_only=True`) · **20 Full** (`include_paid=True, read_only_only=False`).
 - **Fail-Closed Termination Signals:** `AutoGenTeamResult.termination_signal` emits `APPROVE`, `HOLD`, or `REFUSE`. Any `insufficient_evidence`, failed `verify_citation`, or adverse vendor/invoice risk status fails closed to `HOLD` or `REFUSE` with zero unverified citations.
 - **VBHN & Official Host Separation:** Non-operative `VBHN` consolidations are strictly separated from operative citations; precedents require `https://anle.toaan.gov.vn/`, and official templates/statutes require `.gov.vn`, `vbpl.vn`, or `quochoi.vn` (or `curated:<slug>`).
 - **Human Approval on `subscribe_changes`:** Always requires `approval_callback` returning `True` or explicit `allow_subscribe_changes=True` after human confirmation. Tenant scope is strictly server-bound from `DOS_API_KEY`.

@@ -93,7 +93,7 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
 - **Metadata file:** [`pulsemcp-listing.json`](./pulsemcp-listing.json) (synced with [`server.json`](../../server.json) and all 22 tools in [`mcp/tools.json`](../../mcp/tools.json)).
 - **Submission steps:**
   1. Open the PulseMCP submission form and provide `https://github.com/DOS/Luat` and `https://luat.app/api-mcp`.
-  2. Copy the short description, long description, transport details (`https://api.dos.ai/mcp/law` + `@dos.ai/law` stdio bridge), and 20-tool catalog directly from [`pulsemcp-listing.json`](./pulsemcp-listing.json).
+  2. Copy the short description, long description, transport details (`https://api.dos.ai/mcp/law` + `@dos.ai/law` stdio bridge), and 22-tool catalog directly from [`pulsemcp-listing.json`](./pulsemcp-listing.json).
   3. Verify the published listing displays `Apache-2.0`, `MCP 2025-03-26`, and direct endpoint `https://api.dos.ai/mcp/law`.
 
 ### 6. Awesome MCP (`awesome-mcp-entry.md`)

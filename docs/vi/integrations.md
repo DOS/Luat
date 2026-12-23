@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../integrations/README.md)
 
-Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS) vào các AI framework phổ biến (**Vercel AI SDK v6+**, **LangChain**, **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, **Claude Agent SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn (**20 công cụ MCP**: 15 Free chỉ đọc + 5 Paid).
+Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS) vào các AI framework phổ biến (**Vercel AI SDK v6+**, **LangChain**, **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, **Claude Agent SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn (**22 công cụ MCP**: 17 Free chỉ đọc + 5 Paid).
 
 ---
 
@@ -36,7 +36,7 @@ Xem thêm mẫu prompt tiếng Việt/tiếng Anh sẵn dùng tại [`../integra
 
 ## 3. Vercel AI SDK v6+ (TypeScript — `@dos.ai/law` & `@ai-sdk/mcp`)
 
-`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với **20 công cụ MCP chuẩn** của `api.dos.ai` (**15 công cụ Free chỉ đọc + 5 công cụ Paid**). Template [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) nâng cấp đầy đủ lên Vercel AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()` và `@ai-sdk/mcp`):
+`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với **22 công cụ MCP chuẩn** của `api.dos.ai` (**17 công cụ Free chỉ đọc + 5 công cụ Paid**). Template [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) nâng cấp đầy đủ lên Vercel AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()` và `@ai-sdk/mcp`):
 
 ```ts
 import { Output, ToolLoopAgent, jsonSchema, stepCountIs, tool } from "ai";
@@ -110,7 +110,7 @@ PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --of
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py
 ```
 
-Xem hướng dẫn chuyên sâu cho **LangGraph** (đồ thị 4 node, 20 công cụ MCP, `langchain-mcp-adapters`) tại [`integrations-langgraph.md`](./integrations-langgraph.md) ([English](../integrations/langgraph.md)), và hướng dẫn nhanh LangChain tại [`../integrations/langchain.md`](../integrations/langchain.md).
+Xem hướng dẫn chuyên sâu cho **LangGraph** (đồ thị 4 node, 22 công cụ MCP, `langchain-mcp-adapters`) tại [`integrations-langgraph.md`](./integrations-langgraph.md) ([English](../integrations/langgraph.md)), và hướng dẫn nhanh LangChain tại [`../integrations/langchain.md`](../integrations/langchain.md).
 
 ---
 
@@ -280,7 +280,7 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 - [AI Agent & Framework Integration Guides (English)](../integrations/README.md)
 - [Hướng dẫn bắt đầu nhanh (Tiếng Việt)](./quickstart.md)
 - [Xác thực & Bảo mật Webhook (Tiếng Việt)](./authentication.md)
-- [Tài liệu tham chiếu 20 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
+- [Tài liệu tham chiếu 22 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
 - [Đặc tả Canonical URI (Tiếng Việt)](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
 - [Hướng dẫn tích hợp Vercel AI SDK v6+ (Tiếng Việt)](./integrations-vercel-ai-sdk.md) · [English](../integrations/vercel-ai-sdk.md)

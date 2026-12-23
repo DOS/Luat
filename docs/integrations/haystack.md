@@ -10,7 +10,7 @@ Build point-in-time Vietnamese legal GraphRAG pipelines and fail-closed tool age
 
 [`examples/python/integration_haystack.py`](../../examples/python/integration_haystack.py) wires `DosLawClient`, `get_law_tool_definitions`, and `execute_law_tool` into:
 
-- **Haystack 2.x `Tool` & `Toolset` wrappers (`HaystackLawTool`, `HaystackLawToolset`):** Auto-upgrades to `haystack.tools.Tool` when `haystack-ai` is installed, covering all **20 canonical DOS Law MCP tools** (**15 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **19 read-only + 1 write** `subscribe_changes`).
+- **Haystack 2.x `Tool` & `Toolset` wrappers (`HaystackLawTool`, `HaystackLawToolset`):** Auto-upgrades to `haystack.tools.Tool` when `haystack-ai` is installed, covering all **22 canonical DOS Law MCP tools** (**17 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **21 read-only + 1 write** `subscribe_changes`).
 - **Streamable HTTP `MCPToolset` config & builder (`build_haystack_mcp_toolset_config`, `build_haystack_mcp_toolset`):** Auto-upgrades to `haystack_integrations.tools.mcp.MCPToolset` + `StreamableHttpServerInfo` targeting `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
 - **3 `@component`-compatible Legal GraphRAG Pipeline Components (`HaystackLegalPipeline`):**
   1. `DosLawRetrieverComponent` — point-in-time `search_laws` retrieval producing `HaystackLegalDocument` / `haystack.dataclasses.Document` records with `partition_operative_and_vbhn_evidence` separation.
@@ -46,7 +46,7 @@ with DosLawClient(
     api_key=os.environ["DOS_API_KEY"],
     base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
 ) as client:
-    # 15 Free read-only tools (use include_paid=True, read_only_only=True for 19 read-only)
+    # 17 Free read-only tools (use include_paid=True, read_only_only=True for 21 read-only)
     toolset = build_haystack_law_toolset(
         client,
         include_paid=False,
@@ -96,7 +96,7 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
-# Fail-closed default: bind only the 19 read-only auto-approved tools.
+# Fail-closed default: bind only the 21 read-only auto-approved tools.
 # To enable `subscribe_changes`, pass `cfg["toolset"]["tool_names"]` and attach a
 # Haystack ConfirmationStrategy (e.g., BlockingConfirmationStrategy) for human approval.
 toolset = MCPToolset(
@@ -110,7 +110,7 @@ toolset = MCPToolset(
 
 ## 4. Safety Split & Out-of-Band Mutation Approval
 
-- **Tool Partition:** **15 Free read-only** (`include_paid=False`) · **19 read-only** (`include_paid=True, read_only_only=True`) · **20 Full** (`include_paid=True, read_only_only=False`).
+- **Tool Partition:** **17 Free read-only** (`include_paid=False`) · **21 read-only** (`include_paid=True, read_only_only=True`) · **20 Full** (`include_paid=True, read_only_only=False`).
 - **Out-of-Band Approval on `subscribe_changes`:** In-band model arguments can never authorize `subscribe_changes`. Mutations are blocked fail-closed unless `approve_mutations=True` (or `execute_approved_mutation(..., approve_mutation=True)`) is granted out-of-band after human confirmation. Tenant scope is strictly server-bound from `DOS_API_KEY`.
 - **Fail-Closed Verification & VBHN Separation:** `DosLawRetrieverComponent` isolates non-operative `VBHN` consolidations; `CitationVerificationGateComponent` fails closed unless `verify_citation` confirms `verdict == "supported"`, `citation_exists is True`, and `effective_on_date is True`; vendor/invoice risk anomalies trigger `HOLD` or `REFUSE`.
 

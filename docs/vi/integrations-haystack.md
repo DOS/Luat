@@ -6,11 +6,11 @@ Xây dựng pipeline GraphRAG pháp luật Việt Nam theo thời điểm (*poin
 
 ---
 
-## 1. Starter Haystack 2.x 20 công cụ không phụ thuộc ngoài (`examples/python/integration_haystack.py`)
+## 1. Starter Haystack 2.x 22 công cụ không phụ thuộc ngoài (`examples/python/integration_haystack.py`)
 
 [`examples/python/integration_haystack.py`](../../examples/python/integration_haystack.py) kết nối `DosLawClient`, `get_law_tool_definitions` và `execute_law_tool` vào:
 
-- **Wrapper `Tool` & `Toolset` chuẩn Haystack 2.x (`HaystackLawTool`, `HaystackLawToolset`):** Tự động nâng cấp lên `haystack.tools.Tool` khi cài `haystack-ai`, hỗ trợ trọn bộ **20 công cụ MCP chuẩn của DOS Law** (**15 công cụ Free chỉ đọc + 5 công cụ Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; tổng **17 chỉ đọc + 1 ghi** `subscribe_changes`).
+- **Wrapper `Tool` & `Toolset` chuẩn Haystack 2.x (`HaystackLawTool`, `HaystackLawToolset`):** Tự động nâng cấp lên `haystack.tools.Tool` khi cài `haystack-ai`, hỗ trợ trọn bộ **22 công cụ MCP chuẩn của DOS Law** (**17 công cụ Free chỉ đọc + 5 công cụ Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; tổng **21 chỉ đọc + 1 ghi** `subscribe_changes`).
 - **Cấu hình & Trình tạo `MCPToolset` Streamable HTTP (`build_haystack_mcp_toolset_config`, `build_haystack_mcp_toolset`):** Tự nâng cấp lên `haystack_integrations.tools.mcp.MCPToolset` + `StreamableHttpServerInfo` trỏ tới `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
 - **3 Component GraphRAG Pháp lý tương thích `@component` (`HaystackLegalPipeline`):**
   1. `DosLawRetrieverComponent` — truy xuất `search_laws` theo `as_of_date`, trả về `HaystackLegalDocument` / `haystack.dataclasses.Document` và tách riêng Văn bản hợp nhất qua `partition_operative_and_vbhn_evidence`.
@@ -46,7 +46,7 @@ with DosLawClient(
     api_key=os.environ["DOS_API_KEY"],
     base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
 ) as client:
-    # 15 công cụ Free chỉ đọc (truyền include_paid=True, read_only_only=True cho 19 công cụ chỉ đọc)
+    # 17 công cụ Free chỉ đọc (truyền include_paid=True, read_only_only=True cho 21 công cụ chỉ đọc)
     toolset = build_haystack_law_toolset(
         client,
         include_paid=False,
@@ -96,7 +96,7 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
-# Mặc định fail-closed: chỉ nạp 19 công cụ chỉ đọc tự động.
+# Mặc định fail-closed: chỉ nạp 21 công cụ chỉ đọc tự động.
 # Khi cần bật `subscribe_changes`, dùng `cfg["toolset"]["tool_names"]` và gắn
 # Haystack ConfirmationStrategy (ví dụ BlockingConfirmationStrategy) để người dùng phê duyệt.
 toolset = MCPToolset(
@@ -110,7 +110,7 @@ toolset = MCPToolset(
 
 ## 4. Phân tách Công cụ & Phê duyệt Ngoài luồng (*Out-of-Band*)
 
-- **Phân tách 20 công cụ:** **15 công cụ Free chỉ đọc** (`include_paid=False`) · **19 công cụ chỉ đọc** (`include_paid=True, read_only_only=True`) · **20 công cụ đầy đủ** (`include_paid=True, read_only_only=False`).
+- **Phân tách 22 công cụ:** **17 công cụ Free chỉ đọc** (`include_paid=False`) · **21 công cụ chỉ đọc** (`include_paid=True, read_only_only=True`) · **22 công cụ đầy đủ** (`include_paid=True, read_only_only=False`).
 - **Phê duyệt ngoài luồng cho `subscribe_changes`:** Tham số do LLM sinh ra không bao giờ được phép tự phê duyệt `subscribe_changes`. Mọi lệnh ghi đều bị chặn fail-closed trừ khi người vận hành truyền `approve_mutations=True` (hoặc gọi `execute_approved_mutation(..., approve_mutation=True)`) sau khi có xác nhận của con người. Phạm vi thuê bao được gắn chặt ở phía server từ `DOS_API_KEY`.
 - **Kiểm chứng Fail-Closed & Tách biệt VBHN:** `DosLawRetrieverComponent` tách riêng Văn bản hợp nhất (`VBHN`); `CitationVerificationGateComponent` fail-closed trừ khi `verify_citation` xác nhận `verdict == "supported"`, `citation_exists is True` và `effective_on_date is True`; rủi ro hóa đơn/MST bất thường sẽ chuyển sang `HOLD` hoặc `REFUSE`.
 
