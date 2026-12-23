@@ -560,6 +560,35 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.ok(elapsedMs < 250, `Expected linear-time extraction (<250ms), took ${elapsedMs}ms`);
   });
 
+  it("flags bare-number Khoản ranges and handles trailing 'Điều X khoản Y' without stealing next statute/contract", () => {
+    const text = [
+      "Khoản 1 đến 3 Điều 5 Luật 59/2020/QH14.",
+      "Khoản 1-3 Điều 5 Luật 59/2020/QH14.",
+      "Khoản 1, 2, Điều 5 Luật 59/2020/QH14.",
+      "Luật 59/2020/QH14, Điều 5 khoản 2.",
+      "Luật 59/2020/QH14 và Điều 7 khoản 2 Nghị định 123/2020/NĐ-CP.",
+      "Luật 59/2020/QH14 và Điều 5 khoản 2 Hợp đồng này.",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [
+        c.citedDocNumber,
+        c.citedArticle,
+        c.articleUnresolved,
+      ]),
+      [
+        ["59/2020/QH14", "Điều 5", true],
+        ["59/2020/QH14", "Điều 5", true],
+        ["59/2020/QH14", "Điều 5", true],
+        ["59/2020/QH14", "Điều 5", true],
+        ["59/2020/QH14", null, false],
+        ["123/2020/NĐ-CP", null, true],
+        ["59/2020/QH14", null, false],
+      ]
+    );
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },

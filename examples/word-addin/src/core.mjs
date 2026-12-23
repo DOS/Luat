@@ -47,23 +47,29 @@ const ARTICLE_LIST_RE =
 
 const UNRESOLVED_ARTICLE_HINT_RE = /(?<![\p{L}\p{N}])(?:[đd]i[eề]u|kho[aả]n)\s+\d/iu;
 const PRECEDING_ARTICLE_LIST_HINT_RE =
-  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
+  /(?:(?:[đd]i[eề]u|kho[aả]n)\s+\d+[a-z]?(?:\.\d+)?(?:\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)\s*\d+[a-z]?)*|[đd]i[eể]m\s+[a-zđ](?:\s*(?:,|v[aà]|ho[aặ]c)\s*(?:[đd]i[eể]m\s+)?[a-zđ])*)\s*(?:,|;|v[aà]|ho[aặ]c|[đd][eế]n|-|–)?\s*$/iu;
 const TRAILING_PREFIX_SKIP_RE =
   /^[ \t]*(?:(?:ng[aà]y[ \t]+\d{1,2}(?:[/-]\d{1,2}[/-]\d{2,4}|[ \t]+th[aá]ng[ \t]+\d{1,2}[ \t]+n[aă]m[ \t]+\d{4})|n[aă]m[ \t]+\d{4})[ \t]*)?(?:c[uủ]a[ \t]+(?:qu[oố]c[ \t]+h[oộ]i|ch[ií]nh[ \t]+ph[uủ]|th[uủ][ \t]+t[uư][oớ]ng(?:[ \t]+ch[ií]nh[ \t]+ph[uủ])?|b[oộ][ \t]+(?:(?!(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|t[aạ]i|[đd]i[eề]u|kho[aả]n|[đd]i[eể]m)(?![\p{L}\p{N}]))[^.,;(\n]){1,30})[ \t]*)?(?:quy[ \t]+[đd][iị]nh[ \t]+)?(?:[,(]|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c)(?![\p{L}\p{N}]))?[ \t]*(?:t[aạ]i[ \t]+)?/iu;
 const TRAILING_NON_STATUTE_TARGET =
   "(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}])|\\d{1,4}\\/)";
-const CONTRACT_OWN_CLAUSE_RE =
-  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \t]*(?:(?:b[aả]n[ \t]+)?(?:h[oợ]p[ \t]+[đd][oồ]ng|h[đd](?![\p{L}\p{N}])|ph[uụ][ \t]+l[uụ]c|[đd]i[eề]u[ \t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \t]+thu[aậ]n|quy[ \t]+ch[eế]|n[oộ]i[ \t]+quy)|(?:d[uư][oớ]i[ \t]+[đd][aâ]y|n[eê]u[ \t]+tr[eê]n|tr[eê]n[ \t]+[đd][aâ]y|n[aà]y)(?![\p{L}\p{N}]))/giu;
-const NEXT_STATUTE_CLAUSE_RE =
-  /(?:[đd]i[eể]m[ \t]+[a-zđ][ \t]+)?(?:kho[aả]n[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]+)?[đd]i[eề]u[ \t]+\d+[a-z]?(?:\.\d+)*[ \t]*(?:,|c[uủ]a)?[ \t]*(?:b[oộ][ \t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \t]+[đd][iị]nh|ngh[iị][ \t]+quy[eế]t|th[oô]ng[ \t]+t[uư]|quy[eế]t[ \t]+[đd][iị]nh|ch[iỉ][ \t]+th[iị]|ph[aá]p[ \t]+l[eệ]nh|v[aă]n[ \t]+b[aả]n[ \t]+h[oợ]p[ \t]+nh[aấ]t|\d{1,4}\/)/giu;
+const POST_ARTICLE_SUBCLAUSE_SRC =
+  "(?:[ \\t]*,?[ \\t]*(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?kho[aả]n[ \\t]+\\d+[a-z]?)?";
+const CONTRACT_OWN_CLAUSE_RE = new RegExp(
+  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*(?:(?:b[aả]n[ \\t]+)?(?:h[oợ]p[ \\t]+[đd][oồ]ng|h[đd](?![\\p{L}\\p{N}])|ph[uụ][ \\t]+l[uụ]c|[đd]i[eề]u[ \\t]+l[eệ]|th(?:[oỏ]a|o[aả])[ \\t]+thu[aậ]n|quy[ \\t]+ch[eế]|n[oộ]i[ \\t]+quy)|(?:d[uư][oớ]i[ \\t]+[đd][aâ]y|n[eê]u[ \\t]+tr[eê]n|tr[eê]n[ \\t]+[đd][aâ]y|n[aà]y)(?![\\p{L}\\p{N}]))`,
+  "giu"
+);
+const NEXT_STATUTE_CLAUSE_RE = new RegExp(
+  `(?:[đd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:kho[aả]n[ \\t]+\\d+[a-z]?(?:\\.\\d+)*[ \\t]+)?[đd]i[eề]u[ \\t]+\\d+[a-z]?(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a)?[ \\t]*(?:b[oộ][ \\t]+lu[aậ]t|lu[aậ]t|ngh[iị][ \\t]+[đd][iị]nh|ngh[iị][ \\t]+quy[eế]t|th[oô]ng[ \\t]+t[uư]|quy[eế]t[ \\t]+[đd][iị]nh|ch[iỉ][ \\t]+th[iị]|ph[aá]p[ \\t]+l[eệ]nh|v[aă]n[ \\t]+b[aả]n[ \\t]+h[oợ]p[ \\t]+nh[aấ]t|\\d{1,4}\\/)`,
+  "giu"
+);
 const TRAILING_ARTICLE_BODY_RE = new RegExp(
-  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?!(?:\\.\\d+)*[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  `^((?:[ĐđDd]i[eể]m[ \\t]+[a-zđ][ \\t]+)?(?:[Kk]ho[aả]n[ \\t]+\\d+[a-z]?[ \\t]+)?[ĐđDd]i[eề]u[ \\t]+\\d+[a-z]?)(?![\\p{L}\\p{N}])(?!(?:\\.\\d+)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
 );
 const TRAILING_CONTINUATION_RE =
-  /^(?:\.\d|[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d))/iu;
+  /^(?:\.\d|[ \t]*\(?(?:[đd]i[eể]m|kho[aả]n)(?![\p{L}\p{N}])|[ \t]*(?:,|;|(?<![\p{L}\p{N}])(?:v[aà]|ho[aặ]c|[đd][eế]n)(?![\p{L}\p{N}])|-|–)[ \t]*(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u|\d))/iu;
 const TRAILING_ARTICLE_HINT_BODY_RE = new RegExp(
-  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?!(?:[ \\t]+[a-zđ\\d.]+)?(?:[ \\t]+(?:kho[aả]n|[đd]i[eề]u)[ \\t]+\\d+[a-z]?(?:\\.\\d+)*)*[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
+  `^(?:[đd]i[eể]m|kho[aả]n|[đd]i[eề]u)(?![\\p{L}\\p{N}])(?!(?:[ \\t]+[a-zđ\\d.]+)?(?:[ \\t]+(?:kho[aả]n|[đd]i[eề]u)[ \\t]+\\d+[a-z]?(?:\\.\\d+)*)*${POST_ARTICLE_SUBCLAUSE_SRC}[ \\t]*(?:,|c[uủ]a|trong|t[aạ]i|theo)?[ \\t]*${TRAILING_NON_STATUTE_TARGET})`,
   "iu"
 );
 
@@ -762,7 +768,7 @@ export function extractContractEntities(rawText) {
         .replace(CONTRACT_OWN_CLAUSE_RE, "")
         .replace(NEXT_STATUTE_CLAUSE_RE, "")
         .split(
-          /(?:\n|;|(?<!\d)\.(?!\d)|\/|(?<![\p{L}\p{N}])(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)(?![\p{L}\p{N}]))/iu
+          /(?:\n|;|(?!(?<=\d)\.(?=\d))\.|\/|(?<![\p{L}\p{N}])(?:ngh[iị]\s+[đd][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|b[oộ]\s+lu[aậ]t|lu[aậ]t)(?![\p{L}\p{N}]))/iu
         )[0];
       if (UNRESOLVED_ARTICLE_HINT_RE.test(sameClauseRest)) {
         hadUnparsedArticle = true;
@@ -778,7 +784,7 @@ export function extractContractEntities(rawText) {
     // stripping contract own-clause references so `Theo Điều 8 của Hợp đồng này và Luật ...` does not false-flag.
     const rawBefore = text.slice(Math.max(0, match.index - 120), match.index);
     const clauseBeforeMatch = (
-      rawBefore.split(/(?:\n|\/|(?<!\d)\.(?!\d))/g).at(-1) ?? ""
+      rawBefore.split(/(?:\n|\/|(?!(?<=\d)\.(?=\d))\.)/g).at(-1) ?? ""
     ).replace(CONTRACT_OWN_CLAUSE_RE, "");
     const articleUnresolved =
       hadUnparsedArticle ||
