@@ -523,6 +523,9 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
       "Điều 301 Luật Thương mại 36/2005/QH11 và Khoản 2 Điều 8 Hợp đồng này.",
       "Điều 301 Luật Thương mại 36/2005/QH11 và Điều 8.2 của Hợp đồng này.",
       "Điều 10 Luật 59/2020/QH14 được hướng dẫn tại Điều 5 Nghị định 123/2020/NĐ-CP.",
+      "Bộ luật Dân sự số 91/2015/QH13\rĐiều 1. Đối tượng hợp đồng.",
+      "Luật Thương mại 36/2005/QH11\vĐiều 2. Phạm vi công việc.",
+      "Luật Thương mại 36/2005/QH11 và Điều 5 trong Hợp đồng này.",
     ].join(" ");
 
     const extracted = extractContractEntities(text);
@@ -539,6 +542,9 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
         ["36/2005/QH11", "Điều 301", false],
         ["59/2020/QH14", "Điều 10", false],
         ["123/2020/NĐ-CP", "Điều 5", false],
+        ["91/2015/QH13", null, false],
+        ["36/2005/QH11", null, false],
+        ["36/2005/QH11", null, false],
       ]
     );
 
