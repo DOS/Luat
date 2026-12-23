@@ -8,8 +8,8 @@
     "en": "Vietnam Corporate Legal Playbook — Tech, Game & Fintech"
   },
   "description": {
-    "vi": "Bộ quy tắc rà soát điều khoản hợp đồng offline và danh mục đề xuất sửa đổi (redline) song ngữ Việt-Anh cho đội ngũ pháp chế doanh nghiệp: NDA, SaaS, Cấp phép xuyên biên giới & Phát hành Game, Thuế nhà thầu (FCT), Bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP), Sở hữu trí tuệ và Luật áp dụng / Trọng tài.",
-    "en": "Offline declarative contract-screening ruleset and bilingual EN/VI redline checklist for Vietnam corporate legal teams covering NDA, SaaS, Cross-border Licensing & Game Publishing, Foreign Contractor Withholding Tax (FCT), PDPA (Decree 13/2023/ND-CP), IP Ownership, and Governing Law / Arbitration."
+    "vi": "Bộ quy tắc rà soát điều khoản hợp đồng offline và danh mục đề xuất sửa đổi (redline) song ngữ Việt-Anh cho đội ngũ pháp chế doanh nghiệp: NDA, SaaS, Cấp phép xuyên biên giới & Phát hành Game, Thuế nhà thầu (FCT), Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP), Sở hữu trí tuệ và Luật áp dụng / Trọng tài.",
+    "en": "Offline declarative contract-screening ruleset and bilingual EN/VI redline checklist for Vietnam corporate legal teams covering NDA, SaaS, Cross-border Licensing & Game Publishing, Foreign Contractor Withholding Tax (FCT), PDPA (Law 91/2025/QH15 & Decree 356/2025/ND-CP), IP Ownership, and Governing Law / Arbitration."
   },
   "disclaimers": {
     "vi": "Playbook rà soát hợp đồng và gợi ý redline chỉ mang tính tham khảo tự động, KHÔNG phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Mọi số hiệu văn bản pháp luật cần được xác minh hiệu lực hiện hành qua DOS Legal API (/citations/verify, /effectiveness) và đối chiếu với luật sư có thẩm quyền trước khi ký kết.",
@@ -103,12 +103,13 @@
           "public domain",
           "publicly available",
           "independently developed",
-          "required by law",
+          "required by law to be disclosed",
+          "compelled by law",
           "court order",
           "phổ biến công khai",
           "độc lập phát triển",
-          "yêu cầu của cơ quan nhà nước",
-          "theo quy định của pháp luật"
+          "tiết lộ theo yêu cầu của cơ quan nhà nước",
+          "ngoại trừ thông tin đã công khai"
         ]
       },
       "risk_summary": {
@@ -162,9 +163,10 @@
         ],
         "unless_any_phrases": [
           "aggregate liability shall not exceed",
-          "liability cap",
+          "total liability shall not exceed",
+          "liability is capped at",
           "tổng trách nhiệm bồi thường không vượt quá",
-          "giới hạn trách nhiệm tối đa"
+          "giới hạn trách nhiệm tối đa bằng"
         ]
       },
       "risk_summary": {
@@ -553,8 +555,8 @@
       "severity": "high",
       "mode": "missing_safeguard",
       "title": {
-        "vi": "PDPA (Nghị định 13/2023/NĐ-CP): Chuyển dữ liệu cá nhân ra nước ngoài thiếu Hồ sơ đánh giá tác động (TIA/DPIA) & nộp trong 60 ngày",
-        "en": "PDPA (Decree 13/2023/ND-CP): Cross-border personal data transfer missing TIA/DPIA dossier & 60-day filing"
+        "vi": "PDPA (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP): Chuyển dữ liệu cá nhân ra nước ngoài thiếu Hồ sơ đánh giá tác động (TIA)",
+        "en": "PDPA (Law 91/2025/QH15 & Decree 356/2025/ND-CP): Cross-border personal data transfer missing TIA dossier safeguard"
       },
       "match": {
         "any_phrases": [
@@ -568,41 +570,47 @@
         ],
         "unless_any_phrases": [
           "transfer impact assessment",
+          "outbound transfer impact assessment",
           "impact assessment dossier",
-          "60 days",
           "hồ sơ đánh giá tác động chuyển dữ liệu",
-          "đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài",
-          "60 ngày"
+          "đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài"
         ]
       },
       "risk_summary": {
-        "vi": "Điều khoản cho phép chuyển dữ liệu cá nhân của công dân Việt Nam ra nước ngoài nhưng không quy định trách nhiệm lập, lưu giữ và gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài trong thời hạn 60 ngày theo Điều 25 Nghị định 13/2023/NĐ-CP.",
-        "en": "The clause contemplates transferring personal data outside Vietnam without allocating responsibility for preparing, maintaining, and filing the Outbound Transfer Impact Assessment (TIA) dossier within 60 days as required under Article 25 of Decree 13/2023/ND-CP."
+        "vi": "Điều khoản cho phép chuyển dữ liệu cá nhân ra nước ngoài nhưng không quy định trách nhiệm lập, lưu giữ và gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP (có hiệu lực từ 01/01/2026, thay thế Nghị định 13/2023/NĐ-CP).",
+        "en": "The clause contemplates transferring personal data outside Vietnam without allocating responsibility for preparing, maintaining, and filing the Outbound Transfer Impact Assessment (TIA) dossier under Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP (effective 2026-01-01, superseding Decree 13/2023/ND-CP)."
       },
       "redline_suggestion": {
-        "vi": "Bổ sung: \"Trước và trong quá trình chuyển Dữ liệu cá nhân ra khỏi lãnh thổ Việt Nam, các Bên phải phối hợp lập, lưu giữ và gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài đến cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Cục A05 — Bộ Công an) trong thời hạn 60 ngày kể từ ngày bắt đầu xử lý theo Nghị định 13/2023/NĐ-CP và pháp luật bảo vệ dữ liệu cá nhân hiện hành, đồng thời bảo đảm thỏa thuận ràng buộc nghĩa vụ bảo vệ dữ liệu đối với bên tiếp nhận ở nước ngoài.\"",
-        "en": "Add: \"For any outbound transfer of personal data from Vietnam, the parties shall cooperate to prepare, maintain, and file the Outbound Transfer Impact Assessment (TIA) dossier with the competent personal data protection authority (Department A05, Ministry of Public Security) within sixty (60) days from the start of processing under Decree 13/2023/ND-CP and prevailing Vietnamese data protection law, and execute binding data-protection commitments with overseas recipients.\""
+        "vi": "Bổ sung: \"Đối với mọi hoạt động chuyển Dữ liệu cá nhân ra khỏi lãnh thổ Việt Nam, các Bên phải phối hợp lập, lưu giữ và gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài đến cơ quan chuyên trách bảo vệ dữ liệu cá nhân trong thời hạn luật định theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP (cùng các văn bản hướng dẫn hiện hành), đồng thời ký kết thỏa thuận ràng buộc nghĩa vụ bảo vệ dữ liệu đối với bên tiếp nhận ở nước ngoài.\"",
+        "en": "Add: \"For any outbound transfer of personal data from Vietnam, the parties shall cooperate to prepare, maintain, and submit the Outbound Transfer Impact Assessment (TIA) dossier to the competent personal data protection authority within the statutory deadline under Vietnam's Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP (and prevailing implementing regulations), and execute binding data-protection commitments with overseas recipients.\""
       },
       "checklist": {
         "vi": [
           "Xác định rõ vai trò Bên Kiểm soát dữ liệu, Bên Xử lý dữ liệu hoặc Bên Kiểm soát và xử lý dữ liệu.",
-          "Phân công bên lập và nộp Hồ sơ đánh giá tác động xử lý (DPIA) và chuyển dữ liệu ra nước ngoài (TIA) trong 60 ngày.",
-          "Kiểm tra cập nhật hiệu lực đối với Luật Bảo vệ dữ liệu cá nhân mới ban hành qua DOS Legal API."
+          "Phân công bên lập và nộp Hồ sơ đánh giá tác động xử lý (DPIA) và chuyển dữ liệu ra nước ngoài (TIA) theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP.",
+          "Rà soát và thay thế các trích dẫn mẫu hợp đồng cũ còn viện dẫn Nghị định 13/2023/NĐ-CP (đã hết hiệu lực từ 01/01/2026) bằng công cụ xác minh hiệu lực DOS Legal API."
         ],
         "en": [
           "Define Data Controller, Data Processor, or Controller-and-Processor roles explicitly.",
-          "Assign responsibility for DPIA and Outbound TIA dossier filing within 60 days.",
-          "Verify latest effective status of Decree 13/2023/ND-CP and any newly enacted Personal Data Protection Law via DOS Legal API."
+          "Assign responsibility for DPIA and Outbound TIA dossier filing under Law 91/2025/QH15 & Decree 356/2025/ND-CP.",
+          "Replace legacy template citations to repealed Decree 13/2023/ND-CP (superseded 2026-01-01) and verify exact article numbers via DOS Legal API."
         ]
       },
       "statutory_refs": [
         {
-          "doc_number": "13/2023/NĐ-CP",
-          "article": "Điều 25",
-          "canonical_uri": "vn/nd/2023/13-2023-nd-cp",
+          "doc_number": "91/2025/QH15",
+          "canonical_uri": "vn/luat/2025/91-2025-qh15",
           "note": {
-            "vi": "Nghị định 13/2023/NĐ-CP — Chuyển dữ liệu cá nhân ra nước ngoài (xác minh hiệu lực và văn bản mới qua API).",
-            "en": "Decree 13/2023/ND-CP — Outbound transfer of personal data (verify current effectiveness via API)."
+            "vi": "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực từ 01/01/2026 — xác minh điều khoản cụ thể qua API).",
+            "en": "Personal Data Protection Law 2025 (effective 2026-01-01 — verify exact articles via API)."
+          }
+        },
+        {
+          "doc_number": "356/2025/NĐ-CP",
+          "canonical_uri": "vn/nd/2025/356-2025-nd-cp",
+          "note": {
+            "vi": "Nghị định 356/2025/NĐ-CP hướng dẫn Luật Bảo vệ dữ liệu cá nhân (thay thế Nghị định 13/2023/NĐ-CP từ 01/01/2026 — xác minh qua API).",
+            "en": "Decree 356/2025/ND-CP guiding the Personal Data Protection Law (superseding Decree 13/2023/ND-CP from 2026-01-01 — verify via API)."
           }
         }
       ]
@@ -613,8 +621,8 @@
       "severity": "high",
       "mode": "missing_safeguard",
       "title": {
-        "vi": "PDPA (Nghị định 13/2023/NĐ-CP): Điều khoản dữ liệu cá nhân thiếu nghĩa vụ thông báo sự cố trong 72 giờ",
-        "en": "PDPA (Decree 13/2023/ND-CP): Personal data clause missing 72-hour breach notification safeguard"
+        "vi": "PDPA (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP): Điều khoản dữ liệu cá nhân thiếu nghĩa vụ thông báo sự cố vi phạm trong 72 giờ",
+        "en": "PDPA (Law 91/2025/QH15 & Decree 356/2025/ND-CP): Personal data clause missing 72-hour breach notification safeguard"
       },
       "match": {
         "any_phrases": [
@@ -626,40 +634,55 @@
           "bảo vệ dữ liệu cá nhân"
         ],
         "unless_any_phrases": [
-          "72 hours",
-          "within 24 hours",
-          "within 48 hours",
-          "72 giờ",
-          "24 giờ",
-          "48 giờ"
+          "breach notification within 24 hours",
+          "breach notification within 48 hours",
+          "breach notification within 72 hours",
+          "notify data breach within 24 hours",
+          "notify data breach within 48 hours",
+          "notify data breach within 72 hours",
+          "notify breaches within 24 hours",
+          "notify breaches within 48 hours",
+          "notify breaches within 72 hours",
+          "thông báo vi phạm dữ liệu trong 24 giờ",
+          "thông báo vi phạm dữ liệu trong 48 giờ",
+          "thông báo vi phạm dữ liệu trong 72 giờ",
+          "thông báo sự cố dữ liệu trong 24 giờ",
+          "thông báo sự cố dữ liệu trong 72 giờ"
         ]
       },
       "risk_summary": {
-        "vi": "Nghị định 13/2023/NĐ-CP yêu cầu thông báo vi phạm quy định bảo vệ dữ liệu cá nhân cho cơ quan chức năng trong vòng 72 giờ; hợp đồng không quy định thời hạn thông báo ngắn hơn (VD: 24–48 giờ) từ Bên Xử lý dữ liệu sẽ khiến Bên Kiểm soát không kịp tuân thủ luật định.",
-        "en": "Decree 13/2023/ND-CP mandates notifying authorities of personal data breaches within 72 hours; without a shorter vendor-to-controller notice deadline (e.g., 24–48 hours), the Controller risks statutory non-compliance."
+        "vi": "Pháp luật bảo vệ dữ liệu cá nhân Việt Nam (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP) yêu cầu thông báo vi phạm bảo vệ dữ liệu cá nhân cho cơ quan có thẩm quyền trong thời hạn luật định (72 giờ); hợp đồng không quy định thời hạn thông báo ngắn hơn (24–48 giờ) từ Bên Xử lý dữ liệu sẽ khiến Bên Kiểm soát không kịp tuân thủ.",
+        "en": "Vietnam's personal data protection framework (Law 91/2025/QH15 & Decree 356/2025/ND-CP) requires notifying authorities of personal data breaches within the statutory 72-hour window; without a shorter vendor-to-controller breach notice deadline (24–48 hours), the Controller risks statutory non-compliance."
       },
       "redline_suggestion": {
-        "vi": "Bổ sung: \"Khi phát hiện bất kỳ sự cố hoặc vi phạm nào liên quan đến Dữ liệu cá nhân, Bên Xử lý dữ liệu phải thông báo bằng văn bản cho Bên Kiểm soát dữ liệu trong vòng không quá 24 giờ (và hỗ trợ đầy đủ thông tin khắc phục) để Bên Kiểm soát kịp thời thực hiện nghĩa vụ thông báo cho cơ quan có thẩm quyền trong thời hạn 72 giờ theo Điều 23 Nghị định 13/2023/NĐ-CP.\"",
-        "en": "Add: \"Upon becoming aware of any actual or suspected Personal Data Breach, Data Processor shall notify Data Controller in writing without undue delay and in any event within twenty-four (24) hours, providing all remediation details necessary for Controller to meet the mandatory 72-hour regulatory notification deadline under Article 23 of Decree 13/2023/ND-CP.\""
+        "vi": "Bổ sung: \"Khi phát hiện bất kỳ sự cố hoặc vi phạm nào liên quan đến Dữ liệu cá nhân, Bên Xử lý dữ liệu phải thông báo bằng văn bản cho Bên Kiểm soát dữ liệu trong vòng không quá 24 giờ (kèm đầy đủ thông tin khắc phục) để Bên Kiểm soát kịp thời thực hiện nghĩa vụ thông báo vi phạm dữ liệu cá nhân trong thời hạn 72 giờ theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.\"",
+        "en": "Add: \"Upon becoming aware of any actual or suspected Personal Data Breach, Data Processor shall notify Data Controller in writing without undue delay and in any event within twenty-four (24) hours, providing all remediation details necessary for Controller to meet the mandatory 72-hour regulatory breach notification deadline under Vietnam's Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP.\""
       },
       "checklist": {
         "vi": [
-          "Đặt mốc thông báo nội bộ từ nhà cung cấp trong vòng 24–48 giờ để kịp hạn luật định 72 giờ.",
-          "Yêu cầu sự đồng ý rõ ràng (explicit consent, không mặc định im lặng) và biện pháp bảo vệ bổ sung cho dữ liệu cá nhân nhạy cảm."
+          "Đặt mốc thông báo sự cố dữ liệu từ nhà cung cấp trong vòng 24–48 giờ để kịp hạn luật định 72 giờ.",
+          "Yêu cầu sự đồng ý rõ ràng (explicit consent) và biện pháp bảo vệ bổ sung cho dữ liệu cá nhân nhạy cảm theo Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP."
         ],
         "en": [
-          "Require vendor breach notice within 24–48 hours to preserve time for the 72-hour statutory filing.",
-          "Confirm explicit, opt-in consent and heightened safeguards for sensitive personal data."
+          "Require vendor data-breach notice within 24–48 hours to preserve time for the 72-hour statutory filing.",
+          "Confirm explicit opt-in consent and heightened safeguards for sensitive personal data under Law 91/2025/QH15 & Decree 356/2025/ND-CP."
         ]
       },
       "statutory_refs": [
         {
-          "doc_number": "13/2023/NĐ-CP",
-          "article": "Điều 23",
-          "canonical_uri": "vn/nd/2023/13-2023-nd-cp",
+          "doc_number": "91/2025/QH15",
+          "canonical_uri": "vn/luat/2025/91-2025-qh15",
           "note": {
-            "vi": "Nghị định 13/2023/NĐ-CP — Thông báo vi phạm quy định về bảo vệ dữ liệu cá nhân trong 72 giờ (xác minh qua API).",
-            "en": "Decree 13/2023/ND-CP — 72-hour personal data breach notification (verify via API)."
+            "vi": "Luật Bảo vệ dữ liệu cá nhân 2025 — Nghĩa vụ thông báo vi phạm bảo vệ dữ liệu cá nhân (xác minh điều khoản cụ thể qua API).",
+            "en": "Personal Data Protection Law 2025 — Personal data breach notification duties (verify exact articles via API)."
+          }
+        },
+        {
+          "doc_number": "356/2025/NĐ-CP",
+          "canonical_uri": "vn/nd/2025/356-2025-nd-cp",
+          "note": {
+            "vi": "Nghị định 356/2025/NĐ-CP hướng dẫn Luật Bảo vệ dữ liệu cá nhân (thay thế NĐ 13/2023/NĐ-CP từ 01/01/2026 — xác minh qua API).",
+            "en": "Decree 356/2025/ND-CP guiding Law 91/2025/QH15 (superseding Decree 13/2023/ND-CP from 2026-01-01 — verify via API)."
           }
         }
       ]
@@ -858,17 +881,19 @@
       "match": {
         "any_phrases": [
           "liquidated damages",
-          "penalty of 10%",
-          "penalty of 15%",
-          "penalty of 20%",
-          "penalty of 100%",
-          "phạt vi phạm 10%",
-          "phạt vi phạm 15%",
-          "phạt vi phạm 20%",
-          "phạt 10% giá trị hợp đồng",
-          "phạt 20% giá trị hợp đồng",
           "tiền bồi thường ấn định trước"
         ],
+        "numeric_percent_above": {
+          "context_any_phrases": [
+            "penalty",
+            "liquidated damages",
+            "phạt vi phạm",
+            "mức phạt",
+            "phạt hợp đồng",
+            "phạt"
+          ],
+          "threshold": 8
+        },
         "unless_any_phrases": [
           "not exceed 8%",
           "capped at 8%",

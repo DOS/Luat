@@ -27,12 +27,12 @@ import {
   createWordAddinApiClient,
   formatVietnamTodayIsoDate,
 } from "../src/api-client.mjs";
-import vnCorporateTechGamePlaybook from "../playbooks/vn-corporate-tech-game.json" with { type: "json" };
+import { VN_CORPORATE_TECH_GAME_PLAYBOOK } from "../playbooks/vn-corporate-tech-game.mjs";
 
 export const TABS = Object.freeze(["scan", "citation", "risk", "procedure", "playbook"]);
 
 export const DEFAULT_PLAYBOOKS = Object.freeze({
-  [vnCorporateTechGamePlaybook.id]: vnCorporateTechGamePlaybook,
+  [VN_CORPORATE_TECH_GAME_PLAYBOOK.id]: VN_CORPORATE_TECH_GAME_PLAYBOOK,
 });
 
 export const BASE_URL_PRESETS = Object.freeze({
@@ -68,7 +68,7 @@ export const I18N = Object.freeze({
     playbookCatSaas: "SaaS / Dịch vụ đám mây",
     playbookCatLicensing: "Cấp phép xuyên biên giới & Game",
     playbookCatFct: "Thuế nhà thầu nước ngoài (FCT)",
-    playbookCatPdpa: "Dữ liệu cá nhân (PDPA — NĐ 13/2023)",
+    playbookCatPdpa: "Dữ liệu cá nhân (PDPA — Luật 91/2025 & NĐ 356/2025)",
     playbookCatIp: "Sở hữu trí tuệ (IP Ownership)",
     playbookCatGovLaw: "Luật áp dụng, Phạt 8% & Trọng tài",
     playbookTextLabel: "Điều khoản hợp đồng cần rà soát",
@@ -173,7 +173,7 @@ export const I18N = Object.freeze({
     playbookCatSaas: "SaaS / Cloud Subscription",
     playbookCatLicensing: "Cross-border Licensing & Game",
     playbookCatFct: "Foreign Contractor Tax (FCT)",
-    playbookCatPdpa: "Personal Data (PDPA — Decree 13/2023)",
+    playbookCatPdpa: "Personal Data (PDPA — Law 91/2025 & Decree 356/2025)",
     playbookCatIp: "IP Ownership",
     playbookCatGovLaw: "Governing Law, 8% Cap & Arbitration",
     playbookTextLabel: "Contract clause to review",
@@ -1245,6 +1245,8 @@ function initTaskpane() {
         setStatus(I18N[currentLang].statusSelectionEmpty, false);
         return;
       }
+      activeRequestSeq += 1;
+      clearChildren(resultsContainer);
       const textarea = doc.getElementById("input-playbook-text");
       if (textarea) textarea.value = text;
       setStatus(I18N[currentLang].statusSelectionLoaded, false);
@@ -1268,7 +1270,7 @@ function initTaskpane() {
     }
     try {
       const playbook =
-        DEFAULT_PLAYBOOKS[presetId] ?? vnCorporateTechGamePlaybook;
+        DEFAULT_PLAYBOOKS[presetId] ?? VN_CORPORATE_TECH_GAME_PLAYBOOK;
       const evaluation = evaluatePlaybook(text, playbook, {
         lang: currentLang,
         categories: category ? [category] : null,

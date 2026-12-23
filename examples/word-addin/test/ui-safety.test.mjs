@@ -36,6 +36,7 @@ const SOURCE_JS_FILES = [
   resolve(ADDIN_ROOT, "src/api-client.mjs"),
   resolve(ADDIN_ROOT, "src/word-adapter.js.example"),
   resolve(ADDIN_ROOT, "taskpane/taskpane.js"),
+  resolve(ADDIN_ROOT, "playbooks/vn-corporate-tech-game.mjs"),
 ];
 
 const ALLOWED_REMOTE_SCRIPT =

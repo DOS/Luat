@@ -20,6 +20,7 @@ import {
   formatPlaybookRedlineComment,
   validatePlaybook,
 } from "../src/core.mjs";
+import { VN_CORPORATE_TECH_GAME_PLAYBOOK } from "../playbooks/vn-corporate-tech-game.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLAYBOOKS_DIR = resolve(__dirname, "../playbooks");
@@ -34,6 +35,11 @@ const presetPlaybook = JSON.parse(
 describe("Corporate Legal Playbook Schema & Starter Preset Validation", () => {
   it("validates playbook.schema.json and vn-corporate-tech-game.json covering all 7 domains", () => {
     assert.ok(playbookSchema.$schema.includes("2020-12"));
+    assert.deepEqual(
+      VN_CORPORATE_TECH_GAME_PLAYBOOK,
+      presetPlaybook,
+      "CSP-safe ESM module must match vn-corporate-tech-game.json exactly"
+    );
     const result = validatePlaybook(presetPlaybook);
     assert.equal(result.valid, true, `Validation errors: ${result.errors.join("; ")}`);
 
@@ -128,15 +134,117 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
 
   it("suppresses findings into passedRules when mitigating safeguards are present", () => {
     const compliantClause = [
-      "Confidential Information excludes information in the public domain or required by law, and Receiving Party shall return or destroy all copies upon termination.",
+      "Confidential Information excludes information in the public domain or required by law to be disclosed, and Receiving Party shall return or destroy all copies upon termination.",
       "Fees are inclusive of Foreign Contractor Tax and Buyer will furnish official tax receipt within 15 days.",
-      "For cross-border transfer of personal data, parties will file the Transfer Impact Assessment dossier within 60 days and notify breaches within 24 hours.",
+      "For cross-border transfer of personal data, parties will file the Transfer Impact Assessment dossier and notify breaches within 24 hours.",
     ].join(" ");
 
     const evaluation = evaluatePlaybook(compliantClause, presetPlaybook, { lang: "en" });
     assert.equal(evaluation.summary.matchedCount, 0);
     assert.equal(evaluation.summary.overallRisk, "CLEAR");
     assert.ok(evaluation.passedRules.length >= 4);
+  });
+
+  it("does NOT allow unrelated, generic, distant, or negated text to suppress high-severity findings", () => {
+    // 1. Bare '60 days' in an invoice sentence must not pass TIA rule
+    const r1 = evaluatePlaybook(
+      "Vendor may transfer personal data outside Vietnam to an offshore server. Invoices are payable within 60 days.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.ok(r1.findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"));
+
+    // 2. Bare 'within 24 hours' for support replies must not pass breach notification rule
+    const r2 = evaluatePlaybook(
+      "Vendor processes personal data for Customer. Support replies within 24 hours.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.ok(r2.findings.some((f) => f.ruleId === "pdpa-breach-notification-72h"));
+
+    // 3. Negated 'no liability cap' must not pass unlimited-liability rule
+    const r3 = evaluatePlaybook(
+      "Provider accepts unlimited liability; there is no liability cap and no aggregate liability shall not exceed clause.",
+      presetPlaybook,
+      { lang: "en", categories: ["saas"] }
+    );
+    assert.ok(r3.findings.some((f) => f.ruleId === "saas-unlimited-liability"));
+
+    // 4. Generic Vietnamese boilerplate 'theo quy định của pháp luật' must not pass NDA exclusions rule
+    const r4 = evaluatePlaybook(
+      "Thông tin mật phải được bảo mật nghiêm ngặt theo quy định của pháp luật.",
+      presetPlaybook,
+      { lang: "vi", categories: ["nda"] }
+    );
+    assert.ok(r4.findings.some((f) => f.ruleId === "nda-missing-standard-exclusions"));
+
+    // 5. Negated safeguard 'without transfer impact assessment' must not suppress TIA rule
+    const r5 = evaluatePlaybook(
+      "Vendor may transfer personal data outside Vietnam without transfer impact assessment.",
+      presetPlaybook,
+      { lang: "en", categories: ["pdpa"] }
+    );
+    assert.ok(r5.findings.some((f) => f.ruleId === "pdpa-cross-border-transfer-tia"));
+  });
+
+  it("detects arbitrary commercial penalty percentages above 8% without false-flagging <= 8%", () => {
+    for (const clause of [
+      "Breaching party shall pay a penalty of 30% of the contract value.",
+      "Bên vi phạm chịu phạt vi phạm 12% giá trị nghĩa vụ bị vi phạm.",
+      "Mức phạt vi phạm là 20% tổng giá trị đơn hàng.",
+      "A penalty of 8.5% applies upon late delivery.",
+    ]) {
+      const res = evaluatePlaybook(clause, presetPlaybook, {
+        lang: "vi",
+        categories: ["governing_law_arbitration"],
+      });
+      assert.ok(
+        res.findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"),
+        `Expected >8% penalty trigger for: ${clause}`
+      );
+    }
+
+    const ok8 = evaluatePlaybook(
+      "Bên vi phạm chịu phạt vi phạm 8% giá trị phần nghĩa vụ bị vi phạm.",
+      presetPlaybook,
+      { lang: "vi", categories: ["governing_law_arbitration"] }
+    );
+    assert.equal(ok8.findings.length, 0);
+  });
+
+  it("centers matchedExcerpt on the trigger phrase in long clauses (>320 chars)", () => {
+    const padding = "This agreement sets forth general operational terms between the parties. ".repeat(6);
+    const longClause = `${padding}All fees shall be paid net of all taxes without deduction.`;
+    const res = evaluatePlaybook(longClause, presetPlaybook, {
+      lang: "en",
+      categories: ["fct_tax"],
+    });
+    assert.equal(res.findings.length, 1);
+    assert.ok(
+      res.findings[0].matchedExcerpt.includes("net of all taxes"),
+      `Expected centered excerpt to include trigger phrase, got: ${res.findings[0].matchedExcerpt}`
+    );
+  });
+
+  it("reports omitted findings count and truncation warning in Word review comments", () => {
+    const manyTriggers = [
+      "Confidential Information is secret forever.",
+      "SaaS provider accepts unlimited liability and may automatically renew.",
+      "Publisher launches mobile game in Vietnam with unrestricted right to sublicense.",
+      "Fees are net of all taxes.",
+      "Vendor transfers personal data outside Vietnam.",
+      "Contractor assigns all moral rights and source code.",
+      "Courts of Singapore have exclusive jurisdiction with penalty of 25%.",
+    ].join("\n");
+    const evalResult = evaluatePlaybook(manyTriggers, presetPlaybook, { lang: "en" });
+    assert.ok(evalResult.findings.length > 5);
+
+    const comment = formatPlaybookRedlineComment(
+      { ...evalResult, truncated: true },
+      { lang: "en", maxFindings: 3 }
+    );
+    assert.ok(comment.includes(`more finding(s) not shown`));
+    assert.ok(comment.includes("truncated"));
   });
 
   it("supports category filtering and enforces word boundaries on short tokens like g1/saas", () => {

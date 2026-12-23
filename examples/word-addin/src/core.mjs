@@ -1606,6 +1606,29 @@ export function validatePlaybook(playbook) {
           `${prefix}.match.unless_any_phrases`,
           errors
         );
+        if (rule.match.numeric_percent_above !== undefined) {
+          const npa = rule.match.numeric_percent_above;
+          if (!npa || typeof npa !== "object" || Array.isArray(npa) || hasOwnForbiddenKey(npa)) {
+            errors.push(`${prefix}.match.numeric_percent_above must be an object.`);
+          } else {
+            validatePhraseList(
+              npa.context_any_phrases,
+              `${prefix}.match.numeric_percent_above.context_any_phrases`,
+              errors,
+              { required: true }
+            );
+            if (
+              typeof npa.threshold !== "number" ||
+              !Number.isFinite(npa.threshold) ||
+              npa.threshold < 0 ||
+              npa.threshold > 100
+            ) {
+              errors.push(
+                `${prefix}.match.numeric_percent_above.threshold must be a finite number between 0 and 100.`
+              );
+            }
+          }
+        }
       }
 
       if (!Array.isArray(rule.statutory_refs) || rule.statutory_refs.length === 0) {
@@ -1682,14 +1705,182 @@ function findWordBoundedPhraseIndex(haystack, needle) {
   return -1;
 }
 
-function matchPhraseInPreparedText(prepared, rawPhrase) {
+const SAFEGUARD_NEGATION_MARKERS = Object.freeze([
+  "no ",
+  "not ",
+  "without ",
+  "never ",
+  "none ",
+  "zero ",
+  "no-",
+  "non-",
+  "khong co ",
+  "khong ap dung ",
+  "khong bao gom ",
+  "chua co ",
+  "thieu ",
+  "khong ",
+]);
+
+/**
+ * Checks whether a phrase match at `matchIdx` in a normalized/folded string is
+ * immediately negated by a preceding English/Vietnamese negation marker.
+ */
+function isNegatedAt(haystack, matchIdx) {
+  const windowStart = Math.max(0, matchIdx - 28);
+  const before = haystack.slice(windowStart, matchIdx);
+  // Stop at clause punctuation inside the lookback window
+  const segment = before.split(/[,;:()]/).at(-1) ?? "";
+  const foldedSegment = foldVietnameseDiacritics(segment);
+  for (const marker of SAFEGUARD_NEGATION_MARKERS) {
+    if (foldedSegment.endsWith(marker)) {
+      return true;
+    }
+    // Also catch e.g. `no aggregate liability cap` (1-2 intervening words after negation)
+    const idx = foldedSegment.lastIndexOf(marker);
+    if (idx !== -1 && (idx === 0 || !isWordChar(foldedSegment[idx - 1]))) {
+      const between = foldedSegment.slice(idx + marker.length).trim();
+      const interveningWords = between ? between.split(/\s+/).length : 0;
+      if (interveningWords <= 3) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function findPhraseMatchInPreparedText(prepared, rawPhrase, { rejectNegated = false } = {}) {
   const normPhrase = normalizePlaybookString(rawPhrase);
-  if (!normPhrase) return false;
-  if (findWordBoundedPhraseIndex(prepared.normalized, normPhrase) !== -1) {
-    return true;
+  if (!normPhrase) return -1;
+  const idx = findWordBoundedPhraseIndex(prepared.normalized, normPhrase);
+  if (idx !== -1 && (!rejectNegated || !isNegatedAt(prepared.normalized, idx))) {
+    return idx;
   }
   const foldedPhrase = foldVietnameseDiacritics(normPhrase);
-  return findWordBoundedPhraseIndex(prepared.folded, foldedPhrase) !== -1;
+  const foldedIdx = findWordBoundedPhraseIndex(prepared.folded, foldedPhrase);
+  if (foldedIdx !== -1 && (!rejectNegated || !isNegatedAt(prepared.folded, foldedIdx))) {
+    return foldedIdx;
+  }
+  return -1;
+}
+
+function matchPhraseInPreparedText(prepared, rawPhrase, options) {
+  return findPhraseMatchInPreparedText(prepared, rawPhrase, options) !== -1;
+}
+
+/**
+ * Strictly linear-time scanner for numeric percentages exceeding `threshold`
+ * (e.g. `12%`, `8.5%`, `20 percent`, `30 phần trăm`) within a prepared clause.
+ *
+ * @param {{ normalized: string, folded: string }} prepared
+ * @param {number} threshold
+ * @returns {string[]}
+ */
+function findPercentagesAboveThreshold(prepared, threshold) {
+  const text = prepared.folded;
+  const hits = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch >= "0" && ch <= "9") {
+      if (i > 0 && isWordChar(text[i - 1])) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+        i += 1;
+      }
+      if (
+        i + 1 < text.length &&
+        (text[i] === "." || text[i] === ",") &&
+        text[i + 1] >= "0" &&
+        text[i + 1] <= "9"
+      ) {
+        i += 1;
+        while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+          i += 1;
+        }
+      }
+      const numStr = text.slice(start, i).replace(",", ".");
+      let afterNum = i;
+      if (afterNum < text.length && text[afterNum] === " ") {
+        afterNum += 1;
+      }
+      let matchedUnit = null;
+      if (text[afterNum] === "%") {
+        matchedUnit = "%";
+      } else if (
+        text.startsWith("percent", afterNum) &&
+        !isWordChar(text[afterNum + 7])
+      ) {
+        matchedUnit = " percent";
+      } else if (
+        text.startsWith("phan tram", afterNum) &&
+        !isWordChar(text[afterNum + 9])
+      ) {
+        matchedUnit = " phan tram";
+      }
+      if (matchedUnit) {
+        const val = Number(numStr);
+        if (Number.isFinite(val) && val > threshold && val <= 1000) {
+          hits.push(`${numStr}${matchedUnit.trim() === "%" ? "%" : matchedUnit}`);
+        }
+      }
+      continue;
+    }
+    i += 1;
+  }
+  return hits;
+}
+
+/**
+ * Builds a bounded excerpt centered around the first matched phrase so long clauses
+ * (>320 chars) never clip out the actual triggering phrase.
+ */
+function buildCenteredExcerpt(rawClause, matchedPhrases, maxLen = 320) {
+  const clean = String(rawClause ?? "").trim().replace(/\s+/g, " ");
+  if (clean.length <= maxLen) {
+    return clean;
+  }
+  const foldedClean = foldVietnameseDiacritics(normalizePlaybookString(clean));
+  let hitIdx = -1;
+  let hitLen = 0;
+  for (const phrase of matchedPhrases) {
+    const foldedPhrase = foldVietnameseDiacritics(normalizePlaybookString(phrase));
+    const idx = findWordBoundedPhraseIndex(foldedClean, foldedPhrase);
+    if (idx !== -1 && (hitIdx === -1 || idx < hitIdx)) {
+      hitIdx = idx;
+      hitLen = foldedPhrase.length;
+    }
+  }
+  if (hitIdx === -1) {
+    return `${clean.slice(0, maxLen - 3).trim()}...`;
+  }
+  // Map proportional position back into `clean` (lengths are equal or nearly equal after NFC/whitespace collapse)
+  const ratio = foldedClean.length > 0 ? clean.length / foldedClean.length : 1;
+  const approxCenter = Math.round((hitIdx + hitLen / 2) * ratio);
+  const half = Math.floor((maxLen - 6) / 2);
+  let start = Math.max(0, approxCenter - half);
+  let end = Math.min(clean.length, start + (maxLen - 6));
+  if (end === clean.length) {
+    start = Math.max(0, clean.length - (maxLen - 6));
+  }
+  if (start > 0) {
+    const nextSpace = clean.indexOf(" ", start);
+    if (nextSpace !== -1 && nextSpace < start + 20) {
+      start = nextSpace + 1;
+    }
+  }
+  if (end < clean.length) {
+    const prevSpace = clean.lastIndexOf(" ", end);
+    if (prevSpace !== -1 && prevSpace > end - 20) {
+      end = prevSpace;
+    }
+  }
+  const prefix = start > 0 ? "..." : "";
+  const suffix = end < clean.length ? "..." : "";
+  return `${prefix}${clean.slice(start, end).trim()}${suffix}`;
 }
 
 function splitContractClauses(text) {
@@ -1702,7 +1893,7 @@ function splitContractClauses(text) {
       if (slice.length > 0) {
         const normalized = normalizePlaybookString(slice);
         clauses.push({
-          raw: slice.length > 320 ? `${slice.slice(0, 317).trim()}...` : slice,
+          raw: slice,
           normalized,
           folded: foldVietnameseDiacritics(normalized),
         });
@@ -1715,7 +1906,7 @@ function splitContractClauses(text) {
     if (tail.length > 0) {
       const normalized = normalizePlaybookString(tail);
       clauses.push({
-        raw: tail.length > 320 ? `${tail.slice(0, 317).trim()}...` : tail,
+        raw: tail,
         normalized,
         folded: foldVietnameseDiacritics(normalized),
       });
@@ -1837,7 +2028,26 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
     const anyMatched = rule.match.any_phrases.filter((phrase) =>
       matchPhraseInPreparedText(preparedFull, phrase)
     );
-    if (anyMatched.length === 0) {
+
+    // Optional bounded numeric percentage check (e.g. commercial penalty > 8% in the same clause)
+    let numericMatched = [];
+    let numericTriggerClauseIdx = -1;
+    if (rule.match.numeric_percent_above) {
+      const { context_any_phrases: ctxPhrases, threshold } = rule.match.numeric_percent_above;
+      for (let ci = 0; ci < clauses.length; ci += 1) {
+        const clause = clauses[ci];
+        const hasCtx = ctxPhrases.some((p) => matchPhraseInPreparedText(clause, p));
+        if (!hasCtx) continue;
+        const pctHits = findPercentagesAboveThreshold(clause, threshold);
+        if (pctHits.length > 0) {
+          numericMatched = pctHits;
+          numericTriggerClauseIdx = ci;
+          break;
+        }
+      }
+    }
+
+    if (anyMatched.length === 0 && numericMatched.length === 0) {
       continue;
     }
 
@@ -1860,9 +2070,33 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       }
     }
 
+    const matchedPhrases = Array.from(
+      new Set([...anyMatched, ...numericMatched, ...riskSignalMatches])
+    );
+
+    // Locate the triggering clause index (used both for bounded safeguard neighborhood & centered excerpt)
+    let triggerClauseIdx = numericTriggerClauseIdx;
+    if (triggerClauseIdx === -1) {
+      triggerClauseIdx = clauses.findIndex((clause) =>
+        matchedPhrases.some((phrase) => matchPhraseInPreparedText(clause, phrase))
+      );
+    }
+
+    // Evaluate safeguards (`unless_any_phrases`) ONLY within the triggering clause and its
+    // immediate neighbors (idx - 1 .. idx + 1) and reject negated safeguards (e.g. `no liability cap`).
+    const neighborhoodClauses =
+      triggerClauseIdx >= 0
+        ? clauses.slice(
+            Math.max(0, triggerClauseIdx - 1),
+            Math.min(clauses.length, triggerClauseIdx + 2)
+          )
+        : clauses.slice(0, 2);
+
     const safeguardMatches = Array.isArray(rule.match.unless_any_phrases)
       ? rule.match.unless_any_phrases.filter((phrase) =>
-          matchPhraseInPreparedText(preparedFull, phrase)
+          neighborhoodClauses.some((clause) =>
+            matchPhraseInPreparedText(clause, phrase, { rejectNegated: true })
+          )
         )
       : [];
 
@@ -1876,15 +2110,9 @@ export function evaluatePlaybook(rawText, playbook, { lang = "vi", categories = 
       continue;
     }
 
-    const matchedPhrases = Array.from(new Set([...anyMatched, ...riskSignalMatches]));
-    const matchingClause = clauses.find((clause) =>
-      matchedPhrases.some((phrase) => matchPhraseInPreparedText(clause, phrase))
-    );
-    const matchedExcerpt =
-      matchingClause?.raw ??
-      (boundedText.trim().length > 320
-        ? `${boundedText.trim().slice(0, 317).trim()}...`
-        : boundedText.trim());
+    const triggerRaw =
+      triggerClauseIdx >= 0 ? clauses[triggerClauseIdx].raw : boundedText.trim();
+    const matchedExcerpt = buildCenteredExcerpt(triggerRaw, matchedPhrases, 320);
 
     findings.push({
       ruleId: rule.id,
@@ -1954,12 +2182,27 @@ export function formatPlaybookRedlineComment(
       ? `Playbook Review (${evaluation?.playbookId ?? "playbook"}) — Overall Risk: ${overall}`
       : `Rà soát Playbook (${evaluation?.playbookId ?? "playbook"}) — Mức rủi ro: ${overall}`;
 
-  const findings = Array.isArray(evaluation?.findings)
-    ? evaluation.findings.slice(0, Math.max(1, maxFindings))
-    : [];
-  const lines = findings.map(
+  const allFindings = Array.isArray(evaluation?.findings) ? evaluation.findings : [];
+  const cap = Math.max(1, maxFindings);
+  const shownFindings = allFindings.slice(0, cap);
+  const lines = shownFindings.map(
     (f) => `[${String(f.severity ?? "medium").toUpperCase()}] ${f.title} -> ${f.redlineSuggestion}`
   );
+  if (allFindings.length > shownFindings.length) {
+    const omitted = allFindings.length - shownFindings.length;
+    lines.push(
+      locale === "en"
+        ? `... and ${omitted} more finding(s) not shown (review full Playbook results in the Task Pane).`
+        : `... và còn ${omitted} phát hiện khác chưa hiển thị (xem đầy đủ trong thẻ Playbook).`
+    );
+  }
+  if (evaluation?.truncated) {
+    lines.push(
+      locale === "en"
+        ? "Warning: input text exceeded 20,000 characters and was truncated; split long contracts to review remaining clauses."
+        : "Cảnh báo: văn bản vượt quá 20.000 ký tự nên đã bị cắt ngắn; hãy chia nhỏ hợp đồng để rà soát phần còn lại."
+    );
+  }
   if (lines.length === 0) {
     lines.push(
       locale === "en"

@@ -199,6 +199,21 @@
             },
             "unless_any_phrases": {
               "$ref": "#/$defs/PhraseList"
+            },
+            "numeric_percent_above": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["context_any_phrases", "threshold"],
+              "properties": {
+                "context_any_phrases": {
+                  "$ref": "#/$defs/PhraseList"
+                },
+                "threshold": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
             }
           }
         },
