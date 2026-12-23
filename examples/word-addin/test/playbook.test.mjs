@@ -2063,6 +2063,35 @@ describe("Bilingual EN/VI Playbook Clause Matching & Redline Generation", () => 
       ).findings.some((f) => f.ruleId === "saas-auto-renewal"),
       false
     );
+    // Renewal term lengths (`for a further 6 months`, `gia hạn mỗi lần 06 tháng`) must NOT satisfy 30-day notice when real notice is 7 days
+    for (const shortNoticeLongTerm of [
+      "This Agreement shall automatically renew for a further 6 months unless either party gives written notice 7 days before expiry.",
+      "Hợp đồng tự động gia hạn mỗi lần 06 tháng trừ khi một bên thông báo bằng văn bản trước 07 ngày.",
+    ]) {
+      assert.ok(
+        evaluatePlaybook(shortNoticeLongTerm, presetPlaybook, {
+          lang: "en",
+          categories: ["saas"],
+        }).findings.some((f) => f.ruleId === "saas-auto-renewal"),
+        `Expected short notice with long renewal term to flag: ${shortNoticeLongTerm}`
+      );
+    }
+    // Non-contiguous NDA return/destroy safeguard passes when affirmative and flags when negated
+    assert.equal(
+      evaluatePlaybook(
+        "Receiving Party shall return all Confidential Information or destroy it upon termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return"),
+      false
+    );
+    assert.ok(
+      evaluatePlaybook(
+        "Receiving Party shall not be required to return Confidential Information or destroy it upon termination.",
+        presetPlaybook,
+        { lang: "en", categories: ["nda"] }
+      ).findings.some((f) => f.ruleId === "nda-perpetual-or-missing-return")
+    );
     // Unicode boundary for `và không quá 24 giờ` must NOT split breach term from deadline
     assert.equal(
       evaluatePlaybook(

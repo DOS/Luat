@@ -2265,11 +2265,13 @@ function isNegatedAt(
       );
       if (
         /\b(?:successive|(?<!non-)renewal|initial|ky\s+han)\s*$/i.test(beforeDur) ||
-        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+for(?:\s+(?:another|an\s+additional|additional|further|each|a))?\s*$/i.test(
+        /\b(?:renews?|renewed|renewing)(?:\s+automatically)?\s+for(?:\s+(?:a|an|another|each|additional|further|successive))*\s*$/i.test(
           beforeDur
         ) ||
-        /\bfor\s+(?:another|an\s+additional|additional|further|successive)\s*$/i.test(beforeDur) ||
-        /\bgia\s+han(?:\s+(?:them|tiep|moi))?(?:\s+ky\s+han)?\s*$/i.test(beforeDur) ||
+        /\bfor(?:\s+(?:a|an))?\s+(?:another|additional|further|successive)(?:\s+(?:additional|further|successive))*\s*$/i.test(
+          beforeDur
+        ) ||
+        /\bgia\s+han(?:\s+(?:them|tiep|moi|tung|mot|lan|ky|han|thoi))*\s*$/i.test(beforeDur) ||
         /(?<!\bnotice\s)\b(?:periods?|terms?)\s+of\s*$/i.test(beforeDur) ||
         /^\s*(?:periods?|terms?)\b/i.test(afterDur)
       ) {

@@ -63,6 +63,23 @@ export const VN_CORPORATE_TECH_GAME_PLAYBOOK = {
           "trả lại và tiêu hủy",
           "tiêu hủy toàn bộ bản sao",
           "xóa bỏ toàn bộ thông tin mật"
+        ],
+        "unless_clause_all_groups": [
+          [
+            "return",
+            "hoàn trả",
+            "trả lại"
+          ],
+          [
+            "destroy",
+            "delete",
+            "tiêu hủy",
+            "xóa"
+          ],
+          [
+            "confidential information",
+            "thông tin mật"
+          ]
         ]
       },
       "risk_summary": {
