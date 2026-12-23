@@ -237,7 +237,27 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
         citationResults: [
           {
             ok: true,
-            input: { raw: "03/VBHN-BTC", citedDocNumber: "03/VBHN-BTC" },
+            input: {
+              raw: "Điều 10 và Điều 12 Luật 59/2020/QH14",
+              citedArticle: "Điều 10",
+              citedDocNumber: "59/2020/QH14",
+            },
+            data: {
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              is_vbhn: false,
+              operative_evidence: [{ doc_type: "luat" }],
+              vbhn_evidence: [],
+            },
+          },
+          {
+            ok: true,
+            input: {
+              raw: "Điều 10 và Điều 12 Luật 59/2020/QH14",
+              citedArticle: "Điều 12",
+              citedDocNumber: "03/VBHN-BTC",
+            },
             data: {
               verdict: "partially_supported",
               citation_exists: true,
@@ -298,6 +318,8 @@ describe("Safe DOM Rendering (XSS Prevention, VBHN Banner, HOLD/REFUSE Banners)"
       { lang: "vi" }
     );
 
+    assert.ok(container.textContent.includes("Điều 10 — 59/2020/QH14"));
+    assert.ok(container.textContent.includes("Điều 12 — 03/VBHN-BTC"));
     assert.ok(container.textContent.includes("skipped_mst=2"));
     assert.ok(container.textContent.includes("0355555555"));
     assert.ok(container.textContent.includes("text_truncated=true"));

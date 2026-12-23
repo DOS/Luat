@@ -946,7 +946,7 @@ export function classifyRiskGate(riskPayload) {
     };
   }
 
-  // 3. Fail-closed on unrecognized status
+  // 3. Fail-closed on unrecognized status or non-active taxpayer status / code
   const unrecognizedFields = statusFields.filter(
     ([, val]) => !ALLOW_STATUSES.has(val) && !WARN_STATUSES.has(val)
   );
@@ -958,6 +958,32 @@ export function classifyRiskGate(riskPayload) {
         ([field, val]) =>
           `Unrecognized or unverified ${field}="${val}" (fail-closed).`
       ),
+    };
+  }
+  const unrecognizedTaxpayerStatuses = taxpayerStatuses.filter(
+    (val) => !ACTIVE_TAXPAYER_STATUSES.has(val)
+  );
+  const unrecognizedTaxStatusCodes = taxStatusCodes.filter(
+    (code) => code !== "00"
+  );
+  if (
+    unrecognizedTaxpayerStatuses.length > 0 ||
+    unrecognizedTaxStatusCodes.length > 0
+  ) {
+    return {
+      decision: "HOLD",
+      status:
+        unrecognizedTaxpayerStatuses[0] ??
+        unrecognizedTaxStatusCodes[0] ??
+        primaryStatus,
+      reasons: [
+        ...unrecognizedTaxpayerStatuses.map(
+          (val) => `Unrecognized or unverified taxpayer_status="${val}" (fail-closed).`
+        ),
+        ...unrecognizedTaxStatusCodes.map(
+          (code) => `Unrecognized or unverified tax_status_code="${code}" (fail-closed).`
+        ),
+      ],
     };
   }
 

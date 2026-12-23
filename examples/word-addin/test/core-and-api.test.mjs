@@ -419,6 +419,15 @@ describe("Fail-Closed Risk Gate & Verdict Classifiers", () => {
       }).decision,
       "HOLD"
     );
+    // An extra upcoming notice must NEVER downgrade an unknown tax_status_code from HOLD to WARN
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        entity_profile: { tax_status_code: "unknown" },
+        upcoming_notices: [{ notice_type: "tax_debt_public" }],
+      }).decision,
+      "HOLD"
+    );
     assert.equal(
       classifyRiskGate({
         overall_status: "low",

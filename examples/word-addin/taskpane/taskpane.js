@@ -630,20 +630,22 @@ export function renderScanResults(doc, container, scanResult, { lang = "vi" } = 
       createTextElement(doc, "h2", "result-title", strings.sectionCitations)
     );
     for (const entry of scanResult.citationResults) {
+      const citationLabel =
+        [entry.input?.citedArticle, entry.input?.citedDocNumber]
+          .filter(Boolean)
+          .join(" — ") ||
+        entry.input?.raw ||
+        "Citation";
       if (entry.ok) {
         container.appendChild(
           buildCitationCard(doc, entry.data, {
-            label: entry.input?.raw ?? entry.input?.citedDocNumber ?? "",
+            label: citationLabel,
             lang,
           })
         );
       } else {
         container.appendChild(
-          createBanner(
-            doc,
-            "danger",
-            `${entry.input?.citedDocNumber ?? "Citation"}: ${entry.error}`
-          )
+          createBanner(doc, "danger", `${citationLabel}: ${entry.error}`)
         );
       }
     }
