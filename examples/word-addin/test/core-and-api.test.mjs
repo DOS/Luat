@@ -270,6 +270,30 @@ describe("Contract Entity Extraction & VBHN Separation", () => {
     assert.deepEqual(extracted.ambiguousTaxCodes, []);
   });
 
+  it("handles tight-hyphen branch MST followed by Vietnamese words, Viettel company name, and commas in statute titles", () => {
+    const text = [
+      "Điều 20 Luật Phòng, chống tham nhũng số 36/2018/QH14.",
+      "Điều 1 Luật sửa đổi, bổ sung Luật Đầu tư số 03/2022/QH15.",
+      "MST: 0101234567-001 do ông A đại diện; MST 0101234567-002 và 0101234567-003 có địa chỉ tại Hà Nội.",
+      "Tập đoàn Viettel (0100109106).",
+    ].join(" ");
+
+    const extracted = extractContractEntities(text);
+    assert.deepEqual(
+      extracted.citations.map((c) => [c.citedDocNumber, c.citedArticle]),
+      [
+        ["36/2018/QH14", "Điều 20"],
+        ["03/2022/QH15", "Điều 1"],
+      ]
+    );
+    assert.deepEqual(extracted.taxCodes, [
+      "0101234567-001",
+      "0101234567-002",
+      "0101234567-003",
+      "0100109106",
+    ]);
+  });
+
   it("partitions operative statutes from consolidated VBHN documents", () => {
     const items = [
       { doc_uri: "vn/luat/2020/59-2020-qh14", doc_type: "luat" },
