@@ -300,7 +300,15 @@ export function formatProcedureDetailHtml(detail) {
 // Deterministic offline dry-run fixtures (#545 aligned)
 // ---------------------------------------------------------------------------
 
+function resolveOfflineCashlessRequirement(amountVnd) {
+  if (typeof amountVnd !== "number" || !Number.isFinite(amountVnd)) {
+    return "unknown_amount";
+  }
+  return amountVnd >= 5_000_000 ? "mandatory" : "conditional_on_same_day_total";
+}
+
 function buildOfflineInvoiceRiskFixture(request) {
+  const cashlessReq = resolveOfflineCashlessRequirement(request.invoice_amount_vnd);
   if (request.tax_code === "0312345678") {
     return {
       tax_code: request.tax_code,
@@ -309,8 +317,9 @@ function buildOfflineInvoiceRiskFixture(request) {
       earliest_subsequent_adverse_notice_date: "2026-02-10",
       triggering_notices: [],
       applicable_regime: {
+        regime_label: "Nghị định 181/2025/NĐ-CP (ngưỡng 5.000.000 VND)",
         gate4_approved: true,
-        cashless_proof_required: true,
+        cashless_proof_required: cashlessReq,
         cashless_threshold_vnd: 5_000_000,
       },
       business_risk_summary: {
@@ -319,11 +328,37 @@ function buildOfflineInvoiceRiskFixture(request) {
         entity_profile: { degraded: false },
       },
       explanatory_dossier_checklist: [
-        "Signed sales contract & commercial invoice",
-        "Non-cash bank payment slip (chứng từ thanh toán không dùng tiền mặt)",
-        "Warehouse receipt / bill of lading & delivery note",
+        {
+          item_code: "CONTRACT_AND_INVOICE",
+          title_vi: "Hợp đồng kinh tế và hóa đơn GTGT hợp pháp",
+          required_level: "mandatory",
+          notes_vi: "Lưu bản gốc hợp đồng, phụ lục và hóa đơn phát hành trước ngày thông báo rủi ro.",
+        },
+        {
+          item_code: "CASHLESS_PAYMENT_PROOF",
+          title_vi: "Chứng từ thanh toán không dùng tiền mặt qua ngân hàng",
+          required_level: "mandatory",
+          notes_vi: "Ủy nhiệm chi / sao kê ngân hàng khớp đúng thông tin bên bán và giá trị hóa đơn.",
+        },
+        {
+          item_code: "DELIVERY_AND_WAREHOUSE",
+          title_vi: "Biên bản bàn giao, vận đơn và phiếu nhập kho",
+          required_level: "mandatory",
+          notes_vi: "Chứng minh giao dịch mua bán hàng hóa/dịch vụ phát sinh có thật.",
+        },
       ],
-      statutory_citations: ["vn/nd/2020/123-nd-cp/art-10", "vn/nd/2025/70-nd-cp"],
+      statutory_citations: [
+        {
+          node_uri: "vn/nd/2020/123-nd-cp/art-10",
+          doc_number: "123/2020/NĐ-CP",
+          heading: "Điều 10 — Nội dung của hóa đơn",
+        },
+        {
+          node_uri: "vn/nd/2025/70-nd-cp",
+          doc_number: "70/2025/NĐ-CP",
+          heading: "Nghị định sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+        },
+      ],
     };
   }
   if (request.tax_code === "0309999999") {
@@ -340,8 +375,9 @@ function buildOfflineInvoiceRiskFixture(request) {
         },
       ],
       applicable_regime: {
+        regime_label: "Nghị định 181/2025/NĐ-CP (ngưỡng 5.000.000 VND)",
         gate4_approved: true,
-        cashless_proof_required: true,
+        cashless_proof_required: cashlessReq,
         cashless_threshold_vnd: 5_000_000,
       },
       business_risk_summary: {
@@ -350,7 +386,13 @@ function buildOfflineInvoiceRiskFixture(request) {
         entity_profile: { degraded: false },
       },
       explanatory_dossier_checklist: [],
-      statutory_citations: ["vn/nd/2020/123-nd-cp"],
+      statutory_citations: [
+        {
+          node_uri: "vn/nd/2020/123-nd-cp",
+          doc_number: "123/2020/NĐ-CP",
+          heading: "Nghị định quy định về hóa đơn, chứng từ",
+        },
+      ],
     };
   }
   return {
@@ -360,8 +402,9 @@ function buildOfflineInvoiceRiskFixture(request) {
     earliest_subsequent_adverse_notice_date: null,
     triggering_notices: [],
     applicable_regime: {
+      regime_label: "Nghị định 181/2025/NĐ-CP (ngưỡng 5.000.000 VND)",
       gate4_approved: true,
-      cashless_proof_required: (request.invoice_amount_vnd ?? 0) >= 5_000_000,
+      cashless_proof_required: cashlessReq,
       cashless_threshold_vnd: 5_000_000,
     },
     business_risk_summary: {
@@ -370,7 +413,13 @@ function buildOfflineInvoiceRiskFixture(request) {
       entity_profile: { degraded: false },
     },
     explanatory_dossier_checklist: [],
-    statutory_citations: ["vn/nd/2020/123-nd-cp"],
+    statutory_citations: [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        heading: "Nghị định quy định về hóa đơn, chứng từ",
+      },
+    ],
   };
 }
 
@@ -1243,7 +1292,8 @@ export class SapNetSuiteComplianceAdapter {
       if (eventType === "business.risk.detected") {
         const isLiftedOrInactive =
           noticeType === "tax_invoice_suspension_lifted" || !provenanceActive;
-        isRiskHold = !isLiftedOrInactive;
+        // Release HOLD only when the notice is lifted/inactive AND tax_status_code is explicitly "00".
+        isRiskHold = !(isLiftedOrInactive && taxStatusCode === "00");
         riskLevel = isRiskHold ? "CRITICAL" : "MEDIUM";
       } else {
         // business.status.changed: only "00" (active normal taxpayer) avoids fail-closed HOLD
@@ -1326,13 +1376,16 @@ export class SapNetSuiteComplianceAdapter {
         impactRequest.domains = domains;
       }
 
+      const caseLawQuery = { limit: 10 };
+      if (event.doc_uri) {
+        caseLawQuery.doc_uri = event.doc_uri;
+      } else {
+        caseLawQuery.domain = "thue-tai-chinh";
+      }
+
       const [impactRes, caseLawRes] = await Promise.all([
         this.assessRegulatoryImpact(impactRequest),
-        this.searchCaseLaw({
-          doc_uri: event.doc_uri,
-          domain: "thue-tai-chinh",
-          limit: 10,
-        }),
+        this.searchCaseLaw(caseLawQuery),
       ]);
 
       if (impactRes.ok) {

@@ -367,7 +367,7 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(failedRes.code, "WEBHOOK_ACTION_HANDLER_FAILED");
     assert.ok(!failedRes.message.includes("dos_sk_mock_99999"));
 
-    // Retry with same deliveryId succeeds once ERP recovers, and lifted notice maps to REVIEW_VENDOR
+    // Retry with same deliveryId succeeds once ERP recovers, and lifted notice with status "00" maps to REVIEW_VENDOR
     shouldFail = false;
     const retryRes = await adapter.handleLegalWatchWebhook({ rawBody: rawLifted, headers: liftedHeaders, nowMs });
     assert.equal(retryRes.ok, true);
@@ -375,6 +375,35 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(retryRes.erp_action.action, "REVIEW_VENDOR");
     assert.equal(retryRes.erp_action.block_posting, false);
     assert.equal(dispatched.length, 1);
+
+    // Lifted notice with abnormal status "06" or missing status MUST stay HOLD_VENDOR (fail closed)
+    for (const [suffix, statusCode] of [
+      ["204", "06"],
+      ["205", undefined],
+    ]) {
+      const id = `01950000-0000-7000-8000-000000000${suffix}`;
+      const ev = {
+        event_type: "business.risk.detected",
+        delivery_id: id,
+        occurred_at: "2026-07-01T10:00:00Z",
+        tax_code: "0100109106",
+        ...(statusCode !== undefined ? { tax_status_code: statusCode } : {}),
+        provenance: { notice_type: "tax_invoice_suspension_lifted", is_active: true },
+      };
+      const rawEv = JSON.stringify(ev);
+      const res = await adapter.handleLegalWatchWebhook({
+        rawBody: rawEv,
+        headers: {
+          "X-DOS-Legal-Timestamp": String(ts),
+          "X-DOS-Legal-Delivery-Id": id,
+          "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, rawEv),
+        },
+        nowMs,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.erp_action.action, "HOLD_VENDOR");
+      assert.equal(res.erp_action.block_posting, true);
+    }
 
     // business.status.changed with missing tax_status_code MUST fail closed to HOLD_VENDOR
     const missingStatusEvent = {
@@ -496,18 +525,81 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(sapLocalVnd.valid, true);
     assert.equal(sapLocalVnd.invoiceCheckRequest.invoice_amount_vnd, 381_000_000);
 
-    // 3. Non-VND local currency company without explicit VND amount or DocTotalFc * DocRate MUST fail closed
-    const sapNonVndLocal = normalizeSapBusinessOnePayload({
+    // 3. Non-VND local currency company without explicit VND amount MUST fail closed (even with DocTotalFc & DocRate)
+    for (const sapNonVndPayload of [
+      {
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        LocalCurrency: "USD",
+        DocCurrency: "USD",
+        DocTotal: 15000,
+        DocTotalSys: 15000,
+      },
+      {
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        LocalCurrency: "USD",
+        DocCurrency: "EUR",
+        DocTotalFc: 10000,
+        DocRate: 1.1,
+      },
+      {
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        LocalCurrency: "USD",
+        DocCurrency: "USD",
+        DocTotalFc: 0,
+        DocTotal: 15000,
+        DocRate: 1,
+      },
+    ]) {
+      const res = normalizeSapBusinessOnePayload(sapNonVndPayload);
+      assert.equal(res.valid, false);
+      assert.ok(res.errors.includes("MISSING_VND_AMOUNT"));
+    }
+
+    // Non-VND local currency company succeeds when explicit U_DOS_TotalAmountVND is supplied
+    const sapNonVndExplicit = normalizeSapBusinessOnePayload({
       ObjectType: "PurchaseInvoices",
       FederalTaxID: "0100109106",
       DocDate: "2026-07-01",
       LocalCurrency: "USD",
-      DocCurrency: "USD",
-      DocTotal: 15000,
-      DocTotalSys: 15000,
+      DocCurrency: "EUR",
+      DocTotalFc: 10000,
+      DocRate: 1.1,
+      U_DOS_TotalAmountVND: 279_400_000,
     });
-    assert.equal(sapNonVndLocal.valid, false);
-    assert.ok(sapNonVndLocal.errors.includes("MISSING_VND_AMOUNT"));
+    assert.equal(sapNonVndExplicit.valid, true);
+    assert.equal(sapNonVndExplicit.invoiceCheckRequest.invoice_amount_vnd, 279_400_000);
+
+    // NetSuite USD-base subsidiary MUST NOT treat exchangeRate: 1 as VND FX rate
+    const nsUsdBaseFail = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "2026-07-01",
+      baseCurrency: "USD",
+      currency: "USD",
+      total: 18500,
+      exchangeRate: 1,
+    });
+    assert.equal(nsUsdBaseFail.valid, false);
+    assert.ok(nsUsdBaseFail.errors.includes("MISSING_OR_INVALID_EXCHANGE_RATE"));
+
+    const nsUsdBaseExplicitFx = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "2026-07-01",
+      subsidiaryCurrency: "USD",
+      currency: "USD",
+      total: 18500,
+      exchangeRate: 1,
+      exchange_rate_vnd: 25450,
+    });
+    assert.equal(nsUsdBaseExplicitFx.valid, true);
+    assert.equal(nsUsdBaseExplicitFx.invoiceCheckRequest.invoice_amount_vnd, 470_825_000);
 
     // 4. Partial PurchaseInvoices / vendorBill without date MUST NOT downgrade to vendor lookup
     const partialSapInv = normalizeSapBusinessOnePayload({
@@ -592,9 +684,16 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
         temporal_verdict: "issued_before_notice",
         earliest_subsequent_adverse_notice_date: "2026-02-10",
         triggering_notices: [],
-        applicable_regime: { gate4_approved: true, cashless_proof_required: true, cashless_threshold_vnd: 5_000_000 },
+        applicable_regime: {
+          regime_label: "Nghị định 181/2025/NĐ-CP",
+          gate4_approved: true,
+          cashless_proof_required: "mandatory",
+          cashless_threshold_vnd: 5_000_000,
+        },
         business_risk_summary: { overall_status: "adverse_bulletin_recorded", confirmed_signals: [], entity_profile: { degraded: false } },
-        explanatory_dossier_checklist: ["Contract", "Bank transfer slip"],
+        explanatory_dossier_checklist: [
+          { item_code: "CONTRACT", title_vi: "Hợp đồng", required_level: "mandatory", notes_vi: "Lưu bản gốc." },
+        ],
       },
     });
     assert.equal(dossierGate.decision, "ALLOW_WITH_DOSSIER");
@@ -700,6 +799,10 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     assert.equal(report.counts.netsuite_checked, 2);
     assert.equal(report.counts.gates_allow, 2);
     assert.equal(report.counts.gates_allow_with_dossier, 1);
+    const dossierGate = report.sap_b1_results[1].gate;
+    assert.equal(dossierGate.cashless_proof_required, "mandatory");
+    assert.equal(typeof dossierGate.explanatory_dossier_checklist[0].item_code, "string");
+    assert.equal(typeof dossierGate.statutory_citations[0].node_uri, "string");
     assert.equal(report.counts.gates_hold, 2);
     assert.equal(report.counts.hs_shipments_calculated, 2);
     assert.equal(report.counts.tthc_checked, 3);
@@ -810,7 +913,12 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
           invoice_date: jsonBody.invoice_date,
           temporal_verdict: "no_notice_recorded_verify_directly",
           triggering_notices: [],
-          applicable_regime: { gate4_approved: true, cashless_proof_required: true, cashless_threshold_vnd: 5_000_000 },
+          applicable_regime: {
+            regime_label: "Nghị định 181/2025/NĐ-CP",
+            gate4_approved: true,
+            cashless_proof_required: "mandatory",
+            cashless_threshold_vnd: 5_000_000,
+          },
           business_risk_summary: {
             overall_status: "no_adverse_record",
             confirmed_signals: [],

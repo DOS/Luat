@@ -354,11 +354,13 @@ function isNetSuiteVendorBillRecordType(raw) {
  *
  * SAP Service Layer currency semantics:
  * - `DocTotal` is always in the company's **Local Currency** (VND for Vietnam entities).
- * - `DocTotalFc` is in the **Document Foreign Currency** (e.g., USD) and converts via `DocRate`.
+ * - `DocTotalFc` is in the **Document Foreign Currency** (e.g., USD) and `DocRate` converts
+ *   to the company's **Local Currency** — therefore `DocTotalFc * DocRate` produces VND ONLY
+ *   when `LocalCurrency` is `VND`.
  * - `DocTotalSys` is in **System Currency** (frequently USD/JPY/EUR for FDI subsidiaries) and
  *   is NEVER treated as VND.
  * - When `LocalCurrency` is non-VND, an explicit VND amount (`U_DOS_TotalAmountVND` or
- *   `invoice_amount_vnd`) or `DocTotalFc` + `DocRate` is required (fail-closed otherwise).
+ *   `invoice_amount_vnd`) is required; otherwise normalization fails closed (`MISSING_VND_AMOUNT`).
  */
 export function normalizeSapBusinessOnePayload(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -392,14 +394,21 @@ export function normalizeSapBusinessOnePayload(payload) {
   let requireExplicitVndAmount = false;
 
   if (!isPresent(rawExplicitVndAmount)) {
-    if (isPresent(payload.DocTotalFc) && !docIsVnd) {
-      // Foreign-currency document: convert DocTotalFc * DocRate to VND
-      rawForeignAmount = payload.DocTotalFc;
-    } else if (localIsVnd && isPresent(payload.DocTotal)) {
-      // Vietnam VND-local SAP B1 company: DocTotal is already in VND local currency
-      rawExplicitVndAmount = payload.DocTotal;
-    } else if (!localIsVnd && isPresent(payload.DocTotal)) {
-      // Non-VND local currency without explicit VND override or DocTotalFc * DocRate -> fail closed
+    if (localIsVnd) {
+      if (isPresent(payload.DocTotalFc) && !docIsVnd) {
+        // Vietnam VND-local company, foreign-currency document: DocTotalFc * DocRate = VND
+        rawForeignAmount = payload.DocTotalFc;
+      } else if (isPresent(payload.DocTotal)) {
+        // Vietnam VND-local company: DocTotal is already in VND local currency
+        rawExplicitVndAmount = payload.DocTotal;
+      }
+    } else if (
+      isPresent(payload.DocTotal) ||
+      isPresent(payload.DocTotalFc) ||
+      isPresent(payload.DocTotalSys)
+    ) {
+      // Non-VND local currency company: DocRate converts to LocalCurrency (not VND),
+      // so require explicit U_DOS_TotalAmountVND / invoice_amount_vnd (fail closed).
       requireExplicitVndAmount = true;
     }
   }
@@ -441,6 +450,13 @@ export function normalizeSapBusinessOnePayload(payload) {
  * Normalize an Oracle NetSuite (SuiteTalk REST / SuiteScript RESTlet) `vendor`
  * or `vendorBill` event into an exact canonical `CheckInvoiceVendorRiskRequest`
  * or `CheckBusinessRiskRequest`.
+ *
+ * NetSuite currency semantics:
+ * - `exchangeRate` converts transaction `currency` to the subsidiary's **base currency**
+ *   (`baseCurrency` / `subsidiaryCurrency`, defaulting to `VND` for Vietnam subsidiaries).
+ * - When the subsidiary base currency is non-VND (e.g., USD), `exchangeRate` is NOT a VND
+ *   rate; require `custbody_vn_total_vnd`, `invoice_amount_vnd`, `totalVnd`, or an explicit
+ *   `exchange_rate_vnd`, failing closed otherwise.
  */
 export function normalizeNetSuitePayload(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -455,14 +471,24 @@ export function normalizeNetSuitePayload(payload) {
     };
   }
 
-  const currencyRes = parseCurrencyCode(firstPresent(payload.currency), "VND");
-  const isVnd = currencyRes.valid && currencyRes.value === "VND";
+  const baseCurrencyRes = parseCurrencyCode(
+    firstPresent(payload.baseCurrency, payload.subsidiaryCurrency),
+    "VND",
+  );
+  const docCurrencyRes = parseCurrencyCode(firstPresent(payload.currency), "VND");
+  const currencyRes = !baseCurrencyRes.valid ? baseCurrencyRes : docCurrencyRes;
+
+  const baseIsVnd = baseCurrencyRes.valid && baseCurrencyRes.value === "VND";
+  const isVnd = docCurrencyRes.valid && docCurrencyRes.value === "VND";
   const explicitVnd = firstPresent(
     payload.invoice_amount_vnd,
     payload.totalVnd,
     payload.custbody_vn_total_vnd,
     isVnd ? payload.total : undefined,
   );
+  const resolvedFxRate = baseIsVnd
+    ? firstPresent(payload.exchange_rate_vnd, payload.exchangeRate)
+    : firstPresent(payload.exchange_rate_vnd);
 
   return buildCanonicalErpNormalization({
     erp: "netsuite",
@@ -479,7 +505,7 @@ export function normalizeNetSuitePayload(payload) {
     rawExplicitVndAmount: explicitVnd,
     rawForeignAmount: !isVnd ? payload.total : undefined,
     currencyRes,
-    rawExchangeRate: firstPresent(payload.exchangeRate, payload.exchange_rate_vnd),
+    rawExchangeRate: resolvedFxRate,
     rawSameDayTotalVnd: firstPresent(
       payload.custbody_vn_same_day_total_vnd,
       payload.same_day_total_vnd,
@@ -494,6 +520,7 @@ export function normalizeNetSuitePayload(payload) {
       entity_id: payload.entityId ?? null,
       company_name: payload.companyName ?? null,
       subsidiary: payload.subsidiary ?? null,
+      base_currency: baseCurrencyRes.valid ? baseCurrencyRes.value : null,
     },
   });
 }
