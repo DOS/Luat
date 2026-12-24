@@ -416,23 +416,63 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       ["1.001193", "1.004602", "2.002043"]
     );
 
-    // 8. Interpolated portal URL templates in TS/JS/Kotlin source files are ignored (while off-origin templates still fail)
+    // 8. Interpolated portal URLs & bare URI templates in source files are skipped (off-origin templates still fail),
+    // while HTML tags (`</td>`, `<br>`, `</li>`) immediately after portal URLs preserve real citations!
     const templateCode = [
       "const dvcqg = `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${code}`;",
       "const luat = `https://luat.app/law/vn/nd/${year}/${slug}`;",
+      "const bareUri = `vn/nd/2020/123-nd-cp/art-${article}`;",
       "const badOrigin = `http://luat.app.evil.example/law/${slug}`;",
     ].join("\n");
     const templateParsed = parseFileCitations(templateCode, { filePath: "client.ts" });
     assert.equal(templateParsed.citations.length, 1);
     assert.equal(templateParsed.citations[0].status, "INVALID_LUAT_APP_URL");
 
-    // 9. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)
+    const htmlUrls = [
+      "<td>https://luat.app/law/vn/nd/2021/01-nd-cp</td>",
+      "| Ref | https://luat.app/law/vn/nd/2025/168-nd-cp<br>note |",
+      "<li>https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043</li>",
+      "https://example.com<br>vn/nd/2020/123-nd-cp/art-10",
+    ].join("\n");
+    const htmlParsed = parseFileCitations(htmlUrls, { filePath: "table.md" });
+    const htmlKeys = htmlParsed.citations.map((c) => c.key).sort();
+    assert.deepEqual(htmlKeys, [
+      "tthc:2.002043",
+      "uri:vn/nd/2020/123-nd-cp/art-10",
+      "uri:vn/nd/2021/01-nd-cp",
+      "uri:vn/nd/2025/168-nd-cp",
+    ]);
+
+    // 9. Typed variable declarations across Kotlin, TypeScript, and Python extract HS & TTHC codes
+    const kotlinParsed = parseFileCitations('val hsCode: String = "8471.30.20"', {
+      filePath: "Tariff.kt",
+    });
+    assert.deepEqual(
+      kotlinParsed.citations.map((c) => c.hsCode),
+      ["84713020"]
+    );
+    const tsTypedParsed = parseFileCitations('const procedureCode: string = "2.002043";', {
+      filePath: "filing.ts",
+    });
+    assert.deepEqual(
+      tsTypedParsed.citations.map((c) => c.procedureCode),
+      ["2.002043"]
+    );
+    const pyTypedParsed = parseFileCitations('hs_code: str = "09012110"', {
+      filePath: "customs.py",
+    });
+    assert.deepEqual(
+      pyTypedParsed.citations.map((c) => c.hsCode),
+      ["09012110"]
+    );
+
+    // 10. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)
     const upperUriParsed = parseFileCitations("Bad slug: vn/nd/2021/01-ND-CP");
     assert.equal(upperUriParsed.citations.length, 1);
     assert.equal(upperUriParsed.citations[0].status, "INVALID_URI");
     assert.equal(upperUriParsed.citations[0].invalid, true);
 
-    // 10. Console summary prints expired and amended counts explicitly
+    // 11. Console summary prints expired and amended counts explicitly
     const amendedSummaryOut = formatJetBrainsOutput(
       await auditText({
         content: "vn/nd/2020/123-nd-cp/art-10",
