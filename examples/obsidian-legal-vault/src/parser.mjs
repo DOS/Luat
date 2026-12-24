@@ -391,10 +391,21 @@ export function findLegalCitations(text) {
     const raw = match[0];
     const end = start + raw.length;
     if (consumed[start] === 1) continue;
-    if (isUriBoundaryChar(text[start - 1]) || isUriBoundaryChar(text[end])) {
+    const prevCh = text[start - 1];
+    const nextCh = text[end];
+    const isPairedEmphasis =
+      prevCh === "_" &&
+      nextCh === "_" &&
+      !isUriBoundaryChar(text[start - 2]) &&
+      !isUriBoundaryChar(text[end + 1]);
+    const isSingleTrailingSlash = nextCh === "/" && !isUriBoundaryChar(text[end + 1]);
+    if (
+      (!isPairedEmphasis && isUriBoundaryChar(prevCh)) ||
+      (!isPairedEmphasis && !isSingleTrailingSlash && isUriBoundaryChar(nextCh))
+    ) {
       continue;
     }
-    markConsumed(start, end);
+    markConsumed(start, isSingleTrailingSlash ? end + 1 : end);
     const line = getLineNumber(lineStarts, start);
     const errReason = validateCanonicalUriSyntax(raw);
     if (errReason) {
@@ -855,7 +866,8 @@ function trimCellDecorationsLinear(str) {
 }
 
 function splitMarkdownTableRow(line) {
-  const trimmed = line.trim();
+  // Strip leading Obsidian callout / blockquote prefixes (`> `) so tables inside callouts are parsed.
+  const trimmed = line.replace(/^(?:[ \t]*>[ \t]?)+/, "").trim();
   if (!trimmed || !trimmed.includes("|")) return null;
   const start = trimmed.startsWith("|") ? 1 : 0;
   let end = trimmed.length;

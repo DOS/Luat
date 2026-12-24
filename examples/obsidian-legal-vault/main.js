@@ -62,34 +62,44 @@ function createSettingTab(app, plugin) {
       new Setting(containerEl)
         .setName("DOS Legal Core Base URL")
         .setDesc("Must remain on allowlisted https://api.dos.ai/v1/law (or beta-api.dos.ai).")
-        .addText((text) =>
+        .addText((text) => {
           text
             .setPlaceholder("https://api.dos.ai/v1/law")
-            .setValue(plugin._controller.settings.dosBaseUrl)
-            .onChange(async (val) => {
-              try {
-                await plugin._controller.saveSettings({ dosBaseUrl: val.trim() });
-              } catch (err) {
-                new Notice(`Invalid DOS Base URL: ${err.message}`);
-              }
-            })
-        );
+            .setValue(plugin._controller.settings.dosBaseUrl);
+          const commitBaseUrl = async () => {
+            try {
+              await plugin._controller.saveSettings({ dosBaseUrl: text.getValue().trim() });
+            } catch (err) {
+              new Notice(`Invalid DOS Base URL: ${err.message}`);
+            }
+          };
+          if (text.inputEl && typeof text.inputEl.addEventListener === "function") {
+            text.inputEl.addEventListener("blur", commitBaseUrl);
+          } else {
+            text.onChange(commitBaseUrl);
+          }
+        });
 
       new Setting(containerEl)
         .setName("Vault Report Path")
         .setDesc("Relative .md path inside the vault for vault-wide audit reports.")
-        .addText((text) =>
+        .addText((text) => {
           text
             .setPlaceholder("Legal-Audit-Report.md")
-            .setValue(plugin._controller.settings.reportPath)
-            .onChange(async (val) => {
-              try {
-                await plugin._controller.saveSettings({ reportPath: val.trim() });
-              } catch (err) {
-                new Notice(`Invalid report path: ${err.message}`);
-              }
-            })
-        );
+            .setValue(plugin._controller.settings.reportPath);
+          const commitReportPath = async () => {
+            try {
+              await plugin._controller.saveSettings({ reportPath: text.getValue().trim() });
+            } catch (err) {
+              new Notice(`Invalid report path: ${err.message}`);
+            }
+          };
+          if (text.inputEl && typeof text.inputEl.addEventListener === "function") {
+            text.inputEl.addEventListener("blur", commitReportPath);
+          } else {
+            text.onChange(commitReportPath);
+          }
+        });
     }
   }
 

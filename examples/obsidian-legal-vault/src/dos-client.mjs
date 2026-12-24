@@ -465,6 +465,26 @@ export function evaluateCitationOffline(item, asOfDate) {
   if (item.kind === "hs_code") {
     const fixture = OFFLINE_HS_CODE_FIXTURES[item.hsCode];
     if (fixture) {
+      const basisFixture = fixture.source_doc_uri
+        ? findOfflineLawFixture(fixture.source_doc_uri)
+        : null;
+      const basisStart = basisFixture?.valid_range?.[0] || null;
+      if (basisStart && validDate < basisStart) {
+        return {
+          ...item,
+          mode: "offline",
+          asOfDate: validDate,
+          hsDescription: fixture.description_vi,
+          status: "NOT_YET_EFFECTIVE",
+          hasDriftAlert: true,
+          superseded: false,
+          resolvedUrl: fixture.source_doc_uri ? buildLuatAppUriUrl(fixture.source_doc_uri) : null,
+          verified: false,
+          warnings: [
+            `Tariff basis ${fixture.source_doc_uri} was not yet effective until ${basisStart}.`,
+          ],
+        };
+      }
       const tariffSummary = `MFN ${fixture.mfn_rate_pct}% | Best FTA: ${fixture.best_fta_regime} ${fixture.best_fta_rate_pct}% | Basis: ${fixture.source_doc_uri}`;
       return {
         ...item,
@@ -868,15 +888,49 @@ export class DosLawClient {
           }
         }
 
+        const rates = Array.isArray(detail.rates) ? detail.rates : [];
+        const formatRateVal = (textVal, pctVal) =>
+          typeof textVal === "string" && textVal.trim()
+            ? textVal.trim()
+            : typeof pctVal === "number"
+              ? `${pctVal}%`
+              : "N/A";
+        const mfnEntry = rates.find((r) => String(r?.regime || "").toUpperCase() === "MFN");
         const mfnText =
-          detail.mfn_rate_text ||
-          (typeof detail.mfn_rate_pct === "number" ? `${detail.mfn_rate_pct}%` : "N/A");
-        const bestFta = detail.best_fta_regime
-          ? `${detail.best_fta_regime} ${
-              detail.best_fta_rate_text ||
-              (typeof detail.best_fta_rate_pct === "number" ? `${detail.best_fta_rate_pct}%` : "N/A")
-            }`
-          : "None";
+          typeof detail.mfn_rate_text === "string" && detail.mfn_rate_text.trim()
+            ? detail.mfn_rate_text.trim()
+            : typeof detail.mfn_rate_pct === "number"
+              ? `${detail.mfn_rate_pct}%`
+              : mfnEntry
+                ? formatRateVal(mfnEntry.rate_text, mfnEntry.rate_pct)
+                : "N/A";
+
+        const NON_FTA_REGIMES = new Set(["MFN", "NORMAL", "EXPORT", "VAT", "SCT"]);
+        let bestFta = "N/A";
+        if (detail.best_fta_regime) {
+          bestFta = `${detail.best_fta_regime} ${formatRateVal(detail.best_fta_rate_text, detail.best_fta_rate_pct)}`;
+        } else if (
+          detail.best_preferential_rate &&
+          typeof detail.best_preferential_rate === "object" &&
+          detail.best_preferential_rate.regime
+        ) {
+          bestFta = `${detail.best_preferential_rate.regime} ${formatRateVal(
+            detail.best_preferential_rate.rate_text,
+            detail.best_preferential_rate.rate_pct
+          )}`;
+        } else {
+          const ftaCandidates = rates.filter(
+            (r) => r?.regime && !NON_FTA_REGIMES.has(String(r.regime).toUpperCase())
+          );
+          if (ftaCandidates.length > 0) {
+            const best = ftaCandidates.reduce((min, cur) => {
+              const curPct = typeof cur.rate_pct === "number" ? cur.rate_pct : Infinity;
+              const minPct = typeof min.rate_pct === "number" ? min.rate_pct : Infinity;
+              return curPct < minPct ? cur : min;
+            });
+            bestFta = `${best.regime} ${formatRateVal(best.rate_text, best.rate_pct)}`;
+          }
+        }
         const sourceUri =
           typeof detail.source_doc_uri === "string" && detail.source_doc_uri
             ? detail.source_doc_uri

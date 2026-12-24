@@ -376,12 +376,20 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
       "| Laptop | `8471.30.20` |",
       "| Bad HS | `84713` |",
       "",
+      "> [!note] Quoted HS Table",
+      "> | Product | Mã HS |",
+      "> | --- | --- |",
+      "> | Coffee | `0901.21.10` |",
+      "",
+      "Italic and trailing slash URIs: _vn/nd/2021/01-nd-cp_ and vn/nd/2023/26-2023-nd-cp/.",
+      "",
       "Prose ignore: HS 2022 uses mã HS 8 số for 10 chiếc.",
     ].join("\n");
 
     const legal = findLegalCitations(note);
     assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp" && !c.invalid));
     assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2025/168-nd-cp" && !c.invalid));
+    assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2023/26-2023-nd-cp" && !c.invalid));
     assert.ok(legal.some((c) => c.status === "INVALID_LUAT_APP_URL" && c.invalid));
     assert.ok(legal.some((c) => c.status === "INVALID_URI" && c.invalid));
 
@@ -393,8 +401,9 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
 
     const hs = findHsCodeCitations(note);
     assert.ok(hs.some((c) => c.hsCode === "84713020" && !c.invalid));
+    assert.ok(hs.some((c) => c.hsCode === "09012110" && !c.invalid));
     assert.ok(hs.some((c) => c.status === "INVALID_HS_CODE" && c.invalid));
-    assert.equal(hs.filter((c) => !c.invalid).length, 1);
+    assert.equal(hs.filter((c) => !c.invalid).length, 2);
   });
 
   it("refuses to overwrite notes with unclosed or orphaned audit start markers while preserving parsed citations", async () => {
@@ -557,15 +566,18 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
   it("respects historical as_of_date across Decree 01/2021, Decree 123/2020, and Procedure 2.002043", async () => {
     const note = "Refs: `vn/nd/2021/01-nd-cp`, `vn/nd/2020/123-nd-cp/art-10`, TTHC `2.002043`.";
 
-    // Before 2021-01-04: Decree 01/2021 not yet effective
+    // Before 2021-01-04: Decree 01/2021 and HS 84713020 (basis Decree 26/2023) not yet effective
     const pre2021 = await auditMarkdownNote({
       relPath: "Hist.md",
-      content: note,
+      content: `${note} HS 8471.30.20.`,
       asOfDate: "2020-12-01",
       offline: true,
     });
     const d01Pre2021 = pre2021.citations.find((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp");
     assert.equal(d01Pre2021.status, "NOT_YET_EFFECTIVE");
+    const hsPre2023 = pre2021.citations.find((c) => c.hsCode === "84713020");
+    assert.equal(hsPre2023.status, "NOT_YET_EFFECTIVE");
+    assert.equal(hsPre2023.verified, false);
 
     // On 2024-06-01: 01/2021 effective, 123/2020 effective (before 2025-06-01 amendment), 2.002043 not expired yet
     const mid2024 = await auditMarkdownNote({
@@ -660,10 +672,20 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
       if (req.method === "GET" && reqUrl.pathname === "/v1/law/hs-codes/84713020") {
         calls.hs += 1;
         res.writeHead(200, { "Content-Type": "application/json" });
+        // Return canonical OpenAPI HsCodeDetail using ONLY `rates[]` & `best_preferential_rate`
+        // (omitting optional top-level `mfn_rate_pct` / `best_fta_regime` summaries).
         res.end(
           JSON.stringify({
-            ...OFFLINE_HS_CODE_FIXTURES["84713020"],
+            code: "84713020",
+            code_formatted: "8471.30.20",
+            description_vi: OFFLINE_HS_CODE_FIXTURES["84713020"].description_vi,
+            source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
             valid_range: ["2023-07-15", null],
+            best_preferential_rate: { regime: "EVFTA", rate_pct: 0, rate_text: "0%" },
+            rates: [
+              { regime: "MFN", rate_pct: 5, rate_text: "5%" },
+              { regime: "EVFTA", rate_pct: 0, rate_text: "0%" },
+            ],
           })
         );
         return;
@@ -706,6 +728,8 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
       assert.equal(calls.effectiveness, 1);
       assert.equal(calls.procedures, 1);
       assert.equal(calls.hs, 1);
+      const liveHs = run1.notes[0].citations.find((c) => c.hsCode === "84713020");
+      assert.equal(liveHs.tariffSummary, "MFN 5% | Best FTA: EVFTA 0% | Basis: vn/nd/2023/26-2023-nd-cp");
 
       const writtenReport = readFileSync(join(tmpVault, "Legal-Audit-Report.md"), "utf8");
       assert.ok(writtenReport.includes(VAULT_REPORT_MARKER));
