@@ -94,13 +94,26 @@ const PLACEHOLDER_SECRET_MARKERS = Object.freeze([
 const SENSITIVE_OBJECT_KEY_RE =
   /^(?:authorization|x-api-key|x-dos-legal-signature|cookie|set-cookie|dos_legal_webhook_secret|jira_api_token|linear_api_key|signing_secret(?:_once)?|(?:[a-z0-9_-]*[-_])?(?:api[-_]?key|api[-_]?token|secret|token|password|credential)|[a-z0-9]*(?:ApiKey|ApiToken|Secret|Token|Password|Credential))$/i;
 
-// Matches serialized JSON secret properties (plain or backslash-escaped) inside strings/errors.
-const SERIALIZED_JSON_SECRET_RE =
-  /(\\"|")(authorization|x-api-key|x-dos-legal-signature|dos_legal_webhook_secret|jira_api_token|linear_api_key|signing_secret(?:_once)?|[a-z0-9_-]*(?:api[_-]?key|api[_-]?token|secret|token|password))\1\s*:\s*(\\"|")(?:\\.|[^"\\])*\3/gi;
+const JSON_SECRET_KEYS =
+  "authorization|x-api-key|x-dos-legal-signature|cookie|set-cookie|dos_legal_webhook_secret|jira_api_token|linear_api_key|signing_secret(?:_once)?|[a-z0-9_-]*(?:api[_-]?key|api[_-]?token|secret|token|password|credential)";
 
-// Matches key=value or Header: value patterns for sensitive credentials in raw error strings.
+// Matches plain serialized JSON secret properties inside strings/errors.
+const PLAIN_JSON_SECRET_RE = new RegExp(
+  `(")(${JSON_SECRET_KEYS})\\1\\s*:\\s*"(?:\\\\.|[^"\\\\])*"`,
+  "gi",
+);
+
+// Matches backslash-escaped JSON secret properties without swallowing sibling keys.
+const ESCAPED_JSON_SECRET_RE = new RegExp(
+  `(\\\\")(${JSON_SECRET_KEYS})\\1\\s*:\\s*\\\\"(?:\\\\\\\\|\\\\[^"]|[^"\\\\])*\\\\"`,
+  "gi",
+);
+
+// Matches key=value or Header: value patterns (including multi-token Authorization schemes).
 const KV_SECRET_RE =
-  /\b(DOS_LEGAL_WEBHOOK_SECRET|JIRA_API_TOKEN|LINEAR_API_KEY|X-DOS-Legal-Signature|Authorization)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi;
+  /\b(DOS_LEGAL_WEBHOOK_SECRET|JIRA_API_TOKEN|LINEAR_API_KEY|X-DOS-Legal-Signature|Authorization)\s*([:=])\s*(?:"[^"]*"|'[^']*'|(?:\S+\s+)?[^\s,;}\]]+)/gi;
+
+const KNOWN_SECRET_PREFIX_RE = /^(?:dos_(?:sk|pk|whsec)_|whsec_|lin_api_|ATATT3x)/;
 
 /**
  * Convert raw body input (`Buffer`, `Uint8Array`/TypedArray view, or string) into a `Buffer`.
@@ -119,13 +132,19 @@ export function toRawBodyBuffer(rawBody) {
 // Weak / Placeholder Secret Rejection
 // ---------------------------------------------------------------------------
 
+function stripKnownSecretPrefix(value) {
+  return value.replace(KNOWN_SECRET_PREFIX_RE, "");
+}
+
 function hasLowEntropy(value) {
-  const uniqueChars = new Set(value).size;
+  const core = stripKnownSecretPrefix(value);
+  if (core.length < 8) return true;
+  const uniqueChars = new Set(core).size;
   if (uniqueChars < 4) return true;
   // Detect simple repeating 1..4 char patterns (e.g., "abcdabcdabcdabcd")
   for (let period = 1; period <= 4; period += 1) {
-    const unit = value.slice(0, period);
-    if (unit.repeat(Math.ceil(value.length / period)).slice(0, value.length) === value) {
+    const unit = core.slice(0, period);
+    if (unit.repeat(Math.ceil(core.length / period)).slice(0, core.length) === core) {
       return true;
     }
   }
@@ -207,20 +226,25 @@ function normalizeExtraSecrets(extraSecrets) {
 }
 
 function redactStringValue(rawText, literals) {
-  let out = rawText
-    .replace(SERIALIZED_JSON_SECRET_RE, (_m, q1, key, q2) => `${q1}${key}${q1}:${q2}[REDACTED]${q2}`)
-    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
-    .replace(/\bBasic\s+[A-Za-z0-9+/=]{6,}/gi, "Basic [REDACTED]")
-    .replace(KV_SECRET_RE, (_m, key, sep) => `${key}${sep}[REDACTED]`)
-    .replace(/\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]{4,}\b/g, "[REDACTED_DOS_KEY]")
-    .replace(/\bwhsec_[A-Za-z0-9_.-]{4,}\b/g, "whsec_[REDACTED]")
-    .replace(/\bATATT3x[A-Za-z0-9_=+-]{8,}\b/g, "ATATT3x[REDACTED]")
-    .replace(/\blin_api_[A-Za-z0-9_.-]{4,}\b/g, "lin_api_[REDACTED]")
-    .replace(/\bv1=[0-9a-fA-F]{32,}\b/g, "v1=[REDACTED_SIG]");
-
+  // Redact exact caller-supplied secret literals FIRST so prefix regexes cannot
+  // partially mutate base64 (`+`, `/`, `=`) or colon-delimited tokens and leak suffixes.
+  let out = rawText;
   for (const secret of literals) {
     out = out.replaceAll(secret, "[REDACTED]");
   }
+
+  out = out
+    .replace(ESCAPED_JSON_SECRET_RE, (_m, q, key) => `${q}${key}${q}:${q}[REDACTED]${q}`)
+    .replace(PLAIN_JSON_SECRET_RE, (_m, q, key) => `${q}${key}${q}:${q}[REDACTED]${q}`)
+    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
+    .replace(/\bBasic\s+[A-Za-z0-9+/=]{6,}/gi, "Basic [REDACTED]")
+    .replace(KV_SECRET_RE, (_m, key, sep) => `${key}${sep}[REDACTED]`)
+    .replace(/\bdos_(?:sk|pk|whsec)_[^\s"',;}\]]{4,}/g, "[REDACTED_DOS_KEY]")
+    .replace(/\bwhsec_[^\s"',;}\]]{4,}/g, "whsec_[REDACTED]")
+    .replace(/\bATATT3x[^\s"',;}\]]{8,}/g, "ATATT3x[REDACTED]")
+    .replace(/\blin_api_[^\s"',;}\]]{4,}/g, "lin_api_[REDACTED]")
+    .replace(/\bv1=[0-9a-fA-F]{32,}\b/g, "v1=[REDACTED_SIG]");
+
   return out;
 }
 
@@ -540,7 +564,7 @@ export function formatVietnamIsoDate(date = new Date()) {
 
 export function isValidIsoDate(raw) {
   if (typeof raw !== "string") return false;
-  const match = ISO_DATE_RE.exec(raw.trim());
+  const match = ISO_DATE_RE.exec(raw);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -553,14 +577,15 @@ export function isValidIsoDate(raw) {
 }
 
 export function validateIsoDate(raw, fieldName = "date") {
-  if (!isValidIsoDate(raw)) {
+  const trimmed = typeof raw === "string" ? raw.trim() : raw;
+  if (!isValidIsoDate(trimmed)) {
     throw new Error(`${fieldName} must be a valid calendar date in YYYY-MM-DD format.`);
   }
-  return raw.trim();
+  return trimmed;
 }
 
 export function isValidUuid(value) {
-  return typeof value === "string" && UUID_RE.test(value.trim());
+  return typeof value === "string" && UUID_RE.test(value);
 }
 
 export function isValidCanonicalDocUri(value) {
@@ -676,6 +701,7 @@ export async function fetchJsonStrict(
     response.redirected ||
     (response.status >= 300 && response.status < 400)
   ) {
+    await response.body?.cancel?.().catch(() => {});
     const err = new Error(
       redactSecrets(
         `HTTP ${method} ${url} blocked by SSRF guard: unexpected redirect (${response.status}).`,
@@ -790,6 +816,7 @@ export class DeliveryReplayCache {
 
   /**
    * Atomically checks existing state and acquires `"in_flight"` for `deliveryId`.
+   * Returns an ownership `token` so a stale worker cannot release a newer worker's lock.
    * Never evicts `"in_flight"` entries.
    */
   tryAcquireInFlight(deliveryId, nowMs = Date.now()) {
@@ -797,19 +824,21 @@ export class DeliveryReplayCache {
     const key = String(deliveryId).toLowerCase();
     const existing = this.entries.get(key);
     if (existing) {
-      return { acquired: false, reason: existing.state };
+      return { acquired: false, reason: existing.state, token: null };
     }
     if (this.entries.size >= this.maxEntries) {
       const evicted = this.#evictOldestDone();
       if (!evicted) {
-        return { acquired: false, reason: "capacity_full" };
+        return { acquired: false, reason: "capacity_full", token: null };
       }
     }
+    const token = Symbol("in_flight");
     this.entries.set(key, {
       state: "in_flight",
+      token,
       expiresAt: nowMs + this.inFlightTtlMs,
     });
-    return { acquired: true, reason: "acquired" };
+    return { acquired: true, reason: "acquired", token };
   }
 
   /**
@@ -829,6 +858,7 @@ export class DeliveryReplayCache {
     }
     this.entries.set(key, {
       state: "done",
+      token: null,
       expiresAt: nowMs + this.ttlMs,
     });
     return true;
@@ -836,12 +866,16 @@ export class DeliveryReplayCache {
 
   /**
    * Releases an `"in_flight"` entry on dispatch failure so DOS Legal Watch can retry.
+   * When `token` is provided, only releases if the entry's ownership token matches.
    * Never removes a `"done"` entry.
    */
-  releaseInFlight(deliveryId) {
+  releaseInFlight(deliveryId, token = undefined) {
     const key = String(deliveryId).toLowerCase();
     const existing = this.entries.get(key);
     if (existing && existing.state === "in_flight") {
+      if (token !== undefined && existing.token !== token) {
+        return false;
+      }
       this.entries.delete(key);
       return true;
     }

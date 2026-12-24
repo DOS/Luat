@@ -129,12 +129,16 @@ export function createWebhookRequestHandler({
     const bodyRead = await readRequestBodyBounded(req, maxBodyBytes);
     if (!bodyRead.ok) {
       if (bodyRead.reason === "payload_too_large") {
-        sendJson(res, 413, {
-          ok: false,
-          code: "WEBHOOK_PAYLOAD_TOO_LARGE",
-          message: `Webhook body exceeds ${maxBodyBytes} byte limit.`,
-        });
-        req.resume();
+        sendJson(
+          res,
+          413,
+          {
+            ok: false,
+            code: "WEBHOOK_PAYLOAD_TOO_LARGE",
+            message: `Webhook body exceeds ${maxBodyBytes} byte limit.`,
+          },
+          { Connection: "close" },
+        );
         return;
       }
       sendJson(res, 400, {
@@ -195,8 +199,8 @@ export function createWebhookRequestHandler({
         disclaimer: BILINGUAL_DISCLAIMER,
       });
     } catch (err) {
-      // Release in_flight slot on downstream dispatch failure so DOS Legal Watch retries succeed.
-      replayCache.releaseInFlight(verification.deliveryId);
+      // Release only this worker's in_flight lock on dispatch failure so DOS Legal Watch retries succeed.
+      replayCache.releaseInFlight(verification.deliveryId, verification.inFlightToken);
       sendJson(res, 502, {
         ok: false,
         code: "SYNC_DISPATCH_FAILED",

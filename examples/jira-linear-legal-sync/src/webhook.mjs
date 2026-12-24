@@ -25,7 +25,19 @@ const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const V1_SIG_RE = /^v1=[0-9a-f]{64}$/;
 const ISO_DATETIME_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-const HTTP_URI_RE = /^https?:\/\/.+$/;
+const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
+
+function isValidHttpUri(value) {
+  if (typeof value !== "string" || !value || CONTROL_OR_SPACE_RE.test(value)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 export const STANDARD_LEGAL_EVENT_TYPES = Object.freeze(
   new Set([
@@ -214,7 +226,7 @@ function validateProvenanceSignal(signal, { confirmedOnly = false } = {}) {
   if (signal.amount_vnd !== null && (typeof signal.amount_vnd !== "number" || !Number.isFinite(signal.amount_vnd))) {
     return "provenance.amount_vnd must be a finite number or null.";
   }
-  if (typeof signal.source_url !== "string" || !HTTP_URI_RE.test(signal.source_url)) {
+  if (!isValidHttpUri(signal.source_url)) {
     return "provenance.source_url must be a valid http(s) URI.";
   }
   if (!isValidIsoDateTime(signal.synced_at)) {
@@ -558,8 +570,16 @@ export function verifyDosLegalWebhook({
   }
 
   const timestamp = Number(tsHeader.value);
+  if (!Number.isSafeInteger(timestamp) || !Number.isFinite(nowMs)) {
+    return {
+      ok: false,
+      status: 401,
+      code: "WEBHOOK_TIMESTAMP_INVALID",
+      message: "X-DOS-Legal-Timestamp must be a valid Unix epoch in seconds.",
+    };
+  }
   const nowSec = Math.floor(nowMs / 1000);
-  if (Math.abs(nowSec - timestamp) > toleranceSeconds) {
+  if (!(Math.abs(nowSec - timestamp) <= toleranceSeconds)) {
     return {
       ok: false,
       status: 401,
@@ -577,7 +597,7 @@ export function verifyDosLegalWebhook({
     };
   }
 
-  const expectedSig = signDosLegalWebhook(validSecret, timestamp, bodyBuf);
+  const expectedSig = signDosLegalWebhook(validSecret, tsHeader.value, bodyBuf);
   if (!constantTimeEqualStrings(sigHeader.value, expectedSig)) {
     return {
       ok: false,
@@ -632,6 +652,7 @@ export function verifyDosLegalWebhook({
   }
 
   const normalizedDeliveryId = deliveryHeader.value.toLowerCase();
+  let inFlightToken = null;
   if (replayCache) {
     if (acquireInFlight) {
       const slot = replayCache.tryAcquireInFlight(normalizedDeliveryId, nowMs);
@@ -662,6 +683,7 @@ export function verifyDosLegalWebhook({
           message: "Webhook in-flight deduplication cache is at capacity; please retry shortly.",
         };
       }
+      inFlightToken = slot.token;
     } else {
       const state = replayCache.getState(normalizedDeliveryId, nowMs);
       if (state === "done") {
@@ -700,6 +722,7 @@ export function verifyDosLegalWebhook({
     status: 200,
     code: "OK",
     deliveryId: normalizedDeliveryId,
+    inFlightToken,
     timestamp,
     branch: validation.branch,
     event: parsedBody,

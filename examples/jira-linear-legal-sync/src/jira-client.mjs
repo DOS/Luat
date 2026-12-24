@@ -254,10 +254,16 @@ export function buildJiraIssueFields(ticket, { projectKey, issueType = "Task", e
   const validType = validateJiraIssueType(issueType);
   validateExternalLabel(ticket.externalLabel);
 
+  const sanitizedSummary = String(ticket.title ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 250);
+
   const fields = {
     project: { key: validProject },
     issuetype: { name: validType },
-    summary: ticket.title.slice(0, 250),
+    summary: sanitizedSummary,
     description: buildJiraAdfDescription(ticket),
     labels: buildJiraLabels(ticket, existingLabels),
   };

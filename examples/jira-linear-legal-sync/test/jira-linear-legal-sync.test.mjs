@@ -85,6 +85,7 @@ describe("security: secrets, deep redaction, HTTPS allowlists, and SSRF guards",
     assert.throws(() => assertStrongSecret("short_123"));
     assert.throws(() => assertStrongSecret("aaaaaaaaaaaaaaaaaaaa"));
     assert.throws(() => assertStrongSecret("abababababababababab"));
+    assert.throws(() => assertStrongSecret("whsec_aaaaaaaaaaaaaaaa"));
     assert.throws(() => assertStrongSecret("whsec_replace_me_with_32_byte_random_secret"));
     assert.throws(() => assertStrongSecret("<DOS_LEGAL_WEBHOOK_SECRET>"));
     assert.throws(() => assertStrongSecret("my_changeme_secret_123456"));
@@ -153,6 +154,33 @@ describe("security: secrets, deep redaction, HTTPS allowlists, and SSRF guards",
     assert.equal(redactedObj.self, "[Circular]");
     assert.ok(!redactedObj.err.message.includes(jiraToken));
     assert.ok(!redactedObj.err.message.includes("top_secret_12345"));
+
+    // P1-1 regression: base64 `whsec_...+.../...=` and colon-delimited `ATATT3x...:...` must never leak suffixes
+    const b64WebhookSecret = "whsec_a1B2c3D4+e5F6g7H8/i9J0k1L2=";
+    const colonJiraToken = "ATATT3xFfGF0abc123:DEADBEEF1234";
+    const base64Out = redactSecrets(`err ${b64WebhookSecret} and ${colonJiraToken} end`, [
+      b64WebhookSecret,
+      colonJiraToken,
+    ]);
+    assert.ok(!base64Out.includes("e5F6g7H8"));
+    assert.ok(!base64Out.includes("i9J0k1L2="));
+    assert.ok(!base64Out.includes("DEADBEEF1234"));
+    // Also fully redacted even without passing extraSecrets
+    const unlistedOut = redactSecrets(`err ${b64WebhookSecret} and ${colonJiraToken} end`);
+    assert.ok(!unlistedOut.includes("e5F6g7H8"));
+    assert.ok(!unlistedOut.includes("DEADBEEF1234"));
+
+    // P2-1 regression: escaped JSON preserves sibling non-secret fields, redacts cookie & multi-token Authorization
+    const escapedJsonOut = redactSecrets(
+      JSON.stringify({ nested: JSON.stringify({ secret: "s1_top_secret", safe_field: "keep_me" }) }),
+    );
+    assert.ok(!escapedJsonOut.includes("s1_top_secret"));
+    assert.ok(escapedJsonOut.includes("keep_me"));
+    const cookieAndAuth = redactSecrets(
+      '{"cookie":"session=abc123secret"} Authorization: CustomScheme super_secret_999',
+    );
+    assert.ok(!cookieAndAuth.includes("abc123secret"));
+    assert.ok(!cookieAndAuth.includes("super_secret_999"));
   });
 
   it("enforces strict HTTPS allowlists for Jira Cloud, Linear GraphQL, and official VN legal URLs", () => {
@@ -358,23 +386,32 @@ describe("webhook: constant-time HMAC, golden UTF-8 vector, ±300s replay, and n
 
     // Cache is now full of in_flight entries: id3 must fail with capacity_full without evicting id1/id2
     const fullAttempt = cache.tryAcquireInFlight(id3, nowMs);
-    assert.deepEqual(fullAttempt, { acquired: false, reason: "capacity_full" });
+    assert.deepEqual(fullAttempt, { acquired: false, reason: "capacity_full", token: null });
     assert.equal(cache.getState(id1, nowMs), "in_flight");
     assert.equal(cache.getState(id2, nowMs), "in_flight");
     assert.equal(cache.getState(id3, nowMs), null);
 
     // Duplicate of active in_flight entry returns in_flight
-    assert.deepEqual(cache.tryAcquireInFlight(id1, nowMs), { acquired: false, reason: "in_flight" });
+    assert.deepEqual(cache.tryAcquireInFlight(id1, nowMs), {
+      acquired: false,
+      reason: "in_flight",
+      token: null,
+    });
 
     // Once id1 completes (done), id3 evicts id1 (done) and preserves id2 (in_flight)
     assert.equal(cache.markDone(id1, nowMs), true);
-    assert.equal(cache.tryAcquireInFlight(id3, nowMs).acquired, true);
+    const id3Slot = cache.tryAcquireInFlight(id3, nowMs);
+    assert.equal(id3Slot.acquired, true);
     assert.equal(cache.getState(id2, nowMs), "in_flight");
     assert.equal(cache.getState(id3, nowMs), "in_flight");
     assert.equal(cache.getState(id1, nowMs), null);
 
-    // Releasing id3 (e.g. dispatch failed) frees the slot for immediate retry
-    assert.equal(cache.releaseInFlight(id3), true);
+    // P2-4 regression: wrong ownership token cannot release an active worker's in_flight lock
+    assert.equal(cache.releaseInFlight(id3, Symbol("stale_worker")), false);
+    assert.equal(cache.getState(id3, nowMs), "in_flight");
+
+    // Releasing id3 with its matching token frees the slot for immediate retry
+    assert.equal(cache.releaseInFlight(id3, id3Slot.token), true);
     assert.equal(cache.getState(id3, nowMs), null);
     assert.equal(cache.tryAcquireInFlight(id3, nowMs).acquired, true);
 
@@ -382,6 +419,23 @@ describe("webhook: constant-time HMAC, golden UTF-8 vector, ±300s replay, and n
     assert.equal(cache.markDone(id3, nowMs), true);
     assert.equal(cache.releaseInFlight(id3), false);
     assert.equal(cache.getState(id3, nowMs), "done");
+
+    // P2-3 regression: whitespace-padded dates/UUIDs and malformed provenance.source_url rejected
+    assert.equal(
+      validateWebhookEvent({ ...SAMPLE_EVENTS[0], effective_from: " 2025-07-01\n" }).valid,
+      false,
+    );
+    assert.equal(
+      validateWebhookEvent({ ...SAMPLE_EVENTS[0], delivery_id: ` ${SAMPLE_EVENTS[0].delivery_id}\n` }).valid,
+      false,
+    );
+    assert.equal(
+      validateWebhookEvent({
+        ...SAMPLE_EVENTS[3],
+        provenance: { ...SAMPLE_EVENTS[3].provenance, source_url: "https://not a url" },
+      }).valid,
+      false,
+    );
   });
 });
 

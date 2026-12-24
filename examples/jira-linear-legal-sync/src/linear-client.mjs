@@ -73,10 +73,11 @@ mutation UpdateLegalComplianceIssue($id: String!, $input: IssueUpdateInput!) {
 `.trim();
 
 export function validateLinearTeamId(teamId) {
-  if (!isValidUuid(teamId)) {
+  const trimmed = typeof teamId === "string" ? teamId.trim() : teamId;
+  if (!isValidUuid(trimmed)) {
     throw new Error("LINEAR_TEAM_ID must be a valid Linear team UUID.");
   }
-  return teamId.trim();
+  return trimmed;
 }
 
 export function mapPriorityToLinear(priority) {
@@ -157,7 +158,8 @@ export function buildLinearDescription(ticket) {
   if (safeLinks.length > 0) {
     lines.push("", "### Official Legal References", "");
     for (const entry of safeLinks) {
-      lines.push(`- **${entry.label}:** [${entry.url}](${entry.url})`);
+      const safeHref = entry.url.replace(/\(/g, "%28").replace(/\)/g, "%29");
+      lines.push(`- **${entry.label}:** [${entry.url}](${safeHref})`);
     }
   }
 
@@ -290,11 +292,9 @@ export async function upsertLinearIssue(
   const nodes = Array.isArray(searchData?.issues?.nodes) ? searchData.issues.nodes : [];
   const exactMarker = `External Label:** \`${ticket.externalLabel}\``;
   const existing =
-    nodes.find(
-      (node) =>
-        typeof node?.description === "string" &&
-        (node.description.includes(exactMarker) || node.description.includes(ticket.externalLabel)),
-    ) ?? null;
+    nodes.find((node) => typeof node?.description === "string" && node.description.includes(exactMarker)) ??
+    nodes.find((node) => typeof node?.description === "string" && node.description.includes(ticket.externalLabel)) ??
+    null;
 
   if (existing) {
     const issueId = String(existing.id ?? "");
