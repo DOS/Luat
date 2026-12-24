@@ -3598,7 +3598,7 @@
       supersededFrom: "2026-01-01",
       replacedBy: "91/2025/QH15 & 356/2025/NĐ-CP",
     },
-    "147/2024/NĐ-CP": { uri: "vn/nd/2024/147-nd-cp", vi: "Nghị định 147/2024/NĐ-CP về dịch vụ Internet & trò chơi điện tử trên mạng", en: "Decree 147/2024/ND-CP on Internet services & online games" },
+    "147/2024/NĐ-CP": { uri: "vn/nd/2024/147-nd-cp", effectiveFrom: "2024-12-25", vi: "Nghị định 147/2024/NĐ-CP về dịch vụ Internet & trò chơi điện tử trên mạng", en: "Decree 147/2024/ND-CP on Internet services & online games" },
     "72/2013/NĐ-CP": {
       uri: "vn/nd/2013/72-nd-cp",
       vi: "Nghị định 72/2013/NĐ-CP — Đã bị thay thế bởi Nghị định 147/2024/NĐ-CP từ 25/12/2024",
@@ -3961,7 +3961,7 @@
       match: {
         any_phrases: ["liquidated damages", "tiền bồi thường ấn định trước"],
         numeric_percent_above: {
-          context_any_phrases: ["penalty", "penalties", "liquidated damages", "phạt vi phạm", "mức phạt", "phạt hợp đồng", "bị phạt", "chịu phạt", "tiền phạt"],
+          context_any_phrases: ["penalty", "penalties", "liquidated damages", "phạt vi phạm", "mức phạt", "phạt hợp đồng", "bị phạt", "chịu phạt", "nộp phạt", "khoản phạt", "tiền phạt", "phạt chậm"],
           threshold: 8,
         },
         unless_any_phrases: ["not exceed 8%", "not exceeding 8%", "not exceed eight percent", "capped at 8%", "không quá 8%", "không vượt quá 8%"],
@@ -4083,8 +4083,7 @@
   const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|refund|reimburse|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|hoàn\s+trả|hoàn\s+lại)(?![\p{L}\p{N}])|(?:uptime|sla|availability)\s*(?:of|là|đạt)?\s*\d/iu;
   const BREACH_CONTEXT_RE = /(?:^|[^\p{L}\p{N}])(?:breach|failure|default|vi\s+phạm)(?![\p{L}\p{N}])/iu;
   const BACKWARD_PENALTY_CONTINUATION_RE = /^\s*(?:as\s+a\s+penalty|as\s+penalties|as\s+liquidated\s+damages|như\s+một\s+khoản\s+phạt|làm\s+tiền\s+phạt)/iu;
-  const NEGATION_SCOPE_RE = /(?:^|[^\p{L}\p{N}])(?:not|never|no|neither|without|exclud(?:e|es|ing)|không|loại\s+trừ)(?![\p{L}\p{N}])/iu;
-  const UNLIMITED_CORE_RE = /(?:unlimited|uncapped|no\s+cap|không\s+giới\s+hạn)/iu;
+  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never|neither|no\s+event|no\s+circumstances?)[^;.!?]{0,60}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
@@ -4152,7 +4151,7 @@
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
     const protectedLower = lower.replace(/indirect\s+and\s+consequential/g, "indirect/consequential");
     const scopedClauses = protectedLower.split(
-      /(?:[;!?]+|\.(?!\d)|,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}]))/u
+      /(?:[;!?]+|\.(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}]))/u
     );
     const findings = [];
 
@@ -4167,7 +4166,7 @@
             Array.isArray(m.unless_any_phrases) &&
             m.unless_any_phrases.some((p) => sent.includes(p.toLowerCase()));
           if (sentSuppressed) return false;
-          if (!UNLIMITED_CORE_RE.test(sent) && NEGATION_SCOPE_RE.test(sent)) {
+          if (LIABILITY_NEGATED_RE.test(sent)) {
             return false;
           }
           return true;

@@ -1634,6 +1634,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "The breaching party shall pay 15% of the contract value, as a penalty.",
         "Phạt vi phạm 5% giá trị hợp đồng nếu chậm giao hàng, 15% nếu vi phạm cam kết bảo mật.",
         "The penalty is 5% for late delivery, and 15% for breach of the uptime commitment.",
+        "Bên B phải nộp phạt 12% giá trị hợp đồng.",
+        "Khoản phạt là 15% giá trị hợp đồng.",
+        "Bên B phải trả 15% giá trị hợp đồng, như một khoản phạt.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1649,6 +1652,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
         "Customer's liability shall be unlimited and Provider's total liability shall not exceed the fees paid.",
         "Customer shall be liable for all indirect and consequential damages.",
+        "Customer shall be liable without limitation for all indirect and consequential damages.",
+        "Customer shall be liable for all indirect and consequential damages whether or not foreseeable.",
       ]) {
         const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1672,6 +1677,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Provider shall not be liable for all indirect and consequential damages.",
         "Neither party shall be liable for all indirect and consequential damages.",
         "In no event shall Provider be liable for all indirect and consequential damages.",
+        "Provider shall not, under any circumstances, be liable for all indirect and consequential damages.",
+        "Provider shall not have unlimited liability.",
         "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });
@@ -1760,6 +1767,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const pdpaFuture2025 = portal.extractContractCitations("Law 91/2025/QH15 and Decree 356/2025/NĐ-CP", "2025-06-01");
       assert.equal(pdpaFuture2025.find((c) => c.docNumber === "91/2025/QH15")?.notYetEffective, true);
       assert.equal(pdpaFuture2025.find((c) => c.docNumber === "356/2025/NĐ-CP")?.notYetEffective, true);
+
+      const gameFuture2024 = portal.extractContractCitations("Decree 147/2024/NĐ-CP", "2024-12-01");
+      assert.equal(gameFuture2024.find((c) => c.docNumber === "147/2024/NĐ-CP")?.notYetEffective, true);
 
       // Verify invalid ELI URI is marked invalid and not used as primaryCit
       const clauseInput = document.getElementById("playbook-clause-input");
