@@ -1,0 +1,158 @@
+{
+  "name": "DOS Law Excel HS/FTA Tariff & DVCQG TTHC Drift Audit Flow",
+  "description": "Reference Power Automate Cloud Flow for team-shared Microsoft Excel workbooks. Executes HTTPS calls to https://api.dos.ai/v1/law using Power Automate's native HTTP action with Secure Inputs (keeping DOS_API_KEY in Azure Key Vault / Secret Environment Variable) and passes the collected JSON array into dos-law-excel.osts with action='write_pre_fetched' (zero fetch() calls inside Office Scripts).",
+  "apiBaseUrl": "https://api.dos.ai/v1/law",
+  "dvcqgOrigin": "https://dichvucong.gov.vn/",
+  "defaultTimeZone": "Asia/Ho_Chi_Minh",
+  "powerAutomateTimeZoneName": "SE Asia Standard Time",
+  "degradedCachePolicy": "Do not cache responses when degraded=true or Cache-Control contains no-store.",
+  "disclaimer": {
+    "en": "Not legal advice, not tax advice, and not professional advice. Always verify HS classification, C/O eligibility, customs declarations, and administrative procedure checklists directly on https://dichvucong.gov.vn/ or with a licensed lawyer, customs broker, or Vietnamese competent authority.",
+    "vi": "Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn. Luôn đối chiếu phân loại mã HS, điều kiện C/O, tờ khai hải quan và thành phần hồ sơ TTHC trực tiếp trên https://dichvucong.gov.vn/ hoặc với luật sư, đại lý hải quan, cơ quan có thẩm quyền tại Việt Nam."
+  },
+  "security": {
+    "apiKeySource": "Power Automate Secret Environment Variable / Azure Key Vault (DOS_API_KEY)",
+    "httpActionSecureInputs": true,
+    "httpActionSecureOutputs": false,
+    "officeScriptApiKeyParam": "",
+    "officeScriptAction": "write_pre_fetched"
+  },
+  "sampleRows": {
+    "hsTariff": [
+      {
+        "hsCode": "0901.21.10",
+        "regime": "EVFTA",
+        "cifValue": 10000,
+        "currency": "USD",
+        "exchangeRateVnd": 25500,
+        "asOfDate": "2026-01-01"
+      }
+    ],
+    "tthcProcedures": [
+      {
+        "procedureCode": "1.001193",
+        "label": "Đăng ký khai sinh (MOJ/DVCQG official code)"
+      },
+      {
+        "procedureCode": "1.004602",
+        "label": "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"
+      },
+      {
+        "procedureCode": "2.002043",
+        "label": "Đăng ký thành lập công ty cổ phần (flags expired Decree 01/2021/NĐ-CP replaced by Decree 168/2025/NĐ-CP)"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "List_Excel_Table_Rows",
+      "type": "ExcelOnlineBusiness.ListRowsPresentInATable",
+      "inputs": {
+        "location": "SharePoint Site",
+        "documentLibrary": "Documents",
+        "file": "/Compliance/HS-TTHC-Audit.xlsx",
+        "table": "TableAudit"
+      }
+    },
+    {
+      "id": "Initialize_PreFetched_Array",
+      "type": "InitializeVariable",
+      "inputs": {
+        "name": "preFetchedResults",
+        "type": "array",
+        "value": []
+      }
+    },
+    {
+      "id": "For_Each_Row_Call_DOS_Law_API",
+      "type": "Foreach",
+      "foreach": "@outputs('List_Excel_Table_Rows')?['body/value']",
+      "actions": [
+        {
+          "id": "Resolve_Default_Vietnam_Date",
+          "type": "Compose",
+          "inputs": "@coalesce(item()?['Ngày tra cứu'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))"
+        },
+        {
+          "id": "HTTP_Get_HS_Tariff_Detail",
+          "type": "Http",
+          "secureInputs": true,
+          "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), empty(trim(coalesce(item()?['Trị giá CIF'], ''))))",
+          "inputs": {
+            "method": "GET",
+            "uri": "https://api.dos.ai/v1/law/hs-codes/@{encodeUriComponent(replace(replace(trim(item()?['Mã HS']), '.', ''), ' ', ''))}",
+            "queries": {
+              "regime": "@{trim(coalesce(item()?['Biểu thuế'], ''))}",
+              "as_of": "@{outputs('Resolve_Default_Vietnam_Date')}"
+            },
+            "headers": {
+              "Authorization": "Bearer @{parameters('DOS_API_KEY')}",
+              "Accept": "application/json"
+            }
+          }
+        },
+        {
+          "id": "HTTP_Calculate_HS_Landed_Cost",
+          "type": "Http",
+          "secureInputs": true,
+          "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), not(empty(trim(coalesce(item()?['Trị giá CIF'], '')))))",
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.dos.ai/v1/law/hs-codes/calculate",
+            "headers": {
+              "Authorization": "Bearer @{parameters('DOS_API_KEY')}",
+              "Content-Type": "application/json",
+              "Accept": "application/json"
+            },
+            "body": {
+              "hs_code": "@{replace(replace(trim(item()?['Mã HS']), '.', ''), ' ', '')}",
+              "cif_value": "@float(item()?['Trị giá CIF'])",
+              "currency": "@{coalesce(nullif(trim(item()?['Tiền tệ']), ''), 'VND')}",
+              "exchange_rate_vnd": "@if(empty(trim(coalesce(item()?['Tỷ giá'], ''))), null, float(item()?['Tỷ giá']))",
+              "regime": "@{coalesce(nullif(trim(item()?['Biểu thuế']), ''), 'MFN')}",
+              "as_of": "@{outputs('Resolve_Default_Vietnam_Date')}"
+            }
+          }
+        },
+        {
+          "id": "HTTP_Get_DVCQG_Procedure_Drift",
+          "type": "Http",
+          "secureInputs": true,
+          "runWhen": "@not(empty(trim(coalesce(item()?['Mã TTHC'], ''))))",
+          "inputs": {
+            "method": "GET",
+            "uri": "https://api.dos.ai/v1/law/procedures/@{encodeUriComponent(trim(item()?['Mã TTHC']))}",
+            "queries": {
+              "as_of_date": "@{outputs('Resolve_Default_Vietnam_Date')}"
+            },
+            "headers": {
+              "Authorization": "Bearer @{parameters('DOS_API_KEY')}",
+              "Accept": "application/json"
+            }
+          }
+        },
+        {
+          "id": "Append_Row_Result",
+          "type": "AppendToArrayVariable",
+          "inputs": {
+            "name": "preFetchedResults",
+            "value": "@coalesce(outputs('HTTP_Calculate_HS_Landed_Cost'), outputs('HTTP_Get_HS_Tariff_Detail'), outputs('HTTP_Get_DVCQG_Procedure_Drift'), json('{}'))"
+          }
+        }
+      ]
+    },
+    {
+      "id": "Run_Excel_Office_Script_Write_PreFetched",
+      "type": "ExcelOnlineBusiness.RunScript",
+      "inputs": {
+        "scriptName": "DOS Law Check",
+        "parameters": {
+          "apiKey": "",
+          "action": "write_pre_fetched",
+          "tableName": "TableAudit",
+          "preFetchedJson": "@string(variables('preFetchedResults'))"
+        }
+      }
+    }
+  ]
+}

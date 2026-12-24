@@ -10,18 +10,25 @@
  *      =LUAT_XAC_MINH("Điều 10 Nghị định 123/2020/NĐ-CP")
  *      =DOS_LAW_TEMPLATES("hợp đồng lao động", "curated_contract", "labor", "2026-07-01")
  *      =DOS_LAW_CONTRACT_DOCX("curated:hdld-xac-dinh-thoi-han", "2026-07-01")
+ *      =DOS_LAW_HS_TARIFF("0901.21.10", "EVFTA", "2026-01-01")
+ *      =DOS_LAW_HS_SEARCH("cà phê", 10)
  *      =DOS_LAW_HS_SEARCH("cà phê", "09", "EVFTA", "2026-01-01", 10)
  *      =DOS_LAW_HS_DETAIL("0901.21.10", "", "2026-01-01")
  *      =DOS_LAW_HS_CALCULATE("09012110", 10000, "USD", 25500, "EVFTA", "2026-01-01")
+ *      =DOS_LAW_TTHC("2.002043", "2026-01-01")
+ *      =DOS_LAW_TTHC_SEARCH("đăng ký khai sinh", 10)
  *      =DOS_LAW_PROCEDURES("đăng ký doanh nghiệp", "province", "", "", TRUE, 10)
- *      =DOS_LAW_PROCEDURE_DETAIL("1.000123", "2026-01-01")
+ *      =DOS_LAW_PROCEDURE_DETAIL("2.002043", "2026-01-01")
  *
  * Disclaimer: Not legal advice, not tax advice, and not professional advice.
+ * Miễn trừ trách nhiệm: Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.
  *
  * Security: API key is read exclusively from Script Properties (DOS_API_KEY),
- * never hardcoded, cached only per derived response (10-minute TTL), and masked
- * in any error output. External download URLs are strictly restricted to verified
- * Vietnamese government portals (*.gov.vn, vbpl.vn, quochoi.vn) or pinned
+ * never hardcoded, cached only per healthy derived response (10-minute TTL;
+ * degraded / Cache-Control: no-store and error responses are NEVER cached), and
+ * masked in any error output. External URLs are strictly restricted to
+ * https://api.dos.ai/v1/law, https://dichvucong.gov.vn/ (for DVCQG TTHC), or
+ * verified Vietnamese government portals (*.gov.vn, vbpl.vn, quochoi.vn) / pinned
  * api.dos.ai curated .docx paths, and all cell outputs are neutralized against
  * spreadsheet formula injection.
  *
@@ -30,6 +37,7 @@
 
 const DOS_LAW_ORIGIN = 'https://api.dos.ai';
 const DOS_LAW_BASE_URL = DOS_LAW_ORIGIN + '/v1/law';
+const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const CACHE_TTL_SECONDS = 600; // 10 minutes
 const MAX_CACHE_VALUE_CHARS = 90000;
 const MAX_URL_LENGTH = 2048;
@@ -81,6 +89,12 @@ const PROCEDURE_DRIFT_SEVERITY_VI = {
 
 const NON_ADVICE_DISCLAIMER =
   'Not legal advice, not tax advice, and not professional advice.';
+const NON_ADVICE_DISCLAIMER_VI =
+  'Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.';
+const NON_ADVICE_DISCLAIMER_BILINGUAL =
+  NON_ADVICE_DISCLAIMER + ' ' + NON_ADVICE_DISCLAIMER_VI;
+const DEGRADED_RESPONSE_WARNING =
+  'Cảnh báo: Phản hồi API đang ở trạng thái suy giảm (degraded / Cache-Control: no-store); kết quả tạm thời không được lưu cache.';
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
@@ -142,8 +156,10 @@ function LUAT_TRA_CUU(query, domains, limit) {
 
   if (pack.confidence === 'insufficient_evidence' || evidence.length === 0) {
     const warnSuffix = warnings.length > 0 ? '\nLưu ý: ' + warnings.join(' | ') : '';
-    const emptyMsg = 'Không đủ căn cứ pháp lý xác thực cho truy vấn này.' + warnSuffix;
-    putCachedString_(cacheKey, emptyMsg);
+    const degradedSuffix = apiResult.degraded ? '\n' + DEGRADED_RESPONSE_WARNING : '';
+    const emptyMsg =
+      'Không đủ căn cứ pháp lý xác thực cho truy vấn này.' + warnSuffix + degradedSuffix;
+    putCachedIfEligible_(cacheKey, emptyMsg, apiResult);
     return emptyMsg;
   }
 
@@ -174,12 +190,15 @@ function LUAT_TRA_CUU(query, domains, limit) {
   if (evidence.some(function (item) { return item && item.quality_tier === 'silver'; })) {
     warnings.push('Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.');
   }
+  if (apiResult.degraded) {
+    warnings.push(DEGRADED_RESPONSE_WARNING);
+  }
   if (warnings.length > 0) {
     lines.push('Lưu ý: ' + warnings.join(' | '));
   }
 
   const formatted = lines.join('\n');
-  putCachedString_(cacheKey, formatted);
+  putCachedIfEligible_(cacheKey, formatted, apiResult);
   return formatted;
 }
 
@@ -235,7 +254,7 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
         : [];
     if (vEvidence.length === 0 || !vEvidence[0].node_uri) {
       const notFoundMsg = 'Không tìm thấy căn cứ/URI cho "' + target + '" tại ngày ' + dateStr + '.';
-      putCachedString_(cacheKey, notFoundMsg);
+      putCachedIfEligible_(cacheKey, notFoundMsg, verifyRes);
       return notFoundMsg;
     }
     resolvedUri = vEvidence[0].node_uri;
@@ -276,9 +295,12 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
   if (Array.isArray(eff.warnings) && eff.warnings.length > 0) {
     parts.push('Lưu ý: ' + eff.warnings.join(' | '));
   }
+  if (effRes.degraded) {
+    parts.push(DEGRADED_RESPONSE_WARNING);
+  }
 
   const formatted = parts.join(' | ');
-  putCachedString_(cacheKey, formatted);
+  putCachedIfEligible_(cacheKey, formatted, effRes);
   return formatted;
 }
 
@@ -334,7 +356,7 @@ function LUAT_XAC_MINH(citation, asOfDate) {
         : [];
     if (artEv.length === 0 || !artEv[0].doc_number) {
       const notFoundUri = 'Không tìm thấy căn cứ cho Canonical URI: ' + cleanCitation;
-      putCachedString_(cacheKey, notFoundUri);
+      putCachedIfEligible_(cacheKey, notFoundUri, articleRes);
       return notFoundUri;
     }
     citedDocNumber = artEv[0].doc_number;
@@ -395,9 +417,12 @@ function LUAT_XAC_MINH(citation, asOfDate) {
   if (warnings.length > 0) {
     parts.push('Lưu ý: ' + warnings.join(' | '));
   }
+  if (verifyRes.degraded) {
+    parts.push(DEGRADED_RESPONSE_WARNING);
+  }
 
   const formatted = parts.join(' | ');
-  putCachedString_(cacheKey, formatted);
+  putCachedIfEligible_(cacheKey, formatted, verifyRes);
   return formatted;
 }
 
@@ -476,7 +501,7 @@ function DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate) {
 
   if (items.length === 0) {
     const emptyRows = [header, ['', 'Không tìm thấy biểu mẫu pháp lý phù hợp.', '', '', '', '']];
-    putCachedString_(cacheKey, JSON.stringify(emptyRows));
+    putCachedIfEligible_(cacheKey, JSON.stringify(emptyRows), apiResult);
     return emptyRows;
   }
 
@@ -511,7 +536,7 @@ function DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate) {
     ]);
   }
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
 }
 
@@ -598,7 +623,7 @@ function DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate) {
     ['Liên kết tải .docx xác thực', escapeSpreadsheetFormula_(docxUrl)],
   ];
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
 }
 
@@ -644,19 +669,32 @@ function normalizeHsCodeInput(rawCode) {
 /**
  * Tra cứu danh mục mã HS Việt Nam và tóm tắt thuế suất MFN / FTA ưu đãi nhất
  * qua GET https://api.dos.ai/v1/law/hs-codes.
+ * Hỗ trợ cả dạng gọn `=DOS_LAW_HS_SEARCH(query, limit)` và dạng đầy đủ
+ * `=DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit)`.
  * Not legal advice, not tax advice, and not professional advice.
  *
  * @param {string=} query Từ khóa mô tả hàng hóa hoặc tiền tố mã HS (vd: "cà phê", "0901").
- * @param {string=} chapter Chương HS 2 chữ số tùy chọn (00..99, vd: "09").
- * @param {string=} regime Biểu thuế lọc tùy chọn (MFN, EVFTA, ATIGA, CPTPP, ...).
- * @param {(string|Date)=} asOfDate Mốc ngày kiểm tra thuế suất tùy chọn (YYYY-MM-DD).
+ * @param {(string|number)=} chapter Chương HS 2 chữ số (vd: "09") hoặc số lượng limit (1..50) khi gọi 2 tham số `=DOS_LAW_HS_SEARCH(query, limit)`.
+ * @param {string=} regime Biểu thuế lọc tùy chọn (21 biểu thuế chuẩn: MFN, EVFTA, ATIGA, CPTPP, ...).
+ * @param {(string|Date)=} asOfDate Mốc ngày kiểm tra thuế suất tùy chọn (YYYY-MM-DD, múi giờ Asia/Ho_Chi_Minh).
  * @param {number=} limit Số lượng kết quả tối đa (1..50, mặc định 10).
  * @return {Array<Array<string>>|string} Bảng kết quả mã HS, thuế MFN và FTA tốt nhất.
  * @customfunction
  */
 function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
   const cleanQuery = normalizeCellString_(query).slice(0, 200);
-  const cleanChapter = normalizeCellString_(chapter);
+  let effectiveChapterArg = chapter;
+  let effectiveLimitArg = limit;
+  if (
+    typeof chapter === 'number' &&
+    regime === undefined &&
+    asOfDate === undefined &&
+    limit === undefined
+  ) {
+    effectiveChapterArg = '';
+    effectiveLimitArg = chapter;
+  }
+  const cleanChapter = normalizeCellString_(effectiveChapterArg);
   const cleanRegime = normalizeCellString_(regime).toUpperCase();
 
   if (!cleanQuery && !cleanChapter && !cleanRegime) {
@@ -683,7 +721,7 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
     dateStr = dateInfo.value;
   }
 
-  const parsedLimit = parseLimitArg_(limit, 10);
+  const parsedLimit = parseLimitArg_(effectiveLimitArg, 10);
   const queryParams = { limit: parsedLimit };
   if (cleanQuery) queryParams.q = cleanQuery;
   if (cleanChapter) queryParams.chapter = cleanChapter;
@@ -728,8 +766,22 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
   ];
 
   if (items.length === 0) {
-    const emptyRows = [header, ['', '', 'Không tìm thấy mã HS phù hợp.', '', '', '', '', '', '']];
-    putCachedString_(cacheKey, JSON.stringify(emptyRows));
+    const emptyRows = [
+      header,
+      [
+        '',
+        '',
+        'Không tìm thấy mã HS phù hợp.' +
+          (apiResult.degraded ? ' ' + DEGRADED_RESPONSE_WARNING : ''),
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+    ];
+    putCachedIfEligible_(cacheKey, JSON.stringify(emptyRows), apiResult);
     return emptyRows;
   }
 
@@ -756,9 +808,28 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
       escapeSpreadsheetFormula_(item.source_doc_uri ? String(item.source_doc_uri) : ''),
     ]);
   }
+  if (apiResult.degraded) {
+    rows.push(['Cảnh báo', '', DEGRADED_RESPONSE_WARNING, '', '', '', '', '', '']);
+  }
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
+}
+
+/**
+ * Tra cứu thuế suất HS/FTA theo biểu thuế cụ thể (MFN vs FTA, C/O form, toàn bộ rates[])
+ * qua GET https://api.dos.ai/v1/law/hs-codes/{code}.
+ * Mặc định mốc ngày hôm nay theo múi giờ Asia/Ho_Chi_Minh nếu bỏ trống asOfDate.
+ * Not legal advice, not tax advice, and not professional advice.
+ *
+ * @param {string} hsCode Mã HS 2/4/6/8 chữ số (vd: "09012110" hoặc "0901.21.10").
+ * @param {string=} regime Biểu thuế mục tiêu (21 biểu thuế chuẩn: MFN, EVFTA, ATIGA, CPTPP, RCEP, ...).
+ * @param {(string|Date)=} asOfDate Mốc ngày kiểm tra thuế suất (YYYY-MM-DD, mặc định hôm nay Asia/Ho_Chi_Minh).
+ * @return {Array<Array<string>>|string} Bảng so sánh thuế MFN vs FTA, C/O form, rates[] và nguồn pháp lý.
+ * @customfunction
+ */
+function DOS_LAW_HS_TARIFF(hsCode, regime, asOfDate) {
+  return getHsTariffDetailRows_(hsCode, regime, asOfDate, true);
 }
 
 /**
@@ -773,6 +844,10 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
  * @customfunction
  */
 function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
+  return getHsTariffDetailRows_(hsCode, regime, asOfDate, false);
+}
+
+function getHsTariffDetailRows_(hsCode, regime, asOfDate, defaultDateToToday) {
   const hsCheck = normalizeHsCodeInput(hsCode);
   if (!hsCheck.ok) {
     return escapeSpreadsheetFormula_(hsCheck.message);
@@ -782,13 +857,16 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
   const cleanRegime = normalizeCellString_(regime).toUpperCase();
   if (cleanRegime && HS_TARIFF_REGIMES.indexOf(cleanRegime) === -1) {
     return escapeSpreadsheetFormula_(
-      'Lỗi tham số regime: Biểu thuế không hợp lệ ("' + cleanRegime + '").'
+      'Lỗi tham số regime: Biểu thuế không hợp lệ ("' +
+        cleanRegime +
+        '"). Chỉ chấp nhận 21 biểu thuế chuẩn (MFN, EVFTA, ATIGA, CPTPP, ...).'
     );
   }
 
   let dateStr = '';
-  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
-    const dateInfo = normalizeDateArg_(asOfDate);
+  const hasDateArg = asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '';
+  if (hasDateArg || defaultDateToToday) {
+    const dateInfo = normalizeDateArg_(hasDateArg ? asOfDate : '');
     if (!dateInfo.ok) {
       return escapeSpreadsheetFormula_(dateInfo.message);
     }
@@ -828,20 +906,56 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
       'Lỗi phản hồi API: Phản hồi /hs-codes/{code} không hợp lệ (thiếu trường code hoặc mảng rates).'
     );
   }
+  const rates = Array.isArray(detail.rates) ? detail.rates : [];
+  const mfnRateObj = rates.find(function (r) {
+    return r && String(r.regime || '').toUpperCase() === 'MFN';
+  });
+  const mfnPct =
+    typeof detail.mfn_rate_pct === 'number' && Number.isFinite(detail.mfn_rate_pct)
+      ? detail.mfn_rate_pct
+      : mfnRateObj && typeof mfnRateObj.rate_pct === 'number' && Number.isFinite(mfnRateObj.rate_pct)
+      ? mfnRateObj.rate_pct
+      : null;
   const mfnText =
     detail.mfn_rate_text ||
-    (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined
-      ? String(detail.mfn_rate_pct) + '%'
-      : '');
-  const bestFtaSummary = detail.best_fta_regime
-    ? String(detail.best_fta_regime) +
+    (mfnPct !== null ? String(mfnPct) + '%' : mfnRateObj && mfnRateObj.rate_text ? String(mfnRateObj.rate_text) : '');
+
+  const selectedRateObj = cleanRegime
+    ? rates.find(function (r) {
+        return r && String(r.regime || '').toUpperCase() === cleanRegime;
+      })
+    : null;
+  const targetFtaRegime = cleanRegime || (detail.best_fta_regime ? String(detail.best_fta_regime) : '');
+  const targetFtaPct = selectedRateObj
+    ? typeof selectedRateObj.rate_pct === 'number' && Number.isFinite(selectedRateObj.rate_pct)
+      ? selectedRateObj.rate_pct
+      : null
+    : typeof detail.best_fta_rate_pct === 'number' && Number.isFinite(detail.best_fta_rate_pct)
+    ? detail.best_fta_rate_pct
+    : null;
+  const targetFtaRateText = selectedRateObj
+    ? selectedRateObj.rate_text || (targetFtaPct !== null ? String(targetFtaPct) + '%' : 'N/A')
+    : detail.best_fta_rate_text || (targetFtaPct !== null ? String(targetFtaPct) + '%' : 'N/A');
+  const targetCoForm = selectedRateObj
+    ? selectedRateObj.co_form
+      ? String(selectedRateObj.co_form)
+      : ''
+    : detail.best_fta_co_form
+    ? String(detail.best_fta_co_form)
+    : '';
+  const savingsNote =
+    mfnPct !== null && targetFtaPct !== null && targetFtaRegime && targetFtaRegime !== 'MFN'
+      ? mfnPct > targetFtaPct
+        ? ' — Tiết kiệm ' + String(Number((mfnPct - targetFtaPct).toFixed(2))) + '%'
+        : ' — Bằng/Cao hơn MFN'
+      : '';
+  const bestFtaSummary = targetFtaRegime
+    ? targetFtaRegime +
       ' (' +
-      (detail.best_fta_rate_text ||
-        (detail.best_fta_rate_pct !== null && detail.best_fta_rate_pct !== undefined
-          ? String(detail.best_fta_rate_pct) + '%'
-          : 'N/A')) +
-      (detail.best_fta_co_form ? ', C/O ' + String(detail.best_fta_co_form) : '') +
-      ')'
+      targetFtaRateText +
+      (targetCoForm ? ', C/O ' + targetCoForm : '') +
+      ')' +
+      savingsNote
     : 'Không có';
 
   const rows = [
@@ -849,7 +963,9 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
     [
       'Mã HS',
       escapeSpreadsheetFormula_(String(detail.code_formatted || detail.code || code)),
-      escapeSpreadsheetFormula_(detail.as_of ? 'Mốc ngày: ' + String(detail.as_of) : ''),
+      escapeSpreadsheetFormula_(
+        detail.as_of || dateStr ? 'Mốc ngày: ' + String(detail.as_of || dateStr) : ''
+      ),
       escapeSpreadsheetFormula_(detail.source_doc_uri ? String(detail.source_doc_uri) : ''),
     ],
     [
@@ -859,14 +975,13 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
       '',
     ],
     [
-      'Thuế MFN / FTA tốt nhất',
+      cleanRegime ? 'So sánh MFN vs ' + cleanRegime : 'Thuế MFN / FTA tốt nhất',
       escapeSpreadsheetFormula_('MFN: ' + (mfnText || 'N/A') + ' | Best FTA: ' + bestFtaSummary),
-      '',
+      escapeSpreadsheetFormula_(targetCoForm ? 'C/O: ' + targetCoForm : ''),
       '',
     ],
   ];
 
-  const rates = Array.isArray(detail.rates) ? detail.rates : [];
   for (let i = 0; i < rates.length; i += 1) {
     const rate = rates[i] || {};
     const range = Array.isArray(rate.valid_range) && rate.valid_range.length === 2
@@ -892,8 +1007,11 @@ function DOS_LAW_HS_DETAIL(hsCode, regime, asOfDate) {
     ]);
   }
 
-  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, '', '']);
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  if (apiResult.degraded) {
+    rows.push(['Cảnh báo suy giảm', DEGRADED_RESPONSE_WARNING, '', '']);
+  }
+  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER_BILINGUAL, '', '']);
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
 }
 
@@ -1103,10 +1221,13 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
       escapeSpreadsheetFormula_(calc.source_doc_uri ? String(calc.source_doc_uri) : ''),
       escapeSpreadsheetFormula_(calc.notes ? String(calc.notes) : ''),
     ],
-    ['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, ''],
+    ['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER_BILINGUAL, ''],
   ];
+  if (apiResult.degraded) {
+    rows.splice(rows.length - 1, 0, ['Cảnh báo suy giảm', DEGRADED_RESPONSE_WARNING, '']);
+  }
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
 }
 
@@ -1114,7 +1235,7 @@ function DOS_LAW_HS_CALCULATE(hsCode, cifValue, currency, exchangeRateVnd, regim
  * Chuẩn hóa và kiểm tra chặt mã thủ tục hành chính (TTHC) DVCQG hoặc slug
  * theo đặc tả OpenAPI: ^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$.
  *
- * @param {string} rawCodeOrSlug Mã TTHC (vd: "1.000123", "2.002043.H26") hoặc slug.
+ * @param {string} rawCodeOrSlug Mã TTHC (vd: "1.001193", "1.004602", "2.002043", "2.002043.H26") hoặc slug.
  * @return {{ok: boolean, value?: string, message?: string}}
  */
 function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
@@ -1128,7 +1249,7 @@ function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
       return {
         ok: false,
         message:
-          'Mã TTHC dạng số không hợp lệ: Vui lòng định dạng ô là Text (vd: "1.000120" hoặc "2.002043.H26") để giữ đủ chữ số 0 ở cuối.',
+          'Mã TTHC dạng số không hợp lệ: Vui lòng định dạng ô là Text (vd: "1.001193", "1.004602", "2.002043") để giữ đủ chữ số 0 ở cuối.',
       };
     }
     cleaned = unwrapped.toFixed(6);
@@ -1139,7 +1260,7 @@ function normalizeProcedureCodeOrSlug(rawCodeOrSlug) {
     return {
       ok: false,
       message:
-        'Thiếu mã TTHC (codeOrSlug): Vui lòng nhập mã thủ tục DVCQG (vd: "1.000123") hoặc slug hợp lệ.',
+        'Thiếu mã TTHC (codeOrSlug): Vui lòng nhập mã thủ tục DVCQG (vd: "1.001193", "1.004602", "2.002043") hoặc slug hợp lệ.',
     };
   }
   if (/[\u0000-\u001F\u007F\s]/.test(cleaned) || !PROCEDURE_CODE_OR_SLUG_RE.test(cleaned)) {
@@ -1229,6 +1350,23 @@ function formatProcedureLevelsVi_(item) {
 }
 
 /**
+ * Tìm kiếm nhanh Thủ tục hành chính (TTHC) từ Cổng DVCQG qua GET /v1/law/procedures.
+ * Lưu ý: Not legal advice, not tax advice, and not professional advice.
+ *
+ * @param {string=} query Từ khóa hoặc mã TTHC (1..200 ký tự, vd: "đăng ký khai sinh", "2.002043").
+ * @param {number=} limit Số lượng kết quả tối đa (1..50, mặc định 10).
+ * @param {string=} level Cấp thực hiện tùy chọn ("ministry", "province", hoặc "ward").
+ * @param {string=} agencyCode Mã cơ quan ban hành tùy chọn (1..64 ký tự).
+ * @param {string=} category Lĩnh vực TTHC tùy chọn (1..200 ký tự).
+ * @param {boolean|string=} fullProcess Lọc dịch vụ công trực tuyến toàn trình tùy chọn (TRUE/FALSE).
+ * @return {Array<Array<string>>|string} Bảng kết quả TTHC kèm chỉ báo drift và liên kết https://dichvucong.gov.vn/.
+ * @customfunction
+ */
+function DOS_LAW_TTHC_SEARCH(query, limit, level, agencyCode, category, fullProcess) {
+  return searchProceduresRows_(query, level, agencyCode, category, fullProcess, limit);
+}
+
+/**
  * Tra cứu Thủ tục hành chính (TTHC) Việt Nam từ Cổng DVCQG qua GET /v1/law/procedures.
  * Lưu ý: Not legal advice, not tax advice, and not professional advice.
  *
@@ -1242,6 +1380,10 @@ function formatProcedureLevelsVi_(item) {
  * @customfunction
  */
 function DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, limit) {
+  return searchProceduresRows_(query, level, agencyCode, category, fullProcess, limit);
+}
+
+function searchProceduresRows_(query, level, agencyCode, category, fullProcess, limit) {
   const cleanQuery = normalizeCellString_(query);
   const cleanLevel = normalizeCellString_(level).toLowerCase();
   const cleanAgency = normalizeCellString_(agencyCode);
@@ -1315,7 +1457,9 @@ function DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, lim
   }
   if (items.length === 0) {
     return escapeSpreadsheetFormula_(
-      'Không tìm thấy Thủ tục hành chính phù hợp. ' + NON_ADVICE_DISCLAIMER
+      'Không tìm thấy Thủ tục hành chính phù hợp. ' +
+        (apiResult.degraded ? DEGRADED_RESPONSE_WARNING + ' ' : '') +
+        NON_ADVICE_DISCLAIMER_BILINGUAL
     );
   }
 
@@ -1352,10 +1496,28 @@ function DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, lim
       escapeSpreadsheetFormula_(safeUrl),
     ]);
   }
-  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, '', '', '', '', '', '']);
+  if (apiResult.degraded) {
+    rows.push(['Cảnh báo suy giảm', DEGRADED_RESPONSE_WARNING, '', '', '', '', '', '']);
+  }
+  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER_BILINGUAL, '', '', '', '', '', '']);
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
+}
+
+/**
+ * Tra cứu chi tiết Thủ tục hành chính (TTHC) DVCQG & kiểm toán biến động căn cứ pháp lý (drift)
+ * qua GET /v1/law/procedures/{codeOrSlug}.
+ * Mặc định mốc ngày hôm nay theo múi giờ Asia/Ho_Chi_Minh nếu bỏ trống asOfDate.
+ * Lưu ý: Not legal advice, not tax advice, and not professional advice.
+ *
+ * @param {string} codeOrSlug Mã TTHC DVCQG (vd: "1.001193", "1.004602", "2.002043", "2.002043.H26") hoặc slug.
+ * @param {string|Date=} asOfDate Ngày tra cứu hiệu lực căn cứ pháp lý (YYYY-MM-DD, mặc định hôm nay Asia/Ho_Chi_Minh).
+ * @return {Array<Array<string>>|string} Bảng chi tiết TTHC, hồ sơ, cách thức thực hiện và cảnh báo drift.
+ * @customfunction
+ */
+function DOS_LAW_TTHC(codeOrSlug, asOfDate) {
+  return getProcedureDetailRows_(codeOrSlug, asOfDate, true);
 }
 
 /**
@@ -1363,12 +1525,16 @@ function DOS_LAW_PROCEDURES(query, level, agencyCode, category, fullProcess, lim
  * căn cứ pháp lý (legal-basis drift) qua GET /v1/law/procedures/{codeOrSlug}.
  * Lưu ý: Not legal advice, not tax advice, and not professional advice.
  *
- * @param {string} codeOrSlug Mã TTHC DVCQG (vd: "1.000123", "2.002043.H26") hoặc slug.
- * @param {string|Date=} asOfDate Ngày tra cứu hiệu lực căn cứ pháp lý (YYYY-MM-DD, tùy chọn).
+ * @param {string} codeOrSlug Mã TTHC DVCQG (vd: "1.001193", "1.004602", "2.002043", "2.002043.H26") hoặc slug.
+ * @param {string|Date=} asOfDate Ngày tra cứu hiệu lực căn cứ pháp lý (YYYY-MM-DD, mặc định hôm nay Asia/Ho_Chi_Minh).
  * @return {Array<Array<string>>|string} Bảng chi tiết TTHC, hồ sơ, cách thức thực hiện và cảnh báo drift.
  * @customfunction
  */
 function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
+  return getProcedureDetailRows_(codeOrSlug, asOfDate, true);
+}
+
+function getProcedureDetailRows_(codeOrSlug, asOfDate, defaultDateToToday) {
   const codeCheck = normalizeProcedureCodeOrSlug(codeOrSlug);
   if (!codeCheck.ok) {
     return escapeSpreadsheetFormula_(codeCheck.message);
@@ -1376,8 +1542,9 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
   const cleanCode = codeCheck.value;
 
   let dateStr = '';
-  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
-    const dateInfo = normalizeDateArg_(asOfDate);
+  const hasDateArg = asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '';
+  if (hasDateArg || defaultDateToToday) {
+    const dateInfo = normalizeDateArg_(hasDateArg ? asOfDate : '');
     if (!dateInfo.ok) {
       return escapeSpreadsheetFormula_(dateInfo.message);
     }
@@ -1464,16 +1631,21 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
 
   const legalBases = Array.isArray(d.legal_bases) ? d.legal_bases : [];
   const driftedBases = legalBases.filter(function (lb) {
-    return lb && lb.drift_alert === true;
+    return (
+      lb &&
+      (lb.drift_alert === true ||
+        lb.effectiveness_status === 'expired' ||
+        lb.effectiveness_status === 'partially_repealed' ||
+        lb.is_partially_repealed === true)
+    );
   });
   const driftSummary =
     driftedBases.length > 0
       ? driftedBases
           .slice(0, 5)
           .map(function (lb) {
-            const sev =
-              PROCEDURE_DRIFT_SEVERITY_VI[lb.drift_severity] ||
-              String(lb.drift_severity || 'cần kiểm tra');
+            const rawSev = lb.drift_severity || lb.effectiveness_status || 'cần kiểm tra';
+            const sev = PROCEDURE_DRIFT_SEVERITY_VI[rawSev] || String(rawSev);
             return (
               String(lb.doc_number || lb.raw_code || '') +
               ' [' +
@@ -1499,7 +1671,10 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
       'Tên thủ tục',
       escapeSpreadsheetFormula_(String(d.name || '')),
       escapeSpreadsheetFormula_(
-        [d.decision_number ? 'QĐ công bố: ' + String(d.decision_number) : '', d.as_of_date ? 'Mốc ngày: ' + String(d.as_of_date) : '']
+        [
+          d.decision_number ? 'QĐ công bố: ' + String(d.decision_number) : '',
+          d.as_of_date || dateStr ? 'Mốc ngày: ' + String(d.as_of_date || dateStr) : '',
+        ]
           .filter(Boolean)
           .join(' | ')
       ),
@@ -1530,7 +1705,11 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
     ],
     [
       'Cảnh báo biến động pháp lý (Drift)',
-      escapeSpreadsheetFormula_(d.has_drift_alert || driftedBases.length > 0 ? 'CẢNH BÁO BIẾN ĐỘNG (' + driftedBases.length + ' căn cứ)' : 'Ổn định'),
+      escapeSpreadsheetFormula_(
+        d.has_drift_alert || driftedBases.length > 0
+          ? 'CẢNH BÁO BIẾN ĐỘNG (' + driftedBases.length + ' căn cứ)'
+          : 'Ổn định'
+      ),
       escapeSpreadsheetFormula_(driftSummary),
     ],
     [
@@ -1543,10 +1722,13 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
           ' căn cứ liên kết VBQPPL'
       ),
     ],
-    ['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER, ''],
   ];
+  if (apiResult.degraded) {
+    rows.push(['Cảnh báo suy giảm', DEGRADED_RESPONSE_WARNING, '']);
+  }
+  rows.push(['Miễn trừ trách nhiệm', NON_ADVICE_DISCLAIMER_BILINGUAL, '']);
 
-  putCachedString_(cacheKey, JSON.stringify(rows));
+  putCachedIfEligible_(cacheKey, JSON.stringify(rows), apiResult);
   return rows;
 }
 
@@ -1554,13 +1736,85 @@ function DOS_LAW_PROCEDURE_DETAIL(codeOrSlug, asOfDate) {
 // Internal helpers (prefixed with _ so Apps Script hides them from autocomplete)
 // ============================================================================
 
+function sanitizeDosApiUrl_(url) {
+  if (
+    typeof url !== 'string' ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    /[\u0000-\u001F\u007F\s]/.test(url)
+  ) {
+    return '';
+  }
+  const match = url.match(/^https:\/\/([^/?#\\]+)((?:\/[^?#\\]*)?(?:\?[^#\\]*)?)$/i);
+  if (!match) {
+    return '';
+  }
+  const authority = match[1];
+  const rest = match[2] || '';
+  if (authority.indexOf('@') !== -1) {
+    return '';
+  }
+  let hostPart = authority;
+  const colonIdx = authority.indexOf(':');
+  if (colonIdx !== -1) {
+    if (authority.slice(colonIdx + 1) !== '443') {
+      return '';
+    }
+    hostPart = authority.slice(0, colonIdx);
+  }
+  if (hostPart.toLowerCase() !== 'api.dos.ai') {
+    return '';
+  }
+  const pathOnly = rest.split('?')[0];
+  if (pathOnly !== '/v1/law' && pathOnly.indexOf('/v1/law/') !== 0) {
+    return '';
+  }
+  if (pathOnly.indexOf('..') !== -1) {
+    return '';
+  }
+  return 'https://api.dos.ai' + rest;
+}
+
+function getHeaderCaseInsensitive_(headers, targetName) {
+  if (!headers || typeof headers !== 'object') {
+    return '';
+  }
+  const lower = String(targetName || '').toLowerCase();
+  const keys = Object.keys(headers);
+  for (let i = 0; i < keys.length; i += 1) {
+    if (keys[i].toLowerCase() === lower) {
+      return String(headers[keys[i]] || '');
+    }
+  }
+  return '';
+}
+
+function isDegradedOrNoStoreResponse_(data, headers) {
+  const cc = getHeaderCaseInsensitive_(headers, 'cache-control').toLowerCase();
+  if (cc.indexOf('no-store') !== -1) {
+    return true;
+  }
+  if (data && typeof data === 'object') {
+    if (
+      data.degraded === true ||
+      data.status === 'degraded' ||
+      data.confidence === 'degraded' ||
+      (data.evidence_pack && data.evidence_pack.degraded === true)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Calls https://api.dos.ai/v1/law using DOS_API_KEY from Script Properties.
  * Never logs or exposes the API key.
  */
 function callDosLawApi_(method, path, bodyPayload, queryParams) {
-  const apiKey = PropertiesService.getScriptProperties().getProperty('DOS_API_KEY');
-  if (!apiKey || !String(apiKey).trim()) {
+  const rawApiKey = PropertiesService.getScriptProperties().getProperty('DOS_API_KEY');
+  const trimmedApiKey = rawApiKey ? String(rawApiKey).trim() : '';
+  if (!trimmedApiKey) {
     return {
       ok: false,
       message:
@@ -1582,11 +1836,18 @@ function callDosLawApi_(method, path, bodyPayload, queryParams) {
       url += '?' + qs;
     }
   }
+  const safeUrl = sanitizeDosApiUrl_(url);
+  if (!safeUrl) {
+    return {
+      ok: false,
+      message: 'Lỗi bảo mật URL: Chỉ cho phép gọi trực tiếp https://api.dos.ai/v1/law.',
+    };
+  }
 
   const options = {
     method: method.toLowerCase(),
     headers: {
-      Authorization: 'Bearer ' + String(apiKey).trim(),
+      Authorization: 'Bearer ' + trimmedApiKey,
       Accept: 'application/json',
     },
     followRedirects: false,
@@ -1599,11 +1860,13 @@ function callDosLawApi_(method, path, bodyPayload, queryParams) {
 
   let response;
   try {
-    response = UrlFetchApp.fetch(url, options);
+    response = UrlFetchApp.fetch(safeUrl, options);
   } catch (err) {
     return {
       ok: false,
-      message: 'Lỗi kết nối api.dos.ai: ' + sanitizeSecrets_(String(err && err.message ? err.message : err)),
+      message:
+        'Lỗi kết nối api.dos.ai: ' +
+        sanitizeSecrets_(String(err && err.message ? err.message : err), [trimmedApiKey]),
     };
   }
 
@@ -1620,18 +1883,29 @@ function callDosLawApi_(method, path, bodyPayload, queryParams) {
   }
 
   if (status >= 200 && status < 300) {
-    return { ok: true, data: parsed || {} };
+    const data = parsed || {};
+    return {
+      ok: true,
+      status: status,
+      data: data,
+      headers: headers,
+      degraded: isDegradedOrNoStoreResponse_(data, headers),
+    };
   }
 
   const errObj = parsed && parsed.error ? parsed.error : {};
   const errCode = errObj.code ? String(errObj.code) : '';
-  const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : '');
-  const reqId = errObj.request_id || headers['X-Request-Id'] || headers['x-request-id'] || '';
+  const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : '', [trimmedApiKey]);
+  const reqId = sanitizeSecrets_(
+    errObj.request_id || getHeaderCaseInsensitive_(headers, 'x-request-id') || '',
+    [trimmedApiKey]
+  );
   const reqSuffix = reqId ? ' [Request-Id: ' + reqId + ']' : '';
 
   if (status === 401) {
     return {
       ok: false,
+      status: 401,
       message:
         'Lỗi 401 (UNAUTHORIZED): DOS_API_KEY không hợp lệ hoặc đã hết hạn. Kiểm tra Script Properties.' +
         reqSuffix,
@@ -1640,28 +1914,32 @@ function callDosLawApi_(method, path, bodyPayload, queryParams) {
   if (status === 402) {
     return {
       ok: false,
+      status: 402,
       message:
         'Lỗi 402 (Payment Required): Tính năng hoặc hạn mức yêu cầu nâng cấp gói / nạp credit tại https://app.dos.ai/billing.' +
         reqSuffix,
     };
   }
   if (status === 429) {
-    const retryAfter = headers['Retry-After'] || headers['retry-after'] || '';
+    const retryAfter = getHeaderCaseInsensitive_(headers, 'retry-after');
     const retryNote = retryAfter ? ' Vui lòng thử lại sau ' + retryAfter + ' giây.' : ' Vui lòng thử lại sau ít phút.';
     return {
       ok: false,
+      status: 429,
       message: 'Lỗi 429 (Rate Limit): Vượt giới hạn tần suất gọi API.' + retryNote + reqSuffix,
     };
   }
   if (status === 503 && errCode === 'AI_DISABLED') {
     return {
       ok: false,
+      status: 503,
       message: 'Lỗi 503 (AI_DISABLED): Tính năng AI đang bị tắt cho tổ chức/môi trường.' + reqSuffix,
     };
   }
 
   return {
     ok: false,
+    status: status,
     message:
       'Lỗi API HTTP ' +
       status +
@@ -1721,11 +1999,7 @@ function parseLimitArg_(limit, defaultVal) {
 
 function normalizeDateArg_(value) {
   if (value === null || value === undefined || value === '') {
-    const today = Utilities.formatDate(
-      new Date(),
-      Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh',
-      'yyyy-MM-dd'
-    );
+    const today = Utilities.formatDate(new Date(), DEFAULT_TIMEZONE, 'yyyy-MM-dd');
     return { ok: true, value: today };
   }
   if (Object.prototype.toString.call(value) === '[object Date]') {
@@ -1734,11 +2008,7 @@ function normalizeDateArg_(value) {
     }
     return {
       ok: true,
-      value: Utilities.formatDate(
-        value,
-        Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh',
-        'yyyy-MM-dd'
-      ),
+      value: Utilities.formatDate(value, DEFAULT_TIMEZONE, 'yyyy-MM-dd'),
     };
   }
   const text = String(value).trim();
@@ -1746,6 +2016,17 @@ function normalizeDateArg_(value) {
     return {
       ok: false,
       message: 'Lỗi tham số ngày: Vui lòng nhập theo định dạng YYYY-MM-DD (vd: 2026-07-01).',
+    };
+  }
+  const parts = text.split('-');
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return {
+      ok: false,
+      message: 'Lỗi tham số ngày: Ngày lịch không tồn tại ("' + text + '").',
     };
   }
   return { ok: true, value: text };
@@ -1788,10 +2069,21 @@ function kiemTraKetNoiDosLaw() {
   return msg;
 }
 
-function sanitizeSecrets_(text) {
-  return String(text || '')
+function sanitizeSecrets_(text, extraSecrets) {
+  let out = String(text || '')
     .replace(/Bearer\s+[^\s"',;]+/gi, 'Bearer [REDACTED]')
-    .replace(/dos_sk_[A-Za-z0-9_.-]{6,}/g, 'dos_sk_[REDACTED]');
+    .replace(/dos_sk_[A-Za-z0-9_.-]{6,}/g, 'dos_sk_[REDACTED]')
+    .replace(/whsec_[A-Za-z0-9_.-]{6,}/g, 'whsec_[REDACTED]');
+  if (Array.isArray(extraSecrets)) {
+    const literals = extraSecrets
+      .map(function (s) { return typeof s === 'string' ? s.trim() : ''; })
+      .filter(function (s) { return s.length >= 4; })
+      .sort(function (a, b) { return b.length - a.length; });
+    for (let i = 0; i < literals.length; i += 1) {
+      out = out.split(literals[i]).join('[REDACTED]');
+    }
+  }
+  return out;
 }
 
 /**
@@ -1968,6 +2260,14 @@ function getCachedString_(key) {
   } catch (_err) {
     return null;
   }
+}
+
+function putCachedIfEligible_(key, value, apiResult) {
+  if (!apiResult || apiResult.ok !== true || apiResult.degraded === true) {
+    return false;
+  }
+  putCachedString_(key, value);
+  return true;
 }
 
 function putCachedString_(key, value) {

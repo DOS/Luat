@@ -62,6 +62,141 @@ export const PROCEDURE_DRIFT_SEVERITY_VI = Object.freeze({
 
 export const NON_ADVICE_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice.";
+export const NON_ADVICE_DISCLAIMER_VI =
+  "Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.";
+export const DEGRADED_RESPONSE_WARNING =
+  "Cảnh báo: Phản hồi API đang ở trạng thái suy giảm (degraded / Cache-Control: no-store); không nên lưu cache kết quả tạm thời.";
+export const OFFICIAL_DVCQG_SAMPLE_CODES = Object.freeze([
+  "1.001193",
+  "1.004602",
+  "2.002043",
+]);
+
+export const OFFLINE_PROCEDURE_PARITY_FIXTURES = Object.freeze({
+  "1.001193": Object.freeze({
+    procedure_code: "1.001193",
+    slug: "dang-ky-khai-sinh",
+    name: "Đăng ký khai sinh",
+    promulgating_agency_name: "Bộ Tư pháp",
+    is_ward: true,
+    is_full_process: true,
+    as_of_date: "2026-01-01",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "60/2014/QH13",
+        doc_uri: "vn/luat/2014/60-2014-qh13",
+        effectiveness_status: "effective",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "1.004602": Object.freeze({
+    procedure_code: "1.004602",
+    slug: "cap-giay-phep-kinh-doanh-dich-vu-lu-hanh-quoc-te",
+    name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+    promulgating_agency_name: "Bộ Văn hóa, Thể thao và Du lịch",
+    is_ministry: true,
+    is_full_process: true,
+    as_of_date: "2026-01-01",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "09/2017/QH14",
+        doc_uri: "vn/luat/2017/09-2017-qh14",
+        effectiveness_status: "effective",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "2.002043": Object.freeze({
+    procedure_code: "2.002043",
+    slug: "2-002043-dang-ky-thanh-lap-cong-ty-co-phan",
+    name: "Đăng ký thành lập công ty cổ phần",
+    promulgating_agency_name: "Bộ Tài chính",
+    is_province: true,
+    is_full_process: true,
+    as_of_date: "2026-01-01",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+    legal_basis_count: 2,
+    linked_legal_basis_count: 2,
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "59/2020/QH14",
+        doc_uri: "vn/luat/2020/59-2020-qh14",
+        effectiveness_status: "effective",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+      {
+        doc_number: "01/2021/NĐ-CP",
+        doc_uri: "vn/nd/2021/01-2021-nd-cp",
+        effectiveness_status: "expired",
+        drift_alert: true,
+        drift_severity: "expired",
+        drift_message:
+          "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+});
+
+export const OFFLINE_HS_TARIFF_FIXTURES = Object.freeze({
+  "09012110": Object.freeze({
+    code: "09012110",
+    code_formatted: "0901.21.10",
+    description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+    mfn_rate_pct: 30,
+    mfn_rate_text: "30%",
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    best_fta_rate_text: "0%",
+    best_fta_co_form: "EUR.1 / REX",
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+    as_of: "2026-01-01",
+    rates: [
+      {
+        regime: "MFN",
+        rate_pct: 30,
+        rate_text: "30%",
+        co_form: null,
+        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+        valid_range: ["2023-07-15", null],
+      },
+      {
+        regime: "EVFTA",
+        rate_pct: 0,
+        rate_text: "0%",
+        co_form: "EUR.1 / REX",
+        source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+        valid_range: ["2026-01-01", null],
+      },
+      {
+        regime: "ATIGA",
+        rate_pct: 5,
+        rate_text: "5%",
+        co_form: "Form D",
+        source_doc_uri: "vn/nd/2022/126-2022-nd-cp",
+        valid_range: ["2022-12-30", null],
+      },
+    ],
+  }),
+});
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
@@ -117,7 +252,8 @@ const PLACEHOLDER_API_KEYS = new Set([
 export function sanitizeSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
-    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]");
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
 
   const literals = Array.from(
     new Set(
@@ -592,6 +728,144 @@ function readHeadersMap(responseHeaders) {
   return out;
 }
 
+export function isDegradedOrNoStoreResponse(data, headersMap = {}) {
+  const cc = String(headersMap?.["cache-control"] ?? headersMap?.["Cache-Control"] ?? "").toLowerCase();
+  if (cc.includes("no-store")) {
+    return true;
+  }
+  if (data && typeof data === "object") {
+    if (
+      data.degraded === true ||
+      data.status === "degraded" ||
+      data.confidence === "degraded" ||
+      data.evidence_pack?.degraded === true
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Summarizes HS/FTA tariff schedule (`rates[]`, `co_form`, and MFN vs FTA rate comparison).
+ */
+export function summarizeHsTariffRegime(detail, requestedRegime = "") {
+  const rec = detail && typeof detail === "object" ? detail : {};
+  const rates = Array.isArray(rec.rates) ? rec.rates : [];
+  const cleanReq = String(requestedRegime ?? "").trim().toUpperCase();
+
+  const mfnEntry = rates.find((r) => String(r?.regime ?? "").toUpperCase() === "MFN");
+  const mfnRatePct =
+    typeof rec.mfn_rate_pct === "number" && Number.isFinite(rec.mfn_rate_pct)
+      ? rec.mfn_rate_pct
+      : typeof mfnEntry?.rate_pct === "number" && Number.isFinite(mfnEntry.rate_pct)
+      ? mfnEntry.rate_pct
+      : null;
+  const mfnRateText = String(
+    rec.mfn_rate_text ??
+      (mfnRatePct !== null ? `${mfnRatePct}%` : mfnEntry?.rate_text ?? "N/A")
+  );
+
+  const selectedEntry = cleanReq
+    ? rates.find((r) => String(r?.regime ?? "").toUpperCase() === cleanReq)
+    : rates.find((r) => String(r?.regime ?? "").toUpperCase() === String(rec.best_fta_regime ?? "").toUpperCase());
+
+  const selectedRegime = cleanReq || String(rec.best_fta_regime ?? selectedEntry?.regime ?? "");
+  const selectedRatePct =
+    typeof selectedEntry?.rate_pct === "number" && Number.isFinite(selectedEntry.rate_pct)
+      ? selectedEntry.rate_pct
+      : !cleanReq && typeof rec.best_fta_rate_pct === "number" && Number.isFinite(rec.best_fta_rate_pct)
+      ? rec.best_fta_rate_pct
+      : null;
+  const selectedRateText = String(
+    selectedEntry?.rate_text ??
+      (selectedRatePct !== null
+        ? `${selectedRatePct}%`
+        : !cleanReq
+        ? rec.best_fta_rate_text ?? "N/A"
+        : "N/A")
+  );
+  const selectedCoForm = String(
+    selectedEntry?.co_form ?? (!cleanReq ? rec.best_fta_co_form ?? "" : "")
+  );
+  const mfnVsFtaDeltaPct =
+    mfnRatePct !== null &&
+    selectedRatePct !== null &&
+    selectedRegime &&
+    selectedRegime !== "MFN"
+      ? Number((mfnRatePct - selectedRatePct).toFixed(2))
+      : null;
+
+  const targetSummary = selectedRegime
+    ? `${selectedRegime}: ${selectedRateText}${selectedCoForm ? ` (C/O ${selectedCoForm})` : ""}`
+    : "Không có FTA";
+  const savingsSuffix =
+    mfnVsFtaDeltaPct !== null && mfnVsFtaDeltaPct > 0
+      ? ` (tiết kiệm ${mfnVsFtaDeltaPct}%)`
+      : "";
+  const comparison = `MFN ${mfnRateText} | ${targetSummary}${savingsSuffix}`;
+
+  return {
+    mfnRatePct,
+    mfnRateText,
+    selectedRegime,
+    selectedRatePct,
+    selectedRateText,
+    selectedCoForm,
+    mfnVsFtaDeltaPct,
+    targetSummary,
+    comparison,
+  };
+}
+
+/**
+ * Audits DVCQG Administrative Procedure (TTHC) legal bases for drift (expired / replaced /
+ * partially repealed / amended / not yet effective) and sanitizes the official DVCQG URL.
+ */
+export function auditProcedureLegalBasisDrift(procedureDetail) {
+  const d = procedureDetail && typeof procedureDetail === "object" ? procedureDetail : {};
+  const legalBases = Array.isArray(d.legal_bases) ? d.legal_bases : [];
+  const drifted = legalBases.filter(
+    (lb) =>
+      lb &&
+      (lb.drift_alert === true ||
+        lb.effectiveness_status === "expired" ||
+        lb.effectiveness_status === "partially_repealed" ||
+        lb.is_partially_repealed === true)
+  );
+  const hasDriftAlert = Boolean(d.has_drift_alert) || drifted.length > 0;
+  const expiredCount = drifted.filter(
+    (lb) => lb.drift_severity === "expired" || lb.effectiveness_status === "expired"
+  ).length;
+  const amendedCount = drifted.filter(
+    (lb) => lb.drift_severity === "amended" || lb.effectiveness_status === "amended"
+  ).length;
+  const driftedDocNumbers = drifted
+    .map((lb) => String(lb.doc_number || lb.raw_code || "").trim())
+    .filter(Boolean);
+  const driftDetails = drifted
+    .slice(0, 5)
+    .map((lb) => {
+      const rawSev = lb.drift_severity || lb.effectiveness_status || "cần kiểm tra";
+      const sev = PROCEDURE_DRIFT_SEVERITY_VI[rawSev] || String(rawSev);
+      const docLabel = String(lb.doc_number || lb.raw_code || "");
+      const uriPart = lb.doc_uri ? ` (${String(lb.doc_uri)})` : "";
+      const msgPart = lb.drift_message ? `: ${String(lb.drift_message)}` : "";
+      return `${docLabel} [${sev}]${uriPart}${msgPart}`;
+    })
+    .join("; ");
+
+  return {
+    hasDriftAlert,
+    driftCount: drifted.length,
+    expiredCount,
+    amendedCount,
+    driftedDocNumbers,
+    driftDetails,
+    verifiedSourceUrl: sanitizeDvcqgSourceUrl(String(d.source_url ?? "")),
+  };
+}
+
 /**
  * Executes a REST v1 call against https://api.dos.ai/v1/law (or loopback test URL).
  */
@@ -684,7 +958,14 @@ export async function callDosLawApi({
 
   const headersMap = readHeadersMap(response.headers);
   if (response.status >= 200 && response.status < 300) {
-    return { ok: true, status: response.status, data: parsed ?? {}, headers: headersMap };
+    const data = parsed ?? {};
+    return {
+      ok: true,
+      status: response.status,
+      data,
+      headers: headersMap,
+      degraded: isDegradedOrNoStoreResponse(data, headersMap),
+    };
   }
 
   return {
@@ -1568,6 +1849,52 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
           notes: sanitizeSecrets(String(payload.error)),
         };
       }
+    } else if ("hs_code" in payload && typeof payload.landed_cost_vnd === "number") {
+      const regimeOut = String(payload.regime ?? "MFN");
+      const coFormOut = String(payload.co_form ?? "");
+      const totalTax = Number(payload.total_tax_vnd ?? 0);
+      const landed = Number(payload.landed_cost_vnd);
+      formatted = {
+        ok: true,
+        canonicalUri: String(payload.source_doc_uri ?? payload.hs_code ?? ""),
+        statusVi: `${regimeOut} | Tổng thuế: ${totalTax} VND`,
+        validRangeText: String(payload.as_of ?? ""),
+        officialUrl: "",
+        notes:
+          `Landed Cost: ${landed} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}` +
+          (payload.notes ? ` | ${String(payload.notes)}` : "") +
+          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+      };
+    } else if ("code" in payload && Array.isArray(payload.rates)) {
+      const hsSummary = summarizeHsTariffRegime(payload, String(payload.regime ?? ""));
+      formatted = {
+        ok: true,
+        canonicalUri: String(payload.source_doc_uri ?? payload.code ?? ""),
+        statusVi: hsSummary.comparison,
+        validRangeText: formatValidRange(payload.valid_range),
+        officialUrl: sanitizeOfficialGovDownloadUrl(String(payload.source_url ?? "")) || "",
+        notes:
+          `${String(payload.description_vi ?? "")} | ${payload.rates.length} biểu thuế` +
+          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : "") +
+          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+      };
+    } else if ("procedure_code" in payload) {
+      const driftAudit = auditProcedureLegalBasisDrift(payload);
+      const statusVi = driftAudit.hasDriftAlert
+        ? `CẢNH BÁO BIẾN ĐỘNG (${driftAudit.driftCount} căn cứ)`
+        : "Ổn định (Không có drift)";
+      formatted = {
+        ok: true,
+        canonicalUri: String(payload.procedure_code ?? ""),
+        statusVi,
+        validRangeText: String(payload.as_of_date ?? ""),
+        officialUrl: driftAudit.verifiedSourceUrl,
+        notes:
+          (driftAudit.hasDriftAlert
+            ? `${String(payload.name ?? "")} | Drift: ${driftAudit.driftDetails}`
+            : String(payload.name ?? "")) +
+          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+      };
     } else if ("effectiveness_status" in payload) {
       formatted = formatEffectivenessResponse(payload, {
         docNumber: String(payload.doc_number ?? ""),
@@ -2426,11 +2753,15 @@ export async function traCuuMaHs({
         (it.mfnRateText ? ` | MFN: ${it.mfnRateText}` : "") +
         (it.bestFtaRegime ? ` | Best FTA: ${it.bestFtaRegime} ${it.bestFtaRateText}` : "")
     );
+  if (apiRes.degraded) {
+    summaryLines.push(DEGRADED_RESPONSE_WARNING);
+  }
   summaryLines.push(`Lưu ý: ${NON_ADVICE_DISCLAIMER}`);
 
   return {
     ok: true,
     status: apiRes.status,
+    degraded: Boolean(apiRes.degraded),
     hsCode: top.code,
     codeFormatted: top.codeFormatted,
     descriptionVi: top.descriptionVi,
@@ -2443,7 +2774,7 @@ export async function traCuuMaHs({
       sanitizeSecrets(
         `${top.descriptionVi}${top.mfnRateText ? ` | MFN: ${top.mfnRateText}` : ""}${
           top.bestFtaRegime ? ` | ${top.bestFtaRegime}: ${top.bestFtaRateText}` : ""
-        }`,
+        }${apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""}`,
         [apiKey]
       )
     ),
@@ -2492,7 +2823,7 @@ export async function chiTietMaHs({
     };
   }
 
-  const dateCheck = validateAsOfDate(asOf, { allowEmpty: true });
+  const dateCheck = validateAsOfDate(asOf, { defaultToToday: true });
   if (!dateCheck.ok) {
     return {
       ok: false,
@@ -2560,34 +2891,34 @@ export async function chiTietMaHs({
         validRangeText: escapeSpreadsheetFormula(formatValidRange(r?.valid_range)),
       }));
 
-  const mfnText = String(
-    detail.mfn_rate_text ??
-      (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined
-        ? `${detail.mfn_rate_pct}%`
-        : "N/A")
-  );
-  const bestFtaText = detail.best_fta_regime
-    ? `${detail.best_fta_regime}: ${
-        detail.best_fta_rate_text ??
-        (detail.best_fta_rate_pct !== null && detail.best_fta_rate_pct !== undefined
-          ? `${detail.best_fta_rate_pct}%`
-          : "N/A")
-      }${detail.best_fta_co_form ? ` (C/O ${detail.best_fta_co_form})` : ""}`
-    : "Không có FTA";
+  const hsSummary = summarizeHsTariffRegime(detail, cleanRegime);
+  const mfnText = hsSummary.mfnRateText;
 
   const summary =
     `${detail.code_formatted || detail.code || hsCheck.value} — ${detail.description_vi || ""} ` +
-    `| MFN: ${mfnText} | Best FTA: ${bestFtaText} | ${rates.length} biểu thuế | ${NON_ADVICE_DISCLAIMER}`;
+    `| ${hsSummary.comparison} | ${rates.length} biểu thuế` +
+    (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
     ok: true,
     status: apiRes.status,
+    degraded: Boolean(apiRes.degraded),
     hsCode: escapeSpreadsheetFormula(String(detail.code ?? hsCheck.value)),
     codeFormatted: escapeSpreadsheetFormula(
       String(detail.code_formatted ?? detail.code ?? hsCheck.value)
     ),
     descriptionVi: escapeSpreadsheetFormula(String(detail.description_vi ?? "")),
+    asOf: escapeSpreadsheetFormula(String(detail.as_of ?? dateCheck.value ?? "")),
+    mfnRatePct: hsSummary.mfnRatePct,
     mfnRateText: escapeSpreadsheetFormula(mfnText),
+    selectedRegime: escapeSpreadsheetFormula(hsSummary.selectedRegime),
+    selectedRatePct: hsSummary.selectedRatePct,
+    selectedRateText: escapeSpreadsheetFormula(hsSummary.selectedRateText),
+    selectedCoForm: escapeSpreadsheetFormula(hsSummary.selectedCoForm),
+    coForm: escapeSpreadsheetFormula(hsSummary.selectedCoForm),
+    mfnVsFtaDeltaPct: hsSummary.mfnVsFtaDeltaPct,
+    mfnVsFtaComparison: escapeSpreadsheetFormula(hsSummary.comparison),
     bestFtaRegime: escapeSpreadsheetFormula(String(detail.best_fta_regime ?? "")),
     bestFtaRateText: escapeSpreadsheetFormula(
       String(
@@ -2599,9 +2930,14 @@ export async function chiTietMaHs({
     ),
     bestFtaCoForm: escapeSpreadsheetFormula(String(detail.best_fta_co_form ?? "")),
     sourceDocUri: escapeSpreadsheetFormula(String(detail.source_doc_uri ?? "")),
-    statusVi: escapeSpreadsheetFormula(`MFN ${mfnText} | ${bestFtaText}`),
+    statusVi: escapeSpreadsheetFormula(hsSummary.comparison),
     notes: escapeSpreadsheetFormula(
-      sanitizeSecrets(`${detail.description_vi || ""} | ${rates.length} biểu thuế`, [apiKey])
+      sanitizeSecrets(
+        `${detail.description_vi || ""} | ${rates.length} biểu thuế` +
+          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : "") +
+          (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+        [apiKey]
+      )
     ),
     summary: escapeSpreadsheetFormula(sanitizeSecrets(summary, [apiKey])),
     rates,
@@ -2705,11 +3041,14 @@ export async function tinhThueNhapKhauHs({
     `${coFormOut ? `, C/O ${coFormOut}` : ""}) | CIF: ${cifValueVnd} VND ` +
     `| Thuế NK: ${importDutyVnd} VND (${calc.import_duty_rate_text || ""}) ` +
     `| TTĐB: ${sctVnd} VND | VAT: ${vatVnd} VND (${calc.vat_rate_text || ""}) ` +
-    `| Tổng thuế: ${totalTaxVnd} VND | Landed Cost: ${landedCostVnd} VND | ${NON_ADVICE_DISCLAIMER}`;
+    `| Tổng thuế: ${totalTaxVnd} VND | Landed Cost: ${landedCostVnd} VND` +
+    (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
     ok: true,
     status: apiRes.status,
+    degraded: Boolean(apiRes.degraded),
     hsCode: escapeSpreadsheetFormula(String(calc.hs_code ?? built.payload.hs_code)),
     codeFormatted: escapeSpreadsheetFormula(
       String(calc.code_formatted ?? calc.hs_code ?? built.payload.hs_code)
@@ -2732,7 +3071,7 @@ export async function tinhThueNhapKhauHs({
       sanitizeSecrets(
         `Landed Cost: ${landedCostVnd} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}${
           calc.notes ? ` | ${calc.notes}` : ""
-        }`,
+        }${apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""}`,
         [apiKey]
       )
     ),
@@ -3129,11 +3468,15 @@ export async function traCuuThuTucHanhChinh({
       ` | ${it.hasDriftAlert ? "CẢNH BÁO DRIFT" : "Ổn định"}` +
       (it.sourceUrl ? ` | ${it.sourceUrl}` : "")
   );
+  if (apiRes.degraded) {
+    summaryLines.push(DEGRADED_RESPONSE_WARNING);
+  }
   summaryLines.push(`Lưu ý: ${NON_ADVICE_DISCLAIMER}`);
 
   return {
     ok: true,
     status: apiRes.status,
+    degraded: Boolean(apiRes.degraded),
     procedureCode: top.procedureCode,
     name: top.name,
     hasDriftAlert: anyDrift,
@@ -3146,7 +3489,8 @@ export async function traCuuThuTucHanhChinh({
     notes: escapeSpreadsheetFormula(
       sanitizeSecrets(
         `${top.name} | ${top.linkedLegalBasisCount}/${top.legalBasisCount} VBQPPL` +
-          (driftedCodes ? ` | Drift: ${driftedCodes}` : ""),
+          (driftedCodes ? ` | Drift: ${driftedCodes}` : "") +
+          (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
         [apiKey]
       )
     ),
@@ -3184,7 +3528,7 @@ export async function chiTietThuTucHanhChinh({
     };
   }
 
-  const dateCheck = validateAsOfDate(asOfDate, { allowEmpty: true });
+  const dateCheck = validateAsOfDate(asOfDate, { defaultToToday: true });
   if (!dateCheck.ok) {
     return {
       ok: false,
@@ -3244,21 +3588,11 @@ export async function chiTietThuTucHanhChinh({
     };
   }
 
-  const verifiedUrl = sanitizeDvcqgSourceUrl(String(d.source_url ?? ""));
   const legalBases = Array.isArray(d.legal_bases) ? d.legal_bases : [];
-  const drifted = legalBases.filter((lb) => lb && lb.drift_alert === true);
-  const hasDrift = Boolean(d.has_drift_alert) || drifted.length > 0;
-  const driftDetails = drifted
-    .slice(0, 5)
-    .map((lb) => {
-      const sev =
-        PROCEDURE_DRIFT_SEVERITY_VI[lb.drift_severity] ||
-        String(lb.drift_severity || "cần kiểm tra");
-      return `${String(lb.doc_number || lb.raw_code || "")} [${sev}]${
-        lb.doc_uri ? ` (${String(lb.doc_uri)})` : ""
-      }`;
-    })
-    .join("; ");
+  const driftAudit = auditProcedureLegalBasisDrift(d);
+  const verifiedUrl = driftAudit.verifiedSourceUrl;
+  const hasDrift = driftAudit.hasDriftAlert;
+  const driftDetails = driftAudit.driftDetails;
 
   const cases = Array.isArray(d.execution_cases) ? d.execution_cases : [];
   let componentCount = 0;
@@ -3270,26 +3604,33 @@ export async function chiTietThuTucHanhChinh({
   const attachmentCount = Array.isArray(d.attachments) ? d.attachments.length : 0;
 
   const statusVi = hasDrift
-    ? `CẢNH BÁO BIẾN ĐỘNG (${drifted.length} căn cứ)`
+    ? `CẢNH BÁO BIẾN ĐỘNG (${driftAudit.driftCount} căn cứ)`
     : "Ổn định (Không có drift)";
-  const notesText = hasDrift
-    ? `${String(d.name || "")} | Drift: ${driftDetails} | Hồ sơ: ${componentCount} giấy tờ / ${attachmentCount} mẫu`
-    : `${String(d.name || "")} | Hồ sơ: ${componentCount} giấy tờ / ${attachmentCount} mẫu`;
+  const notesText =
+    (hasDrift
+      ? `${String(d.name || "")} | Drift: ${driftDetails} | Hồ sơ: ${componentCount} giấy tờ / ${attachmentCount} mẫu`
+      : `${String(d.name || "")} | Hồ sơ: ${componentCount} giấy tờ / ${attachmentCount} mẫu`) +
+    (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "");
   const summaryText =
     `${String(d.procedure_code)} — ${String(d.name || "")} | ${statusVi}` +
     (hasDrift && driftDetails ? ` | Căn cứ biến động: ${driftDetails}` : "") +
     (verifiedUrl ? ` | Nguồn: ${verifiedUrl}` : "") +
+    (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
     ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
     ok: true,
     status: apiRes.status,
+    degraded: Boolean(apiRes.degraded),
     procedureCode: escapeSpreadsheetFormula(String(d.procedure_code)),
     slug: escapeSpreadsheetFormula(String(d.slug ?? "")),
     name: escapeSpreadsheetFormula(String(d.name ?? "")),
     asOfDate: escapeSpreadsheetFormula(String(d.as_of_date ?? dateCheck.value ?? "")),
     hasDriftAlert: hasDrift,
-    driftCount: drifted.length,
+    driftCount: driftAudit.driftCount,
+    expiredCount: driftAudit.expiredCount,
+    amendedCount: driftAudit.amendedCount,
+    driftedDocNumbers: driftAudit.driftedDocNumbers.map((n) => escapeSpreadsheetFormula(n)),
     statusVi: escapeSpreadsheetFormula(statusVi),
     sourceUrl: escapeSpreadsheetFormula(verifiedUrl),
     notes: escapeSpreadsheetFormula(sanitizeSecrets(notesText, [apiKey])),
@@ -3297,6 +3638,7 @@ export async function chiTietThuTucHanhChinh({
     legalBases: legalBases.map((lb) => ({
       docNumber: escapeSpreadsheetFormula(String(lb?.doc_number ?? "")),
       docUri: escapeSpreadsheetFormula(String(lb?.doc_uri ?? "")),
+      effectivenessStatus: escapeSpreadsheetFormula(String(lb?.effectiveness_status ?? "")),
       driftAlert: Boolean(lb?.drift_alert),
       driftSeverity: escapeSpreadsheetFormula(String(lb?.drift_severity ?? "")),
       driftMessage: escapeSpreadsheetFormula(String(lb?.drift_message ?? "")),
