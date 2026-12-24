@@ -752,6 +752,24 @@ class ProceduresCliTests(unittest.TestCase):
         detail = json.loads(out.getvalue())
         self.assertEqual(detail["procedure_code"], "2.002043.H26")
         self.assertEqual(detail["as_of_date"], "2026-06-01")
+        self.assertEqual(
+            detail["has_drift_alert"],
+            any(b.get("drift_alert") for b in detail["legal_bases"]),
+        )
+
+        out_fb, err_fb = io.StringIO(), io.StringIO()
+        code_fb = run_cli(
+            ["procedures", "detail", "1.004602", "--mock", "--json"],
+            env={},
+            stdout=out_fb,
+            stderr=err_fb,
+        )
+        self.assertEqual(code_fb, 0, msg=err_fb.getvalue())
+        detail_fb = json.loads(out_fb.getvalue())
+        self.assertEqual(
+            detail_fb["has_drift_alert"],
+            any(b.get("drift_alert") for b in detail_fb["legal_bases"]),
+        )
 
         out, err = io.StringIO(), io.StringIO()
         code = run_cli(

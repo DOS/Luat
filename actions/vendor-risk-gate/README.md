@@ -127,7 +127,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | `manifest-path` | No* | `""` | Workspace-relative JSON or CSV manifest file. Traversal (`..`) and symlinks escaping the workspace are blocked. |
 | `tax-ids` | No* | `""` | Newline-, comma-, or semicolon-separated Vietnamese MST tax codes (`10` digits, `10-3` branch, or `12`-digit CCCD format). |
 | `hs-codes` | No* | `""` | Opt-in newline-, comma-, or semicolon-separated Vietnam HS tariff codes (`2`/`4`/`6`/`8` digits, e.g. `84713020`, `8471.30.20`) verified via `GET /hs-codes/{code}` (or offline dry-run fixtures). |
-| `procedure-codes` | No* | `""` | Opt-in newline-, comma-, or semicolon-separated DVCQG TTHC sub-license procedure codes or canonical slugs (e.g. `1.004912`, `2.002043.H26`) verified via `GET /procedures/{codeOrSlug}` with strict `https://dichvucong.gov.vn/` URL allowlist. |
+| `procedure-codes` | No* | `""` | Opt-in newline-, comma-, or semicolon-separated DVCQG TTHC sub-license procedure codes or canonical slugs (e.g. `1.004602`, `2.002043.H26`) verified via `GET /procedures/{codeOrSlug}` with strict `https://dichvucong.gov.vn/` URL allowlist. |
 | `as-of-date` | No | `""` | Optional ISO-8601 date (`YYYY-MM-DD`) for point-in-time HS tariff validity (`?as_of=`) and TTHC legal-basis drift (`?as_of_date=`) checks. |
 | `fail-on-level` | No | `"high"` | Minimum risk severity that fails the gate: `"medium"`, `"high"`, or `"critical"`. |
 | `api-key` | No | `""` | Unified DOS.AI API key (`dos_sk_...` from [app.dos.ai](https://app.dos.ai); see [luat.app/api-mcp](https://luat.app/api-mcp)). Runs offline syntax validation & dry-run fixtures when omitted. |

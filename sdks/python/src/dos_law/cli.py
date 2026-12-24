@@ -3875,7 +3875,7 @@ def _build_mock_procedure_detail(
             "source_updated_at": "2026-01-10T00:00:00Z",
             "legal_basis_count": 1,
             "linked_legal_basis_count": 1,
-            "has_drift_alert": False,
+            "has_drift_alert": True,
         }
     )
     return {
