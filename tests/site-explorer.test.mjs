@@ -1612,6 +1612,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Penalty shall not exceed 8% of the breached value, and Customer shall pay a 30% deposit.",
         "Phạt vi phạm không quá 8% giá trị nghĩa vụ và bồi thường 100% thiệt hại thực tế.",
         "Penalty shall not exceed 8%, and the breaching party shall compensate 100% of actual damages.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ, cam kết uptime 99,9%.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
         assert.equal(
@@ -1628,6 +1629,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "The penalty, exclusive of VAT, is 12% of the contract value.",
         "Phạt vi phạm, chưa bao gồm thuế GTGT, là 12% giá trị hợp đồng.",
         "Bên vi phạm chịu phạt vi phạm và phải thanh toán 15% giá trị hợp đồng.",
+        "The breaching party shall pay 15% of the contract value, as a penalty.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1661,7 +1663,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       );
       for (const protectiveClause of [
         "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
+        "Nhà cung cấp không chịu trách nhiệm đối với thiệt hại gián tiếp.",
         "Provider shall not be liable for all indirect and consequential damages.",
+        "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });
         assert.equal(
@@ -1705,7 +1709,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       // Verify canonical URI normalization for decrees, codes, nearest instrument keyword (Law after resolution/Code), Nghị quyết & QĐ-TTg
       const normCits = portal.extractContractCitations(
-        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, Decision 19/2020/QĐ-TTg, dispute resolution under Investment Law 61/2020/QH14, and Civil Code and Enterprise Law 59/2020/QH14.",
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, Decision 19/2020/QD-TTg, dispute resolution under Investment Law 61/2020/QH14, and Civil Code and Enterprise Law 59/2020/QH14.",
         "2026-12-24"
       );
       assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");

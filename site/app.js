@@ -3663,7 +3663,7 @@
       },
       match: {
         any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect/consequential damages", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "bồi thường toàn bộ thiệt hại gián tiếp", "chịu trách nhiệm đối với thiệt hại gián tiếp"],
-        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "not be liable for indirect", "not be liable for all indirect", "not be liable for any indirect", "no liability for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "loại trừ thiệt hại gián tiếp"],
+        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "excluding all indirect", "excluding any indirect", "excludes all indirect", "excludes any indirect", "not be liable for indirect", "not be liable for all indirect", "not be liable for any indirect", "no liability for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "không chịu trách nhiệm đối với thiệt hại gián tiếp", "không phải chịu trách nhiệm đối với thiệt hại gián tiếp", "loại trừ thiệt hại gián tiếp"],
       },
       risk_summary: {
         vi: "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS.",
@@ -4017,7 +4017,7 @@
     const results = [];
     const seen = new Set();
 
-    const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
+    const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
     const instrumentKwRe = /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|luật|law|code|resolution)(?![\p{L}\p{N}])/giu;
     for (const match of raw.matchAll(docNumRe)) {
       const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
@@ -4074,7 +4074,7 @@
     return results;
   }
 
-  const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|bồi\s+thường|thiệt\s+hại)(?![\p{L}\p{N}])/iu;
+  const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|uptime|availability|sla|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|cam\s+kết)(?![\p{L}\p{N}])/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
@@ -4084,9 +4084,23 @@
     const subSplitRe = /(?:,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|or|while|whereas|và|hoặc|còn)(?![\p{L}\p{N}]))/u;
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
 
+    const recordMatches = (matches) => {
+      for (const m of matches) {
+        out.hasContext = true;
+        const val = Number(m[1].replace(",", "."));
+        if (!Number.isFinite(val)) continue;
+        if (val > cfg.threshold) {
+          out.hasAbove = true;
+        } else {
+          out.hasAtOrBelow = true;
+        }
+      }
+    };
+
     for (const sentence of sentences) {
       const subClauses = sentence.split(subSplitRe);
       let carryContext = false;
+      let prevSub = null;
       for (const sub of subClauses) {
         const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
         const subPctMatches = [...sub.matchAll(pctRe)];
@@ -4095,21 +4109,16 @@
           carryContext = false;
         }
         const activeContext = subHasContext || carryContext;
-        if (!activeContext) continue;
-
-        for (const m of subPctMatches) {
-          out.hasContext = true;
-          const val = Number(m[1].replace(",", "."));
-          if (!Number.isFinite(val)) continue;
-          if (val > cfg.threshold) {
-            out.hasAbove = true;
-          } else {
-            out.hasAtOrBelow = true;
+        if (activeContext) {
+          recordMatches(subPctMatches);
+          if (subHasContext && subPctMatches.length === 0 && prevSub && !prevSub.nonPenalty && prevSub.matches.length > 0) {
+            recordMatches(prevSub.matches);
+          }
+          if (subHasContext) {
+            carryContext = true;
           }
         }
-        if (subHasContext) {
-          carryContext = true;
-        }
+        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || NON_PENALTY_RATE_RE.test(sub) };
       }
     }
     return out;
