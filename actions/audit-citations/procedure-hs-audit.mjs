@@ -459,11 +459,17 @@ function stripTrailingPunctuation(raw) {
 function upsertFoundItem(map, key, createItem, matchedText, line) {
   const existing = map.get(key);
   if (!existing) {
-    map.set(key, createItem());
+    const created = createItem();
+    Object.defineProperty(created, "_lineSet", {
+      value: new Set(created.lines),
+      enumerable: false,
+    });
+    map.set(key, created);
     return;
   }
   existing.occurrences.push({ matchedText, line });
-  if (!existing.lines.includes(line)) {
+  if (!existing._lineSet.has(line)) {
+    existing._lineSet.add(line);
     existing.lines.push(line);
   }
 }
@@ -483,7 +489,7 @@ const EDITION_CONTEXT_RE = /(?:danh\s+mục|phiên\s+bản|edition|version|nomen
 const DIGIT_COUNT_SUFFIX_RE =
   /^(?:[^\S\r\n]+|-)(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
 const DIGIT_COUNT_LIST_SUFFIX_RE =
-  /^(?:(?:[^\S\r\n]*[,/][^\S\r\n]*|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[2468])+[^\S\r\n]+(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
+  /^(?:(?:[^\S\r\n]*[,/][^\S\r\n]*(?:(?:và|hoặc|and|or)[^\S\r\n]+)?|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[2468])+[^\S\r\n]+(?:(?:chữ[^\S\r\n]+)?số|digits?)(?![\p{L}\p{N}_])/iu;
 const DIGIT_COUNT_TOKEN_RE =
   /^\d+(?:\/\d+)*-(?:digits?|(?:chữ-?)?số)$/iu;
 const LEGAL_DOC_NUMBER_RE = /^\d+\/(?:19|20)\d{2}\//;
@@ -517,7 +523,12 @@ export function findProcedureCitations(text) {
   let match;
   while ((match = urlTokenRe.exec(text)) !== null) {
     const start = match.index;
-    const rawUrl = stripTrailingPunctuation(match[0]).replace(/\?+$/, "");
+    let rawUrl = stripTrailingPunctuation(match[0]);
+    let trimEnd = rawUrl.length;
+    while (trimEnd > 0 && rawUrl.charCodeAt(trimEnd - 1) === 63) {
+      trimEnd -= 1;
+    }
+    rawUrl = trimEnd === rawUrl.length ? rawUrl : rawUrl.slice(0, trimEnd);
     if (!rawUrl) continue;
     const authority = extractAuthorityPortion(rawUrl);
     if (!authority.includes("dichvucong.gov.vn")) {
