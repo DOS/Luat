@@ -1,6 +1,6 @@
 /**
  * Zero-dependency, runtime-agnostic Obsidian Community Plugin controller
- * (`manifest.json` -> `0.44.0`, `main.js` entrypoint).
+ * (`manifest.json` -> `0.45.0`, `main.js` entrypoint).
  *
  * Zero `node:*` imports — compatible with Obsidian Desktop and Obsidian Mobile
  * (`isDesktopOnly: false`) using strictly safe Markdown APIs (zero raw HTML injection).

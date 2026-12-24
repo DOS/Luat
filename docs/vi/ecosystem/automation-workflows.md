@@ -17,6 +17,8 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 | **Microsoft Power Automate & M365 Copilot** | [`examples/power-automate-copilot/`](https://github.com/DOS/Luat/tree/main/examples/power-automate-copilot) | Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`), luồng duyệt hợp đồng SharePoint fail-closed và M365 Copilot Declarative Agent (10 thao tác chỉ đọc khớp schema `docs/openapi-v1.yaml`) |
 | **Airtable Legal Register** | [`examples/airtable-legal-register/`](https://github.com/DOS/Luat/tree/main/examples/airtable-legal-register) | CLI Node.js 20+ & Airtable Scripting Extension đồng bộ văn bản, TTHC DVCQG và mã HS/FTA vào Airtable kèm chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
 | **Lark Base / Feishu Bitable Legal Register** | [`examples/lark-base-legal-sync/`](https://github.com/DOS/Luat/tree/main/examples/lark-base-legal-sync) | CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA vào Lark Base / Feishu Bitable với xác thực `tenant_access_token`, chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
+| **Confluence Cloud Legal Knowledge Base** | [`examples/confluence-legal-sync/`](https://github.com/DOS/Luat/tree/main/examples/confluence-legal-sync) | CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA thành trang XHTML storage-format trên Confluence Cloud (REST v2) kèm chống trùng khóa chuẩn hóa, cảnh báo độ trễ căn cứ pháp lý và `--offline` |
+| **Jira Cloud & Linear Legal Watch Sync** | [`examples/jira-linear-legal-sync/`](https://github.com/DOS/Luat/tree/main/examples/jira-linear-legal-sync) | Máy chủ webhook & CLI batch Node.js 20+ xác minh `HMAC-SHA256` Legal Watch (cửa sổ ±300s, chống phát lại `delivery_id`, rào chắn SSRF/bí mật) và tự động tạo/cập nhật issue tuân thủ chống trùng trên Jira Cloud (REST v3) & Linear (GraphQL) |
 
 ---
 
@@ -58,15 +60,15 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.44.0
+      - uses: actions/checkout@v7
+      - uses: DOS/Luat/actions/audit-citations@v0.45.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}
           require-live: "true"
 ```
 
-> **Kiểm tra sớm ngay trên máy trước khi push:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`. Để tự động phát tin phát hành đa kênh qua DOS Claw sau mỗi bản release, xem `scripts/announce-dosclaw-release.mjs` (`ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) tại [Hướng dẫn Phát hành Đa Registry §3.9](../PUBLISHING.md#39-tự-động-công-bố-phát-hành-qua-dos-claw-opt-in).
+> **Kiểm tra sớm ngay trên máy & trên GitLab CI / Bitbucket Pipelines:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`, hoặc dùng bộ mẫu CI/CD tái sử dụng cho **GitLab CI** ([`workflows/gitlab-ci/`](https://github.com/DOS/Luat/tree/main/workflows/gitlab-ci)) và **Bitbucket Pipelines** ([`workflows/bitbucket-pipelines/`](https://github.com/DOS/Luat/tree/main/workflows/bitbucket-pipelines), xuất JSON Bitbucket Code Insights). Để tự động phát tin phát hành đa kênh qua DOS Claw sau mỗi bản release, xem `scripts/announce-dosclaw-release.mjs` (`ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) tại [Hướng dẫn Phát hành Đa Registry §3.9](../PUBLISHING.md#39-tự-động-công-bố-phát-hành-qua-dos-claw-opt-in).
 
 ---
 

@@ -1,8 +1,8 @@
-# Mẫu Tự động hóa Pháp lý & Không cần Code (`n8n`, `Make.com`, `Zapier`, `GitHub Actions`, `Dify` & `Flowise`)
+# Mẫu Tự động hóa Pháp lý & Không cần Code (`n8n`, `Make.com`, `Zapier`, `GitHub Actions`, `GitLab CI`, `Bitbucket Pipelines`, `Dify` & `Flowise`)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu quy trình **n8n** (JSON), kịch bản **Make.com** (`blueprint.json`), mẫu **Zapier** + Code by Zapier, workflow **GitHub Actions** tái sử dụng, trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL) và **Flowise** (Agentflow V2 + Custom Tools) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** và Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
+Bộ mẫu quy trình **n8n** (JSON), kịch bản **Make.com** (`blueprint.json`), mẫu **Zapier** + Code by Zapier, workflow CI/CD tái sử dụng cho **GitHub Actions**, **GitLab CI** & **Bitbucket Pipelines**, trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL) và **Flowise** (Agentflow V2 + Custom Tools) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** và Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
 
 ---
 
@@ -20,8 +20,10 @@ Bộ mẫu quy trình **n8n** (JSON), kịch bản **Make.com** (`blueprint.json
 | **Make.com** | [`make/invoice-vendor-risk-check.blueprint.json`](./make/invoice-vendor-risk-check.blueprint.json) | Blueprint Make.com kiểm soát thanh toán hóa đơn ERP: kiểm tra MST + ngày hóa đơn, gọi `POST /v1/law/risk/invoice-check` (`handleErrors: false`), và phân luồng PASS hay HOLD fail-closed kèm cảnh báo kế toán ([Hướng dẫn](./make/README.vi.md)). |
 | **Zapier** | [`zapier/legal-watch-precedents-zap.json`](./zapier/legal-watch-precedents-zap.json) + [`code-steps/verify-webhook-and-enrich.js`](./zapier/code-steps/verify-webhook-and-enrich.js) | Mẫu Zapier Catch Raw Hook + Code by Zapier xác thực HMAC-SHA256 + replay ±300s, bổ sung `POST /v1/law/compliance/impact` (tách VBHN) & `GET /v1/law/case-law` (lọc `anle.toaan.gov.vn`), gửi cảnh báo Slack/Email ([Hướng dẫn](./zapier/README.vi.md)). |
 | **Zapier** | [`zapier/invoice-vendor-risk-zap.json`](./zapier/invoice-vendor-risk-zap.json) + [`code-steps/check-invoice-vendor-risk.js`](./zapier/code-steps/check-invoice-vendor-risk.js) | Cổng kiểm tra rủi ro hóa đơn & MST trên Zapier (chỉ dùng POST JSON, xử lý `issued_before_notice`, fail-closed `HOLD` khi MST sai / rủi ro HIGH-CRITICAL / lỗi API) ([CLI Schema](./zapier/dos-law-zapier-cli-schema.json)). |
-| **GitHub Actions** | [`github-actions/weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) | Workflow CI định kỳ hằng tuần dùng [`DOS/Luat/actions/legal-watch-digest@v0.44.0`](../actions/legal-watch-digest/README.vi.md) để theo dõi hiệu lực văn bản, tác động pháp lý và Án lệ TANDTC, tự động mở/cập nhật GitHub Issue khi có thay đổi ([Hướng dẫn](./github-actions/README.vi.md)). |
-| **GitHub Actions** | [`github-actions/pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) | Cổng kiểm tra PR kết hợp [`DOS/Luat/actions/audit-citations@v0.44.0`](../actions/audit-citations/README.vi.md) và [`DOS/Luat/actions/vendor-risk-gate@v0.44.0`](../actions/vendor-risk-gate/README.vi.md) với quyền tối thiểu `contents: read` ([Hướng dẫn](./github-actions/README.vi.md)). |
+| **GitHub Actions** | [`github-actions/weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) | Workflow CI định kỳ hằng tuần dùng [`DOS/Luat/actions/legal-watch-digest@v0.45.0`](../actions/legal-watch-digest/README.vi.md) để theo dõi hiệu lực văn bản, tác động pháp lý và Án lệ TANDTC, tự động mở/cập nhật GitHub Issue khi có thay đổi ([Hướng dẫn](./github-actions/README.vi.md)). |
+| **GitHub Actions** | [`github-actions/pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) | Cổng kiểm tra PR kết hợp [`DOS/Luat/actions/audit-citations@v0.45.0`](../actions/audit-citations/README.vi.md) và [`DOS/Luat/actions/vendor-risk-gate@v0.45.0`](../actions/vendor-risk-gate/README.vi.md) với quyền tối thiểu `contents: read` ([Hướng dẫn](./github-actions/README.vi.md)). |
+| **GitLab CI** | [`gitlab-ci/legal-citation-audit.yml`](./gitlab-ci/legal-citation-audit.yml), [`vendor-risk-gate.yml`](./gitlab-ci/vendor-risk-gate.yml), [`legal-watch-digest.yml`](./gitlab-ci/legal-watch-digest.yml) | Bộ mẫu GitLab CI tái sử dụng + bộ chạy ESM Node.js 20+ không phụ thuộc ngoài (`node:22-alpine`, `@dos.ai/law@0.45.0`) cho kiểm toán trích dẫn/TTHC/HS, cổng rủi ro hóa đơn/MST fail-closed và tổng hợp Legal Watch định kỳ ([Hướng dẫn](./gitlab-ci/README.vi.md)). |
+| **Bitbucket Pipelines** | [`bitbucket-pipelines/bitbucket-pipelines.yml`](./bitbucket-pipelines/bitbucket-pipelines.yml) | Cổng tuân thủ Bitbucket Pipelines + bộ chạy ESM Node.js 20+ không phụ thuộc ngoài (`node:22-alpine`, `@dos.ai/law@0.45.0`) xuất báo cáo **Bitbucket Code Insights** JSON (`report` + `annotations`) cho trích dẫn, TTHC/HS và rủi ro nhà cung cấp ([Hướng dẫn](./bitbucket-pipelines/README.vi.md)). |
 | **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Tệp đặc tả **OpenAPI 3.0.3** rút gọn (10 thao tác chỉ đọc cốt lõi) tương thích chuẩn khi import làm Custom Tool trên Dify. |
 | **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Mẫu Chatflow Dify (`advanced-chat`) cho Trợ lý Pháp lý Việt Nam chống bịa đặt trích dẫn, tự động từ chối an toàn khi thiếu căn cứ ([Hướng dẫn](./dify/README.md)). |
 | **Flowise** | [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json) | Sơ đồ **Flowise Agentflow V2** (`Start` → precheck `/v1/law/search` → cổng `Condition` nhị phân → `Agent` kết nối Streamable HTTP MCP `https://api.dos.ai/mcp/law` hoặc `DirectReply` từ chối an toàn). |
@@ -80,6 +82,13 @@ Xem [`zapier/README.vi.md`](./zapier/README.vi.md) ([English](./zapier/README.md
 ## Hướng dẫn nhanh cho GitHub Actions
 
 Xem [`github-actions/README.vi.md`](./github-actions/README.vi.md) ([English](./github-actions/README.md)) để sao chép [`weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) hoặc [`pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) vào `.github/workflows/` và cấu hình `secrets.DOS_API_KEY`.
+
+---
+
+## Hướng dẫn nhanh cho GitLab CI & Bitbucket Pipelines
+
+- **GitLab CI:** Xem [`gitlab-ci/README.vi.md`](./gitlab-ci/README.vi.md) ([English](./gitlab-ci/README.md)) để nhúng `legal-citation-audit.yml`, `vendor-risk-gate.yml` hoặc `legal-watch-digest.yml` qua [`.gitlab-ci.example.yml`](./gitlab-ci/.gitlab-ci.example.yml) cùng biến CI/CD `DOS_API_KEY` đã bật ẩn (masked).
+- **Bitbucket Pipelines:** Xem [`bitbucket-pipelines/README.vi.md`](./bitbucket-pipelines/README.vi.md) ([English](./bitbucket-pipelines/README.md)) để dùng [`bitbucket-pipelines.yml`](./bitbucket-pipelines/bitbucket-pipelines.yml) cùng biến bí mật `DOS_API_KEY` và báo cáo JSON Bitbucket Code Insights.
 
 ---
 

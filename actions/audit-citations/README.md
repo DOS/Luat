@@ -37,11 +37,11 @@ jobs:
   audit-citations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Audit Vietnamese Legal Citations
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.44.0 # Pin to a release tag or commit SHA in production
+        uses: DOS/Luat/actions/audit-citations@v0.45.0 # Pin to a release tag or commit SHA in production
         with:
           paths: |
             docs/**/*.md
@@ -66,8 +66,8 @@ jobs:
 ### 2. Zero-Secret Offline Audit (Fork-Safe PR Check)
 
 ```yaml
-      - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.44.0 # Pin to a release tag or commit SHA in production
+      - uses: actions/checkout@v7
+      - uses: DOS/Luat/actions/audit-citations@v0.45.0 # Pin to a release tag or commit SHA in production
         with:
           paths: "README.md docs/*.md"
 ```

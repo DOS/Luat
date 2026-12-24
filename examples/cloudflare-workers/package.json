@@ -1,6 +1,6 @@
 {
   "name": "cloudflare-workers-dos-law",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "private": true,
   "description": "Zero-dependency Cloudflare Workers Edge BFF and Legal Watch webhook starter for https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",

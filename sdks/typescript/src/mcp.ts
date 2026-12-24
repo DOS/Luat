@@ -175,7 +175,7 @@ export class DosLawMcpClient {
     this.endpoint = options.endpoint ?? DEFAULT_MCP_URL;
     this.protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
     this.clientName = options.clientName ?? "@dos.ai/law";
-    this.clientVersion = options.clientVersion ?? "0.44.0";
+    this.clientVersion = options.clientVersion ?? "0.45.0";
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = maxRetries;
     this.retryBaseDelayMs = retryBaseDelayMs;

@@ -14,13 +14,13 @@ Cổng tài liệu tĩnh song ngữ tại **[https://dos.github.io/Luat/#interac
 - **Bộ mô phỏng Dry-Run ngoại tuyến xác định:** Chạy thử từng bước ngay trên trình duyệt với phản hồi `EvidencePack`, `Cache-Control: no-store`, `HMAC-SHA256` và nhãn `VBHN` thực tế — không tốn lượt gọi API thương mại và không bao giờ lộ bí mật.
 - **Liên kết mở nhanh 1-chạm:** Mở trực tiếp dự án **StackBlitz WebContainers**, không gian **CodeSandbox** hoặc kịch bản **Playwright** tương ứng ngay từ từng thẻ kịch bản.
 - **Hỗ trợ đầy đủ bàn phím & song ngữ VI/EN:** Điều hướng thẻ bằng phím (`ArrowLeft`/`ArrowRight`/`Home`/`End`), sao chép mã nguồn/kết quả chỉ bằng 1 bấm và chuyển đổi Tiếng Việt / English tức thì.
-- **Các công cụ kiểm tra ngoại tuyến đi kèm trên Cổng Tài liệu (`site/`):** Song song với `#interactive-walkthroughs`, Cổng Tài liệu còn tích hợp `#hs-fta-inspector` (máy tính thuế 21 biểu thuế FTA), `#tthc-inspector` (kiểm tra mã & URL DVCQG TTHC), `#contract-playbook-inspector` (Playbook Pháp chế & Kiểm tra Trích dẫn hợp đồng), **`#bitemporal-timeline-inspector` (Trình trực quan hóa Dòng thời gian Pháp lý Song thời)** cho phép kéo mốc `as_of_date` đối chiếu lịch sử sửa đổi/thay thế của Đăng ký doanh nghiệp (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`, Luật `90/2025/QH15`), Bảo vệ dữ liệu cá nhân (`13/2023/NĐ-CP` → `91/2025/QH15` + `356/2025/NĐ-CP`) và Thuế GTGT/Hóa đơn điện tử (`48/2024/QH15`, `70/2025/NĐ-CP`), và **`#api-usage-estimator` (Công cụ Lập kế hoạch Sử dụng 22-MCP Free vs Paid)** đồng bộ chính xác 17 công cụ Free / 5 công cụ Paid từ `mcp/tools.json`, không bịa bảng giá và sinh lệnh REST/MCP an toàn shell.
+- **Các công cụ kiểm tra ngoại tuyến đi kèm trên Cổng Tài liệu (`site/`):** Song song với `#interactive-walkthroughs`, Cổng Tài liệu còn tích hợp `#hs-fta-inspector` (máy tính thuế 21 biểu thuế FTA), `#tthc-inspector` (kiểm tra mã & URL DVCQG TTHC), `#contract-playbook-inspector` (Playbook Pháp chế & Kiểm tra Trích dẫn hợp đồng), **`#bitemporal-timeline-inspector` (Trình trực quan hóa Dòng thời gian Pháp lý Song thời)** cho phép kéo mốc `as_of_date` đối chiếu lịch sử sửa đổi/thay thế của Đăng ký doanh nghiệp (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`, Luật `90/2025/QH15`), Bảo vệ dữ liệu cá nhân (`13/2023/NĐ-CP` → `91/2025/QH15` + `356/2025/NĐ-CP`) và Thuế GTGT/Hóa đơn điện tử (`48/2024/QH15`, `70/2025/NĐ-CP`), **`#api-usage-estimator` (Công cụ Lập kế hoạch Sử dụng 22-MCP Free vs Paid)** đồng bộ chính xác 17 công cụ Free / 5 công cụ Paid từ `mcp/tools.json`, không bịa bảng giá và sinh lệnh REST/MCP an toàn shell, và **`#webhook-simulator` (Bộ mô phỏng Webhook Legal Watch)** ký & xác minh đủ 4 nhánh sự kiện `WebhookEvent` trực tiếp trên trình duyệt bằng Web Crypto (`crypto.subtle`) `HMAC-SHA256` kèm kiểm tra sai lệch thời gian/chống phát lại.
 
 ---
 
-## 2. 4 Mẫu Cloud Sandbox 1-Chạm (`examples/sandbox-templates/`, `v0.44.0`)
+## 2. 4 Mẫu Cloud Sandbox 1-Chạm (`examples/sandbox-templates/`, `v0.45.0`)
 
-Bốn mẫu Node.js 22+ ESM độc lập (`@dos.ai/law` `^0.44.0`, 0 thư viện runtime bên thứ ba, tự chuyển về chế độ loopback `--mock` khi chạy ngoại tuyến) sẵn sàng khởi chạy chỉ bằng 1 bấm:
+Bốn mẫu Node.js 22+ ESM độc lập (`@dos.ai/law` `^0.45.0`, 0 thư viện runtime bên thứ ba, tự chuyển về chế độ loopback `--mock` khi chạy ngoại tuyến) sẵn sàng khởi chạy chỉ bằng 1 bấm:
 
 | # | Mẫu Sandbox | Năng lực & Cơ chế bảo vệ nổi bật | StackBlitz | CodeSandbox |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ Cả bốn mẫu đều chặn cứng URL `http://` không phải loopback và U
 node examples/playwright-demos/src/walkthrough-runner.mjs --markdown
 node --test examples/playwright-demos/tests/playwright-demos.test.mjs
 
-# 2. Kiểm thử toàn vẹn liên kết chéo & chuẩn vệ sinh Wave v0.44.0
+# 2. Kiểm thử toàn vẹn liên kết chéo & chuẩn vệ sinh Wave v0.45.0
 node --test tests/walkthroughs-and-sandboxes.test.mjs
 
 # 3. Tùy chọn quay video .webm & trace Chromium cục bộ (tuyệt đối không commit node_modules/ hay test-results/)

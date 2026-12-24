@@ -1,6 +1,6 @@
 {
   "name": "dos-law-mcp-proxy-helm-terraform",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "private": true,
   "description": "Production-hardened Kubernetes Helm Chart & Terraform Module blueprint with zero-dependency Node.js static infra validator for deploying the self-hosted Enterprise MCP Gateway (https://api.dos.ai/mcp/law, MCP 2025-03-26, 22 tools) on GKE, EKS, or AKS.",
   "license": "Apache-2.0",

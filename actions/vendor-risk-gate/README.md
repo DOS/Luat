@@ -47,11 +47,11 @@ jobs:
   vendor-risk-gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check Vietnamese Vendor & Invoice Risk
         id: vendor_gate
-        uses: DOS/Luat/actions/vendor-risk-gate@v0.44.0
+        uses: DOS/Luat/actions/vendor-risk-gate@v0.45.0
         with:
           manifest-path: "vendors/approved-vendors.csv"
           fail-on-level: "high"
@@ -74,7 +74,7 @@ jobs:
 ### 2. Inline MST Tax Codes (Offline Fork-Safe Check)
 
 ```yaml
-      - uses: DOS/Luat/actions/vendor-risk-gate@v0.44.0
+      - uses: DOS/Luat/actions/vendor-risk-gate@v0.45.0
         with:
           tax-ids: |
             0100109106
