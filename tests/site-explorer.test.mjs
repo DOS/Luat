@@ -1577,7 +1577,31 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(
         smallLiquidated.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
         false,
-        "Compliant 5% liquidated damages must not trigger 8% penalty cap"
+        "Compliant 5% liquidated damages must not trigger 8% cap"
+      );
+
+      // Verify decimal percentages (12.5%, 8.5%, 7.5%), abbreviations (Art. 301), and mixed-clause over-cap
+      for (const overCapClause of [
+        "The penalty is 12.5% of the contract value.",
+        "12.5% liquidated damages apply upon breach.",
+        "Breach penalty is 8.5% of the breached obligation.",
+        "Penalty under Art. 301 is 12% of the obligation.",
+        "Late-delivery penalty shall not exceed 8%. Liquidated damages for termination are 20%.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(overCapClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          `Clause should trigger 8% penalty cap: ${overCapClause}`
+        );
+      }
+      const underCapDecimal = portal.evaluateContractPlaybook(
+        "The penalty is 7.5% of the breached obligation value.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        underCapDecimal.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "7.5% penalty must not trigger 8% cap"
       );
 
       // Verify NFD decomposed Vietnamese text is NFC-normalized before matching
@@ -1588,13 +1612,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
       );
 
-      // Verify canonical URI normalization for decrees (no year in slug) & Labor Code (bl)
+      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), and Nghị quyết (nq)
       const normCits = portal.extractContractCitations(
-        "Applies Decree 123/2020/NĐ-CP and Labor Code 45/2019/QH14.",
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, and Nghị quyết 43/2022/QH15.",
         "2026-12-24"
       );
       assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
       assert.equal(normCits.find((c) => c.docNumber === "45/2019/QH14")?.canonicalUri, "vn/bl/2019/45-2019-qh14");
+      assert.equal(normCits.find((c) => c.docNumber === "43/2022/QH15")?.canonicalUri, "vn/nq/2022/43-2022-qh15");
 
       // Verify ELI/AKN citation extraction & superseded detection for both doc numbers and ELI URIs (doc & article)
       const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");

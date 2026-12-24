@@ -3981,7 +3981,7 @@
     )
   );
 
-  function normalizeDocNumberToCanonicalUri(rawDocNumber) {
+  function normalizeDocNumberToCanonicalUri(rawDocNumber, hintDocType = null) {
     const clean = String(rawDocNumber || "").normalize("NFC").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
     if (KNOWN_STATUTE_URIS[clean]) {
       return { docNumber: clean, ...KNOWN_STATUTE_URIS[clean] };
@@ -3990,9 +3990,11 @@
     if (!m) return null;
     const [, num, year, suffix] = m;
     let docType = "khac";
-    if (/^QH\d+$/.test(suffix)) docType = "luat";
-    else if (/^UBTVQH\d+$/.test(suffix)) docType = "pl";
-    else if (suffix.startsWith("NĐ")) docType = "nd";
+    if (/^QH\d+$/.test(suffix)) {
+      docType = hintDocType === "nq" || hintDocType === "bl" ? hintDocType : "luat";
+    } else if (/^UBTVQH\d+$/.test(suffix)) {
+      docType = hintDocType === "nq" ? "nq" : "pl";
+    } else if (suffix.startsWith("NĐ")) docType = "nd";
     else if (suffix.startsWith("TTLT")) docType = "ttlt";
     else if (suffix.startsWith("TT")) docType = "tt";
     else if (suffix.startsWith("QĐ")) docType = "qd";
@@ -4015,7 +4017,14 @@
 
     const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
     for (const match of raw.matchAll(docNumRe)) {
-      const mapped = normalizeDocNumberToCanonicalUri(match[1]);
+      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 35), match.index || 0).toLowerCase();
+      let hintDocType = null;
+      if (/(?:nghị\s+quyết|resolution)\s*(?:số\s*|no\.?\s*)?$/i.test(prefixWindow)) {
+        hintDocType = "nq";
+      } else if (/(?:bộ\s+luật|\bcode)\s*(?:số\s*|no\.?\s*)?$/i.test(prefixWindow)) {
+        hintDocType = "bl";
+      }
+      const mapped = normalizeDocNumberToCanonicalUri(match[1], hintDocType);
       if (!mapped || seen.has(mapped.uri)) continue;
       seen.add(mapped.uri);
       const uriCheck = parseAndValidateCanonicalUri(mapped.uri);
@@ -4061,7 +4070,8 @@
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
-    const subClauses = lowerText.split(/[.;!?\n]+/);
+    const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
+    const subClauses = cleaned.split(/[;!?\n]+|\.(?!\d)/);
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
     for (const sub of subClauses) {
       const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
@@ -4104,7 +4114,10 @@
         }
       }
       if ((!phraseHit || suppressedByBoundPercent) && !numericHit) continue;
-      const suppressed = Array.isArray(m.unless_any_phrases) && m.unless_any_phrases.some((p) => lower.includes(p.toLowerCase()));
+      const suppressed =
+        !numericHit &&
+        Array.isArray(m.unless_any_phrases) &&
+        m.unless_any_phrases.some((p) => lower.includes(p.toLowerCase()));
       if (suppressed) continue;
       findings.push(rule);
     }
