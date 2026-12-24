@@ -20,6 +20,16 @@
         "runFunction": "onGmailHomepage",
         "enabled": true
       },
+      "openLinkUrlPrefixes": [
+        "https://luat.app/",
+        "https://dichvucong.gov.vn/",
+        "https://anle.toaan.gov.vn/",
+        "https://tracuunnt.gdt.gov.vn/",
+        "https://hoadondientu.gdt.gov.vn/",
+        "https://www.gdt.gov.vn/",
+        "https://dktructuyen.moj.gov.vn/",
+        "https://muasamcong.mpi.gov.vn/"
+      ],
       "universalActions": [
         {
           "label": "DOS.AI API & MCP Docs",

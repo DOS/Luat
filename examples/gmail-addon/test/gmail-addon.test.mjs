@@ -40,6 +40,7 @@ import {
   DECREE_168_EFFECTIVE_DATE,
   buildGmailCardModel,
   classifyCitationVerification,
+  classifyEffectivenessStatus,
   classifyProcedureDrift,
   classifyVendorRisk,
   createDosLawClient,
@@ -349,7 +350,7 @@ describe("Email Entity Extraction & ReDoS Input Caps", () => {
     ]);
   });
 
-  it("enforces ReDoS-safe linear execution and input/entity caps on 120,000-char pathological input", () => {
+  it("enforces ReDoS-safe linear execution and input/entity caps on 120,000-char pathological input and whitespace floods", () => {
     const adversarial =
       "MST: " + "a ".repeat(40000) + "vn/" + "a-".repeat(20000) + "01/2021/NĐ-CP ".repeat(50);
     const start = performance.now();
@@ -359,6 +360,15 @@ describe("Email Entity Extraction & ReDoS Input Caps", () => {
     assert.equal(res.truncated, true);
     assert.ok(res.stats.scannedChars <= 31502, "Scanned chars must stay bounded");
     assert.ok(elapsedMs < 250, `Expected linear-time extraction (<250ms), got ${elapsedMs.toFixed(1)}ms`);
+
+    // Regression test for P1 ReDoS: long whitespace runs after HS and MST labels must stay < 100ms
+    const hsFlood = "HS" + " ".repeat(20000) + "x";
+    const mstFlood = "MST" + " ".repeat(20000) + "x";
+    const floodStart = performance.now();
+    extractEmailEntities({ body: hsFlood });
+    extractEmailEntities({ body: mstFlood });
+    const floodMs = performance.now() - floodStart;
+    assert.ok(floodMs < 100, `Expected linear-time whitespace flood (<100ms), got ${floodMs.toFixed(1)}ms`);
 
     const manyMsts = Array.from({ length: 30 }, (_, i) => `MST: 01012345${String(i).padStart(2, "0")}`).join(" ");
     const capped = extractEmailEntities({ body: manyMsts }, { maxItems: 5 });
@@ -453,7 +463,12 @@ describe("Fail-Closed HOLD/WARN Classification & #545 Offline Parity", () => {
 
     const eff01 = afterReport.effectiveness_results.find((e) => e.uri === "vn/nd/2021/01-2021-nd-cp");
     assert.equal(eff01.decision, "HOLD");
-    assert.ok(eff01.replaced_by.includes("168/2025/NĐ-CP"));
+    assert.ok(eff01.replaced_by.includes("vn/nd/2025/168-2025-nd-cp"));
+    assert.ok(eff01.summary.includes("168/2025/NĐ-CP"));
+
+    // CardService model must render Open Primary Statute button from canonical `official_url`
+    const cardAfter = buildGmailCardModel(afterReport);
+    assert.ok(JSON.stringify(cardAfter).includes("https://luat.app/vn/nd/2021/01-2021-nd-cp"));
 
     const proc2002043 = afterReport.procedure_results.find((p) => p.procedure_code === "2.002043");
     assert.equal(proc2002043.decision, "HOLD");
@@ -491,6 +506,22 @@ describe("Fail-Closed HOLD/WARN Classification & #545 Offline Parity", () => {
     );
     assert.equal(isConsolidatedVbhn("vn/vbhn/2024/01-vbhn-btc"), true);
     assert.equal(classifyProcedureDrift({ procedure_code: "" }).decision, "HOLD");
+
+    // Fail-closed: unknown/malformed effectiveness_status MUST stay HOLD even for VBHN URIs
+    assert.equal(
+      classifyEffectivenessStatus(
+        { uri: "vn/vbhn/2024/01-vbhn-btc", effectiveness_status: "unknown", modifying_edges: [], warnings: [] },
+        { canonicalUri: "vn/vbhn/2024/01-vbhn-btc" }
+      ).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyEffectivenessStatus(
+        { uri: "vn/vbhn/2024/01-vbhn-btc", effectiveness_status: "effective", modifying_edges: [], warnings: [] },
+        { canonicalUri: "vn/vbhn/2024/01-vbhn-btc" }
+      ).decision,
+      "WARN"
+    );
   });
 });
 
@@ -617,7 +648,7 @@ describe("SSRF Guards, Strict HTTPS Allowlists, Deep Redaction & Loopback HTTP",
                 {
                   doc_number: "01/2021/NĐ-CP",
                   doc_type: "nd",
-                  source_url: "https://luat.app/vn/nd/2021/01-2021-nd-cp",
+                  official_url: "https://luat.app/vn/nd/2021/01-2021-nd-cp",
                 },
               ],
               warnings: ["Replaced by 168/2025/NĐ-CP effective 2025-07-01."],

@@ -177,9 +177,11 @@ function onGmailMessageOpen(e) {
     };
   } catch (err) {
     const keyInfo = getConfiguredApiKey_();
+    const extraSecrets = [accessToken];
+    if (keyInfo.key) extraSecrets.push(keyInfo.key);
     return buildErrorCard_(
       'Không thể đọc nội dung email: ' +
-        redactSecrets_(String(err && err.message ? err.message : err), keyInfo.key ? [keyInfo.key] : [])
+        redactSecrets_(String(err && err.message ? err.message : err), extraSecrets)
     );
   }
 
@@ -475,7 +477,7 @@ function extractEmailEntities_(email) {
   }
 
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST|M[ãa]\s+s[ốo]\s+thu[ếe]|Tax\s*(?:ID|Code|No\.?)|VAT\s*(?:ID|No\.?)|TIN)(?:\s+(?:bên\s+(?:bán|mua)|NCC|nhà\s+cung\s+cấp|DN|doanh\s+nghiệp))?\s*[:#-]?\s*(\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     addTax(m[1]);
@@ -570,7 +572,7 @@ function extractEmailEntities_(email) {
     addHs(m[1]);
   }
   const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa]\s+HS|HS\s*(?:code|tariff)?)\s*[:#-]?\s*(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
   while ((m = labeledHsRe.exec(combined)) !== null) {
     addHs(m[1]);
   }
@@ -701,7 +703,7 @@ function classifyCitationVerification_(payload, isVbhnHint, citedDocNumber, loca
   if (payload.citation_exists !== true) {
     label = 'NOT FOUND';
   } else if (payload.effective_on_date === false || verdict === 'expired' || verdict === 'contradicted') {
-    label = verdict === 'expired' ? 'EXPIRED' : 'NOT EFFECTIVE';
+    label = verdict === 'expired' ? 'EXPIRED' : verdict === 'contradicted' ? 'CONTRADICTED' : 'NOT EFFECTIVE';
   } else if (confidence === 'insufficient_evidence') {
     label = 'INSUFFICIENT EVIDENCE';
   } else if (verdict === 'supported' && payload.effective_on_date === true) {
@@ -737,23 +739,75 @@ function classifyCitationVerification_(payload, isVbhnHint, citedDocNumber, loca
 }
 
 function classifyEffectivenessStatus_(payload, uri, locale) {
-  const status = payload && payload.effectiveness_status ? String(payload.effectiveness_status).toLowerCase() : 'unknown';
-  const isVbhn = isConsolidatedVbhn_(uri) || isConsolidatedVbhn_(payload && payload.doc_number ? payload.doc_number : '');
-  if (status === 'expired' || status === 'repealed') {
-    return { decision: 'HOLD', badge: 'HOLD', effectiveness_status: status, summary: String((payload && payload.summary) || '') };
+  if (!payload || typeof payload !== 'object') {
+    return {
+      decision: 'HOLD',
+      badge: 'HOLD',
+      effectiveness_status: 'unknown',
+      replaced_by: '',
+      summary: 'Invalid effectiveness response — fail-closed HOLD.',
+    };
   }
-  if (status === 'amended' || status === 'not_yet_effective' || isVbhn) {
+  const status = payload.effectiveness_status ? String(payload.effectiveness_status).toLowerCase() : 'unknown';
+  const resolvedUri = String(payload.uri || uri || '');
+  const isVbhn =
+    isConsolidatedVbhn_(resolvedUri) ||
+    isConsolidatedVbhn_(uri) ||
+    isConsolidatedVbhn_(payload.doc_number ? payload.doc_number : '');
+
+  const edges = Array.isArray(payload.modifying_edges)
+    ? payload.modifying_edges
+    : Array.isArray(payload.modifying_documents)
+      ? payload.modifying_documents
+      : [];
+  const replacedBy = edges
+    .map(function (e) {
+      const ref = String((e && (e.source_node_uri || e.doc_number || e.target_uri || e.source_uri)) || '');
+      const rel = e && e.relation_type ? e.relation_type + ': ' : '';
+      const effFrom = e && e.effective_from ? ' (' + e.effective_from + ')' : '';
+      return ref ? rel + ref + effFrom : '';
+    })
+    .filter(Boolean)
+    .join(', ');
+
+  const warnings = Array.isArray(payload.warnings) ? payload.warnings.map(String).filter(Boolean) : [];
+  const summary =
+    typeof payload.summary === 'string' && payload.summary.trim()
+      ? payload.summary.trim()
+      : warnings.join(' | ');
+
+  if (status === 'expired' || status === 'repealed') {
+    return { decision: 'HOLD', badge: 'HOLD', effectiveness_status: status, replaced_by: replacedBy, summary: summary };
+  }
+  if (status === 'amended' || status === 'not_yet_effective') {
     return {
       decision: 'WARN',
       badge: 'WARN',
       effectiveness_status: status,
-      summary: isVbhn ? VBHN_WARNING_TEXT[locale] : String((payload && payload.summary) || ''),
+      replaced_by: replacedBy,
+      summary: summary,
     };
   }
   if (status === 'effective') {
-    return { decision: 'ALLOW', badge: 'EFFECTIVE', effectiveness_status: status, summary: String((payload && payload.summary) || '') };
+    if (isVbhn) {
+      return {
+        decision: 'WARN',
+        badge: 'WARN',
+        effectiveness_status: status,
+        replaced_by: replacedBy,
+        summary: summary || VBHN_WARNING_TEXT[locale],
+      };
+    }
+    return { decision: 'ALLOW', badge: 'EFFECTIVE', effectiveness_status: status, replaced_by: replacedBy, summary: summary };
   }
-  return { decision: 'HOLD', badge: 'HOLD', effectiveness_status: status, summary: '' };
+  // Unrecognized / malformed status MUST remain fail-closed HOLD even for VBHN URIs
+  return {
+    decision: 'HOLD',
+    badge: 'HOLD',
+    effectiveness_status: status,
+    replaced_by: replacedBy,
+    summary: summary || 'Unrecognized effectiveness_status — fail-closed HOLD.',
+  };
 }
 
 function classifyProcedureDrift_(payload) {
@@ -782,6 +836,13 @@ function classifyProcedureDrift_(payload) {
       };
     });
   const hasDrift = Boolean(payload.has_drift_alert) || drifted.length > 0;
+  const totalBases = Number(payload.legal_basis_count) || bases.length;
+  const linkedBases =
+    Number(payload.linked_legal_basis_count) ||
+    bases.filter(function (lb) {
+      return lb && lb.doc_uri;
+    }).length;
+  const unlinkedBasisCount = Math.max(0, totalBases - linkedBases);
   const severe = drifted.some(function (b) {
     return b.drift_severity === 'expired' || b.drift_severity === 'partially_repealed';
   });
@@ -790,7 +851,7 @@ function classifyProcedureDrift_(payload) {
   if (severe || (hasDrift && drifted.length === 0)) {
     decision = 'HOLD';
     badge = 'HOLD';
-  } else if (hasDrift) {
+  } else if (hasDrift || unlinkedBasisCount > 0) {
     decision = 'WARN';
     badge = 'WARN';
   }
@@ -903,13 +964,27 @@ function buildGmailCardModel_(inspection, options) {
         topLabel: sText('[' + c.badge + '] ' + c.citedDocNumber + (c.citedArticle ? ' (' + c.citedArticle + ')' : '')),
         text: sText(c.ok ? c.label + (note ? ' — ' + note : '') : c.error),
       });
+      const primaryEv = c.operative_evidence && c.operative_evidence[0];
+      const primaryUrl = sanitizeAllowedExternalUrl_(
+        (primaryEv && (primaryEv.official_url || primaryEv.source_url)) || '',
+        true
+      );
+      if (primaryUrl) {
+        w.push({ type: 'button', text: sText('Xem văn bản gốc'), openLink: primaryUrl });
+      }
     }
     for (let i = 0; i < inspection.effectiveness_results.length; i += 1) {
       const e = inspection.effectiveness_results[i];
       w.push({
         type: 'decoratedText',
         topLabel: sText('[' + e.badge + '] ' + e.uri),
-        text: sText(e.ok ? e.effectiveness_status + (e.summary ? ' — ' + e.summary : '') : e.error),
+        text: sText(
+          e.ok
+            ? e.effectiveness_status +
+                (e.replaced_by ? ' -> ' + e.replaced_by : '') +
+                (e.summary ? ' — ' + e.summary : '')
+            : e.error
+        ),
       });
     }
     sections.push({ header: sText('Xác minh Trích dẫn Luật & VBHN'), widgets: w });
@@ -1194,7 +1269,7 @@ function redactSecrets_(text, extraSecrets) {
       }
     )
     .replace(
-      /"(DOS_API_KEY|dos_api_key|api_key|apiKey|authorization|x-api-key|secret|access_token|token|password)"\s*:\s*"[^"]*"/gi,
+      /"(DOS_API_KEY|dos_api_key|api_key|apiKey|authorization|x-api-key|secret|client_secret|webhook_secret|access_token|refresh_token|token|password)"\s*:\s*"[^"]*"/gi,
       function (_m, k) {
         return '"' + k + '":"[REDACTED]"';
       }

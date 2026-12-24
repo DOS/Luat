@@ -159,9 +159,9 @@ export function extractEmailEntities(email, options = {}) {
     taxCodes.push(norm.value);
   };
 
-  // 1a. Labeled MST (10-digit or 13-digit), strictly bounded linear-time pattern
+  // 1a. Labeled MST (10-digit or 13-digit), strictly bounded linear-time pattern (no adjacent unbounded \s*)
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST|M[ãa]\s+s[ốo]\s+thu[ếe]|Tax\s*(?:ID|Code|No\.?)|VAT\s*(?:ID|No\.?)|TIN)(?:\s+(?:bên\s+(?:bán|mua)|NCC|nhà\s+cung\s+cấp|DN|doanh\s+nghiệp))?\s*[:#-]?\s*(\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     pushTaxCode(m[1]);
@@ -278,8 +278,9 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   // 5b. Labeled 4/6/8-digit HS codes (`HS: 85171300`, `HS code 8517.13.00`, `Mã HS: 09012110`)
+  // Bounded whitespace quantifiers eliminate cubic O(n^3) ReDoS backtracking on long whitespace runs.
   const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa]\s+HS|HS\s*(?:code|tariff)?)\s*[:#-]?\s*(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
   while ((m = labeledHsRe.exec(combined)) !== null) {
     pushHs(m[1]);
   }
@@ -593,12 +594,36 @@ export function classifyEffectivenessStatus(payload, options = {}) {
   }
 
   const effStatus = String(payload.effectiveness_status || "unknown").toLowerCase();
-  const isVbhn = isConsolidatedVbhn(canonicalUri) || isConsolidatedVbhn(payload.doc_number || "");
-  const mods = Array.isArray(payload.modifying_documents) ? payload.modifying_documents : [];
-  const replacedBy = mods
-    .map((m) => String(m?.doc_number || m?.target_uri || m?.source_uri || ""))
+  const resolvedUri = String(payload.uri || canonicalUri || "");
+  const isVbhn =
+    isConsolidatedVbhn(resolvedUri) ||
+    isConsolidatedVbhn(canonicalUri) ||
+    isConsolidatedVbhn(payload.doc_number || "");
+
+  // Canonical OpenAPI v1 `CheckEffectivenessResponse` uses `modifying_edges` (`source_node_uri`,
+  // `relation_type`, `effective_from`) and `warnings`; fall back to `modifying_documents` if present.
+  const edges = Array.isArray(payload.modifying_edges)
+    ? payload.modifying_edges
+    : Array.isArray(payload.modifying_documents)
+      ? payload.modifying_documents
+      : [];
+  const replacedBy = edges
+    .map((e) => {
+      const ref = String(e?.source_node_uri || e?.doc_number || e?.target_uri || e?.source_uri || "");
+      const rel = e?.relation_type ? `${e.relation_type}: ` : "";
+      const effFrom = e?.effective_from ? ` (${e.effective_from})` : "";
+      return ref ? `${rel}${ref}${effFrom}` : "";
+    })
     .filter(Boolean)
     .join(", ");
+
+  const warnings = Array.isArray(payload.warnings)
+    ? payload.warnings.map((w) => String(w)).filter(Boolean)
+    : [];
+  const summary =
+    typeof payload.summary === "string" && payload.summary.trim()
+      ? payload.summary.trim()
+      : warnings.join(" | ");
 
   if (effStatus === "expired" || effStatus === "repealed") {
     return {
@@ -609,10 +634,12 @@ export function classifyEffectivenessStatus(payload, options = {}) {
       is_vbhn: isVbhn,
       vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
       replaced_by: replacedBy,
-      summary: String(payload.summary || ""),
+      modifying_edges: edges,
+      warnings,
+      summary,
     };
   }
-  if (effStatus === "amended" || effStatus === "not_yet_effective" || isVbhn) {
+  if (effStatus === "amended" || effStatus === "not_yet_effective") {
     return {
       decision: "WARN",
       badge: "WARN",
@@ -621,10 +648,26 @@ export function classifyEffectivenessStatus(payload, options = {}) {
       is_vbhn: isVbhn,
       vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
       replaced_by: replacedBy,
-      summary: String(payload.summary || ""),
+      modifying_edges: edges,
+      warnings,
+      summary,
     };
   }
   if (effStatus === "effective") {
+    if (isVbhn) {
+      return {
+        decision: "WARN",
+        badge: "WARN",
+        severity: "warn",
+        effectiveness_status: effStatus,
+        is_vbhn: true,
+        vbhn_warning: VBHN_WARNING_TEXT[locale],
+        replaced_by: replacedBy,
+        modifying_edges: edges,
+        warnings,
+        summary: summary || VBHN_WARNING_TEXT[locale],
+      };
+    }
     return {
       decision: "ALLOW",
       badge: "EFFECTIVE",
@@ -633,9 +676,12 @@ export function classifyEffectivenessStatus(payload, options = {}) {
       is_vbhn: false,
       vbhn_warning: "",
       replaced_by: replacedBy,
-      summary: String(payload.summary || ""),
+      modifying_edges: edges,
+      warnings,
+      summary,
     };
   }
+  // Unrecognized / malformed status MUST remain fail-closed HOLD even for VBHN URIs
   return {
     decision: "HOLD",
     badge: "HOLD",
@@ -644,7 +690,9 @@ export function classifyEffectivenessStatus(payload, options = {}) {
     is_vbhn: isVbhn,
     vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
     replaced_by: replacedBy,
-    summary: String(payload.summary || ""),
+    modifying_edges: edges,
+    warnings,
+    summary: summary || "Unrecognized effectiveness_status — fail-closed HOLD.",
   };
 }
 
@@ -971,7 +1019,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           effective_on_date: !isExpired,
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "verified_citation",
+            answer_mode: "knowledge",
             confidence: "high",
             evidence: [
               {
@@ -980,9 +1028,9 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 node_uri: "vn/nd/2021/01-2021-nd-cp",
                 title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
                 effective_date: "2021-01-04",
-                status: isExpired ? "expired" : "effective",
+                effectiveness_at_date: isExpired ? "expired" : "effective",
                 replaced_by: "168/2025/NĐ-CP",
-                source_url: "https://luat.app/vn/nd/2021/01-2021-nd-cp",
+                official_url: "https://luat.app/vn/nd/2021/01-2021-nd-cp",
               },
             ],
             wiki_context: [],
@@ -1007,7 +1055,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           effective_on_date: isEffective,
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "verified_citation",
+            answer_mode: "knowledge",
             confidence: "high",
             evidence: [
               {
@@ -1016,8 +1064,8 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 node_uri: "vn/nd/2025/168-2025-nd-cp",
                 title: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp",
                 effective_date: DECREE_168_EFFECTIVE_DATE,
-                status: isEffective ? "effective" : "not_yet_effective",
-                source_url: "https://luat.app/vn/nd/2025/168-2025-nd-cp",
+                effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+                official_url: "https://luat.app/vn/nd/2025/168-2025-nd-cp",
               },
             ],
             wiki_context: [],
@@ -1037,7 +1085,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           effective_on_date: true,
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "verified_citation",
+            answer_mode: "knowledge",
             confidence: "medium",
             evidence: [
               {
@@ -1045,14 +1093,14 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 doc_type: "vbhn",
                 node_uri: "vn/vbhn/2024/01-vbhn-btc",
                 title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo)`,
-                source_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
+                official_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
               },
               {
                 doc_number: "123/2020/NĐ-CP",
                 doc_type: "nd",
                 node_uri: "vn/nd/2020/123-2020-nd-cp",
                 title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ (văn bản gốc)",
-                source_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
+                official_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
               },
             ],
             wiki_context: [],
@@ -1072,7 +1120,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           effective_on_date: true,
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "verified_citation",
+            answer_mode: "knowledge",
             confidence: "high",
             evidence: [
               {
@@ -1082,7 +1130,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 title: upper.startsWith("70/")
                   ? "Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ"
                   : "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
-                source_url: upper.startsWith("70/")
+                official_url: upper.startsWith("70/")
                   ? "https://luat.app/vn/nd/2025/70-2025-nd-cp"
                   : "https://luat.app/vn/nd/2020/123-2020-nd-cp",
               },
@@ -1113,7 +1161,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
     };
   }
 
-  // POST /effectiveness
+  // POST /effectiveness (canonical OpenAPI v1 CheckEffectivenessResponse)
   if (upperMethod === "POST" && path === "/effectiveness") {
     const uri = String(body?.doc_uri_or_node_uri || "").trim().toLowerCase();
     const asOf = isValidIsoDate(body?.as_of_date) ? body.as_of_date : effectiveDate;
@@ -1123,16 +1171,23 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
         ok: true,
         status: 200,
         data: {
-          doc_uri: uri,
-          doc_number: "01/2021/NĐ-CP",
+          uri,
           as_of_date: asOf,
           effectiveness_status: expired ? "expired" : "effective",
-          modifying_documents: expired
-            ? [{ doc_number: "168/2025/NĐ-CP", target_uri: "vn/nd/2025/168-2025-nd-cp", relation: "replaces", effective_date: DECREE_168_EFFECTIVE_DATE }]
+          valid_range: ["2021-01-04", DECREE_168_EFFECTIVE_DATE],
+          modifying_edges: expired
+            ? [
+                {
+                  edge_id: "01950000-0000-7000-8000-000000000545",
+                  relation_type: "replaced_by",
+                  source_node_uri: "vn/nd/2025/168-2025-nd-cp",
+                  effective_from: DECREE_168_EFFECTIVE_DATE,
+                },
+              ]
             : [],
-          summary: expired
-            ? "Nghị định 01/2021/NĐ-CP hết hiệu lực từ 2025-07-01 (thay thế bởi 168/2025/NĐ-CP)."
-            : "Nghị định 01/2021/NĐ-CP còn hiệu lực tại ngày tra cứu.",
+          warnings: expired
+            ? ["Nghị định 01/2021/NĐ-CP hết hiệu lực từ 2025-07-01 (thay thế bởi Nghị định 168/2025/NĐ-CP)."]
+            : [],
         },
       };
     }
@@ -1142,14 +1197,14 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
         ok: true,
         status: 200,
         data: {
-          doc_uri: uri,
-          doc_number: "168/2025/NĐ-CP",
+          uri,
           as_of_date: asOf,
           effectiveness_status: isEff ? "effective" : "not_yet_effective",
-          modifying_documents: [],
-          summary: isEff
-            ? "Nghị định 168/2025/NĐ-CP đang có hiệu lực từ 2025-07-01."
-            : "Nghị định 168/2025/NĐ-CP chưa có hiệu lực (hiệu lực từ 2025-07-01).",
+          valid_range: [DECREE_168_EFFECTIVE_DATE, null],
+          modifying_edges: [],
+          warnings: isEff
+            ? []
+            : ["Nghị định 168/2025/NĐ-CP chưa có hiệu lực (hiệu lực từ 2025-07-01)."],
         },
       };
     }
@@ -1157,12 +1212,12 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       ok: true,
       status: 200,
       data: {
-        doc_uri: uri,
-        doc_number: uri,
+        uri,
         as_of_date: asOf,
-        effectiveness_status: isConsolidatedVbhn(uri) ? "effective" : "effective",
-        modifying_documents: [],
-        summary: "Offline fixture effectiveness status.",
+        effectiveness_status: "effective",
+        valid_range: ["2020-01-01", null],
+        modifying_edges: [],
+        warnings: [],
       },
     };
   }
@@ -1492,12 +1547,16 @@ export function createDosLawClient(config = {}) {
       errObj.message ? String(errObj.message) : rawText.slice(0, 300),
       secretList
     );
-    const respReqId =
-      errObj.request_id ||
-      (response.headers && typeof response.headers.get === "function"
-        ? response.headers.get("x-request-id")
-        : null) ||
-      reqId;
+    const respReqId = redactSecrets(
+      String(
+        errObj.request_id ||
+          (response.headers && typeof response.headers.get === "function"
+            ? response.headers.get("x-request-id")
+            : null) ||
+          reqId
+      ),
+      secretList
+    );
 
     return {
       ok: false,
@@ -1960,9 +2019,10 @@ export function buildGmailCardModel(inspection, options = {}) {
           secrets
         ),
       });
-      const primaryUrl = sanitizeAllowedExternalUrl(c.operative_evidence?.[0]?.source_url, {
-        allowGovVn: true,
-      });
+      const primaryUrl = sanitizeAllowedExternalUrl(
+        c.operative_evidence?.[0]?.official_url || c.operative_evidence?.[0]?.source_url,
+        { allowGovVn: true }
+      );
       if (primaryUrl) {
         widgets.push({
           type: "button",
