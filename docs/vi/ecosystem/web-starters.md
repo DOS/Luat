@@ -6,15 +6,15 @@ Toàn bộ 5 bộ khởi tạo trong [`examples/` trên GitHub](https://github.c
 
 ---
 
-## 1. Bảng tổng hợp 5 Framework (`v0.41.0`)
+## 1. Bảng tổng hợp 5 Framework (`v0.42.0`)
 
 | Framework | Mã nguồn | SDK chính thức | Tệp Adapter dán trực tiếp (`adapters/*.example`) | Lệnh kiểm thử ngoại tuyến |
 |---|---|---|---|---|
-| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.41.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
-| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.41.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
-| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.41.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
-| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.41.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
-| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.41.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
+| **Next.js App Router** | [`examples/nextjs-app`](https://github.com/DOS/Luat/tree/main/examples/nextjs-app) | `@dos.ai/law` (`^0.42.0`) | `adapters/app/api/law/[...path]/route.ts.example`, `adapters/app/page.tsx.example`, `adapters/next.config.ts.example` | `npm --prefix examples/nextjs-app test` |
+| **Nuxt 3 / 4 (Nitro)** | [`examples/nuxt-app`](https://github.com/DOS/Luat/tree/main/examples/nuxt-app) | `@dos.ai/law` (`^0.42.0`) | `adapters/server/api/law/[...path].ts.example`, `adapters/pages/index.vue.example`, `adapters/nuxt.config.ts.example` | `npm --prefix examples/nuxt-app test` |
+| **SvelteKit 2** | [`examples/sveltekit-app`](https://github.com/DOS/Luat/tree/main/examples/sveltekit-app) | `@dos.ai/law` (`^0.42.0`) | `adapters/src/routes/api/law/[...path]/+server.ts.example`, `adapters/src/routes/+page.server.ts.example`, `adapters/src/routes/+page.svelte.example`, `adapters/svelte.config.js.example` | `npm --prefix examples/sveltekit-app test` |
+| **FastAPI** | [`examples/fastapi-app`](https://github.com/DOS/Luat/tree/main/examples/fastapi-app) | `dos-law` (`>=0.42.0`) | `adapters/main.py.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v` |
+| **Django 5** | [`examples/django-app`](https://github.com/DOS/Luat/tree/main/examples/django-app) | `dos-law` (`>=0.42.0`) | `adapters/views.py.example`, `adapters/urls.py.example`, `adapters/settings_snippet.py.example`, `adapters/templates/law/index.html.example` | `PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v` |
 
 ---
 
@@ -59,7 +59,7 @@ DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/fastapi-app
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/django-app/preview_server.py
 ```
 
-Để đưa vào dự án Next.js, Nuxt, SvelteKit, FastAPI hoặc Django 5 hiện có, chỉ cần cài `@dos.ai/law` (`^0.41.0`) hoặc `dos-law` (`>=0.41.0`) rồi sao chép các tệp trong `adapters/*.example` theo hướng dẫn tại `README.vi.md` của từng bộ khởi tạo.
+Để đưa vào dự án Next.js, Nuxt, SvelteKit, FastAPI hoặc Django 5 hiện có, chỉ cần cài `@dos.ai/law` (`^0.42.0`) hoặc `dos-law` (`>=0.42.0`) rồi sao chép các tệp trong `adapters/*.example` theo hướng dẫn tại `README.vi.md` của từng bộ khởi tạo.
 
 ---
 

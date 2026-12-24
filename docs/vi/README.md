@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.41.0`)
+## Toàn cảnh Hệ sinh thái (`v0.42.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|

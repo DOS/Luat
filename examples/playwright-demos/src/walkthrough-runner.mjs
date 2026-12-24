@@ -521,8 +521,8 @@ export async function runWalkthroughScenarios(options = {}) {
             assert.ok(Array.isArray(data.legal_bases) && data.legal_bases.length >= 1);
             const drifted = data.legal_bases.filter((b) => b.drift_alert === true);
             assert.ok(drifted.length >= 1);
-            assert.equal(drifted[0].effectiveness_status, "amended");
-            assert.equal(drifted[0].drift_severity, "warning");
+            assert.equal(drifted[0].effectiveness_status, "expired");
+            assert.equal(drifted[0].drift_severity, "expired");
             assert.ok(typeof drifted[0].drift_message === "string" && drifted[0].drift_message.length > 0);
             assert.ok(typeof data.disclaimer?.en === "string" && /not legal/i.test(data.disclaimer.en));
             assert.ok(

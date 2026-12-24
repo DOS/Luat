@@ -28,7 +28,7 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 13. **Cherry Studio**
 
 ### C. Claude Code Plugin & Bộ quy tắc AI Coding Rules
-- **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp 3 lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`.
+- **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp các lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit` cùng 4 lệnh slash song ngữ `/dos-law:luat-check`, `/dos-law:luat-hs`, `/dos-law:luat-thutuc`, `/dos-law:luat-contract`.
 - **AI Coding Rule Packs (22 Công cụ MCP):** Bộ quy tắc chống bịa đặt điều luật kèm rào chắn HS/FTA, TTHC & VBHN cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
 - **Bộ cấu hình MCP cho AI Agent Frameworks:** 4 manifest 22 công cụ Streamable HTTP cho **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x** và **Vercel AI SDK v6+** tại [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **Danh bạ MCP công khai:** Đã đăng ký chuẩn tại **Official MCP Registry (`ai.dos/law`)** ([hướng dẫn](../mcp-registry.md)), cùng manifest cho **Glama**, **Smithery** và **PulseMCP** ([`connectors/directories/`](https://github.com/DOS/Luat/tree/main/connectors/directories)).

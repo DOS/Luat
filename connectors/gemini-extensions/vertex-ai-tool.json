@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "license": "Apache-2.0",
   "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools (17 Free / 5 Paid, 21 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "guardrails": {

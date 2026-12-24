@@ -738,7 +738,7 @@ def _start_offline_mock_server(
                                 "source_updated_at": "2026-01-10T00:00:00Z",
                                 "legal_basis_count": 1,
                                 "linked_legal_basis_count": 1,
-                                "has_drift_alert": False,
+                                "has_drift_alert": True,
                             }
                         ],
                         "pagination": {
@@ -789,7 +789,7 @@ def _start_offline_mock_server(
                         "source_updated_at": "2026-01-10T00:00:00Z",
                         "legal_basis_count": 1,
                         "linked_legal_basis_count": 1,
-                        "has_drift_alert": False,
+                        "has_drift_alert": True,
                         "executing_agencies_details": [{"code": "STC", "name": "Sở Tài chính"}],
                         "categories_details": [{"name": "Đăng ký doanh nghiệp"}],
                         "subject_types": [{"name": "Doanh nghiệp"}],
@@ -821,11 +821,11 @@ def _start_offline_mock_server(
                                 "ordinal": 0,
                                 "doc_uri": "vn/nd/2021/01-2021-nd-cp",
                                 "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
-                                "effectiveness_status": "effective",
+                                "effectiveness_status": "expired",
                                 "is_partially_repealed": False,
-                                "drift_alert": False,
-                                "drift_severity": None,
-                                "drift_message": None,
+                                "drift_alert": True,
+                                "drift_severity": "expired",
+                                "drift_message": "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
                             }
                         ],
                         "attachments": [],

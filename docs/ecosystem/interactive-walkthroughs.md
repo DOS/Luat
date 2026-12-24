@@ -17,9 +17,9 @@ The static bilingual Docs Portal at **[https://dos.github.io/Luat/#interactive-w
 
 ---
 
-## 2. One-Click Cloud Sandbox Templates (`examples/sandbox-templates/`, `v0.41.0`)
+## 2. One-Click Cloud Sandbox Templates (`examples/sandbox-templates/`, `v0.42.0`)
 
-Four self-contained Node.js 22+ ESM templates (`@dos.ai/law` `^0.41.0`, zero third-party runtime dependencies, offline `--mock` loopback fallback) ready for 1-click browser execution:
+Four self-contained Node.js 22+ ESM templates (`@dos.ai/law` `^0.42.0`, zero third-party runtime dependencies, offline `--mock` loopback fallback) ready for 1-click browser execution:
 
 | # | Template | Key Capabilities & Guardrails | StackBlitz | CodeSandbox |
 |---|---|---|---|---|
