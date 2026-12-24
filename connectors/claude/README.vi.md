@@ -35,24 +35,8 @@ Hoặc đặt [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-co
 
 ## 3. Claude Desktop
 
-Sao chép [`./claude-desktop-config.json`](./claude-desktop-config.json) (hoặc [`../../mcp/configs/claude-desktop.json`](../../mcp/configs/claude-desktop.json)) vào tệp cấu hình MCP của Claude Desktop và truyền `DOS_API_KEY` qua biến môi trường (không bao giờ ghi cứng khóa `dos_sk_...` thật):
-
-```json
-{
-  "mcpServers": {
-    "dos-law": {
-      "type": "http",
-      "url": "https://api.dos.ai/mcp/law",
-      "headers": {
-        "Authorization": "Bearer ${DOS_API_KEY}",
-        "MCP-Protocol-Version": "2025-03-26"
-      }
-    }
-  }
-}
-```
-
-> **Cầu nối `stdio` cục bộ (`claude_desktop_config.json`):** Nếu phiên bản Claude Desktop của bạn dùng cấu hình `stdio` trong `claude_desktop_config.json` (còn máy chủ Streamable HTTP từ xa được thêm qua **Settings → Connectors**), hãy nối tới `https://api.dos.ai/mcp/law` bằng `mcp-proxy` của `@dos.ai/law`:
+- **Khuyến nghị (Remote Streamable HTTP):** Thêm trực tiếp `https://api.dos.ai/mcp/law` tại **Claude Desktop → Settings → Connectors** (xác thực OAuth 2.1 qua `DOS.Me` hoặc Bearer `dos_sk_...`).
+- **Tệp cấu hình cục bộ `claude_desktop_config.json` (`stdio` proxy):** Vì tệp cấu hình cục bộ của Claude Desktop khởi chạy máy chủ `stdio` theo `command` và truyền nguyên văn giá trị trong `env` (không tự mở rộng `${VAR}`), hãy dùng cầu nối `mcp-proxy` của `@dos.ai/law` và chỉ thay `"dos_sk_your_key_here"` **trong tệp cấu hình cục bộ không commit lên Git**:
 
 ```json
 {
@@ -61,12 +45,14 @@ Sao chép [`./claude-desktop-config.json`](./claude-desktop-config.json) (hoặc
       "command": "npx",
       "args": ["-y", "--package", "@dos.ai/law", "dos-law-check", "mcp-proxy"],
       "env": {
-        "DOS_API_KEY": "${DOS_API_KEY}"
+        "DOS_API_KEY": "dos_sk_your_key_here"
       }
     }
   }
 }
 ```
+
+Với các MCP host hỗ trợ HTTP trực tiếp và tự mở rộng biến môi trường `${DOS_API_KEY}`, tệp [`./claude-desktop-config.json`](./claude-desktop-config.json) đồng bộ 1:1 với [`../../mcp/configs/claude-desktop.json`](../../mcp/configs/claude-desktop.json).
 
 ---
 

@@ -912,7 +912,6 @@
               },
               "as_of": {
                 "type": "string",
-                "format": "date",
                 "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
               },
               "limit": {
@@ -968,7 +967,6 @@
               },
               "as_of": {
                 "type": "string",
-                "format": "date",
                 "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
               }
             }
@@ -1046,7 +1044,6 @@
               },
               "as_of_date": {
                 "type": "string",
-                "format": "date",
                 "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
               }
             }

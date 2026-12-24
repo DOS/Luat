@@ -203,13 +203,32 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
     );
     assert.deepEqual(Object.keys(vertex.restOperationMap ?? {}), canonicalTools);
 
+    const ALLOWED_GEMINI_STRING_FORMATS = new Set(["enum", "date-time"]);
     for (const decl of decls) {
+      const canonicalTool = mcpToolMap.get(decl.name);
+      assert.ok(canonicalTool, `Unknown tool in vertex-ai-tool.json: ${decl.name}`);
+      assert.deepEqual(
+        Object.keys(decl.parameters?.properties ?? {}).sort(),
+        Object.keys(canonicalTool.inputSchema?.properties ?? {}).sort(),
+        `vertex-ai-tool.json ${decl.name} parameter keys must match mcp/tools.json`
+      );
+      assert.deepEqual(
+        [...(decl.parameters?.required ?? [])].sort(),
+        [...(canonicalTool.inputSchema?.required ?? [])].sort(),
+        `vertex-ai-tool.json ${decl.name} required parameters must match mcp/tools.json`
+      );
       for (const [propName, propSchema] of Object.entries(decl.parameters?.properties ?? {})) {
         assert.equal(
           Boolean(propSchema?.enum && propSchema?.type !== "string"),
           false,
           `Gemini Schema.enum is only allowed for STRING type: ${decl.name}.${propName} has type=${propSchema?.type}`
         );
+        if (propSchema?.type === "string" && propSchema?.format !== undefined) {
+          assert.ok(
+            ALLOWED_GEMINI_STRING_FORMATS.has(propSchema.format),
+            `Gemini Schema STRING format must be enum or date-time: ${decl.name}.${propName} has format=${propSchema.format}`
+          );
+        }
       }
     }
 

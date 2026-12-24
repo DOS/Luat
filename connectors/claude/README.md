@@ -35,24 +35,8 @@ Or drop [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.jso
 
 ## 3. Claude Desktop
 
-Copy [`./claude-desktop-config.json`](./claude-desktop-config.json) (or [`../../mcp/configs/claude-desktop.json`](../../mcp/configs/claude-desktop.json)) into your Claude Desktop MCP configuration and supply `DOS_API_KEY` via your environment (never hardcode real `dos_sk_...` keys):
-
-```json
-{
-  "mcpServers": {
-    "dos-law": {
-      "type": "http",
-      "url": "https://api.dos.ai/mcp/law",
-      "headers": {
-        "Authorization": "Bearer ${DOS_API_KEY}",
-        "MCP-Protocol-Version": "2025-03-26"
-      }
-    }
-  }
-}
-```
-
-> **Local `stdio` proxy (`claude_desktop_config.json`):** If your Claude Desktop build uses `stdio` entries in `claude_desktop_config.json` (while remote Streamable HTTP servers are added via **Settings → Connectors**), bridge to `https://api.dos.ai/mcp/law` using `@dos.ai/law`'s `mcp-proxy`:
+- **Recommended (Remote Streamable HTTP):** Add `https://api.dos.ai/mcp/law` directly in **Claude Desktop → Settings → Connectors** (OAuth 2.1 via `DOS.Me` or Bearer `dos_sk_...`).
+- **Local `claude_desktop_config.json` (`stdio` proxy):** Because Claude Desktop's local config launches `command`-based `stdio` servers and passes `env` values literally (without `${VAR}` expansion), bridge to `https://api.dos.ai/mcp/law` using `@dos.ai/law`'s `mcp-proxy` and replace `"dos_sk_your_key_here"` **only inside your local, uncommitted config file**:
 
 ```json
 {
@@ -61,12 +45,14 @@ Copy [`./claude-desktop-config.json`](./claude-desktop-config.json) (or [`../../
       "command": "npx",
       "args": ["-y", "--package", "@dos.ai/law", "dos-law-check", "mcp-proxy"],
       "env": {
-        "DOS_API_KEY": "${DOS_API_KEY}"
+        "DOS_API_KEY": "dos_sk_your_key_here"
       }
     }
   }
 }
 ```
+
+For HTTP-capable MCP hosts that support `${DOS_API_KEY}` environment expansion, [`./claude-desktop-config.json`](./claude-desktop-config.json) mirrors canonical [`../../mcp/configs/claude-desktop.json`](../../mcp/configs/claude-desktop.json).
 
 ---
 

@@ -111,7 +111,9 @@ const response = await ai.models.generateContent({
   config: { systemInstruction, tools },
 });
 
-// Dispatch returned functionCall via executeTool(call.name, call.args)
+// Require explicit user confirmation before dispatching the only write tool (`subscribe_changes`)
+// if (call.name === "subscribe_changes" && !userConfirmed) throw new Error("Confirmation required");
+// const result = await executeTool(call.name, call.args);
 ```
 
 **Python (`google-genai` + `dos-law`):**
@@ -120,16 +122,29 @@ const response = await ai.models.generateContent({
 import json
 import os
 from pathlib import Path
+from google import genai
+from google.genai import types
 from dos_law import DosLawClient, execute_law_tool
 
+ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
 vertex_pack = json.loads(
     Path("connectors/gemini-extensions/vertex-ai-tool.json").read_text(encoding="utf-8")
 )
-tools = vertex_pack["tools"]  # All 22 pre-sanitized canonical tools (17 Free + 5 Paid)
 
-# When Gemini returns a function_call(name, args):
-result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)
+response = ai.models.generate_content(
+    model="gemini-2.5-pro",
+    contents="Look up Vietnam HS code 09012110 EVFTA tariff rate as of 2026-01-01 and check DVCQG TTHC has_drift_alert.",
+    config=types.GenerateContentConfig(
+        system_instruction=vertex_pack["systemInstruction"],
+        tools=vertex_pack["tools"],  # All 22 pre-sanitized canonical tools (17 Free + 5 Paid)
+    ),
+)
+
+# Require explicit user confirmation before dispatching the only write tool (`subscribe_changes`):
+# if call.name == "subscribe_changes" and not user_confirmed:
+#     raise RuntimeError("Confirmation required")
+# result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)
 ```
 
 ---
