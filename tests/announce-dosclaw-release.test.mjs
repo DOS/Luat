@@ -97,16 +97,16 @@ function extractJobBlock(workflowYaml, jobName) {
 describe("CHANGELOG extraction", () => {
   const repoChangelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
 
-  it("extracts exact ## [0.44.0] section from repo CHANGELOG.md cleanly", () => {
-    const section = extractChangelogSection(repoChangelog, "v0.44.0");
-    assert.equal(section.tag, "v0.44.0");
-    assert.equal(section.version, "0.44.0");
+  it("extracts exact ## [0.45.0] section from repo CHANGELOG.md cleanly", () => {
+    const section = extractChangelogSection(repoChangelog, "v0.45.0");
+    assert.equal(section.tag, "v0.45.0");
+    assert.equal(section.version, "0.45.0");
     assert.equal(section.releaseDate, "2026-12-24");
     assert.equal(section.truncated, false);
-    assert.match(section.body, /DOS Claw Release Auto-Announcer/);
-    assert.match(section.body, /Interactive Free vs Paid 22-MCP Tool & API Usage Planner/);
-    assert.doesNotMatch(section.body, /## \[0\.43\.0\]/);
-    assert.doesNotMatch(section.body, /Interactive Bitemporal Point-in-Time Legal Timeline Visualizer/);
+    assert.match(section.body, /GitLab CI & Bitbucket Pipelines/);
+    assert.match(section.body, /Interactive Legal Watch Webhook Simulator/);
+    assert.doesNotMatch(section.body, /## \[0\.44\.0\]/);
+    assert.doesNotMatch(section.body, /Interactive Free vs Paid 22-MCP Tool & API Usage Planner/);
   });
 
   it("accepts version without leading v and handles CRLF line endings", () => {
@@ -196,25 +196,25 @@ describe("Strict validation & HTTPS pinning", () => {
   });
 
   it("validates release tags and generates mode-scoped Idempotency-Key defaults + explicit overrides", () => {
-    assert.deepEqual(validateReleaseTag("v0.44.0"), {
-      tag: "v0.44.0",
-      version: "0.44.0",
-      idempotencyKey: "dos-luat-release-v0.44.0",
+    assert.deepEqual(validateReleaseTag("v0.45.0"), {
+      tag: "v0.45.0",
+      version: "0.45.0",
+      idempotencyKey: "dos-luat-release-v0.45.0",
     });
-    assert.deepEqual(validateReleaseTag("v0.44.0", "auto"), {
-      tag: "v0.44.0",
-      version: "0.44.0",
-      idempotencyKey: "dos-luat-release-v0.44.0",
+    assert.deepEqual(validateReleaseTag("v0.45.0", "auto"), {
+      tag: "v0.45.0",
+      version: "0.45.0",
+      idempotencyKey: "dos-luat-release-v0.45.0",
     });
-    assert.deepEqual(validateReleaseTag("v0.44.0", "draft"), {
-      tag: "v0.44.0",
-      version: "0.44.0",
-      idempotencyKey: "dos-luat-release-v0.44.0-draft",
+    assert.deepEqual(validateReleaseTag("v0.45.0", "draft"), {
+      tag: "v0.45.0",
+      version: "0.45.0",
+      idempotencyKey: "dos-luat-release-v0.45.0-draft",
     });
-    assert.deepEqual(validateReleaseTag("0.44.0"), {
-      tag: "v0.44.0",
-      version: "0.44.0",
-      idempotencyKey: "dos-luat-release-v0.44.0",
+    assert.deepEqual(validateReleaseTag("0.45.0"), {
+      tag: "v0.45.0",
+      version: "0.45.0",
+      idempotencyKey: "dos-luat-release-v0.45.0",
     });
     assert.deepEqual(validateReleaseTag("v1.0.0-rc.1"), {
       tag: "v1.0.0-rc.1",
@@ -225,7 +225,7 @@ describe("Strict validation & HTTPS pinning", () => {
     assert.equal(buildDefaultIdempotencyKey("v0.45.0", "draft"), "dos-luat-release-v0.45.0-draft");
     assert.equal(validateIdempotencyKey("custom_key-1.2"), "custom_key-1.2");
 
-    for (const bad of ["", "../etc/passwd", "v0.44.0; rm -rf /", "latest", "v0.44"]) {
+    for (const bad of ["", "../etc/passwd", "v0.45.0; rm -rf /", "latest", "v0.44"]) {
       assert.throws(() => validateReleaseTag(bad));
     }
     for (const badKey of [
@@ -285,8 +285,8 @@ describe("Strict validation & HTTPS pinning", () => {
 
   it("builds distinct auto vs draft Vietnamese prompts with all 5 required links", () => {
     const baseInput = {
-      tag: "v0.44.0",
-      version: "0.44.0",
+      tag: "v0.45.0",
+      version: "0.45.0",
       releaseDate: "2026-12-24",
       changelogBody: "### Added\n- Feature X",
     };
@@ -295,7 +295,7 @@ describe("Strict validation & HTTPS pinning", () => {
     const draftPrompt = buildAnnouncementPrompt({ ...baseInput, mode: "draft" });
 
     for (const prompt of [autoPrompt, draftPrompt]) {
-      assert.ok(prompt.includes("https://github.com/DOS/Luat/releases/tag/v0.44.0"));
+      assert.ok(prompt.includes("https://github.com/DOS/Luat/releases/tag/v0.45.0"));
       assert.ok(prompt.includes(LINKS.npm));
       assert.ok(prompt.includes("@dos.ai/law"));
       assert.ok(prompt.includes(LINKS.pypi));
@@ -367,7 +367,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
           req.method === "POST" &&
           req.url === `/v1/agent/${VALID_UUID}/sessions/${VALID_SESSION_ID}/messages`
         ) {
-          assert.equal(req.headers["idempotency-key"], "dos-luat-release-v0.44.0");
+          assert.equal(req.headers["idempotency-key"], "dos-luat-release-v0.45.0");
           // Enforce DisallowUnknownFields on server
           assert.deepEqual(Object.keys(parsedBody).sort(), ["content", "stream", "type"]);
           assert.equal(parsedBody.type, "user.message");
@@ -377,7 +377,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
           assert.deepEqual(Object.keys(parsedBody.content[0]).sort(), ["text", "type"]);
           assert.equal(parsedBody.content[0].type, "text");
           assert.match(parsedBody.content[0].text, /AUTO-PUBLISH/);
-          assert.match(parsedBody.content[0].text, /0\.44\.0/);
+          assert.match(parsedBody.content[0].text, /0\.45\.0/);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
@@ -394,7 +394,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
       },
       async (baseUrl) => {
         const result = await announceRelease({
-          tag: "v0.44.0",
+          tag: "v0.45.0",
           mode: "auto",
           baseUrl,
           allowLoopbackForTest: true,
@@ -405,9 +405,9 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
 
         assert.equal(seenRequests.length, 2);
         assert.equal(result.status, "announced");
-        assert.equal(result.tag, "v0.44.0");
+        assert.equal(result.tag, "v0.45.0");
         assert.equal(result.mode, "auto");
-        assert.equal(result.idempotencyKey, "dos-luat-release-v0.44.0");
+        assert.equal(result.idempotencyKey, "dos-luat-release-v0.45.0");
         assert.equal(result.sessionStatus, 201);
         assert.equal(result.messageStatus, 200);
         assert.equal(result.responseType, "assistant.message");
@@ -444,7 +444,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
       },
       async (baseUrl) => {
         const draftResult = await announceRelease({
-          tag: "v0.44.0",
+          tag: "v0.45.0",
           mode: "draft",
           baseUrl,
           allowLoopbackForTest: true,
@@ -455,14 +455,14 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
 
         assert.equal(draftResult.status, "announced");
         assert.equal(draftResult.mode, "draft");
-        assert.equal(draftResult.idempotencyKey, "dos-luat-release-v0.44.0-draft");
+        assert.equal(draftResult.idempotencyKey, "dos-luat-release-v0.45.0-draft");
         assert.match(capturedPrompt, /DRAFT/);
         assert.match(capturedPrompt, /KHÔNG đăng công khai/);
 
         const overrideResult = await announceRelease({
-          tag: "v0.44.0",
+          tag: "v0.45.0",
           mode: "draft",
-          idempotencyKey: "manual-override-v0.44.0-run2",
+          idempotencyKey: "manual-override-v0.45.0-run2",
           baseUrl,
           allowLoopbackForTest: true,
           agentId: VALID_UUID,
@@ -471,10 +471,10 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         });
 
         assert.equal(overrideResult.status, "announced");
-        assert.equal(overrideResult.idempotencyKey, "manual-override-v0.44.0-run2");
+        assert.equal(overrideResult.idempotencyKey, "manual-override-v0.45.0-run2");
         assert.deepEqual(capturedKeys, [
-          "dos-luat-release-v0.44.0-draft",
-          "manual-override-v0.44.0-run2",
+          "dos-luat-release-v0.45.0-draft",
+          "manual-override-v0.45.0-run2",
         ]);
       }
     );
@@ -493,7 +493,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         await assert.rejects(
           () =>
             announceRelease({
-              tag: "v0.44.0",
+              tag: "v0.45.0",
               baseUrl,
               allowLoopbackForTest: true,
               agentId: VALID_UUID,
@@ -517,7 +517,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         await assert.rejects(
           () =>
             announceRelease({
-              tag: "v0.44.0",
+              tag: "v0.45.0",
               baseUrl,
               allowLoopbackForTest: true,
               agentId: VALID_UUID,
@@ -544,7 +544,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         await assert.rejects(
           () =>
             announceRelease({
-              tag: "v0.44.0",
+              tag: "v0.45.0",
               baseUrl,
               allowLoopbackForTest: true,
               agentId: VALID_UUID,
@@ -567,7 +567,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         await assert.rejects(
           () =>
             announceRelease({
-              tag: "v0.44.0",
+              tag: "v0.45.0",
               baseUrl,
               allowLoopbackForTest: true,
               agentId: VALID_UUID,
@@ -590,7 +590,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         await assert.rejects(
           () =>
             announceRelease({
-              tag: "v0.44.0",
+              tag: "v0.45.0",
               baseUrl,
               allowLoopbackForTest: true,
               timeoutMs: 120,
@@ -621,7 +621,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
           [
             SCRIPT_PATH,
             "--tag",
-            "v0.44.0",
+            "v0.45.0",
             "--mode",
             "draft",
             "--dry-run",
@@ -653,10 +653,10 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
           payload.requests.createSession.headers.Authorization,
           "Bearer dos_ag_[REDACTED]"
         );
-        assert.equal(payload.idempotencyKey, "dos-luat-release-v0.44.0-draft");
+        assert.equal(payload.idempotencyKey, "dos-luat-release-v0.45.0-draft");
         assert.equal(
           payload.requests.sendMessage.headers["Idempotency-Key"],
-          "dos-luat-release-v0.44.0-draft"
+          "dos-luat-release-v0.45.0-draft"
         );
         assert.equal(payload.requests.sendMessage.body.stream, false);
         assert.equal(payload.requests.sendMessage.body.type, "user.message");
@@ -671,21 +671,21 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
     // auto default
     const autoRes = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "auto", "--dry-run"],
+      [SCRIPT_PATH, "--tag", "v0.45.0", "--mode", "auto", "--dry-run"],
       { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv }
     );
     assert.equal(autoRes.status, 0);
     const autoPayload = JSON.parse(autoRes.stdout);
-    assert.equal(autoPayload.idempotencyKey, "dos-luat-release-v0.44.0");
+    assert.equal(autoPayload.idempotencyKey, "dos-luat-release-v0.45.0");
     assert.equal(
       autoPayload.requests.sendMessage.headers["Idempotency-Key"],
-      "dos-luat-release-v0.44.0"
+      "dos-luat-release-v0.45.0"
     );
 
     // empty env var falls back cleanly to draft mode default
     const emptyEnvRes = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "draft", "--dry-run"],
+      [SCRIPT_PATH, "--tag", "v0.45.0", "--mode", "draft", "--dry-run"],
       {
         cwd: REPO_ROOT,
         encoding: "utf8",
@@ -695,13 +695,13 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
     assert.equal(emptyEnvRes.status, 0);
     assert.equal(
       JSON.parse(emptyEnvRes.stdout).requests.sendMessage.headers["Idempotency-Key"],
-      "dos-luat-release-v0.44.0-draft"
+      "dos-luat-release-v0.45.0-draft"
     );
 
     // DOSCLAW_IDEMPOTENCY_KEY env override
     const envOverrideRes = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "draft", "--dry-run"],
+      [SCRIPT_PATH, "--tag", "v0.45.0", "--mode", "draft", "--dry-run"],
       {
         cwd: REPO_ROOT,
         encoding: "utf8",
@@ -720,7 +720,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
       [
         SCRIPT_PATH,
         "--tag",
-        "v0.44.0",
+        "v0.45.0",
         "--mode",
         "auto",
         "--idempotency-key",
@@ -745,7 +745,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
       [
         SCRIPT_PATH,
         "--tag",
-        "v0.44.0",
+        "v0.45.0",
         "--idempotency-key",
         "bad key with spaces",
         "--dry-run",
@@ -763,7 +763,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
 
     const res = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--tag", "v0.44.0", "--dry-run"],
+      [SCRIPT_PATH, "--tag", "v0.45.0", "--dry-run"],
       {
         cwd: REPO_ROOT,
         encoding: "utf8",
@@ -796,7 +796,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
           [
             SCRIPT_PATH,
             "--tag",
-            "v0.44.0",
+            "v0.45.0",
             "--if-configured",
             "--base-url",
             baseUrl,
@@ -844,7 +844,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
         const res = await runCliAsync(
           [
             "--tag",
-            "v0.44.0",
+            "v0.45.0",
             "--base-url",
             baseUrl,
             "--allow-loopback-for-test",

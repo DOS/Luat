@@ -864,15 +864,15 @@ describe("GitHub Actions reusable workflow templates (workflows/github-actions/)
     const digestYaml = parseSimpleYaml(digestRaw);
     assert.equal(digestYaml?.permissions?.contents, "read");
     assert.equal(digestYaml?.permissions?.issues, "write");
-    assert.ok(digestRaw.includes("DOS/Luat/actions/legal-watch-digest@v0.44.0"));
+    assert.ok(digestRaw.includes("DOS/Luat/actions/legal-watch-digest@v0.45.0"));
     assert.ok(digestRaw.includes("https://api.dos.ai/v1/law"));
 
     const gateRaw = readFileSync(join(GHA_DIR, "pr-vendor-risk-and-citation-gate.yml"), "utf8");
     const gateYaml = parseSimpleYaml(gateRaw);
     assert.equal(gateYaml?.permissions?.contents, "read");
     assert.equal(gateYaml?.permissions?.issues, undefined);
-    assert.ok(gateRaw.includes("DOS/Luat/actions/audit-citations@v0.44.0"));
-    assert.ok(gateRaw.includes("DOS/Luat/actions/vendor-risk-gate@v0.44.0"));
+    assert.ok(gateRaw.includes("DOS/Luat/actions/audit-citations@v0.45.0"));
+    assert.ok(gateRaw.includes("DOS/Luat/actions/vendor-risk-gate@v0.45.0"));
     assert.ok(gateRaw.includes("https://api.dos.ai/v1/law"));
   });
 });

@@ -21,11 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Audit Vietnamese Legal Citations
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.44.0
+        uses: DOS/Luat/actions/audit-citations@v0.45.0
         with:
           paths: |
             contracts/**/*.md
@@ -52,12 +52,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Gate Vendor & Invoice Tax IDs (MST)
         id: vendor_gate
         if: hashFiles('vendors/approved-vendors.csv') != ''
-        uses: DOS/Luat/actions/vendor-risk-gate@v0.44.0
+        uses: DOS/Luat/actions/vendor-risk-gate@v0.45.0
         with:
           # Update manifest-path to match your repository's JSON or CSV vendor/invoice manifest.
           manifest-path: "vendors/approved-vendors.csv"

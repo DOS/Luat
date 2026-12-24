@@ -10,8 +10,8 @@ jobs:
     name: Validate Specs, MCP & Boundary Hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node scripts/validate-specs.mjs
@@ -62,6 +62,10 @@ jobs:
       - run: node --test examples/erp-sap-netsuite-adapter/test/*.test.mjs tests/erp-sap-netsuite-adapter.test.mjs
       - run: node --test examples/dosclaw-luat-agent-kit/test/*.test.mjs tests/dosclaw-luat-agent-kit.test.mjs
       - run: node --test examples/jetbrains-mcp-kit/test/*.test.mjs tests/jetbrains-mcp-kit.test.mjs
+      - run: node --test tests/gitlab-bitbucket-ci.test.mjs
+      - run: node --test examples/jira-linear-legal-sync/test/*.test.mjs tests/jira-linear-legal-sync.test.mjs
+      - run: node --test examples/confluence-legal-sync/test/*.test.mjs tests/confluence-legal-sync.test.mjs
+      - run: node --test examples/mcp-proxy-helm-terraform/test/*.test.mjs tests/mcp-proxy-helm-terraform.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -81,11 +85,11 @@ jobs:
       run:
         working-directory: sdks/typescript
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: pnpm install
@@ -104,8 +108,8 @@ jobs:
       run:
         working-directory: sdks/python
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - run: PYTHONPATH=src python -m unittest discover -s tests -v
@@ -127,17 +131,17 @@ jobs:
     name: Cross-SDK Conformance & Examples
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.24"
           cache: false
@@ -146,10 +150,10 @@ jobs:
           php-version: "8.3"
           tools: none
           coverage: none
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -213,8 +217,8 @@ jobs:
       run:
         working-directory: sdks/go
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.24"
           cache: false
@@ -239,7 +243,7 @@ jobs:
       run:
         working-directory: sdks/php
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -265,8 +269,8 @@ jobs:
       run:
         working-directory: sdks/dotnet
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
       - run: dotnet build Dos.Law.sln --warnaserror
@@ -285,8 +289,8 @@ jobs:
       run:
         working-directory: sdks/java
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -328,7 +332,7 @@ jobs:
       run:
         working-directory: sdks/rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

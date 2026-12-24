@@ -107,16 +107,16 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
 Go module nằm trong thư mục con của monorepo cần tag SemVer có tiền tố đường dẫn `sdks/go/v<ver>` song song với tag gốc `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.44.0 -m "Release Go SDK v0.44.0"
-git push origin sdks/go/v0.44.0
+git tag -a sdks/go/v0.45.0 -m "Release Go SDK v0.45.0"
+git push origin sdks/go/v0.45.0
 ```
 
 Kích hoạt Go Module Proxy (`proxy.golang.org`) và `pkg.go.dev` lập chỉ mục ngay sau khi đẩy tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.44.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.45.0
 # Hoặc gọi trực tiếp qua HTTP (lưu ý quy tắc mã hóa chữ hoa của Go proxy: chữ hoa thành !<chữ thường>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.44.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.45.0.info"
 ```
 
 ---
@@ -240,7 +240,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Quy trình đẩy subtree-split an toàn (không nhúng token vào URL và không ghi đè tag đã tồn tại):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # ví dụ: v0.44.0
+TAG="${GITHUB_REF_NAME}" # ví dụ: v0.45.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Phương án A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY lưu vào tệp tạm quyền 0600)
@@ -299,16 +299,16 @@ fi
   - Biến hoặc secret `DOSCLAW_LUAT_AGENT_ID` (UUID của DOS Claw agent nhận bản tin).
   - Secret `DOSCLAW_LUAT_API_KEY` (khóa Bearer `dos_ag_*` riêng cho từng agent — hệ thống từ chối khóa `dos_sk_*` — dùng cho API Direct Agent Chat 2 bước: `POST https://api.dos.ai/v1/agent/{agentId}/sessions`, sau đó `POST https://api.dos.ai/v1/agent/{agentId}/sessions/{sessionId}/messages`).
   - Biến tùy chọn `DOSCLAW_ANNOUNCE_MODE` (`auto` mặc định hoặc `draft` để chủ sở hữu duyệt 1 chạm).
-- **Đảm bảo an toàn:** Chỉ trích đúng mục `## [<ver>]` từ `CHANGELOG.md`, đính kèm `Idempotency-Key: dos-luat-release-v<ver>` xác định để chống trùng lặp khi thử lại, tự động ẩn toàn bộ bí mật/token trong log và không bao giờ làm hỏng bản phát hành GitHub nếu DOS Claw gặp sự cố (`continue-on-error: true`).
+- **Đảm bảo an toàn:** Chỉ trích đúng mục `## [<ver>]` từ `CHANGELOG.md`, đính kèm `Idempotency-Key` xác định theo chế độ (`dos-luat-release-v<ver>` cho `auto`, `dos-luat-release-v<ver>-draft` cho `draft`, có thể ghi đè qua `--idempotency-key` / `DOSCLAW_IDEMPOTENCY_KEY`) để lần chạy `draft` không chặn lần chạy `auto` kế tiếp trong khi vẫn chống trùng lặp khi thử lại, tự động ẩn toàn bộ bí mật/token trong log và không bao giờ làm hỏng bản phát hành GitHub nếu DOS Claw gặp sự cố (`continue-on-error: true`).
 
 **Chạy thử không gọi mạng và kích hoạt thủ công:**
 
 ```bash
 # Chạy thử dry-run cục bộ (0 gọi mạng)
-node scripts/announce-dosclaw-release.mjs --tag v0.44.0 --dry-run
+node scripts/announce-dosclaw-release.mjs --tag v0.45.0 --dry-run
 
 # Kích hoạt thủ công trên GitHub Actions (dry_run mặc định là true)
-gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.44.0 -f mode=draft -f dry_run=true
+gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.45.0 -f mode=draft -f dry_run=true
 ```
 
 ---
@@ -328,10 +328,10 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
 3. **Gắn tag và đẩy lên origin:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.44.0 -m "Release v0.44.0"
-   git tag -a sdks/go/v0.44.0 -m "Release Go SDK v0.44.0"
-   git push origin v0.44.0
-   git push origin sdks/go/v0.44.0
+   git tag -a v0.45.0 -m "Release v0.45.0"
+   git tag -a sdks/go/v0.45.0 -m "Release Go SDK v0.45.0"
+   git push origin v0.45.0
+   git push origin sdks/go/v0.45.0
    ```
 4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
 5. **Kích hoạt Official MCP Registry:** Sau khi `@dos.ai/law@<ver>` đã lên npm, chạy `mcp-registry-publish.yml` trên nhánh `main` với `dry_run=false`.

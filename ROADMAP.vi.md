@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.44.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.45.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -501,6 +501,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Bộ công cụ JetBrains IDEs MCP & Kiểm toán Trích dẫn Ngoại vi (`examples/jetbrains-mcp-kit/`)** | [`#568`](https://github.com/DOS/Luat/issues/568) (PR `#574`) | **Shipped:** Bộ công cụ Node.js 20+ cho JetBrains IDEs (`jetbrains/mcp.json`, `DOS_Law_Tools.xml`, `DOS_Law_Vietnamese_ELI.xml`, `src/audit-file.mjs`) quét mã nguồn TS/JS/Kotlin/Java/Python/Go/PHP/Rust & Markdown tìm Canonical URI (`vn/...`), nghị định hết hiệu lực, mã TTHC DVCQG và mã HS/FTA kèm kiểm thử offline gắn CI. |
 | **Công cụ Lập kế hoạch Sử dụng 22-MCP Free vs Paid trên Docs Portal (`#api-usage-estimator`)** | [`#569`](https://github.com/DOS/Luat/issues/569) (PR `#572`) | **Shipped:** Tích hợp `#api-usage-estimator` chạy 100% cục bộ trên `site/` đồng bộ chính xác 17 Free / 5 Paid từ `mcp/tools.json`, cấu hình số ghế/môi trường/client, không bịa bảng giá, sinh lệnh REST/MCP an toàn shell, 0 `innerHTML` và miễn trừ song ngữ. |
 | **Gắn CI 4 Bộ khởi tạo Wave `v0.44.0`, Đồng bộ GitBook/Portal & Chuẩn bị `0.44.0`** | [`#570`](https://github.com/DOS/Luat/issues/570) | **Shipped:** Gắn đủ 4 bộ kiểm thử mới song song `announce-dosclaw-release` vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ README/Roadmap/Publishing/Examples/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.44.0`. |
+
+### `v0.45.0` (2026-12-24) — Mẫu GitLab CI & Bitbucket Pipelines, Đồng bộ Jira/Linear & Confluence, Helm/Terraform Enterprise MCP Gateway, Bộ mô phỏng Webhook trên Docs Portal & Nâng cấp GitHub Actions Node 24
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Mẫu Cổng Tuân thủ GitLab CI & Bitbucket Pipelines (`workflows/gitlab-ci/`, `workflows/bitbucket-pipelines/`)** | [`#577`](https://github.com/DOS/Luat/issues/577) (PR `#587`) | **Shipped:** Bộ chạy ESM Node.js 20+ không phụ thuộc ngoài (`node:22-alpine`, `@dos.ai/law@0.45.0`) cho GitLab CI (`legal-citation-audit.yml`, `vendor-risk-gate.yml`, `legal-watch-digest.yml`) và Bitbucket Pipelines (`bitbucket-pipelines.yml` xuất Bitbucket Code Insights JSON) với cổng fail-closed kiểm toán trích dẫn/TTHC/HS/rủi ro hóa đơn, chống symlink/ẩn bí mật và kiểm thử offline gắn CI. |
+| **Bộ khởi tạo Đồng bộ Webhook Legal Watch sang Jira Cloud & Linear (`examples/jira-linear-legal-sync/`)** | [`#578`](https://github.com/DOS/Luat/issues/578) (PR `#586`) | **Shipped:** Máy chủ nhận webhook & CLI batch Node.js 20+ không phụ thuộc ngoài xác minh `HMAC-SHA256` Legal Watch (cửa sổ ±300s, chống phát lại `delivery_id`, giới hạn drain `413`, rào chắn SSRF/bí mật) và tự động tạo/cập nhật issue tuân thủ chống trùng trên Jira Cloud (REST v3) & Linear (GraphQL) kèm kiểm thử offline gắn CI. |
+| **Bộ khởi tạo Đồng bộ Kho tri thức Pháp lý Confluence Cloud (`examples/confluence-legal-sync/`)** | [`#579`](https://github.com/DOS/Luat/issues/579) (PR `#583`) | **Shipped:** CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA sang trang XHTML storage-format trên Confluence Cloud (REST v2) với chống trùng khóa chuẩn hóa, cảnh báo độ trễ căn cứ pháp lý, rào chắn SSRF/bí mật, chế độ `--offline` và kiểm thử offline gắn CI. |
+| **Bộ mô phỏng Webhook Legal Watch trên Docs Portal (`#webhook-simulator`) & `Idempotency-Key` theo chế độ cho DOS Claw** | [`#580`](https://github.com/DOS/Luat/issues/580) (PR `#585`) | **Shipped:** Tích hợp `#webhook-simulator` dùng Web Crypto (`crypto.subtle`) `HMAC-SHA256` chạy 100% cục bộ trên `site/` cho đủ 4 nhánh `WebhookEvent`, kiểm tra sai lệch thời gian/chống phát lại, 0 `innerHTML` và miễn trừ song ngữ; tách `Idempotency-Key` theo chế độ (`-draft` & tùy chọn ghi đè) trong `scripts/announce-dosclaw-release.mjs`. |
+| **Bộ Blueprint Helm Chart & Terraform chuẩn Production cho Enterprise MCP Gateway (`examples/mcp-proxy-helm-terraform/`)** | [`#582`](https://github.com/DOS/Luat/issues/582) (PR `#584`) | **Shipped:** Helm Chart v2 gia cố cho Kubernetes (`charts/dos-law-mcp-gateway/` đạt Restricted PSS UID/GID `10001`, `values.schema.json`, `NetworkPolicy`, `HPA`, `PDB`, `Ingress`, `ExternalSecret`, OTLP) kèm module Terraform tái sử dụng (`terraform/*.tf`), trình kiểm định không phụ thuộc ngoài và kiểm thử offline gắn CI. |
+| **Gắn CI 4 Bộ khởi tạo Wave `v0.45.0`, Nâng cấp GitHub Actions Node 24, Đồng bộ GitBook/Portal & Chuẩn bị `0.45.0`** | [`#581`](https://github.com/DOS/Luat/issues/581) | **Shipped:** Gắn đủ 4 bộ kiểm thử mới vào `.github/workflows/ci.yml`, nâng cấp toàn bộ GitHub Actions Node 20 lỗi thời trên `.github/workflows/*.yml` sang bản Node 24, cập nhật tài liệu song ngữ README/Roadmap/Publishing/Examples/Workflows/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.45.0`. |
 
 ---
 

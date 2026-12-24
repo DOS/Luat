@@ -1,6 +1,6 @@
 {
   "name": "dos-law-jira-linear-legal-sync",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM starter that verifies signed DOS Legal Watch HMAC-SHA256 webhooks and idempotently upserts compliance tickets with statutory deadlines in Jira Cloud (REST API v3 ADF) and Linear (GraphQL).",
   "license": "Apache-2.0",

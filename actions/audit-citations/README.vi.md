@@ -37,11 +37,11 @@ jobs:
   audit-citations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Kiểm tra trích dẫn pháp luật Việt Nam
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.44.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+        uses: DOS/Luat/actions/audit-citations@v0.45.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: |
             docs/**/*.md
@@ -66,8 +66,8 @@ jobs:
 ### 2. Chế độ ngoại tuyến không cần Secret (an toàn cho Fork PR)
 
 ```yaml
-      - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.44.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+      - uses: actions/checkout@v7
+      - uses: DOS/Luat/actions/audit-citations@v0.45.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: "README.md docs/*.md"
 ```
