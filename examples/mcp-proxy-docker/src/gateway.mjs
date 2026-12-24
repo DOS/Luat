@@ -26,7 +26,7 @@ import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 
-export const GATEWAY_VERSION = "0.42.0";
+export const GATEWAY_VERSION = "0.43.0";
 export const DEFAULT_UPSTREAM_MCP_URL = "https://api.dos.ai/mcp/law";
 export const DEFAULT_MCP_PROTOCOL_VERSION = "2025-03-26";
 export const EXPECTED_MCP_TOOL_COUNT = 22;

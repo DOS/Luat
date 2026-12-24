@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-const EXPECTED_RELEASE_VERSION = "0.42.0";
+const EXPECTED_RELEASE_VERSION = "0.43.0";
 
 const CANONICAL_EDGE_ROUTES = [
   "/health",
@@ -164,7 +164,7 @@ function stripJsonComments(jsonc) {
   return out.replace(/,\s*([}\]])/g, "$1");
 }
 
-describe("Wave v0.42.0 Mobile & Edge Starters parity & hygiene", () => {
+describe("Wave v0.43.0 Mobile & Edge Starters parity & hygiene", () => {
   it("all 4 mobile & edge starters have non-empty bilingual README.md and README.vi.md (>= 200 chars)", () => {
     for (const starter of ALL_MOBILE_AND_EDGE_STARTERS) {
       for (const readmeName of ["README.md", "README.vi.md"]) {
@@ -182,7 +182,7 @@ describe("Wave v0.42.0 Mobile & Edge Starters parity & hygiene", () => {
     }
   });
 
-  it("all 4 mobile & edge starters have zero third-party runtime dependencies and align to v0.42.0", () => {
+  it("all 4 mobile & edge starters have zero third-party runtime dependencies and align to v0.43.0", () => {
     for (const starter of ALL_MOBILE_AND_EDGE_STARTERS) {
       if (starter.manifestKind === "react-native-npm") {
         const pkgPath = join(REPO_ROOT, starter.dir, "package.json");

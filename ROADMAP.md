@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.42.0`)
+## Shipped Milestones (`v0.1.0` – `v0.43.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -478,6 +478,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Docs Portal Interactive Corporate Legal Playbook & Citation Checker (`#contract-playbook-inspector`)** | [`#538`](https://github.com/DOS/Luat/issues/538) (PR `#548`) | **Shipped:** Embedded 100% client-side, zero-network `#contract-playbook-inspector` into `site/` (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP, 8% Commercial Penalty Cap, zero `innerHTML`, bilingual disclaimers). |
 | **Zero-Dependency Notion Legal Register Sync Starter (`examples/notion-legal-sync/`)** | [`#539`](https://github.com/DOS/Luat/issues/539) (PR `#543`), [`#546`](https://github.com/DOS/Luat/issues/546) (PR `#547`) | **Shipped:** Added zero-dependency Node.js 20+ Notion Legal Register sync starter with legal-basis drift alerts, `Asia/Ho_Chi_Minh` default date & stable Sync Hash (`#546`), and offline `--offline` tests wired into CI. |
 | **Offline TTHC Sample Parity (`#545`), Wave `v0.42.0` CI Wiring, GitBook/Portal Sync & Atomic `0.42.0` Prep** | [`#540`](https://github.com/DOS/Luat/issues/540), [`#545`](https://github.com/DOS/Luat/issues/545) (PR `#549`) | **Shipped:** Aligned all offline CLI, Action, Docs Portal, Notion, Playwright, Cloud Sandbox, and AI Agent samples for Decree `01/2021/NĐ-CP` expiry (`168/2025/NĐ-CP`) & official DVCQG codes (`1.001193`, `1.004602`), wired Notion Sync tests in CI, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.42.0`. |
+
+### `v0.43.0` (2026-12-24) — Power Automate & M365 Copilot, Airtable Legal Register, Obsidian Legal Vault, Docs Portal Bitemporal Timeline & Enterprise MCP Gateway Docker/K8s
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Microsoft Power Automate Custom Connector & M365 Copilot Declarative Agent Starter (`examples/power-automate-copilot/`)** | [`#551`](https://github.com/DOS/Luat/issues/551) (PR `#560`) | **Shipped:** Zero-dependency Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`, SharePoint contract approval flow) and M365 Copilot Declarative Agent (`declarativeAgent.json`, `ai-plugin.json`, `openapi-copilot.json`) with 37-REST parity, fail-closed citation/effectiveness/TTHC drift gates, and offline tests wired into CI. |
+| **Zero-Dependency Airtable Legal Register & Compliance Automation Starter (`examples/airtable-legal-register/`)** | [`#552`](https://github.com/DOS/Luat/issues/552) (PR `#558`) | **Shipped:** Zero-dependency Node.js 20+ CLI + Airtable Scripting Extension syncing Vietnamese laws, DVCQG TTHC procedures, and HS/FTA tariff lines with canonical-key deduplication, incremental batch flush, fail-closed payload/SSRF guards, and offline tests wired into CI. |
+| **Zero-Dependency Obsidian Legal Research Vault Citation Auditor (`examples/obsidian-legal-vault/`)** | [`#553`](https://github.com/DOS/Luat/issues/553) (PR `#561`) | **Shipped:** Zero-dependency Node.js 20+ CLI and mobile-safe Obsidian Community Plugin (`manifest.json`, `versions.json`, `main.js`) auditing Markdown vaults for `vn/...` URIs, superseded decrees (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`), DVCQG TTHC codes, and HS/FTA codes with idempotent callouts/frontmatter and offline tests wired into CI. |
+| **Docs Portal Interactive Bitemporal Point-in-Time Legal Timeline Visualizer (`#bitemporal-timeline-inspector`)** | [`#554`](https://github.com/DOS/Luat/issues/554) (PR `#557`) | **Shipped:** Embedded 100% client-side, zero-network `#bitemporal-timeline-inspector` into `site/` visualizing Enterprise Registration, PDPA, and VAT/E-Invoice amendment timelines with live `as_of_date` scrubber, point-in-time CLI/REST snippets, zero `innerHTML`, and bilingual disclaimers. |
+| **Hardened Enterprise MCP Gateway Docker / Compose / Kubernetes Starter (`examples/mcp-proxy-docker/`)** | [`#555`](https://github.com/DOS/Luat/issues/555) (PR `#559`) | **Shipped:** Zero-dependency Node.js 22+ Streamable HTTP `MCP 2025-03-26` (22 tools) reverse-proxy gateway (`node:22-alpine` UID `10001`, Docker Compose, K8s `Deployment`/`Service`/`NetworkPolicy`) with W3C `traceparent` + OTLP/HTTP JSON observability, `/healthz` + `/readyz` probes, and offline tests wired into CI. |
+| **Wave `v0.43.0` Starter CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.43.0` Prep** | [`#556`](https://github.com/DOS/Luat/issues/556) | **Shipped:** Wired all 4 new starter test suites into `.github/workflows/ci.yml`, updated bilingual README/Roadmap/Examples/Ecosystem docs, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.43.0`. |
 
 ---
 

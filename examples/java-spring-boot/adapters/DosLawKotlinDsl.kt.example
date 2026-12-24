@@ -2,7 +2,7 @@
 // Rename to DosLawKotlinDsl.kt inside your Kotlin Spring Boot 3 project.
 //
 // Gradle Kotlin DSL dependency:
-//   implementation("ai.dos:dos-law:0.42.0")
+//   implementation("ai.dos:dos-law:0.43.0")
 
 package com.example.compliance.doslaw
 
