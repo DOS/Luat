@@ -374,7 +374,36 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(retryRes.action_dispatched, true);
     assert.equal(retryRes.erp_action.action, "REVIEW_VENDOR");
     assert.equal(retryRes.erp_action.block_posting, false);
+    assert.equal(retryRes.erp_action.live_risk_reverified, true);
+    // REVIEW_VENDOR omits auto-unblock fields so human controllers confirm before releasing an existing hold
+    assert.equal(retryRes.erp_action.sap_b1_udf.U_DOS_BlockPosting, undefined);
+    assert.equal(retryRes.erp_action.netsuite_fields.custentity_dos_payment_hold, undefined);
     assert.equal(dispatched.length, 1);
+
+    // Active notice on vendor 0309999999, then status "00" without provenance MUST stay HOLD_VENDOR after live recheck
+    const recheckHoldId = "01950000-0000-7000-8000-000000000209";
+    const recheckHoldBody = JSON.stringify({
+      event_type: "business.status.changed",
+      delivery_id: recheckHoldId,
+      occurred_at: "2026-07-01T10:00:00Z",
+      tax_code: "0309999999",
+      tax_status_code: "00",
+      provenance: null,
+    });
+    const recheckHoldRes = await adapter.handleLegalWatchWebhook({
+      rawBody: recheckHoldBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(ts),
+        "X-DOS-Legal-Delivery-Id": recheckHoldId,
+        "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, recheckHoldBody),
+      },
+      nowMs,
+    });
+    assert.equal(recheckHoldRes.ok, true);
+    assert.equal(recheckHoldRes.erp_action.action, "HOLD_VENDOR");
+    assert.equal(recheckHoldRes.erp_action.block_posting, true);
+    assert.equal(recheckHoldRes.erp_action.sap_b1_udf.U_DOS_BlockPosting, "Y");
+    assert.equal(recheckHoldRes.erp_action.netsuite_fields.custentity_dos_payment_hold, true);
 
     // Lifted notice with abnormal status "06" or missing status MUST stay HOLD_VENDOR (fail closed)
     for (const [suffix, statusCode] of [
@@ -649,6 +678,19 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(nsMissingCurrency.valid, false);
     assert.ok(nsMissingCurrency.errors.includes("MISSING_CURRENCY"));
 
+    // 2d. USD-base SAP B1 company receiving a VND invoice uses DocTotalFc directly as VND
+    const sapUsdLocalVndDoc = normalizeSapBusinessOnePayload({
+      ObjectType: "PurchaseInvoices",
+      FederalTaxID: "0100109106",
+      DocDate: "2026-07-01",
+      LocalCurrency: "USD",
+      DocCurrency: "VND",
+      DocTotal: 19094,
+      DocTotalFc: 485_000_000,
+    });
+    assert.equal(sapUsdLocalVndDoc.valid, true);
+    assert.equal(sapUsdLocalVndDoc.invoiceCheckRequest.invoice_amount_vnd, 485_000_000);
+
     // 3. Non-VND or omitted LocalCurrency / ambiguous DocTotal* MUST fail closed (MISSING_VND_AMOUNT)
     for (const sapNonVndPayload of [
       {
@@ -790,12 +832,12 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(partialNsBill.kind, "invoice");
     assert.ok(partialNsBill.errors.includes("MISSING_INVOICE_DATE"));
 
-    // 5. NetSuite foreign-currency bill with explicit VND baseCurrency & currency object
+    // 5. NetSuite foreign-currency bill with explicit VND baseCurrency, ISO tranDate & currency object
     const nsNorm = normalizeNetSuitePayload({
       recordType: "vendorBill",
       tranId: "VB-881",
       taxRegNum: "0100109106-001",
-      tranDate: "15/07/2026",
+      tranDate: "2026-07-15",
       baseCurrency: "VND",
       currency: { refName: "USD" },
       total: 5000,
@@ -810,6 +852,44 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
       invoice_amount_vnd: 127_500_000,
       invoice_type: "vat_einvoice",
     });
+
+    // NetSuite ambiguous slash date "7/1/2026" MUST fail closed unless explicit dateFormat ("MDY" or "DMY") is provided
+    const nsAmbiguousDate = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "7/1/2026",
+      currency: "VND",
+      total: 50_000_000,
+    });
+    assert.equal(nsAmbiguousDate.valid, false);
+    assert.ok(nsAmbiguousDate.errors.includes("INVALID_INVOICE_DATE"));
+
+    assert.equal(
+      normalizeNetSuitePayload(
+        {
+          recordType: "vendorBill",
+          taxRegNum: "0100109106",
+          tranDate: "7/1/2026",
+          currency: "VND",
+          total: 50_000_000,
+        },
+        { dateFormat: "MDY" },
+      ).invoiceCheckRequest.invoice_date,
+      "2026-07-01",
+    );
+    assert.equal(
+      normalizeNetSuitePayload(
+        {
+          recordType: "vendorBill",
+          taxRegNum: "0100109106",
+          tranDate: "7/1/2026",
+          currency: "VND",
+          total: 50_000_000,
+        },
+        { dateFormat: "DMY" },
+      ).invoiceCheckRequest.invoice_date,
+      "2026-01-07",
+    );
 
     // NetSuite USD bill with omitted baseCurrency MUST NOT trust exchangeRate: 1 as VND rate
     const nsOmittedBase = normalizeNetSuitePayload({
@@ -1034,6 +1114,27 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
         exchange_rate_vnd: 25400,
       }).valid,
       true,
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({
+        custcol_hs_code: "0901.21.10",
+        custcol_cif_value: 25000,
+        currency: "VND",
+        tranDate: "7/1/2026",
+      }).code,
+      "INVALID_AS_OF_DATE",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest(
+        {
+          custcol_hs_code: "0901.21.10",
+          custcol_cif_value: 25000,
+          currency: "VND",
+          tranDate: "7/1/2026",
+        },
+        { dateFormat: "MDY" },
+      ).body.as_of,
+      "2026-07-01",
     );
     assert.equal(
       normalizeHsCalculateRequest({ hs_code: "../etc", cif_value: 1000, currency: "VND" }).code,
@@ -1444,7 +1545,11 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
     const beforeHits = upstreamHits;
     const longQRes = await fetch(`${erpOrigin}/v1/erp/catalog?q=${"a".repeat(CATALOG_QUERY_MAX_LENGTH + 1)}`);
     assert.equal(longQRes.status, 400);
+    // Catalog page > 500 or limit > 50 MUST be rejected locally with 400 (matching OpenAPI bounds)
+    assert.equal((await fetch(`${erpOrigin}/v1/erp/catalog?page=501`)).status, 400);
+    assert.equal((await fetch(`${erpOrigin}/v1/erp/catalog?limit=51`)).status, 400);
     assert.equal(upstreamHits, beforeHits);
+    assert.equal((await fetch(`${erpOrigin}/v1/erp/catalog?page=500&limit=50`)).status, 200);
 
     const degRes = await fetch(`${erpOrigin}/v1/erp/catalog?q=degraded-test`);
     assert.equal(degRes.status, 200);

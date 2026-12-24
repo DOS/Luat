@@ -170,6 +170,7 @@ function buildCanonicalErpNormalization({
   forceInvoiceRecord = false,
   rawTaxCode,
   rawInvDate,
+  dateParseOptions = undefined,
   rawInvNo,
   rawInvSeries,
   rawExplicitVndAmount,
@@ -201,7 +202,7 @@ function buildCanonicalErpNormalization({
     isPresent(rawInvoiceType);
   const isInvoiceRecord = Boolean(forceInvoiceRecord || hasInvoiceDate || hasOtherInvoiceField);
 
-  const invoiceDate = hasInvoiceDate ? normalizeIsoDate(String(rawInvDate)) : null;
+  const invoiceDate = hasInvoiceDate ? normalizeIsoDate(String(rawInvDate), dateParseOptions) : null;
   if (hasInvoiceDate && !invoiceDate) {
     errors.push("INVALID_INVOICE_DATE");
   } else if (isInvoiceRecord && !hasInvoiceDate) {
@@ -443,6 +444,15 @@ export function normalizeSapBusinessOnePayload(payload, options = {}) {
       // Pure VND invoice with LocalCurrency omitted (DocTotalFc absent or 0) -> DocTotal is VND
       rawExplicitVndAmount = payload.DocTotal;
     } else if (
+      localCurrencyExplicit &&
+      !localIsExplicitVnd &&
+      docIsVnd &&
+      isPresent(effectiveDocTotalFc)
+    ) {
+      // Non-VND local currency company (e.g. USD base) receiving a VND document:
+      // DocTotalFc IS the document currency (VND) amount.
+      rawExplicitVndAmount = effectiveDocTotalFc;
+    } else if (
       isPresent(effectiveDocTotalFc) &&
       rawDocCurrency !== undefined &&
       !docIsVnd &&
@@ -553,6 +563,17 @@ export function normalizeNetSuitePayload(payload, options = {}) {
     ? firstPresent(payload.exchange_rate_vnd, payload.exchangeRate)
     : firstPresent(payload.exchange_rate_vnd);
 
+  const explicitDateFormat =
+    typeof options?.dateFormat === "string"
+      ? options.dateFormat.trim().toUpperCase()
+      : typeof payload.dateFormat === "string"
+        ? payload.dateFormat.trim().toUpperCase()
+        : null;
+  const dateParseOptions =
+    explicitDateFormat === "DMY" || explicitDateFormat === "MDY"
+      ? { allowSlashDates: true, slashDateOrder: explicitDateFormat }
+      : { allowSlashDates: false };
+
   return buildCanonicalErpNormalization({
     erp: "netsuite",
     forceInvoiceRecord: isNetSuiteVendorBillRecordType(payload.recordType),
@@ -563,6 +584,7 @@ export function normalizeNetSuitePayload(payload, options = {}) {
       payload.tax_code,
     ),
     rawInvDate: firstPresent(payload.tranDate, payload.invoice_date),
+    dateParseOptions,
     rawInvNo: firstPresent(payload.custbody_vn_invoice_no, payload.tranId),
     rawInvSeries: firstPresent(payload.custbody_vn_invoice_series),
     rawExplicitVndAmount: explicitVnd,
@@ -767,15 +789,30 @@ export function normalizeHsCalculateRequest(payload = {}, options = {}) {
     return { valid: false, code: "INVALID_SCT_RATE", message: sctRes.message, body: null };
   }
 
+  const isNetSuiteTranDate =
+    !isPresent(payload.as_of) && !isPresent(payload.DocDate) && isPresent(payload.tranDate);
   const rawAsOf = firstPresent(payload.as_of, payload.DocDate, payload.tranDate);
   let asOf;
   if (rawAsOf !== undefined) {
-    const isoDate = normalizeIsoDate(String(rawAsOf));
+    const explicitDateFormat =
+      typeof options?.dateFormat === "string"
+        ? options.dateFormat.trim().toUpperCase()
+        : typeof payload.dateFormat === "string"
+          ? payload.dateFormat.trim().toUpperCase()
+          : null;
+    const asOfDateOpts = isNetSuiteTranDate
+      ? explicitDateFormat === "DMY" || explicitDateFormat === "MDY"
+        ? { allowSlashDates: true, slashDateOrder: explicitDateFormat }
+        : { allowSlashDates: false }
+      : undefined;
+    const isoDate = normalizeIsoDate(String(rawAsOf), asOfDateOpts);
     if (!isoDate) {
       return {
         valid: false,
         code: "INVALID_AS_OF_DATE",
-        message: "as_of must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
+        message: isNetSuiteTranDate
+          ? "tranDate must be an ISO date (YYYY-MM-DD) unless explicit dateFormat ('DMY' or 'MDY') is provided."
+          : "as_of must be a valid calendar date (YYYY-MM-DD or DD/MM/YYYY).",
         body: null,
       };
     }

@@ -1101,10 +1101,10 @@ export function formatVietnamIsoDate(date = new Date()) {
 
 /**
  * Normalize ISO `YYYY-MM-DD`, ISO-8601 timestamp (converted to `Asia/Ho_Chi_Minh`
- * UTC+7 when a `Z` or offset is present), or Vietnamese `DD/MM/YYYY` date into
- * canonical `YYYY-MM-DD` format.
+ * UTC+7 when a `Z` or offset is present), or (when `allowSlashDates: true`) slash
+ * dates (`DD/MM/YYYY` or `MM/DD/YYYY` via `slashDateOrder`) into canonical `YYYY-MM-DD`.
  */
-export function normalizeIsoDate(raw) {
+export function normalizeIsoDate(raw, { allowSlashDates = true, slashDateOrder = "DMY" } = {}) {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -1141,13 +1141,17 @@ export function normalizeIsoDate(raw) {
     return `${tsMatch[1]}-${tsMatch[2]}-${tsMatch[3]}`;
   }
 
-  const vnMatch = VN_DATE_PATTERN.exec(trimmed);
-  if (vnMatch) {
-    const day = Number(vnMatch[1]);
-    const month = Number(vnMatch[2]);
-    const year = Number(vnMatch[3]);
-    if (!isValidCalendarDate(year, month, day)) return null;
-    return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  if (allowSlashDates) {
+    const slashMatch = VN_DATE_PATTERN.exec(trimmed);
+    if (slashMatch) {
+      const first = Number(slashMatch[1]);
+      const second = Number(slashMatch[2]);
+      const year = Number(slashMatch[3]);
+      const day = slashDateOrder === "MDY" ? second : first;
+      const month = slashDateOrder === "MDY" ? first : second;
+      if (!isValidCalendarDate(year, month, day)) return null;
+      return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
   }
 
   return null;
@@ -1224,11 +1228,11 @@ export function normalizeCatalogQuery(params = {}) {
   if (!yearRes.valid) return { valid: false, code: "INVALID_CATALOG_PARAM", message: yearRes.message, query: null };
   if (yearRes.value !== undefined) query.year = yearRes.value;
 
-  const pageRes = parseBoundedIntParam(params.page, { name: "page", min: 1, max: 10_000 });
+  const pageRes = parseBoundedIntParam(params.page, { name: "page", min: 1, max: 500 });
   if (!pageRes.valid) return { valid: false, code: "INVALID_CATALOG_PARAM", message: pageRes.message, query: null };
   if (pageRes.value !== undefined) query.page = pageRes.value;
 
-  const limitRes = parseBoundedIntParam(params.limit, { name: "limit", min: 1, max: 100 });
+  const limitRes = parseBoundedIntParam(params.limit, { name: "limit", min: 1, max: 50 });
   if (!limitRes.valid) return { valid: false, code: "INVALID_CATALOG_PARAM", message: limitRes.message, query: null };
   if (limitRes.value !== undefined) query.limit = limitRes.value;
 

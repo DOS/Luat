@@ -1315,10 +1315,12 @@ export class SapNetSuiteComplianceAdapter {
 
         let isRiskHold;
         let riskLevel;
+        let liveRiskReverified = false;
+        let reverificationReason = null;
+
         if (eventType === "business.risk.detected") {
           const isLiftedOrInactive =
             noticeType === "tax_invoice_suspension_lifted" || (hasProvenance && !provenanceActive);
-          // Release HOLD only when the notice is lifted/inactive AND tax_status_code is explicitly "00".
           isRiskHold = !(isLiftedOrInactive && taxStatusCode === "00");
           riskLevel = isRiskHold ? "CRITICAL" : "MEDIUM";
         } else {
@@ -1329,8 +1331,61 @@ export class SapNetSuiteComplianceAdapter {
           riskLevel = hasActiveAdverseProvenance ? "CRITICAL" : isRiskHold ? "HIGH" : "LOW";
         }
 
+        // Before allowing REVIEW_VENDOR (never auto-clearing an existing hold without live check),
+        // re-verify current vendor risk via POST /v1/law/risk/lookup (force_refresh: true).
+        if (!isRiskHold) {
+          if (!taxCode) {
+            isRiskHold = true;
+            riskLevel = "HIGH";
+            reverificationReason = "MISSING_TAX_CODE_FOR_REVERIFICATION";
+          } else {
+            const liveLookup = await this.checkBusinessRisk({
+              tax_code: taxCode,
+              force_refresh: true,
+            });
+            const liveGate = liveLookup.ok
+              ? evaluateAccountingGate({ kind: "vendor", response: liveLookup.data })
+              : evaluateAccountingGate({ kind: "vendor", upstreamError: liveLookup.error });
+            if (liveGate.decision === "ALLOW") {
+              liveRiskReverified = true;
+            } else {
+              isRiskHold = true;
+              riskLevel = liveGate.risk_level ?? "HIGH";
+              reverificationReason =
+                liveGate.reasons?.[0] ?? "LIVE_RISK_REVERIFICATION_FAILED";
+            }
+          }
+        }
+
         const decision = isRiskHold ? "HOLD" : "REVIEW";
-        const note = `[DOS Legal Watch] ${eventType} MST=${taxCode ?? "unknown"} status=${taxStatusCode ?? "unknown"}: ${event.summary ?? event.provenance?.status_summary_verbatim ?? "Verify taxpayer status"}`;
+        const note = `[DOS Legal Watch] ${eventType} MST=${taxCode ?? "unknown"} status=${taxStatusCode ?? "unknown"}${reverificationReason ? ` recheck=${reverificationReason}` : ""}: ${event.summary ?? event.provenance?.status_summary_verbatim ?? "Verify taxpayer status"}`;
+
+        // For REVIEW_VENDOR, intentionally omit U_DOS_BlockPosting / custentity_dos_payment_hold
+        // so human controllers confirm before releasing any existing payment hold.
+        const sapB1Udf = isRiskHold
+          ? {
+              U_DOS_ComplianceGate: decision,
+              U_DOS_BlockPosting: "Y",
+              U_DOS_RiskLevel: riskLevel,
+              U_DOS_AuditNotes: note,
+            }
+          : {
+              U_DOS_ComplianceGate: decision,
+              U_DOS_RiskLevel: riskLevel,
+              U_DOS_AuditNotes: note,
+            };
+        const netsuiteFields = isRiskHold
+          ? {
+              custentity_dos_compliance_gate: decision,
+              custentity_dos_payment_hold: true,
+              custentity_dos_risk_level: riskLevel,
+              custentity_dos_audit_memo: note,
+            }
+          : {
+              custentity_dos_compliance_gate: decision,
+              custentity_dos_risk_level: riskLevel,
+              custentity_dos_audit_memo: note,
+            };
 
         return await dispatchAndAck({
           ok: true,
@@ -1344,21 +1399,13 @@ export class SapNetSuiteComplianceAdapter {
             decision,
             block_posting: isRiskHold,
             risk_level: riskLevel,
+            live_risk_reverified: liveRiskReverified,
+            reverification_reason: reverificationReason,
             tax_code: taxCode,
             tax_status_code: taxStatusCode,
             notice_type: noticeType,
-            sap_b1_udf: {
-              U_DOS_ComplianceGate: decision,
-              U_DOS_BlockPosting: isRiskHold ? "Y" : "N",
-              U_DOS_RiskLevel: riskLevel,
-              U_DOS_AuditNotes: note,
-            },
-            netsuite_fields: {
-              custentity_dos_compliance_gate: decision,
-              custentity_dos_payment_hold: isRiskHold,
-              custentity_dos_risk_level: riskLevel,
-              custentity_dos_audit_memo: note,
-            },
+            sap_b1_udf: sapB1Udf,
+            netsuite_fields: netsuiteFields,
           },
           enrichment: {
             fdi_compliance_enriched: false,
