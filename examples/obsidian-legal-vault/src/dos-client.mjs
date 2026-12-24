@@ -1,0 +1,856 @@
+/**
+ * Zero-dependency DOS Legal Core REST v1 client (`https://api.dos.ai/v1/law`)
+ * and deterministic offline fixtures for `examples/obsidian-legal-vault`.
+ *
+ * Canonical endpoints:
+ * - POST /v1/law/effectiveness
+ * - GET  /v1/law/procedures/{code}
+ * - GET  /v1/law/hs-codes/{code}
+ *
+ * @license Apache-2.0
+ */
+
+import { matchSupersededDecreeByUri } from "./parser.mjs";
+import {
+  BILINGUAL_DISCLAIMER,
+  buildLuatAppUriUrl,
+  DEFAULT_DOS_LAW_BASE_URL,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  fetchJsonStrict,
+  formatHsCodeDigits,
+  normalizeHsCodeInput,
+  redactSecrets,
+  sanitizeDvcqgUrl,
+  sanitizeOfficialLegalUrl,
+  validateCanonicalUri,
+  validateDosLawBaseUrl,
+  validateIsoDate,
+  validateProcedureCode,
+} from "./security.mjs";
+
+export const EFFECTIVENESS_LABELS_VI = Object.freeze({
+  effective: "Còn hiệu lực",
+  amended: "Sửa đổi một phần",
+  expired: "Hết hiệu lực",
+  not_yet_effective: "Chưa có hiệu lực",
+});
+
+export const OFFLINE_LAW_FIXTURES = Object.freeze({
+  "vn/nd/2021/01-nd-cp": Object.freeze({
+    uri: "vn/nd/2021/01-nd-cp",
+    doc_number: "01/2021/NĐ-CP",
+    title: "Nghị định về đăng ký doanh nghiệp",
+    effectiveness_status: "expired",
+    valid_range: ["2021-01-04", "2025-07-01"],
+    replaced_by_doc_number: "168/2025/NĐ-CP",
+    replaced_by_uri: "vn/nd/2025/168-nd-cp",
+    modifying_edges: [
+      {
+        relation_type: "replaces",
+        source_node_uri: "vn/nd/2025/168-nd-cp",
+        effective_from: "2025-07-01",
+      },
+    ],
+  }),
+  "vn/nd/2025/168-nd-cp": Object.freeze({
+    uri: "vn/nd/2025/168-nd-cp",
+    doc_number: "168/2025/NĐ-CP",
+    title: "Nghị định về đăng ký doanh nghiệp (thay thế NĐ 01/2021/NĐ-CP)",
+    effectiveness_status: "effective",
+    valid_range: ["2025-07-01", null],
+    modifying_edges: [],
+  }),
+  "vn/nd/2020/123-nd-cp": Object.freeze({
+    uri: "vn/nd/2020/123-nd-cp",
+    doc_number: "123/2020/NĐ-CP",
+    title: "Nghị định quy định về hóa đơn, chứng từ",
+    effectiveness_status: "amended",
+    valid_range: ["2022-07-01", null],
+    modifying_edges: [
+      {
+        relation_type: "amends",
+        source_node_uri: "vn/nd/2025/70-nd-cp",
+        effective_from: "2025-06-01",
+      },
+    ],
+  }),
+  "vn/bl/2019/45-2019-qh14": Object.freeze({
+    uri: "vn/bl/2019/45-2019-qh14",
+    doc_number: "45/2019/QH14",
+    title: "Bộ luật Lao động 2019",
+    effectiveness_status: "effective",
+    valid_range: ["2021-01-01", null],
+    modifying_edges: [],
+  }),
+  "vn/nd/2023/26-2023-nd-cp": Object.freeze({
+    uri: "vn/nd/2023/26-2023-nd-cp",
+    doc_number: "26/2023/NĐ-CP",
+    title: "Nghị định về Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi",
+    effectiveness_status: "effective",
+    valid_range: ["2023-07-15", null],
+    modifying_edges: [],
+  }),
+});
+
+export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
+  "1.001193": Object.freeze({
+    procedure_code: "1.001193",
+    name: "Đăng ký khai sinh",
+    state: "PUBLISHED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "60/2014/QH13",
+        effectiveness_status: "effective",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "1.004602": Object.freeze({
+    procedure_code: "1.004602",
+    name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+    state: "PUBLISHED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "09/2017/QH14",
+        effectiveness_status: "effective",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "2.002043": Object.freeze({
+    procedure_code: "2.002043",
+    name: "Đăng ký thành lập công ty cổ phần",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        effectiveness_status: "expired",
+        drift_alert: true,
+        drift_severity: "expired",
+        drift_message:
+          "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+  "2.002043.H26": Object.freeze({
+    procedure_code: "2.002043.H26",
+    name: "Đăng ký thành lập công ty cổ phần (cấp tỉnh)",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        effectiveness_status: "expired",
+        drift_alert: true,
+        drift_severity: "expired",
+        drift_message:
+          "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+});
+
+export const OFFLINE_HS_CODE_FIXTURES = Object.freeze({
+  "84713020": Object.freeze({
+    code: "84713020",
+    code_formatted: "8471.30.20",
+    description_vi: "Máy tính xách tay (laptop), trọng lượng không quá 10 kg",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "09012110": Object.freeze({
+    code: "09012110",
+    code_formatted: "0901.21.10",
+    description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+    mfn_rate_pct: 30,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 5,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "85171300": Object.freeze({
+    code: "85171300",
+    code_formatted: "8517.13.00",
+    description_vi: "Điện thoại thông minh (smartphones)",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "87032391": Object.freeze({
+    code: "87032391",
+    code_formatted: "8703.23.91",
+    description_vi: "Ô tô chở người loại khác, dung tích xi lanh từ 1.500 cc đến 3.000 cc",
+    mfn_rate_pct: 70,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+});
+
+export function formatValidRange(validRange) {
+  if (!Array.isArray(validRange) || validRange.length < 2) {
+    return "N/A";
+  }
+  const start = validRange[0] || "...";
+  const end = validRange[1] || "present";
+  return `${start} -> ${end}`;
+}
+
+function findOfflineLawFixture(uri) {
+  if (OFFLINE_LAW_FIXTURES[uri]) return OFFLINE_LAW_FIXTURES[uri];
+  for (const [baseUri, fixture] of Object.entries(OFFLINE_LAW_FIXTURES)) {
+    if (uri.startsWith(`${baseUri}/`)) {
+      return fixture;
+    }
+  }
+  return null;
+}
+
+/**
+ * Evaluates a extracted citation deterministically in offline dry-run mode
+ * (zero network requests).
+ */
+export function evaluateCitationOffline(item, asOfDate) {
+  const validDate = validateIsoDate(asOfDate, "as_of_date");
+
+  if (item.invalid) {
+    return {
+      ...item,
+      mode: "offline",
+      asOfDate: validDate,
+      hasDriftAlert: true,
+      superseded: false,
+      verified: false,
+    };
+  }
+
+  if (item.kind === "canonical_uri") {
+    const uri = validateCanonicalUri(item.canonicalUri);
+    const luatUrl = buildLuatAppUriUrl(uri);
+    const supersededMatch = matchSupersededDecreeByUri(uri);
+    const fixture = findOfflineLawFixture(uri);
+
+    if (supersededMatch) {
+      const isSupersededAtDate = validDate >= supersededMatch.supersededEffectiveDate;
+      if (isSupersededAtDate) {
+        return {
+          ...item,
+          mode: "offline",
+          asOfDate: validDate,
+          status: "SUPERSEDED",
+          effectivenessStatus: "expired",
+          effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.expired,
+          validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
+          superseded: true,
+          hasDriftAlert: true,
+          driftSeverity: "expired",
+          replacementDocNumber: supersededMatch.replacementDocNumber,
+          replacementUri: supersededMatch.replacementUri,
+          replacementUrl: buildLuatAppUriUrl(supersededMatch.replacementUri),
+          resolvedUrl: luatUrl,
+          verified: false,
+          invalid: false,
+          warnings: [supersededMatch.messageEn],
+        };
+      }
+      return {
+        ...item,
+        mode: "offline",
+        asOfDate: validDate,
+        status: "VALID",
+        effectivenessStatus: "effective",
+        effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.effective,
+        validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
+        superseded: false,
+        hasDriftAlert: false,
+        resolvedUrl: luatUrl,
+        verified: true,
+        warnings: [
+          `Note: ${supersededMatch.docNumber} was effective on ${validDate}, but was later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}.`,
+        ],
+      };
+    }
+
+    if (fixture) {
+      const [start, end] = fixture.valid_range || [null, null];
+      let status = fixture.effectiveness_status;
+      if (start && validDate < start) {
+        status = "not_yet_effective";
+      } else if (end && validDate >= end) {
+        status = "expired";
+      }
+      const isAmended = status === "amended";
+      const isExpired = status === "expired";
+      const isNotYet = status === "not_yet_effective";
+      const hasDrift = isAmended || isExpired || isNotYet;
+      const warnings = [];
+      if (isAmended) {
+        const edges = (fixture.modifying_edges || [])
+          .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from})`)
+          .join("; ");
+        warnings.push(
+          edges
+            ? `Statute amended (${edges}); verify clause text on https://luat.app/.`
+            : "Statute amended; verify clause text on https://luat.app/."
+        );
+      } else if (isNotYet) {
+        warnings.push(`Statute is not yet effective until ${start}.`);
+      }
+
+      return {
+        ...item,
+        mode: "offline",
+        asOfDate: validDate,
+        docNumber: item.docNumber || fixture.doc_number,
+        title: fixture.title,
+        status: isExpired
+          ? "EXPIRED"
+          : isNotYet
+            ? "NOT_YET_EFFECTIVE"
+            : isAmended
+              ? "AMENDED"
+              : "VALID",
+        effectivenessStatus: status,
+        effectivenessStatusVi: EFFECTIVENESS_LABELS_VI[status] || status,
+        validRange: formatValidRange(fixture.valid_range),
+        superseded: false,
+        hasDriftAlert: hasDrift,
+        resolvedUrl: luatUrl,
+        verified: !isExpired && !isNotYet,
+        warnings,
+      };
+    }
+
+    return {
+      ...item,
+      mode: "offline",
+      asOfDate: validDate,
+      status: "OFFLINE_SYNTAX_OK",
+      effectivenessStatus: null,
+      superseded: false,
+      hasDriftAlert: false,
+      resolvedUrl: luatUrl,
+      verified: true,
+      warnings: [
+        "Offline dry-run: Canonical URI syntax valid; run live mode with DOS_API_KEY to verify current effectiveness.",
+      ],
+    };
+  }
+
+  if (item.kind === "procedure_code") {
+    const fixture = OFFLINE_PROCEDURE_FIXTURES[item.procedureCode];
+    if (fixture) {
+      const safeUrl = sanitizeDvcqgUrl(fixture.source_url);
+      const driftedBases = (fixture.legal_bases || []).filter((b) => b.drift_alert);
+      const hasDrift = Boolean(fixture.has_drift_alert || driftedBases.length > 0);
+      const warnings = driftedBases.map(
+        (b) =>
+          b.drift_message ||
+          `[${b.drift_severity || "amended"}] ${b.doc_number}: legal-basis drift alert.`
+      );
+      const hasExpiredBasis = driftedBases.some(
+        (b) => b.effectiveness_status === "expired" || b.drift_severity === "expired"
+      );
+      return {
+        ...item,
+        mode: "offline",
+        asOfDate: validDate,
+        procedureName: fixture.name,
+        status: hasDrift ? "DRIFT_ALERT" : "VALID",
+        effectivenessStatus: hasDrift ? "drift_alert" : "effective",
+        hasDriftAlert: hasDrift,
+        driftSeverity: hasExpiredBasis ? "expired" : hasDrift ? "amended" : null,
+        superseded: hasExpiredBasis,
+        resolvedUrl: safeUrl,
+        verified: true,
+        warnings,
+      };
+    }
+
+    const fallbackUrl = sanitizeDvcqgUrl(
+      `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(item.procedureCode)}`
+    );
+    return {
+      ...item,
+      mode: "offline",
+      asOfDate: validDate,
+      status: "OFFLINE_SYNTAX_OK",
+      hasDriftAlert: false,
+      superseded: false,
+      resolvedUrl: fallbackUrl,
+      verified: true,
+      warnings: [
+        "Offline dry-run: TTHC procedure code format valid; run live mode with DOS_API_KEY to check DVCQG legal-basis drift.",
+      ],
+    };
+  }
+
+  if (item.kind === "hs_code") {
+    const fixture = OFFLINE_HS_CODE_FIXTURES[item.hsCode];
+    if (fixture) {
+      const tariffSummary = `MFN ${fixture.mfn_rate_pct}% | Best FTA: ${fixture.best_fta_regime} ${fixture.best_fta_rate_pct}% | Basis: ${fixture.source_doc_uri}`;
+      return {
+        ...item,
+        mode: "offline",
+        asOfDate: validDate,
+        hsDescription: fixture.description_vi,
+        tariffSummary,
+        status: "VALID",
+        hasDriftAlert: false,
+        superseded: false,
+        resolvedUrl: fixture.source_doc_uri ? buildLuatAppUriUrl(fixture.source_doc_uri) : null,
+        verified: true,
+        warnings: [],
+      };
+    }
+
+    return {
+      ...item,
+      mode: "offline",
+      asOfDate: validDate,
+      status: "OFFLINE_SYNTAX_OK",
+      hasDriftAlert: false,
+      superseded: false,
+      resolvedUrl: null,
+      verified: true,
+      warnings: [
+        "Offline dry-run: HS code format valid; run live mode with DOS_API_KEY to verify active Vietnam MFN/FTA tariff rates.",
+      ],
+    };
+  }
+
+  return {
+    ...item,
+    mode: "offline",
+    asOfDate: validDate,
+    hasDriftAlert: Boolean(item.invalid),
+    superseded: false,
+    verified: !item.invalid,
+  };
+}
+
+export class DosLawClient {
+  constructor({
+    apiKey,
+    baseUrl = DEFAULT_DOS_LAW_BASE_URL,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    allowLoopback = false,
+    fetchImpl = globalThis.fetch,
+    cache = new Map(),
+  } = {}) {
+    const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
+    if (!cleanKey) {
+      throw new Error("DOS_API_KEY is required for live DOS Legal Core API requests");
+    }
+    this.apiKey = cleanKey;
+    this.baseUrl = validateDosLawBaseUrl(baseUrl, { allowLoopback });
+    this.expectedOrigin = new URL(this.baseUrl).origin;
+    this.allowLoopback = Boolean(allowLoopback);
+    this.timeoutMs = timeoutMs;
+    this.maxResponseBytes = maxResponseBytes;
+    this.fetchImpl = fetchImpl;
+    this.cache = cache;
+  }
+
+  async #request(method, pathWithQuery, body = undefined) {
+    const url = `${this.baseUrl}${pathWithQuery}`;
+    return fetchJsonStrict(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body,
+      expectedOrigin: this.expectedOrigin,
+      allowLoopback: this.allowLoopback,
+      timeoutMs: this.timeoutMs,
+      maxResponseBytes: this.maxResponseBytes,
+      secretsToRedact: [this.apiKey],
+      fetchImpl: this.fetchImpl,
+    });
+  }
+
+  /**
+   * Verifies a Canonical URI (`POST /v1/law/effectiveness`).
+   */
+  async verifyCanonicalUri(item, asOfDate) {
+    const uri = validateCanonicalUri(item.canonicalUri);
+    const validDate = validateIsoDate(asOfDate, "as_of_date");
+    const cacheKey = `law:${uri}:${validDate}`;
+
+    let resolved = this.cache.get(cacheKey);
+    if (!resolved) {
+      const res = await this.#request("POST", "/effectiveness", {
+        doc_uri_or_node_uri: uri,
+        as_of_date: validDate,
+      });
+
+      if (res.status === 404) {
+        resolved = {
+          status: "UNRESOLVED",
+          invalid: true,
+          verified: false,
+          hasDriftAlert: true,
+          superseded: false,
+          resolvedUrl: buildLuatAppUriUrl(uri),
+          error: "Canonical URI not found in DOS Legal Core registry.",
+          warnings: [],
+        };
+      } else if (res.ok) {
+        const data = res.data;
+        if (!data || typeof data !== "object" || typeof data.effectiveness_status !== "string") {
+          throw new Error(`Malformed effectiveness payload for ${uri}`);
+        }
+        const eff = data.effectiveness_status;
+        const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
+        const apiWarnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
+        const supersededMatch = matchSupersededDecreeByUri(uri);
+        const isExpired = eff === "expired";
+        const isNotYet = eff === "not_yet_effective";
+        const isAmended = eff === "amended";
+        const isReplaced = Boolean(
+          isExpired &&
+            (supersededMatch ||
+              edges.some((e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"))
+        );
+
+        const warnings = [...apiWarnings];
+        if (isReplaced && supersededMatch && validDate >= supersededMatch.supersededEffectiveDate) {
+          warnings.unshift(supersededMatch.messageEn);
+        } else if (edges.length > 0) {
+          warnings.push(
+            `Modifying edges: ${edges
+              .slice(0, 5)
+              .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from || "N/A"})`)
+              .join("; ")}`
+          );
+        }
+
+        resolved = {
+          status: isReplaced
+            ? "SUPERSEDED"
+            : isExpired
+              ? "EXPIRED"
+              : isNotYet
+                ? "NOT_YET_EFFECTIVE"
+                : isAmended
+                  ? "AMENDED"
+                  : "VALID",
+          effectivenessStatus: eff,
+          effectivenessStatusVi: EFFECTIVENESS_LABELS_VI[eff] || eff,
+          validRange: formatValidRange(data.valid_range),
+          hasDriftAlert: eff !== "effective" || edges.length > 0,
+          superseded: isReplaced,
+          replacementDocNumber:
+            isReplaced && supersededMatch ? supersededMatch.replacementDocNumber : undefined,
+          replacementUri:
+            isReplaced && supersededMatch ? supersededMatch.replacementUri : undefined,
+          replacementUrl:
+            isReplaced && supersededMatch
+              ? buildLuatAppUriUrl(supersededMatch.replacementUri)
+              : undefined,
+          resolvedUrl:
+            sanitizeOfficialLegalUrl(data.source_url) || buildLuatAppUriUrl(uri),
+          verified: !isExpired && !isNotYet,
+          invalid: false,
+          warnings: warnings.map((w) => redactSecrets(w, [this.apiKey])),
+        };
+      } else {
+        const msg =
+          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+        throw new Error(
+          redactSecrets(`Effectiveness check failed for ${uri} (HTTP ${res.status}): ${msg}`, [
+            this.apiKey,
+          ])
+        );
+      }
+
+      this.cache.set(cacheKey, resolved);
+    }
+
+    return {
+      ...item,
+      ...resolved,
+      mode: "live",
+      asOfDate: validDate,
+      warnings: [...(item.warnings || []), ...(resolved.warnings || [])],
+    };
+  }
+
+  /**
+   * Verifies a DVCQG TTHC procedure code (`GET /v1/law/procedures/{code}`).
+   */
+  async verifyProcedureCode(item, asOfDate) {
+    const code = validateProcedureCode(item.procedureCode);
+    const validDate = validateIsoDate(asOfDate, "as_of_date");
+    const cacheKey = `proc:${code}:${validDate}`;
+
+    let resolved = this.cache.get(cacheKey);
+    if (!resolved) {
+      const qs = new URLSearchParams({ as_of_date: validDate }).toString();
+      const res = await this.#request("GET", `/procedures/${encodeURIComponent(code)}?${qs}`);
+
+      if (res.status === 404) {
+        resolved = {
+          status: "UNRESOLVED",
+          invalid: true,
+          verified: false,
+          hasDriftAlert: true,
+          superseded: false,
+          error: "Procedure code not found in DVCQG registry.",
+          warnings: [],
+        };
+      } else if (res.ok) {
+        const detail = res.data;
+        if (
+          !detail ||
+          typeof detail !== "object" ||
+          Array.isArray(detail) ||
+          typeof detail.procedure_code !== "string" ||
+          detail.procedure_code.trim() !== code ||
+          typeof detail.state !== "string" ||
+          !detail.state.trim() ||
+          typeof detail.source_url !== "string" ||
+          !detail.source_url.trim() ||
+          typeof detail.has_drift_alert !== "boolean" ||
+          !Array.isArray(detail.legal_bases)
+        ) {
+          throw new Error(`Malformed or mismatched ProcedureDetail payload for ${code}`);
+        }
+
+        const safeUrl = sanitizeDvcqgUrl(detail.source_url);
+        if (!safeUrl) {
+          resolved = {
+            status: "INVALID_DVCQG_URL",
+            invalid: true,
+            verified: false,
+            hasDriftAlert: true,
+            superseded: false,
+            error:
+              "API returned non-allowlisted procedure source_url (must match https://dichvucong.gov.vn/).",
+            warnings: [],
+          };
+        } else {
+          const stateUpper = detail.state.toUpperCase();
+          const isExpired =
+            stateUpper === "EXPIRED" || stateUpper === "REPEALED" || stateUpper === "ABOLISHED";
+          const driftedBases = detail.legal_bases.filter((b) => b?.drift_alert === true);
+          const hasDrift = detail.has_drift_alert || driftedBases.length > 0;
+          const hasExpiredBasis = driftedBases.some(
+            (b) => b?.effectiveness_status === "expired" || b?.drift_severity === "expired"
+          );
+          const warnings = hasDrift
+            ? [
+                redactSecrets(
+                  driftedBases.length > 0
+                    ? `Legal-basis drift alert: ${driftedBases
+                        .map(
+                          (b) =>
+                            b.drift_message ||
+                            `${b.doc_number || "legal basis"} (${b.drift_severity || "drift"})`
+                        )
+                        .join("; ")}`
+                    : "Legal-basis drift alert detected; verify latest filing requirements on https://dichvucong.gov.vn/.",
+                  [this.apiKey]
+                ),
+              ]
+            : [];
+
+          resolved = {
+            status: isExpired ? "EXPIRED" : hasDrift ? "DRIFT_ALERT" : "VALID",
+            invalid: isExpired,
+            verified: !isExpired,
+            hasDriftAlert: isExpired || hasDrift,
+            superseded: isExpired || hasExpiredBasis,
+            procedureName: typeof detail.name === "string" ? detail.name : undefined,
+            resolvedUrl: safeUrl,
+            warnings,
+            ...(isExpired ? { error: `Procedure state is ${stateUpper}.` } : {}),
+          };
+        }
+      } else {
+        const msg =
+          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+        throw new Error(
+          redactSecrets(`Procedure lookup failed for ${code} (HTTP ${res.status}): ${msg}`, [
+            this.apiKey,
+          ])
+        );
+      }
+
+      this.cache.set(cacheKey, resolved);
+    }
+
+    return {
+      ...item,
+      ...resolved,
+      mode: "live",
+      asOfDate: validDate,
+      warnings: [...(item.warnings || []), ...(resolved.warnings || [])],
+    };
+  }
+
+  /**
+   * Verifies a Vietnam HS tariff code (`GET /v1/law/hs-codes/{code}`).
+   */
+  async verifyHsCode(item, asOfDate) {
+    const normalized = normalizeHsCodeInput(item.hsCode);
+    if (!normalized) {
+      return {
+        ...item,
+        mode: "live",
+        asOfDate,
+        status: "INVALID_HS_CODE",
+        invalid: true,
+        verified: false,
+        hasDriftAlert: true,
+        superseded: false,
+        error: `Pre-HTTP validation rejected HS code "${item.hsCode}".`,
+      };
+    }
+    const validDate = validateIsoDate(asOfDate, "as_of_date");
+    const cacheKey = `hs:${normalized}:${validDate}`;
+
+    let resolved = this.cache.get(cacheKey);
+    if (!resolved) {
+      const qs = new URLSearchParams({ as_of_date: validDate }).toString();
+      const res = await this.#request("GET", `/hs-codes/${encodeURIComponent(normalized)}?${qs}`);
+
+      if (res.status === 404) {
+        resolved = {
+          status: "UNRESOLVED",
+          invalid: true,
+          verified: false,
+          hasDriftAlert: true,
+          superseded: false,
+          error: "HS tariff code not found in Vietnam tariff schedule.",
+          warnings: [],
+        };
+      } else if (res.ok) {
+        const detail = res.data;
+        const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+        const hasValidRange =
+          detail?.valid_range === null ||
+          (Array.isArray(detail?.valid_range) &&
+            detail.valid_range.length === 2 &&
+            typeof detail.valid_range[0] === "string" &&
+            isoRe.test(detail.valid_range[0]) &&
+            (detail.valid_range[1] === null ||
+              (typeof detail.valid_range[1] === "string" && isoRe.test(detail.valid_range[1]))));
+
+        if (
+          !detail ||
+          typeof detail !== "object" ||
+          Array.isArray(detail) ||
+          typeof detail.code !== "string" ||
+          normalizeHsCodeInput(detail.code) !== normalized ||
+          !hasValidRange
+        ) {
+          throw new Error(`Malformed or mismatched HsCodeDetail payload for ${normalized}`);
+        }
+
+        const warnings = [];
+        let status = "VALID";
+        let invalid = false;
+        let verified = true;
+        let hasDriftAlert = false;
+        let error;
+
+        if (detail.valid_range === null) {
+          warnings.push(
+            "HS tariff effective valid_range is unspecified; verify applicability with Vietnam Customs."
+          );
+        } else {
+          const [start, end] = detail.valid_range;
+          if (validDate < start) {
+            status = "NOT_YET_EFFECTIVE";
+            invalid = true;
+            verified = false;
+            hasDriftAlert = true;
+            error = `HS tariff code is not yet effective until ${start}.`;
+          } else if (typeof end === "string" && validDate >= end) {
+            status = "EXPIRED";
+            invalid = true;
+            verified = false;
+            hasDriftAlert = true;
+            error = `HS tariff code expired on ${end}.`;
+          }
+        }
+
+        const mfnText =
+          detail.mfn_rate_text ||
+          (typeof detail.mfn_rate_pct === "number" ? `${detail.mfn_rate_pct}%` : "N/A");
+        const bestFta = detail.best_fta_regime
+          ? `${detail.best_fta_regime} ${
+              detail.best_fta_rate_text ||
+              (typeof detail.best_fta_rate_pct === "number" ? `${detail.best_fta_rate_pct}%` : "N/A")
+            }`
+          : "None";
+        const sourceUri =
+          typeof detail.source_doc_uri === "string" && detail.source_doc_uri
+            ? detail.source_doc_uri
+            : null;
+        let safeSourceUrl = sanitizeOfficialLegalUrl(detail.source_url);
+        if (!safeSourceUrl && sourceUri) {
+          try {
+            safeSourceUrl = buildLuatAppUriUrl(sourceUri);
+          } catch {
+            safeSourceUrl = null;
+          }
+        }
+
+        resolved = {
+          status,
+          invalid,
+          verified,
+          hasDriftAlert,
+          superseded: status === "EXPIRED",
+          codeFormatted: detail.code_formatted || formatHsCodeDigits(normalized),
+          hsDescription: typeof detail.description_vi === "string" ? detail.description_vi : undefined,
+          tariffSummary: `MFN ${mfnText} | Best FTA: ${bestFta}${sourceUri ? ` | Basis: ${sourceUri}` : ""}`,
+          resolvedUrl: safeSourceUrl,
+          warnings,
+          ...(error ? { error } : {}),
+        };
+      } else {
+        const msg =
+          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+        throw new Error(
+          redactSecrets(`HS tariff lookup failed for ${normalized} (HTTP ${res.status}): ${msg}`, [
+            this.apiKey,
+          ])
+        );
+      }
+
+      this.cache.set(cacheKey, resolved);
+    }
+
+    return {
+      ...item,
+      ...resolved,
+      mode: "live",
+      asOfDate: validDate,
+      warnings: [...(item.warnings || []), ...(resolved.warnings || [])],
+    };
+  }
+}
+
+export { BILINGUAL_DISCLAIMER };
