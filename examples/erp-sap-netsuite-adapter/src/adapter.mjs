@@ -1950,10 +1950,13 @@ export async function runCompliancePipeline({
 
   const hsResults = [];
   for (const shipment of hsShipments) {
-    const res = await adapter.calculateHsTariff({
-      ...shipment,
-      as_of: shipment.as_of ?? shipment.DocDate ?? shipment.tranDate ?? effectiveAsOf,
-    });
+    const hasShipmentDate =
+      (shipment.as_of !== undefined && shipment.as_of !== null && String(shipment.as_of).trim() !== "") ||
+      (shipment.DocDate !== undefined && shipment.DocDate !== null && String(shipment.DocDate).trim() !== "") ||
+      (shipment.tranDate !== undefined && shipment.tranDate !== null && String(shipment.tranDate).trim() !== "");
+    const res = await adapter.calculateHsTariff(
+      hasShipmentDate ? shipment : { ...shipment, as_of: effectiveAsOf },
+    );
     hsResults.push({
       erp: shipment.erp ?? "unknown",
       reference: shipment.reference ?? null,

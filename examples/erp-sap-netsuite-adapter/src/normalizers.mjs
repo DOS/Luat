@@ -200,7 +200,13 @@ function buildCanonicalErpNormalization({
     isPresent(rawForeignAmount) ||
     isPresent(rawSameDayTotalVnd) ||
     isPresent(rawInvoiceType);
-  const isInvoiceRecord = Boolean(forceInvoiceRecord || hasInvoiceDate || hasOtherInvoiceField);
+  const isInvoiceRecord = Boolean(
+    forceInvoiceRecord ||
+      hasInvoiceDate ||
+      hasOtherInvoiceField ||
+      missingCurrency ||
+      requireExplicitVndAmount,
+  );
 
   const invoiceDate = hasInvoiceDate ? normalizeIsoDate(String(rawInvDate), dateParseOptions) : null;
   if (hasInvoiceDate && !invoiceDate) {
@@ -837,12 +843,14 @@ export function normalizeHsCalculateRequest(payload = {}, options = {}) {
 // Strict fail-closed accounting gate & ERP write-back mapper
 // ---------------------------------------------------------------------------
 
-export function buildErpWritebackHints(gate) {
+export function buildErpWritebackHints(gate, kind = "invoice") {
   const reasons = Array.isArray(gate.reasons) ? gate.reasons : [];
   const summary =
     reasons.length > 0
       ? `[DOS Legal] ${gate.decision} (${gate.risk_level}): ${reasons.join(", ")}`
       : `[DOS Legal] ${gate.decision} (${gate.risk_level})`;
+
+  const netsuitePrefix = kind === "vendor" ? "custentity_dos" : "custbody_dos";
 
   return {
     sap_b1_udf: {
@@ -852,18 +860,18 @@ export function buildErpWritebackHints(gate) {
       U_DOS_AuditNotes: summary,
     },
     netsuite_fields: {
-      custbody_dos_compliance_gate: gate.decision,
-      custbody_dos_payment_hold: gate.block_posting,
-      custbody_dos_risk_level: gate.risk_level,
-      custbody_dos_audit_memo: summary,
+      [`${netsuitePrefix}_compliance_gate`]: gate.decision,
+      [`${netsuitePrefix}_payment_hold`]: gate.block_posting,
+      [`${netsuitePrefix}_risk_level`]: gate.risk_level,
+      [`${netsuitePrefix}_audit_memo`]: summary,
     },
   };
 }
 
-function finalizeGate(gate) {
+function finalizeGate(gate, kind = "invoice") {
   return {
     ...gate,
-    erp_writeback: buildErpWritebackHints(gate),
+    erp_writeback: buildErpWritebackHints(gate, kind),
   };
 }
 
@@ -896,7 +904,7 @@ export function evaluateAccountingGate({
       cashless_threshold_vnd: null,
       explanatory_dossier_checklist: [],
       metadata: baseMeta,
-    });
+    }, kind);
   }
 
   if (upstreamError || !response || typeof response !== "object") {
@@ -916,7 +924,7 @@ export function evaluateAccountingGate({
       cashless_threshold_vnd: null,
       explanatory_dossier_checklist: [],
       metadata: baseMeta,
-    });
+    }, kind);
   }
 
   if (kind === "invoice") {
@@ -1067,7 +1075,7 @@ export function evaluateAccountingGate({
       cashless_threshold_vnd: null,
       explanatory_dossier_checklist: [],
       metadata: baseMeta,
-    });
+    }, "vendor");
   }
 
   return finalizeGate({
@@ -1083,5 +1091,5 @@ export function evaluateAccountingGate({
     cashless_threshold_vnd: null,
     explanatory_dossier_checklist: [],
     metadata: baseMeta,
-  });
+  }, "vendor");
 }

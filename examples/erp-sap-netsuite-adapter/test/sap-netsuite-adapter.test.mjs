@@ -678,6 +678,26 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(nsMissingCurrency.valid, false);
     assert.ok(nsMissingCurrency.errors.includes("MISSING_CURRENCY"));
 
+    // Amount-bearing payloads without ObjectType/recordType/date MUST NOT downgrade to vendor lookup
+    const sapBareAmount = normalizeSapBusinessOnePayload({
+      FederalTaxID: "0100109106",
+      DocCurrency: "USD",
+      DocTotal: 15000,
+    });
+    assert.equal(sapBareAmount.valid, false);
+    assert.equal(sapBareAmount.kind, "invoice");
+    assert.ok(sapBareAmount.errors.includes("MISSING_INVOICE_DATE"));
+    assert.ok(sapBareAmount.errors.includes("MISSING_VND_AMOUNT"));
+
+    const nsBareAmount = normalizeNetSuitePayload({
+      taxRegNum: "0100109106",
+      total: 18500,
+    });
+    assert.equal(nsBareAmount.valid, false);
+    assert.equal(nsBareAmount.kind, "invoice");
+    assert.ok(nsBareAmount.errors.includes("MISSING_INVOICE_DATE"));
+    assert.ok(nsBareAmount.errors.includes("MISSING_CURRENCY"));
+
     // 2d. USD-base SAP B1 company receiving a VND invoice uses DocTotalFc directly as VND
     const sapUsdLocalVndDoc = normalizeSapBusinessOnePayload({
       ObjectType: "PurchaseInvoices",
@@ -1172,6 +1192,41 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     assert.equal(typeof dossierGate.explanatory_dossier_checklist[0].item_code, "string");
     assert.equal(typeof dossierGate.statutory_citations[0].node_uri, "string");
     assert.equal(report.counts.gates_hold, 2);
+    // Vendor screening emits NetSuite entity-level custentity_dos_* fields (not custbody_dos_*)
+    const nsVendorGate = report.netsuite_results[1].gate;
+    assert.equal(nsVendorGate.decision, "HOLD");
+    assert.equal(nsVendorGate.erp_writeback.netsuite_fields.custentity_dos_payment_hold, true);
+    assert.equal(nsVendorGate.erp_writeback.netsuite_fields.custbody_dos_payment_hold, undefined);
+
+    // Pipeline preserves NetSuite tranDate ISO/dateFormat guard on hs_shipments
+    const hsDateReport = await runCompliancePipeline({
+      manifest: {
+        hs_shipments: [
+          {
+            erp: "netsuite",
+            reference: "IR-AMBIGUOUS",
+            custcol_hs_code: "0901.21.10",
+            custcol_cif_value: 250000000,
+            currency: "VND",
+            tranDate: "7/1/2026",
+          },
+          {
+            erp: "netsuite",
+            reference: "IR-MDY",
+            custcol_hs_code: "0901.21.10",
+            custcol_cif_value: 250000000,
+            currency: "VND",
+            tranDate: "7/1/2026",
+            dateFormat: "MDY",
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(hsDateReport.hs_results[0].result.ok, false);
+    assert.equal(hsDateReport.hs_results[0].result.error.code, "INVALID_AS_OF_DATE");
+    assert.equal(hsDateReport.hs_results[1].result.ok, true);
+    assert.equal(hsDateReport.hs_results[1].result.data.as_of, "2026-07-01");
     assert.equal(report.counts.hs_shipments_calculated, 2);
     assert.equal(report.counts.tthc_checked, 3);
     assert.equal(report.counts.tthc_drift_alerts, 1);
