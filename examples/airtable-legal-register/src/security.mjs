@@ -368,6 +368,7 @@ export function validateAirtableTableRef(rawTableRef) {
   if (
     !trimmed ||
     trimmed.length > 128 ||
+    trimmed === "." ||
     CONTROL_CHAR_RE.test(trimmed) ||
     trimmed.includes("..") ||
     FORBIDDEN_TABLE_CHAR_RE.test(trimmed)

@@ -18,7 +18,8 @@
 const DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 const DVCQG_PORTAL_PREFIX = "https://dichvucong.gov.vn/";
 const DEFAULT_TABLE_NAME = "Legal Register";
-const SCRIPTING_BATCH_SIZE = 50;
+const SCRIPTING_FLUSH_BATCH_SIZE = 10;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
 
 const BILINGUAL_DISCLAIMER = Object.freeze({
@@ -289,10 +290,13 @@ async function fetchDosJson(httpFetch, apiKey, pathWithQuery, method = "GET", bo
   }
 
   const res = await httpFetch(url, init);
-  if (res.status >= 300 && res.status < 400) {
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
     throw new Error(`Blocked unexpected HTTP redirect (${res.status}) from DOS Legal Core`);
   }
   const text = await res.text();
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new Error(`DOS API response exceeded maximum allowed size (${MAX_RESPONSE_BYTES} bytes)`);
+  }
   if (!res.ok) {
     throw new Error(redactSecrets(`DOS API HTTP ${res.status}: ${text.slice(0, 240)}`, [apiKey]));
   }
@@ -318,6 +322,9 @@ function parseWatchRow(record) {
   }
   if (externalKey.startsWith("hs:")) {
     const parts = externalKey.slice(3).split(":");
+    if (parts.length > 2) {
+      throw new Error(`Invalid HS External Key format (too many segments): ${externalKey}`);
+    }
     const rawCode = (parts[0] || "").trim();
     if (!HS_CODE_GROUPED_RE.test(rawCode)) throw new Error(`Invalid HS code in External Key: ${externalKey}`);
     const code = rawCode.replace(/[.\s]/g, "");
@@ -337,6 +344,8 @@ async function runAirtableLegalRegisterSync({
   httpFetch = typeof remoteFetchAsync === "function" ? remoteFetchAsync : globalThis.fetch,
   tableName = DEFAULT_TABLE_NAME,
   asOfDate = formatVietnamIsoDate(),
+  flushBatchSize = SCRIPTING_FLUSH_BATCH_SIZE,
+  failOnErrors = true,
 } = {}) {
   if (!airtableBase) throw new Error("Airtable global `base` is not available");
   const validAsOfDate = validateIsoDate(asOfDate);
@@ -358,8 +367,17 @@ async function runAirtableLegalRegisterSync({
   });
 
   const disclaimerText = `EN: ${BILINGUAL_DISCLAIMER.en}\nVI: ${BILINGUAL_DISCLAIMER.vi}`;
+  const effectiveFlushSize = Math.max(1, Math.min(50, Number(flushBatchSize) || SCRIPTING_FLUSH_BATCH_SIZE));
   const pendingUpdates = [];
   const summary = { asOfDate: validAsOfDate, total: 0, updated: 0, unchanged: 0, driftAlerts: 0, errors: [] };
+
+  const flushPendingUpdates = async () => {
+    while (pendingUpdates.length > 0) {
+      const batch = pendingUpdates.splice(0, effectiveFlushSize);
+      await table.updateRecordsAsync(batch);
+      summary.updated += batch.length;
+    }
+  };
 
   for (const row of query.records) {
     let watched;
@@ -438,9 +456,18 @@ async function runAirtableLegalRegisterSync({
           )
           .map((b) => {
             const sev =
-              b.drift_severity ||
-              (b.is_partially_repealed ? "partially_repealed" : b.effectiveness_status || "amended");
-            return `[${sev}] ${b.doc_number || b.raw_code}: ${b.drift_message || `${sev} drift detected`}`;
+              (typeof b.drift_severity === "string" && b.drift_severity) ||
+              (b.is_partially_repealed
+                ? "partially_repealed"
+                : b.effectiveness_status && b.effectiveness_status !== "effective"
+                  ? b.effectiveness_status
+                  : "amended");
+            const docNum = String(b.doc_number || b.raw_code || "unknown");
+            const msg =
+              typeof b.drift_message === "string" && b.drift_message.trim()
+                ? b.drift_message.trim()
+                : `${docNum}: ${sev || "drift detected"}`;
+            return `[${sev}] ${docNum}: ${msg}`;
           });
         const hasDriftAlert = data.has_drift_alert || alerts.length > 0;
         const unverified =
@@ -567,6 +594,9 @@ async function runAirtableLegalRegisterSync({
           Disclaimer: disclaimerText,
         },
       });
+      if (pendingUpdates.length >= effectiveFlushSize) {
+        await flushPendingUpdates();
+      }
     } catch (err) {
       summary.errors.push(
         redactSecrets(`${watched.externalKey}: ${err?.message || String(err)}`, [apiKey])
@@ -574,16 +604,31 @@ async function runAirtableLegalRegisterSync({
     }
   }
 
-  for (let i = 0; i < pendingUpdates.length; i += SCRIPTING_BATCH_SIZE) {
-    await table.updateRecordsAsync(pendingUpdates.slice(i, i + SCRIPTING_BATCH_SIZE));
-    summary.updated += Math.min(SCRIPTING_BATCH_SIZE, pendingUpdates.length - i);
+  await flushPendingUpdates();
+
+  for (const errMsg of summary.errors) {
+    console.error(`[DOS Legal Core Sync Error] ${errMsg}`);
   }
 
   if (airtableOutput && typeof airtableOutput.markdown === "function") {
+    const errorBlock =
+      summary.errors.length > 0
+        ? `\n#### Errors (${summary.errors.length})\n${summary.errors.map((e) => `- ${e}`).join("\n")}\n`
+        : "";
     airtableOutput.markdown(
       `### DOS Legal Core Sync Complete (${summary.asOfDate})\n` +
-        `- **Total:** ${summary.total} | **Updated:** ${summary.updated} | **Unchanged:** ${summary.unchanged} | **Drift Alerts:** ${summary.driftAlerts} | **Errors:** ${summary.errors.length}\n\n` +
-        `> ${BILINGUAL_DISCLAIMER.en}\n>\n> ${BILINGUAL_DISCLAIMER.vi}`
+        `- **Total:** ${summary.total} | **Updated:** ${summary.updated} | **Unchanged:** ${summary.unchanged} | **Drift Alerts:** ${summary.driftAlerts} | **Errors:** ${summary.errors.length}\n` +
+        errorBlock +
+        `\n> ${BILINGUAL_DISCLAIMER.en}\n>\n> ${BILINGUAL_DISCLAIMER.vi}`
+    );
+  }
+
+  if (failOnErrors && summary.errors.length > 0) {
+    throw new Error(
+      redactSecrets(
+        `DOS Legal Core sync completed with ${summary.errors.length} error(s): ${summary.errors.slice(0, 5).join(" | ")}`,
+        [apiKey]
+      )
     );
   }
 
@@ -591,5 +636,5 @@ async function runAirtableLegalRegisterSync({
 }
 
 if (typeof base !== "undefined" && typeof input !== "undefined") {
-  await runAirtableLegalRegisterSync();
+  await runAirtableLegalRegisterSync({ failOnErrors: true });
 }

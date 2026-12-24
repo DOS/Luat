@@ -228,7 +228,16 @@ function buildOfflineProcedureRecord(item, asOfDate) {
 }
 
 function buildOfflineHsRecord(item, asOfDate) {
-  const regimeLabel = item.regime || "EVFTA";
+  const tariffParts = ["MFN: 15%", "Best FTA: EVFTA: 0% (C/O EUR.1)"];
+  if (item.regime) {
+    if (item.regime === "MFN") {
+      tariffParts.unshift("Requested MFN: 15%");
+    } else if (item.regime === "EVFTA") {
+      tariffParts.unshift("Requested EVFTA: 0% (C/O EUR.1)");
+    } else {
+      tariffParts.unshift(`Requested ${item.regime}: 0%`);
+    }
+  }
   return {
     itemType: "HS / FTA Tariff",
     externalKey: `hs:${item.code}:${item.regime || "ALL"}`,
@@ -240,7 +249,7 @@ function buildOfflineHsRecord(item, asOfDate) {
     validRange: formatValidRange(["2026-01-01", "2026-12-31"]),
     hasDriftAlert: false,
     driftSummary: "Offline dry-run sample: Active Vietnam tariff schedule.",
-    tariffSummary: `Requested ${regimeLabel}: 0% (C/O EUR.1) | MFN: 15% | Best FTA: ${regimeLabel}: 0%`,
+    tariffSummary: tariffParts.join(" | "),
     sourceUrl: sanitizeOfficialLegalUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
     disclaimer: BILINGUAL_DISCLAIMER,
   };
@@ -293,14 +302,29 @@ export async function syncWatchlistToAirtable({
 
   const records = [];
   const errors = [];
+  const seenCanonicalKeys = new Set();
+
+  const pushUniqueRecord = (record, sourceKey) => {
+    const canonicalKey = String(record.externalKey || "").trim();
+    if (seenCanonicalKeys.has(canonicalKey)) {
+      errors.push({
+        externalKey: sourceKey || canonicalKey,
+        itemType: record.itemType,
+        message: `Duplicate canonical External Key "${canonicalKey}" resolved from watchlist entry "${sourceKey || canonicalKey}"; skipped duplicate.`,
+      });
+      return;
+    }
+    seenCanonicalKeys.add(canonicalKey);
+    records.push(record);
+  };
 
   for (const law of normalized.laws) {
     try {
       if (offline) {
-        records.push(buildOfflineLawRecord(law, normalized.asOfDate));
+        pushUniqueRecord(buildOfflineLawRecord(law, normalized.asOfDate), `law:${law.uri}`);
       } else {
         const fetched = await dosClient.checkEffectiveness(law.uri, normalized.asOfDate);
-        records.push({ ...fetched, name: law.label, owner: law.owner });
+        pushUniqueRecord({ ...fetched, name: law.label, owner: law.owner }, `law:${law.uri}`);
       }
     } catch (err) {
       errors.push({
@@ -314,14 +338,17 @@ export async function syncWatchlistToAirtable({
   for (const proc of normalized.procedures) {
     try {
       if (offline) {
-        records.push(buildOfflineProcedureRecord(proc, normalized.asOfDate));
+        pushUniqueRecord(buildOfflineProcedureRecord(proc, normalized.asOfDate), `tthc:${proc.code}`);
       } else {
         const fetched = await dosClient.getProcedureDetail(proc.code, normalized.asOfDate);
-        records.push({
-          ...fetched,
-          name: proc.label || fetched.title,
-          owner: proc.owner,
-        });
+        pushUniqueRecord(
+          {
+            ...fetched,
+            name: proc.label || fetched.title,
+            owner: proc.owner,
+          },
+          `tthc:${proc.code}`
+        );
       }
     } catch (err) {
       errors.push({
@@ -333,23 +360,27 @@ export async function syncWatchlistToAirtable({
   }
 
   for (const hs of normalized.hsCodes) {
+    const sourceKey = `hs:${hs.code}:${hs.regime || "ALL"}`;
     try {
       if (offline) {
-        records.push(buildOfflineHsRecord(hs, normalized.asOfDate));
+        pushUniqueRecord(buildOfflineHsRecord(hs, normalized.asOfDate), sourceKey);
       } else {
         const fetched = await dosClient.getHsCodeDetail(hs.code, {
           regime: hs.regime,
           asOfDate: normalized.asOfDate,
         });
-        records.push({
-          ...fetched,
-          name: hs.label || fetched.title,
-          owner: hs.owner,
-        });
+        pushUniqueRecord(
+          {
+            ...fetched,
+            name: hs.label || fetched.title,
+            owner: hs.owner,
+          },
+          sourceKey
+        );
       }
     } catch (err) {
       errors.push({
-        externalKey: `hs:${hs.code}:${hs.regime || "ALL"}`,
+        externalKey: sourceKey,
         itemType: "HS / FTA Tariff",
         message: redactSecrets(err?.message || String(err), secretsToRedact),
       });

@@ -80,6 +80,7 @@ Sao chép `scripts/airtable-scripting-extension.js` vào **Airtable Scripting Ex
 1. Khai báo Secret tên `DOS_API_KEY` trong Airtable Automations (tuyệt đối không gắn cứng API key vào mã nguồn).
 2. Dùng bảng `Legal Register` có đủ các cột như trên.
 3. Lập lịch chạy hàng ngày (ví dụ `08:00 Asia/Ho_Chi_Minh`) để cập nhật tự động và kích hoạt cảnh báo khi `Drift Alert` được đánh dấu.
+4. **Giới hạn của Airtable Automations:** Mỗi lần chạy script trên Airtable Automation bị giới hạn khoảng 30 giây và tối đa 50 lượt gọi `fetch`. Script tự động ghi cập nhật theo từng lô nhỏ (mỗi 10 dòng thay đổi) và ném lỗi (kèm thông báo đã ẩn bí mật) nếu có dòng thất bại để không bỏ sót lỗi âm thầm. Với danh mục >45 dòng theo dõi, hãy chạy Node.js CLI (`src/cli.mjs`) qua cron / GitHub Actions hoặc chia theo view.
 
 ---
 

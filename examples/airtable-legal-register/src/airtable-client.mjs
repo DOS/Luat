@@ -370,7 +370,7 @@ export class AirtableLegalRegisterClient {
     }
 
     // Preserve deterministic input ordering in results
-    const order = new Map(records.map((rec, idx) => [String(rec.externalKey), idx]));
+    const order = new Map(records.map((rec, idx) => [String(rec.externalKey || "").trim(), idx]));
     results.sort((a, b) => (order.get(a.externalKey) ?? 0) - (order.get(b.externalKey) ?? 0));
 
     return {

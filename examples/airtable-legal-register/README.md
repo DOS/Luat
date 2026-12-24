@@ -82,6 +82,7 @@ Copy `scripts/airtable-scripting-extension.js` into an **Airtable Scripting Exte
 1. In Airtable Automations, add a **Secret** named `DOS_API_KEY` (never hardcode API keys in scripts).
 2. Configure the target table (`Legal Register`) with the schema above.
 3. Run on a daily schedule (e.g. `08:00 Asia/Ho_Chi_Minh`) to refresh existing rows idempotently and trigger Airtable views/notifications whenever `Drift Alert` flips to checked.
+4. **Airtable Automation limits:** Airtable limits Automation script runs to ~30 seconds and 50 external `fetch` calls per run. The script flushes updates incrementally (every 10 changed rows) and throws an error (after logging redacted diagnostics) if any row fails so failed Automation runs never silently pass. For bases with >45 watched rows, use the Node.js CLI (`src/cli.mjs`) via cron / GitHub Actions or shard by view.
 
 ---
 

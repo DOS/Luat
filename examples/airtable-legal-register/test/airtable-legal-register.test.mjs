@@ -170,6 +170,7 @@ describe("Security allowlists, SSRF/redirect guards, and secret redaction", () =
 
     assert.equal(validateAirtableTableRef("Legal Register"), "Legal Register");
     assert.equal(validateAirtableTableRef("tbl1234567890abcd"), "tbl1234567890abcd");
+    assert.throws(() => validateAirtableTableRef("."));
     assert.throws(() => validateAirtableTableRef("../other"));
     assert.throws(() => validateAirtableTableRef("Table/Inject"));
     assert.throws(() => validateAirtableTableRef("Table?a=1"));
@@ -1028,5 +1029,161 @@ describe("CLI offline dry-run, validation, edge cases, and Airtable Scripting Ex
     assert.equal(s3.driftAlerts, 2);
     assert.equal(updateCalls, 2);
     assert.ok(markdownLogs.some((m) => m.includes("Not legal advice")));
+
+    // Failure path: 401 on one row does NOT silently pass — flushes prior updates, redacts secret, and throws
+    const failRows = [
+      {
+        id: "rec00000000000011",
+        cells: {
+          Name: "Valid Law",
+          "External Key": "law:vn/nd/2020/123-nd-cp/art-10",
+          Owner: "Tax",
+          "Sync Hash": "",
+        },
+        getCellValueAsString(col) {
+          return String(this.cells[col] ?? "");
+        },
+      },
+      {
+        id: "rec00000000000012",
+        cells: {
+          Name: "Failing Procedure",
+          "External Key": "tthc:1.001193",
+          Owner: "Civil",
+          "Sync Hash": "",
+        },
+        getCellValueAsString(col) {
+          return String(this.cells[col] ?? "");
+        },
+      },
+    ];
+    let failFlushes = 0;
+    const failLogs = [];
+    const failTable = {
+      async selectRecordsAsync() {
+        return { records: failRows };
+      },
+      async updateRecordsAsync(batch) {
+        failFlushes += batch.length;
+      },
+    };
+    const failFetch = async (url) => {
+      if (url.includes("/effectiveness")) {
+        return new Response(
+          JSON.stringify({
+            uri: "vn/nd/2020/123-nd-cp/art-10",
+            as_of_date: "2026-12-24",
+            effectiveness_status: "effective",
+            valid_range: ["2022-07-01", null],
+            modifying_edges: [],
+            warnings: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("Unauthorized key dos_sk_script_secret_999", { status: 401 });
+    };
+
+    await assert.rejects(
+      () =>
+        exported.runAirtableLegalRegisterSync({
+          airtableBase: { getTable: () => failTable },
+          airtableInput: { secret: () => "dos_sk_script_secret_999" },
+          airtableOutput: { markdown: (t) => failLogs.push(t) },
+          httpFetch: failFetch,
+          asOfDate: "2026-12-24",
+          flushBatchSize: 1,
+          failOnErrors: true,
+        }),
+      (err) => {
+        assert.match(err.message, /completed with 1 error/i);
+        assert.ok(!err.message.includes("dos_sk_script_secret_999"));
+        return true;
+      }
+    );
+    assert.equal(failFlushes, 1, "Succeeded rows must still flush before throwing on row errors");
+    assert.ok(failLogs.some((m) => m.includes("#### Errors (1)") && !m.includes("dos_sk_script_secret_999")));
+  });
+
+  it("handles aliased procedure code + slug canonical-key collisions without aborting other rows and formats offline HS fixtures cleanly", async () => {
+    const mockFetch = async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.origin === "https://api.dos.ai") {
+        if (parsed.pathname === "/v1/law/effectiveness") {
+          const body = JSON.parse(init.body);
+          return new Response(
+            JSON.stringify({
+              uri: body.doc_uri_or_node_uri,
+              as_of_date: body.as_of_date,
+              effectiveness_status: "effective",
+              valid_range: ["2022-07-01", null],
+              modifying_edges: [],
+              warnings: [],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (
+          parsed.pathname === "/v1/law/procedures/1.001193" ||
+          parsed.pathname === "/v1/law/procedures/1-001193-dang-ky-khai-sinh"
+        ) {
+          return new Response(
+            JSON.stringify({
+              procedure_code: "1.001193",
+              slug: "1-001193-dang-ky-khai-sinh",
+              name: "Đăng ký khai sinh",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+              legal_basis_count: 1,
+              linked_legal_basis_count: 1,
+              has_drift_alert: false,
+              as_of_date: parsed.searchParams.get("as_of_date"),
+              legal_bases: [{ doc_number: "60/2014/QH13", effectiveness_status: "effective", drift_alert: false }],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const report = await syncWatchlistToAirtable({
+      watchlist: {
+        laws: [{ uri: "vn/nd/2020/123-nd-cp/art-10", label: "NĐ 123/2020" }],
+        procedures: [
+          { code: "1.001193", label: "Đăng ký khai sinh" },
+          { code: "1-001193-dang-ky-khai-sinh", label: "Đăng ký khai sinh (slug alias)" },
+        ],
+      },
+      asOfDate: "2026-12-24",
+      dryRun: true,
+      dosApiKey: "dos_sk_alias_test",
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(report.counts.total, 2);
+    assert.equal(report.counts.dryRun, 2);
+    assert.equal(report.counts.errors, 1);
+    assert.match(report.errors[0].message, /Duplicate canonical External Key "tthc:1\.001193"/i);
+
+    // Offline HS fixture formatting: MFN vs no regime vs EVFTA
+    const hsOffline = await syncWatchlistToAirtable({
+      watchlist: {
+        hs_codes: [
+          { code: "0901.21.10", regime: "MFN" },
+          { code: "0901.21.10" },
+          { code: "0901.21.10", regime: "EVFTA" },
+        ],
+      },
+      asOfDate: "2026-12-24",
+      offline: true,
+    });
+    const byKey = new Map(hsOffline.results.map((r) => [r.externalKey, r.payload.fields["Tariff Summary"]]));
+    assert.equal(byKey.get("hs:09012110:MFN"), "Requested MFN: 15% | MFN: 15% | Best FTA: EVFTA: 0% (C/O EUR.1)");
+    assert.equal(byKey.get("hs:09012110:ALL"), "MFN: 15% | Best FTA: EVFTA: 0% (C/O EUR.1)");
+    assert.equal(
+      byKey.get("hs:09012110:EVFTA"),
+      "Requested EVFTA: 0% (C/O EUR.1) | MFN: 15% | Best FTA: EVFTA: 0% (C/O EUR.1)"
+    );
   });
 });
