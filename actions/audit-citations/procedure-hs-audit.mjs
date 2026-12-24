@@ -679,10 +679,10 @@ export function findProcedureCitations(text) {
     const tokenOffset = match.index + match[0].lastIndexOf(match[3]);
     if (isInsideConsumedSpan(tokenOffset)) continue;
 
-    // Bare "TTHC" (e.g. "Tổng số TTHC: 150", "TTHC 63/2010/NĐ-CP", "TTHC 2025") only matches
-    // tokens that resemble a DVCQG procedure code (e.g. `1.00xxxx` / `1.0049`).
+    // Bare "TTHC" (e.g. "Tổng số TTHC: 150", "Tổng số TTHC: 1.500 thủ tục", "TTHC 63/2010/NĐ-CP", "TTHC 2025")
+    // only matches tokens that resemble a DVCQG procedure code (e.g. `1.00xxxx` / `1.0049`), never thousands-grouped counts.
     if (isBareTthc) {
-      if (!/^\d+\.\d{3,}/.test(rawCandidate)) {
+      if (!/^\d+\.\d{3,}/.test(rawCandidate) || /^\d{1,3}(?:\.\d{3})+$/.test(rawCandidate)) {
         continue;
       }
     } else if (!hasExplicitSep && !rawCandidate.includes(".") && !rawCandidate.includes("/")) {
@@ -699,7 +699,11 @@ export function findProcedureCitations(text) {
       const cont = procContinuationRe.exec(rest);
       if (!cont) break;
       const nextRaw = stripTrailingPunctuation(cont[1]);
-      if (!nextRaw || (!isValidTthcProcedureCode(nextRaw) && !/^\d+\.\d{3,}/.test(nextRaw))) {
+      if (
+        !nextRaw ||
+        /^\d{1,3}(?:\.\d{3})+$/.test(nextRaw) ||
+        (!isValidTthcProcedureCode(nextRaw) && !/^\d+\.\d{3,}/.test(nextRaw))
+      ) {
         break;
       }
       const nextOffset = cursor + cont[0].lastIndexOf(cont[1]);
@@ -970,7 +974,7 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*\[?[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
     /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
 

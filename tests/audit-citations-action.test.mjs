@@ -1169,7 +1169,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "",
         "1. Đăng ký doanh nghiệp",
         "Cập nhật TTHC 2025 theo kế hoạch mới.",
-        "Tổng số TTHC: 150 thủ tục, theo TTHC 63/2010/NĐ-CP.",
+        "Tổng số TTHC: 150 thủ tục, Tổng số TTHC: 1.500 thủ tục, theo TTHC 63/2010/NĐ-CP.",
         "Hằng số Pi là 3.141593.",
         "Query param ignored: https://example.com/?u=dichvucong.gov.vn",
       ].join("\n")
@@ -1207,6 +1207,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     const mdProc = findProcedureCitations(
       [
         "**TTHC: 1.004912**",
+        "Mã TTHC: 1.004912, 150.000 đồng.",
         "Mã TTHC: 1.004912? Xem thêm https://example.vn/?ma_thu_tuc=1.007410&tab=1",
         "**https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410**",
         "| 2.002043 | Row 1 |",
@@ -1215,7 +1216,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     );
     assert.equal(mdProc.every((i) => !i.invalid), true);
     const repeated2002043 = mdProc.find((i) => i.procedureCode === "2.002043");
-    assert.deepEqual(repeated2002043?.lines, [4, 5]);
+    assert.deepEqual(repeated2002043?.lines, [5, 6]);
 
     const mdHs = findHsCodeCitations(
       [
@@ -1263,6 +1264,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     assert.equal(findHsCodeCitations(cellFlood).length, 1);
     const spaceCellFlood = `| Mã HS |\n| - |\n| 8471.30.20${" ".repeat(100_000)}x |`;
     assert.equal(findHsCodeCitations(spaceCellFlood).length, 1);
+    const labelSpaceFlood = `HS:${" ".repeat(100_000)}x`;
+    assert.equal(findHsCodeCitations(labelSpaceFlood).length, 0);
     assert.ok(Date.now() - t0 < 1000, "Long star/cell-flood scans must finish in linear time");
 
     // Live 2xx malformed/mismatched payloads fail closed instead of marking VALID
