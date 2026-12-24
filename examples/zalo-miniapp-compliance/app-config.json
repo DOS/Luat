@@ -1,0 +1,41 @@
+{
+  "app": {
+    "title": "Luat.app Seller Compliance",
+    "headerTitle": "Tuân thủ TMĐT · Luat.app",
+    "headerColor": "#0b57d0",
+    "statusBarColor": "#0b57d0",
+    "textColor": "white",
+    "leftButton": "back",
+    "statusBar": "normal",
+    "actionBarHidden": false,
+    "hideAndroidBottomNavigationBar": false,
+    "hideIOSSafeAreaBottom": false
+  },
+  "listCSS": [
+    "styles.css"
+  ],
+  "listSyncJS": [],
+  "listAsyncJS": [
+    "app.js"
+  ],
+  "pages": [
+    "/"
+  ],
+  "template": {},
+  "dosCompliance": {
+    "starterVersion": "0.45.0",
+    "architecture": "bff-proxy-only",
+    "allowClientApiKey": false,
+    "forbiddenClientKeyPrefix": "dos_sk_",
+    "allowedUpstreamPrefixes": [
+      "https://api.dos.ai/v1/law",
+      "https://dichvucong.gov.vn/",
+      "https://luat.app/"
+    ],
+    "defaultTimezone": "Asia/Ho_Chi_Minh",
+    "disclaimers": {
+      "en": "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+      "vi": "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định."
+    }
+  }
+}

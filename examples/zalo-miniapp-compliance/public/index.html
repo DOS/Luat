@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Luat.app — Zalo Mini App Seller Compliance</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link" data-i18n="skipToMain">Chuyển tới nội dung chính</a>
+
+  <header class="app-header">
+    <div class="header-row">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">VN</span>
+        <div>
+          <h1 id="main-heading" class="app-title" data-i18n="appTitle">Tuân thủ TMĐT Việt Nam</h1>
+          <p class="app-subtitle" data-i18n="appSubtitle">Zalo Mini App · Luat.app BFF (Shopee / TikTok Shop / Lazada)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="bff-mode-badge" class="mode-pill" data-i18n="checkingMode">Đang kết nối BFF…</span>
+        <button type="button" id="lang-toggle" class="lang-btn" aria-pressed="false">EN</button>
+      </div>
+    </div>
+
+    <aside class="disclaimer-banner" aria-label="Legal and tax disclaimer">
+      <p id="disclaimer-primary" class="disclaimer-text"></p>
+      <p id="disclaimer-secondary" class="disclaimer-text disclaimer-secondary"></p>
+    </aside>
+
+    <nav class="tab-nav" aria-label="Compliance workflows">
+      <div role="tablist" class="tablist" id="workflow-tablist">
+        <button
+          type="button"
+          role="tab"
+          id="tab-hs"
+          class="tab-btn"
+          aria-selected="true"
+          aria-controls="panel-hs"
+          tabindex="0"
+          data-tab="hs"
+          data-i18n="tabHs"
+        >1. Thuế HS &amp; 21 FTA</button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-tthc"
+          class="tab-btn"
+          aria-selected="false"
+          aria-controls="panel-tthc"
+          tabindex="-1"
+          data-tab="tthc"
+          data-i18n="tabTthc"
+        >2. TTHC DVCQG</button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-invoice"
+          class="tab-btn"
+          aria-selected="false"
+          aria-controls="panel-invoice"
+          tabindex="-1"
+          data-tab="invoice"
+          data-i18n="tabInvoice"
+        >3. MST &amp; Hóa đơn 5tr</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main-content" class="app-main" tabindex="-1">
+    <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="error-announcer" class="error-banner" role="alert" aria-live="assertive" hidden></div>
+
+    <!-- Screen 1: HS Code & 21-FTA Tariff Calculator -->
+    <section
+      id="panel-hs"
+      role="tabpanel"
+      aria-labelledby="tab-hs"
+      class="panel"
+    >
+      <h2 id="hs-heading" class="panel-title" data-i18n="hsHeading">Tính thuế nhập khẩu HS &amp; 21 biểu thuế FTA</h2>
+      <p class="panel-desc" data-i18n="hsDesc">
+        Tra cứu mã HS 8 chữ số, đối chiếu thuế MFN, VAT, SCT và 16 FTA ưu đãi kèm nhắc nhở C/O. Mọi khóa DOS_API_KEY nằm hoàn toàn trên máy chủ BFF.
+      </p>
+
+      <div class="preset-bar" role="group" aria-label="Sample HS codes">
+        <button type="button" class="preset-btn" data-hs-preset="09012110" data-hs-regime="EVFTA" data-hs-cif="2500" data-hs-currency="USD" data-hs-fx="25400">0901.21.10 · Cà phê (EVFTA)</button>
+        <button type="button" class="preset-btn" data-hs-preset="33049930" data-hs-regime="AKFTA" data-hs-cif="45000000" data-hs-currency="VND" data-hs-fx="">3304.99.30 · Mỹ phẩm (AKFTA)</button>
+        <button type="button" class="preset-btn" data-hs-preset="85171300" data-hs-regime="ATIGA" data-hs-cif="120000000" data-hs-currency="VND" data-hs-fx="">8517.13.00 · Smartphone (ATIGA)</button>
+      </div>
+
+      <form id="hs-form" method="POST" action="/api/seller/hs-calculate" aria-labelledby="hs-heading" novalidate>
+        <div class="field-group">
+          <label for="hs-code" data-i18n="hsCodeLabel">Mã HS 8 chữ số *</label>
+          <span id="hs-code-hint" class="field-hint" data-i18n="hsCodeHint">Ví dụ: 09012110 hoặc 3304.99.30</span>
+          <input
+            type="text"
+            id="hs-code"
+            name="hs_code"
+            value="09012110"
+            inputmode="numeric"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="next"
+            aria-describedby="hs-code-hint"
+            required
+          >
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="hs-cif" data-i18n="hsCifLabel">Trị giá CIF *</label>
+            <input
+              type="text"
+              id="hs-cif"
+              name="cif_value"
+              value="2500"
+              inputmode="decimal"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="next"
+              required
+            >
+          </div>
+          <div class="field-group">
+            <label for="hs-currency" data-i18n="hsCurrencyLabel">Tiền tệ</label>
+            <select id="hs-currency" name="currency">
+              <option value="USD" selected>USD</option>
+              <option value="VND">VND</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group" id="hs-fx-group">
+          <label for="hs-fx" data-i18n="hsFxLabel">Tỷ giá Hải quan (VND/USD) *</label>
+          <span id="hs-fx-hint" class="field-hint" data-i18n="hsFxHint">Bắt buộc nhập rõ khi tính bằng USD — hệ thống không tự bịa tỷ giá.</span>
+          <input
+            type="text"
+            id="hs-fx"
+            name="exchange_rate_vnd"
+            value="25400"
+            inputmode="decimal"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="next"
+            aria-describedby="hs-fx-hint"
+          >
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="hs-regime" data-i18n="hsRegimeLabel">Biểu thuế (21 chế độ)</label>
+            <select id="hs-regime" name="regime">
+              <option value="EVFTA" selected>EVFTA (EU)</option>
+              <option value="ATIGA">ATIGA (ASEAN)</option>
+              <option value="ACFTA">ACFTA (ASEAN-China)</option>
+              <option value="AKFTA">AKFTA (ASEAN-Korea)</option>
+              <option value="CPTPP">CPTPP</option>
+              <option value="RCEP">RCEP</option>
+              <option value="UKVFTA">UKVFTA (UK)</option>
+              <option value="MFN">MFN (Ưu đãi)</option>
+              <option value="NORMAL">NORMAL (Thông thường)</option>
+              <option value="EXPORT">EXPORT (Xuất khẩu)</option>
+              <option value="VAT">VAT</option>
+              <option value="SCT">SCT (TTĐB)</option>
+              <option value="AJCEP">AJCEP</option>
+              <option value="VJEPA">VJEPA</option>
+              <option value="AANZFTA">AANZFTA</option>
+              <option value="AIFTA">AIFTA</option>
+              <option value="VKFTA">VKFTA</option>
+              <option value="VCFTA">VCFTA</option>
+              <option value="VN_EAEU">VN_EAEU</option>
+              <option value="AHKFTA">AHKFTA</option>
+              <option value="VIFTA">VIFTA</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="hs-as-of" data-i18n="asOfDateLabel">Ngày áp dụng (VN)</label>
+            <input type="date" id="hs-as-of" name="as_of">
+          </div>
+        </div>
+
+        <div class="button-row">
+          <button type="submit" id="hs-calc-btn" class="btn-primary" data-i18n="hsCalcBtn">Tính thuế &amp; giá vốn</button>
+          <button type="button" id="hs-inspect-btn" class="btn-secondary" data-i18n="hsInspectBtn">Xem đủ 21 biểu thuế</button>
+        </div>
+      </form>
+
+      <div id="hs-result" class="result-card" hidden></div>
+    </section>
+
+    <!-- Screen 2: DVCQG TTHC Sub-License & Legal-Basis Drift Check -->
+    <section
+      id="panel-tthc"
+      role="tabpanel"
+      aria-labelledby="tab-tthc"
+      class="panel"
+      hidden
+    >
+      <h2 id="tthc-heading" class="panel-title" data-i18n="tthcHeading">Kiểm tra TTHC DVCQG &amp; trôi căn cứ pháp lý</h2>
+      <p class="panel-desc" data-i18n="tthcDesc">
+        Đối chiếu thủ tục đăng ký kinh doanh / giấy phép con từ Cổng DVCQG (https://dichvucong.gov.vn/) và phát hiện căn cứ hết hiệu lực (ví dụ Nghị định 01/2021/NĐ-CP bị thay thế bởi 168/2025/NĐ-CP từ 01/07/2025).
+      </p>
+
+      <div class="preset-bar" role="group" aria-label="Sample TTHC procedure codes">
+        <button type="button" class="preset-btn" data-tthc-preset="2.002043">2.002043 · Cảnh báo #545 (01/2021 -&gt; 168/2025)</button>
+        <button type="button" class="preset-btn" data-tthc-preset="1.001193">1.001193 · Đăng ký DN tư nhân</button>
+        <button type="button" class="preset-btn" data-tthc-preset="1.004602">1.004602 · Chi nhánh / Địa điểm KD</button>
+      </div>
+
+      <form id="tthc-form" method="GET" action="/api/seller/procedures" aria-labelledby="tthc-heading" novalidate>
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="tthc-code" data-i18n="tthcCodeLabel">Mã TTHC DVCQG *</label>
+            <span id="tthc-code-hint" class="field-hint" data-i18n="tthcCodeHint">Ví dụ: 1.001193, 1.004602, 2.002043</span>
+            <input
+              type="text"
+              id="tthc-code"
+              name="code"
+              value="2.002043"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              aria-describedby="tthc-code-hint"
+              required
+            >
+          </div>
+          <div class="field-group">
+            <label for="tthc-as-of" data-i18n="asOfDateLabel">Ngày áp dụng (VN)</label>
+            <input type="date" id="tthc-as-of" name="as_of_date">
+          </div>
+        </div>
+
+        <div class="button-row">
+          <button type="submit" id="tthc-check-btn" class="btn-primary" data-i18n="tthcCheckBtn">Kiểm tra TTHC &amp; Drift</button>
+        </div>
+      </form>
+
+      <div id="tthc-result" class="result-card" hidden></div>
+    </section>
+
+    <!-- Screen 3: Supplier MST & Law 48/2024/QH15 5M VND Cashless E-Invoice Risk Gate -->
+    <section
+      id="panel-invoice"
+      role="tabpanel"
+      aria-labelledby="tab-invoice"
+      class="panel"
+      hidden
+    >
+      <h2 id="invoice-heading" class="panel-title" data-i18n="invoiceHeading">Rà soát MST nhà cung cấp &amp; Hóa đơn 5 triệu VNĐ</h2>
+      <p class="panel-desc" data-i18n="invoiceDesc">
+        Kiểm tra MST người bán (10 số, 10-3 chi nhánh hoặc CCCD 12 số HKD) bằng POST JSON bảo mật và đánh giá ngưỡng chứng từ không dùng tiền mặt 5.000.000 VNĐ theo Luật 48/2024/QH15 (từ 01/07/2025).
+      </p>
+
+      <div class="preset-bar" role="group" aria-label="Sample supplier tax codes">
+        <button type="button" class="preset-btn" data-inv-mst="0101234567" data-inv-amount="6500000" data-inv-sameday="6500000">0101234567 · Hóa đơn 6.5tr (Bắt buộc CK)</button>
+        <button type="button" class="preset-btn" data-inv-mst="0312345678" data-inv-amount="12000000" data-inv-sameday="12000000">0312345678 · Rủi ro cao (HOLD)</button>
+        <button type="button" class="preset-btn" data-inv-mst="0109999999" data-inv-amount="5000000" data-inv-sameday="5000000">0109999999 · Không tìm thấy (REFUSE)</button>
+      </div>
+
+      <form id="invoice-form" method="POST" action="/api/seller/invoice-check" aria-labelledby="invoice-heading" novalidate>
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="inv-mst" data-i18n="invMstLabel">MST / CCCD nhà cung cấp *</label>
+            <span id="inv-mst-hint" class="field-hint" data-i18n="invMstHint">10 số, 10-3 (chi nhánh) hoặc 12 số (HKD).</span>
+            <input
+              type="text"
+              id="inv-mst"
+              name="tax_code"
+              value="0101234567"
+              inputmode="numeric"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+              aria-describedby="inv-mst-hint"
+              required
+            >
+          </div>
+          <div class="field-group">
+            <label for="inv-date" data-i18n="invDateLabel">Ngày lập hóa đơn *</label>
+            <input type="date" id="inv-date" name="invoice_date" required>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="inv-amount" data-i18n="invAmountLabel">Giá trị hóa đơn (VNĐ)</label>
+            <input
+              type="text"
+              id="inv-amount"
+              name="invoice_amount_vnd"
+              value="6500000"
+              inputmode="numeric"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="next"
+            >
+          </div>
+          <div class="field-group">
+            <label for="inv-sameday" data-i18n="invSamedayLabel">Tổng hóa đơn cùng ngày (VNĐ)</label>
+            <input
+              type="text"
+              id="inv-sameday"
+              name="same_day_total_vnd"
+              value="6500000"
+              inputmode="numeric"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="next"
+            >
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="inv-type" data-i18n="invTypeLabel">Loại hóa đơn điện tử</label>
+          <select id="inv-type" name="invoice_type">
+            <option value="vat_einvoice" selected>Hóa đơn GTGT (vat_einvoice)</option>
+            <option value="sales_einvoice">Hóa đơn bán hàng (sales_einvoice)</option>
+            <option value="pos_cash_register">Hóa đơn máy tính tiền (pos_cash_register)</option>
+          </select>
+        </div>
+
+        <div class="button-row">
+          <button type="submit" id="inv-check-btn" class="btn-primary" data-i18n="invCheckBtn">Kiểm tra rủi ro hóa đơn</button>
+        </div>
+      </form>
+
+      <div id="invoice-result" class="result-card" hidden></div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p data-i18n="footerNote">
+      Kiến trúc BFF không khóa API phía client (Pre-HTTP dos_sk_ guard) · Nguồn dữ liệu: https://api.dos.ai/v1/law · DVCQG: https://dichvucong.gov.vn/
+    </p>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
