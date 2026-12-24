@@ -98,7 +98,7 @@ func TestProceduresSearchMockAndValidation(t *testing.T) {
 	}
 
 	code, out, errOut = runProceduresCLI([]string{"procedures", "search", "--full-process=false", "--mock"}, nil)
-	if code != 0 || errOut != "" || !strings.Contains(out, "1.007410") || strings.Contains(out, "2.002043") {
+	if code != 0 || errOut != "" || !strings.Contains(out, "1.001193") || strings.Contains(out, "2.002043") {
 		t.Fatalf("mock search text full-process=false failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 
@@ -126,8 +126,8 @@ func TestProceduresDetailMockAndValidation(t *testing.T) {
 		t.Fatalf("unexpected mock detail: %+v", detail)
 	}
 
-	code, out, errOut = runProceduresCLI([]string{"procedures", "detail", "1.004912", "--mock"}, nil)
-	if code != 0 || errOut != "" || !strings.Contains(out, "1.004912") || !strings.Contains(out, "Legal Bases:") {
+	code, out, errOut = runProceduresCLI([]string{"procedures", "detail", "1.004602", "--mock"}, nil)
+	if code != 0 || errOut != "" || !strings.Contains(out, "1.004602") || !strings.Contains(out, "Legal Bases:") {
 		t.Fatalf("mock detail text failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 

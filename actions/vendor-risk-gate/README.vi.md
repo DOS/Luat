@@ -127,7 +127,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | `manifest-path` | Không* | `""` | Đường dẫn tệp manifest JSON hoặc CSV trong workspace. Chặn `..` và symlink trỏ ra ngoài workspace. |
 | `tax-ids` | Không* | `""` | Danh sách MST Việt Nam phân tách bằng xuống dòng, dấu phẩy hoặc chấm phẩy (`10` chữ số, dạng chi nhánh `10-3` hoặc CCCD `12` chữ số). |
 | `hs-codes` | Không* | `""` | Tùy chọn danh sách mã HS Việt Nam (`2`/`4`/`6`/`8` chữ số, ví dụ `84713020`, `8471.30.20`) phân tách bằng xuống dòng, dấu phẩy hoặc chấm phẩy để xác minh qua `GET /hs-codes/{code}` (hoặc dữ liệu mẫu dry-run ngoại tuyến). |
-| `procedure-codes` | Không* | `""` | Tùy chọn danh sách mã/slug TTHC giấy phép con DVCQG (ví dụ `1.004912`, `2.002043.H26`) xác minh qua `GET /procedures/{codeOrSlug}` kèm kiểm tra chặt chẽ URL `https://dichvucong.gov.vn/`. |
+| `procedure-codes` | Không* | `""` | Tùy chọn danh sách mã/slug TTHC giấy phép con DVCQG (ví dụ `1.004602`, `2.002043.H26`) xác minh qua `GET /procedures/{codeOrSlug}` kèm kiểm tra chặt chẽ URL `https://dichvucong.gov.vn/`. |
 | `as-of-date` | Không | `""` | Tùy chọn ngày ISO-8601 (`YYYY-MM-DD`) để kiểm tra hiệu lực biểu thuế HS (`?as_of=`) và cảnh báo lệch căn cứ pháp lý TTHC (`?as_of_date=`) tại thời điểm xác định. |
 | `fail-on-level` | Không | `"high"` | Ngưỡng mức độ rủi ro tối thiểu làm fail bước CI: `"medium"`, `"high"` hoặc `"critical"`. |
 | `api-key` | Không | `""` | API key thống nhất của DOS.AI (`dos_sk_...` tại [app.dos.ai](https://app.dos.ai); xem [luat.app/api-mcp](https://luat.app/api-mcp)). Bỏ trống để kiểm tra cú pháp ngoại tuyến & dữ liệu mẫu dry-run. |

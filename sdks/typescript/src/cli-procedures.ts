@@ -387,11 +387,12 @@ const MOCK_PROCEDURES_CATALOG: readonly ProcedureDetail[] = [
         ordinal: 2,
         doc_uri: "vn/nd/2021/01-2021-nd-cp",
         linked_doc_title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
-        effectiveness_status: "effective",
+        effectiveness_status: "expired",
         is_partially_repealed: false,
-        drift_alert: false,
-        drift_severity: null,
-        drift_message: null,
+        drift_alert: true,
+        drift_severity: "expired",
+        drift_message:
+          "Văn bản căn cứ pháp lý đã hết hiệu lực, được thay thế bởi Nghị định 168/2025/NĐ-CP từ ngày 2025-07-01.",
       },
     ],
     attachments: [
@@ -414,8 +415,8 @@ const MOCK_PROCEDURES_CATALOG: readonly ProcedureDetail[] = [
   {
     id: "019d2bfc-e1a1-723a-9dd8-0513fa05b151",
     dvcqg_id: "019d2bfc-e1a1-723a-9dd8-0513fa05b151",
-    procedure_code: "1.004912",
-    slug: "1-004912-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te",
+    procedure_code: "1.004602",
+    slug: "1-004602-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te",
     name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
     formality_type: "STANDARD",
     state: "PUBLISHED",
@@ -434,7 +435,7 @@ const MOCK_PROCEDURES_CATALOG: readonly ProcedureDetail[] = [
     is_offline_only: false,
     categories: ["Du lịch"],
     source_url:
-      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
     source_updated_at: MOCK_SOURCE_UPDATED_AT,
     legal_basis_count: 1,
     linked_legal_basis_count: 1,
@@ -494,8 +495,8 @@ const MOCK_PROCEDURES_CATALOG: readonly ProcedureDetail[] = [
   {
     id: "019d2bfc-e1a1-723a-9dd8-0513fa05b152",
     dvcqg_id: "019d2bfc-e1a1-723a-9dd8-0513fa05b152",
-    procedure_code: "1.007410",
-    slug: "1-007410-dang-ky-khai-sinh",
+    procedure_code: "1.001193",
+    slug: "1-001193-dang-ky-khai-sinh",
     name: "Đăng ký khai sinh",
     formality_type: "STANDARD",
     state: "PUBLISHED",
@@ -514,7 +515,7 @@ const MOCK_PROCEDURES_CATALOG: readonly ProcedureDetail[] = [
     is_offline_only: false,
     categories: ["Hộ tịch"],
     source_url:
-      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410",
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
     source_updated_at: MOCK_SOURCE_UPDATED_AT,
     legal_basis_count: 1,
     linked_legal_basis_count: 1,

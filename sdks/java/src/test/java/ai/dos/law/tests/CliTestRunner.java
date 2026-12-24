@@ -807,7 +807,7 @@ public final class CliTestRunner {
 
         CliResult fpFalse = invoke(List.of("procedures", "search", "--full-process=false", "--mock"), Map.of());
         assertEquals(0, fpFalse.exitCode(), "mock search full-process=false exit 0");
-        assertTrue(fpFalse.stdout().contains("1.007410"), "ward item present");
+        assertTrue(fpFalse.stdout().contains("1.001193"), "ward item present");
         assertTrue(!fpFalse.stdout().contains("2.002043"), "full-process item filtered out");
 
         CliResult dMock = invoke(List.of("procedures", "detail", "2.002043", "--as-of", "2026-06-01", "--mock", "--json"), Map.of());

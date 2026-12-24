@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { OFFLINE_PROCEDURE_FIXTURES as AUDIT_OFFLINE_PROCEDURE_FIXTURES } from "../actions/audit-citations/procedure-hs-audit.mjs";
+import { OFFLINE_PROCEDURE_FIXTURES as VENDOR_OFFLINE_PROCEDURE_FIXTURES } from "../actions/vendor-risk-gate/run-action.mjs";
+
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
@@ -382,6 +385,69 @@ describe("Wave v0.38.0 Cross-CLI, Cross-Starter TTHC & Word Add-in Ecosystem Par
             0,
             `${r.label} procedures --validate-code with whitespace must exit non-zero`
           );
+
+          // Issue #545: verify offline --mock fixtures across all 7/7 CLIs report
+          // replaced Decree 01/2021/NĐ-CP as expired (naming 168/2025/NĐ-CP) and
+          // map "Đăng ký khai sinh" to official MOJ/DVCQG code 1.001193.
+          const enterpriseCode = r.label === "Python" ? "2.002043.H26" : "2.002043";
+          const detailRes = await runCommandAsync(
+            r.cmd,
+            [...r.args, "procedures", "detail", enterpriseCode, "--mock", "--json"],
+            r.env
+          );
+          assert.equal(
+            detailRes.status,
+            0,
+            `${r.label} procedures detail ${enterpriseCode} --mock --json failed: ${detailRes.stderr}`
+          );
+          const detailJson = JSON.parse(detailRes.stdout);
+          const decreeBasis = (detailJson.legal_bases || []).find(
+            (b) => b.doc_number === "01/2021/NĐ-CP"
+          );
+          assert.ok(decreeBasis, `${r.label} detail missing 01/2021/NĐ-CP legal basis`);
+          assert.equal(
+            decreeBasis.effectiveness_status,
+            "expired",
+            `${r.label} must report 01/2021/NĐ-CP as expired`
+          );
+          assert.equal(
+            decreeBasis.drift_alert,
+            true,
+            `${r.label} must set drift_alert=true for 01/2021/NĐ-CP`
+          );
+          assert.equal(
+            decreeBasis.drift_severity,
+            "expired",
+            `${r.label} must set drift_severity=expired for 01/2021/NĐ-CP`
+          );
+          assert.match(
+            String(decreeBasis.drift_message || ""),
+            /168\/2025\/NĐ-CP/,
+            `${r.label} drift_message must name replacement Decree 168/2025/NĐ-CP`
+          );
+
+          const birthSearchRes = await runCommandAsync(
+            r.cmd,
+            [...r.args, "procedures", "search", "khai sinh", "--mock", "--json"],
+            r.env
+          );
+          assert.equal(
+            birthSearchRes.status,
+            0,
+            `${r.label} procedures search "khai sinh" --mock --json failed: ${birthSearchRes.stderr}`
+          );
+          const birthJson = JSON.parse(birthSearchRes.stdout);
+          const birthItem = (birthJson.items || []).find((i) => i.name === "Đăng ký khai sinh");
+          assert.ok(birthItem, `${r.label} mock search missing "Đăng ký khai sinh"`);
+          assert.equal(
+            birthItem.procedure_code,
+            "1.001193",
+            `${r.label} must map "Đăng ký khai sinh" to official MOJ/DVCQG code 1.001193`
+          );
+          assert.ok(
+            String(birthItem.source_url || "").includes("ma_thu_tuc=1.001193"),
+            `${r.label} source_url must reference ma_thu_tuc=1.001193`
+          );
         }
       } finally {
         rmSync(tmpRoot, { recursive: true, force: true });
@@ -447,6 +513,68 @@ describe("Wave v0.38.0 Cross-CLI, Cross-Starter TTHC & Word Add-in Ecosystem Par
       false,
       "Word Add-in taskpane.js must never use innerHTML/outerHTML/insertAdjacentHTML"
     );
+  });
+
+  it("enforces Issue #545 offline fixture parity across all 7 CLIs and GitHub Actions (Decree 01/2021/NĐ-CP expired + official DVCQG codes)", () => {
+    const actionFixtureSets = [
+      ["actions/audit-citations", AUDIT_OFFLINE_PROCEDURE_FIXTURES],
+      ["actions/vendor-risk-gate", VENDOR_OFFLINE_PROCEDURE_FIXTURES],
+    ];
+    for (const [label, fixtures] of actionFixtureSets) {
+      assert.equal(fixtures["1.007410"], undefined, `${label} must not ship mismatched code 1.007410`);
+      assert.equal(fixtures["1.004912"], undefined, `${label} must not ship unverified code 1.004912`);
+
+      const birth = fixtures["1.001193"];
+      assert.ok(birth, `${label} must ship official MOJ/DVCQG code 1.001193`);
+      assert.equal(birth.name, "Đăng ký khai sinh");
+      assert.ok(birth.source_url.includes("ma_thu_tuc=1.001193"));
+
+      const travel = fixtures["1.004602"];
+      assert.ok(travel, `${label} must ship official DVCQG code 1.004602`);
+      assert.equal(travel.name, "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế");
+      assert.ok(travel.source_url.includes("ma_thu_tuc=1.004602"));
+
+      let checkedDecree = 0;
+      for (const fixture of Object.values(fixtures)) {
+        for (const lb of fixture.legal_bases || []) {
+          if (lb.doc_number === "01/2021/NĐ-CP") {
+            checkedDecree += 1;
+            assert.equal(
+              lb.effectiveness_status,
+              "expired",
+              `${label} ${fixture.procedure_code} must report 01/2021/NĐ-CP as expired`
+            );
+            assert.equal(
+              lb.drift_alert,
+              true,
+              `${label} ${fixture.procedure_code} must set drift_alert=true for 01/2021/NĐ-CP`
+            );
+            assert.equal(
+              lb.drift_severity,
+              "expired",
+              `${label} ${fixture.procedure_code} must set drift_severity=expired for 01/2021/NĐ-CP`
+            );
+            assert.match(
+              String(lb.drift_message || ""),
+              /168\/2025\/NĐ-CP/,
+              `${label} ${fixture.procedure_code} drift_message must name 168/2025/NĐ-CP`
+            );
+          }
+        }
+      }
+      assert.ok(checkedDecree >= 2, `${label} expected >= 2 fixtures referencing 01/2021/NĐ-CP`);
+    }
+
+    for (const spec of OFFICIAL_CLI_SPECS) {
+      const content = readCombined(spec.files);
+      assert.equal(
+        /\b1\.007410\b|\b1\.004567\b|\b1\.004912\b/.test(content),
+        false,
+        `${spec.label} CLI must not contain obsolete/mismatched procedure codes (1.007410, 1.004567, 1.004912)`
+      );
+      assert.match(content, /1\.001193/, `${spec.label} CLI must use official code 1.001193 for Đăng ký khai sinh`);
+      assert.match(content, /168\/2025\/NĐ-CP/, `${spec.label} CLI must name replacement Decree 168/2025/NĐ-CP`);
+    }
   });
 
   it("verifies Docs Portal (site/) contains Offline TTHC Inspector card (#tthc-inspector), bilingual disclaimer & zero innerHTML", () => {
