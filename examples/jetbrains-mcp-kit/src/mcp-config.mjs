@@ -164,8 +164,8 @@ export function validateJetBrainsExternalToolsXml(xmlText) {
   if (!xmlText.includes("$FilePath$") || !xmlText.includes("$ProjectFileDir$")) {
     errors.push("External Tools XML must reference JetBrains $FilePath$ and $ProjectFileDir$ macros");
   }
-  if (!xmlText.includes("src/audit-file.mjs")) {
-    errors.push("External Tools XML must invoke src/audit-file.mjs");
+  if (!xmlText.includes("$DOS_LAW_KIT_DIR$/src/audit-file.mjs")) {
+    errors.push("External Tools XML must invoke $DOS_LAW_KIT_DIR$/src/audit-file.mjs");
   }
   if (!xmlText.includes("$FILE_PATH$:$LINE$:$COLUMN$")) {
     errors.push("External Tools XML must define clickable $FILE_PATH$:$LINE$:$COLUMN$ output filter");

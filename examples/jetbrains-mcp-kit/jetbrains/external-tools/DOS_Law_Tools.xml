@@ -3,7 +3,7 @@
   <tool name="DOS Law: Audit Current File (Live)" description="Audit Vietnamese legal citations (vn/...), DVCQG TTHC codes, and HS tariff codes in the active file via https://api.dos.ai/v1/law (reads DOS_API_KEY from environment)." showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
     <exec>
       <option name="COMMAND" value="node" />
-      <option name="PARAMETERS" value="&quot;$ProjectFileDir$/examples/jetbrains-mcp-kit/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --format jetbrains" />
+      <option name="PARAMETERS" value="&quot;$DOS_LAW_KIT_DIR$/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --format jetbrains" />
       <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
     </exec>
     <filter>
@@ -15,7 +15,7 @@
   <tool name="DOS Law: Audit Current File (Offline Dry-Run)" description="Run zero-network offline syntax and superseded-decree/TTHC/HS fixture audit on the active file." showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
     <exec>
       <option name="COMMAND" value="node" />
-      <option name="PARAMETERS" value="&quot;$ProjectFileDir$/examples/jetbrains-mcp-kit/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --offline --format jetbrains" />
+      <option name="PARAMETERS" value="&quot;$DOS_LAW_KIT_DIR$/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --offline --format jetbrains" />
       <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
     </exec>
     <filter>
@@ -27,7 +27,7 @@
   <tool name="DOS Law: Audit Current File (Point-in-Time)" description="Audit citations in the active file as of a prompted YYYY-MM-DD date (defaults to Asia/Ho_Chi_Minh when omitted)." showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
     <exec>
       <option name="COMMAND" value="node" />
-      <option name="PARAMETERS" value="&quot;$ProjectFileDir$/examples/jetbrains-mcp-kit/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --as-of &quot;$Prompt$&quot; --format jetbrains" />
+      <option name="PARAMETERS" value="&quot;$DOS_LAW_KIT_DIR$/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --as-of &quot;$Prompt$&quot; --format jetbrains" />
       <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
     </exec>
     <filter>
@@ -39,7 +39,7 @@
   <tool name="DOS Law: Audit Current File (JSON Report)" description="Emit structured JSON audit output for the active file (offline dry-run; remove --offline for live DOS API checks)." showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
     <exec>
       <option name="COMMAND" value="node" />
-      <option name="PARAMETERS" value="&quot;$ProjectFileDir$/examples/jetbrains-mcp-kit/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --offline --json" />
+      <option name="PARAMETERS" value="&quot;$DOS_LAW_KIT_DIR$/src/audit-file.mjs&quot; --workspace &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot; --offline --json" />
       <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
     </exec>
   </tool>

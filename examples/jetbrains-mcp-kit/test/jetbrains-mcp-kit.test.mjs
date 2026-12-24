@@ -295,6 +295,71 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.match(jbText, /compliance-notes\.md:\d+:\d+\s+\[ERROR\]\s+\[SUPERSEDED\]/);
     assert.ok(jbText.includes("168/2025/NĐ-CP"));
   });
+
+  it("ignores ordinary .vn URLs/hosts, tracks exact table HS cell columns, emits all duplicate occurrences, and redacts leaked secrets in reports", async () => {
+    // 1. Ordinary .vn URLs and schemeless .vn hosts must not false-positive
+    const dotVnText = [
+      "Visit https://example.com.vn/news/2024/foo for news.",
+      "Also https://example.vn/nd/2025/168-nd-cp is not a canonical URI.",
+      "Schemeless host example.com.vn/news/2024/bar should be ignored.",
+      "Sentence-final valid citation: vn/nd/2025/168-nd-cp.",
+    ].join("\n");
+    const dotVnParsed = parseFileCitations(dotVnText);
+    assert.equal(dotVnParsed.citations.length, 1);
+    assert.equal(dotVnParsed.citations[0].canonicalUri, "vn/nd/2025/168-nd-cp");
+    assert.equal(dotVnParsed.citations[0].line, 4);
+
+    // 2. Markdown table HS column offset skips identical digits in earlier cells
+    const tableText = [
+      "| SKU | Mã HS |",
+      "| --- | --- |",
+      "| SKU-84713020 | 84713020 |",
+    ].join("\n");
+    const tableParsed = parseFileCitations(tableText);
+    assert.equal(tableParsed.citations.length, 1);
+    const hsCitation = tableParsed.citations[0];
+    assert.equal(hsCitation.hsCode, "84713020");
+    assert.equal(hsCitation.line, 3);
+    const row3 = "| SKU-84713020 | 84713020 |";
+    const expectedCol = row3.lastIndexOf("84713020") + 1;
+    assert.equal(hsCitation.column, expectedCol);
+
+    // 3. Multiple occurrences of a superseded decree emit clickable lines for every occurrence
+    const multiText = [
+      "Line 1: Decree 01/2021/NĐ-CP",
+      "Line 2: plain prose",
+      "Line 3: vn/nd/2021/01-nd-cp",
+      "Line 4: plain prose",
+      "Line 5: 01/2021/NĐ-CP again",
+    ].join("\n");
+    const multiReport = await auditText({
+      content: multiText,
+      filePath: "multi.md",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    const multiOut = formatJetBrainsOutput(multiReport);
+    assert.match(multiOut, /multi\.md:1:\d+\s+\[ERROR\]\s+\[SUPERSEDED\]/);
+    assert.match(multiOut, /multi\.md:3:\d+\s+\[ERROR\]\s+\[SUPERSEDED\]/);
+    assert.match(multiOut, /multi\.md:5:\d+\s+\[ERROR\]\s+\[SUPERSEDED\]/);
+
+    // 4. Secret embedded inside an audited file URL is redacted from both report data and console output
+    const leakToken = "dos_sk_mock_leaked_in_note_987654";
+    const leakReport = await auditText({
+      content: `Bad link: https://luat.app.evil.example/?k=${leakToken}`,
+      filePath: "leak.md",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.ok(!JSON.stringify(leakReport).includes(leakToken));
+    const leakOut = formatJetBrainsOutput(leakReport);
+    assert.ok(!leakOut.includes(leakToken));
+    assert.ok(leakOut.includes("dos_sk_[REDACTED]"));
+
+    // 5. Blank --as-of "" (empty JetBrains $Prompt$) defaults cleanly to today in Asia/Ho_Chi_Minh
+    const blankAsOfArgs = parseCliArgs(["--file", "doc.md", "--as-of", "", "--offline"]);
+    assert.equal(blankAsOfArgs.asOfDate, null);
+  });
 });
 
 describe("JetBrains MCP Kit — Live Loopback HTTP & Redirect/Redaction Guards", () => {

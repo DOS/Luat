@@ -47,7 +47,11 @@ Dán hoặc hợp nhất tệp [`jetbrains/mcp.json`](./jetbrains/mcp.json) tạ
 
 ### Nhập External Tools XML
 
-Sao chép [`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml) vào thư mục cấu hình của JetBrains IDE rồi khởi động lại (hoặc tải lại trong **Settings → Tools → External Tools**):
+1. Khai báo một **Path Variable** trong JetBrains để External Tools hoạt động trên **mọi** dự án (không phụ thuộc thư mục gốc `DOS/Luat`):
+   - Mở **Settings → Appearance & Behavior → Path Variables** → **+ Add**
+   - Name: `DOS_LAW_KIT_DIR`
+   - Value: đường dẫn tuyệt đối tới thư mục `examples/jetbrains-mcp-kit` trên máy của bạn (ví dụ `/Users/you/Projects/Luat/examples/jetbrains-mcp-kit`).
+2. Sao chép [`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml) vào thư mục cấu hình của JetBrains IDE rồi khởi động lại (hoặc tải lại trong **Settings → Tools → External Tools**):
 
 - **macOS:** `~/Library/Application Support/JetBrains/<IDE><Version>/tools/DOS_Law_Tools.xml`
 - **Linux:** `~/.config/JetBrains/<IDE><Version>/tools/DOS_Law_Tools.xml`

@@ -47,7 +47,11 @@ Paste or merge [`jetbrains/mcp.json`](./jetbrains/mcp.json) under **Settings →
 
 ### Import External Tools XML
 
-Copy [`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml) into your JetBrains IDE configuration directory and restart (or reload External Tools under **Settings → Tools → External Tools**):
+1. Configure one JetBrains **Path Variable** so the External Tools work in **any** project (not just inside `DOS/Luat`):
+   - Open **Settings → Appearance & Behavior → Path Variables** → **+ Add**
+   - Name: `DOS_LAW_KIT_DIR`
+   - Value: absolute path to your local `examples/jetbrains-mcp-kit` directory (e.g. `/Users/you/Projects/Luat/examples/jetbrains-mcp-kit`).
+2. Copy [`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml) into your JetBrains IDE configuration directory and restart (or reload External Tools under **Settings → Tools → External Tools**):
 
 - **macOS:** `~/Library/Application Support/JetBrains/<IDE><Version>/tools/DOS_Law_Tools.xml`
 - **Linux:** `~/.config/JetBrains/<IDE><Version>/tools/DOS_Law_Tools.xml`

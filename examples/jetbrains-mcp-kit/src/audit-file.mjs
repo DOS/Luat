@@ -140,6 +140,23 @@ function describeFinding(item) {
   return parts.join(" ");
 }
 
+function redactDeep(value, secretsToRedact = []) {
+  if (typeof value === "string") {
+    return redactSecrets(value, secretsToRedact);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactDeep(item, secretsToRedact));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactDeep(v, secretsToRedact);
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
  * Audits raw text content (Markdown, TypeScript, Java, Python, Go, YAML, etc.)
  * in offline or live mode.
@@ -165,50 +182,64 @@ export async function auditText({
 
   for (const item of parsed.citations) {
     if (item.invalid) {
-      audited.push({
-        ...item,
-        mode: offline ? "offline" : "live",
-        asOfDate: effectiveDate,
-        hasDriftAlert: true,
-        superseded: false,
-        verified: false,
-      });
+      audited.push(
+        redactDeep(
+          {
+            ...item,
+            mode: offline ? "offline" : "live",
+            asOfDate: effectiveDate,
+            hasDriftAlert: true,
+            superseded: false,
+            verified: false,
+          },
+          secretsToRedact
+        )
+      );
       continue;
     }
 
     if (offline) {
-      audited.push(evaluateCitationOffline(item, effectiveDate));
+      audited.push(redactDeep(evaluateCitationOffline(item, effectiveDate), secretsToRedact));
       continue;
     }
 
     try {
       if (item.kind === "canonical_uri") {
-        audited.push(await dosClient.verifyCanonicalUri(item, effectiveDate));
+        audited.push(
+          redactDeep(await dosClient.verifyCanonicalUri(item, effectiveDate), secretsToRedact)
+        );
       } else if (item.kind === "procedure_code") {
-        audited.push(await dosClient.verifyProcedureCode(item, effectiveDate));
+        audited.push(
+          redactDeep(await dosClient.verifyProcedureCode(item, effectiveDate), secretsToRedact)
+        );
       } else if (item.kind === "hs_code") {
-        audited.push(await dosClient.verifyHsCode(item, effectiveDate));
+        audited.push(redactDeep(await dosClient.verifyHsCode(item, effectiveDate), secretsToRedact));
       } else {
-        audited.push(evaluateCitationOffline(item, effectiveDate));
+        audited.push(redactDeep(evaluateCitationOffline(item, effectiveDate), secretsToRedact));
       }
     } catch (err) {
       const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
       errors.push({
         filePath: relPath || filePath,
-        key: item.key,
+        key: redactSecrets(item.key, secretsToRedact),
         message: safeMsg,
       });
-      audited.push({
-        ...item,
-        mode: "live",
-        asOfDate: effectiveDate,
-        status: "ERROR",
-        invalid: false,
-        verified: false,
-        hasDriftAlert: false,
-        superseded: false,
-        error: safeMsg,
-      });
+      audited.push(
+        redactDeep(
+          {
+            ...item,
+            mode: "live",
+            asOfDate: effectiveDate,
+            status: "ERROR",
+            invalid: false,
+            verified: false,
+            hasDriftAlert: false,
+            superseded: false,
+            error: safeMsg,
+          },
+          secretsToRedact
+        )
+      );
     }
   }
 
@@ -217,8 +248,8 @@ export async function auditText({
 
   return {
     mode: offline ? "offline_dry_run" : "live",
-    filePath,
-    relPath: relPath || filePath,
+    filePath: redactSecrets(filePath, secretsToRedact),
+    relPath: redactSecrets(relPath || filePath, secretsToRedact),
     asOfDate: effectiveDate,
     status,
     summary,
@@ -283,7 +314,7 @@ export async function auditFile({
  * Formats an audit report for JetBrains Run console output using clickable
  * `<filePath>:<line>:<column>` links matching `DOS_Law_Tools.xml`'s `$FILE_PATH$:$LINE$:$COLUMN$` filter.
  */
-export function formatJetBrainsOutput(report, { useAbsolutePath = true } = {}) {
+export function formatJetBrainsOutput(report, { useAbsolutePath = true, secretsToRedact = [] } = {}) {
   const displayPath = useAbsolutePath ? report.filePath : report.relPath;
   const lines = [
     `[DOS Law JetBrains Auditor] mode=${report.mode} as_of=${report.asOfDate} status=${report.status.toUpperCase()}`,
@@ -295,13 +326,25 @@ export function formatJetBrainsOutput(report, { useAbsolutePath = true } = {}) {
     lines.push("No Vietnamese legal URIs, DVCQG TTHC codes, or HS tariff codes detected.");
   } else {
     lines.push("");
+    const entries = [];
     for (const item of report.citations) {
       const severity = getFindingSeverity(item);
-      const lineNo = item.line ?? 1;
-      const colNo = item.column ?? 1;
-      lines.push(
-        `${displayPath}:${lineNo}:${colNo} [${severity}] [${item.status}] ${describeFinding(item)}`
-      );
+      const description = describeFinding(item);
+      const occurrences =
+        Array.isArray(item.occurrences) && item.occurrences.length > 0
+          ? item.occurrences
+          : [{ line: item.line ?? 1, column: item.column ?? 1 }];
+      for (const occ of occurrences) {
+        entries.push({
+          line: occ.line ?? item.line ?? 1,
+          column: occ.column ?? item.column ?? 1,
+          text: `${displayPath}:${occ.line ?? item.line ?? 1}:${occ.column ?? item.column ?? 1} [${severity}] [${item.status}] ${description}`,
+        });
+      }
+    }
+    entries.sort((a, b) => a.line - b.line || a.column - b.column);
+    for (const entry of entries) {
+      lines.push(entry.text);
     }
   }
 
@@ -310,7 +353,7 @@ export function formatJetBrainsOutput(report, { useAbsolutePath = true } = {}) {
     `Disclaimer (EN): ${report.disclaimer.en}`,
     `Miễn trừ (VI): ${report.disclaimer.vi}`
   );
-  return lines.join("\n");
+  return redactSecrets(lines.join("\n"), secretsToRedact);
 }
 
 /**
@@ -406,10 +449,11 @@ export function parseCliArgs(argv) {
       i += 1;
     } else if (token === "--as-of") {
       const next = argv[i + 1];
-      if (!next || next.startsWith("--")) {
+      if (next === undefined || next.startsWith("--")) {
         throw new Error("--as-of requires a YYYY-MM-DD date");
       }
-      args.asOfDate = next;
+      // Allow empty string (e.g. JetBrains $Prompt$ submitted blank) to default to today in Asia/Ho_Chi_Minh.
+      args.asOfDate = next.trim() === "" ? null : next.trim();
       i += 1;
     } else if (token === "--format") {
       const next = argv[i + 1];
@@ -470,10 +514,13 @@ async function main() {
     });
 
     if (args.format === "json") {
-      console.log(JSON.stringify(report, null, 2));
+      console.log(JSON.stringify(redactDeep(report, secrets), null, 2));
     } else {
       console.log(
-        formatJetBrainsOutput(report, { useAbsolutePath: args.format === "jetbrains" })
+        formatJetBrainsOutput(report, {
+          useAbsolutePath: args.format === "jetbrains",
+          secretsToRedact: secrets,
+        })
       );
     }
 

@@ -206,7 +206,9 @@ export function findLegalCitations(text) {
     }
   };
 
-  // 1. Inspect `luat.app` URLs first.
+  // 1. Inspect URL tokens first. Mark ALL URLs as consumed so non-luat.app `.vn` URLs
+  // (e.g. `https://example.com.vn/news/2024/foo` or `https://example.vn/nd/2025/168-nd-cp`)
+  // are never misparsed by the bare `vn/...` Canonical URI scan below.
   URL_TOKEN_RE.lastIndex = 0;
   let match;
   while ((match = URL_TOKEN_RE.exec(text)) !== null) {
@@ -214,11 +216,11 @@ export function findLegalCitations(text) {
     let rawUrl = stripTrailingPunctuation(match[0]);
     while (rawUrl.endsWith("?")) rawUrl = rawUrl.slice(0, -1);
     if (!rawUrl) continue;
+    const end = start + rawUrl.length;
+    markConsumed(start, end);
     const authority = extractAuthorityPortion(rawUrl);
     if (!authority.includes("luat.app")) continue;
 
-    const end = start + rawUrl.length;
-    markConsumed(start, end);
     const pos = getLineCol(lineStarts, start);
 
     const safeUrl = sanitizeLuatAppUrl(rawUrl);
@@ -327,7 +329,11 @@ export function findLegalCitations(text) {
     const prevCh = text[start - 1];
     const nextCh = text[end];
     const isSingleTrailingSlash = nextCh === "/" && !isUriBoundaryChar(text[end + 1]);
+    // Treat a preceding `.` as a boundary so schemeless `.vn` hosts (`example.com.vn/news/2024/foo`)
+    // are never misparsed as `vn/...` Canonical URIs, while keeping sentence-final `.` valid.
+    const hasLeadingHostDot = prevCh === ".";
     if (
+      hasLeadingHostDot ||
       (!isPairedEmphasis && isUriBoundaryChar(prevCh)) ||
       (!isPairedEmphasis && !isSingleTrailingSlash && isUriBoundaryChar(nextCh))
     ) {
@@ -816,9 +822,14 @@ function trimCellDecorationsLinear(str) {
   return str.slice(start, end);
 }
 
-function splitMarkdownTableRow(line) {
-  const trimmed = line.replace(/^(?:[ \t]*>[ \t]?)+/, "").trim();
+function splitMarkdownTableRowWithOffsets(line) {
+  const prefixMatch = /^(?:[ \t]*>[ \t]?)+/.exec(line);
+  const prefixLen = prefixMatch ? prefixMatch[0].length : 0;
+  const afterPrefix = line.slice(prefixLen);
+  const leadingWsLen = afterPrefix.length - afterPrefix.trimStart().length;
+  const trimmed = afterPrefix.trim();
   if (!trimmed || !trimmed.includes("|")) return null;
+  const trimmedBaseOffset = prefixLen + leadingWsLen;
   const start = trimmed.startsWith("|") ? 1 : 0;
   let end = trimmed.length;
   if (end > start && trimmed[end - 1] === "|" && trimmed[end - 2] !== "\\") {
@@ -826,7 +837,15 @@ function splitMarkdownTableRow(line) {
   }
   const cells = [];
   let current = "";
+  let cellStartIdx = start;
   let sawUnescapedPipe = trimmed.startsWith("|");
+  const pushCell = (rawSegment, rawStartIdx) => {
+    const innerLeadingWs = rawSegment.length - rawSegment.trimStart().length;
+    cells.push({
+      text: rawSegment.trim(),
+      offset: trimmedBaseOffset + rawStartIdx + innerLeadingWs,
+    });
+  };
   for (let i = start; i < end; i += 1) {
     if (trimmed[i] === "\\" && i + 1 < end && trimmed[i + 1] === "|") {
       current += "|";
@@ -835,14 +854,15 @@ function splitMarkdownTableRow(line) {
     }
     if (trimmed[i] === "|") {
       sawUnescapedPipe = true;
-      cells.push(current.trim());
+      pushCell(current, cellStartIdx);
       current = "";
+      cellStartIdx = i + 1;
       continue;
     }
     current += trimmed[i];
   }
   if (!sawUnescapedPipe) return null;
-  cells.push(current.trim());
+  pushCell(current, cellStartIdx);
   return cells;
 }
 
@@ -970,31 +990,35 @@ export function findHsCodeCitations(text) {
     /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/;
 
   for (let i = 0; i < lines.length - 1; i += 1) {
-    const headerCells = splitMarkdownTableRow(lines[i]);
-    const sepCells = splitMarkdownTableRow(lines[i + 1]);
+    const headerCells = splitMarkdownTableRowWithOffsets(lines[i]);
+    const sepCells = splitMarkdownTableRowWithOffsets(lines[i + 1]);
     if (
       !headerCells ||
       !sepCells ||
       headerCells.length === 0 ||
       sepCells.length !== headerCells.length ||
-      !sepCells.every((c) => separatorCellRe.test(c))
+      !sepCells.every((c) => separatorCellRe.test(c.text))
     ) {
       continue;
     }
     const hsColIndices = [];
     for (let col = 0; col < headerCells.length; col += 1) {
-      if (isHsTableHeader(headerCells[col])) hsColIndices.push(col);
+      if (isHsTableHeader(headerCells[col].text)) hsColIndices.push(col);
     }
     if (hsColIndices.length === 0) continue;
 
     let rowIdx = i + 2;
     while (rowIdx < lines.length) {
-      const rowCells = splitMarkdownTableRow(lines[rowIdx]);
+      const rowCells = splitMarkdownTableRowWithOffsets(lines[rowIdx]);
       if (!rowCells) break;
       for (const col of hsColIndices) {
-        const segments = splitTableCellSegmentsLinear(rowCells[col] ?? "");
+        const cell = rowCells[col];
+        const cellText = cell?.text ?? "";
+        const cellOffset = cell?.offset ?? 0;
+        const segments = splitTableCellSegmentsLinear(cellText);
         let cellCodeCount = 0;
         let cellFirstLen = 0;
+        let searchFrom = cellOffset;
         for (const seg of segments) {
           const trimmedSeg = trimCellDecorationsLinear(seg);
           if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
@@ -1016,10 +1040,13 @@ export function findHsCodeCitations(text) {
           ) {
             continue;
           }
-          const colOffset = lines[rowIdx].indexOf(cleaned);
+          const colOffset = lines[rowIdx].indexOf(cleaned, searchFrom);
+          if (colOffset >= 0) {
+            searchFrom = colOffset + cleaned.length;
+          }
           recordHsToken(found, cleaned, {
             line: rowIdx + 1,
-            column: colOffset >= 0 ? colOffset + 1 : 1,
+            column: colOffset >= 0 ? colOffset + 1 : cellOffset + 1,
           });
           if (cellCodeCount === 0) {
             const firstNorm = normalizeHsCodeInput(cleaned);
