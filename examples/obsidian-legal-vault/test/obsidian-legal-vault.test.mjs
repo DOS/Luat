@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,7 +13,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { auditMarkdownNote, auditVault } from "../src/auditor.mjs";
 import {
@@ -20,12 +21,16 @@ import {
   OFFLINE_PROCEDURE_FIXTURES,
 } from "../src/dos-client.mjs";
 import {
+  encodeMarkdownUrl,
   renderObsidianCallout,
   sanitizeMarkdownText,
   upsertAuditCallout,
   upsertAuditFrontmatter,
 } from "../src/formatter.mjs";
-import { DosLawCitationAuditorPlugin } from "../src/obsidian-plugin.mjs";
+import {
+  DosLawCitationAuditorPlugin,
+  sanitizePluginReportPath,
+} from "../src/obsidian-plugin.mjs";
 import {
   AUDIT_BLOCK_END,
   AUDIT_BLOCK_START,
@@ -33,6 +38,7 @@ import {
   findLegalCitations,
   findProcedureCitations,
   parseNoteCitations,
+  VAULT_REPORT_MARKER,
 } from "../src/parser.mjs";
 import {
   BILINGUAL_DISCLAIMER,
@@ -205,7 +211,6 @@ describe("Security allowlists, SSRF/redirect guards, date defaults, and secret r
           }),
         /exceeded maximum allowed size/i
       );
-      // Plain http loopback blocked unless allowLoopback: true
       await assert.rejects(
         () => fetchJsonStrict(`${mock.origin}/huge`, { allowLoopback: false }),
         /blocked by SSRF guard/i
@@ -226,7 +231,6 @@ describe("Security allowlists, SSRF/redirect guards, date defaults, and secret r
     assert.match(redacted, /Bearer \[REDACTED\]/);
     assert.match(redacted, /whsec_\[REDACTED\]/);
 
-    // Asia/Ho_Chi_Minh (UTC+7) boundary checks
     assert.equal(formatVietnamIsoDate(new Date("2026-12-22T16:59:59Z")), "2026-12-22");
     assert.equal(formatVietnamIsoDate(new Date("2026-12-22T17:00:00Z")), "2026-12-23");
     assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
@@ -234,8 +238,11 @@ describe("Security allowlists, SSRF/redirect guards, date defaults, and secret r
     assert.equal(validateIsoDate("2026-07-01"), "2026-07-01");
     assert.throws(() => validateIsoDate("2026-02-30"));
 
-    assert.equal(validateCanonicalUri("vn/nd/2025/168-nd-cp/art-10"), "vn/nd/2025/168-nd-cp/art-10");
-    assert.throws(() => validateCanonicalUri("vn/nd/2025/168-nd-cp/cl-1/art-10")); // wrong hierarchy depth
+    assert.equal(
+      validateCanonicalUri("vn/nd/2025/168-nd-cp/art-10"),
+      "vn/nd/2025/168-nd-cp/art-10"
+    );
+    assert.throws(() => validateCanonicalUri("vn/nd/2025/168-nd-cp/cl-1/art-10"));
     assert.throws(() => validateCanonicalUri("vn/unknown/2025/168-nd-cp"));
 
     assert.equal(isValidTthcProcedureCode("1.001193"), true);
@@ -249,8 +256,8 @@ describe("Security allowlists, SSRF/redirect guards, date defaults, and secret r
   });
 });
 
-describe("Vault path-traversal & symlink escape guards", () => {
-  it("blocks .. traversal, NUL bytes, absolute outside paths, symlink escapes, and symlink cycles", () => {
+describe("Vault path-traversal, dangling symlink, and report protection guards", () => {
+  it("blocks .. traversal, NUL bytes, live/dangling symlinks, symlink cycles, and report clobbering", async () => {
     const baseTmp = mkdtempSync(join(tmpdir(), "dos-obsidian-sec-"));
     const vaultDir = join(baseTmp, "vault");
     const outsideDir = join(baseTmp, "outside");
@@ -259,20 +266,25 @@ describe("Vault path-traversal & symlink escape guards", () => {
 
     try {
       const secretOutside = join(outsideDir, "secret.md");
+      const danglingOutsideTarget = join(outsideDir, "never-create-me.md");
       writeFileSync(secretOutside, "# Secret\nvn/nd/2021/01-nd-cp\n", "utf8");
       writeFileSync(join(vaultDir, "safe.md"), "# Safe\n`1.001193`\n", "utf8");
+      writeFileSync(join(vaultDir, "UserNote.md"), "# User Note\nDo not clobber!\n", "utf8");
 
-      // Symlink file pointing outside vault
+      // Live symlink file & directory pointing outside vault
       symlinkSync(secretOutside, join(vaultDir, "escape-note.md"));
-      // Symlink directory pointing outside vault
       symlinkSync(outsideDir, join(vaultDir, "escape-dir"));
+      // Dangling symlink pointing to a non-existent file outside vault
+      symlinkSync(danglingOutsideTarget, join(vaultDir, "dangling-report.md"));
+      // Dangling directory symlink
+      symlinkSync(join(outsideDir, "nonexistent-sub"), join(vaultDir, "dangling-dir"));
       // Cyclic symlink back to vault root
       symlinkSync(vaultDir, join(vaultDir, "loop-dir"));
 
       const scanned = scanVault(vaultDir);
       assert.deepEqual(
         scanned.notes.map((n) => n.relPath),
-        ["safe.md"]
+        ["safe.md", "UserNote.md"]
       );
       assert.ok(
         scanned.skippedSymlinks.some(
@@ -290,7 +302,7 @@ describe("Vault path-traversal & symlink escape guards", () => {
         )
       );
 
-      // Direct path traversal & symlink escape rejections
+      // Direct path traversal & live/dangling symlink rejections
       assert.throws(() => resolveSafeVaultPath(vaultDir, "../outside/secret.md"), /traversal/i);
       assert.throws(() => resolveSafeVaultPath(vaultDir, "safe.md\0.txt"), /control\/NUL/i);
       assert.throws(() => resolveSafeVaultPath(vaultDir, secretOutside), /outside vault root/i);
@@ -303,8 +315,42 @@ describe("Vault path-traversal & symlink escape guards", () => {
         /Refusing to write through symlink/i
       );
       assert.throws(
+        () => resolveSafeVaultPath(vaultDir, "dangling-report.md", { mustExist: false }),
+        /Refusing to write through symlink/i
+      );
+      assert.throws(
+        () => resolveSafeVaultPath(vaultDir, "dangling-dir/report.md", { mustExist: false }),
+        /Dangling symlink/i
+      );
+      assert.throws(
         () => resolveSafeVaultPath(vaultDir, "escape-dir/new-report.md", { mustExist: false }),
-        /outside vault root/i
+        /Symlink escape/i
+      );
+
+      // auditVault must refuse to write through dangling symlink and never create target outside vault
+      await assert.rejects(
+        () =>
+          auditVault({
+            vaultDir,
+            offline: true,
+            writeReportPath: "dangling-report.md",
+          }),
+        /Refusing to write through symlink/i
+      );
+      assert.equal(existsSync(danglingOutsideTarget), false);
+
+      // --report must require .md, reject excluded directories (.obsidian), and refuse clobbering user notes
+      await assert.rejects(
+        () => auditVault({ vaultDir, offline: true, writeReportPath: "report.txt" }),
+        /must be a \.md Markdown file/i
+      );
+      await assert.rejects(
+        () => auditVault({ vaultDir, offline: true, writeReportPath: ".obsidian/report.md" }),
+        /excluded directory/i
+      );
+      await assert.rejects(
+        () => auditVault({ vaultDir, offline: true, writeReportPath: "UserNote.md" }),
+        /missing generated-report marker/i
       );
     } finally {
       rmSync(baseTmp, { recursive: true, force: true });
@@ -312,7 +358,7 @@ describe("Vault path-traversal & symlink escape guards", () => {
   });
 });
 
-describe("Obsidian citation parser, superseded decree detection, and callout idempotency", () => {
+describe("Obsidian citation parser, unclosed markers, temporal offline fixtures, BOM & escaping", () => {
   it("extracts vn/... URIs, superseded 01/2021/NĐ-CP, TTHC codes, HS tables, and flags invalid URLs/codes", () => {
     const note = [
       "---",
@@ -348,121 +394,188 @@ describe("Obsidian citation parser, superseded decree detection, and callout ide
     const hs = findHsCodeCitations(note);
     assert.ok(hs.some((c) => c.hsCode === "84713020" && !c.invalid));
     assert.ok(hs.some((c) => c.status === "INVALID_HS_CODE" && c.invalid));
-    // Must not mis-parse "HS 2022", "8 số", or "10 chiếc"
     assert.equal(hs.filter((c) => !c.invalid).length, 1);
   });
 
-  it("produces idempotent frontmatter & Obsidian callouts without re-parsing generated blocks and escapes untrusted API text", async () => {
-    const rawNote = [
-      "---",
-      "title: My Note",
-      "owner: Legal",
-      "---",
-      "",
-      "Check Decree 01/2021/NĐ-CP and TTHC 1.001193 and HS 8471.30.20.",
+  it("refuses to overwrite notes with unclosed audit start marker and still audits citations after it", async () => {
+    const brokenNote = [
+      "# Research Note",
+      AUDIT_BLOCK_START,
+      "Important user content after unclosed marker citing 01/2021/NĐ-CP and 1.001193.",
     ].join("\n");
 
-    const pass1 = await auditMarkdownNote({
-      relPath: "My-Note.md",
-      content: rawNote,
+    // Parser must NOT mask to EOF when end marker is missing
+    const parsed = parseNoteCitations(brokenNote);
+    assert.equal(parsed.counts.total, 2);
+
+    // Formatter must refuse to delete content after unclosed start marker
+    assert.throws(
+      () => upsertAuditCallout(brokenNote, `${AUDIT_BLOCK_START}\nnew\n${AUDIT_BLOCK_END}`),
+      /Unclosed .* marker/i
+    );
+
+    await assert.rejects(
+      () => auditMarkdownNote({ relPath: "Broken.md", content: brokenNote, offline: true }),
+      /Unclosed .* marker/i
+    );
+  });
+
+  it("marks unknown offline citations as unverified (neutral [!info]) rather than green Verified", async () => {
+    const unknownNote = [
+      "# Unknown Citations",
+      "- URI: `vn/nd/2024/999-nd-cp`",
+      "- TTHC: `1.009999`",
+      "- HS: `HS 9999.99.99`",
+    ].join("\n");
+
+    const result = await auditMarkdownNote({
+      relPath: "Unknown.md",
+      content: unknownNote,
       asOfDate: "2026-07-01",
       offline: true,
     });
 
-    assert.equal(pass1.status, "action_required");
-    assert.equal(pass1.summary.total, 3);
-    assert.equal(pass1.summary.superseded, 1);
-    assert.ok(pass1.updatedMarkdown.includes("owner: Legal"));
-    assert.ok(pass1.updatedMarkdown.includes('dos_law_audit_status: "action_required"'));
-    assert.ok(pass1.updatedMarkdown.includes("> [!danger] DOS Legal Citation Audit"));
-    assert.ok(pass1.updatedMarkdown.includes("168/2025/NĐ-CP"));
-    assert.ok(pass1.updatedMarkdown.includes(AUDIT_BLOCK_START));
-    assert.ok(pass1.updatedMarkdown.includes(AUDIT_BLOCK_END));
-    assert.ok(pass1.updatedMarkdown.includes(BILINGUAL_DISCLAIMER.en));
-    assert.ok(pass1.updatedMarkdown.includes(BILINGUAL_DISCLAIMER.vi));
+    assert.equal(result.status, "unverified");
+    assert.equal(result.summary.total, 3);
+    assert.equal(result.summary.valid, 0);
+    assert.equal(result.summary.unverified, 3);
+    for (const c of result.citations) {
+      assert.equal(c.status, "OFFLINE_SYNTAX_OK");
+      assert.equal(c.verified, false);
+    }
+    assert.ok(result.calloutMarkdown.includes("> [!info] DOS Legal Citation Audit"));
+    assert.ok(!result.calloutMarkdown.includes("> [!success]"));
+  });
 
-    // Re-auditing the updated note MUST be 100% idempotent (same citation count, unchanged = true)
-    const parsedPass2 = parseNoteCitations(pass1.updatedMarkdown);
-    assert.equal(parsedPass2.counts.total, 3);
+  it("handles UTF-8 BOM, empty frontmatter, backslash/table escaping, and Markdown URL injection", async () => {
+    // UTF-8 BOM + empty frontmatter
+    const bomEmptyFm = "\uFEFF---\n---\n\nCheck `1.001193`.\n\n---\nHorizontal rule below.\n";
+    const pass1 = await auditMarkdownNote({
+      relPath: "BomEmpty.md",
+      content: bomEmptyFm,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.ok(pass1.updatedMarkdown.startsWith("\uFEFF---\ndos_law_audit_date:"));
+    assert.ok(pass1.updatedMarkdown.includes("Horizontal rule below."));
+    // Ensure a second YAML frontmatter block was NOT prepended
+    assert.equal(pass1.updatedMarkdown.match(/^---\r?$/gm)?.length, 2); // closing --- of frontmatter + horizontal rule (first --- has BOM)
 
+    // Re-auditing BOM note is 100% idempotent
     const pass2 = await auditMarkdownNote({
-      relPath: "My-Note.md",
+      relPath: "BomEmpty.md",
       content: pass1.updatedMarkdown,
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(pass2.changed, false);
-    assert.equal(pass2.contentHash, pass1.contentHash);
 
-    // Untrusted Markdown/HTML/YAML injection escaping check
-    const hostileText = 'evil\n---\n<script>alert(1)</script>|`[link](https://evil.com)`';
-    const safeCell = sanitizeMarkdownText(hostileText);
-    assert.ok(!safeCell.includes("\n"));
-    assert.ok(!safeCell.includes("<script>"));
-    assert.ok(safeCell.includes("&lt;script&gt;"));
+    // Backslash & Markdown link/table injection checks
+    const backslashLink = "\\[x\\](https://evil.example) and \\| pipe";
+    const safeCell = sanitizeMarkdownText(backslashLink);
+    assert.ok(safeCell.includes("\\\\\\[x\\\\\\]"));
+    assert.ok(safeCell.includes("\\\\\\|"));
+
+    // Allowlisted URL containing Markdown link/image breakout characters must be percent-encoded
+    const maliciousAllowlistedUrl =
+      "https://dichvucong.gov.vn/p/home?ma_thu_tuc=1.001193)[pwn](https://evil.com)|";
+    const encoded = encodeMarkdownUrl(maliciousAllowlistedUrl);
+    assert.ok(!encoded.includes(")"));
+    assert.ok(!encoded.includes("["));
+    assert.ok(!encoded.includes("|"));
+    assert.ok(encoded.includes("%29%5Bpwn%5D%28"));
 
     const safeCallout = renderObsidianCallout({
       asOfDate: "2026-07-01",
       mode: "live",
       status: "warning",
-      summary: { total: 1, superseded: 0, expired: 0, driftAlerts: 1, invalid: 0 },
+      summary: { total: 1, superseded: 0, expired: 0, driftAlerts: 1, invalid: 0, unverified: 0 },
       citations: [
         {
           kind: "procedure_code",
           procedureCode: "1.001193",
           lines: [4],
           status: "DRIFT_ALERT",
-          procedureName: hostileText,
-          resolvedUrl: "https://evil.example.com/phish", // must be dropped!
-          warnings: [hostileText],
+          procedureName: backslashLink,
+          resolvedUrl: maliciousAllowlistedUrl,
+          warnings: ['<script>alert(1)</script>'],
         },
       ],
     });
     assert.ok(!safeCallout.includes("<script>"));
-    assert.ok(!safeCallout.includes("https://evil.example.com/phish"));
-
-    // Frontmatter upsert on a note with no existing frontmatter
-    const noFm = "# Simple Note\nBody line";
-    const withFm = upsertAuditFrontmatter(noFm, {
-      asOfDate: "2026-07-01",
-      status: "clean",
-      summary: { total: 0, driftAlerts: 0, superseded: 0, invalid: 0 },
-    });
-    assert.ok(withFm.startsWith("---\ndos_law_audit_date:"));
-    assert.ok(withFm.includes("# Simple Note\nBody line"));
-    const withCallout = upsertAuditCallout(withFm, safeCallout);
-    assert.equal(withCallout.indexOf(AUDIT_BLOCK_START), withCallout.lastIndexOf(AUDIT_BLOCK_START));
+    assert.ok(!safeCallout.includes(")[pwn]("));
+    assert.ok(safeCallout.includes("%29%5Bpwn%5D%28"));
   });
 
-  it("respects historical as_of_date before 2025-07-01 for Decree 01/2021/NĐ-CP", async () => {
-    const note = "Historical filing citing `vn/nd/2021/01-nd-cp`.";
-    const pre2025 = await auditMarkdownNote({
-      relPath: "Historical.md",
+  it("respects historical as_of_date across Decree 01/2021, Decree 123/2020, and Procedure 2.002043", async () => {
+    const note = "Refs: `vn/nd/2021/01-nd-cp`, `vn/nd/2020/123-nd-cp/art-10`, TTHC `2.002043`.";
+
+    // Before 2021-01-04: Decree 01/2021 not yet effective
+    const pre2021 = await auditMarkdownNote({
+      relPath: "Hist.md",
+      content: note,
+      asOfDate: "2020-12-01",
+      offline: true,
+    });
+    const d01Pre2021 = pre2021.citations.find((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp");
+    assert.equal(d01Pre2021.status, "NOT_YET_EFFECTIVE");
+
+    // On 2024-06-01: 01/2021 effective, 123/2020 effective (before 2025-06-01 amendment), 2.002043 not expired yet
+    const mid2024 = await auditMarkdownNote({
+      relPath: "Hist.md",
       content: note,
       asOfDate: "2024-06-01",
       offline: true,
     });
-    assert.equal(pre2025.summary.superseded, 0);
-    assert.equal(pre2025.citations[0].status, "VALID");
+    assert.equal(
+      mid2024.citations.find((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp").status,
+      "VALID"
+    );
+    assert.equal(
+      mid2024.citations.find((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp/art-10").status,
+      "VALID"
+    );
+    assert.equal(
+      mid2024.citations.find((c) => c.procedureCode === "2.002043").status,
+      "VALID"
+    );
 
+    // On 2025-07-01: 01/2021 superseded by 168/2025, 123/2020 amended, 2.002043 drift alert
     const post2025 = await auditMarkdownNote({
-      relPath: "Historical.md",
+      relPath: "Hist.md",
       content: note,
       asOfDate: "2025-07-01",
       offline: true,
     });
-    assert.equal(post2025.summary.superseded, 1);
-    assert.equal(post2025.citations[0].status, "SUPERSEDED");
-    assert.equal(post2025.citations[0].replacementDocNumber, "168/2025/NĐ-CP");
+    assert.equal(
+      post2025.citations.find((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp").status,
+      "SUPERSEDED"
+    );
+    assert.equal(
+      post2025.citations.find((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp/art-10").status,
+      "AMENDED"
+    );
+    assert.equal(
+      post2025.citations.find((c) => c.procedureCode === "2.002043").status,
+      "DRIFT_ALERT"
+    );
   });
 });
 
-describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () => {
-  it("audits a vault live via loopback DOS Legal Core mock with caching, write-back, and dashboard report", async () => {
+describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian plugin & main.js, and CLI", () => {
+  it("audits full vault live with caching, idempotent re-run excluding --report, and concurrent-edit refusal", async () => {
     const calls = { effectiveness: 0, procedures: 0, hs: 0 };
+    let concurrentEditHook = null;
+
     const dosMock = await startLoopbackServer(async (req, res) => {
       assert.equal(req.headers.authorization, "Bearer dos_sk_loopback_key");
       const reqUrl = new URL(req.url, "http://127.0.0.1");
+
+      if (concurrentEditHook) {
+        const fn = concurrentEditHook;
+        concurrentEditHook = null;
+        fn();
+      }
 
       if (req.method === "POST" && reqUrl.pathname === "/v1/law/effectiveness") {
         calls.effectiveness += 1;
@@ -526,39 +639,73 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
         "utf8"
       );
 
-      const report = await auditVault({
+      // Run 1: full vault write + report
+      const run1 = await auditVault({
         vaultDir: tmpVault,
         asOfDate: "2026-07-01",
         offline: false,
         writeNotes: true,
-        writeReportPath: "Reports/Legal-Audit-Report.md",
+        writeReportPath: "Legal-Audit-Report.md",
         dosApiKey: "dos_sk_loopback_key",
         dosBaseUrl: `${dosMock.origin}/v1/law`,
         allowLoopback: true,
       });
 
-      assert.equal(report.mode, "live_write");
-      assert.equal(report.counts.notesScanned, 2);
-      assert.equal(report.counts.notesUpdated, 2);
-      assert.equal(report.counts.superseded, 2);
-      assert.equal(report.counts.errors, 0);
-      // Verify per-run API cache deduplicated repeated citations across NoteA and NoteB
+      assert.equal(run1.mode, "live_write");
+      assert.equal(run1.counts.notesScanned, 2);
+      assert.equal(run1.counts.notesUpdated, 2);
+      assert.equal(run1.counts.superseded, 2);
+      assert.equal(run1.counts.errors, 0);
       assert.equal(calls.effectiveness, 1);
       assert.equal(calls.procedures, 1);
       assert.equal(calls.hs, 1);
 
-      const writtenReport = readFileSync(
-        join(tmpVault, "Reports/Legal-Audit-Report.md"),
-        "utf8"
-      );
+      const writtenReport = readFileSync(join(tmpVault, "Legal-Audit-Report.md"), "utf8");
+      assert.ok(writtenReport.includes(VAULT_REPORT_MARKER));
       assert.ok(writtenReport.includes("[[NoteA]]"));
       assert.ok(writtenReport.includes("[[NoteB]]"));
-      assert.ok(writtenReport.includes("168/2025/NĐ-CP"));
+      assert.ok(!writtenReport.includes("[[Legal-Audit-Report]]"));
 
-      // Re-run with writeNotes: true -> 0 notes updated (strictly idempotent)
-      const report2 = await auditVault({
+      // Run 2: full vault re-run WITHOUT includePaths and WITH --report -> strictly idempotent (0 updates, 2 notes scanned)
+      const run2 = await auditVault({
         vaultDir: tmpVault,
-        includePaths: ["NoteA.md", "NoteB.md"],
+        asOfDate: "2026-07-01",
+        offline: false,
+        writeNotes: true,
+        writeReportPath: "Legal-Audit-Report.md",
+        dosApiKey: "dos_sk_loopback_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(run2.counts.notesScanned, 2);
+      assert.equal(run2.counts.notesUpdated, 0);
+      assert.equal(run2.counts.totalCitations, run1.counts.totalCitations);
+      assert.equal(run2.counts.errors, 0);
+
+      // Run 3: full vault scan WITHOUT --report still ignores generated Legal-Audit-Report.md via marker
+      const run3 = await auditVault({
+        vaultDir: tmpVault,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(run3.counts.notesScanned, 2);
+
+      // Concurrent edit protection: simulate user editing NoteA.md while API request is in flight
+      writeFileSync(
+        join(tmpVault, "NoteC.md"),
+        "# Note C\n- Ref `vn/nd/2021/01-nd-cp`\n",
+        "utf8"
+      );
+      concurrentEditHook = () => {
+        writeFileSync(
+          join(tmpVault, "NoteC.md"),
+          "# Note C\n- Ref `vn/nd/2021/01-nd-cp`\n- User live edit!\n",
+          "utf8"
+        );
+      };
+      const runConcurrent = await auditVault({
+        vaultDir: tmpVault,
+        includePaths: ["NoteC.md"],
         asOfDate: "2026-07-01",
         offline: false,
         writeNotes: true,
@@ -566,32 +713,80 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
         dosBaseUrl: `${dosMock.origin}/v1/law`,
         allowLoopback: true,
       });
-      assert.equal(report2.counts.notesUpdated, 0);
+      assert.equal(runConcurrent.counts.notesUpdated, 0);
+      assert.equal(runConcurrent.counts.errors, 1);
+      assert.match(runConcurrent.errors[0].message, /modified concurrently/i);
+      assert.ok(readFileSync(join(tmpVault, "NoteC.md"), "utf8").includes("User live edit!"));
     } finally {
       await dosMock.close();
       rmSync(tmpVault, { recursive: true, force: true });
     }
   });
 
-  it("runs Obsidian Community Plugin commands cleanly against a mock Obsidian app", async () => {
+  it("validates main.js extending Obsidian Plugin, plugin path guards, and vault.process race safety", async () => {
+    // sanitizePluginReportPath rejects backslash leading slashes, Windows drives, control chars, excluded dirs, non-.md
+    for (const badPath of [
+      "\\evil\\report.md",
+      "\\\\server\\share\\report.md",
+      "C:\\evil\\report.md",
+      "C:/evil/report.md",
+      "/abs/report.md",
+      "../escape.md",
+      "folder\nname/report.md",
+      ".obsidian/report.md",
+      "report.txt",
+    ]) {
+      assert.throws(() => sanitizePluginReportPath(badPath), /Invalid Obsidian vault report path/i);
+    }
+    assert.equal(sanitizePluginReportPath("Reports\\Audit.md"), "Reports/Audit.md");
+
+    // Execute real CommonJS main.js with mock `require("obsidian")` (Plugin + Notice)
     const store = new Map([
-      [
-        "Research/Enterprise.md",
-        "# Enterprise\nLegacy decree 01/2021/NĐ-CP and TTHC 1.004602.\n",
-      ],
+      ["Research/Enterprise.md", "# Enterprise\nLegacy decree 01/2021/NĐ-CP and TTHC 1.004602.\n"],
     ]);
     const files = [{ path: "Research/Enterprise.md" }];
     const notices = [];
+    const registeredCommands = [];
+    let persistedSettings = { offlineMode: true, asOfDate: "2026-07-01" };
+
+    class MockObsidianPlugin {
+      constructor(app, manifest) {
+        this.app = app;
+        this.manifest = manifest;
+      }
+      addCommand(cmd) {
+        registeredCommands.push(cmd);
+        return cmd;
+      }
+      async loadData() {
+        return persistedSettings;
+      }
+      async saveData(data) {
+        persistedSettings = data;
+      }
+    }
+    class MockNotice {
+      constructor(msg) {
+        notices.push(msg);
+      }
+    }
 
     const mockApp = {
-      workspace: {
-        getActiveFile: () => files[0],
-      },
+      workspace: { getActiveFile: () => files[0] },
       vault: {
+        adapter: {
+          getResourcePath: (rel) =>
+            pathToFileURL(join(EXAMPLE_ROOT, rel.replace(/^[^/]+\//, ""))).href,
+        },
         getMarkdownFiles: () => files,
         getAbstractFileByPath: (p) => files.find((f) => f.path === p) || null,
         read: async (f) => store.get(f.path),
         modify: async (f, content) => store.set(f.path, content),
+        process: async (f, fn) => {
+          const next = fn(store.get(f.path));
+          store.set(f.path, next);
+          return next;
+        },
         create: async (p, content) => {
           const entry = { path: p };
           files.push(entry);
@@ -601,34 +796,54 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
       },
     };
 
-    const manifest = JSON.parse(readFileSync(join(EXAMPLE_ROOT, "manifest.json"), "utf8"));
-    const plugin = new DosLawCitationAuditorPlugin(mockApp, manifest, {
-      notify: (msg) => notices.push(msg),
-    });
-
-    await plugin.onload();
-    assert.equal(plugin.registeredCommands.length, 3);
-
-    // Rejects non-allowlisted base URL in plugin settings
-    await assert.rejects(
-      () => plugin.saveSettings({ dosBaseUrl: "https://evil.example.com/v1/law" }),
-      /not allowlisted/i
-    );
-    // Rejects path traversal in plugin reportPath setting
-    await assert.rejects(
-      () => plugin.saveSettings({ reportPath: "../escape.md" }),
-      /Invalid Obsidian vault report path/i
+    const mainSource = readFileSync(join(EXAMPLE_ROOT, "main.js"), "utf8");
+    const cjsModule = { exports: {} };
+    // Execute main.js using a CommonJS wrapper function (matching Obsidian's plugin loader)
+    const runner = new Function("require", "module", "exports", mainSource);
+    runner(
+      (id) => {
+        if (id === "obsidian") return { Plugin: MockObsidianPlugin, Notice: MockNotice };
+        throw new Error(`Unexpected require(${id})`);
+      },
+      cjsModule,
+      cjsModule.exports
     );
 
-    const activeAudit = await plugin.auditActiveNote();
-    assert.equal(activeAudit.summary.superseded, 1);
+    const MainPluginClass = cjsModule.exports;
+    assert.equal(Object.getPrototypeOf(MainPluginClass), MockObsidianPlugin);
+
+    const manifest = {
+      ...JSON.parse(readFileSync(join(EXAMPLE_ROOT, "manifest.json"), "utf8")),
+      dir: "dos-law-citation-auditor",
+    };
+    const instance = new MainPluginClass(mockApp, manifest);
+    await instance.onload();
+
+    assert.equal(registeredCommands.length, 3);
+    // Run audit-active-note via real Obsidian command callback
+    await registeredCommands.find((c) => c.id === "audit-active-note").callback();
     assert.ok(store.get("Research/Enterprise.md").includes("168/2025/NĐ-CP"));
 
-    const vaultAudit = await plugin.auditEntireVault();
-    assert.equal(vaultAudit.counts.notesScanned, 1);
+    // Run audit-vault-citations via real Obsidian command callback
+    await registeredCommands.find((c) => c.id === "audit-vault-citations").callback();
     assert.ok(store.has("Legal-Audit-Report.md"));
     assert.ok(store.get("Legal-Audit-Report.md").includes("[[Research/Enterprise]]"));
     assert.ok(notices.length >= 2);
+
+    // Concurrent edit detection via vault.process
+    const concurrentApp = {
+      ...mockApp,
+      vault: {
+        ...mockApp.vault,
+        read: async () => "# Fresh\n01/2021/NĐ-CP\n",
+        process: async (_f, fn) => fn("# Edited concurrently!\n"),
+      },
+    };
+    const standalonePlugin = new DosLawCitationAuditorPlugin(concurrentApp, manifest, {
+      notify: (m) => notices.push(m),
+    });
+    await standalonePlugin.onload();
+    await assert.rejects(() => standalonePlugin.auditActiveNote(), /modified concurrently/i);
   });
 
   it("runs CLI --offline --vault sample-vault --json and enforces --fail-on-issues & secret redaction", () => {
@@ -652,7 +867,6 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
     assert.ok(parsed.disclaimer.en.includes("Not legal advice"));
     assert.ok(parsed.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
 
-    // --fail-on-issues exits with code 2 when superseded/drift items exist
     const failRes = spawnSync(
       process.execPath,
       [cliPath, "--offline", "--vault", SAMPLE_VAULT, "--fail-on-issues"],
@@ -663,7 +877,6 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
     );
     assert.equal(failRes.status, 2);
 
-    // Fatal error redacts DOS_API_KEY
     const secretVal = "dos_sk_secret_cli_test";
     const errRes = spawnSync(
       process.execPath,
@@ -673,7 +886,7 @@ describe("End-to-end live loopback vault audit, Obsidian plugin, and CLI", () =>
         env: {
           ...process.env,
           DOS_API_KEY: secretVal,
-          DOS_LAW_BASE_URL: `https://evil.example.com/v1/law`,
+          DOS_LAW_BASE_URL: "https://evil.example.com/v1/law",
         },
       }
     );

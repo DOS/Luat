@@ -1,10 +1,11 @@
 /**
- * Zero-dependency Obsidian Markdown parser for Vietnamese legal citations (`vn/...`),
- * superseded decrees (`01/2021/NĐ-CP` -> `168/2025/NĐ-CP`), DVCQG TTHC procedure codes
- * (`1.001193`, `1.004602`, `2.002043`), Vietnam HS tariff codes, and allowlisted
+ * Zero-dependency, runtime-agnostic Obsidian Markdown parser for Vietnamese legal citations
+ * (`vn/...`), superseded decrees (`01/2021/NĐ-CP` -> `168/2025/NĐ-CP`), DVCQG TTHC procedure
+ * codes (`1.001193`, `1.004602`, `2.002043`), Vietnam HS tariff codes, and allowlisted
  * `https://luat.app/` & `https://dichvucong.gov.vn/` links.
  *
- * Preserves exact 1-based line numbers and masks generated `<!-- dos-law-audit:start -->`
+ * Preserves exact 1-based line numbers, handles UTF-8 BOM and empty YAML frontmatter,
+ * and masks well-formed `<!-- dos-law-audit:start --> ... <!-- dos-law-audit:end -->`
  * callouts and `dos_law_*` frontmatter keys so re-auditing notes is strictly idempotent.
  *
  * @license Apache-2.0
@@ -17,10 +18,18 @@ import {
   sanitizeDvcqgUrl,
   sanitizeLuatAppUrl,
   validateCanonicalUriSyntax,
-} from "./security.mjs";
+} from "./core-security.mjs";
 
 export const AUDIT_BLOCK_START = "<!-- dos-law-audit:start -->";
 export const AUDIT_BLOCK_END = "<!-- dos-law-audit:end -->";
+export const VAULT_REPORT_MARKER = "<!-- dos-law-vault-report -->";
+
+/**
+ * Matches leading YAML frontmatter, including empty frontmatter (`---\n---`).
+ * Caller should strip any leading UTF-8 BOM (`\uFEFF`) before matching.
+ */
+export const FRONTMATTER_RE =
+  /^---\r?\n(?:---(?:\r?\n|$)|([\s\S]*?)\r?\n---(?:\r?\n|$))/;
 
 /**
  * Known superseded Vietnamese legal decrees tracked deterministically for offline
@@ -33,6 +42,7 @@ export const SUPERSEDED_DECREES = Object.freeze([
     pattern: /(?<![0-9/])0?1\/2021\/N[ĐD]-CP(?![A-Za-z0-9/-])/giu,
     replacementDocNumber: "168/2025/NĐ-CP",
     replacementUri: "vn/nd/2025/168-nd-cp",
+    effectiveStartDate: "2021-01-04",
     supersededEffectiveDate: "2025-07-01",
     driftSeverity: "expired",
     messageEn:
@@ -79,14 +89,17 @@ function maskPreservingNewlines(segment) {
 }
 
 /**
- * Masks generated `<!-- dos-law-audit:start --> ... <!-- dos-law-audit:end -->` blocks
- * and `dos_law_*` frontmatter metadata lines while keeping exact newline offsets.
+ * Masks well-formed `<!-- dos-law-audit:start --> ... <!-- dos-law-audit:end -->` blocks
+ * and `dos_law_*` frontmatter metadata lines while preserving exact line numbers.
+ * Never masks to EOF if an end marker is missing, so citations after a broken marker remain audited.
  */
 export function maskGeneratedAuditRegions(markdown) {
-  let out = String(markdown ?? "");
+  const raw = String(markdown ?? "");
+  const hasBom = raw.startsWith("\uFEFF");
+  let out = hasBom ? raw.slice(1) : raw;
 
   // 1. Mask `dos_law_*` lines inside top YAML frontmatter so generated metadata is never re-parsed.
-  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(out);
+  const fmMatch = FRONTMATTER_RE.exec(out);
   if (fmMatch) {
     const fmRaw = fmMatch[0];
     const maskedFm = fmRaw
@@ -96,13 +109,17 @@ export function maskGeneratedAuditRegions(markdown) {
     out = maskedFm + out.slice(fmRaw.length);
   }
 
-  // 2. Mask idempotent callout block(s) between HTML comment markers.
+  // 2. Mask ONLY properly closed callout blocks between HTML comment markers.
   let cursor = 0;
   while (cursor < out.length) {
     const startIdx = out.indexOf(AUDIT_BLOCK_START, cursor);
     if (startIdx === -1) break;
     const endIdx = out.indexOf(AUDIT_BLOCK_END, startIdx + AUDIT_BLOCK_START.length);
-    const sliceEnd = endIdx === -1 ? out.length : endIdx + AUDIT_BLOCK_END.length;
+    if (endIdx === -1) {
+      // Unclosed marker: do NOT mask through EOF.
+      break;
+    }
+    const sliceEnd = endIdx + AUDIT_BLOCK_END.length;
     out =
       out.slice(0, startIdx) +
       maskPreservingNewlines(out.slice(startIdx, sliceEnd)) +
@@ -110,21 +127,23 @@ export function maskGeneratedAuditRegions(markdown) {
     cursor = sliceEnd;
   }
 
-  return out;
+  return hasBom ? `\uFEFF${out}` : out;
 }
 
 /**
- * Parses leading YAML frontmatter (`--- ... ---`) into a simple key/value map
- * without external YAML dependencies.
+ * Parses leading YAML frontmatter (`--- ... ---`), handling UTF-8 BOM and empty frontmatter.
  */
 export function extractFrontmatter(markdown) {
-  const text = String(markdown ?? "");
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  const raw = String(markdown ?? "");
+  const hasBom = raw.startsWith("\uFEFF");
+  const text = hasBom ? raw.slice(1) : raw;
+  const match = FRONTMATTER_RE.exec(text);
   if (!match) {
-    return { hasFrontmatter: false, raw: "", fields: {}, bodyStartOffset: 0 };
+    return { hasFrontmatter: false, hasBom, raw: "", fields: {}, bodyStartOffset: hasBom ? 1 : 0 };
   }
+  const fmBody = match[1] ?? "";
   const fields = {};
-  for (const line of match[1].split(/\r?\n/)) {
+  for (const line of fmBody.split(/\r?\n/)) {
     const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
     if (kv) {
       fields[kv[1]] = kv[2].trim().replace(/^["']|["']$/g, "");
@@ -132,9 +151,10 @@ export function extractFrontmatter(markdown) {
   }
   return {
     hasFrontmatter: true,
-    raw: match[1],
+    hasBom,
+    raw: fmBody,
     fields,
-    bodyStartOffset: match[0].length,
+    bodyStartOffset: match[0].length + (hasBom ? 1 : 0),
   };
 }
 

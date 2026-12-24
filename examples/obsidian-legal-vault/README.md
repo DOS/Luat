@@ -56,7 +56,7 @@ Re-running updates `dos_law_*` YAML frontmatter keys and the `<!-- dos-law-audit
 
 ## Obsidian Community Plugin Template
 
-This starter ships standard Obsidian Community Plugin metadata (`manifest.json`, `versions.json`) and a zero-dependency plugin controller (`src/obsidian-plugin.mjs`) registering three commands:
+This starter ships standard Obsidian Community Plugin metadata (`manifest.json`, `versions.json`), a CommonJS `main.js` entrypoint extending Obsidian's `Plugin` class, and a zero-dependency, runtime-agnostic plugin controller (`src/obsidian-plugin.mjs` — zero `node:*` imports, Desktop & Mobile compatible) registering three commands:
 
 1. **`DOS Law: Audit active note citations`** — audits the open Markdown note and upserts safe YAML frontmatter & an Obsidian callout.
 2. **`DOS Law: Audit all vault notes & update report`** — scans all Markdown notes in the vault and updates `Legal-Audit-Report.md` with Wikilinks (`[[...]]`).

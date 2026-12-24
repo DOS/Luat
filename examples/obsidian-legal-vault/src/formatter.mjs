@@ -1,26 +1,31 @@
 /**
- * Safe Obsidian Markdown Callout & YAML Frontmatter report generator for
- * `examples/obsidian-legal-vault`.
+ * Safe, runtime-agnostic Obsidian Markdown Callout & YAML Frontmatter report generator
+ * for `examples/obsidian-legal-vault`.
  *
  * Security & Idempotency Guarantees:
- * - Escapes untrusted text before inserting into YAML frontmatter or Markdown callouts
- *   so remote API responses cannot inject HTML, scripts, YAML document separators (`---`),
- *   or rogue Obsidian callout headers.
- * - Renders clickable links ONLY for strictly allowlisted URLs (`https://luat.app/`,
- *   `https://dichvucong.gov.vn/`, or official Vietnamese legal portals).
- * - Wraps note callouts in `<!-- dos-law-audit:start -->` ... `<!-- dos-law-audit:end -->`
- *   markers so repeated runs update in-place without duplication.
+ * - Escapes backslashes first and all Markdown/HTML metacharacters in untrusted text.
+ * - Percent-encodes `(`, `)`, `[`, `]`, `|`, `\`, `<`, `>` in allowlisted URLs before
+ *   rendering `[label](url)` so remote URLs cannot break out of Markdown links or table cells.
+ * - Handles UTF-8 BOM and empty YAML frontmatter (`---\n---`) cleanly.
+ * - Refuses to overwrite a note if an unclosed `<!-- dos-law-audit:start -->` marker
+ *   lacks a matching `<!-- dos-law-audit:end -->` marker (prevents silent data loss).
+ * - Uses linear-time `.trimEnd()` (no ReDoS-prone `/\s+$/` regex).
  *
  * @license Apache-2.0
  */
 
-import { AUDIT_BLOCK_END, AUDIT_BLOCK_START } from "./parser.mjs";
 import {
   BILINGUAL_DISCLAIMER,
   sanitizeDvcqgUrl,
   sanitizeLuatAppUrl,
   sanitizeOfficialLegalUrl,
-} from "./security.mjs";
+} from "./core-security.mjs";
+import {
+  AUDIT_BLOCK_END,
+  AUDIT_BLOCK_START,
+  FRONTMATTER_RE,
+  VAULT_REPORT_MARKER,
+} from "./parser.mjs";
 
 const MANAGED_FRONTMATTER_KEYS = [
   "dos_law_audit_date",
@@ -29,15 +34,19 @@ const MANAGED_FRONTMATTER_KEYS = [
   "dos_law_drift_alerts",
   "dos_law_superseded_count",
   "dos_law_invalid_count",
+  "dos_law_unverified_count",
 ];
 const MANAGED_FRONTMATTER_KEY_SET = new Set(MANAGED_FRONTMATTER_KEYS);
 
 /**
  * Escapes untrusted text for safe single-line Markdown callouts & table cells.
+ * Escapes `\` first so input like `\[x\](https://evil)` or `\|` cannot unescape
+ * delimiters and inject live links or break out of Markdown tables.
  */
 export function sanitizeMarkdownText(value) {
   return String(value ?? "")
     .replace(/[\u0000-\u001F\u007F]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/`/g, "\\`")
     .replace(/</g, "&lt;")
@@ -46,6 +55,35 @@ export function sanitizeMarkdownText(value) {
     .replace(/\]/g, "\\]")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Percent-encodes Markdown link and table metacharacters inside an already-allowlisted URL
+ * so `[label](url)` cannot be closed early to inject off-origin links, images, or table pipes.
+ */
+export function encodeMarkdownUrl(safeUrl) {
+  return String(safeUrl ?? "").replace(/[()[\]|\\<>]/g, (ch) => {
+    switch (ch) {
+      case "(":
+        return "%28";
+      case ")":
+        return "%29";
+      case "[":
+        return "%5B";
+      case "]":
+        return "%5D";
+      case "|":
+        return "%7C";
+      case "\\":
+        return "%5C";
+      case "<":
+        return "%3C";
+      case ">":
+        return "%3E";
+      default:
+        return ch;
+    }
+  });
 }
 
 /**
@@ -69,7 +107,11 @@ function getSafeDisplayUrl(item) {
   if (item.kind === "procedure_code") {
     return sanitizeDvcqgUrl(candidate);
   }
-  return sanitizeLuatAppUrl(candidate) || sanitizeDvcqgUrl(candidate) || sanitizeOfficialLegalUrl(candidate);
+  return (
+    sanitizeLuatAppUrl(candidate) ||
+    sanitizeDvcqgUrl(candidate) ||
+    sanitizeOfficialLegalUrl(candidate)
+  );
 }
 
 /**
@@ -82,15 +124,22 @@ export function computeNoteAuditStatus(summary) {
   if (summary.driftAlerts > 0 || summary.amended > 0) {
     return "warning";
   }
+  if ((summary.unverified ?? 0) > 0) {
+    return "unverified";
+  }
   return "clean";
 }
 
 /**
  * Safely inserts or updates `dos_law_*` audit metadata keys inside a note's YAML frontmatter
- * without clobbering user-authored keys or injecting raw YAML metacharacters.
+ * while preserving UTF-8 BOM, empty frontmatter (`---\n---`), and all user-authored keys.
  */
 export function upsertAuditFrontmatter(markdown, noteAudit) {
-  const text = String(markdown ?? "");
+  const raw = String(markdown ?? "");
+  const hasBom = raw.startsWith("\uFEFF");
+  const bom = hasBom ? "\uFEFF" : "";
+  const text = hasBom ? raw.slice(1) : raw;
+
   const auditLines = [
     `dos_law_audit_date: ${formatSafeYamlScalar(noteAudit.asOfDate)}`,
     `dos_law_audit_status: ${formatSafeYamlScalar(noteAudit.status)}`,
@@ -98,23 +147,25 @@ export function upsertAuditFrontmatter(markdown, noteAudit) {
     `dos_law_drift_alerts: ${formatSafeYamlScalar(noteAudit.summary.driftAlerts)}`,
     `dos_law_superseded_count: ${formatSafeYamlScalar(noteAudit.summary.superseded)}`,
     `dos_law_invalid_count: ${formatSafeYamlScalar(noteAudit.summary.invalid)}`,
+    `dos_law_unverified_count: ${formatSafeYamlScalar(noteAudit.summary.unverified ?? 0)}`,
   ];
 
-  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
+  const fmMatch = FRONTMATTER_RE.exec(text);
   if (!fmMatch) {
     const body = text.startsWith("\n") ? text.slice(1) : text;
-    return `---\n${auditLines.join("\n")}\n---\n\n${body}`;
+    return `${bom}---\n${auditLines.join("\n")}\n---\n\n${body}`;
   }
 
-  const existingLines = fmMatch[1].split(/\r?\n/);
+  const fmBody = fmMatch[1] ?? "";
+  const existingLines = fmBody ? fmBody.split(/\r?\n/) : [];
   const preservedLines = existingLines.filter((line) => {
     const m = /^([A-Za-z0-9_-]+)\s*:/.exec(line);
     return !(m && MANAGED_FRONTMATTER_KEY_SET.has(m[1]));
   });
 
   const merged = [...preservedLines, ...auditLines].join("\n");
-  const trailingSep = fmMatch[2] || "\n";
-  return `---\n${merged}\n---${trailingSep}${text.slice(fmMatch[0].length)}`;
+  const trailingSep = fmMatch[0].endsWith("\r\n") ? "\r\n" : "\n";
+  return `${bom}---\n${merged}\n---${trailingSep}${text.slice(fmMatch[0].length)}`;
 }
 
 /**
@@ -124,18 +175,29 @@ export function upsertAuditFrontmatter(markdown, noteAudit) {
 export function renderObsidianCallout(noteAudit) {
   const { asOfDate, mode, status, citations, summary } = noteAudit;
   const calloutType =
-    status === "action_required" ? "danger" : status === "warning" ? "warning" : "success";
+    status === "action_required"
+      ? "danger"
+      : status === "warning"
+        ? "warning"
+        : status === "unverified"
+          ? "info"
+          : "success";
   const statusLabel =
     status === "action_required"
       ? "Action Required / Cần rà soát ngay"
       : status === "warning"
         ? "Drift Alert / Cảnh báo thay đổi"
-        : "Verified / Hợp lệ";
+        : status === "unverified"
+          ? "Syntax Only (Unverified) / Chỉ kiểm tra cú pháp (Chưa xác minh)"
+          : "Verified / Hợp lệ";
+
+  const unverifiedCount = summary.unverified ?? 0;
+  const unverifiedPart = unverifiedCount > 0 ? ` · **Unverified:** ${unverifiedCount}` : "";
 
   const lines = [
     AUDIT_BLOCK_START,
     `> [!${calloutType}] DOS Legal Citation Audit — ${statusLabel} (as of ${sanitizeMarkdownText(asOfDate)})`,
-    `> **Mode:** \`${sanitizeMarkdownText(mode)}\` · **Citations:** ${summary.total} · **Superseded/Expired:** ${summary.superseded + summary.expired} · **Drift Alerts:** ${summary.driftAlerts} · **Invalid:** ${summary.invalid}`,
+    `> **Mode:** \`${sanitizeMarkdownText(mode)}\` · **Citations:** ${summary.total} · **Superseded/Expired:** ${summary.superseded + summary.expired} · **Drift Alerts:** ${summary.driftAlerts} · **Invalid:** ${summary.invalid}${unverifiedPart}`,
   ];
 
   if (citations.length === 0) {
@@ -146,7 +208,8 @@ export function renderObsidianCallout(noteAudit) {
     lines.push("> | --- | --- | --- | --- |");
 
     for (const item of citations) {
-      const lineStr = Array.isArray(item.lines) && item.lines.length > 0 ? item.lines.join(", ") : "1";
+      const lineStr =
+        Array.isArray(item.lines) && item.lines.length > 0 ? item.lines.join(", ") : "1";
       const label = sanitizeMarkdownText(
         item.canonicalUri || item.procedureCode || item.codeFormatted || item.matchedText
       );
@@ -180,16 +243,18 @@ export function renderObsidianCallout(noteAudit) {
           : safeUrl.startsWith("https://luat.app/")
             ? "Luat.app"
             : "Official Source";
-        detailParts.push(`[${linkText}](${safeUrl})`);
+        detailParts.push(`[${linkText}](${encodeMarkdownUrl(safeUrl)})`);
       }
 
       const replacementUrl = item.replacementUrl ? sanitizeLuatAppUrl(item.replacementUrl) : null;
       if (replacementUrl) {
-        detailParts.push(`[Replacement on Luat.app](${replacementUrl})`);
+        detailParts.push(`[Replacement on Luat.app](${encodeMarkdownUrl(replacementUrl)})`);
       }
 
       const detailStr = detailParts.join(" · ") || "OK";
-      lines.push(`> | ${sanitizeMarkdownText(lineStr)} | \`${label}\` | **${itemStatus}** | ${detailStr} |`);
+      lines.push(
+        `> | ${sanitizeMarkdownText(lineStr)} | \`${label}\` | **${itemStatus}** | ${detailStr} |`
+      );
     }
   }
 
@@ -204,16 +269,23 @@ export function renderObsidianCallout(noteAudit) {
 /**
  * Idempotently inserts or replaces the `<!-- dos-law-audit:start --> ... <!-- dos-law-audit:end -->`
  * callout block inside an Obsidian Markdown note.
+ *
+ * Refuses to modify the note if an unclosed start marker lacks a matching end marker.
  */
 export function upsertAuditCallout(markdown, calloutBlock) {
   const text = String(markdown ?? "");
   const startIdx = text.indexOf(AUDIT_BLOCK_START);
   if (startIdx !== -1) {
     const endIdx = text.indexOf(AUDIT_BLOCK_END, startIdx + AUDIT_BLOCK_START.length);
-    const sliceEnd = endIdx === -1 ? text.length : endIdx + AUDIT_BLOCK_END.length;
+    if (endIdx === -1) {
+      throw new Error(
+        `Unclosed "${AUDIT_BLOCK_START}" marker without matching "${AUDIT_BLOCK_END}"; refusing to overwrite note content.`
+      );
+    }
+    const sliceEnd = endIdx + AUDIT_BLOCK_END.length;
     return `${text.slice(0, startIdx)}${calloutBlock}${text.slice(sliceEnd)}`;
   }
-  const trimmedEnd = text.replace(/\s+$/, "");
+  const trimmedEnd = text.trimEnd();
   if (!trimmedEnd) {
     return `${calloutBlock}\n`;
   }
@@ -232,22 +304,28 @@ function toSafeWikilink(relPath) {
 }
 
 /**
- * Renders a vault-wide Obsidian Legal Citation Audit Dashboard Markdown note.
+ * Renders a vault-wide Obsidian Legal Citation Audit Dashboard Markdown note
+ * carrying `VAULT_REPORT_MARKER` so subsequent vault scans never self-audit it.
  */
 export function renderVaultAuditReport(vaultReport) {
   const { mode, asOfDate, counts, notes, skippedSymlinks = [] } = vaultReport;
+  const unverifiedTotal = counts.unverified ?? 0;
   const overallStatus =
     counts.invalid > 0 || counts.superseded > 0 || counts.expired > 0 || counts.errors > 0
       ? "action_required"
       : counts.driftAlerts > 0
         ? "warning"
-        : "clean";
+        : unverifiedTotal > 0
+          ? "unverified"
+          : "clean";
   const calloutType =
     overallStatus === "action_required"
       ? "danger"
       : overallStatus === "warning"
         ? "warning"
-        : "success";
+        : overallStatus === "unverified"
+          ? "info"
+          : "success";
 
   const lines = [
     "---",
@@ -258,14 +336,16 @@ export function renderVaultAuditReport(vaultReport) {
     `dos_law_superseded_count: ${formatSafeYamlScalar(counts.superseded)}`,
     `dos_law_drift_alerts: ${formatSafeYamlScalar(counts.driftAlerts)}`,
     `dos_law_invalid_count: ${formatSafeYamlScalar(counts.invalid)}`,
+    `dos_law_unverified_count: ${formatSafeYamlScalar(unverifiedTotal)}`,
     "---",
     "",
+    VAULT_REPORT_MARKER,
     "# DOS Legal Research Vault — Citation Audit Report",
     "",
     `> [!${calloutType}] Vault Summary (as of ${sanitizeMarkdownText(asOfDate)})`,
     `> - **Mode:** \`${sanitizeMarkdownText(mode)}\``,
     `> - **Notes Scanned:** ${counts.notesScanned} (${counts.notesWithIssues} flagged)`,
-    `> - **Total Citations:** ${counts.totalCitations} (Superseded: ${counts.superseded}, Expired: ${counts.expired}, Drift Alerts: ${counts.driftAlerts}, Invalid: ${counts.invalid})`,
+    `> - **Total Citations:** ${counts.totalCitations} (Verified: ${counts.valid}, Unverified: ${unverifiedTotal}, Superseded: ${counts.superseded}, Expired: ${counts.expired}, Drift Alerts: ${counts.driftAlerts}, Invalid: ${counts.invalid})`,
   ];
 
   if (skippedSymlinks.length > 0) {

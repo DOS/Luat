@@ -27,13 +27,16 @@ const REQUIRED_FILES = [
   "package.json",
   "manifest.json",
   "versions.json",
+  "main.js",
   ".env.example",
   "README.md",
   "README.vi.md",
+  "src/core-security.mjs",
   "src/security.mjs",
   "src/parser.mjs",
   "src/dos-client.mjs",
   "src/formatter.mjs",
+  "src/note-auditor.mjs",
   "src/vault-scanner.mjs",
   "src/auditor.mjs",
   "src/cli.mjs",
@@ -42,6 +45,17 @@ const REQUIRED_FILES = [
   "sample-vault/Civil-And-Travel-Procedures.md",
   "sample-vault/Customs-HS-Tariff-Notes.md",
   "test/obsidian-legal-vault.test.mjs",
+];
+
+// Plugin-shared modules must have zero `node:*` imports so `isDesktopOnly: false` holds on Obsidian Mobile.
+const MOBILE_SAFE_PLUGIN_FILES = [
+  "main.js",
+  "src/core-security.mjs",
+  "src/parser.mjs",
+  "src/dos-client.mjs",
+  "src/formatter.mjs",
+  "src/note-auditor.mjs",
+  "src/obsidian-plugin.mjs",
 ];
 
 function collectFiles(dir) {
@@ -85,10 +99,21 @@ describe("examples/obsidian-legal-vault repo-level contract (Issue #553)", () =>
     assert.equal(manifest.id, "dos-law-citation-auditor");
     assert.equal(manifest.version, "0.42.0");
     assert.equal(manifest.authorUrl, "https://luat.app/");
+    assert.equal(manifest.isDesktopOnly, false);
     assert.match(manifest.description, /Not legal.*advice/i);
 
     const versions = JSON.parse(readFileSync(join(STARTER_DIR, "versions.json"), "utf8"));
     assert.equal(versions["0.42.0"], manifest.minAppVersion);
+
+    // Ensure every plugin-loaded module is free of `node:*` imports for Obsidian Mobile compatibility
+    for (const rel of MOBILE_SAFE_PLUGIN_FILES) {
+      const code = readFileSync(join(STARTER_DIR, rel), "utf8");
+      assert.equal(
+        /\bfrom\s+["']node:|\brequire\s*\(\s*["']node:/.test(code),
+        false,
+        `${rel} must not import Node-only built-ins when manifest.json sets isDesktopOnly: false`
+      );
+    }
   });
 
   it("enforces hygiene (zero retired hosts, hardcoded secrets, innerHTML, or obsolete TTHC codes) and bilingual disclaimers", () => {

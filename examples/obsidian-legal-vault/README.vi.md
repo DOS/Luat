@@ -56,7 +56,7 @@ Chạy lại nhiều lần sẽ cập nhật tại chỗ các khóa frontmatter 
 
 ## Mẫu Obsidian Community Plugin
 
-Thư mục bao gồm tệp cấu hình plugin chuẩn Obsidian (`manifest.json`, `versions.json`) và lớp điều khiển không phụ thuộc thư viện ngoài (`src/obsidian-plugin.mjs`) với 3 lệnh:
+Thư mục bao gồm tệp cấu hình plugin chuẩn Obsidian (`manifest.json`, `versions.json`), tệp khởi chạy CommonJS `main.js` kế thừa trực tiếp lớp `Plugin` của Obsidian và lớp điều khiển không phụ thuộc thư viện ngoài (`src/obsidian-plugin.mjs` — không dùng `node:*`, tương thích cả Desktop & Mobile) với 3 lệnh:
 
 1. **`DOS Law: Audit active note citations`** — rà soát ghi chú đang mở và chèn/cập nhật YAML frontmatter + Obsidian callout.
 2. **`DOS Law: Audit all vault notes & update report`** — quét toàn bộ ghi chú `.md` trong vault và tạo báo cáo tổng hợp `Legal-Audit-Report.md` kèm Wikilinks (`[[...]]`).

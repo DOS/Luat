@@ -1,6 +1,7 @@
 /**
- * Zero-dependency DOS Legal Core REST v1 client (`https://api.dos.ai/v1/law`)
- * and deterministic offline fixtures for `examples/obsidian-legal-vault`.
+ * Zero-dependency, runtime-agnostic DOS Legal Core REST v1 client
+ * (`https://api.dos.ai/v1/law`) and deterministic offline fixtures for
+ * `examples/obsidian-legal-vault`.
  *
  * Canonical endpoints:
  * - POST /v1/law/effectiveness
@@ -10,7 +11,6 @@
  * @license Apache-2.0
  */
 
-import { matchSupersededDecreeByUri } from "./parser.mjs";
 import {
   BILINGUAL_DISCLAIMER,
   buildLuatAppUriUrl,
@@ -27,7 +27,8 @@ import {
   validateDosLawBaseUrl,
   validateIsoDate,
   validateProcedureCode,
-} from "./security.mjs";
+} from "./core-security.mjs";
+import { matchSupersededDecreeByUri } from "./parser.mjs";
 
 export const EFFECTIVENESS_LABELS_VI = Object.freeze({
   effective: "Còn hiệu lực",
@@ -141,6 +142,7 @@ export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
         effectiveness_status: "expired",
         drift_alert: true,
         drift_severity: "expired",
+        drift_effective_from: "2025-07-01",
         drift_message:
           "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
       },
@@ -159,6 +161,7 @@ export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
         effectiveness_status: "expired",
         drift_alert: true,
         drift_severity: "expired",
+        drift_effective_from: "2025-07-01",
         drift_message:
           "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
       },
@@ -225,8 +228,12 @@ function findOfflineLawFixture(uri) {
 }
 
 /**
- * Evaluates a extracted citation deterministically in offline dry-run mode
- * (zero network requests).
+ * Evaluates an extracted citation deterministically in offline dry-run mode
+ * (zero network requests), respecting `asOfDate` for fixture start dates,
+ * amendment dates, and superseded decree replacement dates.
+ *
+ * Unknown citations receive `status: "OFFLINE_SYNTAX_OK"` with `verified: false`
+ * so unverified URIs/codes are never mislabelled as live-verified.
  */
 export function evaluateCitationOffline(item, asOfDate) {
   const validDate = validateIsoDate(asOfDate, "as_of_date");
@@ -249,12 +256,33 @@ export function evaluateCitationOffline(item, asOfDate) {
     const fixture = findOfflineLawFixture(uri);
 
     if (supersededMatch) {
-      const isSupersededAtDate = validDate >= supersededMatch.supersededEffectiveDate;
-      if (isSupersededAtDate) {
+      const startDate = fixture?.valid_range?.[0] || supersededMatch.effectiveStartDate;
+      if (startDate && validDate < startDate) {
         return {
           ...item,
           mode: "offline",
           asOfDate: validDate,
+          docNumber: item.docNumber || supersededMatch.docNumber,
+          title: fixture?.title,
+          status: "NOT_YET_EFFECTIVE",
+          effectivenessStatus: "not_yet_effective",
+          effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.not_yet_effective,
+          validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
+          superseded: false,
+          hasDriftAlert: true,
+          resolvedUrl: luatUrl,
+          verified: false,
+          warnings: [`Statute ${supersededMatch.docNumber} was not yet effective until ${startDate}.`],
+        };
+      }
+
+      if (validDate >= supersededMatch.supersededEffectiveDate) {
+        return {
+          ...item,
+          mode: "offline",
+          asOfDate: validDate,
+          docNumber: item.docNumber || supersededMatch.docNumber,
+          title: fixture?.title,
           status: "SUPERSEDED",
           effectivenessStatus: "expired",
           effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.expired,
@@ -271,10 +299,13 @@ export function evaluateCitationOffline(item, asOfDate) {
           warnings: [supersededMatch.messageEn],
         };
       }
+
       return {
         ...item,
         mode: "offline",
         asOfDate: validDate,
+        docNumber: item.docNumber || supersededMatch.docNumber,
+        title: fixture?.title,
         status: "VALID",
         effectivenessStatus: "effective",
         effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.effective,
@@ -291,19 +322,27 @@ export function evaluateCitationOffline(item, asOfDate) {
 
     if (fixture) {
       const [start, end] = fixture.valid_range || [null, null];
-      let status = fixture.effectiveness_status;
+      const activeEdges = (fixture.modifying_edges || []).filter(
+        (e) => !e.effective_from || validDate >= e.effective_from
+      );
+      let status;
       if (start && validDate < start) {
         status = "not_yet_effective";
       } else if (end && validDate >= end) {
         status = "expired";
+      } else if (fixture.effectiveness_status === "amended") {
+        status = activeEdges.length > 0 ? "amended" : "effective";
+      } else {
+        status = fixture.effectiveness_status;
       }
+
       const isAmended = status === "amended";
       const isExpired = status === "expired";
       const isNotYet = status === "not_yet_effective";
       const hasDrift = isAmended || isExpired || isNotYet;
       const warnings = [];
       if (isAmended) {
-        const edges = (fixture.modifying_edges || [])
+        const edges = activeEdges
           .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from})`)
           .join("; ");
         warnings.push(
@@ -348,9 +387,10 @@ export function evaluateCitationOffline(item, asOfDate) {
       superseded: false,
       hasDriftAlert: false,
       resolvedUrl: luatUrl,
-      verified: true,
+      verified: false,
+      unverified: true,
       warnings: [
-        "Offline dry-run: Canonical URI syntax valid; run live mode with DOS_API_KEY to verify current effectiveness.",
+        "Offline syntax check only (not verified): run live mode with DOS_API_KEY to verify current effectiveness.",
       ],
     };
   }
@@ -359,14 +399,16 @@ export function evaluateCitationOffline(item, asOfDate) {
     const fixture = OFFLINE_PROCEDURE_FIXTURES[item.procedureCode];
     if (fixture) {
       const safeUrl = sanitizeDvcqgUrl(fixture.source_url);
-      const driftedBases = (fixture.legal_bases || []).filter((b) => b.drift_alert);
-      const hasDrift = Boolean(fixture.has_drift_alert || driftedBases.length > 0);
-      const warnings = driftedBases.map(
+      const activeDriftedBases = (fixture.legal_bases || []).filter(
+        (b) => b.drift_alert && (!b.drift_effective_from || validDate >= b.drift_effective_from)
+      );
+      const hasDrift = activeDriftedBases.length > 0;
+      const warnings = activeDriftedBases.map(
         (b) =>
           b.drift_message ||
           `[${b.drift_severity || "amended"}] ${b.doc_number}: legal-basis drift alert.`
       );
-      const hasExpiredBasis = driftedBases.some(
+      const hasExpiredBasis = activeDriftedBases.some(
         (b) => b.effectiveness_status === "expired" || b.drift_severity === "expired"
       );
       return {
@@ -396,9 +438,10 @@ export function evaluateCitationOffline(item, asOfDate) {
       hasDriftAlert: false,
       superseded: false,
       resolvedUrl: fallbackUrl,
-      verified: true,
+      verified: false,
+      unverified: true,
       warnings: [
-        "Offline dry-run: TTHC procedure code format valid; run live mode with DOS_API_KEY to check DVCQG legal-basis drift.",
+        "Offline syntax check only (not verified): run live mode with DOS_API_KEY to check DVCQG legal-basis drift.",
       ],
     };
   }
@@ -430,9 +473,10 @@ export function evaluateCitationOffline(item, asOfDate) {
       hasDriftAlert: false,
       superseded: false,
       resolvedUrl: null,
-      verified: true,
+      verified: false,
+      unverified: true,
       warnings: [
-        "Offline dry-run: HS code format valid; run live mode with DOS_API_KEY to verify active Vietnam MFN/FTA tariff rates.",
+        "Offline syntax check only (not verified): run live mode with DOS_API_KEY to verify active Vietnam MFN/FTA tariff rates.",
       ],
     };
   }
@@ -443,7 +487,7 @@ export function evaluateCitationOffline(item, asOfDate) {
     asOfDate: validDate,
     hasDriftAlert: Boolean(item.invalid),
     superseded: false,
-    verified: !item.invalid,
+    verified: false,
   };
 }
 
@@ -575,7 +619,10 @@ export class DosLawClient {
         };
       } else {
         const msg =
-          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+          res.data?.error?.message ||
+          res.data?.message ||
+          res.rawText.slice(0, 200) ||
+          `HTTP ${res.status}`;
         throw new Error(
           redactSecrets(`Effectiveness check failed for ${uri} (HTTP ${res.status}): ${msg}`, [
             this.apiKey,
@@ -688,7 +735,10 @@ export class DosLawClient {
         }
       } else {
         const msg =
-          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+          res.data?.error?.message ||
+          res.data?.message ||
+          res.rawText.slice(0, 200) ||
+          `HTTP ${res.status}`;
         throw new Error(
           redactSecrets(`Procedure lookup failed for ${code} (HTTP ${res.status}): ${msg}`, [
             this.apiKey,
@@ -832,7 +882,10 @@ export class DosLawClient {
         };
       } else {
         const msg =
-          res.data?.error?.message || res.data?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`;
+          res.data?.error?.message ||
+          res.data?.message ||
+          res.rawText.slice(0, 200) ||
+          `HTTP ${res.status}`;
         throw new Error(
           redactSecrets(`HS tariff lookup failed for ${normalized} (HTTP ${res.status}): ${msg}`, [
             this.apiKey,

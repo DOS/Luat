@@ -1,31 +1,37 @@
 /**
- * Obsidian Legal Research Vault Citation Auditor orchestrator.
+ * Node.js Obsidian Legal Research Vault Citation Auditor orchestrator.
  *
- * Supports:
- * - Offline dry-run (`offline: true`): zero network calls, detects Vietnamese `vn/...` URIs,
- *   superseded decrees (`01/2021/NĐ-CP` -> `168/2025/NĐ-CP`), DVCQG TTHC codes, and HS codes.
- * - Live dry-run (`dryRun: true`, `offline: false`): verifies live against `https://api.dos.ai/v1/law`,
- *   builds Obsidian callouts & frontmatter without writing to vault files.
- * - Live/write mode (`writeNotes: true`, `dryRun: false`): updates notes in-place idempotently
- *   (guarded by TOCTOU-safe symlink & vault-root re-checks) and optionally writes a vault report.
+ * Security & Idempotency Guarantees:
+ * - Resolves and validates `--report` path BEFORE scanning (requiring `.md` outside excluded
+ *   directories, excluding it from scanning, and refusing to overwrite any existing file
+ *   that lacks `<!-- dos-law-vault-report -->`).
+ * - Skips any note containing `<!-- dos-law-vault-report -->` so generated reports are never
+ *   re-audited as user notes.
+ * - Re-reads notes via `O_NOFOLLOW` and compares against scanned content right before writing
+ *   so concurrent Obsidian edits are never clobbered.
+ * - Writes notes and reports via `O_NOFOLLOW` file descriptors to eliminate TOCTOU symlink swaps.
  *
  * @license Apache-2.0
  */
 
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import {
+  closeSync,
+  constants as fsConstants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, extname } from "node:path";
 
-import { DosLawClient, evaluateCitationOffline } from "./dos-client.mjs";
+import { DosLawClient } from "./dos-client.mjs";
+import { renderVaultAuditReport } from "./formatter.mjs";
+import { auditMarkdownNote, summarizeCitations } from "./note-auditor.mjs";
+import { VAULT_REPORT_MARKER } from "./parser.mjs";
 import {
-  computeNoteAuditStatus,
-  renderObsidianCallout,
-  renderVaultAuditReport,
-  upsertAuditCallout,
-  upsertAuditFrontmatter,
-} from "./formatter.mjs";
-import { parseNoteCitations } from "./parser.mjs";
-import {
+  assertSafeVaultRoot,
   BILINGUAL_DISCLAIMER,
   DEFAULT_DOS_LAW_BASE_URL,
   formatVietnamIsoDate,
@@ -34,164 +40,73 @@ import {
   resolveSafeVaultPath,
   validateIsoDate,
 } from "./security.mjs";
-import { scanVault } from "./vault-scanner.mjs";
+import { DEFAULT_EXCLUDE_DIRS, scanVault } from "./vault-scanner.mjs";
 
-function summarizeCitations(citations, errorsCount = 0) {
-  let valid = 0;
-  let superseded = 0;
-  let expired = 0;
-  let amended = 0;
-  let driftAlerts = 0;
-  let invalid = 0;
+export { auditMarkdownNote, summarizeCitations };
 
-  for (const item of citations) {
-    if (item.invalid) {
-      invalid += 1;
-    } else if (item.superseded) {
-      superseded += 1;
-    } else if (item.status === "EXPIRED") {
-      expired += 1;
-    } else if (item.status === "AMENDED") {
-      amended += 1;
-    } else if (item.verified) {
-      valid += 1;
-    }
-    if (item.hasDriftAlert) {
-      driftAlerts += 1;
-    }
+const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
+
+function readFileNoFollow(absPath) {
+  const fd = openSync(absPath, fsConstants.O_RDONLY | O_NOFOLLOW);
+  try {
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
   }
-
-  return {
-    total: citations.length,
-    valid,
-    superseded,
-    expired,
-    amended,
-    driftAlerts,
-    invalid,
-    errors: errorsCount,
-  };
 }
 
-/**
- * Audits a single Obsidian Markdown note string in offline or live mode.
- */
-export async function auditMarkdownNote({
-  relPath = "Untitled.md",
-  content = "",
-  asOfDate = null,
-  offline = true,
-  dosClient = null,
-  secretsToRedact = [],
-  now = new Date(),
-} = {}) {
-  const effectiveDate = validateIsoDate(asOfDate || formatVietnamIsoDate(now), "as_of_date");
-  const parsed = parseNoteCitations(content);
-  const auditedCitations = [];
-  const errors = [];
-
-  for (const item of parsed.citations) {
-    if (item.invalid) {
-      auditedCitations.push({
-        ...item,
-        mode: offline ? "offline" : "live",
-        asOfDate: effectiveDate,
-        hasDriftAlert: true,
-        superseded: false,
-        verified: false,
-      });
-      continue;
-    }
-
-    if (offline) {
-      auditedCitations.push(evaluateCitationOffline(item, effectiveDate));
-      continue;
-    }
-
-    try {
-      if (item.kind === "canonical_uri") {
-        auditedCitations.push(await dosClient.verifyCanonicalUri(item, effectiveDate));
-      } else if (item.kind === "procedure_code") {
-        auditedCitations.push(await dosClient.verifyProcedureCode(item, effectiveDate));
-      } else if (item.kind === "hs_code") {
-        auditedCitations.push(await dosClient.verifyHsCode(item, effectiveDate));
-      } else {
-        auditedCitations.push(evaluateCitationOffline(item, effectiveDate));
-      }
-    } catch (err) {
-      const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
-      errors.push({
-        relPath,
-        key: item.key,
-        message: safeMsg,
-      });
-      auditedCitations.push({
-        ...item,
-        mode: "live",
-        asOfDate: effectiveDate,
-        status: "ERROR",
-        invalid: false,
-        verified: false,
-        hasDriftAlert: true,
-        superseded: false,
-        error: safeMsg,
-      });
-    }
+function writeFileNoFollow(absPath, content) {
+  const flags =
+    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW;
+  const fd = openSync(absPath, flags, 0o644);
+  try {
+    writeFileSync(fd, content, "utf8");
+  } finally {
+    closeSync(fd);
   }
-
-  const summary = summarizeCitations(auditedCitations, errors.length);
-  const status = computeNoteAuditStatus(summary);
-  const mode = offline ? "offline_dry_run" : "live";
-
-  const noteAudit = {
-    relPath,
-    mode,
-    asOfDate: effectiveDate,
-    status,
-    summary,
-    citations: auditedCitations,
-    errors,
-  };
-
-  const withFrontmatter = upsertAuditFrontmatter(content, noteAudit);
-  const oldFmMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
-  const countNewlines = (str) => {
-    let n = 0;
-    for (let i = 0; i < str.length; i += 1) {
-      if (str.charCodeAt(i) === 10) n += 1;
-    }
-    return n;
-  };
-  const oldFmEndLine = oldFmMatch ? countNewlines(oldFmMatch[0]) : 0;
-  const lineDelta = countNewlines(withFrontmatter) - countNewlines(content);
-  const calloutCitations =
-    lineDelta === 0
-      ? auditedCitations
-      : auditedCitations.map((c) => ({
-          ...c,
-          lines: Array.isArray(c.lines)
-            ? c.lines.map((ln) => (ln > oldFmEndLine ? ln + lineDelta : ln))
-            : c.lines,
-        }));
-
-  const calloutMarkdown = renderObsidianCallout({
-    ...noteAudit,
-    citations: calloutCitations,
-  });
-  const updatedMarkdown = upsertAuditCallout(withFrontmatter, calloutMarkdown);
-  const contentHash = createHash("sha256").update(updatedMarkdown, "utf8").digest("hex");
-
-  return {
-    ...noteAudit,
-    calloutMarkdown,
-    updatedMarkdown,
-    changed: updatedMarkdown !== content,
-    contentHash,
-  };
 }
 
-function writeVaultFileSafe(vaultRoot, absPath, relPath, content) {
-  // Re-verify target right before write to prevent symlink TOCTOU escapes.
+function validateReportTarget(vaultRoot, writeReportPath) {
+  const resolved = resolveSafeVaultPath(vaultRoot, writeReportPath, { mustExist: false });
+  if (extname(resolved.relPath).toLowerCase() !== ".md") {
+    throw new Error(
+      `Invalid --report path "${writeReportPath}": vault report must be a .md Markdown file`
+    );
+  }
+  const segments = resolved.relPath.split("/");
+  for (const seg of segments) {
+    if (DEFAULT_EXCLUDE_DIRS.has(seg)) {
+      throw new Error(
+        `Invalid --report path "${writeReportPath}": cannot write report inside excluded directory "${seg}"`
+      );
+    }
+  }
+  // If target already exists, require generated-report marker so we never clobber a user's note.
+  let existingLstat = null;
+  try {
+    existingLstat = lstatSync(resolved.absPath);
+  } catch {
+    existingLstat = null;
+  }
+  if (existingLstat) {
+    if (existingLstat.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symlink at --report path "${writeReportPath}"`);
+    }
+    if (!existingLstat.isFile()) {
+      throw new Error(`Invalid --report path "${writeReportPath}": target exists and is not a file`);
+    }
+    const existingText = readFileNoFollow(resolved.absPath);
+    if (!existingText.includes(VAULT_REPORT_MARKER)) {
+      throw new Error(
+        `Refusing to overwrite existing user note at "${writeReportPath}" (missing generated-report marker "${VAULT_REPORT_MARKER}")`
+      );
+    }
+  }
+  return resolved;
+}
+
+function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalContent, updatedContent) {
+  // Re-verify symlink & vault containment, then compare current disk content to prevent clobbering concurrent edits.
   const lstat = lstatSync(absPath);
   if (lstat.isSymbolicLink()) {
     throw new Error(`Refusing to write through symlink: "${relPath}"`);
@@ -200,7 +115,13 @@ function writeVaultFileSafe(vaultRoot, absPath, relPath, content) {
   if (!isWithinVaultRoot(vaultRoot, realTarget) || realTarget === vaultRoot) {
     throw new Error(`Refusing to write outside vault root: "${relPath}"`);
   }
-  writeFileSync(realTarget, content, "utf8");
+  const currentContent = readFileNoFollow(realTarget);
+  if (currentContent !== expectedOriginalContent) {
+    throw new Error(
+      `Refusing to overwrite "${relPath}": file was modified concurrently during audit.`
+    );
+  }
+  writeFileNoFollow(realTarget, updatedContent);
 }
 
 /**
@@ -228,7 +149,12 @@ export async function auditVault({
     throw new Error("Cannot combine --write with --dry-run (dry-run never modifies vault files)");
   }
 
-  const scan = scanVault(vaultDir, { includePaths });
+  const vaultRoot = assertSafeVaultRoot(vaultDir);
+  const validatedReportTarget = writeReportPath
+    ? validateReportTarget(vaultRoot, writeReportPath)
+    : null;
+
+  const scan = scanVault(vaultRoot, { includePaths });
 
   const dosClient = offline
     ? null
@@ -245,21 +171,60 @@ export async function auditVault({
   let notesUpdated = 0;
 
   for (const noteFile of scan.notes) {
-    const audited = await auditMarkdownNote({
-      relPath: noteFile.relPath,
-      content: noteFile.content,
-      asOfDate: effectiveDate,
-      offline,
-      dosClient,
-      secretsToRedact,
-      now,
-    });
+    // Never self-audit the target report path or any previously generated vault report.
+    if (
+      (validatedReportTarget && noteFile.relPath === validatedReportTarget.relPath) ||
+      noteFile.content.includes(VAULT_REPORT_MARKER)
+    ) {
+      continue;
+    }
+
+    let audited;
+    try {
+      audited = await auditMarkdownNote({
+        relPath: noteFile.relPath,
+        content: noteFile.content,
+        asOfDate: effectiveDate,
+        offline,
+        dosClient,
+        secretsToRedact,
+        now,
+      });
+    } catch (err) {
+      const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
+      allErrors.push({ relPath: noteFile.relPath, key: "note:audit", message: safeMsg });
+      notes.push({
+        relPath: noteFile.relPath,
+        status: "action_required",
+        summary: summarizeCitations([], 1),
+        citations: [],
+        calloutMarkdown: "",
+        changed: false,
+        written: false,
+        contentHash: null,
+        error: safeMsg,
+      });
+      continue;
+    }
 
     let written = false;
     if (writeNotes && !effectiveDryRun && audited.changed) {
-      writeVaultFileSafe(scan.vaultRoot, noteFile.absPath, noteFile.relPath, audited.updatedMarkdown);
-      written = true;
-      notesUpdated += 1;
+      try {
+        writeVaultNoteSafe(
+          scan.vaultRoot,
+          noteFile.absPath,
+          noteFile.relPath,
+          noteFile.content,
+          audited.updatedMarkdown
+        );
+        written = true;
+        notesUpdated += 1;
+      } catch (err) {
+        const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
+        audited.errors.push({ relPath: noteFile.relPath, key: "note:write", message: safeMsg });
+        audited.summary.errors += 1;
+        audited.status = "action_required";
+      }
     }
 
     allErrors.push(...audited.errors);
@@ -277,10 +242,11 @@ export async function auditVault({
 
   const counts = {
     notesScanned: notes.length,
-    notesWithIssues: notes.filter((n) => n.status !== "clean").length,
+    notesWithIssues: notes.filter((n) => n.status !== "clean" && n.status !== "unverified").length,
     notesUpdated,
     totalCitations: notes.reduce((acc, n) => acc + n.summary.total, 0),
     valid: notes.reduce((acc, n) => acc + n.summary.valid, 0),
+    unverified: notes.reduce((acc, n) => acc + (n.summary.unverified ?? 0), 0),
     superseded: notes.reduce((acc, n) => acc + n.summary.superseded, 0),
     expired: notes.reduce((acc, n) => acc + n.summary.expired, 0),
     amended: notes.reduce((acc, n) => acc + n.summary.amended, 0),
@@ -314,11 +280,12 @@ export async function auditVault({
   const reportMarkdown = renderVaultAuditReport(vaultReport);
   let writtenReportRelPath = null;
 
-  if (writeReportPath && !effectiveDryRun) {
-    const safeReport = resolveSafeVaultPath(scan.vaultRoot, writeReportPath, { mustExist: false });
-    mkdirSync(dirname(safeReport.absPath), { recursive: true });
-    writeFileSync(safeReport.absPath, reportMarkdown, "utf8");
-    writtenReportRelPath = safeReport.relPath;
+  if (validatedReportTarget && !effectiveDryRun) {
+    // Re-validate right before writing in case of concurrent symlink creation.
+    const rechecked = validateReportTarget(scan.vaultRoot, writeReportPath);
+    mkdirSync(dirname(rechecked.absPath), { recursive: true });
+    writeFileNoFollow(rechecked.absPath, reportMarkdown);
+    writtenReportRelPath = rechecked.relPath;
   }
 
   return {
