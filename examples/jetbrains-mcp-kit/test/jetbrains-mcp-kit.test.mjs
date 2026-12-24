@@ -379,14 +379,15 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.ok(unknownAmendedSub.warnings.some((w) => /amended/i.test(w)));
     assert.ok(unknownAmendedSub.warnings.some((w) => /not in offline fixtures/i.test(w)));
 
-    // 7. Numeric decimal literals & bare `hs` variables in source code never false-positive,
-    // while Markdown table-cell, parenthesized, and comma-list TTHC codes ARE extracted cleanly
+    // 7. Numeric decimal literals & bare `hs = 100` variables in source code never false-positive,
+    // while unambiguous bare `// HS 8471.30.20` and Markdown bold/blockquote/HTML/slash TTHC forms ARE extracted cleanly
     const tsCode = [
       "const RATE = 1.012345;",
       "const FACTOR = 2.000123;",
       "const hs = 100;",
       "let hs2 = 10;",
-      'const proc = { procedureCode: "1.001193", hsCode: "84713020" };',
+      "// HS 8471.30.20",
+      'const proc = { procedureCode: "1.001193", hsCode: "09012110" };',
     ].join("\n");
     const tsParsed = parseFileCitations(tsCode, { filePath: "pricing.ts" });
     assert.deepEqual(
@@ -394,8 +395,8 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       ["1.001193"]
     );
     assert.deepEqual(
-      tsParsed.citations.filter((c) => c.kind === "hs_code").map((c) => c.hsCode),
-      ["84713020"]
+      tsParsed.citations.filter((c) => c.kind === "hs_code").map((c) => c.hsCode).sort(),
+      ["09012110", "84713020"]
     );
 
     const mdProseTthc = [
@@ -404,8 +405,10 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       "```",
       "| Thủ tục | Mã TTHC |",
       "| --- | --- |",
-      "| Đăng ký công ty cổ phần | 2.002043 |",
-      "Đăng ký khai sinh (1.001193) và danh sách: 1.001193, 1.004602",
+      "| Đăng ký công ty cổ phần | **2.002043** |",
+      "> 1.001193 — Đăng ký khai sinh",
+      "<td>1.004602</td>",
+      "Danh sách: **1.001193** / 2.002043, (1.004602)",
     ].join("\n");
     const mdProseParsed = parseFileCitations(mdProseTthc, { filePath: "notes.md" });
     assert.deepEqual(
@@ -413,11 +416,32 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       ["1.001193", "1.004602", "2.002043"]
     );
 
-    // 8. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)
+    // 8. Interpolated portal URL templates in TS/JS/Kotlin source files are ignored (while off-origin templates still fail)
+    const templateCode = [
+      "const dvcqg = `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${code}`;",
+      "const luat = `https://luat.app/law/vn/nd/${year}/${slug}`;",
+      "const badOrigin = `http://luat.app.evil.example/law/${slug}`;",
+    ].join("\n");
+    const templateParsed = parseFileCitations(templateCode, { filePath: "client.ts" });
+    assert.equal(templateParsed.citations.length, 1);
+    assert.equal(templateParsed.citations[0].status, "INVALID_LUAT_APP_URL");
+
+    // 9. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)
     const upperUriParsed = parseFileCitations("Bad slug: vn/nd/2021/01-ND-CP");
     assert.equal(upperUriParsed.citations.length, 1);
     assert.equal(upperUriParsed.citations[0].status, "INVALID_URI");
     assert.equal(upperUriParsed.citations[0].invalid, true);
+
+    // 10. Console summary prints expired and amended counts explicitly
+    const amendedSummaryOut = formatJetBrainsOutput(
+      await auditText({
+        content: "vn/nd/2020/123-nd-cp/art-10",
+        filePath: "amended.md",
+        asOfDate: "2026-07-01",
+        offline: true,
+      })
+    );
+    assert.match(amendedSummaryOut, /expired=0 amended=1/);
   });
 });
 

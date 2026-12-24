@@ -124,6 +124,23 @@ function stripTrailingPunctuation(raw) {
   return out;
 }
 
+function isInterpolatedUrlTemplate(rawUrl, nextChar) {
+  return (
+    rawUrl.endsWith("$") ||
+    rawUrl.includes("$") ||
+    nextChar === "{" ||
+    nextChar === "<"
+  );
+}
+
+function consumeTemplateTail(text, end) {
+  let cursor = end;
+  while (cursor < text.length && !/[\s"'`)]/.test(text[cursor])) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
 function extractAuthorityPortion(rawUrl) {
   const schemeEnd = rawUrl.indexOf("://");
   if (schemeEnd === -1) return "";
@@ -217,7 +234,8 @@ export function findLegalCitations(text) {
     while (rawUrl.endsWith("?")) rawUrl = rawUrl.slice(0, -1);
     if (!rawUrl) continue;
     const end = start + rawUrl.length;
-    markConsumed(start, end);
+    const isTemplate = isInterpolatedUrlTemplate(rawUrl, text[end]);
+    markConsumed(start, isTemplate ? consumeTemplateTail(text, end) : end);
     const authority = extractAuthorityPortion(rawUrl);
     if (!authority.includes("luat.app")) continue;
 
@@ -247,6 +265,10 @@ export function findLegalCitations(text) {
         rawUrl,
         pos
       );
+      continue;
+    }
+
+    if (isTemplate) {
       continue;
     }
 
@@ -432,7 +454,7 @@ export function findLegalCitations(text) {
 }
 
 const PROSE_FILE_EXT_RE = /\.(?:md|markdown|mdx|txt|rst|adoc)$/i;
-const NUMERIC_LITERAL_CONTEXT_RE = /(?:[=+*/<>!&]|\b(?:return|const|let|var|final|val|float|double|decimal|rate|factor|ratio|version|pi))\s*$/i;
+const NUMERIC_LITERAL_CONTEXT_RE = /(?:[=+]|\b(?:return|const|let|var|final|val|float|double|decimal|rate|factor|ratio|version|pi))\s*$/i;
 
 function isProseFilePath(filePath) {
   if (typeof filePath !== "string" || !filePath.trim()) {
@@ -478,7 +500,8 @@ export function findProcedureCitations(text, { allowStandalone = true } = {}) {
     if (!authority.includes("dichvucong.gov.vn")) continue;
 
     const end = start + rawUrl.length;
-    markConsumed(start, end);
+    const isTemplate = isInterpolatedUrlTemplate(rawUrl, text[end]);
+    markConsumed(start, isTemplate ? consumeTemplateTail(text, end) : end);
     const pos = getLineCol(lineStarts, start);
 
     const safeUrl = sanitizeDvcqgUrl(rawUrl);
@@ -508,14 +531,14 @@ export function findProcedureCitations(text, { allowStandalone = true } = {}) {
       continue;
     }
 
+    if (isTemplate) {
+      continue;
+    }
+
     const parsed = new URL(safeUrl);
     const maThuTuc = parsed.searchParams.get("ma_thu_tuc");
     if (maThuTuc !== null) {
       const trimmedCode = maThuTuc.trim();
-      const nextChar = text[end];
-      if (trimmedCode === "" && (nextChar === "{" || nextChar === "<" || nextChar === "$")) {
-        continue;
-      }
       if (isValidTthcProcedureCode(trimmedCode)) {
         const key = `tthc:${trimmedCode}`;
         upsertFoundItem(
@@ -951,12 +974,12 @@ export function findHsCodeCitations(text, { isProseFile = true } = {}) {
     const labelText = (match[1] ?? "").trim();
     const separator = match[2] ?? "";
     const hasExplicitSep = /[:=#]/.test(separator);
-    // In source code files, skip bare `hs = 100` / `hs: 10` identifiers to avoid false positives on short variable names.
-    if (!isProseFile && /^hs$/i.test(labelText)) {
-      continue;
-    }
     let rawCandidate = stripTrailingPunctuation(match[3]);
     if (!rawCandidate) continue;
+    // In source code files, skip bare `hs = 100` / `hs: 10` identifiers unless the value is an unambiguous HS code (e.g. `8471.30.20`).
+    if (!isProseFile && /^hs$/i.test(labelText) && !UNAMBIGUOUS_HS_CODE_RE.test(rawCandidate)) {
+      continue;
+    }
     const tokenOffset = match.index + match[0].lastIndexOf(match[3]);
     let tokenEnd = tokenOffset + rawCandidate.length;
     let afterText = text.slice(tokenEnd, tokenEnd + 32);

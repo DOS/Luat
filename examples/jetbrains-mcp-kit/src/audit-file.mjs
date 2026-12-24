@@ -319,7 +319,7 @@ export function formatJetBrainsOutput(report, { useAbsolutePath = true, secretsT
   const lines = [
     `[DOS Law JetBrains Auditor] mode=${report.mode} as_of=${report.asOfDate} status=${report.status.toUpperCase()}`,
     `File: ${displayPath}`,
-    `Summary: total=${report.summary.total} valid=${report.summary.valid} superseded=${report.summary.superseded} drift=${report.summary.driftAlerts} invalid=${report.summary.invalid} unverified=${report.summary.unverified} errors=${report.summary.errors}`,
+    `Summary: total=${report.summary.total} valid=${report.summary.valid} superseded=${report.summary.superseded} expired=${report.summary.expired} amended=${report.summary.amended} drift=${report.summary.driftAlerts} invalid=${report.summary.invalid} unverified=${report.summary.unverified} errors=${report.summary.errors}`,
   ];
 
   if (report.citations.length === 0) {
