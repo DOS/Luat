@@ -332,6 +332,7 @@ export function renderVaultAuditReport(vaultReport) {
     asOfDate,
     counts,
     notes,
+    errors = [],
     skippedSymlinks = [],
     skippedOversized = [],
     skippedInvalidEncoding = [],
@@ -379,7 +380,7 @@ export function renderVaultAuditReport(vaultReport) {
     `> [!${calloutType}] Vault Summary (as of ${sanitizeMarkdownText(asOfDate)})`,
     `> - **Mode:** \`${sanitizeMarkdownText(mode)}\``,
     `> - **Notes Scanned:** ${counts.notesScanned} (${counts.notesWithIssues} flagged)`,
-    `> - **Total Citations:** ${counts.totalCitations} (Verified: ${counts.valid}, Unverified: ${unverifiedTotal}, Superseded: ${counts.superseded}, Expired: ${counts.expired}, Drift Alerts: ${counts.driftAlerts}, Invalid: ${counts.invalid})`,
+    `> - **Total Citations:** ${counts.totalCitations} (Verified: ${counts.valid}, Unverified: ${unverifiedTotal}, Superseded: ${counts.superseded}, Expired: ${counts.expired}, Drift Alerts: ${counts.driftAlerts}, Invalid: ${counts.invalid}, Errors: ${counts.errors ?? 0})`,
   ];
 
   if (skippedSymlinks.length > 0) {
@@ -443,6 +444,18 @@ export function renderVaultAuditReport(vaultReport) {
       );
       lines.push(
         `| ${toSafeWikilink(note.relPath)} | ${sanitizeMarkdownText(lineStr)} | \`${ref}\` | **${sanitizeMarkdownText(item.status)}** | ${guidance} |`
+      );
+    }
+    lines.push("");
+  }
+
+  if (errors.length > 0) {
+    lines.push("## Errors", "");
+    lines.push("| Note | Key | Error |");
+    lines.push("| --- | --- | --- |");
+    for (const err of errors) {
+      lines.push(
+        `| \`${sanitizeMarkdownText(err.relPath || "vault")}\` | \`${sanitizeMarkdownText(err.key || "error")}\` | ${sanitizeMarkdownText(err.message || "Unknown error")} |`
       );
     }
     lines.push("");

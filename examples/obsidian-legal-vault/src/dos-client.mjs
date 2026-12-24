@@ -347,6 +347,27 @@ export function evaluateCitationOffline(item, asOfDate) {
         };
       }
 
+      if (!isExactFixture) {
+        return {
+          ...item,
+          mode: "offline",
+          asOfDate: validDate,
+          docNumber: item.docNumber || supersededMatch.docNumber,
+          title: fixture?.title,
+          status: "OFFLINE_SYNTAX_OK",
+          effectivenessStatus: null,
+          validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
+          superseded: false,
+          hasDriftAlert: false,
+          resolvedUrl: luatUrl,
+          verified: false,
+          unverified: true,
+          warnings: [
+            `Offline syntax check only: parent decree ${supersededMatch.docNumber} was effective on ${validDate} (later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}), but this sub-article is not in offline fixtures.`,
+          ],
+        };
+      }
+
       return {
         ...item,
         mode: "offline",

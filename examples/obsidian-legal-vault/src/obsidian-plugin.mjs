@@ -66,6 +66,7 @@ export function sanitizePluginReportPath(rawPath) {
     !normalized ||
     normalized.startsWith("/") ||
     /^[A-Za-z]:/.test(normalized) ||
+    segments.includes(".") ||
     segments.includes("..") ||
     segments.includes("") ||
     segments.some((s) => EXCLUDED_VAULT_DIRS.has(s)) ||

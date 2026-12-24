@@ -388,16 +388,32 @@ export function findLegalCitations(text) {
   URI_CANDIDATE_RE.lastIndex = 0;
   while ((match = URI_CANDIDATE_RE.exec(text)) !== null) {
     const start = match.index;
-    const raw = match[0];
+    // Trim trailing `_` that belongs to Markdown emphasis (`_vn/.../art-24_`, `_vn/...#frag_`, `__vn/...__`).
+    let raw = match[0];
+    while (raw.endsWith("_")) {
+      raw = raw.slice(0, -1);
+    }
+    if (!raw) continue;
     const end = start + raw.length;
     if (consumed[start] === 1) continue;
+
+    // Count balanced runs of 1-3 leading/trailing `_` emphasis delimiters.
+    let leadUnderscores = 0;
+    while (leadUnderscores < 3 && text[start - 1 - leadUnderscores] === "_") {
+      leadUnderscores += 1;
+    }
+    let trailUnderscores = 0;
+    while (trailUnderscores < 3 && text[end + trailUnderscores] === "_") {
+      trailUnderscores += 1;
+    }
+    const isPairedEmphasis =
+      leadUnderscores > 0 &&
+      leadUnderscores === trailUnderscores &&
+      !isUriBoundaryChar(text[start - 1 - leadUnderscores]) &&
+      !isUriBoundaryChar(text[end + trailUnderscores]);
+
     const prevCh = text[start - 1];
     const nextCh = text[end];
-    const isPairedEmphasis =
-      prevCh === "_" &&
-      nextCh === "_" &&
-      !isUriBoundaryChar(text[start - 2]) &&
-      !isUriBoundaryChar(text[end + 1]);
     const isSingleTrailingSlash = nextCh === "/" && !isUriBoundaryChar(text[end + 1]);
     if (
       (!isPairedEmphasis && isUriBoundaryChar(prevCh)) ||

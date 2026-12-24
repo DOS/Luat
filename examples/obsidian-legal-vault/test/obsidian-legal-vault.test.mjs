@@ -381,14 +381,16 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
       "> | --- | --- |",
       "> | Coffee | `0901.21.10` |",
       "",
-      "Italic and trailing slash URIs: _vn/nd/2021/01-nd-cp_ and vn/nd/2023/26-2023-nd-cp/.",
+      "Italic and trailing slash URIs: _vn/nd/2021/01-nd-cp_, _vn/nd/2021/01-nd-cp/art-24_, _vn/nd/2025/168-nd-cp#sec1_, __vn/nd/2020/123-nd-cp__, and vn/nd/2023/26-2023-nd-cp/.",
       "",
       "Prose ignore: HS 2022 uses mã HS 8 số for 10 chiếc and mã HS 100 chiếc.",
     ].join("\n");
 
     const legal = findLegalCitations(note);
     assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp" && !c.invalid));
+    assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2021/01-nd-cp/art-24" && !c.invalid));
     assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2025/168-nd-cp" && !c.invalid));
+    assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp" && !c.invalid));
     assert.ok(legal.some((c) => c.canonicalUri === "vn/nd/2023/26-2023-nd-cp" && !c.invalid));
     assert.ok(legal.some((c) => c.status === "INVALID_LUAT_APP_URL" && c.invalid));
     assert.ok(legal.some((c) => c.status === "INVALID_URI" && c.invalid));
@@ -803,6 +805,7 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
       "C:\\evil\\report.md",
       "C:/evil/report.md",
       "/abs/report.md",
+      "./Legal-Audit-Report.md",
       "../escape.md",
       "folder\nname/report.md",
       ".obsidian/report.md",

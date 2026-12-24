@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants as fsConstants,
+  fchmodSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -29,7 +30,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 
 import { DosLawClient } from "./dos-client.mjs";
 import { renderVaultAuditReport } from "./formatter.mjs";
@@ -60,16 +61,21 @@ function readFileBytesNoFollow(absPath) {
   }
 }
 
-function writeFileAtomicNoFollow(absPath, content, mode = 0o644) {
+function writeFileAtomicNoFollow(absPath, content, { mode = null } = {}) {
   const dir = dirname(absPath);
-  const tmpName = `.${basename(absPath)}.dos-law-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+  // Short temp name avoids ENAMETOOLONG on notes with long Vietnamese filenames near 255 bytes.
+  const tmpName = `.dos-law-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   const tmpPath = join(dir, tmpName);
   const flags =
     fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | O_NOFOLLOW;
   let fd;
   try {
-    fd = openSync(tmpPath, flags, mode & 0o777);
+    fd = openSync(tmpPath, flags, mode !== null ? mode & 0o777 : 0o644);
     writeFileSync(fd, content, "utf8");
+    if (mode !== null) {
+      // Bypass process umask when preserving an existing note's permissions (e.g., 0664 in shared vaults).
+      fchmodSync(fd, mode & 0o777);
+    }
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
@@ -144,7 +150,7 @@ function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalBytes, 
       `Refusing to overwrite "${relPath}": file was modified concurrently during audit.`
     );
   }
-  writeFileAtomicNoFollow(realTarget, updatedContent, lstat.mode);
+  writeFileAtomicNoFollow(realTarget, updatedContent, { mode: lstat.mode });
 }
 
 /**
