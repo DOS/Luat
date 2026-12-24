@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DOS/Luat/actions/audit-citations@v0.41.0
         with:
-          paths: "docs/"
+          paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}
           require-live: "true"
 ```

@@ -136,7 +136,8 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.41.0 | 2026-12-23 | Synchronized Wave `v0.41.0` full 37-REST / 22-MCP parity across 9 AI Agent Framework starters, 5 Enterprise starters, 3 OpenTelemetry starters & `legal-watch-digest` TTHC drift mode. | Draft |
+| 0.41.0 | 2026-12-24 | Synchronized Wave `v0.41.0` ecosystem parity (Dify/Flowise 37 REST / 22 MCP, IDE AI Rules 22 MCP, ChatGPT 14-op / Gemini connectors, `audit-citations` TTHC/HS modes & Google Docs Apps Script Add-on starter). | Draft |
+| 0.40.0 | 2026-12-23 | Synchronized Wave `v0.40.0` full 37-REST / 22-MCP parity across 9 AI Agent Framework starters, 5 Enterprise starters, 3 OpenTelemetry starters & `legal-watch-digest` TTHC drift mode. | Draft |
 | 0.39.0 | 2026-12-23 | Synchronized Wave `v0.39.0` full-ecosystem parity (Word Add-in Corporate Legal Playbooks + 100% Web/Mobile/Edge/ERP/Sandbox HS & TTHC parity). | Draft |
 | 0.38.0 | 2026-12-23 | Added DVCQG Administrative Procedures (TTHC) detection & lookup (`#490`) and synchronized Wave `v0.38.0` ecosystem parity. | Draft |
 | 0.27.0 | 2026-12-20 | Synchronized Wave `v0.27.0` ecosystem version parity alongside `GET /catalog` `q` search & `degraded` flag release (`DOS/DOS.AI#11405`). | Draft |
