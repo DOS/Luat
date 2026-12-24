@@ -2,16 +2,20 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence & Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 structured tools) and REST API v1 (`https://api.dos.ai/v1/law`).
+Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence, HS/FTA Tariffs, Administrative Procedures (TTHC), Contract Review & Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, **22 structured tools** — `17 Free / 5 Paid`, `21 Read-Only / 1 Write`) and REST API v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 
 Includes:
 - Pre-configured **Streamable HTTP MCP server** (`.mcp.json`) targeting `https://api.dos.ai/mcp/law` using `${DOS_API_KEY}`
-- **3 fail-closed legal slash commands:**
+- **7 fail-closed bilingual legal slash commands:**
   - `/dos-law:luat-search` — Bitemporal legal search with `as_of_date`, Canonical ELI/AKN URIs, and pre-output verification
   - `/dos-law:luat-verify` — Strict anti-hallucination citation verification (`check_effectiveness` + `verify_citation`)
   - `/dos-law:luat-audit` — Audit documents, PR diffs, and compliance configs for citation validity, Knowledge-vs-Execution boundaries, and secret/endpoint hygiene
+  - `/dos-law:luat-check` — 1-command bilingual Vietnamese legal & compliance check (citations, VBHN primary-source check, obligations, precedents, templates, business/invoice risk, and regulatory impact)
+  - `/dos-law:luat-hs` — Vietnam 2/4/6/8-digit HS nomenclature & 21-regime FTA tariff lookup with `co_form` reminders, Decree provenance, and optional VND landed-cost calculation
+  - `/dos-law:luat-thutuc` — Vietnam DVCQG (`https://dichvucong.gov.vn/`) Administrative Procedures (TTHC) dossier checklist, fees, steps, official forms, and fail-closed point-in-time legal-basis drift alerts
+  - `/dos-law:luat-contract` — Bilingual Vietnamese contract review & redline checklist combining the 7-domain Corporate Legal Playbook (`examples/word-addin/playbooks/vn-corporate-tech-game.json`) with fail-closed statutory & VBHN primary-source verification
 
 ---
 
@@ -64,10 +68,14 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | `/dos-law:luat-search` | Bitemporal Vietnamese legal research | Requires `as_of_date`, Canonical URIs (`vn/...`), `version_id`, and `verify_citation` before answering |
 | `/dos-law:luat-verify` | Verify a specific document/article claim | Runs `check_effectiveness` + `verify_citation`; fails closed on `not_found`, `expired`, `contradicted`, or `insufficient_evidence` |
 | `/dos-law:luat-audit` | Audit Markdown, contracts, or diffs | Checks Canonical URI syntax, citation validity, `check_obligations` `human_approved` split, and zero hardcoded keys |
+| `/dos-law:luat-check` | 1-command bilingual legal & compliance check | Pins `as_of_date`, verifies VBHN primary sources, runs `check_effectiveness` + `verify_citation`, and enforces `human_approved` / `tenant_org_id` gates |
+| `/dos-law:luat-hs` | Vietnam HS code & 21-regime FTA tariff lookup | Validates 2/4/6/8-digit HS codes, surfaces `co_form` + `MFN` fallback, checks Decree `source_doc_uri` provenance, and never fabricates rates/FX |
+| `/dos-law:luat-thutuc` | Vietnam DVCQG Administrative Procedures (TTHC) | Enforces `https://dichvucong.gov.vn/` provenance, validates `code_or_slug`, surfaces fail-closed `has_drift_alert` / `drift_alert` warnings, and checks VBHN primary statutes |
+| `/dos-law:luat-contract` | Corporate Legal Playbook contract redline review | Screens 7 risk domains (NDA, SaaS, Licensing/Game, FCT, PDPA, IP, Governing Law/Arbitration), pins signing & review `as_of_date`, and fails closed on unverified citations |
 
 ---
 
-## Exposed MCP Tools (18 Tools Aligned with `mcp/tools.json`)
+## Exposed MCP Tools (22 Tools Aligned with `mcp/tools.json` — `17 Free / 5 Paid`, `21 Read-Only / 1 Write`)
 
 | # | Tool | Tier / Mode | Purpose |
 |---:|---|---|---|

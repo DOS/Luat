@@ -16,6 +16,10 @@ const EXPECTED_PLUGIN_FILES = [
   "connectors/claude-code-plugin/commands/luat-search.md",
   "connectors/claude-code-plugin/commands/luat-verify.md",
   "connectors/claude-code-plugin/commands/luat-audit.md",
+  "connectors/claude-code-plugin/commands/luat-check.md",
+  "connectors/claude-code-plugin/commands/luat-hs.md",
+  "connectors/claude-code-plugin/commands/luat-thutuc.md",
+  "connectors/claude-code-plugin/commands/luat-contract.md",
   "connectors/claude-code-plugin/README.md",
   "connectors/claude-code-plugin/README.vi.md",
 ];
@@ -130,7 +134,11 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       [...pluginJson.commands].sort(),
       [
         "./commands/luat-audit.md",
+        "./commands/luat-check.md",
+        "./commands/luat-contract.md",
+        "./commands/luat-hs.md",
         "./commands/luat-search.md",
+        "./commands/luat-thutuc.md",
         "./commands/luat-verify.md",
       ]
     );
@@ -169,6 +177,10 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       "connectors/claude-code-plugin/commands/luat-search.md",
       "connectors/claude-code-plugin/commands/luat-verify.md",
       "connectors/claude-code-plugin/commands/luat-audit.md",
+      "connectors/claude-code-plugin/commands/luat-check.md",
+      "connectors/claude-code-plugin/commands/luat-hs.md",
+      "connectors/claude-code-plugin/commands/luat-thutuc.md",
+      "connectors/claude-code-plugin/commands/luat-contract.md",
     ];
 
     const combinedText = commandFiles
@@ -216,6 +228,100 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
     }
     assert.ok(auditText.includes("human_approved"));
     assert.ok(auditText.includes("tenant_org_id"));
+    assert.equal(/\bAll 18\b/.test(auditText), false, "luat-audit.md must not retain stale 18-tool heading");
+
+    // 4 new bilingual workflow commands (/luat-check, /luat-hs, /luat-thutuc, /luat-contract)
+    const bilingualWorkflowCommands = [
+      "connectors/claude-code-plugin/commands/luat-check.md",
+      "connectors/claude-code-plugin/commands/luat-hs.md",
+      "connectors/claude-code-plugin/commands/luat-thutuc.md",
+      "connectors/claude-code-plugin/commands/luat-contract.md",
+    ];
+    for (const relPath of bilingualWorkflowCommands) {
+      const content = readRepoText(relPath);
+      for (const marker of [
+        "VBHN",
+        "official_source_disclaimer",
+        "Not legal advice, not tax advice, and not professional advice",
+        "không phải tư vấn pháp lý, không phải tư vấn thuế",
+      ]) {
+        assert.ok(content.includes(marker), `${relPath} missing required guardrail marker: ${marker}`);
+      }
+    }
+
+    const checkText = readRepoText("connectors/claude-code-plugin/commands/luat-check.md");
+    for (const marker of [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "verify_citation",
+      "check_obligations",
+      "human_approved",
+      "assess_regulatory_impact",
+      "search_precedents",
+      "get_precedent",
+      "search_templates",
+      "get_template",
+      "check_business_risk",
+      "check_invoice_vendor_risk",
+      "tenant_org_id",
+    ]) {
+      assert.ok(checkText.includes(marker), `luat-check.md missing required marker: ${marker}`);
+    }
+
+    const hsText = readRepoText("connectors/claude-code-plugin/commands/luat-hs.md");
+    for (const marker of [
+      "search_hs_codes",
+      "get_hs_tariff",
+      "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$",
+      "co_form",
+      "source_doc_uri",
+      "source_url",
+      "MFN",
+      "ATIGA",
+      "EVFTA",
+      "CPTPP",
+      "RCEP",
+      "VIFTA",
+      "exchange_rate_vnd",
+    ]) {
+      assert.ok(hsText.includes(marker), `luat-hs.md missing required marker: ${marker}`);
+    }
+
+    const thutucText = readRepoText("connectors/claude-code-plugin/commands/luat-thutuc.md");
+    for (const marker of [
+      "search_procedures",
+      "get_procedure",
+      "https://dichvucong.gov.vn/",
+      "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+      "has_drift_alert",
+      "drift_alert === true",
+      "drift_severity",
+      "drift_message",
+      "doc_uri: null",
+    ]) {
+      assert.ok(thutucText.includes(marker), `luat-thutuc.md missing required marker: ${marker}`);
+    }
+
+    const contractText = readRepoText("connectors/claude-code-plugin/commands/luat-contract.md");
+    for (const marker of [
+      "examples/word-addin/playbooks/vn-corporate-tech-game.json",
+      "nda",
+      "saas",
+      "cross_border_licensing",
+      "fct_tax",
+      "pdpa",
+      "ip_ownership",
+      "governing_law_arbitration",
+      "compare_versions",
+      "get_related_laws",
+      "get_law_as_of",
+      "91/2025/QH15",
+      "356/2025/NĐ-CP",
+    ]) {
+      assert.ok(contractText.includes(marker), `luat-contract.md missing required marker: ${marker}`);
+    }
   });
 });
 
@@ -326,7 +432,20 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       [
         "connectors/claude-code-plugin/README.md",
         "connectors/claude-code-plugin/README.vi.md",
-        ["/dos-law:luat-search", "/dos-law:luat-verify", "/dos-law:luat-audit", "claude --plugin-dir"],
+        [
+          "/dos-law:luat-search",
+          "/dos-law:luat-verify",
+          "/dos-law:luat-audit",
+          "/dos-law:luat-check",
+          "/dos-law:luat-hs",
+          "/dos-law:luat-thutuc",
+          "/dos-law:luat-contract",
+          "claude --plugin-dir",
+          "17 Free / 5 Paid",
+          "21 Read-Only / 1 Write",
+          "https://dichvucong.gov.vn/",
+          "VBHN",
+        ],
       ],
       [
         "connectors/ai-rules/README.md",
@@ -395,6 +514,11 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       for (const toolName of canonicalToolNames) {
         assert.ok(docText.includes(toolName), `Plugin README missing MCP tool: ${toolName}`);
       }
+      assert.equal(
+        /\b(?:13|14|18|20)\s+(?:structured tools|Tools|công cụ)(?![\p{L}\p{N}_])/iu.test(docText),
+        false,
+        "Plugin README must not retain stale 13/14/18/20 tool counts"
+      );
     }
   });
 
