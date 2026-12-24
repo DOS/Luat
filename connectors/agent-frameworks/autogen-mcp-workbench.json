@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law-autogen-mcp-workbench",
   "display_name": "DOS Legal Core (Luat.app) — AutoGen v0.4+ MCP Workbench Config",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "framework": "AutoGen",
   "framework_version": ">=0.4.0",
   "package": "autogen-ext[mcp]",

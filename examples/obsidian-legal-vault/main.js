@@ -1,5 +1,5 @@
 /**
- * Obsidian Community Plugin CommonJS entrypoint (`manifest.json` v0.45.0).
+ * Obsidian Community Plugin CommonJS entrypoint (`manifest.json` v0.46.0).
  *
  * Extends Obsidian's native `Plugin` class, registers real commands via `this.addCommand`,
  * exposes a native `PluginSettingTab` (zero raw HTML injection) backed by `data.json`,

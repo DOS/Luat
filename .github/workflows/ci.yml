@@ -66,6 +66,10 @@ jobs:
       - run: node --test examples/jira-linear-legal-sync/test/*.test.mjs tests/jira-linear-legal-sync.test.mjs
       - run: node --test examples/confluence-legal-sync/test/*.test.mjs tests/confluence-legal-sync.test.mjs
       - run: node --test examples/mcp-proxy-helm-terraform/test/*.test.mjs tests/mcp-proxy-helm-terraform.test.mjs
+      - run: node --test examples/gmail-addon/test/*.test.mjs tests/gmail-addon.test.mjs
+      - run: node --test examples/zalo-miniapp-compliance/test/*.test.mjs tests/zalo-miniapp-compliance.test.mjs
+      - run: node --test examples/contract-redline-cli/test/*.test.mjs tests/contract-redline-cli.test.mjs
+      - run: node --test tests/sheets-excel-hs-tthc.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs

@@ -389,7 +389,7 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body["ok"], true);
     assert.equal(body["service"], "dos-law-edge-worker");
-    assert.equal(body["version"], "0.45.0");
+    assert.equal(body["version"], "0.46.0");
     assert.equal(body["upstream_configured"], true);
     assert.equal(body["webhook_configured"], true);
     assert.equal(body["replay_store"], "memory");

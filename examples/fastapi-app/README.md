@@ -24,7 +24,7 @@ A production-oriented, zero-third-party-runtime-dependency FastAPI full-stack we
 | `adapters/main.py.example` | Drop-in FastAPI adapter using `lifespan` + `AsyncDosLawClient`, `APIRouter`, and `await request.body()` raw-bytes HMAC verification. |
 | `test_fastapi_app.py` | Loopback mock DOS Legal API integration & security test suite + `ast.parse()` validation of `adapters/main.py.example`. |
 | `.env.example` | Environment variable template. |
-| `requirements.txt` | `dos-law>=0.45.0` plus optional commented `fastapi` / `uvicorn` dependencies. |
+| `requirements.txt` | `dos-law>=0.46.0` plus optional commented `fastapi` / `uvicorn` dependencies. |
 
 ## Quickstart
 
@@ -44,7 +44,7 @@ python3 -B examples/fastapi-app/preview_server.py
 
 ```bash
 cp examples/fastapi-app/adapters/main.py.example examples/fastapi-app/main.py
-pip install "dos-law>=0.45.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
+pip install "dos-law>=0.46.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
 uvicorn main:app --app-dir examples/fastapi-app --host 127.0.0.1 --port 8000 --reload
 ```
 

@@ -35,7 +35,7 @@ const REQUIRED_BLUEPRINT_FILES = [
 ];
 
 describe("examples/mcp-proxy-helm-terraform repo-level contract, Docker parity & Closed-Core boundary", () => {
-  it("contains all required Helm, Terraform, validator, test, and doc files with zero-dependency package.json at 0.45.0", () => {
+  it("contains all required Helm, Terraform, validator, test, and doc files with zero-dependency package.json at 0.46.0", () => {
     for (const rel of REQUIRED_BLUEPRINT_FILES) {
       assert.ok(
         existsSync(join(BLUEPRINT_DIR, rel)),
