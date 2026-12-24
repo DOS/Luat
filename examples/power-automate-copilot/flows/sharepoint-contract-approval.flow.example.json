@@ -1,0 +1,122 @@
+{
+  "name": "DOS Law SharePoint & Teams Fail-Closed Compliance Gate",
+  "description": "Reference Power Automate cloud flow showing how enterprise legal, HR, and finance teams wire the DOS Law Custom Connector (https://api.dos.ai/v1/law) into a SharePoint document approval workflow with Teams adaptive notifications, VBHN primary-source warnings, DVCQG provenance validation (https://dichvucong.gov.vn/), and fail-closed legal-basis drift holding.",
+  "apiBaseUrl": "https://api.dos.ai/v1/law",
+  "dvcqgOrigin": "https://dichvucong.gov.vn/",
+  "failClosed": true,
+  "disclaimer": {
+    "en": "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+    "vi": "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định."
+  },
+  "trigger": {
+    "type": "SharePoint.WhenFileCreatedOrModifiedInFolder",
+    "inputs": {
+      "siteAddress": "https://contoso.sharepoint.com/sites/LegalCompliance",
+      "folderId": "/Shared Documents/Pending Approval",
+      "requiredColumns": [
+        "CitedDocNumber",
+        "CitedArticle",
+        "ClaimSummary",
+        "DocUri",
+        "AsOfDate",
+        "ProcedureCode",
+        "HsCode",
+        "TariffRegime"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "id": "Verify_Citation",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "verifyCitation",
+      "method": "POST",
+      "path": "/citations/verify",
+      "inputs": {
+        "claim_text": "@{triggerOutputs()?['body/ClaimSummary']}",
+        "cited_doc_number": "@{triggerOutputs()?['body/CitedDocNumber']}",
+        "cited_article": "@{triggerOutputs()?['body/CitedArticle']}",
+        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Check_Point_In_Time_Effectiveness",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "checkEffectiveness",
+      "method": "POST",
+      "path": "/effectiveness",
+      "inputs": {
+        "doc_uri_or_node_uri": "@{triggerOutputs()?['body/DocUri']}",
+        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Trace_VBHN_Primary_Sources",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getRelatedLaws",
+      "method": "POST",
+      "path": "/related",
+      "runWhen": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'))",
+      "inputs": {
+        "doc_uri": "@{triggerOutputs()?['body/DocUri']}",
+        "relation_types": [
+          "amends",
+          "replaces",
+          "repeals",
+          "partially_repeals"
+        ],
+        "depth": 2
+      }
+    },
+    {
+      "id": "Fetch_DVCQG_Procedure_If_Present",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getProcedure",
+      "method": "GET",
+      "path": "/procedures/{codeOrSlug}",
+      "runWhen": "@not(empty(triggerOutputs()?['body/ProcedureCode']))",
+      "inputs": {
+        "codeOrSlug": "@{triggerOutputs()?['body/ProcedureCode']}",
+        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Fetch_HS_Tariff_If_Present",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getHsCodeDetail",
+      "method": "GET",
+      "path": "/hs-codes/{code}",
+      "runWhen": "@not(empty(triggerOutputs()?['body/HsCode']))",
+      "inputs": {
+        "code": "@{triggerOutputs()?['body/HsCode']}",
+        "regime": "@{triggerOutputs()?['body/TariffRegime']}",
+        "as_of": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Fail_Closed_Compliance_Decision",
+      "type": "Condition",
+      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true, effectiveness_status is effective, DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false, and any VBHN citation has been verified against primary statutory texts.",
+      "passCriteria": {
+        "verifyCitation.verdict": "supported",
+        "verifyCitation.citation_exists": true,
+        "verifyCitation.effective_on_date": true,
+        "checkEffectiveness.effectiveness_status": "effective",
+        "getProcedure.has_drift_alert": false,
+        "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
+        "vbhnPrimarySourceVerified": true
+      },
+      "onHold": {
+        "action": "Teams.PostAdaptiveCardAndWaitForResponse",
+        "channel": "Legal & Compliance Review",
+        "status": "HOLD_FOR_LEGAL_REVIEW",
+        "message": "Fail-closed hold triggered: expired/drifted citation, unverified VBHN consolidated text, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
+      },
+      "onPass": {
+        "action": "Approvals.StartAndWaitForApproval",
+        "status": "PASS_TO_APPROVAL",
+        "includeDisclaimer": true
+      }
+    }
+  ]
+}

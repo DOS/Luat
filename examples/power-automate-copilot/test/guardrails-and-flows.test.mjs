@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  CANONICAL_BASE_URL,
+  DVCQG_ORIGIN,
+  EN_DISCLAIMER,
+  OFFLINE_FIXTURES,
+  VI_DISCLAIMER,
+  assertPinnedDosLawUrl,
+  detectVbhnPrimarySourceRequirement,
+  evaluateCitationApprovalGate,
+  evaluateProcedureDriftGate,
+  redactSecrets,
+  sanitizeDvcqgSourceUrl,
+} from "../src/validator.mjs";
+
+const STARTER_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-closed gates", () => {
+  it("pins DOS Law URLs strictly to https://api.dos.ai/v1/law", () => {
+    assert.equal(assertPinnedDosLawUrl("https://api.dos.ai/v1/law"), CANONICAL_BASE_URL);
+    assert.equal(
+      assertPinnedDosLawUrl("https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"),
+      "https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"
+    );
+
+    const retiredHost = ["law", "dos", "ai"].join(".");
+    assert.throws(() => assertPinnedDosLawUrl(`https://${retiredHost}/v1/law`), /Host pinning violation/);
+    assert.throws(() => assertPinnedDosLawUrl("http://api.dos.ai/v1/law"), /protocol must be https/);
+    assert.throws(() => assertPinnedDosLawUrl("https://api.dos.ai/v1/other"), /path must start with/);
+    assert.throws(() => assertPinnedDosLawUrl("https://user:pass@api.dos.ai/v1/law"), /credentials/);
+    assert.throws(() => assertPinnedDosLawUrl("https://api.dos.ai/v1/law/../admin"), /traversal/);
+    assert.throws(() => assertPinnedDosLawUrl("https://evil.example.com/v1/law"), /Host pinning violation/);
+  });
+
+  it("enforces strict https://dichvucong.gov.vn/ DVCQG provenance", () => {
+    assert.equal(
+      sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193"
+    );
+    assert.equal(sanitizeDvcqgSourceUrl("http://dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("https://dichvucong.gov.vn.evil.example/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl("https://user:pass@dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgSourceUrl(""), null);
+  });
+
+  it("detects VBHN consolidated texts and requires primary-source statutory checks", () => {
+    const vbhnBySample = detectVbhnPrimarySourceRequirement(OFFLINE_FIXTURES.vbhnConsolidatedSample);
+    assert.equal(vbhnBySample.requiresPrimarySourceCheck, true);
+    assert.ok(vbhnBySample.reasons.some((r) => r.includes("doc_type=vbhn")));
+    assert.ok(vbhnBySample.reasons.some((r) => r.includes("doc_uri=vn/vbhn/")));
+    assert.ok(vbhnBySample.guidanceEn.includes("getRelatedLaws"));
+    assert.ok(vbhnBySample.guidanceVi.includes("Văn bản hợp nhất"));
+
+    const synthesized = detectVbhnPrimarySourceRequirement({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      consolidation_type: "synthesized",
+    });
+    assert.equal(synthesized.requiresPrimarySourceCheck, true);
+
+    const primaryStatute = detectVbhnPrimarySourceRequirement({
+      doc_uri: "vn/nd/2025/168-nd-cp",
+      doc_number: "168/2025/NĐ-CP",
+      doc_type: "nd",
+    });
+    assert.equal(primaryStatute.requiresPrimarySourceCheck, false);
+  });
+
+  it("fails closed on DVCQG legal-basis drift (Decree 01/2021/NĐ-CP expired -> 168/2025/NĐ-CP) and passes clean official procedures (1.001193, 1.004602)", () => {
+    // Drifted procedure referencing expired Decree 01/2021/NĐ-CP
+    const driftedGate = evaluateProcedureDriftGate(OFFLINE_FIXTURES.procedureEnterpriseDrifted);
+    assert.equal(driftedGate.approved, false);
+    assert.equal(driftedGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.equal(driftedGate.drifted_bases.length, 1);
+    assert.equal(driftedGate.drifted_bases[0].doc_number, "01/2021/NĐ-CP");
+    assert.equal(driftedGate.drifted_bases[0].effectiveness_status, "expired");
+    assert.match(driftedGate.drifted_bases[0].drift_message, /168\/2025\/NĐ-CP/);
+    assert.match(driftedGate.drifted_bases[0].drift_message, /2025-07-01/);
+    assert.equal(driftedGate.disclaimer.en, EN_DISCLAIMER);
+    assert.equal(driftedGate.disclaimer.vi, VI_DISCLAIMER);
+
+    // Non-DVCQG spoofed source_url fails closed even when has_drift_alert is false
+    const spoofedGate = evaluateProcedureDriftGate({
+      ...OFFLINE_FIXTURES.procedureBirthRegistration,
+      source_url: "https://example.org/fake-dvcqg",
+    });
+    assert.equal(spoofedGate.approved, false);
+    assert.equal(spoofedGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.equal(spoofedGate.source_url, null);
+
+    // Clean official DVCQG procedures (#545 codes 1.001193 & 1.004602)
+    const birthGate = evaluateProcedureDriftGate(OFFLINE_FIXTURES.procedureBirthRegistration);
+    assert.equal(birthGate.approved, true);
+    assert.equal(birthGate.decision, "PASS_TO_APPROVAL");
+    assert.equal(birthGate.procedure_code, "1.001193");
+    assert.ok(birthGate.source_url.startsWith(DVCQG_ORIGIN));
+
+    const travelGate = evaluateProcedureDriftGate(OFFLINE_FIXTURES.procedureIntlTravelLicense);
+    assert.equal(travelGate.approved, true);
+    assert.equal(travelGate.decision, "PASS_TO_APPROVAL");
+    assert.equal(travelGate.procedure_code, "1.004602");
+    assert.ok(travelGate.source_url.startsWith(DVCQG_ORIGIN));
+  });
+
+  it("fails closed on expired or VBHN-only citations in SharePoint approval gate", () => {
+    // Expired Decree 01/2021/NĐ-CP
+    const expiredCheck = evaluateCitationApprovalGate(
+      {
+        verdict: "expired",
+        citation_exists: true,
+        effective_on_date: false,
+        evidence_pack: { evidence: [] },
+      },
+      OFFLINE_FIXTURES.effectivenessExpiredDecree01
+    );
+    assert.equal(expiredCheck.approved, false);
+    assert.equal(expiredCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
+
+    // VBHN-only citation requires primary-source verification
+    const vbhnCheck = evaluateCitationApprovalGate({
+      verdict: "supported",
+      citation_exists: true,
+      effective_on_date: true,
+      evidence_pack: {
+        evidence: [OFFLINE_FIXTURES.vbhnConsolidatedSample],
+      },
+    });
+    assert.equal(vbhnCheck.approved, false);
+    assert.equal(vbhnCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(vbhnCheck.warnings.some((w) => w.includes("VBHN")));
+
+    // Verified primary statutory provision passes to human approval with bilingual disclaimers
+    const validCheck = evaluateCitationApprovalGate(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          evidence: [
+            {
+              doc_uri: "vn/nd/2025/168-nd-cp",
+              doc_number: "168/2025/NĐ-CP",
+              doc_type: "nd",
+            },
+          ],
+        },
+      },
+      {
+        uri: "vn/nd/2025/168-nd-cp",
+        as_of_date: "2026-12-24",
+        effectiveness_status: "effective",
+      }
+    );
+    assert.equal(validCheck.approved, true);
+    assert.equal(validCheck.decision, "PASS_TO_APPROVAL");
+    assert.equal(validCheck.disclaimer.en, EN_DISCLAIMER);
+    assert.equal(validCheck.disclaimer.vi, VI_DISCLAIMER);
+  });
+
+  it("redacts Bearer tokens and DOS API keys and validates SharePoint approval flow template", () => {
+    const fakeKey = ["dos_sk", "mock", "secret", "9999"].join("_");
+    const redacted = redactSecrets(`Authorization: Bearer ${fakeKey} failed with ${fakeKey}`, [
+      fakeKey,
+    ]);
+    assert.equal(redacted.includes(fakeKey), false);
+    assert.ok(redacted.includes("[REDACTED]"));
+
+    const flow = JSON.parse(
+      readFileSync(
+        join(STARTER_DIR, "flows/sharepoint-contract-approval.flow.example.json"),
+        "utf8"
+      )
+    );
+    assert.equal(flow.apiBaseUrl, CANONICAL_BASE_URL);
+    assert.equal(flow.dvcqgOrigin, DVCQG_ORIGIN);
+    assert.equal(flow.failClosed, true);
+    assert.equal(flow.disclaimer.en, EN_DISCLAIMER);
+    assert.equal(flow.disclaimer.vi, VI_DISCLAIMER);
+    const opIds = flow.actions.map((a) => a.operationId).filter(Boolean);
+    assert.deepEqual(opIds, [
+      "verifyCitation",
+      "checkEffectiveness",
+      "getRelatedLaws",
+      "getProcedure",
+      "getHsCodeDetail",
+    ]);
+  });
+});

@@ -1,0 +1,2099 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "DOS Law Vietnam Legal Intelligence",
+    "version": "1.0.0",
+    "description": "Read-only Microsoft Power Automate Custom Connector for DOS Legal Public API v1 (https://api.dos.ai/v1/law): Vietnamese statutory citation verification, point-in-time effectiveness, VBHN primary-source checks, Vietnam HS/FTA tariff lookup across 21 canonical regimes, and DVCQG Administrative Procedures (TTHC, https://dichvucong.gov.vn/) with fail-closed legal-basis drift alerts. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+    "contact": {
+      "name": "DOS.AI Legal Core",
+      "url": "https://luat.app/api-mcp"
+    },
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
+    }
+  },
+  "host": "api.dos.ai",
+  "basePath": "/v1/law",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "x-ms-connector-metadata": [
+    {
+      "propertyName": "Website",
+      "propertyValue": "https://luat.app/api-mcp"
+    },
+    {
+      "propertyName": "Privacy policy",
+      "propertyValue": "https://dos.ai/privacy"
+    },
+    {
+      "propertyName": "Categories",
+      "propertyValue": "Compliance;Legal;Productivity"
+    }
+  ],
+  "securityDefinitions": {
+    "api_key": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "Authorization",
+      "description": "DOS.AI unified API key formatted as 'Bearer dos_sk_...' (managed at https://luat.app/api-mcp)"
+    }
+  },
+  "security": [
+    {
+      "api_key": []
+    }
+  ],
+  "paths": {
+    "/search": {
+      "post": {
+        "operationId": "searchLaws",
+        "summary": "Hybrid bitemporal Vietnamese legal search",
+        "description": "Hybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, doc_type (including vbhn / van_ban_hop_nhat), status, issuer, year, search_in, jurisdiction scope, and province (cannot combine scope=central with province). When a returned document is a VBHN consolidated text, always verify underlying primary statutory texts via getRelatedLaws and checkEffectiveness.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "description": "Search filter payload matching docs/openapi-v1.yaml SearchLawsRequest",
+            "schema": {
+              "$ref": "#/definitions/SearchLawsRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canonical EvidencePack response",
+            "schema": {
+              "$ref": "#/definitions/EvidencePack"
+            }
+          },
+          "400": {
+            "description": "Invalid request parameters",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer API key",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    },
+    "/article": {
+      "get": {
+        "operationId": "getArticle",
+        "summary": "Fetch exact clause/article by Canonical URI",
+        "description": "Retrieve a single Vietnamese legal article or clause by canonical ELI/AKN node_uri with hierarchy breadcrumbs and active amendments at as_of_date.",
+        "parameters": [
+          {
+            "name": "node_uri",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "Canonical Node URI",
+            "description": "Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+            "description": "Optional point-in-time legal date (YYYY-MM-DD)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Article snapshot with breadcrumbs and active amendments",
+            "schema": {
+              "$ref": "#/definitions/GetArticleResponse"
+            }
+          },
+          "404": {
+            "description": "Canonical URI not found",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    },
+    "/as-of": {
+      "get": {
+        "operationId": "getLawAsOf",
+        "summary": "Reconstruct point-in-time consolidated document view",
+        "description": "Reconstruct a consolidated Vietnamese legal document as of as_of_date. Inspect consolidation_type (synthesized or official_consolidated) and official_source_disclaimer: consolidated VBHN views are reference tools only and must be cross-checked against primary statutory texts.",
+        "parameters": [
+          {
+            "name": "doc_uri",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "Canonical Document URI",
+            "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)"
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+            "description": "Point-in-time legal date (YYYY-MM-DD)"
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "x-ms-summary": "Locale (vi or en)",
+            "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consolidated document labeled synthesized or official_consolidated",
+            "schema": {
+              "$ref": "#/definitions/GetLawAsOfResponse"
+            }
+          }
+        }
+      }
+    },
+    "/effectiveness": {
+      "post": {
+        "operationId": "checkEffectiveness",
+        "summary": "Deterministic point-in-time legal effectiveness check",
+        "description": "Verify whether a Vietnamese legal document or clause URI is effective, amended, expired, or not_yet_effective on as_of_date (e.g., Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01).",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "description": "Canonical URI and target ISO date",
+            "schema": {
+              "$ref": "#/definitions/CheckEffectivenessRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effectiveness verdict",
+            "schema": {
+              "$ref": "#/definitions/CheckEffectivenessResponse"
+            }
+          }
+        }
+      }
+    },
+    "/related": {
+      "post": {
+        "operationId": "getRelatedLaws",
+        "summary": "Traverse temporal knowledge graph of related laws",
+        "description": "Traverse amending, replacing, repealing, guiding, and implementing legal documents for a canonical doc_uri — essential for tracing VBHN consolidated texts back to primary statutory acts and discovering replacement decrees.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "description": "Root doc_uri and optional relation_types / depth filter",
+            "schema": {
+              "$ref": "#/definitions/GetRelatedLawsRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Directed temporal graph edges",
+            "schema": {
+              "$ref": "#/definitions/GetRelatedLawsResponse"
+            }
+          }
+        }
+      }
+    },
+    "/citations/verify": {
+      "post": {
+        "operationId": "verifyCitation",
+        "summary": "Anti-hallucination citation verification",
+        "description": "Verify whether a legal claim and cited Vietnamese document/article exist, were effective on as_of_date, and support the claim before approving contracts or compliance memos.",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "description": "Claim text, cited document number, optional article, and optional as_of_date",
+            "schema": {
+              "$ref": "#/definitions/VerifyCitationRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Citation verification verdict with EvidencePack",
+            "schema": {
+              "$ref": "#/definitions/VerifyCitationResponse"
+            }
+          }
+        }
+      }
+    },
+    "/hs-codes": {
+      "get": {
+        "operationId": "searchHsCodes",
+        "summary": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and FTA tariff summaries",
+        "description": "Search Vietnam's official HS nomenclature (Circular 31/2022/TT-BTC and Decree 26/2023/ND-CP) with point-in-time MFN and best preferential FTA tariff highlights across 21 canonical regimes. Reference only; not legal, tax, or customs advice.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-ms-summary": "Search Query",
+            "description": "Search query (HS code digits/prefix or Vietnamese/English product description, 1..200 chars)."
+          },
+          {
+            "name": "chapter",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "pattern": "^[0-9]{2}$",
+            "x-ms-summary": "HS Chapter (2 digits)",
+            "description": "2-digit HS chapter filter (00..99, e.g., '09' for coffee/tea, '84' for machinery)."
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "enum": [
+              2,
+              4,
+              6,
+              8
+            ],
+            "x-ms-summary": "HS Hierarchy Level",
+            "description": "HS nomenclature hierarchy depth (2 = chapter, 4 = heading, 6 = subheading, 8 = national tariff line)."
+          },
+          {
+            "name": "regime",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "MFN",
+              "NORMAL",
+              "EXPORT",
+              "VAT",
+              "SCT",
+              "ATIGA",
+              "ACFTA",
+              "AJCEP",
+              "VJEPA",
+              "AKFTA",
+              "AANZFTA",
+              "AIFTA",
+              "VKFTA",
+              "VCFTA",
+              "VN_EAEU",
+              "CPTPP",
+              "EVFTA",
+              "UKVFTA",
+              "RCEP",
+              "AHKFTA",
+              "VIFTA"
+            ],
+            "x-ms-summary": "Tariff Regime",
+            "description": "Filter HS codes with active rates under a specific tariff regime (21 canonical regimes)."
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+            "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date Alias (YYYY-MM-DD)",
+            "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "x-ms-summary": "Page Number",
+            "description": "1-based page number (1..200)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "x-ms-summary": "Page Limit",
+            "description": "Maximum items per page (1..50)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated HS code summaries with MFN and best FTA tariff highlights",
+            "schema": {
+              "$ref": "#/definitions/HsCodeSearchResponse"
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "503": {
+            "description": "Service temporarily unavailable",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    },
+    "/hs-codes/{code}": {
+      "get": {
+        "operationId": "getHsCodeDetail",
+        "summary": "Fetch full HS code hierarchy and point-in-time MFN/FTA/VAT/SCT tariff rates",
+        "description": "Retrieve complete Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Reference only; not legal, tax, or customs advice.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "HS Code",
+            "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., 09012110 or 0901.21.10)."
+          },
+          {
+            "name": "regime",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "MFN",
+              "NORMAL",
+              "EXPORT",
+              "VAT",
+              "SCT",
+              "ATIGA",
+              "ACFTA",
+              "AJCEP",
+              "VJEPA",
+              "AKFTA",
+              "AANZFTA",
+              "AIFTA",
+              "VKFTA",
+              "VCFTA",
+              "VN_EAEU",
+              "CPTPP",
+              "EVFTA",
+              "UKVFTA",
+              "RCEP",
+              "AHKFTA",
+              "VIFTA"
+            ],
+            "x-ms-summary": "Tariff Regime",
+            "description": "Optional tariff regime filter (21 canonical regimes)."
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+            "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date Alias (YYYY-MM-DD)",
+            "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full HS code detail with hierarchy breadcrumb, children, and active tariff rates",
+            "schema": {
+              "$ref": "#/definitions/HsCodeDetail"
+            }
+          },
+          "400": {
+            "description": "Invalid HS code or parameter",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "404": {
+            "description": "HS code not found",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "503": {
+            "description": "Service temporarily unavailable",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    },
+    "/procedures": {
+      "get": {
+        "operationId": "searchProcedures",
+        "summary": "Search Vietnamese Administrative Procedures (TTHC) from DVCQG",
+        "description": "Search Vietnam's 7,145 official Administrative Procedures (TTHC) synchronized from the National Public Service Portal (https://dichvucong.gov.vn/) with linked VBQPPL legal-basis counts and drift-alert indicators. Always preserve https://dichvucong.gov.vn/ source_url provenance.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-ms-summary": "Search Query or Code",
+            "description": "Search keyword or DVCQG procedure code (1..200 chars; e.g., 1.001193 or 1.004602)."
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "ministry",
+              "province",
+              "ward"
+            ],
+            "x-ms-summary": "Implementation Level",
+            "description": "Implementation level filter (ministry, province, or ward)."
+          },
+          {
+            "name": "agency_code",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "x-ms-summary": "Agency Code",
+            "description": "Promulgating agency code filter (1..64 chars, e.g., G12 for Ministry of Finance)."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-ms-summary": "Domain Category",
+            "description": "Procedure domain/category filter (1..200 chars)."
+          },
+          {
+            "name": "full_process",
+            "in": "query",
+            "required": false,
+            "type": "boolean",
+            "x-ms-summary": "Full-Process Online Only",
+            "description": "Filter for full-process online public services (dịch vụ công trực tuyến toàn trình)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1,
+            "x-ms-summary": "Page Number",
+            "description": "1-based page number (1..1000, default 1)."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20,
+            "x-ms-summary": "Page Size",
+            "description": "Maximum items per page (1..50, default 20)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated Administrative Procedure summaries with active filters and drift indicators",
+            "schema": {
+              "$ref": "#/definitions/ProcedureSearchResponse"
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "503": {
+            "description": "Service temporarily unavailable",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    },
+    "/procedures/{codeOrSlug}": {
+      "get": {
+        "operationId": "getProcedure",
+        "summary": "Fetch full DVCQG TTHC detail with dossier checklist, fees, and legal-basis drift alerts",
+        "description": "Retrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code (e.g., 1.001193, 1.004602, or 2.002043.H26) or slug, including https://dichvucong.gov.vn/ source_url and deterministic point-in-time legal-basis drift alerts. Flows MUST fail closed when has_drift_alert is true or any legal_bases entry has drift_alert true.",
+        "parameters": [
+          {
+            "name": "codeOrSlug",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$",
+            "x-ms-summary": "Procedure Code or Slug",
+            "description": "Canonical DVCQG procedure code (e.g., 1.001193, 1.004602, or 2.002043.H26) or URL slug (1..200 safe ASCII chars)."
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date",
+            "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+            "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full Administrative Procedure detail with dossier checklist, attachments, and legal-basis drift alerts",
+            "schema": {
+              "$ref": "#/definitions/ProcedureDetail"
+            }
+          },
+          "400": {
+            "description": "Invalid procedure code or query parameter",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "404": {
+            "description": "Procedure not found",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          },
+          "503": {
+            "description": "Service temporarily unavailable",
+            "schema": {
+              "$ref": "#/definitions/LawApiError"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "LawApiError": {
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "EvidenceItem": {
+      "type": "object",
+      "properties": {
+        "node_uri": {
+          "type": "string"
+        },
+        "doc_uri": {
+          "type": "string"
+        },
+        "doc_number": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "doc_type": {
+          "type": "string"
+        },
+        "doc_type_label": {
+          "type": "string"
+        },
+        "version_id": {
+          "type": "string"
+        },
+        "effectiveness_status": {
+          "type": "string",
+          "enum": [
+            "effective",
+            "amended",
+            "expired",
+            "not_yet_effective"
+          ]
+        },
+        "official_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "excerpt": {
+          "type": "string"
+        },
+        "jurisdiction_scope": {
+          "type": "string",
+          "enum": [
+            "central",
+            "provincial"
+          ]
+        },
+        "province_code": {
+          "type": "string"
+        },
+        "province_name": {
+          "type": "string"
+        }
+      }
+    },
+    "EvidencePack": {
+      "type": "object",
+      "required": [
+        "query_as_of_date",
+        "answer_mode",
+        "confidence",
+        "evidence",
+        "wiki_context",
+        "warnings"
+      ],
+      "properties": {
+        "query_as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "answer_mode": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EvidenceItem"
+          }
+        },
+        "wiki_context": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SearchLawsRequest": {
+      "type": "object",
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "x-ms-summary": "Search Query",
+          "description": "Natural language Vietnamese legal query or document/article citation."
+        },
+        "domains": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string"
+          },
+          "x-ms-summary": "Legal Domains"
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "x-ms-summary": "As-Of Date (YYYY-MM-DD)"
+        },
+        "min_tier": {
+          "type": "string",
+          "enum": [
+            "bronze",
+            "silver",
+            "gold"
+          ],
+          "x-ms-summary": "Minimum Quality Tier"
+        },
+        "doc_type": {
+          "type": "string",
+          "enum": [
+            "hp",
+            "bl",
+            "luat",
+            "nq",
+            "pl",
+            "l",
+            "nd",
+            "qd",
+            "tt",
+            "ttlt",
+            "ct",
+            "vbhn",
+            "cv",
+            "tb",
+            "khac",
+            "hien_phap",
+            "bo_luat",
+            "nghi_quyet",
+            "phap_lenh",
+            "lenh",
+            "nghi_dinh",
+            "quyet_dinh",
+            "thong_tu",
+            "thong_tu_lien_tich",
+            "chi_thi",
+            "van_ban_hop_nhat",
+            "cong_van",
+            "thong_bao"
+          ],
+          "x-ms-summary": "Document Type",
+          "description": "Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "effective",
+            "amended",
+            "expired",
+            "not_yet_effective"
+          ],
+          "x-ms-summary": "Effectiveness Status"
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "x-ms-summary": "Issuing Authority"
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 1945,
+          "maximum": 2100,
+          "x-ms-summary": "Promulgation Year"
+        },
+        "search_in": {
+          "type": "string",
+          "enum": [
+            "all",
+            "number",
+            "title",
+            "content"
+          ],
+          "x-ms-summary": "Search Field Scope"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "central",
+            "provincial",
+            "all"
+          ],
+          "x-ms-summary": "Jurisdiction Scope",
+          "description": "Optional jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province."
+        },
+        "province": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "x-ms-summary": "Province / Municipality",
+          "description": "Optional province slug or Vietnamese name; cannot be combined with scope=central."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10,
+          "x-ms-summary": "Max Results"
+        }
+      }
+    },
+    "GetArticleResponse": {
+      "type": "object",
+      "required": [
+        "breadcrumbs",
+        "evidence_pack"
+      ],
+      "properties": {
+        "breadcrumbs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node_uri",
+              "heading"
+            ],
+            "properties": {
+              "node_uri": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "evidence_pack": {
+          "$ref": "#/definitions/EvidencePack"
+        }
+      }
+    },
+    "GetLawAsOfResponse": {
+      "type": "object",
+      "required": [
+        "doc_uri",
+        "as_of_date",
+        "consolidation_type",
+        "official_source_disclaimer",
+        "evidence_pack"
+      ],
+      "properties": {
+        "doc_uri": {
+          "type": "string"
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "consolidation_type": {
+          "type": "string",
+          "enum": [
+            "synthesized",
+            "official_consolidated"
+          ]
+        },
+        "official_source_disclaimer": {
+          "type": "string"
+        },
+        "evidence_pack": {
+          "$ref": "#/definitions/EvidencePack"
+        }
+      }
+    },
+    "CheckEffectivenessRequest": {
+      "type": "object",
+      "required": [
+        "doc_uri_or_node_uri",
+        "as_of_date"
+      ],
+      "properties": {
+        "doc_uri_or_node_uri": {
+          "type": "string",
+          "x-ms-summary": "Document or Clause URI",
+          "description": "Canonical document or node URI (e.g., vn/nd/2021/01-nd-cp or vn/nd/2020/123-nd-cp/art-10/cl-2)"
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+          "description": "Point-in-time legal date (YYYY-MM-DD)"
+        }
+      }
+    },
+    "CheckEffectivenessResponse": {
+      "type": "object",
+      "required": [
+        "uri",
+        "as_of_date",
+        "effectiveness_status",
+        "valid_range",
+        "modifying_edges",
+        "warnings"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string"
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "effectiveness_status": {
+          "type": "string",
+          "enum": [
+            "effective",
+            "amended",
+            "expired",
+            "not_yet_effective"
+          ]
+        },
+        "valid_range": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modifying_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "edge_id",
+              "relation_type",
+              "source_node_uri",
+              "effective_from"
+            ],
+            "properties": {
+              "edge_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "relation_type": {
+                "type": "string"
+              },
+              "source_node_uri": {
+                "type": "string"
+              },
+              "effective_from": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "GetRelatedLawsRequest": {
+      "type": "object",
+      "required": [
+        "doc_uri"
+      ],
+      "properties": {
+        "doc_uri": {
+          "type": "string",
+          "x-ms-summary": "Canonical Document URI"
+        },
+        "relation_types": {
+          "type": "array",
+          "maxItems": 9,
+          "items": {
+            "type": "string",
+            "enum": [
+              "amends",
+              "replaces",
+              "repeals",
+              "partially_repeals",
+              "guides",
+              "implements",
+              "cites",
+              "exception_to",
+              "suspends"
+            ]
+          },
+          "x-ms-summary": "Relation Types"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 1,
+          "x-ms-summary": "Traversal Depth"
+        }
+      }
+    },
+    "GetRelatedLawsResponse": {
+      "type": "object",
+      "required": [
+        "root_doc_uri",
+        "depth",
+        "edges"
+      ],
+      "properties": {
+        "root_doc_uri": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "edge_id",
+              "source_node_uri",
+              "target_node_uri",
+              "relation_type",
+              "valid_range",
+              "confidence"
+            ],
+            "properties": {
+              "edge_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "source_node_uri": {
+                "type": "string"
+              },
+              "target_node_uri": {
+                "type": "string"
+              },
+              "relation_type": {
+                "type": "string"
+              },
+              "valid_range": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "VerifyCitationRequest": {
+      "type": "object",
+      "required": [
+        "claim_text",
+        "cited_doc_number"
+      ],
+      "properties": {
+        "claim_text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "x-ms-summary": "Claim Text",
+          "description": "The legal statement or contract clause claim being verified."
+        },
+        "cited_doc_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "x-ms-summary": "Cited Document Number",
+          "description": "Cited Vietnamese legal document number (e.g., 123/2020/NĐ-CP or 168/2025/NĐ-CP)."
+        },
+        "cited_article": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "x-ms-summary": "Cited Article",
+          "description": "Optional article/clause reference (e.g., Điều 10)."
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "x-ms-summary": "As-Of Date (YYYY-MM-DD)",
+          "description": "Point-in-time ISO date (YYYY-MM-DD)."
+        }
+      }
+    },
+    "VerifyCitationResponse": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "citation_exists",
+        "effective_on_date",
+        "evidence_pack"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "supported",
+            "partially_supported",
+            "contradicted",
+            "not_found",
+            "expired"
+          ]
+        },
+        "citation_exists": {
+          "type": "boolean"
+        },
+        "effective_on_date": {
+          "type": "boolean"
+        },
+        "evidence_pack": {
+          "$ref": "#/definitions/EvidencePack"
+        }
+      }
+    },
+    "HsTariffRate": {
+      "type": "object",
+      "required": [
+        "id",
+        "hs_code",
+        "regime",
+        "rate_pct",
+        "rate_text",
+        "in_quota_rate_pct",
+        "out_quota_rate_pct",
+        "co_form",
+        "source_doc_uri",
+        "source_url",
+        "notes",
+        "effective_year",
+        "valid_range",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "hs_code": {
+          "type": "string",
+          "pattern": "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        },
+        "regime": {
+          "type": "string",
+          "enum": [
+            "MFN",
+            "NORMAL",
+            "EXPORT",
+            "VAT",
+            "SCT",
+            "ATIGA",
+            "ACFTA",
+            "AJCEP",
+            "VJEPA",
+            "AKFTA",
+            "AANZFTA",
+            "AIFTA",
+            "VKFTA",
+            "VCFTA",
+            "VN_EAEU",
+            "CPTPP",
+            "EVFTA",
+            "UKVFTA",
+            "RCEP",
+            "AHKFTA",
+            "VIFTA"
+          ]
+        },
+        "rate_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 9999.99
+        },
+        "rate_text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "in_quota_rate_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 9999.99
+        },
+        "out_quota_rate_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 9999.99
+        },
+        "co_form": {
+          "type": "string"
+        },
+        "source_doc_uri": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "effective_year": {
+          "type": "integer",
+          "minimum": 1990,
+          "maximum": 2100
+        },
+        "valid_range": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "is_overlay": {
+          "type": "boolean"
+        }
+      }
+    },
+    "HsCodeSummary": {
+      "type": "object",
+      "required": [
+        "code",
+        "code_formatted",
+        "parent_code",
+        "level",
+        "chapter",
+        "description_vi",
+        "description_en",
+        "unit_vi",
+        "unit_en",
+        "source_doc_uri",
+        "source_url",
+        "valid_range",
+        "updated_at"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$"
+        },
+        "code_formatted": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "parent_code": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer",
+          "enum": [
+            2,
+            4,
+            6,
+            8
+          ]
+        },
+        "chapter": {
+          "type": "string",
+          "pattern": "^[0-9]{2}$"
+        },
+        "description_vi": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description_en": {
+          "type": "string"
+        },
+        "unit_vi": {
+          "type": "string"
+        },
+        "unit_en": {
+          "type": "string"
+        },
+        "source_doc_uri": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "valid_range": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mfn_rate_pct": {
+          "type": "number"
+        },
+        "mfn_rate_text": {
+          "type": "string"
+        },
+        "best_fta_regime": {
+          "type": "string"
+        },
+        "best_fta_rate_pct": {
+          "type": "number"
+        },
+        "best_fta_rate_text": {
+          "type": "string"
+        },
+        "best_fta_co_form": {
+          "type": "string"
+        }
+      }
+    },
+    "HsCodeBreadcrumbItem": {
+      "type": "object",
+      "required": [
+        "code",
+        "code_formatted",
+        "level",
+        "description_vi",
+        "description_en"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "code_formatted": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer",
+          "enum": [
+            2,
+            4,
+            6,
+            8
+          ]
+        },
+        "description_vi": {
+          "type": "string"
+        },
+        "description_en": {
+          "type": "string"
+        }
+      }
+    },
+    "HsCodeSearchResponse": {
+      "type": "object",
+      "required": [
+        "items",
+        "total",
+        "page",
+        "limit",
+        "as_of"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HsCodeSummary"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "HsCodeDetail": {
+      "type": "object",
+      "required": [
+        "code",
+        "code_formatted",
+        "parent_code",
+        "level",
+        "chapter",
+        "description_vi",
+        "description_en",
+        "unit_vi",
+        "unit_en",
+        "source_doc_uri",
+        "source_url",
+        "valid_range",
+        "updated_at",
+        "breadcrumb",
+        "children",
+        "rates"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "code_formatted": {
+          "type": "string"
+        },
+        "parent_code": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer",
+          "enum": [
+            2,
+            4,
+            6,
+            8
+          ]
+        },
+        "chapter": {
+          "type": "string"
+        },
+        "description_vi": {
+          "type": "string"
+        },
+        "description_en": {
+          "type": "string"
+        },
+        "unit_vi": {
+          "type": "string"
+        },
+        "unit_en": {
+          "type": "string"
+        },
+        "source_doc_uri": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "valid_range": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mfn_rate_pct": {
+          "type": "number"
+        },
+        "mfn_rate_text": {
+          "type": "string"
+        },
+        "best_fta_regime": {
+          "type": "string"
+        },
+        "best_fta_rate_pct": {
+          "type": "number"
+        },
+        "best_fta_rate_text": {
+          "type": "string"
+        },
+        "best_fta_co_form": {
+          "type": "string"
+        },
+        "breadcrumb": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HsCodeBreadcrumbItem"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HsCodeSummary"
+          }
+        },
+        "rates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HsTariffRate"
+          }
+        },
+        "best_preferential_rate": {
+          "$ref": "#/definitions/HsTariffRate"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "ProcedureLegalBasis": {
+      "type": "object",
+      "required": [
+        "id",
+        "raw_code",
+        "doc_number",
+        "title",
+        "ordinal",
+        "doc_uri",
+        "effectiveness_status",
+        "is_partially_repealed",
+        "drift_alert"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "raw_code": {
+          "type": "string"
+        },
+        "doc_number": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "doc_uri": {
+          "type": "string"
+        },
+        "linked_doc_title": {
+          "type": "string"
+        },
+        "effectiveness_status": {
+          "type": "string",
+          "enum": [
+            "effective",
+            "amended",
+            "expired",
+            "not_yet_effective"
+          ]
+        },
+        "is_partially_repealed": {
+          "type": "boolean"
+        },
+        "drift_alert": {
+          "type": "boolean"
+        },
+        "drift_severity": {
+          "type": "string",
+          "enum": [
+            "expired",
+            "partially_repealed",
+            "amended",
+            "not_yet_effective"
+          ]
+        },
+        "drift_message": {
+          "type": "string"
+        }
+      }
+    },
+    "ProcedureSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "dvcqg_id",
+        "procedure_code",
+        "slug",
+        "name",
+        "formality_type",
+        "state",
+        "decision_number",
+        "decision_date",
+        "publication_date",
+        "promulgating_agency_code",
+        "promulgating_agency_name",
+        "executing_agencies",
+        "is_ministry",
+        "is_province",
+        "is_ward",
+        "is_other_agency",
+        "is_full_process",
+        "is_non_territorial",
+        "is_offline_only",
+        "categories",
+        "source_url",
+        "source_updated_at",
+        "legal_basis_count",
+        "linked_legal_basis_count",
+        "has_drift_alert"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "dvcqg_id": {
+          "type": "string"
+        },
+        "procedure_code": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "formality_type": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "decision_number": {
+          "type": "string"
+        },
+        "decision_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "publication_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "promulgating_agency_code": {
+          "type": "string"
+        },
+        "promulgating_agency_name": {
+          "type": "string"
+        },
+        "executing_agencies": {
+          "type": "string"
+        },
+        "is_ministry": {
+          "type": "boolean"
+        },
+        "is_province": {
+          "type": "boolean"
+        },
+        "is_ward": {
+          "type": "boolean"
+        },
+        "is_other_agency": {
+          "type": "boolean"
+        },
+        "is_full_process": {
+          "type": "boolean"
+        },
+        "is_non_territorial": {
+          "type": "boolean"
+        },
+        "is_offline_only": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://dichvucong\\.gov\\.vn/"
+        },
+        "source_updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "legal_basis_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linked_legal_basis_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "has_drift_alert": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ProcedureSearchResponse": {
+      "type": "object",
+      "required": [
+        "items",
+        "pagination",
+        "filters"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProcedureSummary"
+          }
+        },
+        "pagination": {
+          "type": "object",
+          "required": [
+            "page",
+            "page_size",
+            "total_items",
+            "total_pages"
+          ],
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "total_items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total_pages": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "filters": {
+          "type": "object",
+          "required": [
+            "q",
+            "level",
+            "agency_code",
+            "category",
+            "full_process"
+          ],
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "ministry",
+                "province",
+                "ward"
+              ]
+            },
+            "agency_code": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "full_process": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "ProcedureDetail": {
+      "type": "object",
+      "required": [
+        "id",
+        "dvcqg_id",
+        "procedure_code",
+        "slug",
+        "name",
+        "formality_type",
+        "state",
+        "decision_number",
+        "decision_date",
+        "publication_date",
+        "promulgating_agency_code",
+        "promulgating_agency_name",
+        "executing_agencies",
+        "is_ministry",
+        "is_province",
+        "is_ward",
+        "is_other_agency",
+        "is_full_process",
+        "is_non_territorial",
+        "is_offline_only",
+        "categories",
+        "source_url",
+        "source_updated_at",
+        "legal_basis_count",
+        "linked_legal_basis_count",
+        "has_drift_alert",
+        "executing_agencies_details",
+        "categories_details",
+        "subject_types",
+        "results",
+        "execution_methods",
+        "execution_steps",
+        "execution_cases",
+        "requirements_and_conditions",
+        "legal_bases",
+        "attachments",
+        "as_of_date",
+        "content_sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "dvcqg_id": {
+          "type": "string"
+        },
+        "procedure_code": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "formality_type": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "decision_number": {
+          "type": "string"
+        },
+        "decision_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "publication_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "promulgating_agency_code": {
+          "type": "string"
+        },
+        "promulgating_agency_name": {
+          "type": "string"
+        },
+        "executing_agencies": {
+          "type": "string"
+        },
+        "is_ministry": {
+          "type": "boolean"
+        },
+        "is_province": {
+          "type": "boolean"
+        },
+        "is_ward": {
+          "type": "boolean"
+        },
+        "is_other_agency": {
+          "type": "boolean"
+        },
+        "is_full_process": {
+          "type": "boolean"
+        },
+        "is_non_territorial": {
+          "type": "boolean"
+        },
+        "is_offline_only": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://dichvucong\\.gov\\.vn/"
+        },
+        "source_updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "legal_basis_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linked_legal_basis_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "has_drift_alert": {
+          "type": "boolean"
+        },
+        "executing_agencies_details": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "categories_details": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "subject_types": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "execution_methods": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "execution_steps": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "execution_cases": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "requirements_and_conditions": {
+          "type": "string"
+        },
+        "legal_bases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProcedureLegalBasis"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}
