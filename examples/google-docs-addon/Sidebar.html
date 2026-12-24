@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>DOS.AI Pháp luật VN — Google Docs Add-on</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --border: #dadce0;
+      --text: #202124;
+      --muted: #5f6368;
+      --primary: #1a73e8;
+      --primary-text: #ffffff;
+      --danger-bg: #fce8e6;
+      --danger-text: #a50e0e;
+      --warn-bg: #fef7e0;
+      --warn-text: #8a5300;
+      --ok-bg: #e6f4ea;
+      --ok-text: #137333;
+      --radius: 8px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1e1f20;
+        --surface: #282a2c;
+        --border: #3c4043;
+        --text: #e8eaed;
+        --muted: #9aa0a6;
+        --primary: #8ab4f8;
+        --primary-text: #1e1f20;
+        --danger-bg: #3c1917;
+        --danger-text: #f28b82;
+        --warn-bg: #3c2f10;
+        --warn-text: #fdd663;
+        --ok-bg: #173322;
+        --ok-text: #81c995;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 15px; margin: 0; }
+    .header-actions { display: flex; gap: 6px; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    button.primary {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: transparent;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+    .tab-btn { padding: 6px 4px; text-align: center; font-size: 11px; }
+    .tab-btn[aria-selected="true"] {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: transparent;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; }
+    textarea, input, select {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      font-family: inherit;
+    }
+    textarea { min-height: 86px; resize: vertical; }
+    .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+      margin-top: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-right: 6px;
+    }
+    .badge-high, .alert-danger { background: var(--danger-bg); color: var(--danger-text); }
+    .badge-medium, .alert-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .badge-low, .alert-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .alert {
+      border-radius: 6px;
+      padding: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .muted { color: var(--muted); font-size: 11px; }
+    .settings-box { display: none; margin-bottom: 10px; }
+    .settings-box.open { display: block; }
+    footer.disclaimer {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    a { color: var(--primary); }
+    ul { padding-left: 18px; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="app-title">DOS.AI Pháp luật VN</h1>
+    <div class="header-actions">
+      <button type="button" id="btn-lang">EN</button>
+      <button type="button" id="btn-settings" aria-expanded="false">⚙</button>
+    </div>
+  </header>
+
+  <section id="settings-box" class="card settings-box" aria-label="API Settings">
+    <label for="input-api-key" id="lbl-api-key">DOS_API_KEY (User Properties)</label>
+    <input type="password" id="input-api-key" autocomplete="off" placeholder="dos_sk_...">
+    <div class="row">
+      <button type="button" class="primary" id="btn-save-key">Lưu khóa</button>
+      <button type="button" id="btn-clear-key">Xóa khóa</button>
+    </div>
+    <p id="key-status" class="muted"></p>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab-btn" role="tab" data-tab="citations" aria-selected="true" id="tab-citations">Trích dẫn</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="playbook" aria-selected="false" id="tab-playbook">Playbook</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="hs" aria-selected="false" id="tab-hs">HS / FTA</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="tthc" aria-selected="false" id="tab-tthc">TTHC</button>
+  </nav>
+
+  <!-- Tab 1: Citations & VBHN -->
+  <section id="panel-citations" class="panel active" role="tabpanel">
+    <div class="row">
+      <button type="button" id="btn-read-doc">Đọc đoạn bôi đen</button>
+      <button type="button" class="primary" id="btn-scan-citations">Quét &amp; Xác minh</button>
+    </div>
+    <label for="input-clause" id="lbl-clause">Đoạn hợp đồng / Trích dẫn pháp lý</label>
+    <textarea id="input-clause" placeholder="VD: Theo Điều 10 Nghị định 123/2020/NĐ-CP và vn/luat/2025/91-2025-qh15..."></textarea>
+    <div id="results-citations"></div>
+  </section>
+
+  <!-- Tab 2: Corporate Legal Playbook -->
+  <section id="panel-playbook" class="panel" role="tabpanel">
+    <div class="row">
+      <button type="button" id="btn-pb-read-doc">Đọc đoạn bôi đen</button>
+      <button type="button" class="primary" id="btn-run-playbook">Chạy Playbook (Offline)</button>
+      <button type="button" id="btn-insert-note" disabled>Chèn ghi chú Docs</button>
+    </div>
+    <label for="input-pb-text" id="lbl-pb-text">Nội dung hợp đồng cần rà soát Playbook</label>
+    <textarea id="input-pb-text" placeholder="Dán điều khoản NDA, SaaS, Game/Tech, FCT, PDPA, IP hoặc phạt vi phạm..."></textarea>
+    <div id="results-playbook"></div>
+  </section>
+
+  <!-- Tab 3: HS / FTA Tariff -->
+  <section id="panel-hs" class="panel" role="tabpanel">
+    <label for="input-hs-query" id="lbl-hs-query">Mã HS (2/4/6/8 số) hoặc từ khóa hàng hóa</label>
+    <input type="text" id="input-hs-query" placeholder="VD: 0901.21.10 hoặc cà phê">
+    <label for="select-hs-regime" id="lbl-hs-regime">Biểu thuế / FTA</label>
+    <select id="select-hs-regime">
+      <option value="MFN">MFN</option>
+      <option value="EVFTA">EVFTA</option>
+      <option value="CPTPP">CPTPP</option>
+      <option value="ATIGA">ATIGA</option>
+      <option value="RCEP">RCEP</option>
+      <option value="UKVFTA">UKVFTA</option>
+      <option value="ACFTA">ACFTA</option>
+      <option value="AKFTA">AKFTA</option>
+    </select>
+    <div class="row">
+      <button type="button" class="primary" id="btn-hs-lookup">Tra cứu HS / FTA</button>
+    </div>
+    <label for="input-hs-cif" id="lbl-hs-cif">Ước tính giá vốn (CIF, tùy chọn)</label>
+    <input type="number" id="input-hs-cif" min="0" step="any" placeholder="VD: 10000">
+    <div class="row">
+      <select id="select-hs-currency">
+        <option value="VND">VND</option>
+        <option value="USD">USD</option>
+      </select>
+      <input type="number" id="input-hs-fx" min="0" step="any" placeholder="Tỷ giá VND/USD (vd: 25500)">
+    </div>
+    <div class="row">
+      <button type="button" id="btn-hs-calc">Tính thuế &amp; Giá vốn (CIF)</button>
+    </div>
+    <div id="results-hs"></div>
+  </section>
+
+  <!-- Tab 4: TTHC / DVCQG -->
+  <section id="panel-tthc" class="panel" role="tabpanel">
+    <label for="input-tthc-query" id="lbl-tthc-query">Mã TTHC DVCQG (vd: 1.000123) hoặc từ khóa</label>
+    <input type="text" id="input-tthc-query" placeholder="VD: 1.000123 hoặc đăng ký doanh nghiệp">
+    <label for="select-tthc-level" id="lbl-tthc-level">Cấp thực hiện</label>
+    <select id="select-tthc-level">
+      <option value="">Tất cả / All</option>
+      <option value="ministry">Cấp Bộ (ministry)</option>
+      <option value="province">Cấp Tỉnh (province)</option>
+      <option value="ward">Cấp Xã (ward)</option>
+    </select>
+    <div class="row">
+      <button type="button" class="primary" id="btn-tthc-lookup">Tra cứu TTHC</button>
+    </div>
+    <div id="results-tthc"></div>
+  </section>
+
+  <footer class="disclaimer" id="footer-disclaimer" role="note">
+    Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var I18N = {
+        vi: {
+          appTitle: 'DOS.AI Pháp luật VN',
+          langToggle: 'EN',
+          tabCitations: 'Trích dẫn',
+          tabPlaybook: 'Playbook',
+          tabHs: 'HS / FTA',
+          tabTthc: 'TTHC',
+          lblApiKey: 'DOS_API_KEY (Lưu riêng trong User Properties)',
+          btnSaveKey: 'Lưu khóa',
+          btnClearKey: 'Xóa khóa',
+          btnReadDoc: 'Đọc đoạn bôi đen',
+          btnScanCitations: 'Quét & Xác minh',
+          btnRunPlaybook: 'Chạy Playbook (Offline)',
+          btnInsertNote: 'Chèn ghi chú Docs',
+          btnHsLookup: 'Tra cứu HS / FTA',
+          btnHsCalc: 'Tính thuế & Giá vốn (CIF)',
+          btnTthcLookup: 'Tra cứu TTHC',
+          lblClause: 'Đoạn hợp đồng / Trích dẫn pháp lý',
+          lblPbText: 'Nội dung hợp đồng cần rà soát Playbook',
+          lblHsQuery: 'Mã HS (2/4/6/8 số) hoặc từ khóa hàng hóa',
+          lblHsRegime: 'Biểu thuế / FTA',
+          lblHsCif: 'Ước tính giá vốn (CIF, tùy chọn)',
+          lblTthcQuery: 'Mã TTHC DVCQG (vd: 1.000123) hoặc từ khóa',
+          lblTthcLevel: 'Cấp thực hiện',
+          vbhnWarning: 'Cảnh báo VBHN (Văn bản hợp nhất): Chỉ là tài liệu biên tập tham khảo, KHÔNG thay thế văn bản QPPL gốc.',
+          driftAlert: 'CẢNH BÁO BIẾN ĐỘNG CĂN CỨ PHÁP LÝ (DRIFT): Cần đối chiếu văn bản gốc trước khi nộp hồ sơ.',
+          truncatedWarning: 'Cảnh báo: Văn bản vượt quá 20.000 ký tự nên đã bị cắt ngắn; kết quả CHƯA ĐẦY ĐỦ (INCOMPLETE). Hãy chia nhỏ tài liệu để rà soát phần còn lại.',
+          entitiesTruncatedWarning: 'Cảnh báo: Tài liệu có hơn 20 trích dẫn/URI cùng loại; chỉ 20 mục đầu tiên được hiển thị và xác minh.',
+          emptyInputError: 'Vui lòng bôi đen hoặc dán nội dung hợp đồng trước khi chạy.',
+          openDvcqg: 'Mở trên Cổng DVCQG chính thức',
+          legalDisclaimer: 'Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.',
+          loading: 'Đang xử lý...',
+          noFindings: 'Không phát hiện điều khoản rủi ro theo Playbook trong đoạn chọn.',
+        },
+        en: {
+          appTitle: 'DOS.AI Vietnam Law',
+          langToggle: 'VI',
+          tabCitations: 'Citations',
+          tabPlaybook: 'Playbook',
+          tabHs: 'HS / FTA',
+          tabTthc: 'TTHC',
+          lblApiKey: 'DOS_API_KEY (Stored in User Properties)',
+          btnSaveKey: 'Save Key',
+          btnClearKey: 'Clear Key',
+          btnReadDoc: 'Read Selection',
+          btnScanCitations: 'Scan & Verify',
+          btnRunPlaybook: 'Run Playbook (Offline)',
+          btnInsertNote: 'Insert Docs Note',
+          btnHsLookup: 'Lookup HS / FTA',
+          btnHsCalc: 'Calculate Duty & Landed Cost',
+          btnTthcLookup: 'Lookup TTHC',
+          lblClause: 'Contract Clause / Legal Citation',
+          lblPbText: 'Contract Text for Playbook Screening',
+          lblHsQuery: 'HS Code (2/4/6/8 digits) or Product Keyword',
+          lblHsRegime: 'Tariff Regime / FTA',
+          lblHsCif: 'Landed Cost Estimate (CIF, optional)',
+          lblTthcQuery: 'DVCQG Procedure Code (e.g. 1.000123) or Keyword',
+          lblTthcLevel: 'Administrative Level',
+          vbhnWarning: 'VBHN (Consolidated Text) Warning: Editorial reference only; does NOT replace operative primary statutes.',
+          driftAlert: 'LEGAL-BASIS DRIFT ALERT: Verify underlying primary statutes before filing.',
+          truncatedWarning: 'Warning: Input exceeded 20,000 characters and was truncated; review is INCOMPLETE. Split long documents to check remaining clauses.',
+          entitiesTruncatedWarning: 'Warning: More than 20 citations/URIs of a kind were found; only the first 20 are verified.',
+          emptyInputError: 'Please select or paste contract text before running.',
+          openDvcqg: 'Open on Official DVCQG Portal',
+          legalDisclaimer: 'Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.',
+          loading: 'Processing...',
+          noFindings: 'No playbook redline triggers matched the selected clause.',
+        },
+      };
+
+      var state = {
+        lang: 'vi',
+        lastPlaybookEval: null,
+        playbookRequestSeq: 0,
+        citationRequestSeq: 0,
+        hsRequestSeq: 0,
+        tthcRequestSeq: 0,
+        selectionTruncatedCitations: false,
+        selectionTruncatedPlaybook: false,
+      };
+
+      function clearElement(el) {
+        while (el && el.firstChild) {
+          el.removeChild(el.firstChild);
+        }
+      }
+
+      function createTextNodeEl(doc, tag, text, className) {
+        var el = doc.createElement(tag);
+        if (className) {
+          el.setAttribute('class', className);
+        }
+        el.textContent = String(text === null || text === undefined ? '' : text);
+        return el;
+      }
+
+      function createSafeDvcqgLink(doc, url, label) {
+        if (typeof url !== 'string' || url.indexOf('https://dichvucong.gov.vn/') !== 0) {
+          return null;
+        }
+        if (/[\u0000-\u001F\u007F\s]/.test(url)) {
+          return null;
+        }
+        var a = doc.createElement('a');
+        a.setAttribute('href', url);
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        a.textContent = label || url;
+        return a;
+      }
+
+      function renderPlaybookCards(doc, container, evaluation, lang) {
+        clearElement(container);
+        var t = I18N[lang === 'en' ? 'en' : 'vi'];
+        if (!evaluation || !evaluation.summary) {
+          container.appendChild(createTextNodeEl(doc, 'div', t.noFindings, 'card'));
+          return;
+        }
+
+        var summaryCard = doc.createElement('div');
+        summaryCard.setAttribute('class', 'card');
+        var risk = String(evaluation.summary.overallRisk || 'CLEAR');
+        var badgeClass =
+          risk === 'HIGH' ? 'badge badge-high' : risk === 'MEDIUM' || risk === 'INCOMPLETE' ? 'badge badge-medium' : 'badge badge-low';
+        summaryCard.appendChild(createTextNodeEl(doc, 'span', risk, badgeClass));
+        summaryCard.appendChild(
+          createTextNodeEl(
+            doc,
+            'span',
+            (evaluation.playbookName || 'Playbook') + ' (' + evaluation.summary.matchedCount + '/' + evaluation.summary.totalRulesEvaluated + ')'
+          )
+        );
+        container.appendChild(summaryCard);
+
+        if (evaluation.truncated) {
+          var truncBanner = createTextNodeEl(doc, 'div', t.truncatedWarning, 'alert alert-warn');
+          truncBanner.setAttribute('role', 'alert');
+          container.appendChild(truncBanner);
+        }
+
+        var findings = Array.isArray(evaluation.findings) ? evaluation.findings : [];
+        if (findings.length === 0) {
+          if (!evaluation.truncated) {
+            container.appendChild(createTextNodeEl(doc, 'div', t.noFindings, 'card'));
+          }
+          return;
+        }
+
+        for (var i = 0; i < findings.length; i += 1) {
+          var f = findings[i];
+          var card = doc.createElement('div');
+          card.setAttribute('class', 'card');
+          var sev = String(f.severity || 'medium').toLowerCase();
+          card.appendChild(createTextNodeEl(doc, 'span', sev.toUpperCase(), 'badge badge-' + sev));
+          card.appendChild(createTextNodeEl(doc, 'strong', f.title || ''));
+          if (f.riskSummary) {
+            card.appendChild(createTextNodeEl(doc, 'p', f.riskSummary));
+          }
+          if (f.redlineSuggestion) {
+            card.appendChild(createTextNodeEl(doc, 'div', f.redlineSuggestion, 'alert alert-warn'));
+          }
+          if (Array.isArray(f.checklist) && f.checklist.length > 0) {
+            var ul = doc.createElement('ul');
+            for (var c = 0; c < f.checklist.length; c += 1) {
+              ul.appendChild(createTextNodeEl(doc, 'li', f.checklist[c]));
+            }
+            card.appendChild(ul);
+          }
+          container.appendChild(card);
+        }
+      }
+
+      function renderTthcCards(doc, container, result, lang) {
+        clearElement(container);
+        var t = I18N[lang === 'en' ? 'en' : 'vi'];
+        if (!result || !result.ok) {
+          container.appendChild(createTextNodeEl(doc, 'div', (result && result.message) || 'Error', 'alert alert-danger'));
+          return;
+        }
+        var list = result.mode === 'detail' && result.procedure ? [result.procedure] : Array.isArray(result.items) ? result.items : [];
+        if (list.length === 0) {
+          container.appendChild(createTextNodeEl(doc, 'div', '0 results', 'card'));
+          return;
+        }
+        for (var i = 0; i < list.length; i += 1) {
+          var item = list[i];
+          var card = doc.createElement('div');
+          card.setAttribute('class', 'card');
+          card.appendChild(createTextNodeEl(doc, 'strong', (item.procedure_code ? '[' + item.procedure_code + '] ' : '') + (item.name || '')));
+          if (item.promulgating_agency_name) {
+            card.appendChild(createTextNodeEl(doc, 'div', item.promulgating_agency_name, 'muted'));
+          }
+          if (item.has_drift_alert) {
+            var alertEl = createTextNodeEl(doc, 'div', t.driftAlert, 'alert alert-danger');
+            alertEl.setAttribute('role', 'alert');
+            card.appendChild(alertEl);
+            if (Array.isArray(item.drifted_bases) && item.drifted_bases.length > 0) {
+              var driftUl = doc.createElement('ul');
+              for (var db = 0; db < item.drifted_bases.length; db += 1) {
+                var b = item.drifted_bases[db] || {};
+                var sevLabel = lang === 'en' ? String(b.drift_severity || 'review') : String(b.drift_severity_vi || b.drift_severity || 'cần rà soát');
+                var line =
+                  String(b.doc_number || '') +
+                  ' [' +
+                  sevLabel +
+                  ']' +
+                  (b.drift_message ? ': ' + String(b.drift_message) : '');
+                driftUl.appendChild(createTextNodeEl(doc, 'li', line));
+              }
+              card.appendChild(driftUl);
+            }
+          }
+          var safeLink = createSafeDvcqgLink(doc, item.source_url, t.openDvcqg);
+          if (safeLink) {
+            var p = doc.createElement('p');
+            p.appendChild(safeLink);
+            card.appendChild(p);
+          }
+          container.appendChild(card);
+        }
+      }
+
+      function renderHsResults(doc, container, res) {
+        clearElement(container);
+        if (!res || !res.ok) {
+          container.appendChild(createTextNodeEl(doc, 'div', (res && res.message) || 'Error', 'alert alert-danger'));
+          return;
+        }
+        if (res.mode === 'calculate' && res.calculation) {
+          var calc = res.calculation;
+          var calcCard = doc.createElement('div');
+          calcCard.setAttribute('class', 'card');
+          calcCard.appendChild(
+            createTextNodeEl(
+              doc,
+              'strong',
+              'HS ' + String(calc.code_formatted || calc.hs_code || '') + ' (' + String(calc.regime || 'MFN') + ')'
+            )
+          );
+          var dutyRate = calc.import_duty_rate_text || (calc.import_duty_rate_pct !== null && calc.import_duty_rate_pct !== undefined ? String(calc.import_duty_rate_pct) + '%' : 'N/A');
+          var sctRate = calc.sct_rate_pct !== null && calc.sct_rate_pct !== undefined ? String(calc.sct_rate_pct) + '%' : 'N/A';
+          var vatRate = calc.vat_rate_text || (calc.vat_rate_pct !== null && calc.vat_rate_pct !== undefined ? String(calc.vat_rate_pct) + '%' : 'N/A');
+          var ul = doc.createElement('ul');
+          ul.appendChild(createTextNodeEl(doc, 'li', 'CIF (VND): ' + String(calc.cif_value_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Import Duty (VND): ' + String(calc.import_duty_vnd) + ' (' + dutyRate + ')'));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'SCT (VND): ' + String(calc.sct_vnd) + ' (' + sctRate + ')'));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'VAT (VND): ' + String(calc.vat_vnd) + ' (' + vatRate + ')'));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Total Tax (VND): ' + String(calc.total_tax_vnd)));
+          ul.appendChild(createTextNodeEl(doc, 'li', 'Landed Cost (VND): ' + String(calc.landed_cost_vnd)));
+          calcCard.appendChild(ul);
+          if (calc.notes) {
+            calcCard.appendChild(createTextNodeEl(doc, 'div', String(calc.notes), 'muted'));
+          }
+          container.appendChild(calcCard);
+          return;
+        }
+        if (res.mode === 'detail' && res.detail) {
+          var d = res.detail;
+          var card = doc.createElement('div');
+          card.setAttribute('class', 'card');
+          card.appendChild(createTextNodeEl(doc, 'strong', (d.code_formatted || d.code) + ' — ' + (d.description_vi || '')));
+          var mfnText = d.mfn_rate_text || (d.mfn_rate_pct !== null && d.mfn_rate_pct !== undefined ? String(d.mfn_rate_pct) + '%' : 'N/A');
+          var ftaSummary = d.best_fta_regime
+            ? String(d.best_fta_regime) + ' ' + String(d.best_fta_rate_text || (d.best_fta_rate_pct !== undefined ? d.best_fta_rate_pct + '%' : ''))
+            : 'N/A';
+          card.appendChild(createTextNodeEl(doc, 'div', 'MFN: ' + mfnText + ' | Best FTA: ' + ftaSummary, 'muted'));
+          var rates = Array.isArray(d.rates) ? d.rates : [];
+          if (rates.length > 0) {
+            var rateList = doc.createElement('ul');
+            for (var r = 0; r < rates.length; r += 1) {
+              var rt = rates[r] || {};
+              var rateVal = rt.rate_text || (rt.rate_pct !== null && rt.rate_pct !== undefined ? String(rt.rate_pct) + '%' : 'N/A');
+              var coTxt = rt.co_form ? ' (C/O: ' + String(rt.co_form) + ')' : '';
+              var rangeTxt = Array.isArray(rt.valid_range) && rt.valid_range.length === 2
+                ? ' [' + (rt.valid_range[0] || '...') + ' -> ' + (rt.valid_range[1] || 'now') + ']'
+                : '';
+              rateList.appendChild(createTextNodeEl(doc, 'li', String(rt.regime || '') + ': ' + rateVal + coTxt + rangeTxt));
+            }
+            card.appendChild(rateList);
+          }
+          container.appendChild(card);
+          return;
+        }
+        var items = Array.isArray(res.items) ? res.items : [];
+        if (items.length === 0) {
+          container.appendChild(createTextNodeEl(doc, 'div', '0 results', 'card'));
+          return;
+        }
+        for (var idx = 0; idx < items.length; idx += 1) {
+          var it = items[idx] || {};
+          var c = doc.createElement('div');
+          c.setAttribute('class', 'card');
+          c.appendChild(createTextNodeEl(doc, 'strong', (it.code_formatted || it.code || '') + ' — ' + (it.description_vi || '')));
+          var itemMfn = it.mfn_rate_text || (it.mfn_rate_pct !== null && it.mfn_rate_pct !== undefined ? String(it.mfn_rate_pct) + '%' : 'N/A');
+          var itemFta = it.best_fta_regime
+            ? ' | Best FTA: ' + String(it.best_fta_regime) + ' ' + String(it.best_fta_rate_text || (it.best_fta_rate_pct !== undefined ? it.best_fta_rate_pct + '%' : ''))
+            : '';
+          c.appendChild(createTextNodeEl(doc, 'div', 'MFN: ' + itemMfn + itemFta, 'muted'));
+          container.appendChild(c);
+        }
+      }
+
+      function renderCitationResults(doc, container, scanResult, lang) {
+        clearElement(container);
+        var t = I18N[lang === 'en' ? 'en' : 'vi'];
+        if (!scanResult || !scanResult.ok) {
+          container.appendChild(createTextNodeEl(doc, 'div', (scanResult && scanResult.message) || 'Error', 'alert alert-danger'));
+          return;
+        }
+        if (scanResult.truncated) {
+          var truncBanner = createTextNodeEl(doc, 'div', t.truncatedWarning, 'alert alert-warn');
+          truncBanner.setAttribute('role', 'alert');
+          container.appendChild(truncBanner);
+        }
+        if (scanResult.entitiesTruncated) {
+          var entBanner = createTextNodeEl(doc, 'div', t.entitiesTruncatedWarning, 'alert alert-warn');
+          entBanner.setAttribute('role', 'alert');
+          container.appendChild(entBanner);
+        }
+        var citations = (scanResult.entities && scanResult.entities.citations) || [];
+        var uris = (scanResult.entities && scanResult.entities.canonicalUris) || [];
+        if (citations.length === 0 && uris.length === 0) {
+          container.appendChild(createTextNodeEl(doc, 'div', '0 citations / canonical URIs detected.', 'card'));
+          return;
+        }
+        for (var i = 0; i < citations.length; i += 1) {
+          var cit = citations[i];
+          var card = doc.createElement('div');
+          card.setAttribute('class', 'card');
+          card.appendChild(createTextNodeEl(doc, 'strong', cit.raw || cit.citedDocNumber));
+          if (cit.isVbhn) {
+            var warn = createTextNodeEl(doc, 'div', t.vbhnWarning, 'alert alert-warn');
+            warn.setAttribute('role', 'alert');
+            card.appendChild(warn);
+          }
+          var statusEl = createTextNodeEl(doc, 'div', t.loading, 'muted');
+          card.appendChild(statusEl);
+          container.appendChild(card);
+          if (typeof google !== 'undefined' && google.script && google.script.run) {
+            (function (targetCard, targetStatus, citItem) {
+              google.script.run
+                .withSuccessHandler(function (res) {
+                  if (!res || !res.ok) {
+                    targetStatus.textContent = (res && res.message) || 'Failed';
+                    return;
+                  }
+                  var cls = res.classification || { severity: 'danger', label: String(res.verdict || 'UNVERIFIED').toUpperCase() };
+                  var badgeCls =
+                    cls.severity === 'ok' ? 'badge badge-low' : cls.severity === 'warn' ? 'badge badge-medium' : 'badge badge-high';
+                  clearElement(targetStatus);
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', cls.label, badgeCls));
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', 'verdict: ' + String(res.verdict || '')));
+                  if (res.vbhn_warning && !citItem.isVbhn) {
+                    var vw = createTextNodeEl(doc, 'div', res.vbhn_warning, 'alert alert-warn');
+                    vw.setAttribute('role', 'alert');
+                    targetCard.appendChild(vw);
+                  }
+                  if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+                    targetCard.appendChild(createTextNodeEl(doc, 'div', res.warnings.join(' | '), 'alert alert-warn'));
+                  }
+                })
+                .withFailureHandler(function (err) {
+                  targetStatus.textContent = String(err && err.message ? err.message : err);
+                })
+                .verifyLegalCitation({
+                  claimText: citItem.claimText || citItem.raw,
+                  citedDocNumber: citItem.citedDocNumber,
+                  citedArticle: citItem.citedArticle,
+                  articleUnresolved: Boolean(citItem.articleUnresolved),
+                  lang: lang,
+                });
+            })(card, statusEl, cit);
+          }
+        }
+        for (var u = 0; u < uris.length; u += 1) {
+          var uri = uris[u];
+          var uriCard = doc.createElement('div');
+          uriCard.setAttribute('class', 'card');
+          uriCard.appendChild(createTextNodeEl(doc, 'strong', uri));
+          var uriStatus = createTextNodeEl(doc, 'div', t.loading, 'muted');
+          uriCard.appendChild(uriStatus);
+          container.appendChild(uriCard);
+          if (typeof google !== 'undefined' && google.script && google.script.run) {
+            (function (targetCard, targetStatus, targetUri) {
+              google.script.run
+                .withSuccessHandler(function (res) {
+                  if (!res || !res.ok) {
+                    targetStatus.textContent = (res && res.message) || 'Failed';
+                    return;
+                  }
+                  var st = String(res.effectiveness_status || res.status || 'unknown');
+                  var bClass =
+                    res.is_vbhn
+                      ? 'badge badge-medium'
+                      : st === 'effective' || st === 'valid'
+                      ? 'badge badge-low'
+                      : st === 'amended'
+                      ? 'badge badge-medium'
+                      : 'badge badge-high';
+                  clearElement(targetStatus);
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', st.toUpperCase(), bClass));
+                  targetStatus.appendChild(createTextNodeEl(doc, 'span', 'as_of: ' + String(res.as_of_date || '')));
+                  var edges = res.data && Array.isArray(res.data.modifying_edges) ? res.data.modifying_edges : [];
+                  if (edges.length > 0) {
+                    targetCard.appendChild(
+                      createTextNodeEl(doc, 'div', 'Modifying instruments: ' + String(edges.length), 'muted')
+                    );
+                  }
+                  if (res.vbhn_warning) {
+                    var vw = createTextNodeEl(doc, 'div', res.vbhn_warning, 'alert alert-warn');
+                    vw.setAttribute('role', 'alert');
+                    targetCard.appendChild(vw);
+                  }
+                  var effWarnings = res.data && Array.isArray(res.data.warnings) ? res.data.warnings : [];
+                  if (effWarnings.length > 0) {
+                    targetCard.appendChild(createTextNodeEl(doc, 'div', effWarnings.join(' | '), 'alert alert-warn'));
+                  }
+                })
+                .withFailureHandler(function (err) {
+                  targetStatus.textContent = String(err && err.message ? err.message : err);
+                })
+                .checkEffectiveness(targetUri, '', lang);
+            })(uriCard, uriStatus, uri);
+          }
+        }
+      }
+
+      function applyLanguage() {
+        var t = I18N[state.lang];
+        document.getElementById('app-title').textContent = t.appTitle;
+        document.getElementById('btn-lang').textContent = t.langToggle;
+        document.getElementById('tab-citations').textContent = t.tabCitations;
+        document.getElementById('tab-playbook').textContent = t.tabPlaybook;
+        document.getElementById('tab-hs').textContent = t.tabHs;
+        document.getElementById('tab-tthc').textContent = t.tabTthc;
+        document.getElementById('lbl-api-key').textContent = t.lblApiKey;
+        document.getElementById('btn-save-key').textContent = t.btnSaveKey;
+        document.getElementById('btn-clear-key').textContent = t.btnClearKey;
+        document.getElementById('btn-read-doc').textContent = t.btnReadDoc;
+        document.getElementById('btn-pb-read-doc').textContent = t.btnReadDoc;
+        document.getElementById('btn-scan-citations').textContent = t.btnScanCitations;
+        document.getElementById('btn-run-playbook').textContent = t.btnRunPlaybook;
+        document.getElementById('btn-insert-note').textContent = t.btnInsertNote;
+        document.getElementById('btn-hs-lookup').textContent = t.btnHsLookup;
+        document.getElementById('btn-hs-calc').textContent = t.btnHsCalc;
+        document.getElementById('btn-tthc-lookup').textContent = t.btnTthcLookup;
+        document.getElementById('lbl-clause').textContent = t.lblClause;
+        document.getElementById('lbl-pb-text').textContent = t.lblPbText;
+        document.getElementById('lbl-hs-query').textContent = t.lblHsQuery;
+        document.getElementById('lbl-hs-regime').textContent = t.lblHsRegime;
+        document.getElementById('lbl-hs-cif').textContent = t.lblHsCif;
+        document.getElementById('lbl-tthc-query').textContent = t.lblTthcQuery;
+        document.getElementById('lbl-tthc-level').textContent = t.lblTthcLevel;
+        document.getElementById('footer-disclaimer').textContent = t.legalDisclaimer;
+      }
+
+      function showPanelError(containerId, err) {
+        var el = document.getElementById(containerId);
+        if (!el) return;
+        clearElement(el);
+        var msg = err && err.message ? err.message : String(err || 'Error');
+        el.appendChild(createTextNodeEl(document, 'div', msg, 'alert alert-danger'));
+      }
+
+      function initUi() {
+        var tabButtons = document.querySelectorAll('.tab-btn');
+        for (var i = 0; i < tabButtons.length; i += 1) {
+          tabButtons[i].addEventListener('click', function (ev) {
+            var target = ev.currentTarget.getAttribute('data-tab');
+            for (var j = 0; j < tabButtons.length; j += 1) {
+              var isSel = tabButtons[j].getAttribute('data-tab') === target;
+              tabButtons[j].setAttribute('aria-selected', isSel ? 'true' : 'false');
+            }
+            var panels = document.querySelectorAll('.panel');
+            for (var p = 0; p < panels.length; p += 1) {
+              panels[p].classList.toggle('active', panels[p].id === 'panel-' + target);
+            }
+          });
+        }
+
+        document.getElementById('btn-lang').addEventListener('click', function () {
+          state.lang = state.lang === 'vi' ? 'en' : 'vi';
+          applyLanguage();
+        });
+
+        document.getElementById('btn-settings').addEventListener('click', function (ev) {
+          var box = document.getElementById('settings-box');
+          var isOpen = box.classList.toggle('open');
+          ev.currentTarget.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+
+        document.getElementById('btn-save-key').addEventListener('click', function () {
+          var keyVal = document.getElementById('input-api-key').value;
+          google.script.run
+            .withSuccessHandler(function (res) {
+              document.getElementById('key-status').textContent = (res && res.message) || '';
+              document.getElementById('input-api-key').value = '';
+            })
+            .withFailureHandler(function (err) {
+              document.getElementById('key-status').textContent = String(err && err.message ? err.message : err);
+            })
+            .saveUserApiKey(keyVal);
+        });
+
+        document.getElementById('btn-clear-key').addEventListener('click', function () {
+          google.script.run
+            .withSuccessHandler(function (res) {
+              document.getElementById('key-status').textContent = (res && res.message) || '';
+            })
+            .withFailureHandler(function (err) {
+              document.getElementById('key-status').textContent = String(err && err.message ? err.message : err);
+            })
+            .clearUserApiKey();
+        });
+
+        document.getElementById('input-clause').addEventListener('input', function (ev) {
+          if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
+            state.selectionTruncatedCitations = false;
+          }
+          state.citationRequestSeq += 1;
+        });
+        document.getElementById('input-pb-text').addEventListener('input', function (ev) {
+          if (!ev.currentTarget.value || !ev.currentTarget.value.trim()) {
+            state.selectionTruncatedPlaybook = false;
+          }
+          state.playbookRequestSeq += 1;
+          state.lastPlaybookEval = null;
+          document.getElementById('btn-insert-note').disabled = true;
+        });
+
+        function readSelectionInto(textareaId, resultsId, truncKey) {
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (res && res.ok) {
+                document.getElementById(textareaId).value = res.text;
+                state[truncKey] = res.truncated === true;
+                var c = document.getElementById(resultsId);
+                clearElement(c);
+                if (resultsId === 'results-playbook') {
+                  state.playbookRequestSeq += 1;
+                  state.lastPlaybookEval = null;
+                  document.getElementById('btn-insert-note').disabled = true;
+                } else if (resultsId === 'results-citations') {
+                  state.citationRequestSeq += 1;
+                }
+                if (res.truncated) {
+                  c.appendChild(createTextNodeEl(document, 'div', I18N[state.lang].truncatedWarning, 'alert alert-warn'));
+                }
+              } else {
+                showPanelError(resultsId, (res && res.message) || 'No selection found.');
+              }
+            })
+            .withFailureHandler(function (err) {
+              showPanelError(resultsId, err);
+            })
+            .getSelectedDocumentText();
+        }
+
+        document.getElementById('btn-read-doc').addEventListener('click', function () {
+          readSelectionInto('input-clause', 'results-citations', 'selectionTruncatedCitations');
+        });
+        document.getElementById('btn-pb-read-doc').addEventListener('click', function () {
+          readSelectionInto('input-pb-text', 'results-playbook', 'selectionTruncatedPlaybook');
+        });
+
+        document.getElementById('btn-scan-citations').addEventListener('click', function () {
+          var text = document.getElementById('input-clause').value;
+          var reqSeq = ++state.citationRequestSeq;
+          var textSnapshot = text;
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (reqSeq !== state.citationRequestSeq || document.getElementById('input-clause').value !== textSnapshot) {
+                return;
+              }
+              renderCitationResults(document, document.getElementById('results-citations'), res, state.lang);
+            })
+            .withFailureHandler(function (err) {
+              if (reqSeq !== state.citationRequestSeq) {
+                return;
+              }
+              showPanelError('results-citations', err);
+            })
+            .scanSelectedContract(text, {
+              lang: state.lang,
+              inputTruncated: state.selectionTruncatedCitations,
+            });
+        });
+
+        document.getElementById('btn-run-playbook').addEventListener('click', function () {
+          var text = document.getElementById('input-pb-text').value;
+          var reqSeq = ++state.playbookRequestSeq;
+          var textSnapshot = text;
+          state.lastPlaybookEval = null;
+          document.getElementById('btn-insert-note').disabled = true;
+          if (!text || !text.trim()) {
+            showPanelError('results-playbook', I18N[state.lang].emptyInputError);
+            return;
+          }
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (reqSeq !== state.playbookRequestSeq || document.getElementById('input-pb-text').value !== textSnapshot) {
+                return;
+              }
+              if (!res || res.ok === false) {
+                showPanelError('results-playbook', (res && res.message) || 'Error');
+                return;
+              }
+              state.lastPlaybookEval = res;
+              document.getElementById('btn-insert-note').disabled = false;
+              renderPlaybookCards(document, document.getElementById('results-playbook'), res, state.lang);
+            })
+            .withFailureHandler(function (err) {
+              if (reqSeq !== state.playbookRequestSeq) {
+                return;
+              }
+              state.lastPlaybookEval = null;
+              document.getElementById('btn-insert-note').disabled = true;
+              showPanelError('results-playbook', err);
+            })
+            .runPlaybookAudit(text, {
+              lang: state.lang,
+              inputTruncated: state.selectionTruncatedPlaybook,
+            });
+        });
+
+        document.getElementById('btn-insert-note').addEventListener('click', function () {
+          if (!state.lastPlaybookEval) return;
+          google.script.run
+            .withSuccessHandler(function (noteText) {
+              google.script.run
+                .withSuccessHandler(function (res) {
+                  var container = document.getElementById('results-playbook');
+                  var cls = res && res.ok ? 'alert alert-ok' : 'alert alert-danger';
+                  container.appendChild(createTextNodeEl(document, 'div', (res && res.message) || '', cls));
+                })
+                .withFailureHandler(function (err) {
+                  showPanelError('results-playbook', err);
+                })
+                .insertReviewNoteIntoDoc(noteText, state.lang);
+            })
+            .withFailureHandler(function (err) {
+              showPanelError('results-playbook', err);
+            })
+            .formatPlaybookReviewNote(state.lastPlaybookEval, state.lang);
+        });
+
+        document.getElementById('btn-hs-lookup').addEventListener('click', function () {
+          var q = document.getElementById('input-hs-query').value.trim();
+          var regime = document.getElementById('select-hs-regime').value;
+          var reqSeq = ++state.hsRequestSeq;
+          var isCode = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/.test(q);
+          var req = isCode
+            ? { mode: 'detail', hsCode: q, regime: regime, lang: state.lang }
+            : { mode: 'search', query: q, regime: regime, lang: state.lang };
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (reqSeq !== state.hsRequestSeq) return;
+              renderHsResults(document, document.getElementById('results-hs'), res);
+            })
+            .withFailureHandler(function (err) {
+              if (reqSeq !== state.hsRequestSeq) return;
+              showPanelError('results-hs', err);
+            })
+            .lookupHsTariff(req);
+        });
+
+        document.getElementById('btn-hs-calc').addEventListener('click', function () {
+          var q = document.getElementById('input-hs-query').value.trim();
+          var regime = document.getElementById('select-hs-regime').value;
+          var cif = document.getElementById('input-hs-cif').value;
+          var currency = document.getElementById('select-hs-currency').value;
+          var fx = document.getElementById('input-hs-fx').value;
+          var reqSeq = ++state.hsRequestSeq;
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (reqSeq !== state.hsRequestSeq) return;
+              renderHsResults(document, document.getElementById('results-hs'), res);
+            })
+            .withFailureHandler(function (err) {
+              if (reqSeq !== state.hsRequestSeq) return;
+              showPanelError('results-hs', err);
+            })
+            .lookupHsTariff({
+              mode: 'calculate',
+              hsCode: q,
+              regime: regime,
+              cifValue: cif ? Number(cif) : 0,
+              currency: currency,
+              exchangeRateVnd: fx ? Number(fx) : undefined,
+              lang: state.lang,
+            });
+        });
+
+        document.getElementById('btn-tthc-lookup').addEventListener('click', function () {
+          var q = document.getElementById('input-tthc-query').value.trim();
+          var level = document.getElementById('select-tthc-level').value;
+          var reqSeq = ++state.tthcRequestSeq;
+          var isCode = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,8})*$/.test(q);
+          var req = isCode
+            ? { mode: 'detail', codeOrSlug: q, lang: state.lang }
+            : { mode: 'search', query: q, level: level, lang: state.lang };
+          google.script.run
+            .withSuccessHandler(function (res) {
+              if (reqSeq !== state.tthcRequestSeq) return;
+              renderTthcCards(document, document.getElementById('results-tthc'), res, state.lang);
+            })
+            .withFailureHandler(function (err) {
+              if (reqSeq !== state.tthcRequestSeq) return;
+              showPanelError('results-tthc', err);
+            })
+            .lookupTthcProcedures(req);
+        });
+
+        applyLanguage();
+      }
+
+      if (typeof window !== 'undefined') {
+        window.__DOS_DOCS_SIDEBAR__ = {
+          I18N: I18N,
+          state: state,
+          initUi: initUi,
+          createSafeDvcqgLink: createSafeDvcqgLink,
+          renderPlaybookCards: renderPlaybookCards,
+          renderHsResults: renderHsResults,
+          renderTthcCards: renderTthcCards,
+          renderCitationResults: renderCitationResults,
+        };
+      }
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('DOMContentLoaded', initUi);
+      }
+    })();
+  </script>
+</body>
+</html>
