@@ -1,0 +1,34 @@
+{
+  "name": "dos-law-jira-linear-legal-sync",
+  "version": "0.44.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM starter that verifies signed DOS Legal Watch HMAC-SHA256 webhooks and idempotently upserts compliance tickets with statutory deadlines in Jira Cloud (REST API v3 ADF) and Linear (GraphQL).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "bin": {
+    "jira-linear-legal-sync": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs --serve",
+    "dry-run:offline": "node src/cli.mjs --offline --dry-run",
+    "dry-run:jira": "node src/cli.mjs --offline --dry-run --provider jira",
+    "dry-run:linear": "node src/cli.mjs --offline --dry-run --provider linear",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "jira-cloud",
+    "linear",
+    "webhook",
+    "hmac-sha256",
+    "legal-watch",
+    "compliance",
+    "dos-ai"
+  ]
+}

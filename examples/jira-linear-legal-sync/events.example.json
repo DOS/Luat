@@ -1,0 +1,76 @@
+[
+  {
+    "event_type": "legal.document.repealed",
+    "delivery_id": "01950000-0000-7000-8000-000000000578",
+    "occurred_at": "2025-07-01T00:05:00+07:00",
+    "doc_uri": "vn/nd/2021/01-nd-cp",
+    "doc_number": "01/2021/NĐ-CP",
+    "domains": ["enterprise", "tthc"],
+    "effective_from": "2025-07-01",
+    "preliminary": false,
+    "summary": "Decree 01/2021/NĐ-CP on enterprise registration expired and was superseded by Decree 168/2025/NĐ-CP effective 2025-07-01; review linked DVCQG TTHC procedures (1.001193, 1.004602, 2.002043) and update corporate secretarial templates."
+  },
+  {
+    "event_type": "legal.document.amended",
+    "delivery_id": "01950000-0000-7000-8000-000000000579",
+    "occurred_at": "2025-06-01T08:00:00+07:00",
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "node_uri": "vn/nd/2020/123-nd-cp/art-10",
+    "doc_number": "123/2020/NĐ-CP",
+    "domains": ["tax", "e-invoices"],
+    "effective_from": "2025-06-01",
+    "preliminary": false,
+    "summary": "Article 10 of Decree 123/2020/NĐ-CP amended by Decree 70/2025/NĐ-CP effective 2025-06-01 (operative amending act; separate from reference-only VBHN text)."
+  },
+  {
+    "event_type": "legal.obligation.impacted",
+    "delivery_id": "01950000-0000-7000-8000-000000000580",
+    "occurred_at": "2025-07-01T01:00:00+07:00",
+    "doc_uri": "vn/nd/2025/168-nd-cp",
+    "doc_number": "168/2025/NĐ-CP",
+    "domains": ["enterprise", "compliance"],
+    "effective_from": "2025-07-01",
+    "affected_entity_profiles": ["enterprise", "sme", "hkd"],
+    "gold_verified": true
+  },
+  {
+    "event_type": "business.risk.detected",
+    "delivery_id": "01950000-0000-7000-8000-000000000581",
+    "occurred_at": "2026-07-01T09:30:00+07:00",
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "doc_number": "123/2020/NĐ-CP",
+    "domains": ["tax", "e-invoices", "vendor-risk"],
+    "tax_code": "0312345678",
+    "tax_status_code": "06",
+    "effective_from": "2026-07-01",
+    "summary": "High-risk invoice taxpayer alert confirmed via exact MST match; hold pending VAT deduction review.",
+    "provenance": {
+      "record_id": "01950000-0000-7000-8000-000000009001",
+      "notice_type": "tax_high_risk_invoice",
+      "source_name": "General Department of Taxation Public Notice",
+      "notice_number": "TB-2026-0412/CT-TTKT",
+      "issuing_authority": "HCMC Tax Department",
+      "notice_date": "2026-06-30",
+      "effective_from": "2026-07-01",
+      "effective_to": null,
+      "status_summary_verbatim": "NNT thuộc diện rủi ro cao về hóa đơn điện tử",
+      "amount_vnd": null,
+      "source_url": "https://dichvucong.gov.vn/p/home/dvc-tra-cuu-ho-so.html",
+      "synced_at": "2026-07-01T02:25:00Z",
+      "match_confidence": "exact_mst",
+      "is_active": true
+    }
+  },
+  {
+    "event_type": "business.status.changed",
+    "delivery_id": "01950000-0000-7000-8000-000000000582",
+    "occurred_at": "2026-07-01T10:15:00+07:00",
+    "domains": ["tax", "vendor-risk"],
+    "tax_code": "0109876543",
+    "tax_status_code": "03",
+    "previous_tax_status_code": "00",
+    "effective_from": "2026-07-01",
+    "summary": "Counterparty taxpayer status changed from 00 (active) to 03 (ceased operations and closed tax code).",
+    "provenance": null
+  }
+]
