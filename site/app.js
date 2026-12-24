@@ -465,6 +465,7 @@
       playbookCitationsEmpty: "Chưa phát hiện số hiệu văn bản pháp luật Việt Nam hoặc Canonical ELI/AKN URI trong điều khoản.",
       playbookCitationsFound: (count) => `Phát hiện ${count} trích dẫn pháp lý / ELI/AKN URI`,
       playbookCitationSupersededBadge: "ĐÃ HẾT HIỆU LỰC / BỊ THAY THẾ",
+      playbookCitationNotYetEffectiveBadge: "CHƯA CÓ HIỆU LỰC TẠI NGÀY ĐỐI CHIẾU",
       playbookCitationInvalidUriBadge: "URI ELI/AKN không hợp lệ",
       playbookCitationValidUriBadge: "ELI/AKN hợp lệ",
       playbookCitationNormalizedUri: "Canonical URI",
@@ -1033,6 +1034,7 @@
       playbookCitationsEmpty: "No Vietnamese statutory doc numbers or Canonical ELI/AKN URIs detected in the clause text.",
       playbookCitationsFound: (count) => `Detected ${count} statutory citation${count === 1 ? "" : "s"} / ELI/AKN URI${count === 1 ? "" : "s"}`,
       playbookCitationSupersededBadge: "SUPERSEDED / REPEALED",
+      playbookCitationNotYetEffectiveBadge: "NOT YET EFFECTIVE ON AS_OF_DATE",
       playbookCitationInvalidUriBadge: "Invalid ELI/AKN URI",
       playbookCitationValidUriBadge: "Valid ELI/AKN",
       playbookCitationNormalizedUri: "Canonical URI",
@@ -3587,8 +3589,8 @@
     "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
     "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
     "54/2010/QH12": { uri: "vn/luat/2010/54-2010-qh12", vi: "Luật Trọng tài thương mại 2010", en: "Law on Commercial Arbitration 2010" },
-    "91/2025/QH15": { uri: "vn/luat/2025/91-2025-qh15", vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026)", en: "Personal Data Protection Law 2025 (effective 2026-01-01)" },
-    "356/2025/NĐ-CP": { uri: "vn/nd/2025/356-nd-cp", vi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật BVDLCN (hiệu lực 01/01/2026)", en: "Decree 356/2025/ND-CP guiding PDPA (effective 2026-01-01)" },
+    "91/2025/QH15": { uri: "vn/luat/2025/91-2025-qh15", effectiveFrom: "2026-01-01", vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026)", en: "Personal Data Protection Law 2025 (effective 2026-01-01)" },
+    "356/2025/NĐ-CP": { uri: "vn/nd/2025/356-nd-cp", effectiveFrom: "2026-01-01", vi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật BVDLCN (hiệu lực 01/01/2026)", en: "Decree 356/2025/ND-CP guiding PDPA (effective 2026-01-01)" },
     "13/2023/NĐ-CP": {
       uri: "vn/nd/2023/13-nd-cp",
       vi: "Nghị định 13/2023/NĐ-CP — Đã bị thay thế bởi Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP từ 01/01/2026",
@@ -3795,7 +3797,7 @@
       },
       match: {
         any_phrases: ["net of all taxes", "net of tax", "net of taxes", "net-of-tax", "free and clear of any withholding", "gross up", "gross-up", "exclusive of withholding tax", "không khấu trừ bất kỳ khoản thuế nào", "bên mua chịu toàn bộ thuế nhà thầu", "chưa bao gồm thuế nhà thầu"],
-        unless_any_phrases: ["inclusive of foreign contractor tax", "withhold and remit vietnam fct", "đã bao gồm thuế nhà thầu", "khấu trừ thuế nhà thầu theo quy định"],
+        unless_any_phrases: ["inclusive of foreign contractor tax", "withhold and remit vietnam fct", "no obligation to gross up", "shall not gross up", "not be required to gross up", "no gross-up", "đã bao gồm thuế nhà thầu", "khấu trừ thuế nhà thầu theo quy định"],
       },
       risk_summary: {
         vi: "Điều khoản net-of-tax / gross-up buộc doanh nghiệp Việt Nam tự tính quy đổi và gánh toàn bộ Thuế nhà thầu nước ngoài (GTGT + TNDN theo Thông tư 103/2014/TT-BTC), tăng chi phí thực tế ~5% đến >11%.",
@@ -4036,6 +4038,7 @@
       seen.add(mapped.uri);
       const uriCheck = parseAndValidateCanonicalUri(mapped.uri);
       const superseded = Boolean(mapped.supersededFrom && asOfDate && asOfDate >= mapped.supersededFrom);
+      const notYetEffective = Boolean(mapped.effectiveFrom && asOfDate && asOfDate < mapped.effectiveFrom);
       results.push({
         source: "clause_text",
         docNumber: mapped.docNumber,
@@ -4043,6 +4046,7 @@
         canonicalUri: mapped.uri,
         uriValid: Boolean(uriCheck.valid),
         superseded,
+        notYetEffective,
         replacedBy: mapped.replacedBy || null,
         noteVi: mapped.vi || "",
         noteEn: mapped.en || "",
@@ -4058,6 +4062,7 @@
       const docUri = uriCheck.valid ? uriCheck.parsed?.docUri || null : null;
       const known = docUri ? KNOWN_STATUTE_BY_URI[docUri] : null;
       const superseded = Boolean(known?.supersededFrom && asOfDate && asOfDate >= known.supersededFrom);
+      const notYetEffective = Boolean(known?.effectiveFrom && asOfDate && asOfDate < known.effectiveFrom);
       results.push({
         source: "eli_uri",
         docNumber: known ? known.docNumber : uri,
@@ -4065,6 +4070,7 @@
         canonicalUri: uri,
         uriValid: Boolean(uriCheck.valid),
         superseded,
+        notYetEffective,
         replacedBy: known?.replacedBy || null,
         noteVi: known?.vi || "",
         noteEn: known?.en || "",
@@ -4074,7 +4080,11 @@
     return results;
   }
 
-  const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|uptime|availability|sla|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|cam\s+kết)(?![\p{L}\p{N}])/iu;
+  const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|refund|reimburse|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|hoàn\s+trả|hoàn\s+lại)(?![\p{L}\p{N}])|(?:uptime|sla|availability)\s*(?:of|là|đạt)?\s*\d/iu;
+  const BREACH_CONTEXT_RE = /(?:^|[^\p{L}\p{N}])(?:breach|failure|default|vi\s+phạm)(?![\p{L}\p{N}])/iu;
+  const BACKWARD_PENALTY_CONTINUATION_RE = /^\s*(?:as\s+a\s+penalty|as\s+penalties|as\s+liquidated\s+damages|như\s+một\s+khoản\s+phạt|làm\s+tiền\s+phạt)/iu;
+  const NEGATION_SCOPE_RE = /(?:^|[^\p{L}\p{N}])(?:not|never|no|neither|without|exclud(?:e|es|ing)|không|loại\s+trừ)(?![\p{L}\p{N}])/iu;
+  const UNLIMITED_CORE_RE = /(?:unlimited|uncapped|no\s+cap|không\s+giới\s+hạn)/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
@@ -4104,21 +4114,29 @@
       for (const sub of subClauses) {
         const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
         const subPctMatches = [...sub.matchAll(pctRe)];
-        const subHasNonPenaltyRate = !subHasContext && subPctMatches.length > 0 && NON_PENALTY_RATE_RE.test(sub);
+        const subIsBreach = BREACH_CONTEXT_RE.test(sub);
+        const subHasNonPenaltyRate = !subHasContext && !subIsBreach && subPctMatches.length > 0 && NON_PENALTY_RATE_RE.test(sub);
         if (subHasNonPenaltyRate) {
           carryContext = false;
         }
         const activeContext = subHasContext || carryContext;
         if (activeContext) {
           recordMatches(subPctMatches);
-          if (subHasContext && subPctMatches.length === 0 && prevSub && !prevSub.nonPenalty && prevSub.matches.length > 0) {
+          if (
+            subHasContext &&
+            subPctMatches.length === 0 &&
+            BACKWARD_PENALTY_CONTINUATION_RE.test(sub) &&
+            prevSub &&
+            !prevSub.nonPenalty &&
+            prevSub.matches.length > 0
+          ) {
             recordMatches(prevSub.matches);
           }
           if (subHasContext) {
             carryContext = true;
           }
         }
-        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || NON_PENALTY_RATE_RE.test(sub) };
+        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || (!subIsBreach && NON_PENALTY_RATE_RE.test(sub)) };
       }
     }
     return out;
@@ -4148,7 +4166,11 @@
           const sentSuppressed =
             Array.isArray(m.unless_any_phrases) &&
             m.unless_any_phrases.some((p) => sent.includes(p.toLowerCase()));
-          return !sentSuppressed;
+          if (sentSuppressed) return false;
+          if (!UNLIMITED_CORE_RE.test(sent) && NEGATION_SCOPE_RE.test(sent)) {
+            return false;
+          }
+          return true;
         });
         if (triggeredInAnySentence) {
           findings.push(rule);
@@ -4314,6 +4336,7 @@
           canonicalUri: ref.canonical_uri,
           uriValid: Boolean(uriCheck.valid),
           superseded: Boolean(mapped?.supersededFrom && activeAsOf >= mapped.supersededFrom),
+          notYetEffective: Boolean(mapped?.effectiveFrom && activeAsOf < mapped.effectiveFrom),
           replacedBy: mapped?.replacedBy || null,
           noteVi: mapped?.vi || "",
           noteEn: mapped?.en || "",
@@ -4329,8 +4352,9 @@
     }
 
     const hasSuperseded = combinedCitations.some((c) => c.superseded);
+    const hasNotYetEffective = combinedCitations.some((c) => c.notYetEffective);
     const hasInvalidUri = combinedCitations.some((c) => !c.uriValid);
-    const hasCitationIssue = hasSuperseded || hasInvalidUri;
+    const hasCitationIssue = hasSuperseded || hasNotYetEffective || hasInvalidUri;
     citationsOutEl.append(
       el(
         "div",
@@ -4352,6 +4376,8 @@
         statusBadge = el("span", { className: "badge badge-sev-high" }, t("playbookCitationInvalidUriBadge"));
       } else if (cit.superseded) {
         statusBadge = el("span", { className: "badge badge-sev-high" }, t("playbookCitationSupersededBadge"));
+      } else if (cit.notYetEffective) {
+        statusBadge = el("span", { className: "badge badge-sev-medium" }, t("playbookCitationNotYetEffectiveBadge"));
       } else {
         statusBadge = el("span", { className: "badge badge-free" }, t("playbookCitationValidUriBadge"));
       }

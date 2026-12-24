@@ -1613,6 +1613,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Phạt vi phạm không quá 8% giá trị nghĩa vụ và bồi thường 100% thiệt hại thực tế.",
         "Penalty shall not exceed 8%, and the breaching party shall compensate 100% of actual damages.",
         "Phạt vi phạm 8% giá trị nghĩa vụ, cam kết uptime 99,9%.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và hoàn trả 100% số tiền đã nhận.",
+        "Bên A thanh toán 50% giá trị hợp đồng khi ký, nếu chậm thanh toán sẽ bị phạt vi phạm theo Điều 9.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
         assert.equal(
@@ -1630,6 +1632,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Phạt vi phạm, chưa bao gồm thuế GTGT, là 12% giá trị hợp đồng.",
         "Bên vi phạm chịu phạt vi phạm và phải thanh toán 15% giá trị hợp đồng.",
         "The breaching party shall pay 15% of the contract value, as a penalty.",
+        "Phạt vi phạm 5% giá trị hợp đồng nếu chậm giao hàng, 15% nếu vi phạm cam kết bảo mật.",
+        "The penalty is 5% for late delivery, and 15% for breach of the uptime commitment.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1663,8 +1667,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       );
       for (const protectiveClause of [
         "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
+        "Không Bên nào phải chịu trách nhiệm đối với thiệt hại gián tiếp.",
         "Nhà cung cấp không chịu trách nhiệm đối với thiệt hại gián tiếp.",
         "Provider shall not be liable for all indirect and consequential damages.",
+        "Neither party shall be liable for all indirect and consequential damages.",
+        "In no event shall Provider be liable for all indirect and consequential damages.",
         "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });
@@ -1674,6 +1681,15 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Protective indirect-damage exclusion must not trigger unlimited liability: ${protectiveClause}`
         );
       }
+      const noGrossUp = portal.evaluateContractPlaybook(
+        "The Vietnamese payer shall have no obligation to gross up any payment.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        noGrossUp.findings.some((f) => f.id === "fct-gross-up-net-of-tax"),
+        false,
+        "Negated gross-up clause must not trigger FCT gross-up risk flag"
+      );
 
       // Verify hard line wraps (PDF/Word copy-paste) still match phrases and bound percentages
       const wrappedPenalty = portal.evaluateContractPlaybook(
@@ -1740,6 +1756,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const pdpaCits2024 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2024-06-01");
       const decree13Pre2026 = pdpaCits2024.find((c) => c.docNumber === "13/2023/NĐ-CP");
       assert.equal(decree13Pre2026.superseded, false, "Decree 13/2023/NĐ-CP was not yet superseded in 2024");
+
+      const pdpaFuture2025 = portal.extractContractCitations("Law 91/2025/QH15 and Decree 356/2025/NĐ-CP", "2025-06-01");
+      assert.equal(pdpaFuture2025.find((c) => c.docNumber === "91/2025/QH15")?.notYetEffective, true);
+      assert.equal(pdpaFuture2025.find((c) => c.docNumber === "356/2025/NĐ-CP")?.notYetEffective, true);
 
       // Verify invalid ELI URI is marked invalid and not used as primaryCit
       const clauseInput = document.getElementById("playbook-clause-input");
