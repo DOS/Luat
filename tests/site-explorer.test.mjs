@@ -2837,6 +2837,37 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       // Restore valid preset & verify mandatory EN/VI non-legal / non-tax / non-customs-broker advice disclaimers
       document.querySelector('.hs-fta-calc-preset-btn[data-hs-calc-preset="09012110"]').click();
+      // Tied Best-FTA tip must NOT suggest another 0% FTA when EVFTA already achieves maximum savings
+      assert.equal(breakdownOut.textContent.includes("VN_EAEU"), false);
+
+      // Regression checks: domestic regimes (EXPORT/VAT/SCT) show non-contradictory table rows & respect manual overrides;
+      // overriding positive-SCT preset (8703.23.51) to 0% still emits explicit sct_rate_pct: 0 across all snippets
+      const domesticEval = portal.evaluateHsFtaCalculator({
+        hsCode: "8703.23.51",
+        regime: "VAT",
+        cifValue: "30000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "1",
+        asOf: "2026-12-24",
+        importRatePct: "15",
+        sctRatePct: "0",
+        vatRatePct: "10",
+      });
+      assert.equal(domesticEval.valid, true);
+      assert.equal(domesticEval.importRatePct, 15);
+      assert.equal(domesticEval.importDutyVnd, Math.round((765000000 * 15) / 100));
+      const vatRow = domesticEval.comparisonRows.find((r) => r.regime === "VAT");
+      assert.equal(vatRow.ratePct, 10);
+      assert.equal(vatRow.importDutyVnd, null);
+      assert.equal(vatRow.totalTaxVnd, null);
+      const zeroSctSnippets = portal.buildHsFtaCalculatorSnippets(domesticEval, { env: "prod" });
+      assert.ok(zeroSctSnippets.snippets.curl.includes('"sct_rate_pct":0'));
+      assert.ok(zeroSctSnippets.snippets.cli.includes("--sct '0'"));
+      assert.ok(zeroSctSnippets.snippets.typescript.includes("sct_rate_pct: 0"));
+      assert.ok(zeroSctSnippets.snippets.python.includes("sct_rate_pct=0"));
+      assert.ok(zeroSctSnippets.snippets.go.includes("SCTRatePct: &sctRate"));
+
       const disclaimerEl = document.getElementById("hs-fta-calc-disclaimer");
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
@@ -2849,6 +2880,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(disclaimerEl.textContent.includes("not customs brokerage advice"));
       assert.ok(disclaimerEl.textContent.includes("customs.gov.vn"));
       assert.ok(breakdownOut.textContent.includes("Deterministic Customs Duty & Landed Cost"));
+      assert.ok(breakdownOut.textContent.includes("(500 kg)"));
       assert.ok(comparisonOut.textContent.includes("Savings vs MFN"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });

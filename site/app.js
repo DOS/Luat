@@ -1800,7 +1800,10 @@
       hsCalcPgRowVat: "Value-Added Tax (VAT)",
       hsCalcPgRowTotalTax: "Total Taxes (Import Duty + SCT + VAT)",
       hsCalcPgRowLandedCost: "Total Landed Cost (CIF + Total Taxes)",
-      hsCalcPgRowPerUnit: (qty, unit) => `Estimated Landed Cost / 1 ${unit} (${qty.toLocaleString("en-US")} ${unit}s)`,
+      hsCalcPgRowPerUnit: (qty, unit) => {
+        const unitPlural = qty === 1 || unit === "kg" ? unit : `${unit}s`;
+        return `Estimated Landed Cost / 1 ${unit} (${qty.toLocaleString("en-US")} ${unitPlural})`;
+      },
       hsCalcPgRowMfnTotal: "MFN Baseline Total Tax (for comparison)",
       hsCalcPgTableCaption: (formatted, count) =>
         `Illustrative tariff comparison for HS ${formatted} (${count} regimes shown)`,
@@ -8745,7 +8748,9 @@
 
     const preset = hsRes.valid ? HS_FTA_CALCULATOR_PRESETS[hsRes.normalized] || null : null;
     const defaultImportRate = preset
-      ? (preset.rates[regime] ?? preset.rates.MFN ?? 0)
+      ? HS_FTA_REGIME_META[regime]?.category === "domestic"
+        ? (preset.rates.MFN ?? 0)
+        : (preset.rates[regime] ?? preset.rates.MFN ?? 0)
       : 0;
     const defaultSctRate = preset ? preset.sctRatePct : 0;
     const defaultVatRate = preset ? preset.vatRatePct : 10;
@@ -8806,10 +8811,10 @@
         : Math.round(cifCheck.value);
 
     const selectedMeta = HS_FTA_REGIME_META[regime];
-    const effectiveImportRate = selectedMeta.category === "domestic" ? (preset ? preset.rates.MFN : importRateCheck.value) : importRateCheck.value;
+    const effectiveImportRate = importRateCheck.value;
     const selectedAmounts = computeLandedTaxAmounts(
       cifVnd,
-      selectedMeta.category === "domestic" ? effectiveImportRate : importRateCheck.value,
+      effectiveImportRate,
       sctRateCheck.value,
       vatRateCheck.value
     );
@@ -8843,6 +8848,32 @@
     const comparisonRows = HS_TARIFF_REGIMES.map((code) => {
       const meta = HS_FTA_REGIME_META[code];
       const isDomestic = meta.category === "domestic";
+      if (isDomestic) {
+        const scheduleRate = preset
+          ? (preset.rates[code] ?? 0)
+          : code === "VAT"
+            ? vatRateCheck.value
+            : code === "SCT"
+              ? sctRateCheck.value
+              : 0;
+        return {
+          regime: code,
+          category: meta.category,
+          coForm: meta.coForm,
+          partnerVi: meta.partnerVi,
+          partnerEn: meta.partnerEn,
+          sourceDocUri: meta.sourceDocUri,
+          ratePct: scheduleRate,
+          importDutyVnd: null,
+          sctVnd: null,
+          vatVnd: null,
+          totalTaxVnd: null,
+          landedCostVnd: null,
+          savingsVsMfnVnd: null,
+          isSelected: code === regime,
+          isBestFta: false,
+        };
+      }
       const baseRate =
         code === regime
           ? importRateCheck.value
@@ -8851,9 +8882,8 @@
             : code === "NORMAL"
               ? Math.min(150, Math.round(mfnRatePct * 1.5 * 10) / 10)
               : mfnRatePct;
-      const calcRate = isDomestic ? mfnRatePct : baseRate;
-      const amounts = computeLandedTaxAmounts(cifVnd, calcRate, sctRateCheck.value, vatRateCheck.value);
-      const rowSavings = isDomestic ? 0 : mfnAmounts.totalTaxVnd - amounts.totalTaxVnd;
+      const amounts = computeLandedTaxAmounts(cifVnd, baseRate, sctRateCheck.value, vatRateCheck.value);
+      const rowSavings = mfnAmounts.totalTaxVnd - amounts.totalTaxVnd;
       if (meta.category === "fta" && amounts.totalTaxVnd < bestFtaTotalTaxVnd) {
         bestFtaTotalTaxVnd = amounts.totalTaxVnd;
         bestFtaRegime = code;
@@ -8907,8 +8937,9 @@
       exchangeRateVnd: fxCheck.value,
       cifVnd,
       quantity: qtyCheck.value,
-      importRatePct: selectedMeta.category === "domestic" ? effectiveImportRate : importRateCheck.value,
+      importRatePct: effectiveImportRate,
       sctRatePct: sctRateCheck.value,
+      presetDefaultSctRatePct: defaultSctRate,
       vatRatePct: vatRateCheck.value,
       importDutyVnd: selectedAmounts.importDutyVnd,
       sctBaseVnd: selectedAmounts.sctBaseVnd,
@@ -8947,6 +8978,10 @@
     const calcEndpoint = `${baseUrl}/hs-codes/calculate`;
     const detailEndpoint = `${baseUrl}/hs-codes/${calcResult.hsCode}?regime=${calcResult.regime}&as_of=${calcResult.asOf}`;
 
+    const emitSctRate =
+      calcResult.sctRatePct > 0 ||
+      (calcResult.presetMatched && (calcResult.presetDefaultSctRatePct ?? 0) > 0);
+
     const payload = {
       hs_code: calcResult.hsCode,
       cif_value: calcResult.cifValue,
@@ -8954,7 +8989,7 @@
       ...(calcResult.currency === "USD" ? { exchange_rate_vnd: calcResult.exchangeRateVnd } : {}),
       regime: calcResult.regime,
       as_of: calcResult.asOf,
-      ...(calcResult.sctRatePct > 0 ? { sct_rate_pct: calcResult.sctRatePct } : {}),
+      ...(emitSctRate ? { sct_rate_pct: calcResult.sctRatePct } : {}),
       vat_rate_pct: calcResult.vatRatePct,
     };
 
@@ -8983,7 +9018,7 @@
       cliLines.push(`  --exchange-rate ${q(calcResult.exchangeRateVnd)} \\`);
     }
     cliLines.push(`  --regime ${q(calcResult.regime)} \\`);
-    if (calcResult.sctRatePct > 0) {
+    if (emitSctRate) {
       cliLines.push(`  --sct ${q(calcResult.sctRatePct)} \\`);
     }
     cliLines.push(
@@ -9015,7 +9050,7 @@
       `  regime: ${JSON.stringify(calcResult.regime)},`,
       `  as_of: ${JSON.stringify(calcResult.asOf)},`
     );
-    if (calcResult.sctRatePct > 0) {
+    if (emitSctRate) {
       tsLines.push(`  sct_rate_pct: ${calcResult.sctRatePct},`);
     }
     tsLines.push(
@@ -9047,7 +9082,7 @@
       `    regime=${JSON.stringify(calcResult.regime)},`,
       `    as_of=${JSON.stringify(calcResult.asOf)},`
     );
-    if (calcResult.sctRatePct > 0) {
+    if (emitSctRate) {
       pyLines.push(`    sct_rate_pct=${calcResult.sctRatePct},`);
     }
     pyLines.push(
@@ -9077,7 +9112,7 @@
     if (calcResult.currency === "USD") {
       goLines.push(`\texRate := float64(${calcResult.exchangeRateVnd})`);
     }
-    if (calcResult.sctRatePct > 0) {
+    if (emitSctRate) {
       goLines.push(`\tsctRate := float64(${calcResult.sctRatePct})`);
     }
     goLines.push(
@@ -9094,7 +9129,7 @@
       `\t\tRegime:     doslaw.${goRegimeConst},`,
       `\t\tAsOf:       ${JSON.stringify(calcResult.asOf)},`
     );
-    if (calcResult.sctRatePct > 0) {
+    if (emitSctRate) {
       goLines.push("\t\tSCTRatePct: &sctRate,");
     }
     goLines.push(
@@ -9255,6 +9290,8 @@
 
     const fv = res.fieldValidity || {};
     codeEl.setAttribute("aria-invalid", fv.hsCode === false ? "true" : "false");
+    regimeEl.setAttribute("aria-invalid", fv.regime === false ? "true" : "false");
+    currencyEl.setAttribute("aria-invalid", fv.currency === false ? "true" : "false");
     cifEl.setAttribute("aria-invalid", fv.cifValue === false ? "true" : "false");
     fxEl.setAttribute("aria-invalid", fv.exchangeRateVnd === false ? "true" : "false");
     qtyEl.setAttribute("aria-invalid", fv.quantity === false ? "true" : "false");
@@ -9319,7 +9356,12 @@
     let tipEl = null;
     if (res.presetMatched && res.mfnRatePct === 0) {
       tipEl = el("div", { className: "status-banner-detail" }, t("hsCalcPgSavingsNoCoTip"));
-    } else if (res.presetMatched && res.bestFtaRegime && res.bestFtaSavingsVnd > 0 && res.bestFtaRegime !== res.regime) {
+    } else if (
+      res.presetMatched &&
+      res.bestFtaRegime &&
+      res.bestFtaSavingsVnd > res.savingsVsMfnVnd &&
+      res.bestFtaRegime !== res.regime
+    ) {
       tipEl = el(
         "div",
         { className: "status-banner-detail" },
@@ -9540,10 +9582,10 @@
             { "data-col-label": colLabels.partner },
             isDomestic ? `${rowPartner} — ${t("hsCalcPgNonImportNote")}` : rowPartner
           ),
-          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.rate }, `${row.ratePct}%`),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.rate }, isDomestic ? `${row.regime} ${row.ratePct}%` : `${row.ratePct}%`),
           el("td", { "data-col-label": colLabels.coForm }, el("span", { className: "badge" }, row.coForm)),
-          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.importDuty }, formatVnd(row.importDutyVnd)),
-          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.totalTax }, formatVnd(row.totalTaxVnd)),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.importDuty }, isDomestic ? "—" : formatVnd(row.importDutyVnd)),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.totalTax }, isDomestic ? "—" : formatVnd(row.totalTaxVnd)),
           el("td", { className: savingsCellClass, "data-col-label": colLabels.savings }, savingsDisplay),
           el("td", { "data-col-label": colLabels.action }, applyBtn)
         )

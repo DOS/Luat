@@ -2617,6 +2617,12 @@
     white-space: nowrap;
   }
 
+  .hs-calc-table thead th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 3;
+  }
+
   .hs-calc-table tbody th,
   .hs-calc-table tbody td {
     padding: 0.55rem 0.65rem;
