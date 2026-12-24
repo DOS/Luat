@@ -1301,6 +1301,18 @@ function shouldSkipBuildOrVendorDir(rel) {
   );
 }
 const FORBIDDEN_EXTENSIONS = new Set([".parquet", ".sql", ".dump", ".tf"]);
+const ALLOWED_TERRAFORM_EXAMPLE_RE =
+  /^examples\/mcp-proxy-helm-terraform\/terraform\/[^/]+\.tf$/;
+const FORBIDDEN_TERRAFORM_CLOSED_CORE_PATTERNS = [
+  { regex: /\bgoogle_cloud_run/i, label: "google_cloud_run (Closed-Core GCP Cloud Run)" },
+  { regex: /\bgoogle_sql_/i, label: "google_sql_* (Closed-Core Cloud SQL)" },
+  { regex: /\bgoogle_storage_bucket/i, label: "google_storage_bucket (Closed-Core GCS)" },
+  { regex: /\bsupabase_/i, label: "supabase_* (Closed-Core Supabase infra)" },
+  { regex: /\bdos--ai\b/i, label: "dos--ai (Closed-Core GCP project)" },
+  { regex: /\bdos-legal-raw\b/i, label: "dos-legal-raw (Closed-Core raw corpus bucket)" },
+  { regex: /hashicorp\/google/i, label: "hashicorp/google (Closed-Core GCP provider)" },
+  { regex: /supabase\/supabase/i, label: "supabase/supabase (Closed-Core Supabase provider)" },
+];
 const FORBIDDEN_CODE_PATTERNS = [
   { regex: /drizzle-orm/i, label: "drizzle-orm (DB migration/ORM code)" },
   { regex: /CREATE\s+TABLE/i, label: "CREATE TABLE (DB schema DDL)" },
@@ -1883,10 +1895,21 @@ function walk(dir) {
       continue;
     }
     const ext = extname(rel).toLowerCase();
+    const isAllowedTerraformExample =
+      ext === ".tf" && ALLOWED_TERRAFORM_EXAMPLE_RE.test(rel);
     assert(
-      !FORBIDDEN_EXTENSIONS.has(ext),
+      !FORBIDDEN_EXTENSIONS.has(ext) || isAllowedTerraformExample,
       `Boundary violation: forbidden file type committed: ${rel}`
     );
+    if (isAllowedTerraformExample) {
+      const tfContent = readFileSync(full, "utf8");
+      for (const { regex, label } of FORBIDDEN_TERRAFORM_CLOSED_CORE_PATTERNS) {
+        assert(
+          !regex.test(tfContent),
+          `Closed-Core Terraform boundary violation in ${rel}: found ${label}`
+        );
+      }
+    }
 
     if (CODE_DIRS.some((prefix) => rel.startsWith(prefix))) {
       const content = readFileSync(full, "utf8");
