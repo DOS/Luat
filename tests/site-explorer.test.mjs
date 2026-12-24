@@ -2211,6 +2211,30 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // Restore valid calls and verify bilingual VI/EN disclaimer & toggle parity
       riskCalls.value = "100";
       riskCalls.dispatchEvent({ type: "input", target: riskCalls });
+
+      // Edge-case hardening: small paid volume (999 Free + 1 Paid) clamps to 99%/1% (never hides Paid share),
+      // and mutating subscribe_changes as sole paid tool is emitted commented out with a warning across curl/cli/ts/py
+      const smallPaidPlan = portal.evaluateApiUsagePlan({
+        seats: 1,
+        enabledByTool: { search_laws: true, subscribe_changes: true },
+        callsByTool: { search_laws: 999, subscribe_changes: 1 },
+      });
+      assert.equal(smallPaidPlan.valid, true);
+      assert.equal(smallPaidPlan.recommendedTier, "paid");
+      assert.equal(smallPaidPlan.requiresWriteRole, true);
+      assert.equal(smallPaidPlan.counts.freeCallSharePct, 99);
+      assert.equal(smallPaidPlan.counts.paidCallSharePct, 1);
+
+      const curlMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "curl" });
+      assert.ok(curlMutSnippet.snippet.includes("notifications/initialized"));
+      assert.ok(curlMutSnippet.snippet.includes("Mcp-Session-Id"));
+      assert.ok(curlMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));
+      assert.ok(curlMutSnippet.snippet.includes("# curl -sS -X POST"));
+
+      const cliMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "cli" });
+      assert.ok(cliMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));
+      assert.ok(cliMutSnippet.snippet.includes('# DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test'));
+
       const disclaimerEl = document.getElementById("usage-planner-disclaimer");
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));

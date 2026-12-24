@@ -5973,8 +5973,11 @@
     }
 
     const totalMonthlyCalls = freeMonthlyCalls + paidMonthlyCalls;
-    const freeCallSharePct =
+    let freeCallSharePct =
       totalMonthlyCalls > 0 ? Math.round((freeMonthlyCalls / totalMonthlyCalls) * 100) : 0;
+    if (freeMonthlyCalls > 0 && paidMonthlyCalls > 0) {
+      freeCallSharePct = Math.max(1, Math.min(99, freeCallSharePct));
+    }
     const paidCallSharePct = totalMonthlyCalls > 0 ? 100 - freeCallSharePct : 0;
     const dailyAvgCalls = totalMonthlyCalls > 0 ? Math.ceil(totalMonthlyCalls / 30) : 0;
 
@@ -6048,30 +6051,53 @@
     const sortedByVolume = [...plan.selectedTools].sort(
       (a, b) => b.monthlyCalls - a.monthlyCalls || a.index - b.index
     );
-    const primaryFree = sortedByVolume.find((item) => item.tier === "free") || null;
-    const primaryPaid = sortedByVolume.find((item) => item.tier === "paid") || null;
-    const featuredTools = [primaryFree, primaryPaid].filter(Boolean);
-    if (featuredTools.length === 0 && sortedByVolume[0]) {
-      featuredTools.push(sortedByVolume[0]);
-    }
+    const primaryFree = sortedByVolume.find((item) => item.tier === "free" && !item.mutating) || null;
+    const primaryReadOnlyPaid =
+      sortedByVolume.find((item) => item.tier === "paid" && !item.mutating) || null;
+    const mutatingTools = sortedByVolume.filter((item) => item.mutating);
+    const featuredReadOnlyTools = [primaryFree, primaryReadOnlyPaid].filter(Boolean);
     const enabledNames = plan.selectedTools.map((item) => item.name);
 
     if (client === "curl") {
+      const initPayload = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "dos-luat-usage-plan", version: "0.43.0" },
+        },
+      });
+      const initializedPayload = JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/initialized",
+        params: {},
+      });
       const lines = [
         `# 1. Check active commercial tier & quotas (Free REST v1 route)`,
         `curl -sS -X GET '${escapeShellSingleQuote(`${restBase}/entitlements`)}' \\`,
         '  -H "Authorization: Bearer ${DOS_API_KEY}"',
         "",
-        `# 2. Initialize Streamable HTTP MCP 2025-03-26 session (${plan.counts.activeTools}/${plan.catalogTotal} planned tools)`,
+        `# 2. Initialize Streamable HTTP MCP 2025-03-26 session (${plan.counts.activeTools}/${plan.catalogTotal} planned tools) & capture Mcp-Session-Id`,
+        `MCP_SESSION_ID=$(curl -sS -D - -o /dev/null -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
+        '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Accept: application/json, text/event-stream" \\',
+        '  -H "MCP-Protocol-Version: 2025-03-26" \\',
+        `  -d '${escapeShellSingleQuote(initPayload)}' | awk 'BEGIN{IGNORECASE=1} /^mcp-session-id:/ {gsub(/\\r/, "", $2); print $2; exit}')`,
+        "",
+        "# 3. Send notifications/initialized (forward Mcp-Session-Id when issued)",
         `curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
         '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
         '  -H "Content-Type: application/json" \\',
         '  -H "Accept: application/json, text/event-stream" \\',
         '  -H "MCP-Protocol-Version: 2025-03-26" \\',
-        `  -d '${escapeShellSingleQuote(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "dos-luat-usage-plan", version: "0.43.0" } } }))}'`,
+        '  ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
+        `  -d '${escapeShellSingleQuote(initializedPayload)}'`,
       ];
 
-      featuredTools.forEach((tool, idx) => {
+      featuredReadOnlyTools.forEach((tool, idx) => {
         const rpcPayload = JSON.stringify({
           jsonrpc: "2.0",
           id: idx + 2,
@@ -6083,15 +6109,39 @@
         });
         lines.push(
           "",
-          `# ${idx + 3}. Sample ${tool.tier.toUpperCase()} MCP tool: ${tool.name} (${tool.monthlyCalls} calls/mo planned)`,
+          `# ${idx + 4}. Sample read-only ${tool.tier.toUpperCase()} MCP tool: ${tool.name} (${tool.monthlyCalls} calls/mo planned)`,
           `curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
           '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
           '  -H "Content-Type: application/json" \\',
           '  -H "Accept: application/json, text/event-stream" \\',
           '  -H "MCP-Protocol-Version: 2025-03-26" \\',
+          '  ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
           `  -d '${escapeShellSingleQuote(rpcPayload)}'`
         );
       });
+
+      for (const tool of mutatingTools) {
+        const rpcPayload = JSON.stringify({
+          jsonrpc: "2.0",
+          id: 99,
+          method: "tools/call",
+          params: {
+            name: tool.name,
+            arguments: tool.sampleArgs,
+          },
+        });
+        lines.push(
+          "",
+          `# WARNING: ${tool.name} is a mutating WRITE tool (creates a live subscription; replace webhook_url before uncommenting):`,
+          `# curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
+          '#   -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+          '#   -H "Content-Type: application/json" \\',
+          '#   -H "Accept: application/json, text/event-stream" \\',
+          '#   -H "MCP-Protocol-Version: 2025-03-26" \\',
+          '#   ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
+          `#   -d '${escapeShellSingleQuote(rpcPayload)}'`
+        );
+      }
 
       return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
     }
@@ -6105,12 +6155,21 @@
         "npx --package @dos.ai/law dos-law-check mcp-test --mock --all --json",
       ];
 
-      for (const tool of featuredTools) {
+      for (const tool of featuredReadOnlyTools) {
         const argsJson = JSON.stringify(tool.sampleArgs);
         lines.push(
           "",
-          `# 3. Live MCP verification for ${tool.name} (${tool.tier.toUpperCase()})`,
+          `# 3. Live read-only MCP verification for ${tool.name} (${tool.tier.toUpperCase()})`,
           `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test --endpoint '${escapeShellSingleQuote(mcpEndpoint)}' --tool '${escapeShellSingleQuote(tool.name)}' --args '${escapeShellSingleQuote(argsJson)}'`
+        );
+      }
+
+      for (const tool of mutatingTools) {
+        const argsJson = JSON.stringify(tool.sampleArgs);
+        lines.push(
+          "",
+          `# WARNING: ${tool.name} is a mutating WRITE tool (creates a live subscription; replace webhook_url before uncommenting):`,
+          `# DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test --endpoint '${escapeShellSingleQuote(mcpEndpoint)}' --tool '${escapeShellSingleQuote(tool.name)}' --args '${escapeShellSingleQuote(argsJson)}'`
         );
       }
 
@@ -6136,12 +6195,19 @@
         'console.log("Active tier:", entitlements.tier);',
         "await mcp.initialize();",
       ];
-      for (const tool of featuredTools) {
+      for (const tool of featuredReadOnlyTools) {
         lines.push(
           "",
-          `// ${tool.tier.toUpperCase()} tool: ${tool.name}`,
+          `// Read-only ${tool.tier.toUpperCase()} tool: ${tool.name}`,
           `const res_${tool.name} = await mcp.callTool(${JSON.stringify(tool.name)}, ${JSON.stringify(tool.sampleArgs, null, 2)});`,
           `console.log(${JSON.stringify(tool.name)}, res_${tool.name});`
+        );
+      }
+      for (const tool of mutatingTools) {
+        lines.push(
+          "",
+          `// WARNING: ${tool.name} is a mutating WRITE tool (creates a live subscription; replace webhook_url before uncommenting):`,
+          `// const res_${tool.name} = await mcp.callTool(${JSON.stringify(tool.name)}, ${JSON.stringify(tool.sampleArgs)});`
         );
       }
       return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
@@ -6166,12 +6232,19 @@
         'print("Active tier:", entitlements.get("tier"))',
         "mcp.initialize()",
       ];
-      for (const tool of featuredTools) {
+      for (const tool of featuredReadOnlyTools) {
         lines.push(
           "",
-          `# ${tool.tier.toUpperCase()} tool: ${tool.name}`,
+          `# Read-only ${tool.tier.toUpperCase()} tool: ${tool.name}`,
           `res_${tool.name} = mcp.call_tool(${JSON.stringify(tool.name)}, ${pyLiteral(tool.sampleArgs)})`,
           `print(${JSON.stringify(tool.name)}, res_${tool.name})`
+        );
+      }
+      for (const tool of mutatingTools) {
+        lines.push(
+          "",
+          `# WARNING: ${tool.name} is a mutating WRITE tool (creates a live subscription; replace webhook_url before uncommenting):`,
+          `# res_${tool.name} = mcp.call_tool(${JSON.stringify(tool.name)}, ${pyLiteral(tool.sampleArgs).replace(/\n/g, " ")})`
         );
       }
       return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
@@ -6215,7 +6288,13 @@
 
   function updateUsagePlannerGroupSubtotals(plan) {
     const mountEl = document.getElementById("usage-planner-tools-mount");
-    if (!mountEl || !plan || !plan.valid) return;
+    if (!mountEl) return;
+    if (!plan || !plan.valid) {
+      for (const subEl of mountEl.querySelectorAll("[data-usage-group-subtotal]")) {
+        subEl.textContent = "—";
+      }
+      return;
+    }
     const langKey = state.lang === "en" ? "en" : "vi";
     for (const grp of plan.groupBreakdown) {
       const subEl = mountEl.querySelector(`[data-usage-group-subtotal="${grp.id}"]`);
@@ -6365,7 +6444,7 @@
               { className: `badge ${grp.tier === "free" ? "badge-free" : "badge-paid"}` },
               grp.tier === "free" ? t("badgeFree") : t("badgePaid")
             ),
-            el("span", { className: "badge", "data-usage-group-subtotal": grp.id }, "0")
+            el("span", { className: "badge", "data-usage-group-subtotal": grp.id }, "—")
           )
         ),
         listEl
@@ -6421,6 +6500,7 @@
     snippetsOutEl.replaceChildren();
 
     if (!plan.valid) {
+      updateUsagePlannerGroupSubtotals(plan);
       const errMsg =
         plan.errorCode === "INVALID_SEATS"
           ? t("usageErrSeats")
