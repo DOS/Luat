@@ -1616,6 +1616,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Phạt vi phạm 8% giá trị nghĩa vụ và hoàn trả 100% số tiền đã nhận.",
         "Phạt vi phạm 8% giá trị nghĩa vụ và bên vi phạm phải bồi thường 100% thiệt hại thực tế.",
         "Penalty shall not exceed 8%, and upon breach Vendor shall refund 100% of fees.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ đồng thời bồi thường 100% thiệt hại thực tế.",
+        "The penalty is 5% plus 10% VAT.",
         "Bên A thanh toán 50% giá trị hợp đồng khi ký, nếu chậm thanh toán sẽ bị phạt vi phạm theo Điều 9.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
@@ -1659,6 +1661,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Although Provider shall not be liable for indirect damages, Customer's liability shall be unlimited.",
         "Customer shall be liable without limitation for all indirect and consequential damages.",
         "Customer shall be liable for all indirect and consequential damages whether or not foreseeable.",
+        "If Customer does not pay within 30 days, Customer shall be liable for all indirect and consequential damages.",
+        "The cap shall not apply and Customer shall be liable for all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1781,6 +1785,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const ipFuture2022 = portal.extractContractCitations("Law 07/2022/QH15", "2022-07-01");
       assert.equal(ipFuture2022.find((c) => c.docNumber === "07/2022/QH15")?.notYetEffective, true);
+
+      const civilCodeFuture2016 = portal.extractContractCitations("Civil Code 91/2015/QH13 and Decree 13/2023/NĐ-CP", "2016-06-01");
+      assert.equal(civilCodeFuture2016.find((c) => c.docNumber === "91/2015/QH13")?.notYetEffective, true);
+      assert.equal(civilCodeFuture2016.find((c) => c.docNumber === "13/2023/NĐ-CP")?.notYetEffective, true);
 
       // Verify invalid ELI URI is marked invalid and not used as primaryCit
       const clauseInput = document.getElementById("playbook-clause-input");

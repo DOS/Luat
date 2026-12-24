@@ -3580,19 +3580,20 @@
   });
 
   const KNOWN_STATUTE_URIS = Object.freeze({
-    "91/2015/QH13": { uri: "vn/bl/2015/91-2015-qh13", vi: "Bộ luật Dân sự 2015", en: "Civil Code 2015" },
+    "91/2015/QH13": { uri: "vn/bl/2015/91-2015-qh13", effectiveFrom: "2017-01-01", vi: "Bộ luật Dân sự 2015", en: "Civil Code 2015" },
     "45/2019/QH14": { uri: "vn/bl/2019/45-2019-qh14", effectiveFrom: "2021-01-01", vi: "Bộ luật Lao động 2019", en: "Labor Code 2019" },
-    "92/2015/QH13": { uri: "vn/bl/2015/92-2015-qh13", vi: "Bộ luật Tố tụng dân sự 2015", en: "Civil Procedure Code 2015" },
-    "100/2015/QH13": { uri: "vn/bl/2015/100-2015-qh13", vi: "Bộ luật Hình sự 2015", en: "Criminal Code 2015" },
-    "95/2015/QH13": { uri: "vn/bl/2015/95-2015-qh13", vi: "Bộ luật Hàng hải Việt Nam 2015", en: "Maritime Code 2015" },
-    "36/2005/QH11": { uri: "vn/luat/2005/36-2005-qh11", vi: "Luật Thương mại 2005", en: "Commercial Law 2005" },
-    "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
+    "92/2015/QH13": { uri: "vn/bl/2015/92-2015-qh13", effectiveFrom: "2016-07-01", vi: "Bộ luật Tố tụng dân sự 2015", en: "Civil Procedure Code 2015" },
+    "100/2015/QH13": { uri: "vn/bl/2015/100-2015-qh13", effectiveFrom: "2018-01-01", vi: "Bộ luật Hình sự 2015", en: "Criminal Code 2015" },
+    "95/2015/QH13": { uri: "vn/bl/2015/95-2015-qh13", effectiveFrom: "2017-07-01", vi: "Bộ luật Hàng hải Việt Nam 2015", en: "Maritime Code 2015" },
+    "36/2005/QH11": { uri: "vn/luat/2005/36-2005-qh11", effectiveFrom: "2006-01-01", vi: "Luật Thương mại 2005", en: "Commercial Law 2005" },
+    "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", effectiveFrom: "2006-07-01", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
     "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", effectiveFrom: "2023-01-01", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
-    "54/2010/QH12": { uri: "vn/luat/2010/54-2010-qh12", vi: "Luật Trọng tài thương mại 2010", en: "Law on Commercial Arbitration 2010" },
+    "54/2010/QH12": { uri: "vn/luat/2010/54-2010-qh12", effectiveFrom: "2011-01-01", vi: "Luật Trọng tài thương mại 2010", en: "Law on Commercial Arbitration 2010" },
     "91/2025/QH15": { uri: "vn/luat/2025/91-2025-qh15", effectiveFrom: "2026-01-01", vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026)", en: "Personal Data Protection Law 2025 (effective 2026-01-01)" },
     "356/2025/NĐ-CP": { uri: "vn/nd/2025/356-nd-cp", effectiveFrom: "2026-01-01", vi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật BVDLCN (hiệu lực 01/01/2026)", en: "Decree 356/2025/ND-CP guiding PDPA (effective 2026-01-01)" },
     "13/2023/NĐ-CP": {
       uri: "vn/nd/2023/13-nd-cp",
+      effectiveFrom: "2023-07-01",
       vi: "Nghị định 13/2023/NĐ-CP — Đã bị thay thế bởi Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP từ 01/01/2026",
       en: "Decree 13/2023/ND-CP — Superseded by Law 91/2025/QH15 & Decree 356/2025/ND-CP from 2026-01-01",
       supersededFrom: "2026-01-01",
@@ -3601,12 +3602,13 @@
     "147/2024/NĐ-CP": { uri: "vn/nd/2024/147-nd-cp", effectiveFrom: "2024-12-25", vi: "Nghị định 147/2024/NĐ-CP về dịch vụ Internet & trò chơi điện tử trên mạng", en: "Decree 147/2024/ND-CP on Internet services & online games" },
     "72/2013/NĐ-CP": {
       uri: "vn/nd/2013/72-nd-cp",
+      effectiveFrom: "2013-09-01",
       vi: "Nghị định 72/2013/NĐ-CP — Đã bị thay thế bởi Nghị định 147/2024/NĐ-CP từ 25/12/2024",
       en: "Decree 72/2013/ND-CP — Superseded by Decree 147/2024/ND-CP from 2024-12-25",
       supersededFrom: "2024-12-25",
       replacedBy: "147/2024/NĐ-CP",
     },
-    "103/2014/TT-BTC": { uri: "vn/tt/2014/103-2014-tt-btc", vi: "Thông tư 103/2014/TT-BTC về Thuế nhà thầu nước ngoài (FCT)", en: "Circular 103/2014/TT-BTC on Foreign Contractor Tax (FCT)" },
+    "103/2014/TT-BTC": { uri: "vn/tt/2014/103-2014-tt-btc", effectiveFrom: "2014-10-01", vi: "Thông tư 103/2014/TT-BTC về Thuế nhà thầu nước ngoài (FCT)", en: "Circular 103/2014/TT-BTC on Foreign Contractor Tax (FCT)" },
   });
 
   const CONTRACT_PLAYBOOK_RULES = Object.freeze([
@@ -4082,14 +4084,14 @@
 
   const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|refund|reimburse|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|hoàn\s+trả|hoàn\s+lại)(?![\p{L}\p{N}])|(?:uptime|sla|availability)\s*(?:of|là|đạt)?\s*\d/iu;
   const BACKWARD_PENALTY_CONTINUATION_RE = /^\s*(?:as\s+a\s+penalty|as\s+penalties|as\s+liquidated\s+damages|như\s+một\s+khoản\s+phạt|làm\s+tiền\s+phạt)/iu;
-  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never|neither|no\s+event|no\s+circumstances?)[^;.!?]{0,80}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
+  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never)(?:(?!(?:^|[^\p{L}\p{N}])(?:shall|will|must|may)(?![\p{L}\p{N}]))[^;.!?]){0,60}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])(?:neither\s+party|in\s+no\s+event|under\s+no\s+circumstances?)[^;.!?]{0,50}be\s+liable|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
     const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
     const sentences = cleaned.split(/[;!?]+|\.(?!\d)/);
-    const subSplitRe = /(?:,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|or|while|whereas|và|hoặc|còn)(?![\p{L}\p{N}]))/u;
+    const subSplitRe = /(?:,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|or|while|whereas|plus|in\s+addition\s+to|as\s+well\s+as|và|hoặc|còn|đồng\s+thời|cùng\s+với)(?![\p{L}\p{N}]))/u;
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
 
     const recordMatches = (matches) => {
