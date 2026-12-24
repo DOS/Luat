@@ -54,6 +54,10 @@ jobs:
       - run: node --test examples/word-addin/test/*.test.mjs
       - run: node --test examples/google-docs-addon/test/*.test.mjs tests/google-docs-addon.test.mjs
       - run: node --test examples/notion-legal-sync/test/*.test.mjs tests/notion-legal-sync.test.mjs
+      - run: node --test examples/power-automate-copilot/test/*.test.mjs tests/power-automate-copilot.test.mjs
+      - run: node --test examples/airtable-legal-register/test/*.test.mjs tests/airtable-legal-register.test.mjs
+      - run: node --test examples/obsidian-legal-vault/test/*.test.mjs tests/obsidian-legal-vault.test.mjs
+      - run: node --test examples/mcp-proxy-docker/test/*.test.mjs tests/mcp-proxy-docker.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs

@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.42.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.43.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -478,6 +478,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Docs Portal Playbook Pháp chế & Kiểm tra Trích dẫn Tương tác (`#contract-playbook-inspector`)** | [`#538`](https://github.com/DOS/Luat/issues/538) (PR `#548`) | **Shipped:** Tích hợp `#contract-playbook-inspector` chạy 100% cục bộ trên `site/` (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP, trần phạt 8% Luật Thương mại, 0 `innerHTML`, miễn trừ song ngữ). |
 | **Bộ khởi tạo Đồng bộ Sổ đăng ký Pháp lý Notion không phụ thuộc ngoài (`examples/notion-legal-sync/`)** | [`#539`](https://github.com/DOS/Luat/issues/539) (PR `#543`), [`#546`](https://github.com/DOS/Luat/issues/546) (PR `#547`) | **Shipped:** Bổ sung bộ khởi tạo Node.js 20+ đồng bộ văn bản, TTHC DVCQG và mã HS/FTA sang Notion kèm cảnh báo độ trễ căn cứ pháp lý, ngày mặc định `Asia/Ho_Chi_Minh` & Sync Hash ổn định (`#546`), gắn kiểm thử offline vào CI. |
 | **Đồng bộ Mẫu TTHC Ngoại tuyến (`#545`), Gắn CI Wave `v0.42.0`, GitBook/Portal & Chuẩn bị `0.42.0`** | [`#540`](https://github.com/DOS/Luat/issues/540), [`#545`](https://github.com/DOS/Luat/issues/545) (PR `#549`) | **Shipped:** Chuẩn hóa toàn bộ mẫu offline trên 7 CLI, GitHub Actions, Docs Portal, Notion, Playwright, Cloud Sandbox và AI Agent cho Nghị định `01/2021/NĐ-CP` hết hiệu lực (`168/2025/NĐ-CP`) & mã DVCQG chính thức (`1.001193`, `1.004602`), gắn test Notion vào CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.42.0`. |
+
+### `v0.43.0` (2026-12-24) — Power Automate & M365 Copilot, Sổ đăng ký Pháp lý Airtable, Kho nghiên cứu Obsidian, Dòng thời gian Song thời trên Docs Portal & Enterprise MCP Gateway Docker/K8s
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Microsoft Power Automate Custom Connector & M365 Copilot Declarative Agent (`examples/power-automate-copilot/`)** | [`#551`](https://github.com/DOS/Luat/issues/551) (PR `#560`) | **Shipped:** Bộ khởi tạo không phụ thuộc ngoài gồm Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`, luồng duyệt hợp đồng SharePoint) và M365 Copilot Declarative Agent (`declarativeAgent.json`, `ai-plugin.json`, `openapi-copilot.json`) với 10 thao tác chỉ đọc khớp schema `docs/openapi-v1.yaml`, rào chắn trích dẫn/hiệu lực/độ trễ TTHC fail-closed và kiểm thử offline gắn CI. |
+| **Bộ khởi tạo Đồng bộ Sổ đăng ký Pháp lý Airtable (`examples/airtable-legal-register/`)** | [`#552`](https://github.com/DOS/Luat/issues/552) (PR `#558`) | **Shipped:** CLI Node.js 20+ không phụ thuộc ngoài + Airtable Scripting Extension đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA sang Airtable với chống trùng theo khóa chuẩn hóa, flush theo lô, rào chắn payload/SSRF fail-closed và kiểm thử offline gắn CI. |
+| **Bộ kiểm toán Trích dẫn Kho nghiên cứu Pháp lý Obsidian (`examples/obsidian-legal-vault/`)** | [`#553`](https://github.com/DOS/Luat/issues/553) (PR `#561`) | **Shipped:** CLI Node.js 20+ và Obsidian Community Plugin tương thích di động (`manifest.json`, `versions.json`, `main.js`) quét vault Markdown tìm URI `vn/...`, nghị định hết hiệu lực (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`), mã TTHC DVCQG và mã HS/FTA, tự động ghi callout/frontmatter an toàn và kiểm thử offline gắn CI. |
+| **Trình trực quan hóa Dòng thời gian Pháp lý Song thời trên Docs Portal (`#bitemporal-timeline-inspector`)** | [`#554`](https://github.com/DOS/Luat/issues/554) (PR `#557`) | **Shipped:** Tích hợp `#bitemporal-timeline-inspector` chạy 100% cục bộ trên `site/` trực quan hóa lịch sử sửa đổi/thay thế Đăng ký doanh nghiệp, Bảo vệ dữ liệu cá nhân (PDPA) và Thuế GTGT/Hóa đơn điện tử với thanh trượt `as_of_date`, lệnh CLI/REST theo mốc ngày, 0 `innerHTML` và miễn trừ song ngữ. |
+| **Enterprise MCP Gateway Docker / Compose / Kubernetes gia cố bảo mật (`examples/mcp-proxy-docker/`)** | [`#555`](https://github.com/DOS/Luat/issues/555) (PR `#559`) | **Shipped:** Reverse-proxy gateway Streamable HTTP `MCP 2025-03-26` (22 công cụ) bằng Node.js 22+ không phụ thuộc ngoài (`node:22-alpine` UID `10001`, Docker Compose, K8s `Deployment`/`Service`/`NetworkPolicy`) tích hợp W3C `traceparent` + OTLP/HTTP JSON, probe `/healthz` + `/readyz` và kiểm thử offline gắn CI. |
+| **Gắn CI 4 Bộ khởi tạo Wave `v0.43.0`, Đồng bộ GitBook/Portal & Chuẩn bị `0.43.0`** | [`#556`](https://github.com/DOS/Luat/issues/556) | **Shipped:** Gắn đủ 4 bộ kiểm thử mới vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ README/Roadmap/Examples/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.43.0`. |
 
 ---
 

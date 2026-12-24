@@ -14,6 +14,8 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 | **Make.com** | [`workflows/make/`](https://github.com/DOS/Luat/tree/main/workflows/make) | Tự động kiểm tra rủi ro hóa đơn đầu vào khi có chứng từ mới từ Drive/Email, định tuyến `HOLD` về Kế toán trưởng |
 | **Zapier** | [`workflows/zapier/`](https://github.com/DOS/Luat/tree/main/workflows/zapier) | Code Steps zero-dep kiểm chứng trích dẫn luật, tra cứu MST khách hàng mới trên CRM và đồng bộ bảng theo dõi |
 | **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Xây dựng Chatbot Pháp chế nội bộ (37 REST / 22 MCP) với định tuyến tiền kiểm HS/FTA & TTHC DVCQG, cảnh báo `drift_alert` fail-closed, kiểm chứng trích dẫn chống bịa đặt và tra cứu Án lệ TANDTC |
+| **Microsoft Power Automate & M365 Copilot** | [`examples/power-automate-copilot/`](https://github.com/DOS/Luat/tree/main/examples/power-automate-copilot) | Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`), luồng duyệt hợp đồng SharePoint fail-closed và M365 Copilot Declarative Agent (10 thao tác chỉ đọc khớp schema `docs/openapi-v1.yaml`) |
+| **Airtable Legal Register** | [`examples/airtable-legal-register/`](https://github.com/DOS/Luat/tree/main/examples/airtable-legal-register) | CLI Node.js 20+ & Airtable Scripting Extension đồng bộ văn bản, TTHC DVCQG và mã HS/FTA vào Airtable kèm chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
 
 ---
 
@@ -56,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.42.0
+      - uses: DOS/Luat/actions/audit-citations@v0.43.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}

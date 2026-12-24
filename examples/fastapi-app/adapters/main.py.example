@@ -2,7 +2,7 @@
 
 Copy this file to ``main.py`` alongside ``app_core.py``, install optional deps:
 
-    pip install "dos-law>=0.42.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
+    pip install "dos-law>=0.43.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
 
 Then start with Uvicorn:
 
