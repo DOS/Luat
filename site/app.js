@@ -505,7 +505,7 @@
       btStatusNotYetEffective: "Chưa có hiệu lực (not_yet_effective)",
       btPhaseNotYetIssued: "Chưa ban hành (trước issued_date)",
       btPhaseIssuedPending: "Đã ban hành · Chờ ngày hiệu lực",
-      btPhaseInForce: "Đang thi hành (nguyên bản)",
+      btPhaseInForce: "Đang thi hành (theo mốc đã lập mô hình)",
       btPhaseInForceAmended: "Đang thi hành (có sửa đổi, bổ sung)",
       btPhaseSupersededExpired: "Đã bị thay thế / hết hiệu lực",
       btFieldIssued: "Ngày ban hành (issued_date)",
@@ -1131,7 +1131,7 @@
       btStatusNotYetEffective: "Not Yet Effective (not_yet_effective)",
       btPhaseNotYetIssued: "Not yet promulgated (before issued_date)",
       btPhaseIssuedPending: "Promulgated · Pending effective date",
-      btPhaseInForce: "In force (base text)",
+      btPhaseInForce: "In force (within modelled transitions)",
       btPhaseInForceAmended: "In force (with active amendments)",
       btPhaseSupersededExpired: "Superseded / repealed",
       btFieldIssued: "Promulgated (issued_date)",
@@ -4759,8 +4759,8 @@
         en: "VAT & E-Invoice Milestones (Law 48/2024/QH15 & Decree 70/2025/ND-CP amending 123/2020/ND-CP)",
       }),
       summary: Object.freeze({
-        vi: "Hai mốc chuyển tiếp thuế & hóa đơn cốt lõi năm 2025: NĐ 70/2025/NĐ-CP sửa đổi NĐ 123/2020/NĐ-CP từ 01/06/2025 (amended) và Luật Thuế GTGT 48/2024/QH15 thay thế Luật 13/2008/QH12 từ 01/07/2025 (ngưỡng không dùng tiền mặt 20tr → 5tr VND).",
-        en: "Two core 2025 tax & e-invoice cutoffs: Decree 70/2025/ND-CP amends Decree 123/2020/ND-CP from 2025-06-01 (amended) and VAT Law 48/2024/QH15 replaces Law 13/2008/QH12 from 2025-07-01 (cashless threshold 20M → 5M VND).",
+        vi: "Chuỗi chuyển tiếp thuế GTGT & hóa đơn điện tử 2025–2026: Luật 13/2008/QH12 (đã sửa đổi từ 2014) bị thay thế bởi Luật 48/2024/QH15 từ 01/07/2025 (và sửa đổi tiếp bởi Luật 149/2025/QH15 từ 01/01/2026); NĐ 123/2020/NĐ-CP (sửa đổi bởi NĐ 41/2022 & NĐ 70/2025 từ 01/06/2025) hết hiệu lực từ 01/07/2026 theo NĐ 254/2026/NĐ-CP.",
+        en: "2025–2026 VAT & e-invoice transition chain: Law 13/2008/QH12 (amended from 2014) is replaced by Law 48/2024/QH15 from 2025-07-01 (subsequently amended by Law 149/2025/QH15 from 2026-01-01); Decree 123/2020/ND-CP (amended by Decrees 41/2022 & 70/2025 from 2025-06-01) expires 2026-07-01 under Decree 254/2026/ND-CP.",
       }),
       documents: Object.freeze([
         Object.freeze({
@@ -4769,7 +4769,7 @@
           doc_uri: "vn/luat/2008/13-2008-qh12",
           issued_date: "2008-06-03",
           valid_from: "2009-01-01",
-          amended_from: null,
+          amended_from: "2014-01-01",
           valid_to: "2025-07-01",
           tthc_drift_procedure: null,
           replaced_by_label: "48/2024/QH15",
@@ -4779,6 +4779,12 @@
           }),
           edges: Object.freeze([
             Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "31/2013/QH13",
+              target_doc_uri: "vn/luat/2013/31-2013-qh13",
+              effective_from: "2014-01-01",
+            }),
+            Object.freeze({
               relation_type: "repealed_by",
               target_doc_number: "48/2024/QH15",
               target_doc_uri: "vn/luat/2024/48-2024-qh15",
@@ -4786,8 +4792,8 @@
             }),
           ]),
           note: Object.freeze({
-            vi: "Hiệu lực [2009-01-01, 2025-07-01); gắn với ngưỡng chứng từ thanh toán không dùng tiền mặt 20 triệu VND cho hóa đơn lập trước 01/07/2025.",
-            en: "Valid window [2009-01-01, 2025-07-01); governed the 20,000,000 VND cashless-payment VAT deduction threshold prior to 2025-07-01.",
+            vi: "Hiệu lực [2009-01-01, 2025-07-01), đã sửa đổi bởi Luật 31/2013/QH13 (từ 2014-01-01), 71/2014/QH13 & 106/2016/QH13; áp dụng ngưỡng thanh toán không dùng tiền mặt 20 triệu VND trước 01/07/2025.",
+            en: "Valid [2009-01-01, 2025-07-01), amended by Laws 31/2013/QH13 (from 2014-01-01), 71/2014/QH13 & 106/2016/QH13; governed the 20,000,000 VND cashless-payment VAT threshold prior to 2025-07-01.",
           }),
         }),
         Object.freeze({
@@ -4796,7 +4802,7 @@
           doc_uri: "vn/luat/2024/48-2024-qh15",
           issued_date: "2024-11-26",
           valid_from: "2025-07-01",
-          amended_from: null,
+          amended_from: "2026-01-01",
           valid_to: null,
           tthc_drift_procedure: null,
           replaced_by_label: null,
@@ -4811,10 +4817,16 @@
               target_doc_uri: "vn/luat/2008/13-2008-qh12",
               effective_from: "2025-07-01",
             }),
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "149/2025/QH15",
+              target_doc_uri: "vn/luat/2025/149-2025-qh15",
+              effective_from: "2026-01-01",
+            }),
           ]),
           note: Object.freeze({
-            vi: "Ban hành ngày 26/11/2024, hiệu lực từ 01/07/2025 — thay thế Luật 13/2008/QH12 và áp dụng ngưỡng thanh toán không dùng tiền mặt 5 triệu VND theo quy định hướng dẫn.",
-            en: "Enacted 2024-11-26, effective 2025-07-01 — replaces Law 13/2008/QH12 and introduces the 5,000,000 VND cashless-payment VAT threshold under implementing rules.",
+            vi: "Ban hành ngày 26/11/2024, hiệu lực từ 01/07/2025 (thay thế Luật 13/2008/QH12, ngưỡng thanh toán không dùng tiền mặt 5 triệu VND); từ 01/01/2026 chuyển sang trạng thái 'amended' bởi Luật 149/2025/QH15.",
+            en: "Enacted 2024-11-26, effective 2025-07-01 (replaces Law 13/2008/QH12 with 5,000,000 VND cashless VAT threshold); transitions to 'amended' from 2026-01-01 under Law 149/2025/QH15.",
           }),
         }),
         Object.freeze({
@@ -4823,10 +4835,10 @@
           doc_uri: "vn/nd/2020/123-nd-cp",
           issued_date: "2020-10-19",
           valid_from: "2022-07-01",
-          amended_from: "2025-06-01",
-          valid_to: null,
+          amended_from: "2022-07-01",
+          valid_to: "2026-07-01",
           tthc_drift_procedure: null,
-          replaced_by_label: null,
+          replaced_by_label: "254/2026/NĐ-CP",
           title: Object.freeze({
             vi: "Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
             en: "Decree 123/2020/ND-CP on Invoices and Records",
@@ -4834,14 +4846,26 @@
           edges: Object.freeze([
             Object.freeze({
               relation_type: "amended_by",
+              target_doc_number: "41/2022/NĐ-CP",
+              target_doc_uri: "vn/nd/2022/41-nd-cp",
+              effective_from: "2022-06-20",
+            }),
+            Object.freeze({
+              relation_type: "amended_by",
               target_doc_number: "70/2025/NĐ-CP",
               target_doc_uri: "vn/nd/2025/70-nd-cp",
               effective_from: "2025-06-01",
             }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "254/2026/NĐ-CP",
+              target_doc_uri: "vn/nd/2026/254-nd-cp",
+              effective_from: "2026-07-01",
+            }),
           ]),
           note: Object.freeze({
-            vi: "Hiệu lực nguyên bản từ 01/07/2022; từ 01/06/2025 chuyển sang trạng thái 'amended' (đang hiệu lực — đã sửa đổi bởi Nghị định 70/2025/NĐ-CP).",
-            en: "Base decree effective from 2022-07-01; transitions to 'amended' status from 2025-06-01 upon entry into force of Decree 70/2025/ND-CP.",
+            vi: "Hiệu lực [2022-07-01, 2026-07-01), đã sửa đổi bởi NĐ 41/2022/NĐ-CP (2022-06-20) và NĐ 70/2025/NĐ-CP (2025-06-01); hết hiệu lực từ 01/07/2026 khi bị thay thế bởi NĐ 254/2026/NĐ-CP.",
+            en: "Valid [2022-07-01, 2026-07-01), amended by Decree 41/2022/ND-CP (2022-06-20) and Decree 70/2025/ND-CP (2025-06-01); expires 2026-07-01 when replaced by Decree 254/2026/ND-CP.",
           }),
         }),
         Object.freeze({
@@ -4851,9 +4875,9 @@
           issued_date: "2025-03-20",
           valid_from: "2025-06-01",
           amended_from: null,
-          valid_to: null,
+          valid_to: "2026-07-01",
           tthc_drift_procedure: null,
-          replaced_by_label: null,
+          replaced_by_label: "254/2026/NĐ-CP",
           title: Object.freeze({
             vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP",
             en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP",
@@ -4865,10 +4889,16 @@
               target_doc_uri: "vn/nd/2020/123-nd-cp",
               effective_from: "2025-06-01",
             }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "254/2026/NĐ-CP",
+              target_doc_uri: "vn/nd/2026/254-nd-cp",
+              effective_from: "2026-07-01",
+            }),
           ]),
           note: Object.freeze({
-            vi: "Ban hành ngày 20/03/2025, hiệu lực từ 01/06/2025 — sửa đổi quy định hóa đơn điện tử từ máy tính tiền, sàn thương mại điện tử và thời điểm lập hóa đơn.",
-            en: "Issued 2025-03-20, effective 2025-06-01 — amends POS cash-register e-invoice rules, e-commerce platforms, and invoice issuance timing.",
+            vi: "Ban hành ngày 20/03/2025, hiệu lực [2025-06-01, 2026-07-01) — sửa đổi quy định hóa đơn điện tử từ máy tính tiền & thương mại điện tử trước khi chuyển sang NĐ 254/2026/NĐ-CP từ 01/07/2026.",
+            en: "Issued 2025-03-20, valid [2025-06-01, 2026-07-01) — amends POS cash-register & e-commerce e-invoice rules prior to replacement by Decree 254/2026/ND-CP on 2026-07-01.",
           }),
         }),
       ]),
@@ -5108,11 +5138,12 @@
     }
   }
 
-  function renderBitemporalTimelineInspector() {
+  function renderBitemporalTimelineInspector(options = {}) {
     const trackSelectEl = document.getElementById("bitemporal-track-select");
     const asOfInputEl = document.getElementById("bitemporal-as-of-input");
     const sliderEl = document.getElementById("bitemporal-date-slider");
     const docSelectEl = document.getElementById("bitemporal-doc-select");
+    const announcerEl = document.getElementById("bitemporal-status-announcer");
     const timelineOutEl = document.getElementById("bitemporal-timeline-output");
     const commandsOutEl = document.getElementById("bitemporal-commands-output");
     if (!asOfInputEl || !timelineOutEl || !commandsOutEl) return;
@@ -5135,6 +5166,7 @@
     if (!evaluation.valid) {
       const readoutEl = document.getElementById("bitemporal-slider-readout");
       if (readoutEl) readoutEl.textContent = "INVALID_DATE";
+      if (announcerEl) announcerEl.textContent = t("btErrAsOf");
       timelineOutEl.append(
         el(
           "div",
@@ -5156,23 +5188,21 @@
     syncBitemporalSliderVisuals(sliderEl, evaluation.asOfDate);
 
     const langKey = state.lang === "en" ? "en" : "vi";
+    const summaryText = t(
+      "btSummaryCounts",
+      evaluation.counts.effective,
+      evaluation.counts.amended,
+      evaluation.counts.expired,
+      evaluation.counts.not_yet_effective,
+      evaluation.asOfDate
+    );
+    if (announcerEl) announcerEl.textContent = summaryText;
     const summaryBannerClass = evaluation.counts.expired > 0 ? "status-banner status-warn" : "status-banner status-valid";
     timelineOutEl.append(
       el(
         "div",
         { className: summaryBannerClass },
-        el(
-          "span",
-          { className: "status-banner-title" },
-          t(
-            "btSummaryCounts",
-            evaluation.counts.effective,
-            evaluation.counts.amended,
-            evaluation.counts.expired,
-            evaluation.counts.not_yet_effective,
-            evaluation.asOfDate
-          )
-        ),
+        el("span", { className: "status-banner-title" }, summaryText),
         el("span", { className: "badge" }, `as_of: ${evaluation.asOfDate}`)
       )
     );
@@ -5272,7 +5302,7 @@
             onClick: () => {
               if (docSelectEl) {
                 docSelectEl.value = doc.doc_uri;
-                renderBitemporalTimelineInspector();
+                renderBitemporalTimelineInspector({ focusDocUri: doc.doc_uri });
               }
             },
           },
@@ -5383,6 +5413,15 @@
         `${t("copyBtn")} ${t("btCmdCopyHeading")}`
       )
     );
+
+    if (options && options.focusDocUri) {
+      const refocusBtn = timelineOutEl.querySelector(
+        `.bitemporal-inspect-doc-btn[data-bt-doc-uri="${options.focusDocUri}"]`
+      );
+      if (refocusBtn && typeof refocusBtn.focus === "function") {
+        refocusBtn.focus();
+      }
+    }
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---

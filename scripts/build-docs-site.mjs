@@ -2949,6 +2949,7 @@ export function verifyBuiltDocsSite({
     "bitemporal-date-slider",
     "bitemporal-slider-readout",
     "bitemporal-doc-select",
+    "bitemporal-status-announcer",
     "bitemporal-timeline-output",
     "bitemporal-commands-output",
     "webhook-playground",

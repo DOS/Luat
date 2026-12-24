@@ -1904,21 +1904,46 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(pdpaCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2025/91-2025-qh15").effectiveness_status, "effective");
       assert.equal(pdpaCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/356-nd-cp").effectiveness_status, "effective");
 
-      // VAT & E-Invoice milestones: 70/2025 amends 123/2020 on 2025-06-01; 48/2024 replaces 13/2008 on 2025-07-01
+      // VAT & E-Invoice milestones:
+      // - 13/2008/QH12 amended from 2014-01-01 (31/2013/QH13), expires 2025-07-01 (48/2024/QH15)
+      // - 48/2024/QH15 effective 2025-07-01, amended from 2026-01-01 (149/2025/QH15)
+      // - 123/2020/NĐ-CP amended from 2022-07-01 (41/2022/NĐ-CP & 70/2025/NĐ-CP), expires 2026-07-01 (254/2026/NĐ-CP)
+      // - 70/2025/NĐ-CP effective 2025-06-01, expires 2026-07-01 (254/2026/NĐ-CP)
       const vatMay = portal.evaluateBitemporalTimeline("2025-05-31", "vat_einvoice");
-      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "effective");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
       assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "not_yet_effective");
-      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "effective");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "amended");
       assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "not_yet_effective");
 
       const vatJun = portal.evaluateBitemporalTimeline("2025-06-01", "vat_einvoice");
       assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
       assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "effective");
-      assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "effective");
+      assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "amended");
 
       const vatJul = portal.evaluateBitemporalTimeline("2025-07-01", "vat_einvoice");
       assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "expired");
       assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "effective");
+
+      const vatJan2026 = portal.evaluateBitemporalTimeline("2026-01-01", "vat_einvoice");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "effective");
+
+      const vatJul2026 = portal.evaluateBitemporalTimeline("2026-07-01", "vat_einvoice");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "expired");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "expired");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
+
+      // Focus preservation on "Inspect API / CLI" button activation & announcer update
+      const inspectBtn = document.querySelector('.bitemporal-inspect-doc-btn[data-bt-doc-uri="vn/nd/2025/168-nd-cp"]');
+      assert.ok(inspectBtn);
+      inspectBtn.click();
+      assert.equal(document.activeElement?.getAttribute("data-bt-doc-uri"), "vn/nd/2025/168-nd-cp");
+      assert.ok(document.getElementById("bitemporal-status-announcer").textContent.includes("2026-12-24"));
+      // Reset doc selection to 01/2021/NĐ-CP for preset assertions below
+      const docSelect = document.getElementById("bitemporal-doc-select");
+      docSelect.value = "vn/nd/2021/01-nd-cp";
+      docSelect.dispatchEvent({ type: "change", target: docSelect });
 
       // Out-of-slider-range valid date still evaluates accurately
       const pre2009 = portal.evaluateBitemporalTimeline("2008-12-31", "vat_einvoice");

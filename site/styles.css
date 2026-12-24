@@ -2016,12 +2016,16 @@
   }
 
   .bitemporal-axis-ticks {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     font-family: var(--font-mono);
     font-size: 0.76rem;
     color: var(--text-muted);
     padding-inline: 0.1rem;
+  }
+
+  .bitemporal-axis-ticks span {
+    text-align: start;
   }
 
   .bitemporal-track-list {
