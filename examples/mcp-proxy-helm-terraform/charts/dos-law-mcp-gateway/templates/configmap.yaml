@@ -1,0 +1,22 @@
+{{- include "dos-law-mcp-gateway.validateInvariants" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dos-law-mcp-gateway.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "dos-law-mcp-gateway.labels" . | nindent 4 }}
+data:
+  # Non-secret gateway configuration only — DOS_API_KEY and MCP_GATEWAY_AUTH_TOKEN
+  # are strictly sourced from Kubernetes Secrets / ExternalSecrets.
+  DOS_MCP_UPSTREAM_URL: {{ .Values.gateway.upstreamUrl | quote }}
+  MCP_GATEWAY_HOST: {{ .Values.gateway.listenHost | quote }}
+  MCP_GATEWAY_PORT: {{ .Values.gateway.port | quote }}
+  MCP_PROTOCOL_VERSION: {{ .Values.gateway.protocolVersion | quote }}
+  MCP_UPSTREAM_TIMEOUT_MS: {{ .Values.gateway.upstreamTimeoutMs | quote }}
+  MCP_MAX_BODY_BYTES: {{ .Values.gateway.maxBodyBytes | quote }}
+  MCP_MAX_RESPONSE_BYTES: {{ .Values.gateway.maxResponseBytes | quote }}
+  MCP_ALLOWED_ORIGINS: {{ .Values.gateway.allowedOrigins | default "" | quote }}
+  OTEL_SERVICE_NAME: {{ .Values.otel.serviceName | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | default "" | quote }}
+  OTEL_ALLOW_INSECURE_CLUSTER_HTTP: {{ .Values.otel.allowInsecureClusterHttp | toString | quote }}

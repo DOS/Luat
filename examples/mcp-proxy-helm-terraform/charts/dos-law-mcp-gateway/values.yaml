@@ -1,0 +1,183 @@
+# Default values for dos-law-mcp-gateway (Enterprise MCP Gateway for https://api.dos.ai/mcp/law).
+# Hardened for Kubernetes Pod Security Standards (restricted), least-privilege egress,
+# centralized DOS_API_KEY secret management (never commit real keys here), and OpenTelemetry.
+
+replicaCount: 2
+revisionHistoryLimit: 5
+terminationGracePeriodSeconds: 45
+
+image:
+  # Replace with your approved internal container registry image built from examples/mcp-proxy-docker/Dockerfile
+  repository: ghcr.io/your-org/dos-law-mcp-gateway
+  tag: "0.44.0"
+  # Production recommendation: pin an immutable SHA-256 digest (e.g. sha256:<64-hex-chars>)
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Disabled by default — the thin-edge MCP gateway never calls the Kubernetes API server
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# Pod-level Restricted Pod Security Standard (PSS) hardening (aligned 1:1 with Dockerfile UID/GID 10001)
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container-level hardening
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# Gateway runtime settings (aligned 1:1 with examples/mcp-proxy-docker/src/gateway.mjs)
+gateway:
+  # Strictly allowlisted canonical DOS Legal Core MCP endpoint (MCP 2025-03-26, 22 tools)
+  upstreamUrl: "https://api.dos.ai/mcp/law"
+  listenHost: "0.0.0.0"
+  port: 8080
+  protocolVersion: "2025-03-26"
+  upstreamTimeoutMs: 30000
+  maxBodyBytes: 1048576
+  maxResponseBytes: 4194304
+  # Comma-separated browser Origin allowlist; empty rejects all browser Origin headers (MCP DNS-rebinding filter)
+  allowedOrigins: ""
+
+# OpenTelemetry W3C traceparent + optional OTLP/HTTP JSON span export
+otel:
+  serviceName: "dos-law-mcp-gateway"
+  # Optional OTLP/HTTP collector endpoint (e.g. https://otel.internal.example.com or http://otel-collector.observability.svc.cluster.local:4318)
+  endpoint: ""
+  # Set true ONLY when exporting to an in-cluster http://*.svc.cluster.local collector
+  allowInsecureClusterHttp: false
+  collectorNamespace: "observability"
+  collectorPodLabelName: "otel-collector"
+  collectorPort: 4318
+
+# Centralized secret references (ZERO raw API keys in values.yaml or ConfigMap)
+secrets:
+  # Name of pre-created Kubernetes Secret (or target Secret synced by ExternalSecrets Operator)
+  existingSecret: "dos-law-mcp-secrets"
+  apiKeyKey: "DOS_API_KEY"
+  gatewayAuthTokenKey: "MCP_GATEWAY_AUTH_TOKEN"
+  externalSecret:
+    enabled: false
+    apiVersion: "external-secrets.io/v1beta1"
+    refreshInterval: "1h"
+    secretStoreRef:
+      name: "enterprise-secret-store"
+      kind: "ClusterSecretStore"
+    # Optional override for generated Secret name; defaults to secrets.existingSecret
+    targetSecretName: ""
+    remoteApiKeyRef:
+      key: "dos-law/prod/mcp-gateway"
+      property: "DOS_API_KEY"
+    remoteAuthTokenRef:
+      enabled: false
+      key: "dos-law/prod/mcp-gateway"
+      property: "MCP_GATEWAY_AUTH_TOKEN"
+
+service:
+  # Internal ClusterIP only — never expose the gateway directly on a public LoadBalancer/NodePort
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations: {}
+  hosts:
+    - host: "mcp-law.internal.example.com"
+      paths:
+        - path: "/mcp"
+          pathType: Prefix
+  tls:
+    - secretName: "dos-law-mcp-gateway-tls"
+      hosts:
+        - "mcp-law.internal.example.com"
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    cpu: "500m"
+    memory: "256Mi"
+
+probes:
+  liveness:
+    path: "/healthz"
+    initialDelaySeconds: 5
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: "/readyz"
+    initialDelaySeconds: 3
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  clientNamespaceLabelKey: "dos.ai/mcp-client-namespace"
+  clientNamespaceLabelValue: "allowed"
+  clientPodLabelKey: "dos.ai/mcp-client"
+  clientPodLabelValue: "allowed"
+  allowIngressController:
+    enabled: false
+    namespaceName: "ingress-nginx"
+    podLabelKey: "app.kubernetes.io/name"
+    podLabelValue: "ingress-nginx"
+  dnsNamespaceName: "kube-system"
+  dnsPodLabelKey: "k8s-app"
+  dnsPodLabelValue: "kube-dns"
+  allowOtlpEgress: true
+  # Block RFC1918 private networks, CGNAT, loopback, and cloud metadata (169.254.169.254) on TCP 443 egress
+  egressExceptCidrs:
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+    - "169.254.0.0/16"
+    - "100.64.0.0/10"
+    - "127.0.0.0/8"
+
+tmpVolume:
+  sizeLimit: "16Mi"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

@@ -1,0 +1,49 @@
+# Example production tfvars for GKE, EKS, or AKS deployments of DOS Legal Core Enterprise MCP Gateway.
+# Copy to production.tfvars (gitignored) and adjust registry, secret store, and TLS values.
+# NEVER put raw DOS_API_KEY values in tfvars files or Terraform state.
+
+namespace        = "dos-law-gateway"
+create_namespace = true
+release_name     = "dos-law-mcp-gateway"
+
+# Build from examples/mcp-proxy-docker/Dockerfile and pin an immutable SHA-256 digest in your internal registry
+image_repository = "ghcr.io/your-org/dos-law-mcp-gateway"
+image_tag        = "0.44.0"
+# image_digest   = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+# Strictly allowlisted DOS Legal Core MCP upstream (MCP 2025-03-26, 22 tools)
+upstream_mcp_url     = "https://api.dos.ai/mcp/law"
+mcp_protocol_version = "2025-03-26"
+
+# Hardened non-root UID/GID aligned 1:1 with Dockerfile
+run_as_user  = 10001
+run_as_group = 10001
+
+# Autoscaling & resources
+autoscaling_enabled      = true
+autoscaling_min_replicas = 2
+autoscaling_max_replicas = 10
+cpu_request              = "100m"
+memory_request           = "128Mi"
+cpu_limit                = "500m"
+memory_limit             = "256Mi"
+
+# Centralized secret management via External Secrets Operator (Vault / AWS SM / GCP SM / Azure Key Vault)
+existing_secret_name          = "dos-law-mcp-secrets"
+enable_external_secret        = true
+external_secret_store_name    = "enterprise-secret-store"
+external_secret_store_kind    = "ClusterSecretStore"
+external_secret_remote_key    = "dos-law/prod/mcp-gateway"
+enable_remote_auth_token_sync = true
+
+# Strict NetworkPolicy & internal TLS Ingress
+enable_network_policy   = true
+enable_ingress          = true
+ingress_class_name      = "nginx"
+ingress_host            = "mcp-law.internal.example.com"
+ingress_tls_secret_name = "dos-law-mcp-gateway-tls"
+
+# Optional OpenTelemetry OTLP/HTTP JSON trace collector
+otel_service_name                = "dos-law-mcp-gateway"
+otel_exporter_otlp_endpoint      = "https://otel.internal.example.com"
+otel_allow_insecure_cluster_http = false

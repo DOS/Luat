@@ -1,0 +1,759 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luat.app/schemas/dos-law-mcp-gateway-values.schema.json",
+  "title": "DOS Legal Core Enterprise MCP Gateway Helm Values Schema",
+  "description": "Strict validation schema for charts/dos-law-mcp-gateway/values.yaml enforcing non-root restricted PSS hardening, allowlisted https://api.dos.ai/mcp/law upstream, resource bounds, HPA bounds, TLS Ingress, and zero raw secrets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "replicaCount",
+    "image",
+    "serviceAccount",
+    "podSecurityContext",
+    "securityContext",
+    "gateway",
+    "otel",
+    "secrets",
+    "service",
+    "ingress",
+    "resources",
+    "probes",
+    "autoscaling",
+    "podDisruptionBudget",
+    "networkPolicy",
+    "tmpVolume"
+  ],
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "revisionHistoryLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 300
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag", "pullPolicy"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._/-]*[a-z0-9]$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(?:|sha256:[a-f0-9]{64})$"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": ["Always", "IfNotPresent", "Never"]
+        }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string",
+      "maxLength": 63
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "maxLength": 63
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create", "automount"],
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "automount": {
+          "type": "boolean",
+          "const": false
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 63
+        }
+      }
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "podLabels": {
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "seccompProfile"],
+      "properties": {
+        "runAsNonRoot": {
+          "type": "boolean",
+          "const": true
+        },
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 65534
+        },
+        "runAsGroup": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 65534
+        },
+        "fsGroup": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 65534
+        },
+        "seccompProfile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "RuntimeDefault"
+            }
+          }
+        }
+      }
+    },
+    "securityContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowPrivilegeEscalation",
+        "readOnlyRootFilesystem",
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "capabilities",
+        "seccompProfile"
+      ],
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "type": "boolean",
+          "const": false
+        },
+        "readOnlyRootFilesystem": {
+          "type": "boolean",
+          "const": true
+        },
+        "runAsNonRoot": {
+          "type": "boolean",
+          "const": true
+        },
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 65534
+        },
+        "runAsGroup": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 65534
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["drop"],
+          "properties": {
+            "drop": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": ["ALL"]
+              },
+              "contains": {
+                "const": "ALL"
+              }
+            }
+          }
+        },
+        "seccompProfile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "RuntimeDefault"
+            }
+          }
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstreamUrl",
+        "listenHost",
+        "port",
+        "protocolVersion",
+        "upstreamTimeoutMs",
+        "maxBodyBytes",
+        "maxResponseBytes"
+      ],
+      "properties": {
+        "upstreamUrl": {
+          "type": "string",
+          "pattern": "^https://api\\.dos\\.ai/mcp/law$"
+        },
+        "listenHost": {
+          "type": "string",
+          "enum": ["0.0.0.0", "127.0.0.1", "::"]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "protocolVersion": {
+          "type": "string",
+          "const": "2025-03-26"
+        },
+        "upstreamTimeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "maxBodyBytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 10485760
+        },
+        "maxResponseBytes": {
+          "type": "integer",
+          "minimum": 16384,
+          "maximum": 33554432
+        },
+        "allowedOrigins": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "otel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serviceName", "endpoint", "allowInsecureClusterHttp"],
+      "properties": {
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^(?:|https://[A-Za-z0-9.-]+(?::\\d{1,5})?(?:/[A-Za-z0-9._/-]*)?|http://[a-z0-9-]+\\.[a-z0-9-]+\\.svc\\.cluster\\.local(?::\\d{1,5})?(?:/[A-Za-z0-9._/-]*)?)$"
+        },
+        "allowInsecureClusterHttp": {
+          "type": "boolean"
+        },
+        "collectorNamespace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "collectorPodLabelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "collectorPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret", "apiKeyKey", "gatewayAuthTokenKey", "externalSecret"],
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$"
+        },
+        "apiKeyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "gatewayAuthTokenKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "externalSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "apiVersion",
+            "refreshInterval",
+            "secretStoreRef",
+            "remoteApiKeyRef"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "apiVersion": {
+              "type": "string",
+              "enum": ["external-secrets.io/v1beta1", "external-secrets.io/v1"]
+            },
+            "refreshInterval": {
+              "type": "string",
+              "pattern": "^\\d+(?:s|m|h)$"
+            },
+            "secretStoreRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "kind"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["ClusterSecretStore", "SecretStore"]
+                }
+              }
+            },
+            "targetSecretName": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "remoteApiKeyRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["key", "property"],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "remoteAuthTokenRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["enabled", "key", "property"],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "port"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["ClusterIP"]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "className", "hosts", "tls"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "paths"],
+            "properties": {
+              "host": {
+                "type": "string",
+                "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+              },
+              "paths": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["path", "pathType"],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "pattern": "^/"
+                    },
+                    "pathType": {
+                      "type": "string",
+                      "enum": ["Prefix", "Exact", "ImplementationSpecific"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tls": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["secretName", "hosts"],
+            "properties": {
+              "secretName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "hosts": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": {
+              "type": "string",
+              "pattern": "^\\d+(?:\\.\\d+)?m?$"
+            },
+            "memory": {
+              "type": "string",
+              "pattern": "^\\d+(?:Ki|Mi|Gi|M|G)$"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": {
+              "type": "string",
+              "pattern": "^\\d+(?:\\.\\d+)?m?$"
+            },
+            "memory": {
+              "type": "string",
+              "pattern": "^\\d+(?:Ki|Mi|Gi|M|G)$"
+            }
+          }
+        }
+      }
+    },
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["liveness", "readiness"],
+      "properties": {
+        "liveness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "const": "/healthz"
+            },
+            "initialDelaySeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "periodSeconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 120
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "failureThreshold": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        },
+        "readiness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "const": "/readyz"
+            },
+            "initialDelaySeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "periodSeconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 120
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "failureThreshold": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "minReplicas", "maxReplicas"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "targetCPUUtilizationPercentage": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 95
+        },
+        "targetMemoryUtilizationPercentage": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 95
+        }
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "minAvailable"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minAvailable": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "clientNamespaceLabelKey",
+        "clientNamespaceLabelValue",
+        "clientPodLabelKey",
+        "clientPodLabelValue",
+        "dnsNamespaceName",
+        "dnsPodLabelKey",
+        "dnsPodLabelValue",
+        "allowOtlpEgress",
+        "egressExceptCidrs"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "clientNamespaceLabelKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientNamespaceLabelValue": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientPodLabelKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientPodLabelValue": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowIngressController": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "namespaceName", "podLabelKey", "podLabelValue"],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "namespaceName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "podLabelKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "podLabelValue": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "dnsNamespaceName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dnsPodLabelKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dnsPodLabelValue": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowOtlpEgress": {
+          "type": "boolean"
+        },
+        "egressExceptCidrs": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{1,3}(?:\\.\\d{1,3}){3}/\\d{1,2}$"
+          }
+        }
+      }
+    },
+    "tmpVolume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sizeLimit"],
+      "properties": {
+        "sizeLimit": {
+          "type": "string",
+          "pattern": "^\\d+(?:Ki|Mi|Gi)$"
+        }
+      }
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "topologySpreadConstraints": {
+      "type": "array"
+    }
+  }
+}

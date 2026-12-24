@@ -1,0 +1,23 @@
+apiVersion: v2
+name: dos-law-mcp-gateway
+description: Production-hardened Kubernetes Helm Chart for the self-hosted Enterprise MCP Gateway forwarding Streamable HTTP MCP 2025-03-26 traffic (22 tools) to https://api.dos.ai/mcp/law
+type: application
+version: 0.44.0
+appVersion: "0.44.0"
+kubeVersion: ">=1.26.0-0"
+keywords:
+  - dos-ai
+  - vietnam-law
+  - mcp
+  - mcp-2025-03-26
+  - enterprise-gateway
+  - opentelemetry
+  - kubernetes
+home: https://luat.app/api-mcp
+sources:
+  - https://github.com/DOS/Luat
+maintainers:
+  - name: DOS Legal Open Ecosystem
+    url: https://luat.app
+annotations:
+  licenses: Apache-2.0

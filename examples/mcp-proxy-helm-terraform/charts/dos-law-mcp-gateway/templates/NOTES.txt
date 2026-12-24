@@ -1,0 +1,33 @@
+DOS Legal Core Enterprise MCP Gateway has been deployed!
+
+  Release:   {{ .Release.Name }}
+  Namespace: {{ .Release.Namespace }}
+  Chart:     {{ .Chart.Name }}-{{ .Chart.Version }} (appVersion {{ .Chart.AppVersion }})
+  Upstream:  {{ .Values.gateway.upstreamUrl }} (Streamable HTTP MCP {{ .Values.gateway.protocolVersion }}, 22 MCP tools)
+
+1. Internal Cluster MCP Endpoint:
+   http://{{ include "dos-law-mcp-gateway.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/mcp
+
+2. Verify Pod Readiness & Health Probes (from your workstation via port-forward):
+   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "dos-law-mcp-gateway.fullname" . }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dos-law-mcp-gateway.fullname" . }} 8080:{{ .Values.service.port }}
+   curl -s http://127.0.0.1:8080/healthz
+   curl -s http://127.0.0.1:8080/readyz
+
+3. Secret Provisioning Check:
+{{- if .Values.secrets.externalSecret.enabled }}
+   ExternalSecrets Operator is enabled. Verify sync status:
+   kubectl -n {{ .Release.Namespace }} get externalsecret {{ include "dos-law-mcp-gateway.fullname" . }}-secrets
+{{- else }}
+   Ensure Kubernetes Secret "{{ include "dos-law-mcp-gateway.secretName" . }}" exists in namespace "{{ .Release.Namespace }}" with key "{{ .Values.secrets.apiKeyKey }}".
+   Never commit real DOS_API_KEY values to Git or values.yaml.
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+4. TLS Ingress Hosts:
+{{- range .Values.ingress.hosts }}
+   https://{{ .host }}/mcp
+{{- end }}
+{{- end }}
+
+Disclaimer: Not legal advice, not tax advice, and not professional advice. Always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser.

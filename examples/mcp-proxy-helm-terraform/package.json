@@ -1,0 +1,29 @@
+{
+  "name": "dos-law-mcp-proxy-helm-terraform",
+  "version": "0.44.0",
+  "private": true,
+  "description": "Production-hardened Kubernetes Helm Chart & Terraform Module blueprint with zero-dependency Node.js static infra validator for deploying the self-hosted Enterprise MCP Gateway (https://api.dos.ai/mcp/law, MCP 2025-03-26, 22 tools) on GKE, EKS, or AKS.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "scripts": {
+    "validate": "node src/validate-infra.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dos-ai",
+    "vietnam-law",
+    "mcp",
+    "mcp-2025-03-26",
+    "helm",
+    "terraform",
+    "kubernetes",
+    "enterprise-gateway",
+    "opentelemetry",
+    "external-secrets"
+  ]
+}
