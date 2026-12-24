@@ -132,9 +132,22 @@ export class DosLawClient {
       as_of_date: validDate,
     });
 
-    const status = String(data.effectiveness_status || "unknown");
-    const modifyingEdges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
-    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    if (
+      !data ||
+      typeof data !== "object" ||
+      typeof data.effectiveness_status !== "string" ||
+      !Object.hasOwn(EFFECTIVENESS_LABELS_VI, data.effectiveness_status) ||
+      !Array.isArray(data.modifying_edges) ||
+      !Array.isArray(data.warnings)
+    ) {
+      throw new Error(
+        `Invalid CheckEffectivenessResponse payload for ${validUri}: missing valid effectiveness_status, modifying_edges, or warnings`
+      );
+    }
+
+    const status = data.effectiveness_status;
+    const modifyingEdges = data.modifying_edges;
+    const warnings = data.warnings;
     const hasDriftAlert = status !== "effective" || modifyingEdges.length > 0;
     const warningSuffix = warnings.length > 0 ? `\nWarnings: ${warnings.join(" | ")}` : "";
 
@@ -261,6 +274,18 @@ export class DosLawClient {
       "GET",
       `/hs-codes/${encodeURIComponent(normalizedCode)}?${params.toString()}`
     );
+
+    if (
+      !data ||
+      typeof data !== "object" ||
+      typeof data.code !== "string" ||
+      !data.code.trim() ||
+      !Array.isArray(data.rates)
+    ) {
+      throw new Error(
+        `Invalid HsCodeDetail payload for ${normalizedCode}: missing required code or rates array`
+      );
+    }
 
     const formattedCode = String(data.code_formatted || normalizedCode);
     const mfnText =

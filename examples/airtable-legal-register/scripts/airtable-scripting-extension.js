@@ -332,7 +332,16 @@ function parseWatchRow(record) {
     const rawRegime = (parts[1] || "ALL").trim().toUpperCase();
     const regime = rawRegime === "ALL" ? null : rawRegime;
     if (regime && !HS_TARIFF_REGIME_SET.has(regime)) throw new Error(`Unsupported HS regime: ${regime}`);
-    return { id: record.id, kind: "hs", code, regime, externalKey, name, owner, existingHash };
+    return {
+      id: record.id,
+      kind: "hs",
+      code,
+      regime,
+      externalKey: `hs:${code}:${regime || "ALL"}`,
+      name,
+      owner,
+      existingHash,
+    };
   }
   return null;
 }
@@ -374,8 +383,16 @@ async function runAirtableLegalRegisterSync({
   const flushPendingUpdates = async () => {
     while (pendingUpdates.length > 0) {
       const batch = pendingUpdates.splice(0, effectiveFlushSize);
-      await table.updateRecordsAsync(batch);
-      summary.updated += batch.length;
+      try {
+        await table.updateRecordsAsync(batch);
+        summary.updated += batch.length;
+      } catch (err) {
+        const msg = redactSecrets(err?.message || String(err), [apiKey]);
+        for (const item of batch) {
+          const key = item.fields?.["External Key"] || item.id;
+          summary.errors.push(`${key}: Airtable update failed (${msg})`);
+        }
+      }
     }
   };
 
@@ -397,9 +414,19 @@ async function runAirtableLegalRegisterSync({
           doc_uri_or_node_uri: watched.uri,
           as_of_date: validAsOfDate,
         });
-        const status = String(data.effectiveness_status || "unknown");
-        const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
-        const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+        if (
+          !data ||
+          typeof data !== "object" ||
+          typeof data.effectiveness_status !== "string" ||
+          !Object.hasOwn(EFFECTIVENESS_LABELS_VI, data.effectiveness_status) ||
+          !Array.isArray(data.modifying_edges) ||
+          !Array.isArray(data.warnings)
+        ) {
+          throw new Error(`Invalid CheckEffectivenessResponse payload for ${watched.uri}`);
+        }
+        const status = data.effectiveness_status;
+        const edges = data.modifying_edges;
+        const warnings = data.warnings;
         const hasDriftAlert = status !== "effective" || edges.length > 0;
         const warningSuffix = warnings.length > 0 ? `\nWarnings: ${warnings.join(" | ")}` : "";
         normalized = {
@@ -502,7 +529,16 @@ async function runAirtableLegalRegisterSync({
           apiKey,
           `/hs-codes/${encodeURIComponent(watched.code)}?${q.toString()}`
         );
-        const rates = Array.isArray(data.rates) ? data.rates : [];
+        if (
+          !data ||
+          typeof data !== "object" ||
+          typeof data.code !== "string" ||
+          !data.code.trim() ||
+          !Array.isArray(data.rates)
+        ) {
+          throw new Error(`Invalid HsCodeDetail payload for ${watched.code}`);
+        }
+        const rates = data.rates;
         const matched = watched.regime
           ? rates.find((r) => String(r?.regime || "").toUpperCase() === watched.regime)
           : null;
