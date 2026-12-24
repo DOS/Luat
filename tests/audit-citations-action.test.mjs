@@ -1180,7 +1180,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "Các bước tra cứu mã HS:",
         "1. Truy cập cổng Hải quan.",
-        "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, mã HS 6 hoặc 8 số, mã HS 6 và 8 số, HS 2, 4, 6, 8 số, và Mã HS 2/4/6/8 số theo danh mục HS 2022 và biểu thuế HS 2026.",
+        "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, mã HS 6 hoặc 8 số, mã HS 6 và 8 số, HS 2, 4, 6, 8 số, và Mã HS 2/4/6/8 số theo danh mục HS 2022, HS 2017/2022, và biểu thuế HS 2026.",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosHs, []);
@@ -1223,7 +1223,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "**Mã HS: 8471.30.20, 8517.13.00**",
         "“mã HS 8471.30.20” và Mã HS 8517.13.00? https://example.vn/?hs_code=09012110&lang=vi — HS 8703.23.91–mới",
         "HS codes: 0901.21.10",
-        "HS 8471.30.20/8517.13.00 và HS 8471-8473 và HS 8471.30.20- Laptop",
+        "HS 8471.30.20/8517.13.00 và HS 8471-8473 và HS 84-85 và HS 8471.30.20- Laptop",
         "Mã HS: 2006, 2007, 2008",
         "hs_code: '84713020'",
         "Mã HS: 8471.30.20, 847, 8517.13.00",
@@ -1232,7 +1232,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "**Mã HS:** 847",
         "Sản phẩm | Mã HS (8 số) / HS Codes",
         ":- | :-",
-        "Mứt | 2007",
+        "Mứt | [2007](https://luat.app/hs/2007)",
         "Laptop \\| PC | 8471.30.20/8517.13.00 (laptop, 10 kg)<br>0901.21.10",
         "Xe | 8703.23.91 - Ô tô, 5 chỗ",
         "Máy | 8517.13.00, 500 chiếc",
@@ -1248,6 +1248,8 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["87032391", "EXTRACTED", false],
         ["8471", "EXTRACTED", false],
         ["8473", "EXTRACTED", false],
+        ["84", "EXTRACTED", false],
+        ["85", "EXTRACTED", false],
         ["2006", "EXTRACTED", false],
         ["2007", "EXTRACTED", false],
         ["2008", "EXTRACTED", false],
@@ -1339,6 +1341,24 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     assert.equal(expiredOnEnd[0].status, "EXPIRED");
     assert.equal(expiredOnEnd[0].invalid, true);
     assert.match(expiredOnEnd[0].error, /expired on 2026-07-01/);
+
+    // Explicit valid_range: null is allowed by HsCodeDetail contract and returns VALID with warning
+    const nullRangeRes = await auditProcedureAndHsCitations({
+      text: "HS 8471.30.20",
+      mode: "live",
+      auditHsCodes: true,
+      baseUrl: "https://api.dos.ai/v1/law",
+      apiKey: "dos_sk_null_range_test",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ code: "84713020", valid_range: null }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        ),
+    });
+    assert.equal(nullRangeRes[0].status, "VALID");
+    assert.equal(nullRangeRes[0].invalid, false);
+    assert.equal(nullRangeRes[0].verified, true);
+    assert.ok(nullRangeRes[0].warnings.some((w) => w.includes("valid_range")));
 
     // Streaming >1 MiB chunked response without Content-Length is aborted incrementally
     await assert.rejects(

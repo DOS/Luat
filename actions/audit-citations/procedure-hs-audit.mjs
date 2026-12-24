@@ -804,6 +804,13 @@ function recordHsCandidate(found, rawCandidate, line) {
 
 const CANONICAL_468_HS_RE = /^(?:\d{4}(?:\.\d{2}){0,2}|\d{6}|\d{8})$/;
 
+function isSplitableHsList(parts) {
+  return (
+    parts.every((p) => CANONICAL_468_HS_RE.test(p)) ||
+    parts.every((p) => /^\d{2}$/.test(p))
+  );
+}
+
 function recordHsToken(found, rawCandidate, line) {
   if (rawCandidate.endsWith("-")) {
     const withoutTrail = rawCandidate.slice(0, -1);
@@ -814,7 +821,7 @@ function recordHsToken(found, rawCandidate, line) {
   }
   if (/^[0-9.]+(?:[/-][0-9.]+)+$/.test(rawCandidate)) {
     const parts = rawCandidate.split(/[/-]/);
-    if (parts.every((p) => CANONICAL_468_HS_RE.test(p))) {
+    if (isSplitableHsList(parts)) {
       for (const part of parts) {
         recordHsCandidate(found, part, line);
       }
@@ -873,12 +880,15 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = 
     if (/^(?:2\/4(?:\/6(?:\/8)?)?|4\/6(?:\/8)?|6\/8)$/.test(rawCandidate)) {
       return true;
     }
-    // Skip WCO HS edition years that are not valid chapter 20 headings (headings 2001..2009 exist, so
-    // only skip 2002/2007 when explicit edition wording appears nearby).
+    // Skip WCO HS edition years (and ranges like 2017/2022 or 2017-2022) that are not valid chapter 20 headings.
+    const isEditionYear = (y) =>
+      HS_EDITION_YEARS_NON_HEADING.has(y) ||
+      /^20[2-9]\d$/.test(y) ||
+      (HS_AMBIGUOUS_EDITION_YEARS.has(y) && EDITION_CONTEXT_RE.test(beforeText));
     if (
-      HS_EDITION_YEARS_NON_HEADING.has(rawCandidate) ||
-      /^20[2-9]\d$/.test(rawCandidate) ||
-      (HS_AMBIGUOUS_EDITION_YEARS.has(rawCandidate) && EDITION_CONTEXT_RE.test(beforeText))
+      isEditionYear(rawCandidate) ||
+      (/^\d{4}(?:[/-]\d{4})+$/.test(rawCandidate) &&
+        rawCandidate.split(/[/-]/).every((p) => isEditionYear(p)))
     ) {
       return true;
     }
@@ -890,7 +900,7 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = 
   return false;
 }
 
-const CELL_DECORATION_CHARS = new Set(["*", "_", "`", '"', "'", " ", "\t"]);
+const CELL_DECORATION_CHARS = new Set(["*", "_", "`", '"', "'", "[", "]", " ", "\t"]);
 
 function stripParentheticalsLinear(str) {
   let out = "";
@@ -957,7 +967,7 @@ function isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter) {
 function isCodeShapedHsToken(raw) {
   if (/^[0-9.]+$/.test(raw)) return true;
   if (/^[0-9.]+(?:[/-][0-9.]+)+$/.test(raw)) {
-    return raw.split(/[/-]/).every((p) => CANONICAL_468_HS_RE.test(p));
+    return isSplitableHsList(raw.split(/[/-]/));
   }
   return false;
 }
@@ -1392,12 +1402,13 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
       const detail = res.data;
       const isoRe = /^\d{4}-\d{2}-\d{2}$/;
       const hasValidRange =
-        Array.isArray(detail?.valid_range) &&
-        detail.valid_range.length === 2 &&
-        typeof detail.valid_range[0] === "string" &&
-        isoRe.test(detail.valid_range[0]) &&
-        (detail.valid_range[1] === null ||
-          (typeof detail.valid_range[1] === "string" && isoRe.test(detail.valid_range[1])));
+        detail?.valid_range === null ||
+        (Array.isArray(detail?.valid_range) &&
+          detail.valid_range.length === 2 &&
+          typeof detail.valid_range[0] === "string" &&
+          isoRe.test(detail.valid_range[0]) &&
+          (detail.valid_range[1] === null ||
+            (typeof detail.valid_range[1] === "string" && isoRe.test(detail.valid_range[1]))));
       if (
         !detail ||
         typeof detail !== "object" ||
@@ -1417,25 +1428,29 @@ async function verifyHsCodeLive(item, { baseUrl, expectedOrigin, apiKey, asOfDat
       let invalid = false;
       let verified = true;
       let error;
-      const evalDate =
-        asOfDate ||
-        new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Ho_Chi_Minh",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(new Date());
-      const [rangeStart, rangeEnd] = detail.valid_range;
-      if (evalDate < rangeStart) {
-        status = "NOT_YET_EFFECTIVE";
-        invalid = true;
-        verified = false;
-        error = `HS tariff code is not yet effective until ${rangeStart}.`;
-      } else if (typeof rangeEnd === "string" && evalDate >= rangeEnd) {
-        status = "EXPIRED";
-        invalid = true;
-        verified = false;
-        error = `HS tariff code expired on ${rangeEnd}.`;
+      if (detail.valid_range === null) {
+        warnings.push("HS tariff effective valid_range is unspecified; verify applicability with Vietnam Customs.");
+      } else {
+        const evalDate =
+          asOfDate ||
+          new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Ho_Chi_Minh",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(new Date());
+        const [rangeStart, rangeEnd] = detail.valid_range;
+        if (evalDate < rangeStart) {
+          status = "NOT_YET_EFFECTIVE";
+          invalid = true;
+          verified = false;
+          error = `HS tariff code is not yet effective until ${rangeStart}.`;
+        } else if (typeof rangeEnd === "string" && evalDate >= rangeEnd) {
+          status = "EXPIRED";
+          invalid = true;
+          verified = false;
+          error = `HS tariff code expired on ${rangeEnd}.`;
+        }
       }
 
       result = {
