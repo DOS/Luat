@@ -4254,11 +4254,11 @@ public final class DosLawCheckCli {
         lb2.put("ordinal", 2);
         lb2.put("doc_uri", "vn/nd/2021/01-2021-nd-cp");
         lb2.put("linked_doc_title", "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp");
-        lb2.put("effectiveness_status", "effective");
+        lb2.put("effectiveness_status", "expired");
         lb2.put("is_partially_repealed", false);
-        lb2.put("drift_alert", false);
-        lb2.put("drift_severity", null);
-        lb2.put("drift_message", null);
+        lb2.put("drift_alert", true);
+        lb2.put("drift_severity", "expired");
+        lb2.put("drift_message", "Văn bản căn cứ pháp lý đã hết hiệu lực, được thay thế bởi Nghị định 168/2025/NĐ-CP từ ngày 2025-07-01.");
         p1.put("legal_bases", List.of(lb1, lb2));
         Map<String, Object> att1 = new LinkedHashMap<>();
         att1.put("id", "019fa6f1-b43a-701e-8301-216a97fa1935");
@@ -4278,8 +4278,8 @@ public final class DosLawCheckCli {
         Map<String, Object> p2 = new LinkedHashMap<>();
         p2.put("id", "019d2bfc-e1a1-723a-9dd8-0513fa05b151");
         p2.put("dvcqg_id", "019d2bfc-e1a1-723a-9dd8-0513fa05b151");
-        p2.put("procedure_code", "1.004912");
-        p2.put("slug", "1-004912-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te");
+        p2.put("procedure_code", "1.004602");
+        p2.put("slug", "1-004602-cap-giay-phep-kinh-doanh-lu-hanh-quoc-te");
         p2.put("name", "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế");
         p2.put("formality_type", "STANDARD");
         p2.put("state", "PUBLISHED");
@@ -4297,7 +4297,7 @@ public final class DosLawCheckCli {
         p2.put("is_non_territorial", false);
         p2.put("is_offline_only", false);
         p2.put("categories", List.of("Du lịch"));
-        p2.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912");
+        p2.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602");
         p2.put("source_updated_at", PROCEDURES_MOCK_UPDATED_AT);
         p2.put("legal_basis_count", 1);
         p2.put("linked_legal_basis_count", 1);
@@ -4338,8 +4338,8 @@ public final class DosLawCheckCli {
         Map<String, Object> p3 = new LinkedHashMap<>();
         p3.put("id", "019d2bfc-e1a1-723a-9dd8-0513fa05b152");
         p3.put("dvcqg_id", "019d2bfc-e1a1-723a-9dd8-0513fa05b152");
-        p3.put("procedure_code", "1.007410");
-        p3.put("slug", "1-007410-dang-ky-khai-sinh");
+        p3.put("procedure_code", "1.001193");
+        p3.put("slug", "1-001193-dang-ky-khai-sinh");
         p3.put("name", "Đăng ký khai sinh");
         p3.put("formality_type", "STANDARD");
         p3.put("state", "PUBLISHED");
@@ -4357,7 +4357,7 @@ public final class DosLawCheckCli {
         p3.put("is_non_territorial", false);
         p3.put("is_offline_only", false);
         p3.put("categories", List.of("Hộ tịch"));
-        p3.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410");
+        p3.put("source_url", "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193");
         p3.put("source_updated_at", PROCEDURES_MOCK_UPDATED_AT);
         p3.put("legal_basis_count", 1);
         p3.put("linked_legal_basis_count", 1);

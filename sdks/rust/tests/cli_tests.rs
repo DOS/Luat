@@ -984,7 +984,7 @@ fn cli_procedures_validate_code_mock_and_live_loopback() {
         &[],
     );
     assert_eq!(search_fp_false.status.code(), Some(0));
-    assert!(stdout_str(&search_fp_false).contains("1.007410"));
+    assert!(stdout_str(&search_fp_false).contains("1.001193"));
     assert!(!stdout_str(&search_fp_false).contains("2.002043"));
 
     let detail_mock = run_cmd(

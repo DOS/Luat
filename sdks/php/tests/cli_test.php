@@ -788,7 +788,7 @@ runTest('procedures: --validate-code, --mock search/detail, validation & live lo
 
     $fpFalse = runCliSubprocess(['procedures', 'search', '--full-process=false', '--mock']);
     assertSame(0, $fpFalse['exit_code'], 'mock search full-process=false exit 0');
-    assertTrue(str_contains($fpFalse['stdout'], '1.007410'), 'ward item present');
+    assertTrue(str_contains($fpFalse['stdout'], '1.001193'), 'ward item present');
     assertTrue(!str_contains($fpFalse['stdout'], '2.002043'), 'full-process item filtered out');
 
     $dMock = runCliSubprocess(['procedures', 'detail', '2.002043', '--as-of', '2026-06-01', '--mock', '--json']);

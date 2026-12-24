@@ -127,7 +127,8 @@ describe("actions/vendor-risk-gate HS/FTA & TTHC validators and security guards"
 
     assert.equal(isValidMst("0101234567"), true);
     assert.ok(OFFLINE_HS_CODE_FIXTURES["84713020"]);
-    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.004912"]);
+    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.004602"]);
+    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.001193"]);
   });
 
   it("classifies HS code detail and TTHC procedure detail payloads strictly", () => {

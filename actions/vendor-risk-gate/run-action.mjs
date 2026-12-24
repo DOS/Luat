@@ -79,32 +79,34 @@ export const OFFLINE_HS_CODE_FIXTURES = Object.freeze({
 });
 
 export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
-  "1.004912": Object.freeze({
-    procedure_code: "1.004912",
+  "1.004602": Object.freeze({
+    procedure_code: "1.004602",
     name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
     state: "PUBLISHED",
     source_url:
-      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
     has_drift_alert: false,
     legal_bases: [
       {
         doc_number: "09/2017/QH14",
+        effectiveness_status: "effective",
         drift_alert: false,
         drift_severity: null,
         drift_message: null,
       },
     ],
   }),
-  "1.007410": Object.freeze({
-    procedure_code: "1.007410",
+  "1.001193": Object.freeze({
+    procedure_code: "1.001193",
     name: "Đăng ký khai sinh",
     state: "PUBLISHED",
     source_url:
-      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410",
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
     has_drift_alert: false,
     legal_bases: [
       {
         doc_number: "60/2014/QH13",
+        effectiveness_status: "effective",
         drift_alert: false,
         drift_severity: null,
         drift_message: null,
@@ -121,9 +123,11 @@ export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
     legal_bases: [
       {
         doc_number: "01/2021/NĐ-CP",
+        effectiveness_status: "expired",
         drift_alert: true,
-        drift_severity: "amended",
-        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+        drift_severity: "expired",
+        drift_message:
+          "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
       },
     ],
   }),
@@ -137,9 +141,11 @@ export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
     legal_bases: [
       {
         doc_number: "01/2021/NĐ-CP",
+        effectiveness_status: "expired",
         drift_alert: true,
-        drift_severity: "amended",
-        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+        drift_severity: "expired",
+        drift_message:
+          "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); confirm latest filing checklist on DVCQG.",
       },
     ],
   }),

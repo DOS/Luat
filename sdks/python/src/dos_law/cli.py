@@ -3743,13 +3743,13 @@ _PROCEDURES_MOCK_ITEMS: tuple[dict[str, Any], ...] = (
         "source_updated_at": "2026-01-10T00:00:00Z",
         "legal_basis_count": 1,
         "linked_legal_basis_count": 1,
-        "has_drift_alert": False,
+        "has_drift_alert": True,
     },
     {
         "id": "01960000-0000-7000-8000-000000000102",
-        "dvcqg_id": "1004567",
-        "procedure_code": "1.004567",
-        "slug": "dang-ky-khai-sinh",
+        "dvcqg_id": "1001193",
+        "procedure_code": "1.001193",
+        "slug": "1-001193-dang-ky-khai-sinh",
         "name": "Đăng ký khai sinh",
         "formality_type": "TTHC",
         "state": "active",
@@ -3767,11 +3767,11 @@ _PROCEDURES_MOCK_ITEMS: tuple[dict[str, Any], ...] = (
         "is_non_territorial": True,
         "is_offline_only": False,
         "categories": ["Hộ tịch"],
-        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004567",
+        "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
         "source_updated_at": "2026-01-10T00:00:00Z",
         "legal_basis_count": 1,
         "linked_legal_basis_count": 1,
-        "has_drift_alert": True,
+        "has_drift_alert": False,
     },
 )
 
@@ -3926,22 +3926,41 @@ def _build_mock_procedure_detail(
             }
         ],
         "requirements_and_conditions": None,
-        "legal_bases": [
-            {
-                "id": "01960000-0000-7000-8000-000000000201",
-                "raw_code": "01/2021/NĐ-CP",
-                "doc_number": "01/2021/NĐ-CP",
-                "title": "Nghị định về đăng ký doanh nghiệp",
-                "ordinal": 0,
-                "doc_uri": "vn/nd/2021/01-2021-nd-cp",
-                "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
-                "effectiveness_status": "effective",
-                "is_partially_repealed": False,
-                "drift_alert": False,
-                "drift_severity": None,
-                "drift_message": None,
-            }
-        ],
+        "legal_bases": (
+            [
+                {
+                    "id": "01960000-0000-7000-8000-000000000202",
+                    "raw_code": "60/2014/QH13",
+                    "doc_number": "60/2014/QH13",
+                    "title": "Luật Hộ tịch",
+                    "ordinal": 0,
+                    "doc_uri": "vn/luat/2014/60-2014-qh13",
+                    "linked_doc_title": "Luật Hộ tịch 2014",
+                    "effectiveness_status": "effective",
+                    "is_partially_repealed": False,
+                    "drift_alert": False,
+                    "drift_severity": None,
+                    "drift_message": None,
+                }
+            ]
+            if base.get("procedure_code") == "1.001193"
+            else [
+                {
+                    "id": "01960000-0000-7000-8000-000000000201",
+                    "raw_code": "01/2021/NĐ-CP",
+                    "doc_number": "01/2021/NĐ-CP",
+                    "title": "Nghị định về đăng ký doanh nghiệp",
+                    "ordinal": 0,
+                    "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                    "linked_doc_title": "Nghị định 01/2021/NĐ-CP",
+                    "effectiveness_status": "expired",
+                    "is_partially_repealed": False,
+                    "drift_alert": True,
+                    "drift_severity": "expired",
+                    "drift_message": "Văn bản căn cứ pháp lý đã hết hiệu lực, được thay thế bởi Nghị định 168/2025/NĐ-CP từ ngày 2025-07-01.",
+                }
+            ]
+        ),
         "attachments": [],
         "as_of_date": as_of_date or _PROCEDURES_MOCK_AS_OF,
         "content_sha256": "a" * 64,

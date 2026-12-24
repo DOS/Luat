@@ -708,7 +708,7 @@ class ProceduresCliTests(unittest.TestCase):
         self.assertEqual(code, 0, msg=err.getvalue())
         res = json.loads(out.getvalue())
         self.assertEqual(res["pagination"]["total_items"], 1)
-        self.assertEqual(res["items"][0]["procedure_code"], "1.004567")
+        self.assertEqual(res["items"][0]["procedure_code"], "1.001193")
         self.assertTrue(res["filters"]["full_process"])
 
         # Validation failures

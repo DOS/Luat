@@ -699,7 +699,7 @@ static async Task TestProceduresValidateMockAndLoopbackAsync()
 
     var (fpFalseCode, fpFalseOut, _) = await RunCliAsync(["procedures", "search", "--full-process=false", "--mock"]);
     Assert.Equal(0, fpFalseCode, "mock search full-process=false exit 0");
-    Assert.True(fpFalseOut.Contains("1.007410", StringComparison.Ordinal), "ward non-full-process item present");
+    Assert.True(fpFalseOut.Contains("1.001193", StringComparison.Ordinal), "ward non-full-process item present");
     Assert.False(fpFalseOut.Contains("2.002043", StringComparison.Ordinal), "full-process item filtered out");
 
     var (dCode, dOut, dErr) = await RunCliAsync(["procedures", "detail", "2.002043", "--as-of", "2026-06-01", "--mock", "--json"]);

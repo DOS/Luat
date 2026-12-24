@@ -1115,8 +1115,10 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     );
 
     // Offline fixtures exist and use allowlisted DVCQG URLs
-    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.004912"]);
-    assert.equal(isValidDvcqgSourceUrl(OFFLINE_PROCEDURE_FIXTURES["1.004912"].source_url), true);
+    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.004602"]);
+    assert.equal(isValidDvcqgSourceUrl(OFFLINE_PROCEDURE_FIXTURES["1.004602"].source_url), true);
+    assert.ok(OFFLINE_PROCEDURE_FIXTURES["1.001193"]);
+    assert.equal(isValidDvcqgSourceUrl(OFFLINE_PROCEDURE_FIXTURES["1.001193"].source_url), true);
     assert.ok(OFFLINE_HS_CODE_FIXTURES["84713020"]);
 
     // Extraction accuracy: valid, malformed, spoofed URLs, and zero false positives on prose/years

@@ -137,7 +137,7 @@ describe("dos-law-check procedures CLI", () => {
       filters: { level: string; agency_code: string; full_process: boolean };
     };
     assert.equal(parsed.items.length, 1);
-    assert.equal(parsed.items[0]!.procedure_code, "1.004912");
+    assert.equal(parsed.items[0]!.procedure_code, "1.004602");
     assert.equal(parsed.items[0]!.is_ministry, true);
     assert.equal(parsed.pagination.page_size, 10);
     assert.equal(parsed.filters.level, "ministry");
@@ -197,7 +197,7 @@ describe("dos-law-check procedures CLI", () => {
         [
           "procedures",
           "detail",
-          "1-007410-dang-ky-khai-sinh",
+          "1-001193-dang-ky-khai-sinh",
           "--mock",
           "--json",
         ],
@@ -210,7 +210,7 @@ describe("dos-law-check procedures CLI", () => {
       slug: string;
       is_ward: boolean;
     };
-    assert.equal(detail.procedure_code, "1.007410");
+    assert.equal(detail.procedure_code, "1.001193");
     assert.equal(detail.is_ward, true);
 
     const invalidCode = createTestIo();
