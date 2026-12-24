@@ -129,16 +129,22 @@ export function createWebhookRequestHandler({
     const bodyRead = await readRequestBodyBounded(req, maxBodyBytes);
     if (!bodyRead.ok) {
       if (bodyRead.reason === "payload_too_large") {
-        sendJson(
-          res,
-          413,
-          {
-            ok: false,
-            code: "WEBHOOK_PAYLOAD_TOO_LARGE",
-            message: `Webhook body exceeds ${maxBodyBytes} byte limit.`,
-          },
-          { Connection: "close" },
-        );
+        sendJson(res, 413, {
+          ok: false,
+          code: "WEBHOOK_PAYLOAD_TOO_LARGE",
+          message: `Webhook body exceeds ${maxBodyBytes} byte limit.`,
+        });
+        if (!req.destroyed) {
+          let drained = 0;
+          const drainCap = Math.max(maxBodyBytes * 2, 2 * 1024 * 1024);
+          req.on("data", (chunk) => {
+            drained += chunk.byteLength;
+            if (drained > drainCap) {
+              req.destroy();
+            }
+          });
+          req.resume();
+        }
         return;
       }
       sendJson(res, 400, {

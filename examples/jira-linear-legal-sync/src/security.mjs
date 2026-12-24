@@ -109,9 +109,13 @@ const ESCAPED_JSON_SECRET_RE = new RegExp(
   "gi",
 );
 
-// Matches key=value or Header: value patterns (including multi-token Authorization schemes).
+// Matches Authorization header patterns (including optional multi-token auth scheme prefix).
+const AUTH_KV_SECRET_RE =
+  /\b(Authorization)\s*([:=])\s*(?:"[^"]*"|'[^']*'|(?:\b[A-Za-z][A-Za-z0-9._-]*\s+)?[^\s,;}\]]+)/gi;
+
+// Matches single-token key=value or Header: value patterns for sensitive credentials.
 const KV_SECRET_RE =
-  /\b(DOS_LEGAL_WEBHOOK_SECRET|JIRA_API_TOKEN|LINEAR_API_KEY|X-DOS-Legal-Signature|Authorization)\s*([:=])\s*(?:"[^"]*"|'[^']*'|(?:\S+\s+)?[^\s,;}\]]+)/gi;
+  /\b(DOS_LEGAL_WEBHOOK_SECRET|JIRA_API_TOKEN|LINEAR_API_KEY|X-DOS-Legal-Signature)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi;
 
 const KNOWN_SECRET_PREFIX_RE = /^(?:dos_(?:sk|pk|whsec)_|whsec_|lin_api_|ATATT3x)/;
 
@@ -238,6 +242,7 @@ function redactStringValue(rawText, literals) {
     .replace(PLAIN_JSON_SECRET_RE, (_m, q, key) => `${q}${key}${q}:${q}[REDACTED]${q}`)
     .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
     .replace(/\bBasic\s+[A-Za-z0-9+/=]{6,}/gi, "Basic [REDACTED]")
+    .replace(AUTH_KV_SECRET_RE, (_m, key, sep) => `${key}${sep}[REDACTED]`)
     .replace(KV_SECRET_RE, (_m, key, sep) => `${key}${sep}[REDACTED]`)
     .replace(/\bdos_(?:sk|pk|whsec)_[^\s"',;}\]]{4,}/g, "[REDACTED_DOS_KEY]")
     .replace(/\bwhsec_[^\s"',;}\]]{4,}/g, "whsec_[REDACTED]")

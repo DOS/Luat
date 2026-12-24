@@ -177,10 +177,12 @@ describe("security: secrets, deep redaction, HTTPS allowlists, and SSRF guards",
     assert.ok(!escapedJsonOut.includes("s1_top_secret"));
     assert.ok(escapedJsonOut.includes("keep_me"));
     const cookieAndAuth = redactSecrets(
-      '{"cookie":"session=abc123secret"} Authorization: CustomScheme super_secret_999',
+      '{"cookie":"session=abc123secret"} Authorization: CustomScheme super_secret_999 JIRA_API_TOKEN=tok123, status=500',
     );
     assert.ok(!cookieAndAuth.includes("abc123secret"));
     assert.ok(!cookieAndAuth.includes("super_secret_999"));
+    assert.ok(!cookieAndAuth.includes("tok123"));
+    assert.ok(cookieAndAuth.includes("status=500"));
   });
 
   it("enforces strict HTTPS allowlists for Jira Cloud, Linear GraphQL, and official VN legal URLs", () => {
