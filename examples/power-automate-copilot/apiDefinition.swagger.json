@@ -713,31 +713,56 @@
         }
       }
     },
+    "ExcerptHighlight": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "EvidenceItem": {
       "type": "object",
+      "required": [
+        "node_uri",
+        "version_id",
+        "doc_number",
+        "quality_tier",
+        "effectiveness_at_date",
+        "valid_range",
+        "excerpt",
+        "official_url",
+        "related_modifications"
+      ],
       "properties": {
         "node_uri": {
           "type": "string"
         },
-        "doc_uri": {
-          "type": "string"
+        "version_id": {
+          "type": "string",
+          "format": "uuid"
         },
         "doc_number": {
           "type": "string"
         },
-        "title": {
-          "type": "string"
+        "quality_tier": {
+          "type": "string",
+          "enum": [
+            "bronze",
+            "silver",
+            "gold"
+          ]
         },
-        "doc_type": {
-          "type": "string"
-        },
-        "doc_type_label": {
-          "type": "string"
-        },
-        "version_id": {
-          "type": "string"
-        },
-        "effectiveness_status": {
+        "effectiveness_at_date": {
           "type": "string",
           "enum": [
             "effective",
@@ -746,12 +771,90 @@
             "not_yet_effective"
           ]
         },
+        "valid_range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "x-nullable": true
+          }
+        },
+        "excerpt": {
+          "type": "string"
+        },
         "official_url": {
           "type": "string",
           "format": "uri"
         },
-        "excerpt": {
-          "type": "string"
+        "related_modifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "relation_type",
+              "target_doc",
+              "effective_from"
+            ],
+            "properties": {
+              "relation_type": {
+                "type": "string"
+              },
+              "target_doc": {
+                "type": "string"
+              },
+              "target_uri": {
+                "type": "string"
+              },
+              "effective_from": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "doc_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "doc_type_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issued_date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true
+        },
+        "effective_date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "breadcrumb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExcerptHighlight"
+          }
         },
         "jurisdiction_scope": {
           "type": "string",
@@ -761,10 +864,13 @@
           ]
         },
         "province_code": {
-          "type": "string"
+          "type": "string",
+          "x-nullable": true
         },
         "province_name": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "x-nullable": true
         }
       }
     },
@@ -1668,7 +1774,12 @@
           }
         },
         "best_preferential_rate": {
-          "$ref": "#/definitions/HsTariffRate"
+          "allOf": [
+            {
+              "$ref": "#/definitions/HsTariffRate"
+            }
+          ],
+          "x-nullable": true
         },
         "as_of": {
           "type": "string",

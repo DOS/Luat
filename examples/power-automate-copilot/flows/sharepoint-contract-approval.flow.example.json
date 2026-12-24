@@ -29,8 +29,8 @@
     {
       "id": "Compose_Verify_Citation_Payload",
       "type": "Compose",
-      "description": "Build verifyCitation payload and omit optional cited_article when the SharePoint CitedArticle column is blank (avoids violating minLength: 1).",
-      "inputs": "@union(createObject('claim_text', triggerOutputs()?['body/ClaimSummary'], 'cited_doc_number', triggerOutputs()?['body/CitedDocNumber'], 'as_of_date', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/CitedArticle'], ''))), createObject(), createObject('cited_article', trim(triggerOutputs()?['body/CitedArticle']))))"
+      "description": "Build verifyCitation payload using valid Power Automate setProperty/json expressions and omit optional cited_article when CitedArticle is blank (avoids violating minLength: 1).",
+      "inputs": "@union(setProperty(setProperty(setProperty(json('{}'), 'claim_text', triggerOutputs()?['body/ClaimSummary']), 'cited_doc_number', triggerOutputs()?['body/CitedDocNumber']), 'as_of_date', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/CitedArticle'], ''))), json('{}'), setProperty(json('{}'), 'cited_article', trim(coalesce(triggerOutputs()?['body/CitedArticle'], '')))))"
     },
     {
       "id": "Verify_Citation",
@@ -52,12 +52,21 @@
       }
     },
     {
+      "id": "Filter_Returned_VBHN_Evidence",
+      "type": "Query",
+      "description": "Inspect evidence items returned by Verify_Citation for consolidated texts (doc_type=vbhn/van_ban_hop_nhat, /vbhn/ in node_uri, or VBHN in doc_number).",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@or(equals(toLower(coalesce(item()?['doc_type'], '')), 'vbhn'), equals(toLower(coalesce(item()?['doc_type'], '')), 'van_ban_hop_nhat'), contains(toLower(coalesce(item()?['node_uri'], '')), '/vbhn/'), contains(toUpper(coalesce(item()?['doc_number'], '')), 'VBHN'))"
+      }
+    },
+    {
       "id": "Trace_VBHN_Primary_Sources",
       "connector": "DOS Law Vietnam Legal Intelligence",
       "operationId": "getRelatedLaws",
       "method": "POST",
       "path": "/related",
-      "runWhen": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'))",
+      "runWhen": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
       "inputs": {
         "doc_uri": "@{triggerOutputs()?['body/DocUri']}",
         "relation_types": [
@@ -72,10 +81,11 @@
     {
       "id": "Evaluate_VBHN_Primary_Source_Status",
       "type": "Compose",
-      "description": "Sets vbhnPrimarySourceRequired=true whenever a VBHN consolidated text is detected so the approval gate fails closed for primary-source human verification.",
+      "description": "Checks both SharePoint input columns and Verify_Citation evidence items so any VBHN consolidated text fails closed for primary-source human verification.",
       "inputs": {
-        "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'))",
-        "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN')))",
+        "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
+        "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0)))",
+        "returnedVbhnCount": "@length(body('Filter_Returned_VBHN_Evidence'))",
         "relatedEdgesCount": "@length(coalesce(body('Trace_VBHN_Primary_Sources')?['edges'], createArray()))"
       }
     },
@@ -87,9 +97,16 @@
       "path": "/procedures/{codeOrSlug}",
       "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
       "inputs": {
-        "codeOrSlug": "@{trim(triggerOutputs()?['body/ProcedureCode'])}",
+        "codeOrSlug": "@{trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))}",
         "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
       }
+    },
+    {
+      "id": "Compose_HS_Tariff_Query",
+      "type": "Compose",
+      "description": "Build getHsCodeDetail parameters and omit optional regime when TariffRegime is blank so empty strings never fail 21-regime enum validation.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": "@union(setProperty(setProperty(json('{}'), 'code', trim(coalesce(triggerOutputs()?['body/HsCode'], ''))), 'as_of', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))), json('{}'), setProperty(json('{}'), 'regime', trim(coalesce(triggerOutputs()?['body/TariffRegime'], '')))))"
     },
     {
       "id": "Fetch_HS_Tariff_If_Present",
@@ -98,21 +115,19 @@
       "method": "GET",
       "path": "/hs-codes/{code}",
       "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
-      "inputs": {
-        "code": "@{trim(triggerOutputs()?['body/HsCode'])}",
-        "regime": "@{triggerOutputs()?['body/TariffRegime']}",
-        "as_of": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
-      }
+      "inputs": "@outputs('Compose_HS_Tariff_Query')"
     },
     {
       "id": "Fail_Closed_Compliance_Decision",
       "type": "Condition",
-      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true, effectiveness_status is effective, VBHN primary-source check passes (or no VBHN was cited), and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
+      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true + non-empty grounded evidence, effectiveness_status is effective, VBHN primary-source check passes (or no VBHN was cited/returned), and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
       "passCriteria": {
         "always": {
           "verifyCitation.verdict": "supported",
           "verifyCitation.citation_exists": true,
           "verifyCitation.effective_on_date": true,
+          "verifyCitation.evidence_pack.confidence_not_insufficient": true,
+          "verifyCitation.evidence_pack.evidence_non_empty": true,
           "checkEffectiveness.effectiveness_status": "effective",
           "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true
         },
@@ -126,7 +141,7 @@
         "action": "Teams.PostAdaptiveCardAndWaitForResponse",
         "channel": "Legal & Compliance Review",
         "status": "HOLD_FOR_LEGAL_REVIEW",
-        "message": "Fail-closed hold triggered: expired/drifted citation, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
+        "message": "Fail-closed hold triggered: expired/drifted citation, insufficient evidence, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
       },
       "onPass": {
         "action": "Approvals.StartAndWaitForApproval",

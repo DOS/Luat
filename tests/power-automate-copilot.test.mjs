@@ -158,9 +158,23 @@ describe("Microsoft Power Automate Custom Connector & M365 Copilot Declarative A
       EXPECTED_PROCEDURE_LEVELS
     );
 
+    // Verify Swagger 2.0 EvidenceItem property-name parity with canonical docs/openapi-v1.yaml
+    const canonicalEvidenceProps = Object.keys(
+      canonicalOpenApi.components.schemas.EvidenceItem.properties
+    ).sort();
+    const swaggerEvidenceProps = Object.keys(
+      swagger.definitions.EvidenceItem.properties
+    ).sort();
+    assert.deepEqual(
+      swaggerEvidenceProps,
+      canonicalEvidenceProps,
+      "Swagger EvidenceItem properties must match canonical docs/openapi-v1.yaml EvidenceItem"
+    );
+
     // Verify Swagger 2.0 response nullability markers match canonical nullable fields in docs/openapi-v1.yaml
     assert.equal(swagger.definitions.VerifyCitationResponse.properties.effective_on_date["x-nullable"], true);
     assert.equal(swagger.definitions.CheckEffectivenessResponse.properties.valid_range["x-nullable"], true);
+    assert.equal(swagger.definitions.HsCodeDetail.properties.best_preferential_rate["x-nullable"], true);
     assert.equal(swagger.definitions.ProcedureLegalBasis.properties.doc_uri["x-nullable"], true);
     assert.equal(swagger.definitions.ProcedureLegalBasis.properties.effectiveness_status["x-nullable"], true);
     assert.equal(swagger.definitions.ProcedureLegalBasis.properties.drift_severity["x-nullable"], true);

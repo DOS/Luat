@@ -26,6 +26,7 @@
         "operationId": "searchLaws",
         "summary": "Hybrid bitemporal Vietnamese legal search",
         "description": "Hybrid Vietnamese legal search filtered by point-in-time validity (as_of_date), domains, min_tier, doc_type (including vbhn), status, issuer, year, search_in, jurisdiction scope, and province (cannot combine scope=central with province). When a VBHN consolidated text is returned, verify primary statutory texts via getRelatedLaws and checkEffectiveness.",
+        "x-openai-isConsequential": false,
         "requestBody": {
           "required": true,
           "content": {
@@ -178,6 +179,7 @@
         "operationId": "checkEffectiveness",
         "summary": "Deterministic point-in-time legal effectiveness check",
         "description": "Check deterministic point-in-time legal effectiveness (effective, amended, expired, or not_yet_effective) for any Vietnamese document or clause URI on as_of_date.",
+        "x-openai-isConsequential": false,
         "requestBody": {
           "required": true,
           "content": {
@@ -207,6 +209,7 @@
         "operationId": "getRelatedLaws",
         "summary": "Traverse temporal knowledge graph of related laws",
         "description": "Traverse amending, replacing, repealing, guiding, and implementing Vietnamese legal documents — use to trace VBHN consolidated texts back to primary statutory acts and identify replacement decrees.",
+        "x-openai-isConsequential": false,
         "requestBody": {
           "required": true,
           "content": {
@@ -236,6 +239,7 @@
         "operationId": "verifyCitation",
         "summary": "Anti-hallucination citation verification",
         "description": "Verify whether a legal claim and cited Vietnamese legal provision exist, were effective on as_of_date, and support the claim.",
+        "x-openai-isConsequential": false,
         "requestBody": {
           "required": true,
           "content": {

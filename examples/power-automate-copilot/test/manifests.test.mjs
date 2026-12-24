@@ -169,5 +169,16 @@ describe("Power Automate Custom Connector & M365 Copilot Declarative Agent manif
     );
     assert.equal(openapi.components.securitySchemes.BearerAuth.type, "http");
     assert.equal(openapi.components.securitySchemes.BearerAuth.scheme, "bearer");
+
+    // All read-only POST operations must set x-openai-isConsequential: false to avoid unnecessary confirmation prompts
+    for (const [pathKey, pathObj] of Object.entries(openapi.paths)) {
+      if (pathObj.post) {
+        assert.equal(
+          pathObj.post["x-openai-isConsequential"],
+          false,
+          `POST ${pathKey} in openapi-copilot.json must set x-openai-isConsequential: false`
+        );
+      }
+    }
   });
 });

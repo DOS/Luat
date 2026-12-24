@@ -149,31 +149,113 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     const nullGate = evaluateProcedureDriftGate(null);
     assert.equal(nullGate.approved, false);
     assert.equal(nullGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+
+    // Zero legal bases verified must fail closed
+    const zeroBasesGate = evaluateProcedureDriftGate({
+      procedure_code: "1.001193",
+      source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+      has_drift_alert: false,
+      legal_basis_count: 0,
+      linked_legal_basis_count: 0,
+      legal_bases: [],
+    });
+    assert.equal(zeroBasesGate.approved, false);
+    assert.equal(zeroBasesGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(zeroBasesGate.blockers.some((b) => b.includes("zero verified legal bases")));
   });
 
-  it("fails closed on expired or VBHN-only citations in SharePoint approval gate", () => {
+  it("fails closed on expired, VBHN-only, missing evidence, insufficient_evidence, or missing effectiveness citations in SharePoint approval gate", () => {
+    const effectiveRes = {
+      uri: "vn/nd/2025/168-nd-cp",
+      as_of_date: "2026-12-24",
+      effectiveness_status: "effective",
+    };
+
     // Expired Decree 01/2021/NĐ-CP
     const expiredCheck = evaluateCitationApprovalGate(
       {
         verdict: "expired",
         citation_exists: true,
         effective_on_date: false,
-        evidence_pack: { evidence: [] },
+        evidence_pack: { confidence: "high", evidence: [] },
       },
       OFFLINE_FIXTURES.effectivenessExpiredDecree01
     );
     assert.equal(expiredCheck.approved, false);
     assert.equal(expiredCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
 
-    // VBHN-only citation requires primary-source verification
-    const vbhnCheck = evaluateCitationApprovalGate({
+    // Missing effectivenessResponse must fail closed
+    const missingEffectiveness = evaluateCitationApprovalGate({
       verdict: "supported",
       citation_exists: true,
       effective_on_date: true,
       evidence_pack: {
-        evidence: [OFFLINE_FIXTURES.vbhnConsolidatedSample],
+        confidence: "high",
+        evidence: [
+          {
+            node_uri: "vn/nd/2025/168-nd-cp/art-1",
+            doc_number: "168/2025/NĐ-CP",
+            doc_type: "nd",
+            effectiveness_at_date: "effective",
+          },
+        ],
       },
     });
+    assert.equal(missingEffectiveness.approved, false);
+    assert.equal(missingEffectiveness.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(missingEffectiveness.blockers.some((b) => b.includes("checkEffectiveness")));
+
+    // Missing or empty evidence array must fail closed
+    const emptyEvidence = evaluateCitationApprovalGate(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: { confidence: "high", evidence: [] },
+      },
+      effectiveRes
+    );
+    assert.equal(emptyEvidence.approved, false);
+    assert.equal(emptyEvidence.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(emptyEvidence.blockers.some((b) => b.includes("evidence array is missing or empty")));
+
+    // insufficient_evidence confidence must fail closed
+    const insufficientConf = evaluateCitationApprovalGate(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "insufficient_evidence",
+          evidence: [
+            {
+              node_uri: "vn/nd/2025/168-nd-cp/art-1",
+              doc_number: "168/2025/NĐ-CP",
+              doc_type: "nd",
+              effectiveness_at_date: "effective",
+            },
+          ],
+        },
+      },
+      effectiveRes
+    );
+    assert.equal(insufficientConf.approved, false);
+    assert.equal(insufficientConf.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(insufficientConf.blockers.some((b) => b.includes("insufficient_evidence")));
+
+    // VBHN-only citation requires primary-source verification
+    const vbhnCheck = evaluateCitationApprovalGate(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [OFFLINE_FIXTURES.vbhnConsolidatedSample],
+        },
+      },
+      effectiveRes
+    );
     assert.equal(vbhnCheck.approved, false);
     assert.equal(vbhnCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
     assert.ok(vbhnCheck.warnings.some((w) => w.includes("VBHN")));
@@ -185,20 +267,18 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
         citation_exists: true,
         effective_on_date: true,
         evidence_pack: {
+          confidence: "high",
           evidence: [
             {
-              doc_uri: "vn/nd/2025/168-nd-cp",
+              node_uri: "vn/nd/2025/168-nd-cp/art-1",
               doc_number: "168/2025/NĐ-CP",
               doc_type: "nd",
+              effectiveness_at_date: "effective",
             },
           ],
         },
       },
-      {
-        uri: "vn/nd/2025/168-nd-cp",
-        as_of_date: "2026-12-24",
-        effectiveness_status: "effective",
-      }
+      effectiveRes
     );
     assert.equal(validCheck.approved, true);
     assert.equal(validCheck.decision, "PASS_TO_APPROVAL");
@@ -214,12 +294,16 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.equal(redacted.includes(fakeKey), false);
     assert.ok(redacted.includes("[REDACTED]"));
 
-    const flow = JSON.parse(
-      readFileSync(
-        join(STARTER_DIR, "flows/sharepoint-contract-approval.flow.example.json"),
-        "utf8"
-      )
+    const flowRaw = readFileSync(
+      join(STARTER_DIR, "flows/sharepoint-contract-approval.flow.example.json"),
+      "utf8"
     );
+    assert.equal(
+      flowRaw.includes("createObject"),
+      false,
+      "Power Automate expressions must use setProperty/json('{}'), never ARM createObject()"
+    );
+    const flow = JSON.parse(flowRaw);
     assert.equal(flow.apiBaseUrl, CANONICAL_BASE_URL);
     assert.equal(flow.dvcqgOrigin, DVCQG_ORIGIN);
     assert.equal(flow.failClosed, true);
@@ -234,12 +318,29 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
       "getHsCodeDetail",
     ]);
 
-    // Blank CitedArticle must be omitted via Compose action rather than passing ""
+    // Blank CitedArticle & TariffRegime must be omitted via valid setProperty(json('{}'), ...) expressions
     const composePayload = flow.actions.find((a) => a.id === "Compose_Verify_Citation_Payload");
     assert.ok(composePayload);
-    assert.match(composePayload.inputs, /if\(empty\(trim/);
+    assert.match(composePayload.inputs, /setProperty\(/);
+    assert.match(composePayload.inputs, /if\(empty\(trim\(coalesce\(/);
+
+    const composeHs = flow.actions.find((a) => a.id === "Compose_HS_Tariff_Query");
+    assert.ok(composeHs);
+    assert.match(composeHs.inputs, /setProperty\(/);
+    assert.match(composeHs.inputs, /TariffRegime/);
+
+    // VBHN detection must inspect Verify_Citation returned evidence in addition to SharePoint columns
+    const filterVbhn = flow.actions.find((a) => a.id === "Filter_Returned_VBHN_Evidence");
+    assert.ok(filterVbhn);
+    assert.match(filterVbhn.inputs.from, /Verify_Citation/);
+    assert.match(filterVbhn.inputs.where, /doc_type/);
+    assert.match(filterVbhn.inputs.where, /node_uri/);
+    assert.match(filterVbhn.inputs.where, /doc_number/);
+
     const vbhnStep = flow.actions.find((a) => a.id === "Evaluate_VBHN_Primary_Source_Status");
     assert.ok(vbhnStep);
+    assert.match(vbhnStep.inputs.vbhnDetected, /Filter_Returned_VBHN_Evidence/);
+
     const decision = flow.actions.find((a) => a.id === "Fail_Closed_Compliance_Decision");
     assert.ok(decision.passCriteria.always);
     assert.ok(decision.passCriteria.whenProcedureCodeProvided);

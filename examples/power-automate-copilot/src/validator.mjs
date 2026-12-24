@@ -357,6 +357,11 @@ export function evaluateProcedureDriftGate(procedureDetail) {
       "Missing or invalid legal_basis_count / linked_legal_basis_count integers; fail-closed review required."
     );
   } else {
+    if (basisCount === 0 || legalBases.length === 0) {
+      blockers.push(
+        "Procedure has zero verified legal bases (legal_basis_count=0 or empty legal_bases); fail-closed review required."
+      );
+    }
     if (linkedCount < basisCount) {
       blockers.push(
         `Procedure legal bases are only partially linked (${linkedCount}/${basisCount}); fail-closed review required.`
@@ -417,8 +422,11 @@ export function evaluateProcedureDriftGate(procedureDetail) {
 
 /**
  * Fail-closed citation approval gate for SharePoint/Teams contract workflows.
+ * Requires both a grounded verifyCitation response (with non-empty evidence and
+ * non-insufficient confidence) and a deterministic checkEffectiveness response
+ * confirming effectiveness_status === "effective", with zero VBHN-only citations.
  */
-export function evaluateCitationApprovalGate(verifyResponse, effectivenessResponse = null) {
+export function evaluateCitationApprovalGate(verifyResponse, effectivenessResponse) {
   const blockers = [];
   const warnings = [];
 
@@ -434,24 +442,41 @@ export function evaluateCitationApprovalGate(verifyResponse, effectivenessRespon
     if (verifyResponse.effective_on_date !== true) {
       blockers.push("Cited provision is not effective on the target as_of_date.");
     }
-    const evidenceItems = Array.isArray(verifyResponse.evidence_pack?.evidence)
-      ? verifyResponse.evidence_pack.evidence
-      : [];
-    for (const item of evidenceItems) {
-      const vbhn = detectVbhnPrimarySourceRequirement(item);
-      if (vbhn.requiresPrimarySourceCheck) {
-        warnings.push(vbhn.guidanceEn);
-        blockers.push(
-          `VBHN consolidated citation (${item.doc_number ?? item.doc_uri ?? "unknown"}) requires primary-source statutory check.`
-        );
+
+    const evidencePack = verifyResponse.evidence_pack;
+    if (!evidencePack || typeof evidencePack !== "object") {
+      blockers.push("Missing evidence_pack in verifyCitation response; fail-closed review required.");
+    } else {
+      if (evidencePack.confidence === "insufficient_evidence") {
+        blockers.push("EvidencePack confidence is 'insufficient_evidence'; fail-closed review required.");
+      }
+      if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
+        blockers.push("EvidencePack evidence array is missing or empty; fail-closed review required.");
+      } else {
+        for (const item of evidencePack.evidence) {
+          if (item?.effectiveness_at_date && item.effectiveness_at_date !== "effective") {
+            blockers.push(
+              `Evidence item ${item.doc_number ?? item.node_uri ?? "unknown"} has effectiveness_at_date='${item.effectiveness_at_date}' (must be 'effective').`
+            );
+          }
+          const vbhn = detectVbhnPrimarySourceRequirement(item);
+          if (vbhn.requiresPrimarySourceCheck) {
+            warnings.push(vbhn.guidanceEn);
+            blockers.push(
+              `VBHN consolidated citation (${item.doc_number ?? item.node_uri ?? item.doc_uri ?? "unknown"}) requires primary-source statutory check.`
+            );
+          }
+        }
       }
     }
   }
 
-  if (effectivenessResponse) {
+  if (!effectivenessResponse || typeof effectivenessResponse !== "object") {
+    blockers.push("Missing checkEffectiveness response; fail-closed review required.");
+  } else {
     if (effectivenessResponse.effectiveness_status !== "effective") {
       blockers.push(
-        `Point-in-time effectiveness status is '${effectivenessResponse.effectiveness_status}' for ${effectivenessResponse.uri ?? "unknown"} on ${effectivenessResponse.as_of_date ?? "unknown"}.`
+        `Point-in-time effectiveness status is '${effectivenessResponse.effectiveness_status ?? "unknown"}' for ${effectivenessResponse.uri ?? "unknown"} on ${effectivenessResponse.as_of_date ?? "unknown"}.`
       );
     }
     const vbhn = detectVbhnPrimarySourceRequirement({
