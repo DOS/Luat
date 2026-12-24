@@ -2470,6 +2470,258 @@
     overflow-x: auto;
   }
 
+  /* Interactive Vietnam HS/FTA Customs Duty & Tax Playground (#hs-fta-calculator) */
+  .hs-calc-controls-grid {
+    grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  }
+
+  .hs-calc-rates-grid {
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    margin-block-end: 0.9rem;
+  }
+
+  .hs-calc-reset-wrap {
+    justify-content: flex-end;
+  }
+
+  .hs-calc-tabs-bar {
+    margin-block-end: 0.75rem;
+  }
+
+  .hs-calc-co-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.85rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    border-inline-start: 3px solid var(--brand-green);
+    background-color: var(--bg-page);
+  }
+
+  .hs-calc-savings-banner {
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .hs-calc-savings-banner.is-savings {
+    border-inline-start: 3px solid var(--brand-green);
+  }
+
+  .hs-calc-savings-banner.is-higher {
+    border-inline-start: 3px solid var(--danger);
+    background-color: var(--danger-soft);
+  }
+
+  .hs-calc-savings-banner.is-neutral {
+    border-inline-start: 3px solid var(--indigo);
+  }
+
+  .hs-calc-formula-list {
+    display: grid;
+    gap: 0.45rem;
+    margin-block: 0.25rem;
+  }
+
+  .hs-calc-formula-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.3rem 0.75rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    font-size: 0.83rem;
+  }
+
+  .hs-calc-formula-row.is-total {
+    border-color: var(--brand-green);
+    font-weight: 700;
+  }
+
+  .hs-calc-formula-expr {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+  }
+
+  .hs-calc-comparison-panel {
+    margin-block-start: 1rem;
+  }
+
+  .hs-calc-comparison-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem 0.85rem;
+    margin-block-end: 0.75rem;
+  }
+
+  .hs-calc-comparison-head h4 {
+    margin: 0;
+  }
+
+  .hs-calc-table-wrap {
+    overflow: auto;
+    max-inline-size: 100%;
+    max-block-size: min(32rem, 70vh);
+    container-type: inline-size;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-surface);
+  }
+
+  .hs-calc-table-wrap:focus-visible {
+    outline: 2px solid var(--brand-green);
+    outline-offset: 2px;
+  }
+
+  .hs-calc-table {
+    inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.82rem;
+  }
+
+  .hs-calc-table caption {
+    padding: 0.6rem 0.75rem;
+    text-align: start;
+    font-weight: 700;
+    color: var(--text-primary);
+    background-color: var(--bg-page);
+    border-block-end: 1px solid var(--border-color);
+  }
+
+  .hs-calc-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+  }
+
+  .hs-calc-table thead th {
+    padding: 0.55rem 0.65rem;
+    text-align: start;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    background-color: var(--bg-page);
+    border-block-end: 1px solid var(--border-color);
+    white-space: nowrap;
+  }
+
+  .hs-calc-table tbody th,
+  .hs-calc-table tbody td {
+    padding: 0.55rem 0.65rem;
+    text-align: start;
+    border-block-end: 1px solid var(--border-color);
+    vertical-align: middle;
+  }
+
+  .hs-calc-table tbody th {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background-color: var(--bg-surface);
+    white-space: nowrap;
+  }
+
+  .hs-calc-table tbody tr.is-selected th,
+  .hs-calc-table tbody tr.is-selected td {
+    background-color: var(--bg-subtle);
+  }
+
+  .hs-calc-table tbody tr.is-best-fta th {
+    border-inline-start: 3px solid var(--brand-green);
+  }
+
+  .hs-calc-table tbody tr:last-child th,
+  .hs-calc-table tbody tr:last-child td {
+    border-block-end: 0;
+  }
+
+  .hs-calc-regime-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .hs-calc-num-cell {
+    font-family: var(--font-mono);
+    white-space: nowrap;
+  }
+
+  .hs-calc-savings-pos {
+    color: var(--brand-green);
+    font-weight: 700;
+  }
+
+  .hs-calc-savings-neg {
+    color: var(--danger);
+    font-weight: 700;
+  }
+
+  .hs-calc-apply-btn {
+    padding: 0.3rem 0.6rem;
+    min-block-size: 2rem;
+    font-size: 0.76rem;
+  }
+
+  @container (width < 600px) {
+    .hs-calc-table,
+    .hs-calc-table thead,
+    .hs-calc-table tbody,
+    .hs-calc-table tr,
+    .hs-calc-table th,
+    .hs-calc-table td {
+      display: block;
+    }
+
+    .hs-calc-table thead {
+      display: none;
+    }
+
+    .hs-calc-table tbody tr {
+      margin-block: 0.6rem;
+      margin-inline: 0.5rem;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    .hs-calc-table tbody th {
+      position: sticky;
+      inset-block-start: 0;
+      inset-inline-start: auto;
+      z-index: 2;
+      background-color: var(--bg-page);
+      border-block-end: 1px solid var(--border-color);
+    }
+
+    .hs-calc-table tbody td {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.35rem 0.75rem;
+      white-space: normal;
+    }
+
+    .hs-calc-table tbody td::before {
+      content: attr(data-col-label) ": ";
+      font-weight: 650;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+    }
+  }
+
   @media (forced-colors: active) {
     .track-card,
     .stat-card,
@@ -2500,6 +2752,10 @@
     .whsim-step-card,
     .whsim-tamper-callout,
     .whsim-response-pre,
+    .hs-calc-co-banner,
+    .hs-calc-savings-banner,
+    .hs-calc-formula-row,
+    .hs-calc-table-wrap,
     .badge,
     .btn,
     .pill-btn,
