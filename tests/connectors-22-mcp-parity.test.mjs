@@ -25,7 +25,7 @@ const STALE_COUNT_PATTERNS = [
   /\b9 Free-tier\b/i,
   /\b16 Canonical (?:MCP )?Tools\b/i,
   /\b16-Tool Annotation Map\b/i,
-  /\b16 công cụ\b/i,
+  /(?<!\d)16 công cụ(?!\p{L})/iu,
 ];
 
 const EXPECTED_PAID_TOOLS = [
