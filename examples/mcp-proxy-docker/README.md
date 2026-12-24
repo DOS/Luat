@@ -33,7 +33,7 @@ Hardened, zero-bloat self-hosted **Enterprise MCP Gateway** starter for enterpri
 
 | File | Purpose |
 | --- | --- |
-| [`package.json`](./package.json) | Zero-dependency ESM manifest (`0.45.0`, `Apache-2.0`, `node >= 22.0.0`) |
+| [`package.json`](./package.json) | Zero-dependency ESM manifest (`0.46.0`, `Apache-2.0`, `node >= 22.0.0`) |
 | [`Dockerfile`](./Dockerfile) | Hardened non-root (`10001:10001`), read-only compatible `node:22-alpine` image |
 | [`docker-compose.yml`](./docker-compose.yml) | Hardened Compose starter (`read_only`, `cap_drop: ALL`, `no-new-privileges`, loopback bind) |
 | [`src/gateway.mjs`](./src/gateway.mjs) | Zero-dependency Streamable HTTP MCP `2025-03-26` gateway, SSRF/redirect/size guards, secret redaction, and OTLP trace hook |

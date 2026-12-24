@@ -5,14 +5,14 @@
 # Fails closed (HOLD, non-zero exit) on invalid MST, HIGH/CRITICAL risk, or upstream API errors.
 #
 # Configure `DOS_API_KEY` as a MASKED and PROTECTED GitLab CI/CD variable.
-# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.45.0
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.46.0
 
 .dos_vendor_risk_gate:
   stage: test
   image: node:22-alpine
   variables:
     DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
-    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.45.0"
+    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.46.0"
     DOS_LEGAL_GATE_SCRIPT: "workflows/gitlab-ci/scripts/gitlab-legal-gate.mjs"
     DOS_VENDOR_MANIFEST: "vendors/approved-vendors.csv"
     DOS_FAIL_ON_LEVEL: "high"

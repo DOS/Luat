@@ -15,7 +15,7 @@
  * - Deep secret redaction across reports, annotations, summaries, logs, and errors
  *
  * Runtime: Node.js >= 20 built-ins only (zero third-party dependencies).
- * Pinned DOS CLI reference: @dos.ai/law@0.45.0
+ * Pinned DOS CLI reference: @dos.ai/law@0.46.0
  *
  * @license Apache-2.0
  */
@@ -34,8 +34,8 @@ import {
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const PACKAGE_VERSION = "0.45.0";
-export const PINNED_CLI_PACKAGE = "@dos.ai/law@0.45.0";
+export const PACKAGE_VERSION = "0.46.0";
+export const PINNED_CLI_PACKAGE = "@dos.ai/law@0.46.0";
 export const USER_AGENT = `dos-law-bitbucket-pipelines/${PACKAGE_VERSION}`;
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";

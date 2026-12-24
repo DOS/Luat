@@ -1,7 +1,7 @@
 {
   "name": "dos-law-sandbox-templates-and-vbhn",
   "private": true,
-  "version": "0.45.0",
+  "version": "0.46.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Instant-launch sandbox for DOS Law Curated Contract Templates (.docx export), Canonical ELI/AKN URI validation, and VBHN editorial vs operative walkthrough.",
@@ -13,6 +13,6 @@
     "start:live": "node index.mjs"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.45.0"
+    "@dos.ai/law": "^0.46.0"
   }
 }

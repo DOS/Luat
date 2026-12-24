@@ -1,6 +1,6 @@
 {
   "name": "dos-law-jetbrains-mcp-kit",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "description": "Zero-dependency JetBrains IDEs (IntelliJ IDEA / WebStorm / PyCharm / GoLand) starter with JetBrains AI Assistant MCP JSON config (https://api.dos.ai/mcp/law, all 22 MCP tools), External Tool XML + Node.js citation/HS/TTHC file auditor CLI, and Live Templates XML for Vietnamese legal ELI/AKN URIs (vn/...).",
   "license": "Apache-2.0",

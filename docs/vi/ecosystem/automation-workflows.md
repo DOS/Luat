@@ -31,9 +31,11 @@ Cài đặt tập lệnh Apps Script từ [`examples/google-sheets/`](https://gi
 - `=LUAT_XAC_MINH(citation, asOfDate)` — xác minh trích dẫn hợp đồng hàng loạt qua `POST /v1/law/citations/verify` (`asOfDate` tùy chọn `YYYY-MM-DD`).
 - `=DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate)` — tra cứu biểu mẫu pháp lý chính thức (`*.gov.vn` / `vbpl.vn` / `quochoi.vn`) qua `GET /v1/law/templates` kèm lọc URL nghiêm ngặt.
 - `=DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate)` — tra cứu hợp đồng mẫu tuyển chọn (`curated:<slug>`) qua `GET /v1/law/templates/{id}` kèm liên kết tải `.docx` ghim vào `https://api.dos.ai`.
+- `=DOS_LAW_HS_TARIFF` / `=DOS_LAW_HS_SEARCH` / `=DOS_LAW_HS_DETAIL` / `=DOS_LAW_HS_CALCULATE` — tra cứu biểu thuế 21 FTA (EVFTA, ATIGA, CPTPP...), mẫu C/O và tính thuế nhập khẩu/TTĐB/GTGT theo CIF VND/USD (chặn cache khi `degraded`/`no-store`, mặc định múi giờ `Asia/Ho_Chi_Minh`).
+- `=DOS_LAW_TTHC` / `=DOS_LAW_TTHC_SEARCH` / `=DOS_LAW_PROCEDURES` / `=DOS_LAW_PROCEDURE_DETAIL` — tra cứu TTHC DVCQG (`1.001193`, `1.004602`, `2.002043`) kèm cảnh báo độ trễ căn cứ pháp lý và lọc URL nghiêm ngặt theo `https://dichvucong.gov.vn/`.
 
 ### Microsoft Excel Office Scripts (`examples/excel-office-scripts/`)
-Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples/excel-office-scripts/`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) để kiểm tra bảng kê hiệu lực, trích dẫn, tra cứu biểu mẫu chính thức (`tra_cuu_bieu_mau`) và hợp đồng mẫu `.docx` (`hop_dong_mau`) trực tiếp trong Microsoft 365 Excel.
+Sử dụng `dos-law-excel.osts` (+ `dos-law-excel-core.mjs`) kết hợp luồng **Power Automate Secure Inputs** (`power-automate-hs-tthc-flow.example.json`) tại [`examples/excel-office-scripts/`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) để kiểm tra bảng kê hiệu lực, trích dẫn, biểu mẫu chính thức (`tra_cuu_bieu_mau`), hợp đồng mẫu `.docx` (`hop_dong_mau`), **tính thuế & tra cứu 21 biểu thuế HS/FTA theo lô** (`hs_search`, `hs_detail`, `hs_calculate`, `hs_tariff_batch`) và **kiểm toán độ trễ căn cứ pháp lý TTHC DVCQG** (`procedures_search`, `procedure_detail`, `procedures_batch`) trực tiếp trong Microsoft 365 Excel.
 
 ---
 
@@ -61,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: DOS/Luat/actions/audit-citations@v0.45.0
+      - uses: DOS/Luat/actions/audit-citations@v0.46.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}

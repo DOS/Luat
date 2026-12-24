@@ -1,6 +1,6 @@
 {
   "name": "dos-law-airtable-legal-register",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "description": "Zero-dependency Node.js ESM & Airtable Scripting Extension starter that syncs Vietnamese laws, DVCQG TTHC administrative procedures, and HS/FTA tariff lines from https://api.dos.ai/v1/law into an Airtable Legal Register base with idempotent batch upserts and legal-basis drift alerts.",
   "license": "Apache-2.0",
