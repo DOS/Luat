@@ -136,6 +136,7 @@ export class DosLawClient {
     const modifyingEdges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
     const warnings = Array.isArray(data.warnings) ? data.warnings : [];
     const hasDriftAlert = status !== "effective" || modifyingEdges.length > 0;
+    const warningSuffix = warnings.length > 0 ? `\nWarnings: ${warnings.join(" | ")}` : "";
 
     return {
       itemType: "Law",
@@ -159,7 +160,7 @@ export class DosLawClient {
           ]
             .filter(Boolean)
             .join("\n")
-        : "No drift detected — statute is effective at as_of_date.",
+        : `No drift detected — statute is effective at as_of_date.${warningSuffix}`,
       tariffSummary: "",
       sourceUrl: sanitizeOfficialLegalUrl(data.source_url) || null,
       disclaimer: BILINGUAL_DISCLAIMER,
@@ -180,13 +181,31 @@ export class DosLawClient {
       `/procedures/${encodeURIComponent(validCode)}?${query.toString()}`
     );
 
+    // Fail closed on malformed/empty ProcedureDetail responses so an incomplete payload
+    // can never clear an existing Drift Alert.
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray(data.legal_bases) ||
+      typeof data.has_drift_alert !== "boolean" ||
+      typeof data.legal_basis_count !== "number" ||
+      typeof data.linked_legal_basis_count !== "number"
+    ) {
+      throw new Error(
+        `Invalid ProcedureDetail payload for ${validCode}: missing required legal_bases, has_drift_alert, or basis count fields`
+      );
+    }
+
     const driftAlerts = extractProcedureDriftAlerts(data);
-    const hasDriftAlert = Boolean(data.has_drift_alert) || driftAlerts.length > 0;
+    const hasDriftAlert = data.has_drift_alert || driftAlerts.length > 0;
     const safeSourceUrl = sanitizeDvcqgUrl(data.source_url);
     const canonicalCode = String(data.procedure_code || validCode);
-    const totalBases = Number(data.legal_basis_count ?? 0);
-    const linkedBases = Number(data.linked_legal_basis_count ?? 0);
-    const hasUnverifiedBases = totalBases > 0 && linkedBases < totalBases;
+    const totalBases = data.legal_basis_count;
+    const linkedBases = data.linked_legal_basis_count;
+    const hasNullBasisStatus = data.legal_bases.some(
+      (b) => b && typeof b === "object" && (b.effectiveness_status === null || b.effectiveness_status === undefined)
+    );
+    const hasUnverifiedBases = totalBases === 0 || linkedBases < totalBases || hasNullBasisStatus;
 
     let effectivenessStatus = "effective";
     let driftSummary = `All ${linkedBases}/${totalBases} linked legal bases effective.`;
@@ -199,7 +218,10 @@ export class DosLawClient {
           .join("\n") || "Legal-basis drift flagged by DOS Legal Core.";
     } else if (hasUnverifiedBases) {
       effectivenessStatus = "action_required";
-      driftSummary = `Unverified legal bases: only ${linkedBases}/${totalBases} linked legal bases could be verified on ${data.as_of_date || validDate}.`;
+      driftSummary =
+        totalBases === 0
+          ? `Unverified legal bases: procedure reports 0 legal bases on ${data.as_of_date || validDate}; manual DVCQG review required.`
+          : `Unverified legal bases: ${linkedBases}/${totalBases} linked bases (or null effectiveness status) on ${data.as_of_date || validDate}.`;
     }
 
     return {
@@ -270,8 +292,12 @@ export class DosLawClient {
     const usedTopLevelDocFallback = Boolean(
       matchedRegimeRate && !matchedRegimeRate.source_doc_uri && data.source_doc_uri
     );
+    const canFallbackTopLevelUrl =
+      !matchedRegimeRate ||
+      usedTopLevelDocFallback ||
+      (matchedRegimeRate.source_doc_uri && matchedRegimeRate.source_doc_uri === data.source_doc_uri);
     const effectiveSourceUrlRaw =
-      matchedRegimeRate?.source_url || data.source_url || null;
+      matchedRegimeRate?.source_url || (canFallbackTopLevelUrl ? data.source_url : null) || null;
     const effectiveValidRange =
       Array.isArray(matchedRegimeRate?.valid_range) && matchedRegimeRate.valid_range.length >= 2
         ? matchedRegimeRate.valid_range

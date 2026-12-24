@@ -13,7 +13,7 @@ Built strictly with Node.js built-ins (`fetch`, `node:crypto`, `node:fs`, `node:
 | Watchlist Category | DOS Legal Core REST v1 Endpoint | What Gets Synced to Notion |
 | --- | --- | --- |
 | Watched Vietnamese Laws (`vn/...`) | `POST /v1/law/effectiveness` | Deterministic point-in-time status (`effective`, `amended`, `expired`, `not_yet_effective`), `valid_range`, modifying edges, and drift alert checkbox. |
-| DVCQG TTHC Procedures (`1.00xxxx`) | `GET /v1/law/procedures/{codeOrSlug}` | Procedure title, promulgating/executing agency, structured legal-basis drift alerts (`expired`, `partially_repealed`, `amended`, `not_yet_effective`), and strictly verified `https://dichvucong.gov.vn/` source URL. |
+| DVCQG TTHC Procedures (`1.00xxxx`) | `GET /v1/law/procedures/{codeOrSlug}` | Procedure title, structured legal-basis drift alerts (`expired`, `partially_repealed`, `amended`, `not_yet_effective`), unverified-basis escalation (`Action Required`), and strictly verified `https://dichvucong.gov.vn/` source URL. |
 | Vietnam HS / FTA Tariff Lines | `GET /v1/law/hs-codes/{code}` | Normalized 2/4/6/8-digit HS code, MFN rate, requested/best FTA regime (21 canonical regimes such as `EVFTA`, `CPTPP`, `ATIGA`), C/O form, statutory Decree provenance, and missing-regime alerts. |
 
 ---

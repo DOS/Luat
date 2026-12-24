@@ -79,7 +79,7 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
       const code = validateProcedureCodeOrSlug(entry.code);
       return {
         code,
-        label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : code,
+        label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : null,
         owner: typeof entry.owner === "string" ? entry.owner.trim() : "Compliance",
       };
     }
@@ -96,10 +96,7 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
         code,
         rawCode: String(entry.code).trim(),
         regime,
-        label:
-          typeof entry.label === "string" && entry.label.trim()
-            ? entry.label.trim()
-            : `HS ${entry.code}`,
+        label: typeof entry.label === "string" && entry.label.trim() ? entry.label.trim() : null,
         owner: typeof entry.owner === "string" ? entry.owner.trim() : "Customs",
       };
     }
@@ -134,7 +131,7 @@ function buildOfflineLawRecord(item, asOfDate) {
       ? "Offline dry-run sample: Status amended (Sửa đổi một phần) — verify amending decrees via live sync."
       : "Offline dry-run sample: Effective at as_of_date.",
     tariffSummary: "",
-    sourceUrl: sanitizeOfficialLegalUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
+    sourceUrl: null,
     disclaimer: BILINGUAL_DISCLAIMER,
   };
 }
@@ -143,7 +140,7 @@ function buildOfflineProcedureRecord(item, asOfDate) {
   return {
     itemType: "TTHC Procedure",
     externalKey: `tthc:${item.code}`,
-    name: item.label,
+    name: item.label || item.code,
     reference: item.code,
     owner: item.owner,
     asOfDate,
@@ -165,7 +162,7 @@ function buildOfflineHsRecord(item, asOfDate) {
   return {
     itemType: "HS / FTA Tariff",
     externalKey: `hs:${item.code}:${item.regime || "ALL"}`,
-    name: item.label,
+    name: item.label || `HS ${item.rawCode || item.code}`,
     reference: item.rawCode || item.code,
     owner: item.owner,
     asOfDate,

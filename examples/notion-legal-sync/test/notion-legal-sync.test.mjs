@@ -21,6 +21,7 @@ import {
   validateNotionDatabaseId,
   validateProcedureCodeOrSlug,
 } from "../src/security.mjs";
+import { DosLawClient } from "../src/dos-client.mjs";
 import {
   buildNotionPageProperties,
   buildNotionUpsertPayload,
@@ -564,5 +565,107 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
     });
     assert.notEqual(res.status, 0);
     assert.match(res.stderr, /NOTION_DATABASE_ID/i);
+  });
+
+  it("fails closed on malformed TTHC payloads, unverified/zero bases, and mismatched HS source_url", async () => {
+    const edgeMock = await startLoopbackServer((req, res) => {
+      if (req.url?.startsWith("/v1/law/procedures/1.000000")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end("{}");
+        return;
+      }
+      if (req.url?.startsWith("/v1/law/procedures/1.000001")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            procedure_code: "1.000001",
+            name: "Zero-basis TTHC",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc.html?ma=1.000001",
+            has_drift_alert: false,
+            legal_basis_count: 0,
+            linked_legal_basis_count: 0,
+            legal_bases: [],
+            as_of_date: "2026-07-01",
+          })
+        );
+        return;
+      }
+      if (req.url?.startsWith("/v1/law/procedures/1.000002")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            procedure_code: "1.000002",
+            name: "Null-status basis TTHC",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc.html?ma=1.000002",
+            has_drift_alert: false,
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            legal_bases: [
+              {
+                doc_number: "99/2025/NĐ-CP",
+                effectiveness_status: null,
+                is_partially_repealed: false,
+                drift_alert: false,
+              },
+            ],
+            as_of_date: "2026-07-01",
+          })
+        );
+        return;
+      }
+      if (req.url?.startsWith("/v1/law/hs-codes/09012110")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            description_vi: "Cà phê rang",
+            source_doc_uri: "vn/nd/2023/26-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=26",
+            valid_range: ["2026-01-01", "2026-12-31"],
+            rates: [
+              {
+                regime: "EVFTA",
+                rate_pct: 0,
+                rate_text: "0%",
+                source_doc_uri: "vn/nd/2022/116-nd-cp",
+                source_url: null,
+                valid_range: ["2026-01-01", "2027-12-31"],
+              },
+            ],
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      const client = new DosLawClient({
+        apiKey: "dos_sk_edge_test",
+        baseUrl: `${edgeMock.origin}/v1/law`,
+        allowLoopback: true,
+      });
+
+      await assert.rejects(
+        () => client.getProcedureDetail("1.000000", "2026-07-01"),
+        /Invalid ProcedureDetail payload/i
+      );
+
+      const zeroBasis = await client.getProcedureDetail("1.000001", "2026-07-01");
+      assert.equal(zeroBasis.effectivenessStatus, "action_required");
+
+      const nullStatus = await client.getProcedureDetail("1.000002", "2026-07-01");
+      assert.equal(nullStatus.effectivenessStatus, "action_required");
+
+      const hsMismatch = await client.getHsCodeDetail("0901.21.10", {
+        regime: "EVFTA",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(hsMismatch.sourceUrl, null);
+    } finally {
+      await edgeMock.close();
+    }
   });
 });

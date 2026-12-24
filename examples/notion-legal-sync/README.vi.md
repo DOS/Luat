@@ -13,7 +13,7 @@ Xây dựng hoàn toàn bằng API có sẵn của Node.js (`fetch`, `node:crypt
 | Nhóm theo dõi | Endpoint DOS Legal Core REST v1 | Dữ liệu đồng bộ vào Notion |
 | --- | --- | --- |
 | Văn bản pháp luật (`vn/...`) | `POST /v1/law/effectiveness` | Trạng thái hiệu lực tại ngày tra cứu (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`), `valid_range`, các quan hệ sửa đổi/bãi bỏ và cờ cảnh báo lệch hiệu lực. |
-| Thủ tục hành chính DVCQG (`1.00xxxx`) | `GET /v1/law/procedures/{codeOrSlug}` | Tên TTHC, cơ quan ban hành/thực hiện, cảnh báo lệch căn cứ pháp lý (`expired`, `partially_repealed`, `amended`, `not_yet_effective`) và liên kết gốc đã kiểm tra chặt thuộc `https://dichvucong.gov.vn/`. |
+| Thủ tục hành chính DVCQG (`1.00xxxx`) | `GET /v1/law/procedures/{codeOrSlug}` | Tên TTHC, cảnh báo lệch căn cứ pháp lý (`expired`, `partially_repealed`, `amended`, `not_yet_effective`), cờ `Action Required` khi chưa xác minh đủ căn cứ, và liên kết gốc đã kiểm tra chặt thuộc `https://dichvucong.gov.vn/`. |
 | Mã HS & Biểu thuế FTA | `GET /v1/law/hs-codes/{code}` | Mã HS chuẩn hóa 2/4/6/8 chữ số, thuế suất MFN, chế độ FTA yêu cầu / tốt nhất (21 chế độ chuẩn như `EVFTA`, `CPTPP`, `ATIGA`), mẫu C/O, căn cứ Nghị định và cảnh báo thiếu biểu thuế. |
 
 ---
