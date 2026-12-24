@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templateSet group="DOS.AI Vietnamese Law (ELI/AKN)">
+  <template name="vnlaw" value="vn/luat/$YEAR$/$NUMBER$-qh$TERM$$END$" description="Canonical ELI/AKN URI for a Vietnamese Law (Luật Quốc hội)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2020&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;59-2020&quot;" alwaysStopAt="true" />
+    <variable name="TERM" expression="" defaultValue="&quot;14&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnbl" value="vn/bl/$YEAR$/$NUMBER$-qh$TERM$/art-$ARTICLE$$END$" description="Canonical ELI/AKN URI for a Vietnamese Code Article (Điều khoản Bộ luật)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2019&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;45-2019&quot;" alwaysStopAt="true" />
+    <variable name="TERM" expression="" defaultValue="&quot;14&quot;" alwaysStopAt="true" />
+    <variable name="ARTICLE" expression="" defaultValue="&quot;20&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnnd" value="vn/nd/$YEAR$/$NUMBER$-nd-cp$END$" description="Canonical ELI/AKN URI for a Government Decree (Nghị định Chính phủ)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2025&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;168&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnndart" value="vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$$END$" description="Canonical ELI/AKN URI for a Government Decree Article (Điều khoản Nghị định)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2020&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;123&quot;" alwaysStopAt="true" />
+    <variable name="ARTICLE" expression="" defaultValue="&quot;10&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnndcl" value="vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$/cl-$CLAUSE$$END$" description="Canonical ELI/AKN URI for a Decree Article Clause (Khoản trong Điều Nghị định)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2020&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;123&quot;" alwaysStopAt="true" />
+    <variable name="ARTICLE" expression="" defaultValue="&quot;10&quot;" alwaysStopAt="true" />
+    <variable name="CLAUSE" expression="" defaultValue="&quot;1&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vntt" value="vn/tt/$YEAR$/$NUMBER$-tt-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Ministerial Circular (Thông tư)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2021&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;78&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;btc&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnqd" value="vn/qd/$YEAR$/$NUMBER$-qd-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Decision (Quyết định)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2024&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;01&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;ttg&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnnq" value="vn/nq/$YEAR$/$NUMBER$-nq-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Resolution (Nghị quyết)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2025&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;198&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;qh15&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnvbhn" value="vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Consolidated Text (Văn bản hợp nhất — non-operative reference only; cite operative acts alongside)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2024&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;01&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;vpqh&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnluaturl" value="https://luat.app/law/vn/$DOC_TYPE$/$YEAR$/$SLUG$$END$" description="Official Luat.app statutory reference link (https://luat.app/)" toReformat="false" toShortenFQNames="false">
+    <variable name="DOC_TYPE" expression="" defaultValue="&quot;nd&quot;" alwaysStopAt="true" />
+    <variable name="YEAR" expression="" defaultValue="&quot;2025&quot;" alwaysStopAt="true" />
+    <variable name="SLUG" expression="" defaultValue="&quot;168-nd-cp&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vntthc" value="Mã TTHC: $CODE$ (https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=$CODE$)$END$" description="Official DVCQG Administrative Procedure (TTHC) citation with https://dichvucong.gov.vn/ portal link" toReformat="false" toShortenFQNames="false">
+    <variable name="CODE" expression="" defaultValue="&quot;1.001193&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vnhs" value="HS Code: $HS_CODE$ ($REGIME$)$END$" description="Vietnam 8-digit HS tariff code citation with FTA regime note" toReformat="false" toShortenFQNames="false">
+    <variable name="HS_CODE" expression="" defaultValue="&quot;8471.30.20&quot;" alwaysStopAt="true" />
+    <variable name="REGIME" expression="" defaultValue="&quot;EVFTA&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+  <template name="vndisclaimer" value="Disclaimer (EN): Not legal advice, not tax advice, and not professional advice. Always verify official Vietnamese statutory texts on https://luat.app/ and https://dichvucong.gov.vn/.&#10;Miễn trừ (VI): Không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản chính thức tại https://luat.app/ và https://dichvucong.gov.vn/.$END$" description="Bilingual EN/VI non-legal, non-tax, non-professional advice disclaimer" toReformat="false" toShortenFQNames="false">
+    <context>
+      <option name="OTHER" value="true" />
+    </context>
+  </template>
+</templateSet>
