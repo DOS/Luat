@@ -229,7 +229,7 @@ export function assertPinnedDosLawUrl(rawUrl) {
       `Host pinning violation: expected host ${CANONICAL_HOST}, got ${parsed.host}`
     );
   }
-  if (rawUrl.includes("..") || parsed.pathname.includes("..")) {
+  if (rawUrl.includes("..") || parsed.pathname.includes("..") || /%2e|%2f|%5c/i.test(rawUrl)) {
     throw new Error("Host pinning violation: path traversal segments are disallowed.");
   }
   const normalizedPath = parsed.pathname.replace(/\/+$/, "");

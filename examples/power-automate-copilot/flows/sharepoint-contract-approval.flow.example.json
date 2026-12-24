@@ -128,6 +128,25 @@
       }
     },
     {
+      "id": "Filter_Drifted_Or_Unlinked_Legal_Bases",
+      "type": "Query",
+      "description": "Count legal_bases entries lacking a canonical doc_uri, not strictly effective, partially repealed, or flagged with drift_alert != false.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
+      "inputs": {
+        "from": "@coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_bases'], createArray())",
+        "where": "@or(empty(trim(coalesce(item()?['doc_uri'], ''))), not(equals(coalesce(item()?['effectiveness_status'], ''), 'effective')), not(equals(item()?['drift_alert'], false)), not(equals(item()?['is_partially_repealed'], false)))"
+      }
+    },
+    {
+      "id": "Evaluate_Procedure_Legal_Basis_Gate",
+      "type": "Compose",
+      "description": "Computes allLegalBasesLinkedAndEffective mirroring src/validator.mjs evaluateProcedureDriftGate: legal_basis_count > 0, full linkage, array length >= legal_basis_count, and zero drifted/unlinked bases.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
+      "inputs": {
+        "allLegalBasesLinkedAndEffective": "@and(greater(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0), 0), greaterOrEquals(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['linked_legal_basis_count'], 0), coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0)), greaterOrEquals(length(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_bases'], createArray())), coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0)), equals(length(body('Filter_Drifted_Or_Unlinked_Legal_Bases')), 0))"
+      }
+    },
+    {
       "id": "Compose_HS_Tariff_Query",
       "type": "Compose",
       "description": "Build getHsCodeDetail parameters and omit optional regime when TariffRegime is blank so empty strings never fail 21-regime enum validation.",
@@ -161,7 +180,7 @@
         "whenProcedureCodeProvided": {
           "getProcedure.has_drift_alert": false,
           "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
-          "getProcedure.allLegalBasesLinkedAndEffective": true
+          "Evaluate_Procedure_Legal_Basis_Gate.allLegalBasesLinkedAndEffective": true
         }
       },
       "onHold": {

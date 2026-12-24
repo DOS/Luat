@@ -1187,6 +1187,8 @@
           "procedure_code",
           "name",
           "source_url",
+          "legal_basis_count",
+          "linked_legal_basis_count",
           "has_drift_alert",
           "legal_bases",
           "as_of_date"
@@ -1202,6 +1204,14 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://dichvucong\\.gov\\.vn/"
+          },
+          "legal_basis_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "linked_legal_basis_count": {
+            "type": "integer",
+            "minimum": 0
           },
           "has_drift_alert": {
             "type": "boolean"

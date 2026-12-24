@@ -34,6 +34,7 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.throws(() => assertPinnedDosLawUrl("https://api.dos.ai/v1/other"), /path must start with/);
     assert.throws(() => assertPinnedDosLawUrl("https://user:pass@api.dos.ai/v1/law"), /credentials/);
     assert.throws(() => assertPinnedDosLawUrl("https://api.dos.ai/v1/law/../admin"), /traversal/);
+    assert.throws(() => assertPinnedDosLawUrl("https://api.dos.ai/v1/law/%2e%2e%2fadmin"), /traversal/);
     assert.throws(() => assertPinnedDosLawUrl("https://evil.example.com/v1/law"), /Host pinning violation/);
   });
 
