@@ -383,7 +383,7 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
       "",
       "Italic and trailing slash URIs: _vn/nd/2021/01-nd-cp_ and vn/nd/2023/26-2023-nd-cp/.",
       "",
-      "Prose ignore: HS 2022 uses mã HS 8 số for 10 chiếc.",
+      "Prose ignore: HS 2022 uses mã HS 8 số for 10 chiếc and mã HS 100 chiếc.",
     ].join("\n");
 
     const legal = findLegalCitations(note);
@@ -480,6 +480,7 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
     const unknownNote = [
       "# Unknown Citations",
       "- URI: `vn/nd/2024/999-nd-cp`",
+      "- Unknown sub-article of effective law: `vn/bl/2019/45-2019-qh14/art-9999`",
       "- TTHC: `1.009999`",
       "- HS: `HS 9999.99.99`",
     ].join("\n");
@@ -492,9 +493,9 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
     });
 
     assert.equal(result.status, "unverified");
-    assert.equal(result.summary.total, 3);
+    assert.equal(result.summary.total, 4);
     assert.equal(result.summary.valid, 0);
-    assert.equal(result.summary.unverified, 3);
+    assert.equal(result.summary.unverified, 4);
     for (const c of result.citations) {
       assert.equal(c.status, "OFFLINE_SYNTAX_OK");
       assert.equal(c.verified, false);
@@ -1165,6 +1166,14 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
       ]);
       writeFileSync(utf16Path, utf16Buf);
       writeFileSync(join(tmpVault, "ValidUtf8.md"), "# Valid\n`1.001193`\n", "utf8");
+      const personalContent = "# Personal Grocery List\n- Coffee\n- Tea\n";
+      const personalPath = join(tmpVault, "Personal.md");
+      writeFileSync(personalPath, personalContent, "utf8");
+
+      // Symlink pointing into excluded `.trash` must still be excluded
+      mkdirSync(join(tmpVault, ".trash"), { recursive: true });
+      writeFileSync(join(tmpVault, ".trash", "Deleted.md"), "# Deleted\n01/2021/NĐ-CP\n", "utf8");
+      symlinkSync(join(tmpVault, ".trash"), join(tmpVault, "TrashAlias"));
 
       const report = await auditVault({
         vaultDir: tmpVault,
@@ -1173,12 +1182,37 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
         writeNotes: true,
         writeReportPath: "Legal-Audit-Report.md",
       });
-      assert.equal(report.counts.notesScanned, 1);
+      assert.equal(report.counts.notesScanned, 2); // ValidUtf8.md + Personal.md (never .trash / TrashAlias)
+      assert.equal(report.counts.notesUpdated, 1); // Only ValidUtf8.md updated; Personal.md untouched!
+      assert.equal(readFileSync(personalPath, "utf8"), personalContent);
       assert.equal(report.counts.skippedInvalidEncoding, 1);
       assert.equal(report.skippedInvalidEncoding[0].relPath, "LegacyUtf16.md");
       assert.ok(report.reportMarkdown.includes("LegacyUtf16.md"));
       // UTF-16 file must remain untouched byte-for-byte
       assert.equal(Buffer.compare(readFileSync(utf16Path), utf16Buf), 0);
+
+      // Plugin auditActiveNote must skip a generated report carrying VAULT_REPORT_MARKER
+      const reportFile = { path: "Legal-Audit-Report.md", extension: "md" };
+      let reportModified = false;
+      const reportPlugin = new DosLawCitationAuditorPlugin(
+        {
+          workspace: { getActiveFile: () => reportFile },
+          vault: {
+            read: async () => report.reportMarkdown,
+            modify: async () => {
+              reportModified = true;
+            },
+            process: async () => {
+              reportModified = true;
+            },
+          },
+        },
+        { id: "test" },
+        { notify: () => {} }
+      );
+      await reportPlugin.onload();
+      assert.equal(await reportPlugin.auditActiveNote(), null);
+      assert.equal(reportModified, false);
 
       // CLI --fail-on-issues must exit 2 when non-UTF-8 notes were skipped
       const cliPath = join(EXAMPLE_ROOT, "src/cli.mjs");

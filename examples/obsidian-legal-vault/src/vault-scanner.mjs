@@ -1,6 +1,7 @@
 /**
  * Safe Obsidian Markdown vault directory scanner with path-traversal,
- * symlink-escape, symlink-cycle, file-size, and strict UTF-8 decoding guards.
+ * symlink-escape, symlink-cycle, excluded-directory realpath, file-size,
+ * readability, and strict UTF-8 decoding guards.
  *
  * Zero third-party dependencies — Node.js built-ins only.
  *
@@ -8,7 +9,7 @@
  */
 
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, relative } from "node:path";
 import {
   assertSafeVaultRoot,
   isWithinVaultRoot,
@@ -24,10 +25,17 @@ export const DEFAULT_MAX_NOTES = 5000;
 
 const FATAL_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+function hasExcludedSegment(vaultRoot, realTarget, excludeDirs) {
+  const rel = relative(vaultRoot, realTarget).replace(/\\/g, "/");
+  if (!rel || rel === ".") return false;
+  return rel.split("/").some((seg) => excludeDirs.has(seg));
+}
+
 /**
  * Recursively discovers and reads strict UTF-8 `.md` notes inside `vaultDir` while blocking
- * `..` path traversal, symlinks resolving outside the vault root, symlink cycles,
- * oversized notes (`> maxNoteBytes`), and non-UTF-8 encodings (e.g., UTF-16 / Windows-1258).
+ * `..` path traversal, symlinks resolving outside the vault root, symlinks or paths into
+ * excluded directories, symlink cycles, unreadable paths, oversized notes (`> maxNoteBytes`),
+ * and non-UTF-8 encodings (e.g., UTF-16 / Windows-1258).
  */
 export function scanVault(
   vaultDir,
@@ -43,20 +51,36 @@ export function scanVault(
   const skippedSymlinks = [];
   const skippedOversized = [];
   const skippedInvalidEncoding = [];
+  const skippedUnreadable = [];
   const visitedFiles = new Set();
 
   function readMarkdownFile(absPath, relPath) {
     if (visitedFiles.has(absPath)) return;
+    if (hasExcludedSegment(vaultRoot, absPath, excludeDirs)) {
+      return;
+    }
     if (notes.length >= maxNotes) {
       throw new Error(`Vault note limit exceeded (max ${maxNotes} Markdown notes)`);
     }
-    const st = statSync(absPath);
+    let st;
+    try {
+      st = statSync(absPath);
+    } catch (err) {
+      skippedUnreadable.push({ relPath, reason: err?.code || "stat_failed" });
+      return;
+    }
     if (!st.isFile()) return;
     if (st.size > maxNoteBytes) {
       skippedOversized.push({ relPath, bytes: st.size, maxNoteBytes });
       return;
     }
-    const rawBytes = readFileSync(absPath);
+    let rawBytes;
+    try {
+      rawBytes = readFileSync(absPath);
+    } catch (err) {
+      skippedUnreadable.push({ relPath, reason: err?.code || "read_failed" });
+      return;
+    }
     let content;
     try {
       content = FATAL_UTF8_DECODER.decode(rawBytes);
@@ -72,12 +96,19 @@ export function scanVault(
     let realDir;
     try {
       realDir = realpathSync(currentDir);
-    } catch {
+    } catch (err) {
+      skippedUnreadable.push({
+        relPath: currentRelPosix || ".",
+        reason: err?.code || "realpath_failed",
+      });
       return;
     }
 
     if (!isWithinVaultRoot(vaultRoot, realDir)) {
       skippedSymlinks.push({ relPath: currentRelPosix || ".", reason: "escapes_vault_root" });
+      return;
+    }
+    if (hasExcludedSegment(vaultRoot, realDir, excludeDirs)) {
       return;
     }
     if (ancestorRealDirs.has(realDir)) {
@@ -91,7 +122,11 @@ export function scanVault(
     let entries;
     try {
       entries = readdirSync(currentDir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      skippedUnreadable.push({
+        relPath: currentRelPosix || ".",
+        reason: err?.code || "readdir_failed",
+      });
       return;
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -106,7 +141,8 @@ export function scanVault(
       let lstat;
       try {
         lstat = lstatSync(childAbs);
-      } catch {
+      } catch (err) {
+        skippedUnreadable.push({ relPath: childRel, reason: err?.code || "lstat_failed" });
         continue;
       }
 
@@ -115,15 +151,20 @@ export function scanVault(
       try {
         realTarget = realpathSync(childAbs);
         targetStat = statSync(realTarget);
-      } catch {
+      } catch (err) {
         if (lstat.isSymbolicLink()) {
           skippedSymlinks.push({ relPath: childRel, reason: "broken_symlink" });
+        } else {
+          skippedUnreadable.push({ relPath: childRel, reason: err?.code || "stat_failed" });
         }
         continue;
       }
 
       if (!isWithinVaultRoot(vaultRoot, realTarget)) {
         skippedSymlinks.push({ relPath: childRel, reason: "escapes_vault_root" });
+        continue;
+      }
+      if (hasExcludedSegment(vaultRoot, realTarget, excludeDirs)) {
         continue;
       }
 
@@ -142,6 +183,9 @@ export function scanVault(
   if (Array.isArray(includePaths) && includePaths.length > 0) {
     for (const rawPath of includePaths) {
       const resolved = resolveSafeVaultPath(vaultRoot, rawPath, { mustExist: true });
+      if (hasExcludedSegment(vaultRoot, resolved.absPath, excludeDirs)) {
+        continue;
+      }
       const st = statSync(resolved.absPath);
       if (st.isDirectory()) {
         walkDir(resolved.absPath, resolved.relPath, new Set());
@@ -161,5 +205,6 @@ export function scanVault(
     skippedSymlinks,
     skippedOversized,
     skippedInvalidEncoding,
+    skippedUnreadable,
   };
 }

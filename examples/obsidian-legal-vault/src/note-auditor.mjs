@@ -147,6 +147,23 @@ export async function auditMarkdownNote({
   };
 
   const eol = /\r\n/.test(content) ? "\r\n" : "\n";
+  const hasExistingAuditMetadata =
+    content.includes("<!-- dos-law-audit:start -->") ||
+    Object.keys(parsed.frontmatter.fields || {}).some((k) => /^dos_law_/i.test(k));
+
+  // Never modify unrelated notes that have zero legal citations and no prior audit metadata.
+  if (auditedCitations.length === 0 && !hasExistingAuditMetadata) {
+    const contentHash = await sha256Hex(content);
+    return {
+      ...noteAudit,
+      writtenCitations: [],
+      calloutMarkdown: "",
+      updatedMarkdown: content,
+      changed: false,
+      contentHash,
+    };
+  }
+
   const withFrontmatter = upsertAuditFrontmatter(content, noteAudit);
   let writtenCitations = auditedCitations;
   let calloutMarkdown = renderObsidianCallout(noteAudit, { eol });

@@ -828,7 +828,7 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = 
       /^\d{1,2}\/\d{1,2}\/(?:19|20)\d{2}$/.test(rawCandidate) ||
       /^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(rawCandidate) ||
       /^\d+(?:[.,]\d+)?%$/.test(rawCandidate) ||
-      (/^\d{1,2}$/.test(rawCandidate) && QUANTITY_UNIT_SUFFIX_RE.test(afterText))
+      (/^\d{1,3}$/.test(rawCandidate) && QUANTITY_UNIT_SUFFIX_RE.test(afterText))
     ) {
       return true;
     }

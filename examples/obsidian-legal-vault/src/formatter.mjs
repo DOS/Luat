@@ -335,6 +335,7 @@ export function renderVaultAuditReport(vaultReport) {
     skippedSymlinks = [],
     skippedOversized = [],
     skippedInvalidEncoding = [],
+    skippedUnreadable = [],
   } = vaultReport;
   const unverifiedTotal = counts.unverified ?? 0;
   const overallStatus =
@@ -343,7 +344,8 @@ export function renderVaultAuditReport(vaultReport) {
     counts.expired > 0 ||
     counts.errors > 0 ||
     skippedOversized.length > 0 ||
-    skippedInvalidEncoding.length > 0
+    skippedInvalidEncoding.length > 0 ||
+    skippedUnreadable.length > 0
       ? "action_required"
       : counts.driftAlerts > 0
         ? "warning"
@@ -393,6 +395,11 @@ export function renderVaultAuditReport(vaultReport) {
   if (skippedInvalidEncoding.length > 0) {
     lines.push(
       `> - **Skipped Non-UTF-8 Notes:** ${skippedInvalidEncoding.map((s) => `\`${sanitizeMarkdownText(s.relPath)}\``).join(", ")}`
+    );
+  }
+  if (skippedUnreadable.length > 0) {
+    lines.push(
+      `> - **Skipped Unreadable Paths:** ${skippedUnreadable.map((s) => `\`${sanitizeMarkdownText(s.relPath)}\` (${sanitizeMarkdownText(s.reason)})`).join(", ")}`
     );
   }
 

@@ -213,6 +213,10 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
       const secrets = [this.settings.dosApiKey].filter(Boolean);
       try {
         const originalContent = await this.app.vault.read(file);
+        if (originalContent.includes(VAULT_REPORT_MARKER)) {
+          this._notify("DOS Law Auditor: Skipping generated vault audit report.");
+          return null;
+        }
         const client = this.#createClient({ allowLoopback });
         const result = await auditMarkdownNote({
           relPath: file.path,

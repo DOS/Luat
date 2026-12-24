@@ -15,17 +15,21 @@
  * @license Apache-2.0
  */
 
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants as fsConstants,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, extname } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 
 import { DosLawClient } from "./dos-client.mjs";
 import { renderVaultAuditReport } from "./formatter.mjs";
@@ -56,14 +60,34 @@ function readFileBytesNoFollow(absPath) {
   }
 }
 
-function writeFileNoFollow(absPath, content) {
+function writeFileAtomicNoFollow(absPath, content, mode = 0o644) {
+  const dir = dirname(absPath);
+  const tmpName = `.${basename(absPath)}.dos-law-tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+  const tmpPath = join(dir, tmpName);
   const flags =
-    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | O_NOFOLLOW;
-  const fd = openSync(absPath, flags, 0o644);
+    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | O_NOFOLLOW;
+  let fd;
   try {
+    fd = openSync(tmpPath, flags, mode & 0o777);
     writeFileSync(fd, content, "utf8");
-  } finally {
+    fsyncSync(fd);
     closeSync(fd);
+    fd = undefined;
+    renameSync(tmpPath, absPath);
+  } catch (err) {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close error on cleanup path.
+      }
+    }
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup error if temp file was not created or already renamed.
+    }
+    throw err;
   }
 }
 
@@ -120,7 +144,7 @@ function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalBytes, 
       `Refusing to overwrite "${relPath}": file was modified concurrently during audit.`
     );
   }
-  writeFileNoFollow(realTarget, updatedContent);
+  writeFileAtomicNoFollow(realTarget, updatedContent, lstat.mode);
 }
 
 /**
@@ -246,6 +270,7 @@ export async function auditVault({
     notesUpdated,
     skippedOversized: scan.skippedOversized.length,
     skippedInvalidEncoding: scan.skippedInvalidEncoding.length,
+    skippedUnreadable: scan.skippedUnreadable.length,
     totalCitations: notes.reduce((acc, n) => acc + n.summary.total, 0),
     valid: notes.reduce((acc, n) => acc + n.summary.valid, 0),
     unverified: notes.reduce((acc, n) => acc + (n.summary.unverified ?? 0), 0),
@@ -276,6 +301,7 @@ export async function auditVault({
     skippedSymlinks: scan.skippedSymlinks,
     skippedOversized: scan.skippedOversized,
     skippedInvalidEncoding: scan.skippedInvalidEncoding,
+    skippedUnreadable: scan.skippedUnreadable,
     errors: allErrors,
     disclaimer: BILINGUAL_DISCLAIMER,
   };
@@ -286,7 +312,7 @@ export async function auditVault({
   if (validatedReportTarget && !effectiveDryRun) {
     const rechecked = validateReportTarget(scan.vaultRoot, writeReportPath);
     mkdirSync(dirname(rechecked.absPath), { recursive: true });
-    writeFileNoFollow(rechecked.absPath, reportMarkdown);
+    writeFileAtomicNoFollow(rechecked.absPath, reportMarkdown);
     writtenReportRelPath = rechecked.relPath;
   }
 

@@ -156,6 +156,9 @@ async function main() {
       for (const skipped of report.skippedInvalidEncoding || []) {
         console.warn(`  ! skipped non-UTF-8 note: ${skipped.relPath}`);
       }
+      for (const skipped of report.skippedUnreadable || []) {
+        console.warn(`  ! skipped unreadable path (${skipped.reason}): ${skipped.relPath}`);
+      }
       for (const err of report.errors) {
         console.error(`  ! error (${err.relPath} / ${err.key}): ${err.message}`);
       }
@@ -172,7 +175,8 @@ async function main() {
         report.counts.driftAlerts > 0 ||
         report.counts.invalid > 0 ||
         (report.counts.skippedOversized ?? 0) > 0 ||
-        (report.counts.skippedInvalidEncoding ?? 0) > 0)
+        (report.counts.skippedInvalidEncoding ?? 0) > 0 ||
+        (report.counts.skippedUnreadable ?? 0) > 0)
     ) {
       process.exitCode = 2;
     }

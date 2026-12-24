@@ -80,10 +80,32 @@ export const OFFLINE_LAW_FIXTURES = Object.freeze({
       },
     ],
   }),
+  "vn/nd/2020/123-nd-cp/art-10": Object.freeze({
+    uri: "vn/nd/2020/123-nd-cp/art-10",
+    doc_number: "123/2020/NĐ-CP",
+    title: "Nghị định 123/2020/NĐ-CP — Điều 10 (Nội dung của hóa đơn)",
+    effectiveness_status: "amended",
+    valid_range: ["2022-07-01", null],
+    modifying_edges: [
+      {
+        relation_type: "amends",
+        source_node_uri: "vn/nd/2025/70-nd-cp",
+        effective_from: "2025-06-01",
+      },
+    ],
+  }),
   "vn/bl/2019/45-2019-qh14": Object.freeze({
     uri: "vn/bl/2019/45-2019-qh14",
     doc_number: "45/2019/QH14",
     title: "Bộ luật Lao động 2019",
+    effectiveness_status: "effective",
+    valid_range: ["2021-01-01", null],
+    modifying_edges: [],
+  }),
+  "vn/bl/2019/45-2019-qh14/art-20": Object.freeze({
+    uri: "vn/bl/2019/45-2019-qh14/art-20",
+    doc_number: "45/2019/QH14",
+    title: "Bộ luật Lao động 2019 — Điều 20 (Loại hợp đồng lao động)",
     effectiveness_status: "effective",
     valid_range: ["2021-01-01", null],
     modifying_edges: [],
@@ -229,18 +251,27 @@ const OFFLINE_LAW_URI_ALIASES = Object.freeze({
 });
 
 function findOfflineLawFixture(uri) {
-  if (OFFLINE_LAW_FIXTURES[uri]) return OFFLINE_LAW_FIXTURES[uri];
+  if (OFFLINE_LAW_FIXTURES[uri]) {
+    return { fixture: OFFLINE_LAW_FIXTURES[uri], exact: true };
+  }
   for (const [alias, canonical] of Object.entries(OFFLINE_LAW_URI_ALIASES)) {
-    if (uri === alias || uri.startsWith(`${alias}/`)) {
-      return OFFLINE_LAW_FIXTURES[canonical];
+    if (uri === alias) {
+      return { fixture: OFFLINE_LAW_FIXTURES[canonical], exact: true };
+    }
+    if (uri.startsWith(`${alias}/`)) {
+      const subPath = uri.slice(alias.length);
+      if (OFFLINE_LAW_FIXTURES[`${canonical}${subPath}`]) {
+        return { fixture: OFFLINE_LAW_FIXTURES[`${canonical}${subPath}`], exact: true };
+      }
+      return { fixture: OFFLINE_LAW_FIXTURES[canonical], exact: false };
     }
   }
   for (const [baseUri, fixture] of Object.entries(OFFLINE_LAW_FIXTURES)) {
     if (uri.startsWith(`${baseUri}/`)) {
-      return fixture;
+      return { fixture, exact: false };
     }
   }
-  return null;
+  return { fixture: null, exact: false };
 }
 
 /**
@@ -269,7 +300,7 @@ export function evaluateCitationOffline(item, asOfDate) {
     const uri = validateCanonicalUri(item.canonicalUri);
     const luatUrl = buildLuatAppUriUrl(uri);
     const supersededMatch = matchSupersededDecreeByUri(uri);
-    const fixture = findOfflineLawFixture(uri);
+    const { fixture, exact: isExactFixture } = findOfflineLawFixture(uri);
 
     if (supersededMatch) {
       const startDate = fixture?.valid_range?.[0] || supersededMatch.effectiveStartDate;
@@ -370,6 +401,13 @@ export function evaluateCitationOffline(item, asOfDate) {
         warnings.push(`Statute is not yet effective until ${start}.`);
       }
 
+      const isSubProvisionUnverified = !isExactFixture && !isExpired && !isNotYet && !isAmended;
+      if (isSubProvisionUnverified) {
+        warnings.push(
+          "Offline syntax check only: parent statute is effective, but this specific sub-article is not in offline fixtures — run live mode to verify."
+        );
+      }
+
       return {
         ...item,
         mode: "offline",
@@ -382,14 +420,19 @@ export function evaluateCitationOffline(item, asOfDate) {
             ? "NOT_YET_EFFECTIVE"
             : isAmended
               ? "AMENDED"
-              : "VALID",
-        effectivenessStatus: status,
-        effectivenessStatusVi: EFFECTIVENESS_LABELS_VI[status] || status,
+              : isSubProvisionUnverified
+                ? "OFFLINE_SYNTAX_OK"
+                : "VALID",
+        effectivenessStatus: isSubProvisionUnverified ? null : status,
+        effectivenessStatusVi: isSubProvisionUnverified
+          ? undefined
+          : EFFECTIVENESS_LABELS_VI[status] || status,
         validRange: formatValidRange(fixture.valid_range),
         superseded: false,
         hasDriftAlert: hasDrift,
         resolvedUrl: luatUrl,
-        verified: !isExpired && !isNotYet,
+        verified: !isExpired && !isNotYet && !isSubProvisionUnverified,
+        ...(isSubProvisionUnverified ? { unverified: true } : {}),
         warnings,
       };
     }
@@ -466,7 +509,7 @@ export function evaluateCitationOffline(item, asOfDate) {
     const fixture = OFFLINE_HS_CODE_FIXTURES[item.hsCode];
     if (fixture) {
       const basisFixture = fixture.source_doc_uri
-        ? findOfflineLawFixture(fixture.source_doc_uri)
+        ? findOfflineLawFixture(fixture.source_doc_uri).fixture
         : null;
       const basisStart = basisFixture?.valid_range?.[0] || null;
       if (basisStart && validDate < basisStart) {
