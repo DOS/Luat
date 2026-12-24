@@ -39,7 +39,7 @@ export const SUPERSEDED_DECREES = Object.freeze([
   Object.freeze({
     docNumber: "01/2021/NĐ-CP",
     canonicalUri: "vn/nd/2021/01-nd-cp",
-    pattern: /(?<![0-9/])0?1\/2021\/N[ĐD]-CP(?![A-Za-z0-9/-])/giu,
+    pattern: /0?1\/2021\/N[ĐD]-CP/giu,
     replacementDocNumber: "168/2025/NĐ-CP",
     replacementUri: "vn/nd/2025/168-nd-cp",
     effectiveStartDate: "2021-01-04",
@@ -433,11 +433,18 @@ export function findLegalCitations(text) {
   }
 
   // 3. Scan prose Vietnamese superseded decree numbers (e.g., `01/2021/NĐ-CP`).
+  // Check boundaries in JS instead of regex lookbehind for iOS < 16.4 / Safari WebView compatibility.
   for (const decree of SUPERSEDED_DECREES) {
     decree.pattern.lastIndex = 0;
     while ((match = decree.pattern.exec(text)) !== null) {
       const start = match.index;
+      const end = start + match[0].length;
       if (consumed[start] === 1) continue;
+      const prevChar = text[start - 1];
+      const nextChar = text[end];
+      if ((prevChar && /[0-9/]/.test(prevChar)) || (nextChar && /[A-Za-z0-9/-]/.test(nextChar))) {
+        continue;
+      }
       const line = getLineNumber(lineStarts, start);
       const key = `uri:${decree.canonicalUri}`;
       upsertFoundItem(

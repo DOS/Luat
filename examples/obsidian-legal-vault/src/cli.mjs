@@ -148,6 +148,14 @@ async function main() {
       if (report.writtenReportRelPath) {
         console.log(`  > Wrote vault report: ${report.writtenReportRelPath}`);
       }
+      for (const skipped of report.skippedOversized || []) {
+        console.warn(
+          `  ! skipped oversized note (${skipped.bytes} bytes > ${skipped.maxNoteBytes}): ${skipped.relPath}`
+        );
+      }
+      for (const skipped of report.skippedInvalidEncoding || []) {
+        console.warn(`  ! skipped non-UTF-8 note: ${skipped.relPath}`);
+      }
       for (const err of report.errors) {
         console.error(`  ! error (${err.relPath} / ${err.key}): ${err.message}`);
       }
@@ -162,7 +170,9 @@ async function main() {
       (report.counts.superseded > 0 ||
         report.counts.expired > 0 ||
         report.counts.driftAlerts > 0 ||
-        report.counts.invalid > 0)
+        report.counts.invalid > 0 ||
+        (report.counts.skippedOversized ?? 0) > 0 ||
+        (report.counts.skippedInvalidEncoding ?? 0) > 0)
     ) {
       process.exitCode = 2;
     }

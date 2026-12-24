@@ -893,4 +893,186 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
     assert.equal(errRes.status, 1);
     assert.ok(!errRes.stderr.includes(secretVal));
   });
+
+  it("refuses to read or modify non-Markdown active files (.canvas, .png), survives broken notes in vault audit, and preserves notes on API 500/401", async () => {
+    // 1. Non-Markdown files (.canvas, .png) must never be read or modified by plugin commands
+    let readCalled = false;
+    let modifyCalled = false;
+    const notices = [];
+    for (const nonMd of [
+      { path: "Board.canvas", extension: "canvas" },
+      { path: "Diagram.png", extension: "png" },
+    ]) {
+      const app = {
+        workspace: { getActiveFile: () => nonMd },
+        vault: {
+          read: async () => {
+            readCalled = true;
+            return "{}";
+          },
+          modify: async () => {
+            modifyCalled = true;
+          },
+          process: async () => {
+            modifyCalled = true;
+          },
+        },
+      };
+      const plugin = new DosLawCitationAuditorPlugin(app, { id: "dos-law-citation-auditor" }, {
+        notify: (m) => notices.push(m),
+      });
+      await plugin.onload();
+      assert.equal(await plugin.auditActiveNote(), null);
+      assert.equal(await plugin.insertDisclaimerCallout(), null);
+    }
+    assert.equal(readCalled, false);
+    assert.equal(modifyCalled, false);
+
+    // 2. One unclosed-marker note must NOT abort plugin.auditEntireVault
+    const store = new Map([
+      ["Broken.md", `# Broken\n${AUDIT_BLOCK_START}\nText without end marker\n`],
+      ["Good.md", "# Good\n`1.001193`\n"],
+    ]);
+    const files = [{ path: "Broken.md" }, { path: "Good.md" }];
+    const vaultApp = {
+      vault: {
+        getMarkdownFiles: () => files,
+        getAbstractFileByPath: (p) => files.find((f) => f.path === p) || null,
+        read: async (f) => store.get(f.path),
+        modify: async (f, content) => store.set(f.path, content),
+        create: async (p, content) => {
+          const entry = { path: p };
+          files.push(entry);
+          store.set(p, content);
+          return entry;
+        },
+      },
+    };
+    const vaultPlugin = new DosLawCitationAuditorPlugin(vaultApp, { id: "test" }, {
+      notify: () => {},
+    });
+    await vaultPlugin.onload();
+    const vaultRes = await vaultPlugin.auditEntireVault();
+    assert.equal(vaultRes.counts.notesScanned, 2);
+    assert.equal(vaultRes.counts.errors, 1);
+    assert.ok(store.has("Legal-Audit-Report.md"));
+    assert.ok(store.get("Legal-Audit-Report.md").includes("[[Good]]"));
+    assert.ok(store.get("Legal-Audit-Report.md").includes("[[Broken]]"));
+
+    // 3. HTTP 500 or unrecognized effectiveness_status must NOT overwrite notes on disk
+    const failingMock = await startLoopbackServer(async (req, res) => {
+      if (req.url === "/v1/law/effectiveness") {
+        const body = JSON.parse(await readRequestBody(req));
+        if (body.doc_uri_or_node_uri.includes("168-nd-cp")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ effectiveness_status: "mystery_status" }));
+          return;
+        }
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "upstream outage" } }));
+        return;
+      }
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "expired key" } }));
+    });
+
+    const tmpVault = mkdtempSync(join(tmpdir(), "dos-obsidian-fail-"));
+    try {
+      const origA = "# Outage Test\nCheck `vn/nd/2021/01-nd-cp` and `vn/nd/2025/168-nd-cp`.\n";
+      const noteAPath = join(tmpVault, "Outage.md");
+      writeFileSync(noteAPath, origA, "utf8");
+
+      const res = await auditVault({
+        vaultDir: tmpVault,
+        asOfDate: "2026-07-01",
+        offline: false,
+        writeNotes: true,
+        dosApiKey: "dos_sk_mock_fail",
+        dosBaseUrl: `${failingMock.origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(res.counts.notesUpdated, 0);
+      assert.equal(res.counts.errors, 2);
+      assert.equal(readFileSync(noteAPath, "utf8"), origA);
+    } finally {
+      await failingMock.close();
+      rmSync(tmpVault, { recursive: true, force: true });
+    }
+  });
+
+  it("converges post-write line numbers when citations follow a growing callout, and skips non-UTF-8 files cleanly", async () => {
+    // 1. Citation placed AFTER an existing short callout that grows when updated
+    const noteWithCalloutAbove = [
+      "---",
+      "title: Callout Above Citation",
+      "---",
+      "",
+      AUDIT_BLOCK_START,
+      "> [!info] Old tiny callout",
+      AUDIT_BLOCK_END,
+      "",
+      "Citation below callout: `01/2021/NĐ-CP` and `1.001193`.",
+    ].join("\n");
+
+    const pass1 = await auditMarkdownNote({
+      relPath: "Below.md",
+      content: noteWithCalloutAbove,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(pass1.changed, true);
+
+    const pass2 = await auditMarkdownNote({
+      relPath: "Below.md",
+      content: pass1.updatedMarkdown,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(pass2.changed, false);
+    assert.equal(pass2.contentHash, pass1.contentHash);
+
+    // Verify exact line number written in callout matches actual line of citation in updatedMarkdown
+    const writtenLines = pass1.updatedMarkdown.split("\n");
+    const actualCitationLine =
+      writtenLines.findIndex((ln) => ln.includes("Citation below callout:")) + 1;
+    assert.ok(pass1.calloutMarkdown.includes(`| ${actualCitationLine} |`));
+
+    // 2. Non-UTF-8 (UTF-16LE with BOM) note is skipped, left byte-identical, and fails --fail-on-issues
+    const tmpVault = mkdtempSync(join(tmpdir(), "dos-obsidian-utf16-"));
+    try {
+      const utf16Path = join(tmpVault, "LegacyUtf16.md");
+      const utf16Buf = Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from("# UTF-16 Note\n1.001193\n", "utf16le"),
+      ]);
+      writeFileSync(utf16Path, utf16Buf);
+      writeFileSync(join(tmpVault, "ValidUtf8.md"), "# Valid\n`1.001193`\n", "utf8");
+
+      const report = await auditVault({
+        vaultDir: tmpVault,
+        asOfDate: "2026-07-01",
+        offline: true,
+        writeNotes: true,
+        writeReportPath: "Legal-Audit-Report.md",
+      });
+      assert.equal(report.counts.notesScanned, 1);
+      assert.equal(report.counts.skippedInvalidEncoding, 1);
+      assert.equal(report.skippedInvalidEncoding[0].relPath, "LegacyUtf16.md");
+      assert.ok(report.reportMarkdown.includes("LegacyUtf16.md"));
+      // UTF-16 file must remain untouched byte-for-byte
+      assert.equal(Buffer.compare(readFileSync(utf16Path), utf16Buf), 0);
+
+      // CLI --fail-on-issues must exit 2 when non-UTF-8 notes were skipped
+      const cliPath = join(EXAMPLE_ROOT, "src/cli.mjs");
+      const cliRes = spawnSync(
+        process.execPath,
+        [cliPath, "--offline", "--vault", tmpVault, "--fail-on-issues"],
+        { encoding: "utf8" }
+      );
+      assert.equal(cliRes.status, 2);
+      assert.match(cliRes.stderr, /skipped non-UTF-8 note: LegacyUtf16\.md/i);
+    } finally {
+      rmSync(tmpVault, { recursive: true, force: true });
+    }
+  });
 });

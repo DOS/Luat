@@ -15,7 +15,7 @@ import {
   upsertAuditCallout,
   upsertAuditFrontmatter,
 } from "./formatter.mjs";
-import { FRONTMATTER_RE, parseNoteCitations } from "./parser.mjs";
+import { parseNoteCitations } from "./parser.mjs";
 
 async function sha256Hex(text) {
   const bytes = new TextEncoder().encode(String(text ?? ""));
@@ -23,14 +23,6 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-}
-
-function countNewlines(str) {
-  let n = 0;
-  for (let i = 0; i < str.length; i += 1) {
-    if (str.charCodeAt(i) === 10) n += 1;
-  }
-  return n;
 }
 
 export function summarizeCitations(citations, errorsCount = 0) {
@@ -155,31 +147,29 @@ export async function auditMarkdownNote({
   };
 
   const withFrontmatter = upsertAuditFrontmatter(content, noteAudit);
-  const contentWithoutBom = content.startsWith("\uFEFF") ? content.slice(1) : content;
-  const oldFmMatch = FRONTMATTER_RE.exec(contentWithoutBom);
-  const oldFmEndLine = oldFmMatch ? countNewlines(oldFmMatch[0]) : 0;
-  const lineDelta = countNewlines(withFrontmatter) - countNewlines(content);
-  const calloutCitations =
-    lineDelta === 0
-      ? auditedCitations
-      : auditedCitations.map((c) => ({
-          ...c,
-          lines: Array.isArray(c.lines)
-            ? c.lines.map((ln) => (ln > oldFmEndLine ? ln + lineDelta : ln))
-            : c.lines,
-        }));
+  // First pass inserts/updates the callout (also failing closed if an unclosed marker exists),
+  // then re-parses the resulting document so line numbers account for BOTH frontmatter shifts
+  // AND any callout above later citations whose line count changed.
+  const draftCallout = renderObsidianCallout(noteAudit);
+  const draftUpdated = upsertAuditCallout(withFrontmatter, draftCallout);
+  const postParsed = parseNoteCitations(draftUpdated);
+  const postLineMap = new Map(postParsed.citations.map((c) => [c.key, c.lines]));
+
+  const writtenCitations = auditedCitations.map((c) => ({
+    ...c,
+    lines: postLineMap.get(c.key) ?? c.lines,
+  }));
 
   const calloutMarkdown = renderObsidianCallout({
     ...noteAudit,
-    citations: calloutCitations,
+    citations: writtenCitations,
   });
-
-  // Note: upsertAuditCallout throws if an unclosed start marker exists — catch or propagate cleanly.
   const updatedMarkdown = upsertAuditCallout(withFrontmatter, calloutMarkdown);
   const contentHash = await sha256Hex(updatedMarkdown);
 
   return {
     ...noteAudit,
+    writtenCitations,
     calloutMarkdown,
     updatedMarkdown,
     changed: updatedMarkdown !== content,

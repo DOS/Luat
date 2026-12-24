@@ -24,10 +24,18 @@ import {
 } from "./core-security.mjs";
 import { DosLawClient } from "./dos-client.mjs";
 import { renderVaultAuditReport } from "./formatter.mjs";
-import { auditMarkdownNote } from "./note-auditor.mjs";
+import { auditMarkdownNote, summarizeCitations } from "./note-auditor.mjs";
 import { VAULT_REPORT_MARKER } from "./parser.mjs";
 
 const EXCLUDED_VAULT_DIRS = new Set([".obsidian", ".trash", ".git", "node_modules", ".smart-env"]);
+
+export function isMarkdownVaultFile(file) {
+  if (!file || typeof file !== "object") return false;
+  if (typeof file.extension === "string" && file.extension.length > 0) {
+    return file.extension.toLowerCase() === "md";
+  }
+  return typeof file.path === "string" && file.path.toLowerCase().endsWith(".md");
+}
 
 export const DEFAULT_PLUGIN_SETTINGS = Object.freeze({
   dosApiKey: "",
@@ -172,8 +180,8 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
 
     async auditActiveNote({ allowLoopback = false } = {}) {
       const file = this.app?.workspace?.getActiveFile?.();
-      if (!file) {
-        this._notify("DOS Law Auditor: Open a Markdown note before auditing.");
+      if (!file || !isMarkdownVaultFile(file)) {
+        this._notify("DOS Law Auditor: Open a Markdown (.md) note before auditing.");
         return null;
       }
 
@@ -190,7 +198,8 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
           secretsToRedact: secrets,
         });
 
-        if (this.settings.writeNoteCallouts && result.changed) {
+        // Never overwrite the note if live verification had transient/auth errors.
+        if (this.settings.writeNoteCallouts && result.changed && result.errors.length === 0) {
           if (typeof this.app.vault.process === "function") {
             await this.app.vault.process(file, (current) => {
               if (current !== originalContent) {
@@ -239,16 +248,30 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
           if (content.includes(VAULT_REPORT_MARKER)) {
             continue;
           }
-          const audited = await auditMarkdownNote({
-            relPath: file.path,
-            content,
-            asOfDate,
-            offline: this.settings.offlineMode,
-            dosClient: client,
-            secretsToRedact: secrets,
-          });
-          errors.push(...audited.errors);
-          notes.push(audited);
+          try {
+            const audited = await auditMarkdownNote({
+              relPath: file.path,
+              content,
+              asOfDate,
+              offline: this.settings.offlineMode,
+              dosClient: client,
+              secretsToRedact: secrets,
+            });
+            errors.push(...audited.errors);
+            notes.push(audited);
+          } catch (noteErr) {
+            const safeMsg = redactSecrets(noteErr?.message || String(noteErr), secrets);
+            errors.push({ relPath: file.path, key: "note:audit", message: safeMsg });
+            notes.push({
+              relPath: file.path,
+              status: "action_required",
+              summary: summarizeCitations([], 1),
+              citations: [],
+              calloutMarkdown: "",
+              changed: false,
+              error: safeMsg,
+            });
+          }
         }
 
         const counts = {
@@ -304,8 +327,8 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
 
     async insertDisclaimerCallout() {
       const file = this.app?.workspace?.getActiveFile?.();
-      if (!file) {
-        this._notify("DOS Law Auditor: Open a Markdown note first.");
+      if (!file || !isMarkdownVaultFile(file)) {
+        this._notify("DOS Law Auditor: Open a Markdown (.md) note first.");
         return null;
       }
       const block = [

@@ -62,6 +62,18 @@ Thư mục bao gồm tệp cấu hình plugin chuẩn Obsidian (`manifest.json`,
 2. **`DOS Law: Audit all vault notes & update report`** — quét toàn bộ ghi chú `.md` trong vault và tạo báo cáo tổng hợp `Legal-Audit-Report.md` kèm Wikilinks (`[[...]]`).
 3. **`DOS Law: Insert bilingual EN/VI disclaimer callout`** — chèn hộp tuyên bố miễn trừ trách nhiệm song ngữ EN/VI.
 
+Cấu hình chế độ xác thực trực tuyến qua **Settings → Community Plugins → DOS Legal Citation Auditor** (`PluginSettingTab`) hoặc chỉnh trực tiếp tệp `.obsidian/plugins/dos-law-citation-auditor/data.json`:
+
+```json
+{
+  "offlineMode": false,
+  "dosApiKey": "dos_sk_REPLACE_ME",
+  "dosBaseUrl": "https://api.dos.ai/v1/law",
+  "reportPath": "Legal-Audit-Report.md",
+  "writeNoteCallouts": true
+}
+```
+
 Toàn bộ plugin chỉ sử dụng API Markdown an toàn, **tuyệt đối không dùng `innerHTML` / `outerHTML` / `insertAdjacentHTML`**.
 
 ---

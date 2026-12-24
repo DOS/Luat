@@ -62,6 +62,18 @@ This starter ships standard Obsidian Community Plugin metadata (`manifest.json`,
 2. **`DOS Law: Audit all vault notes & update report`** — scans all Markdown notes in the vault and updates `Legal-Audit-Report.md` with Wikilinks (`[[...]]`).
 3. **`DOS Law: Insert bilingual EN/VI disclaimer callout`** — inserts the bilingual non-professional-advice callout into the active note.
 
+Configure live mode either via **Settings → Community Plugins → DOS Legal Citation Auditor** (`PluginSettingTab`) or directly in `.obsidian/plugins/dos-law-citation-auditor/data.json`:
+
+```json
+{
+  "offlineMode": false,
+  "dosApiKey": "dos_sk_REPLACE_ME",
+  "dosBaseUrl": "https://api.dos.ai/v1/law",
+  "reportPath": "Legal-Audit-Report.md",
+  "writeNoteCallouts": true
+}
+```
+
 All plugin output uses Markdown/Obsidian APIs with **zero raw HTML injection (`innerHTML` / `outerHTML` / `insertAdjacentHTML`)**.
 
 ---

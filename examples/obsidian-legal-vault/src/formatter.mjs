@@ -308,10 +308,23 @@ function toSafeWikilink(relPath) {
  * carrying `VAULT_REPORT_MARKER` so subsequent vault scans never self-audit it.
  */
 export function renderVaultAuditReport(vaultReport) {
-  const { mode, asOfDate, counts, notes, skippedSymlinks = [] } = vaultReport;
+  const {
+    mode,
+    asOfDate,
+    counts,
+    notes,
+    skippedSymlinks = [],
+    skippedOversized = [],
+    skippedInvalidEncoding = [],
+  } = vaultReport;
   const unverifiedTotal = counts.unverified ?? 0;
   const overallStatus =
-    counts.invalid > 0 || counts.superseded > 0 || counts.expired > 0 || counts.errors > 0
+    counts.invalid > 0 ||
+    counts.superseded > 0 ||
+    counts.expired > 0 ||
+    counts.errors > 0 ||
+    skippedOversized.length > 0 ||
+    skippedInvalidEncoding.length > 0
       ? "action_required"
       : counts.driftAlerts > 0
         ? "warning"
@@ -351,6 +364,16 @@ export function renderVaultAuditReport(vaultReport) {
   if (skippedSymlinks.length > 0) {
     lines.push(
       `> - **Security Guard:** Skipped ${skippedSymlinks.length} out-of-vault or cyclic symlink(s).`
+    );
+  }
+  if (skippedOversized.length > 0) {
+    lines.push(
+      `> - **Skipped Oversized Notes (> 2 MiB):** ${skippedOversized.map((s) => `\`${sanitizeMarkdownText(s.relPath)}\``).join(", ")}`
+    );
+  }
+  if (skippedInvalidEncoding.length > 0) {
+    lines.push(
+      `> - **Skipped Non-UTF-8 Notes:** ${skippedInvalidEncoding.map((s) => `\`${sanitizeMarkdownText(s.relPath)}\``).join(", ")}`
     );
   }
 

@@ -37,6 +37,10 @@ export const EFFECTIVENESS_LABELS_VI = Object.freeze({
   not_yet_effective: "Chưa có hiệu lực",
 });
 
+const VALID_EFFECTIVENESS_STATUSES = Object.freeze(
+  new Set(["effective", "amended", "expired", "not_yet_effective"])
+);
+
 export const OFFLINE_LAW_FIXTURES = Object.freeze({
   "vn/nd/2021/01-nd-cp": Object.freeze({
     uri: "vn/nd/2021/01-nd-cp",
@@ -560,8 +564,15 @@ export class DosLawClient {
         };
       } else if (res.ok) {
         const data = res.data;
-        if (!data || typeof data !== "object" || typeof data.effectiveness_status !== "string") {
-          throw new Error(`Malformed effectiveness payload for ${uri}`);
+        if (
+          !data ||
+          typeof data !== "object" ||
+          typeof data.effectiveness_status !== "string" ||
+          !VALID_EFFECTIVENESS_STATUSES.has(data.effectiveness_status)
+        ) {
+          throw new Error(
+            `Malformed effectiveness payload for ${uri}: invalid effectiveness_status`
+          );
         }
         const eff = data.effectiveness_status;
         const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];

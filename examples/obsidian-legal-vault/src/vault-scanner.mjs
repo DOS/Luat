@@ -1,6 +1,6 @@
 /**
  * Safe Obsidian Markdown vault directory scanner with path-traversal,
- * symlink-escape, symlink-cycle, and file-size guards.
+ * symlink-escape, symlink-cycle, file-size, and strict UTF-8 decoding guards.
  *
  * Zero third-party dependencies — Node.js built-ins only.
  *
@@ -22,10 +22,12 @@ export const DEFAULT_EXCLUDE_DIRS = Object.freeze(
 
 export const DEFAULT_MAX_NOTES = 5000;
 
+const FATAL_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 /**
- * Recursively discovers and reads `.md` notes inside `vaultDir` while blocking
+ * Recursively discovers and reads strict UTF-8 `.md` notes inside `vaultDir` while blocking
  * `..` path traversal, symlinks resolving outside the vault root, symlink cycles,
- * and oversized notes (`> maxNoteBytes`).
+ * oversized notes (`> maxNoteBytes`), and non-UTF-8 encodings (e.g., UTF-16 / Windows-1258).
  */
 export function scanVault(
   vaultDir,
@@ -40,6 +42,7 @@ export function scanVault(
   const notes = [];
   const skippedSymlinks = [];
   const skippedOversized = [];
+  const skippedInvalidEncoding = [];
   const visitedFiles = new Set();
 
   function readMarkdownFile(absPath, relPath) {
@@ -53,9 +56,16 @@ export function scanVault(
       skippedOversized.push({ relPath, bytes: st.size, maxNoteBytes });
       return;
     }
-    const content = readFileSync(absPath, "utf8");
+    const rawBytes = readFileSync(absPath);
+    let content;
+    try {
+      content = FATAL_UTF8_DECODER.decode(rawBytes);
+    } catch {
+      skippedInvalidEncoding.push({ relPath, reason: "invalid_utf8" });
+      return;
+    }
     visitedFiles.add(absPath);
-    notes.push({ absPath, relPath, content, bytes: st.size });
+    notes.push({ absPath, relPath, content, rawBytes, bytes: st.size });
   }
 
   function walkDir(currentDir, currentRelPosix, ancestorRealDirs) {
@@ -150,5 +160,6 @@ export function scanVault(
     notes,
     skippedSymlinks,
     skippedOversized,
+    skippedInvalidEncoding,
   };
 }

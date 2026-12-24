@@ -7,8 +7,9 @@
  *   that lacks `<!-- dos-law-vault-report -->`).
  * - Skips any note containing `<!-- dos-law-vault-report -->` so generated reports are never
  *   re-audited as user notes.
- * - Re-reads notes via `O_NOFOLLOW` and compares against scanned content right before writing
- *   so concurrent Obsidian edits are never clobbered.
+ * - Never writes notes when live verification produced errors (`audited.errors.length > 0`).
+ * - Re-reads raw bytes via `O_NOFOLLOW` and compares against scanned bytes right before
+ *   writing so concurrent Obsidian edits or encoding mismatches are never clobbered.
  * - Writes notes and reports via `O_NOFOLLOW` file descriptors to eliminate TOCTOU symlink swaps.
  *
  * @license Apache-2.0
@@ -46,10 +47,10 @@ export { auditMarkdownNote, summarizeCitations };
 
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 
-function readFileNoFollow(absPath) {
+function readFileBytesNoFollow(absPath) {
   const fd = openSync(absPath, fsConstants.O_RDONLY | O_NOFOLLOW);
   try {
-    return readFileSync(fd, "utf8");
+    return readFileSync(fd);
   } finally {
     closeSync(fd);
   }
@@ -81,7 +82,6 @@ function validateReportTarget(vaultRoot, writeReportPath) {
       );
     }
   }
-  // If target already exists, require generated-report marker so we never clobber a user's note.
   let existingLstat = null;
   try {
     existingLstat = lstatSync(resolved.absPath);
@@ -95,7 +95,7 @@ function validateReportTarget(vaultRoot, writeReportPath) {
     if (!existingLstat.isFile()) {
       throw new Error(`Invalid --report path "${writeReportPath}": target exists and is not a file`);
     }
-    const existingText = readFileNoFollow(resolved.absPath);
+    const existingText = readFileBytesNoFollow(resolved.absPath).toString("utf8");
     if (!existingText.includes(VAULT_REPORT_MARKER)) {
       throw new Error(
         `Refusing to overwrite existing user note at "${writeReportPath}" (missing generated-report marker "${VAULT_REPORT_MARKER}")`
@@ -105,8 +105,7 @@ function validateReportTarget(vaultRoot, writeReportPath) {
   return resolved;
 }
 
-function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalContent, updatedContent) {
-  // Re-verify symlink & vault containment, then compare current disk content to prevent clobbering concurrent edits.
+function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalBytes, updatedContent) {
   const lstat = lstatSync(absPath);
   if (lstat.isSymbolicLink()) {
     throw new Error(`Refusing to write through symlink: "${relPath}"`);
@@ -115,8 +114,8 @@ function writeVaultNoteSafe(vaultRoot, absPath, relPath, expectedOriginalContent
   if (!isWithinVaultRoot(vaultRoot, realTarget) || realTarget === vaultRoot) {
     throw new Error(`Refusing to write outside vault root: "${relPath}"`);
   }
-  const currentContent = readFileNoFollow(realTarget);
-  if (currentContent !== expectedOriginalContent) {
+  const currentBytes = readFileBytesNoFollow(realTarget);
+  if (Buffer.compare(currentBytes, expectedOriginalBytes) !== 0) {
     throw new Error(
       `Refusing to overwrite "${relPath}": file was modified concurrently during audit.`
     );
@@ -171,7 +170,6 @@ export async function auditVault({
   let notesUpdated = 0;
 
   for (const noteFile of scan.notes) {
-    // Never self-audit the target report path or any previously generated vault report.
     if (
       (validatedReportTarget && noteFile.relPath === validatedReportTarget.relPath) ||
       noteFile.content.includes(VAULT_REPORT_MARKER)
@@ -207,14 +205,15 @@ export async function auditVault({
       continue;
     }
 
+    // Never overwrite notes when live verification failed (e.g., 401/429/500 outage).
     let written = false;
-    if (writeNotes && !effectiveDryRun && audited.changed) {
+    if (writeNotes && !effectiveDryRun && audited.changed && audited.errors.length === 0) {
       try {
         writeVaultNoteSafe(
           scan.vaultRoot,
           noteFile.absPath,
           noteFile.relPath,
-          noteFile.content,
+          noteFile.rawBytes,
           audited.updatedMarkdown
         );
         written = true;
@@ -232,7 +231,8 @@ export async function auditVault({
       relPath: audited.relPath,
       status: audited.status,
       summary: audited.summary,
-      citations: audited.citations,
+      // When the note was written, expose exact post-write line numbers so the vault dashboard matches disk.
+      citations: written ? audited.writtenCitations : audited.citations,
       calloutMarkdown: audited.calloutMarkdown,
       changed: audited.changed,
       written,
@@ -244,6 +244,8 @@ export async function auditVault({
     notesScanned: notes.length,
     notesWithIssues: notes.filter((n) => n.status !== "clean" && n.status !== "unverified").length,
     notesUpdated,
+    skippedOversized: scan.skippedOversized.length,
+    skippedInvalidEncoding: scan.skippedInvalidEncoding.length,
     totalCitations: notes.reduce((acc, n) => acc + n.summary.total, 0),
     valid: notes.reduce((acc, n) => acc + n.summary.valid, 0),
     unverified: notes.reduce((acc, n) => acc + (n.summary.unverified ?? 0), 0),
@@ -273,6 +275,7 @@ export async function auditVault({
     notes,
     skippedSymlinks: scan.skippedSymlinks,
     skippedOversized: scan.skippedOversized,
+    skippedInvalidEncoding: scan.skippedInvalidEncoding,
     errors: allErrors,
     disclaimer: BILINGUAL_DISCLAIMER,
   };
@@ -281,7 +284,6 @@ export async function auditVault({
   let writtenReportRelPath = null;
 
   if (validatedReportTarget && !effectiveDryRun) {
-    // Re-validate right before writing in case of concurrent symlink creation.
     const rechecked = validateReportTarget(scan.vaultRoot, writeReportPath);
     mkdirSync(dirname(rechecked.absPath), { recursive: true });
     writeFileNoFollow(rechecked.absPath, reportMarkdown);
