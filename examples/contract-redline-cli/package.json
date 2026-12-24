@@ -1,0 +1,32 @@
+{
+  "name": "dos-law-contract-redline-cli",
+  "version": "0.45.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM standalone CLI starter for auditing .docx, .md, and .txt contracts against Corporate Legal Playbooks and verifying Vietnamese statutory citations via DOS Legal Public API v1 (https://api.dos.ai/v1/law), emitting Markdown, JSON, and SARIF 2.1.0 reports.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "dos-contract-redline": "./src/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "audit:sample": "node src/cli.mjs samples/sample-saas-contract.md --offline"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "keywords": [
+    "dos-ai",
+    "vietnam-law",
+    "contract-redline",
+    "legal-playbook",
+    "docx",
+    "sarif",
+    "citation-verification",
+    "pdpa",
+    "corporate-legal",
+    "cli"
+  ]
+}
