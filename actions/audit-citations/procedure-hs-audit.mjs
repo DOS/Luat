@@ -513,11 +513,11 @@ export function findProcedureCitations(text) {
   };
 
   // 1. Linear single-pass URL scan; inspect ONLY URLs whose authority references dichvucong.gov.vn.
-  const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~]+/gi;
+  const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~“”‘’«»…–—]+/gi;
   let match;
   while ((match = urlTokenRe.exec(text)) !== null) {
     const start = match.index;
-    const rawUrl = stripTrailingPunctuation(match[0]);
+    const rawUrl = stripTrailingPunctuation(match[0]).replace(/\?+$/, "");
     if (!rawUrl) continue;
     const authority = extractAuthorityPortion(rawUrl);
     if (!authority.includes("dichvucong.gov.vn")) {
@@ -883,7 +883,7 @@ function splitMarkdownTableRow(line) {
 
 const DIGIT_COUNT_CANDIDATE_RE = /^(?:\d{1,2}|[2468](?:[/-][2468])+)$/;
 const QUANTITY_UNIT_SUFFIX_RE =
-  /^[^\S\r\n]+(?:chiếc|cái|bộ|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|usd|vnd|eur|pcs|units?|%)(?![\p{L}\p{N}_])/iu;
+  /^(?:[^\S\r\n]*%|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|usd|vnd|eur|pcs|units?)(?![\p{L}\p{N}_]))/iu;
 
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = "") {
   // Skip digit-count prose ONLY when the candidate itself is a digit length (2/4/6/8),

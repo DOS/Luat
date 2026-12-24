@@ -1211,13 +1211,14 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Mã TTHC: 1.004912/2.002043 và Mã TTHC: 1.007410- Đăng ký.",
         "Mã TTHC: 1.004912? Xem thêm https://example.vn/?ma_thu_tuc=1.007410&tab=1",
         "**https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410**",
+        "“https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912”?",
         "| 2.002043 | Row 1 |",
         "| 2.002043 | Row 2 |",
       ].join("\n")
     );
     assert.equal(mdProc.every((i) => !i.invalid), true);
     const repeated2002043 = mdProc.find((i) => i.procedureCode === "2.002043");
-    assert.deepEqual(repeated2002043?.lines, [3, 6, 7]);
+    assert.deepEqual(repeated2002043?.lines, [3, 7, 8]);
 
     const mdHs = findHsCodeCitations(
       [
