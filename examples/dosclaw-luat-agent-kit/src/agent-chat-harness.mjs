@@ -39,8 +39,10 @@ import {
   MAX_ERROR_READ_BYTES,
   MAX_RESPONSE_BYTES,
   OFFICIAL_RELEASE_LINKS,
+  KitValidationError,
   readBoundedResponseText,
   redactSecrets,
+  redactValueDeep,
   summarizeErrorSnippet,
   validateAgentApiKey,
   validateAgentId,
@@ -76,6 +78,61 @@ export const SAMPLE_RELEASE_CHANGELOG = [
   "- Zero-dependency DOS Claw / OpenClaw Legal Assistant & Multi-Channel Release Broadcaster Blueprint (`examples/dosclaw-luat-agent-kit/`).",
   "- Strict 22-MCP tool guardrails aligned with `https://api.dos.ai/mcp/law` and `https://dichvucong.gov.vn/` provenance checks.",
 ].join("\n");
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * If `changelogText` contains Keep-a-Changelog `## [x.y.z]` headings, extracts strictly
+ * the section matching `rawTagOrVersion` (and fails closed if absent or empty).
+ * Otherwise treats the text as standalone release notes for `rawTagOrVersion`.
+ */
+export function extractChangelogSectionIfStructured(changelogText, rawTagOrVersion) {
+  if (typeof changelogText !== "string" || changelogText.trim().length === 0) {
+    throw new KitValidationError("CHANGELOG content must be a non-empty string");
+  }
+  const { tag, version } = validateReleaseTag(rawTagOrVersion);
+  const lines = changelogText.split(/\r?\n/);
+  const hasStructuredHeadings = lines.some((line) => /^##\s+\[[^\]]+\]/.test(line));
+  if (!hasStructuredHeadings) {
+    return { tag, version, releaseDate: null, body: changelogText.trim(), structured: false };
+  }
+
+  const headingRe = new RegExp(
+    `^##\\s+\\[${escapeRegExp(version)}\\](?:\\s+-\\s+(\\d{4}-\\d{2}-\\d{2}))?\\s*$`
+  );
+  let startIdx = -1;
+  let releaseDate = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(headingRe);
+    if (match) {
+      startIdx = i;
+      releaseDate = match[1] ?? null;
+      break;
+    }
+  }
+  if (startIdx === -1) {
+    throw new KitValidationError(
+      `Could not find section "## [${version}]" in structured CHANGELOG`
+    );
+  }
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    if (/^##\s+\[/.test(lines[i])) {
+      endIdx = i;
+      break;
+    }
+  }
+  const body = lines
+    .slice(startIdx + 1, endIdx)
+    .join("\n")
+    .trim();
+  if (body.length === 0) {
+    throw new KitValidationError(`Section "## [${version}]" in CHANGELOG is empty`);
+  }
+  return { tag, version, releaseDate, body, structured: true };
+}
 
 export function buildReleaseAnnouncementPrompt({
   tag: rawTag,
@@ -372,23 +429,6 @@ export async function sendDirectAgentMessage(options) {
     const reason = redactSecrets(err?.message ?? String(err), activeSecrets);
     throw new Error(`DOS Claw send-message response read failed: ${reason}`);
   }
-
-function redactValueDeep(value, extraSecrets = []) {
-  if (typeof value === "string") {
-    return redactSecrets(value, extraSecrets);
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValueDeep(item, extraSecrets));
-  }
-  if (value && typeof value === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[redactSecrets(k, extraSecrets)] = redactValueDeep(v, extraSecrets);
-    }
-    return out;
-  }
-  return value;
-}
 
   let parsedPayload = null;
   let responseType = null;

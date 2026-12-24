@@ -5,6 +5,7 @@ import {
   SAMPLE_RELEASE_CHANGELOG,
   buildReleaseAnnouncementPrompt,
   createMockDirectAgentChatServer,
+  extractChangelogSectionIfStructured,
   runOfflineLoopbackSelfTest,
   sendDirectAgentMessage,
   validateBlueprintKit,
@@ -264,12 +265,40 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     assert.match(key2, /^dos-luat-prompt-[0-9a-f]{16}$/);
     assert.notEqual(key1, key2);
 
-    // Loopback live send with --channels telegram --mode auto publishes ONLY to telegram
+    // Loopback live send: draft followed by auto for the SAME tag using default keys must NOT replay draft
     const mock = await createMockDirectAgentChatServer({
       expectedAgentId: VALID_UUID,
       expectedApiKey: VALID_API_KEY,
     });
     try {
+      const draftOut = createMemoryStream();
+      const draftCode = await runCli(
+        [
+          "send",
+          "--tag",
+          `v${KIT_VERSION}`,
+          "--mode",
+          "draft",
+          "--channels",
+          "telegram",
+          "--changelog-file",
+          "README.md",
+          "--base-url",
+          mock.baseUrl,
+          "--allow-loopback-for-test",
+        ],
+        {
+          env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+          cwd: new URL("..", import.meta.url).pathname,
+          stdout: draftOut,
+          stderr: createMemoryStream(),
+        }
+      );
+      assert.equal(draftCode, 0);
+      const draftResult = JSON.parse(draftOut.toString());
+      assert.equal(draftResult.assistantResponse.mode, "draft");
+      assert.deepEqual(draftResult.assistantResponse.published_channels, []);
+
       const chOut = createMemoryStream();
       const chCode = await runCli(
         [
@@ -295,10 +324,81 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       );
       assert.equal(chCode, 0);
       const chResult = JSON.parse(chOut.toString());
+      assert.equal(chResult.assistantResponse.mode, "auto");
+      assert.equal(chResult.assistantResponse.idempotent_replay, false);
+      assert.notEqual(chResult.idempotencyKey, draftResult.idempotencyKey);
       assert.deepEqual(chResult.assistantResponse.published_channels, ["telegram"]);
     } finally {
       await mock.close();
     }
+
+    // Blank --mode "" or --mode= fails closed (exit 2); whitespace env safely falls back to draft
+    for (const badModeArgv of [
+      ["send", "--tag", "v0.44.0", "--mode", "", "--dry-run"],
+      ["send", "--tag", "v0.44.0", "--mode=", "--dry-run"],
+    ]) {
+      const code = await runCli(badModeArgv, {
+        env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+        stdout: createMemoryStream(),
+        stderr: createMemoryStream(),
+      });
+      assert.equal(code, 2);
+    }
+    const wsEnvOut = createMemoryStream();
+    assert.equal(
+      await runCli(["send", "--tag", "v0.44.0", "--dry-run"], {
+        env: {
+          DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+          DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+          DOSCLAW_ANNOUNCE_MODE: "   ",
+        },
+        stdout: wsEnvOut,
+        stderr: createMemoryStream(),
+      }),
+      0
+    );
+    assert.match(
+      JSON.parse(wsEnvOut.toString()).requests.sendMessage.body.content[0].text,
+      /CHẾ ĐỘ THỰC THI: DRAFT/
+    );
+
+    // Structured CHANGELOG extraction matches exact tag section and fails on missing version
+    const structured = [
+      "# Changelog",
+      "",
+      "## [0.43.0] - 2026-12-24",
+      "- Added DOS Claw kit",
+      "",
+      "## [0.42.0] - 2026-12-01",
+      "- Older item",
+    ].join("\n");
+    const extracted = extractChangelogSectionIfStructured(structured, "v0.43.0");
+    assert.equal(extracted.releaseDate, "2026-12-24");
+    assert.ok(extracted.body.includes("Added DOS Claw kit"));
+    assert.ok(!extracted.body.includes("Older item"));
+    assert.throws(
+      () => extractChangelogSectionIfStructured(structured, "v0.99.0"),
+      /Could not find section/
+    );
+
+    // Deep JSON redaction preserves valid JSON when prompt contains Authorization: "Basic ..."
+    const quotedAuthOut = createMemoryStream();
+    assert.equal(
+      await runCli(
+        ["send", "--prompt", 'Header Authorization: "Basic secret_tok_999" check', "--dry-run"],
+        {
+          env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+          stdout: quotedAuthOut,
+          stderr: createMemoryStream(),
+        }
+      ),
+      0
+    );
+    const parsedQuoted = JSON.parse(quotedAuthOut.toString());
+    assert.ok(!JSON.stringify(parsedQuoted).includes("secret_tok_999"));
+    assert.ok(
+      parsedQuoted.requests.sendMessage.body.content[0].text.includes("[REDACTED]")
+    );
   });
 
   it("runs CLI commands (validate, harness, render-broadcast, send --dry-run) cleanly offline", async () => {

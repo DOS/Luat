@@ -12,13 +12,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
   SAMPLE_RELEASE_CHANGELOG,
   buildReleaseAnnouncementPrompt,
+  extractChangelogSectionIfStructured,
   runOfflineLoopbackSelfTest,
   sendDirectAgentMessage,
   validateBlueprintKit,
@@ -30,20 +31,32 @@ import {
 } from "./channels.mjs";
 import {
   DEFAULT_AGENT_API_ORIGIN,
+  DEFAULT_MODE,
   DEFAULT_SESSION_USER,
   DEFAULT_TIMEOUT_MS,
   KIT_VERSION,
   KitValidationError,
   redactSecrets,
+  redactValueDeep,
   validateIsoDate,
+  validateMode,
   validateReleaseTag,
 } from "./security.mjs";
 
-const CLI_DEFAULT_MODE = "draft";
+const CLI_DEFAULT_MODE = DEFAULT_MODE;
 
 export function derivePromptIdempotencyKey(prompt) {
   const hash = createHash("sha256").update(String(prompt ?? ""), "utf8").digest("hex").slice(0, 16);
   return `dos-luat-prompt-${hash}`;
+}
+
+export function deriveReleaseIdempotencyKey({ tag, mode, channels, prompt }) {
+  const sortedChannels = Array.from(new Set(channels)).sort().join(",");
+  const hash = createHash("sha256")
+    .update(`${tag}|${mode}|${sortedChannels}|${String(prompt ?? "")}`, "utf8")
+    .digest("hex")
+    .slice(0, 12);
+  return `dos-luat-kit-${tag}-${mode}-${hash}`;
 }
 
 export function getUsageText() {
@@ -74,11 +87,12 @@ export function getUsageText() {
 }
 
 export function parseCliArgs(argv, env = process.env) {
+  const envModeRaw = typeof env.DOSCLAW_ANNOUNCE_MODE === "string" ? env.DOSCLAW_ANNOUNCE_MODE.trim() : "";
   const args = {
     command: "",
     tag: env.RELEASE_TAG || `v${KIT_VERSION}`,
     releaseDate: null,
-    mode: env.DOSCLAW_ANNOUNCE_MODE || CLI_DEFAULT_MODE,
+    mode: envModeRaw || CLI_DEFAULT_MODE,
     channels: [...SUPPORTED_CHANNELS],
     changelogFile: null,
     prompt: null,
@@ -113,9 +127,17 @@ export function parseCliArgs(argv, env = process.env) {
     } else if (arg.startsWith("--release-date=")) {
       args.releaseDate = arg.slice("--release-date=".length);
     } else if (arg === "--mode") {
-      args.mode = nextValue();
+      const val = nextValue();
+      if (val.trim().length === 0) {
+        throw new KitValidationError("--mode cannot be blank (expected auto or draft)");
+      }
+      args.mode = val.trim();
     } else if (arg.startsWith("--mode=")) {
-      args.mode = arg.slice("--mode=".length);
+      const val = arg.slice("--mode=".length);
+      if (val.trim().length === 0) {
+        throw new KitValidationError("--mode cannot be blank (expected auto or draft)");
+      }
+      args.mode = val.trim();
     } else if (arg === "--channels") {
       args.channels = nextValue()
         .split(",")
@@ -187,15 +209,13 @@ export async function runCli(
     let result;
     if (parsed.command === "validate") {
       result = validateBlueprintKit();
-      const out = redactSecrets(JSON.stringify(result, null, 2), activeSecrets);
-      stdout.write(`${out}\n`);
+      stdout.write(`${JSON.stringify(redactValueDeep(result, activeSecrets), null, 2)}\n`);
       return result.ok ? 0 : 1;
     }
 
     if (parsed.command === "harness") {
       result = await runOfflineLoopbackSelfTest();
-      const out = redactSecrets(JSON.stringify(result, null, 2), activeSecrets);
-      stdout.write(`${out}\n`);
+      stdout.write(`${JSON.stringify(redactValueDeep(result, activeSecrets), null, 2)}\n`);
       return result.ok ? 0 : 1;
     }
 
@@ -204,22 +224,28 @@ export async function runCli(
       if (validatedChannels.length === 0) {
         throw new KitValidationError("--channels must specify at least one supported channel");
       }
-      const releaseDate = parsed.releaseDate
+      const mode = validateMode(parsed.mode);
+      let releaseDate = parsed.releaseDate
         ? validateIsoDate(parsed.releaseDate, "releaseDate")
         : null;
-      const changelogBody = parsed.changelogFile
-        ? readFileSync(resolve(cwd, parsed.changelogFile), "utf8")
-        : SAMPLE_RELEASE_CHANGELOG;
+      let changelogBody = SAMPLE_RELEASE_CHANGELOG;
+      if (parsed.changelogFile) {
+        const rawChangelog = readFileSync(resolve(cwd, parsed.changelogFile), "utf8");
+        const extracted = extractChangelogSectionIfStructured(rawChangelog, parsed.tag);
+        changelogBody = extracted.body;
+        if (!releaseDate && extracted.releaseDate) {
+          releaseDate = extracted.releaseDate;
+        }
+      }
       result = formatMultiChannelBroadcast({
         channels: validatedChannels,
         tag: parsed.tag,
         releaseDate,
         changelogBody,
-        mode: parsed.mode,
+        mode,
         extraSecrets: activeSecrets,
       });
-      const out = redactSecrets(JSON.stringify(result, null, 2), activeSecrets);
-      stdout.write(`${out}\n`);
+      stdout.write(`${JSON.stringify(redactValueDeep(result, activeSecrets), null, 2)}\n`);
       return 0;
     }
 
@@ -242,21 +268,35 @@ export async function runCli(
         resolvedIdempotencyKey =
           parsed.idempotencyKey || derivePromptIdempotencyKey(parsed.prompt);
       } else {
-        const { tag, idempotencyKey: releaseKey } = validateReleaseTag(parsed.tag);
-        const releaseDate = parsed.releaseDate
+        const { tag } = validateReleaseTag(parsed.tag);
+        const mode = validateMode(parsed.mode);
+        let releaseDate = parsed.releaseDate
           ? validateIsoDate(parsed.releaseDate, "releaseDate")
           : null;
-        const changelogBody = parsed.changelogFile
-          ? readFileSync(resolve(cwd, parsed.changelogFile), "utf8")
-          : SAMPLE_RELEASE_CHANGELOG;
+        let changelogBody = SAMPLE_RELEASE_CHANGELOG;
+        if (parsed.changelogFile) {
+          const rawChangelog = readFileSync(resolve(cwd, parsed.changelogFile), "utf8");
+          const extracted = extractChangelogSectionIfStructured(rawChangelog, tag);
+          changelogBody = extracted.body;
+          if (!releaseDate && extracted.releaseDate) {
+            releaseDate = extracted.releaseDate;
+          }
+        }
         prompt = buildReleaseAnnouncementPrompt({
           tag,
           releaseDate,
           changelogBody,
-          mode: parsed.mode,
+          mode,
           channels: validatedChannels,
         });
-        resolvedIdempotencyKey = parsed.idempotencyKey || releaseKey;
+        resolvedIdempotencyKey =
+          parsed.idempotencyKey ||
+          deriveReleaseIdempotencyKey({
+            tag,
+            mode,
+            channels: validatedChannels,
+            prompt,
+          });
       }
 
       result = await sendDirectAgentMessage({
@@ -271,8 +311,7 @@ export async function runCli(
         apiKey: env.DOSCLAW_LUAT_API_KEY,
         fetchImpl,
       });
-      const out = redactSecrets(JSON.stringify(result, null, 2), activeSecrets);
-      stdout.write(`${out}\n`);
+      stdout.write(`${JSON.stringify(redactValueDeep(result, activeSecrets), null, 2)}\n`);
       return 0;
     }
 
@@ -286,9 +325,16 @@ export async function runCli(
   }
 }
 
-const isMain =
-  process.argv[1] &&
-  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+function resolveEntryUrl(argv1) {
+  if (!argv1) return "";
+  try {
+    return pathToFileURL(realpathSync(argv1)).href;
+  } catch {
+    return pathToFileURL(resolve(argv1)).href;
+  }
+}
+
+const isMain = resolveEntryUrl(process.argv[1]) === import.meta.url;
 
 if (isMain) {
   const code = await runCli(process.argv.slice(2));

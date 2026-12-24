@@ -15,7 +15,7 @@ export const CANONICAL_MCP_PROTOCOL_VERSION = "2025-03-26";
 export const DVCQG_ORIGIN_PREFIX = "https://dichvucong.gov.vn/";
 export const PRECEDENTS_ORIGIN_PREFIX = "https://anle.toaan.gov.vn/";
 
-export const DEFAULT_MODE = "auto";
+export const DEFAULT_MODE = "draft";
 export const ALLOWED_MODES = Object.freeze(["auto", "draft"]);
 export const DEFAULT_SESSION_USER = "github-release-bot";
 export const DRY_RUN_PLACEHOLDER_AGENT_ID = "00000000-0000-0000-0000-000000000000";
@@ -130,6 +130,23 @@ export function redactSecrets(text, extraSecrets = []) {
       /([?&](?:api_?key|token|access_token|secret|session_?id)=)[^&#\s"']+/gi,
       "$1[REDACTED]"
     );
+}
+
+export function redactValueDeep(value, extraSecrets = []) {
+  if (typeof value === "string") {
+    return redactSecrets(value, extraSecrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValueDeep(item, extraSecrets));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[redactSecrets(k, extraSecrets)] = redactValueDeep(v, extraSecrets);
+    }
+    return out;
+  }
+  return value;
 }
 
 export function summarizeErrorSnippet(rawText, extraSecrets = []) {
@@ -406,6 +423,8 @@ function isPrivateOrBlockedIpHost(hostname) {
     if (
       host === "::1" ||
       host === "::" ||
+      /^::[0-9a-f]{1,4}(?::[0-9a-f]{1,4})?$/.test(host) ||
+      host.startsWith("64:ff9b:") ||
       /^f[cd][0-9a-f]{0,2}:/.test(host) ||
       /^fe[89ab][0-9a-f]:/.test(host) ||
       host.startsWith("::ffff:")
@@ -416,7 +435,7 @@ function isPrivateOrBlockedIpHost(hostname) {
 
   const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
-    const [a, b] = ipv4Match.slice(1).map(Number);
+    const [a, b, c] = ipv4Match.slice(1).map(Number);
     if (
       a === 0 ||
       a === 10 ||
@@ -424,7 +443,12 @@ function isPrivateOrBlockedIpHost(hostname) {
       (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 192 && b === 0 && c === 2) ||
       (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113) ||
       a >= 224
     ) {
       return true;

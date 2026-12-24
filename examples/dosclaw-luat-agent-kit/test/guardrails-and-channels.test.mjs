@@ -132,8 +132,12 @@ describe("Security allowlists, validators & secret redaction", () => {
       "https://192.168.1.10/hook",
       "https://169.254.169.254/latest/meta-data/",
       "https://[::1]/hook",
+      "https://[::127.0.0.1]/hook",
+      "https://[64:ff9b::7f00:1]/hook",
       "https://[fd00::1]/hook",
       "https://[fe80::1]/hook",
+      "https://198.18.0.1/hook",
+      "https://192.0.0.1/hook",
       "https://metadata.internal/hook",
       "https://metadata.google.internal./hook",
       "https://user:pass@hooks.company.example/hook",
@@ -166,6 +170,8 @@ describe("Security allowlists, validators & secret redaction", () => {
 
     assert.equal(validateMode("auto"), "auto");
     assert.equal(validateMode("draft"), "draft");
+    assert.equal(validateMode(""), "draft");
+    assert.equal(validateMode(undefined), "draft");
     assert.throws(() => validateMode("publish"));
 
     assert.equal(validateIsoDate("2025-07-01"), "2025-07-01");
@@ -281,12 +287,49 @@ describe("22-MCP tool guardrails & fail-closed legal gates (#545 parity)", () =>
     assert.equal(spoofed.approved, false);
     assert.equal(spoofed.decision, "HOLD_FOR_LEGAL_REVIEW");
 
-    // Malformed numeric counts, missing has_drift_alert, or empty/mismatched legal_bases fail closed
+    // Malformed numeric counts, missing has_drift_alert, empty/mismatched legal_bases,
+    // or non-effective/unlinked basis items fail closed
     for (const malformed of [
       { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, linked_legal_basis_count: "bad" },
       { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, has_drift_alert: undefined },
       { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, legal_bases: [] },
       { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, legal_bases: null },
+      {
+        ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration,
+        legal_bases: [
+          {
+            ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration.legal_bases[0],
+            effectiveness_status: "not_yet_effective",
+          },
+        ],
+      },
+      {
+        ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration,
+        legal_bases: [
+          {
+            ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration.legal_bases[0],
+            effectiveness_status: null,
+          },
+        ],
+      },
+      {
+        ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration,
+        legal_bases: [
+          {
+            ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration.legal_bases[0],
+            doc_uri: null,
+          },
+        ],
+      },
+      {
+        ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration,
+        legal_bases: [
+          {
+            ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration.legal_bases[0],
+            drift_alert: undefined,
+          },
+        ],
+      },
     ]) {
       const gated = evaluateProcedureDriftGate(malformed);
       assert.equal(gated.approved, false);

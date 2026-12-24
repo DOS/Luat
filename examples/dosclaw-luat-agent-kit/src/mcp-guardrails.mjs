@@ -473,15 +473,22 @@ export function evaluateProcedureDriftGate(procedure) {
         reasons.push("Malformed legal_bases entry");
         continue;
       }
-      if (
-        basis.drift_alert === true ||
-        basis.effectiveness_status === "expired" ||
-        basis.is_partially_repealed === true
-      ) {
-        const detail = basis.drift_message || `status=${basis.effectiveness_status || "unknown"}`;
-        reasons.push(
-          `[${basis.drift_severity || basis.effectiveness_status || "drift"}] ${basis.doc_number || "unknown"}: ${detail}`
-        );
+      const hasLinkedUri = typeof basis.doc_uri === "string" && basis.doc_uri.trim().length > 0;
+      const isCleanEffective =
+        basis.drift_alert === false &&
+        basis.is_partially_repealed === false &&
+        hasLinkedUri &&
+        basis.effectiveness_status === "effective";
+      if (!isCleanEffective) {
+        const severity =
+          basis.drift_severity ||
+          (basis.effectiveness_status ? String(basis.effectiveness_status) : "unverified");
+        const detail =
+          basis.drift_message ||
+          (!hasLinkedUri
+            ? "unlinked doc_uri"
+            : `status=${String(basis.effectiveness_status)}, drift_alert=${String(basis.drift_alert)}, is_partially_repealed=${String(basis.is_partially_repealed)}`);
+        reasons.push(`[${severity}] ${basis.doc_number || "unknown"}: ${detail}`);
       }
     }
   }
