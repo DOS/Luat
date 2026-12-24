@@ -599,9 +599,10 @@ export function normalizeHsCalculateRequest(payload = {}) {
   const baseIsVnd = baseCurrencyRes.value === "VND";
 
   const rawCurrency = firstPresent(payload.currency, payload.DocCurrency);
+  const effectiveRawCurrency = rawCurrency !== undefined ? rawCurrency : !baseIsVnd ? baseCurrencyRes.value : undefined;
   let currency;
-  if (rawCurrency !== undefined) {
-    const parsedCurrency = parseCurrencyCode(rawCurrency, null);
+  if (effectiveRawCurrency !== undefined) {
+    const parsedCurrency = parseCurrencyCode(effectiveRawCurrency, null);
     if (!parsedCurrency.valid || !HS_TARIFF_CURRENCY_SET.has(parsedCurrency.value)) {
       return {
         valid: false,

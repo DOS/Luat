@@ -216,7 +216,12 @@ async function main() {
       console.log(`Miễn trừ (VI): ${report.disclaimer.vi}`);
     }
 
-    if (report.counts.hs_shipments_failed > 0) {
+    if (
+      report.counts.gates_upstream_error > 0 ||
+      report.counts.hs_shipments_failed > 0 ||
+      report.counts.tthc_failed > 0 ||
+      report.counts.webhooks_failed > 0
+    ) {
       process.exitCode = 1;
     }
   } catch (err) {

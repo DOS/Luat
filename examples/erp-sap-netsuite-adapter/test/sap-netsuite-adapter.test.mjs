@@ -426,6 +426,30 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(missingRes.erp_action.action, "HOLD_VENDOR");
     assert.equal(missingRes.erp_action.block_posting, true);
 
+    // business.status.changed with status "00" BUT active adverse provenance MUST HOLD (fail closed)
+    const statusZeroAdverseId = "01950000-0000-7000-8000-000000000207";
+    const statusZeroAdverseBody = JSON.stringify({
+      event_type: "business.status.changed",
+      delivery_id: statusZeroAdverseId,
+      occurred_at: "2026-07-01T10:00:00Z",
+      tax_code: "0100109106",
+      tax_status_code: "00",
+      provenance: { notice_type: "tax_invoice_suspension", is_active: true },
+    });
+    const statusZeroAdverseRes = await adapter.handleLegalWatchWebhook({
+      rawBody: statusZeroAdverseBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(ts),
+        "X-DOS-Legal-Delivery-Id": statusZeroAdverseId,
+        "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, statusZeroAdverseBody),
+      },
+      nowMs,
+    });
+    assert.equal(statusZeroAdverseRes.ok, true);
+    assert.equal(statusZeroAdverseRes.erp_action.action, "HOLD_VENDOR");
+    assert.equal(statusZeroAdverseRes.erp_action.block_posting, true);
+    assert.equal(statusZeroAdverseRes.erp_action.risk_level, "CRITICAL");
+
     // Unconfigured handler when requireLegalWatchActionHandler is true -> 503 + deliveryId released
     const unconfigured = createSapNetSuiteAdapter({
       offline: true,
@@ -840,6 +864,23 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
         DocRate: 1,
       }).code,
       "MISSING_EXCHANGE_RATE",
+    );
+    // Omitted document currency with non-VND baseCurrency / subsidiaryCurrency / LocalCurrency MUST NOT default to VND
+    for (const omittedCurrPayload of [
+      { custcol_hs_code: "0901.21.10", custcol_cif_value: 25000, baseCurrency: "USD" },
+      { custcol_hs_code: "0901.21.10", custcol_cif_value: 25000, subsidiaryCurrency: "USD" },
+      { U_DOS_HSCode: "0901.21.10", CIFValue: 25000, LocalCurrency: "USD" },
+    ]) {
+      assert.equal(normalizeHsCalculateRequest(omittedCurrPayload).code, "MISSING_EXCHANGE_RATE");
+    }
+    assert.equal(
+      normalizeHsCalculateRequest({
+        custcol_hs_code: "0901.21.10",
+        custcol_cif_value: 25000,
+        baseCurrency: "USD",
+        exchange_rate_vnd: 25400,
+      }).body.currency,
+      "USD",
     );
     assert.equal(
       normalizeHsCalculateRequest({
@@ -1305,7 +1346,10 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
     assert.equal(healthJson.version, "0.43.0");
 
     assert.equal(extractProcedureDriftAlerts(tthcJson).length, 1);
-    assert.equal(extractVbhnSeparation({ diff_summary: {} }).operative_amending_acts.length, 0);
+    assert.equal(
+      extractVbhnSeparation({ diff_summary: { operative_amending_acts: [null] } }).operative_amending_acts.length,
+      0,
+    );
     assert.ok(formatProcedureDetailHtml(tthcJson).includes("168/2025/NĐ-CP"));
     assert.ok(new SapNetSuiteComplianceAdapter({ offline: true }).offline);
   });

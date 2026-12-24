@@ -89,13 +89,15 @@ const VBHN_NUMBER_PATTERN = /\bVBHN\b/i;
 export function extractVbhnSeparation(impactResponse) {
   const diff = impactResponse?.diff_summary ?? {};
   const operativeAmendingActs = Array.isArray(diff.operative_amending_acts)
-    ? diff.operative_amending_acts.map((act) => ({
-        doc_uri: act.doc_uri,
-        doc_number: act.doc_number ?? null,
-        effective_date: act.effective_date ?? null,
-        relation_type: act.relation_type ?? "amends",
-        affected_node_uris: Array.isArray(act.affected_node_uris) ? act.affected_node_uris : [],
-      }))
+    ? diff.operative_amending_acts
+        .filter((act) => act && typeof act === "object")
+        .map((act) => ({
+          doc_uri: act.doc_uri,
+          doc_number: act.doc_number ?? null,
+          effective_date: act.effective_date ?? null,
+          relation_type: act.relation_type ?? "amends",
+          affected_node_uris: Array.isArray(act.affected_node_uris) ? act.affected_node_uris : [],
+        }))
     : [];
 
   if (operativeAmendingActs.length === 0 && diff.amending_doc_uri) {
@@ -1287,35 +1289,139 @@ export class SapNetSuiteComplianceAdapter {
       return { ...resultPayload, action_dispatched: false };
     };
 
-    // 1. Business risk & status events -> ERP vendor hold/review trigger
-    if (eventType === "business.risk.detected" || eventType === "business.status.changed") {
-      const taxCode = typeof event.tax_code === "string" ? event.tax_code : null;
-      const taxStatusCode =
-        typeof event.tax_status_code === "string" && event.tax_status_code.trim() !== ""
-          ? event.tax_status_code.trim()
-          : null;
-      const noticeType =
-        typeof event.provenance?.notice_type === "string" ? event.provenance.notice_type : null;
-      const provenanceActive = event.provenance?.is_active !== false;
+    try {
+      // 1. Business risk & status events -> ERP vendor hold/review trigger
+      if (eventType === "business.risk.detected" || eventType === "business.status.changed") {
+        const taxCode = typeof event.tax_code === "string" ? event.tax_code : null;
+        const taxStatusCode =
+          typeof event.tax_status_code === "string" && event.tax_status_code.trim() !== ""
+            ? event.tax_status_code.trim()
+            : null;
+        const hasProvenance = Boolean(event.provenance && typeof event.provenance === "object");
+        const noticeType =
+          hasProvenance && typeof event.provenance.notice_type === "string"
+            ? event.provenance.notice_type
+            : null;
+        const provenanceActive = hasProvenance ? event.provenance.is_active !== false : false;
 
-      let isRiskHold;
-      let riskLevel;
-      if (eventType === "business.risk.detected") {
-        const isLiftedOrInactive =
-          noticeType === "tax_invoice_suspension_lifted" || !provenanceActive;
-        // Release HOLD only when the notice is lifted/inactive AND tax_status_code is explicitly "00".
-        isRiskHold = !(isLiftedOrInactive && taxStatusCode === "00");
-        riskLevel = isRiskHold ? "CRITICAL" : "MEDIUM";
-      } else {
-        // business.status.changed: only "00" (active normal taxpayer) avoids fail-closed HOLD
-        isRiskHold = taxStatusCode !== "00";
-        riskLevel = isRiskHold ? "HIGH" : "LOW";
+        let isRiskHold;
+        let riskLevel;
+        if (eventType === "business.risk.detected") {
+          const isLiftedOrInactive =
+            noticeType === "tax_invoice_suspension_lifted" || (hasProvenance && !provenanceActive);
+          // Release HOLD only when the notice is lifted/inactive AND tax_status_code is explicitly "00".
+          isRiskHold = !(isLiftedOrInactive && taxStatusCode === "00");
+          riskLevel = isRiskHold ? "CRITICAL" : "MEDIUM";
+        } else {
+          // business.status.changed: HOLD if status != "00" OR an active adverse provenance notice is present.
+          const hasActiveAdverseProvenance =
+            hasProvenance && provenanceActive && noticeType !== "tax_invoice_suspension_lifted";
+          isRiskHold = taxStatusCode !== "00" || hasActiveAdverseProvenance;
+          riskLevel = hasActiveAdverseProvenance ? "CRITICAL" : isRiskHold ? "HIGH" : "LOW";
+        }
+
+        const decision = isRiskHold ? "HOLD" : "REVIEW";
+        const note = `[DOS Legal Watch] ${eventType} MST=${taxCode ?? "unknown"} status=${taxStatusCode ?? "unknown"}: ${event.summary ?? event.provenance?.status_summary_verbatim ?? "Verify taxpayer status"}`;
+
+        return await dispatchAndAck({
+          ok: true,
+          status: 200,
+          code: "OK",
+          deliveryId: verification.deliveryId,
+          timestamp: verification.timestamp,
+          event,
+          erp_action: {
+            action: isRiskHold ? "HOLD_VENDOR" : "REVIEW_VENDOR",
+            decision,
+            block_posting: isRiskHold,
+            risk_level: riskLevel,
+            tax_code: taxCode,
+            tax_status_code: taxStatusCode,
+            notice_type: noticeType,
+            sap_b1_udf: {
+              U_DOS_ComplianceGate: decision,
+              U_DOS_BlockPosting: isRiskHold ? "Y" : "N",
+              U_DOS_RiskLevel: riskLevel,
+              U_DOS_AuditNotes: note,
+            },
+            netsuite_fields: {
+              custentity_dos_compliance_gate: decision,
+              custentity_dos_payment_hold: isRiskHold,
+              custentity_dos_risk_level: riskLevel,
+              custentity_dos_audit_memo: note,
+            },
+          },
+          enrichment: {
+            fdi_compliance_enriched: false,
+            compliance_impact: null,
+            vbhn_separation: null,
+            case_law: [],
+            warnings: [],
+          },
+          disclaimer: BILINGUAL_DISCLAIMER,
+        });
       }
 
-      const decision = isRiskHold ? "HOLD" : "REVIEW";
-      const note = `[DOS Legal Watch] ${eventType} MST=${taxCode ?? "unknown"} status=${taxStatusCode ?? "unknown"}: ${event.summary ?? event.provenance?.status_summary_verbatim ?? "Verify taxpayer status"}`;
+      // 2. Legal change events -> enrich FDI/import-export compliance impact & TANDTC precedents
+      const isFdiComplianceEvent =
+        eventType.startsWith("legal.") &&
+        domains.some((d) => FDI_COMPLIANCE_DOMAINS.has(String(d).toLowerCase()));
 
-      return dispatchAndAck({
+      let complianceImpact = null;
+      let vbhnSeparation = null;
+      let caseLaw = [];
+      const enrichmentWarnings = [];
+
+      if (isFdiComplianceEvent && (event?.doc_uri || event?.node_uri)) {
+        const targetDateB =
+          normalizeIsoDate(dateB) ??
+          normalizeIsoDate(event?.effective_from) ??
+          formatVietnamIsoDate(new Date(nowMs));
+        const targetDateA =
+          normalizeIsoDate(dateA) ??
+          new Date(Date.parse(`${targetDateB}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+        const impactRequest = {
+          date_a: targetDateA <= targetDateB ? targetDateA : targetDateB,
+          date_b: targetDateB,
+          entity_profile: entityProfile,
+        };
+        if (event.node_uri) {
+          impactRequest.node_uri = event.node_uri;
+        } else {
+          impactRequest.doc_uri = event.doc_uri;
+        }
+        if (domains.length > 0) {
+          impactRequest.domains = domains;
+        }
+
+        const caseLawQuery = { limit: 10 };
+        if (event.doc_uri) {
+          caseLawQuery.doc_uri = event.doc_uri;
+        } else {
+          caseLawQuery.domain = "thue-tai-chinh";
+        }
+
+        const [impactRes, caseLawRes] = await Promise.all([
+          this.assessRegulatoryImpact(impactRequest),
+          this.searchCaseLaw(caseLawQuery),
+        ]);
+
+        if (impactRes.ok) {
+          complianceImpact = impactRes.data;
+          vbhnSeparation = extractVbhnSeparation(impactRes.data);
+        } else {
+          enrichmentWarnings.push(`COMPLIANCE_IMPACT_UNAVAILABLE:${impactRes.error.code}`);
+        }
+
+        if (caseLawRes.ok) {
+          caseLaw = sanitizeCaseLawItems(caseLawRes.data);
+        } else {
+          enrichmentWarnings.push(`CASE_LAW_UNAVAILABLE:${caseLawRes.error.code}`);
+        }
+      }
+
+      return await dispatchAndAck({
         ok: true,
         status: 200,
         code: "OK",
@@ -1323,121 +1429,37 @@ export class SapNetSuiteComplianceAdapter {
         timestamp: verification.timestamp,
         event,
         erp_action: {
-          action: isRiskHold ? "HOLD_VENDOR" : "REVIEW_VENDOR",
-          decision,
-          block_posting: isRiskHold,
-          risk_level: riskLevel,
-          tax_code: taxCode,
-          tax_status_code: taxStatusCode,
-          notice_type: noticeType,
-          sap_b1_udf: {
-            U_DOS_ComplianceGate: decision,
-            U_DOS_BlockPosting: isRiskHold ? "Y" : "N",
-            U_DOS_RiskLevel: riskLevel,
-            U_DOS_AuditNotes: note,
-          },
-          netsuite_fields: {
-            custentity_dos_compliance_gate: decision,
-            custentity_dos_payment_hold: isRiskHold,
-            custentity_dos_risk_level: riskLevel,
-            custentity_dos_audit_memo: note,
-          },
+          action: isFdiComplianceEvent ? "REVIEW_REGULATORY_IMPACT" : "LOG_LEGAL_EVENT",
+          decision: "REVIEW",
+          block_posting: false,
+          risk_level: isFdiComplianceEvent ? "MEDIUM" : "LOW",
+          doc_uri: event?.doc_uri ?? event?.node_uri ?? null,
+          doc_number: event?.doc_number ?? null,
+          domains,
         },
         enrichment: {
-          fdi_compliance_enriched: false,
-          compliance_impact: null,
-          vbhn_separation: null,
-          case_law: [],
-          warnings: [],
+          fdi_compliance_enriched: isFdiComplianceEvent,
+          compliance_impact: complianceImpact,
+          vbhn_separation: vbhnSeparation,
+          case_law: caseLaw,
+          warnings: enrichmentWarnings,
         },
         disclaimer: BILINGUAL_DISCLAIMER,
       });
-    }
-
-    // 2. Legal change events -> enrich FDI/import-export compliance impact & TANDTC precedents
-    const isFdiComplianceEvent =
-      eventType.startsWith("legal.") &&
-      domains.some((d) => FDI_COMPLIANCE_DOMAINS.has(String(d).toLowerCase()));
-
-    let complianceImpact = null;
-    let vbhnSeparation = null;
-    let caseLaw = [];
-    const enrichmentWarnings = [];
-
-    if (isFdiComplianceEvent && (event?.doc_uri || event?.node_uri)) {
-      const targetDateB =
-        normalizeIsoDate(dateB) ??
-        normalizeIsoDate(event?.effective_from) ??
-        formatVietnamIsoDate(new Date(nowMs));
-      const targetDateA =
-        normalizeIsoDate(dateA) ??
-        new Date(Date.parse(`${targetDateB}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-      const impactRequest = {
-        date_a: targetDateA <= targetDateB ? targetDateA : targetDateB,
-        date_b: targetDateB,
-        entity_profile: entityProfile,
+    } catch (err) {
+      this.replayCache?.delete(verification.deliveryId);
+      return {
+        ok: false,
+        status: 500,
+        code: "WEBHOOK_PROCESSING_FAILED",
+        deliveryId: verification.deliveryId,
+        message: redactSecrets(
+          err instanceof Error ? err.message : String(err),
+          this.getSecretsToRedact(),
+        ),
+        disclaimer: BILINGUAL_DISCLAIMER,
       };
-      if (event.node_uri) {
-        impactRequest.node_uri = event.node_uri;
-      } else {
-        impactRequest.doc_uri = event.doc_uri;
-      }
-      if (domains.length > 0) {
-        impactRequest.domains = domains;
-      }
-
-      const caseLawQuery = { limit: 10 };
-      if (event.doc_uri) {
-        caseLawQuery.doc_uri = event.doc_uri;
-      } else {
-        caseLawQuery.domain = "thue-tai-chinh";
-      }
-
-      const [impactRes, caseLawRes] = await Promise.all([
-        this.assessRegulatoryImpact(impactRequest),
-        this.searchCaseLaw(caseLawQuery),
-      ]);
-
-      if (impactRes.ok) {
-        complianceImpact = impactRes.data;
-        vbhnSeparation = extractVbhnSeparation(impactRes.data);
-      } else {
-        enrichmentWarnings.push(`COMPLIANCE_IMPACT_UNAVAILABLE:${impactRes.error.code}`);
-      }
-
-      if (caseLawRes.ok) {
-        caseLaw = sanitizeCaseLawItems(caseLawRes.data);
-      } else {
-        enrichmentWarnings.push(`CASE_LAW_UNAVAILABLE:${caseLawRes.error.code}`);
-      }
     }
-
-    return dispatchAndAck({
-      ok: true,
-      status: 200,
-      code: "OK",
-      deliveryId: verification.deliveryId,
-      timestamp: verification.timestamp,
-      event,
-      erp_action: {
-        action: isFdiComplianceEvent ? "REVIEW_REGULATORY_IMPACT" : "LOG_LEGAL_EVENT",
-        decision: "REVIEW",
-        block_posting: false,
-        risk_level: isFdiComplianceEvent ? "MEDIUM" : "LOW",
-        doc_uri: event?.doc_uri ?? event?.node_uri ?? null,
-        doc_number: event?.doc_number ?? null,
-        domains,
-      },
-      enrichment: {
-        fdi_compliance_enriched: isFdiComplianceEvent,
-        compliance_impact: complianceImpact,
-        vbhn_separation: vbhnSeparation,
-        case_law: caseLaw,
-        warnings: enrichmentWarnings,
-      },
-      disclaimer: BILINGUAL_DISCLAIMER,
-    });
   }
 
   // -------------------------------------------------------------------------
@@ -1915,11 +1937,16 @@ export async function runCompliancePipeline({
     gates_allow: allGates.filter((g) => g.decision === "ALLOW").length,
     gates_allow_with_dossier: allGates.filter((g) => g.decision === "ALLOW_WITH_DOSSIER").length,
     gates_hold: allGates.filter((g) => g.decision === "HOLD").length,
+    gates_upstream_error: allGates.filter(
+      (g) => Array.isArray(g.reasons) && g.reasons.some((r) => String(r).startsWith("UPSTREAM_")),
+    ).length,
     hs_shipments_calculated: hsResults.filter((h) => h.result.ok).length,
     hs_shipments_failed: hsResults.filter((h) => !h.result.ok).length,
     tthc_checked: procedureResults.length,
+    tthc_failed: procedureResults.filter((p) => !p.result.ok).length,
     tthc_drift_alerts: procedureResults.filter((p) => p.result.ok && p.result.data?.has_drift_alert).length,
     webhooks_verified: webhookResults.filter((w) => w.ok).length,
+    webhooks_failed: webhookResults.filter((w) => !w.ok).length,
   };
 
   return {
