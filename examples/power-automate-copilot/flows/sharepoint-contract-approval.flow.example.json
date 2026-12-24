@@ -1,0 +1,232 @@
+{
+  "name": "DOS Law SharePoint & Teams Fail-Closed Compliance Gate",
+  "description": "Reference Power Automate cloud flow showing how enterprise legal, HR, and finance teams wire the DOS Law Custom Connector (https://api.dos.ai/v1/law) into a SharePoint document approval workflow with Teams adaptive notifications, VBHN primary-source warnings, DVCQG provenance validation (https://dichvucong.gov.vn/), and fail-closed legal-basis drift holding.",
+  "apiBaseUrl": "https://api.dos.ai/v1/law",
+  "dvcqgOrigin": "https://dichvucong.gov.vn/",
+  "failClosed": true,
+  "errorHandling": {
+    "onConnectorFailureOrTimeout": {
+      "runAfter": [
+        "Failed",
+        "TimedOut"
+      ],
+      "action": "Teams.PostAdaptiveCardAndWaitForResponse",
+      "channel": "Legal & Compliance Review",
+      "status": "HOLD_FOR_LEGAL_REVIEW",
+      "message": "Fail-closed hold: a DOS Law connector action returned an error (4xx/5xx) or timed out. Manual legal counsel review is required before SharePoint approval."
+    }
+  },
+  "disclaimer": {
+    "en": "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+    "vi": "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định."
+  },
+  "trigger": {
+    "type": "SharePoint.WhenFileCreatedOrModifiedInFolder",
+    "inputs": {
+      "siteAddress": "https://contoso.sharepoint.com/sites/LegalCompliance",
+      "folderId": "/Shared Documents/Pending Approval",
+      "requiredColumns": [
+        "CitedDocNumber",
+        "CitedArticle",
+        "ClaimSummary",
+        "DocUri",
+        "AsOfDate",
+        "ProcedureCode",
+        "HsCode",
+        "TariffRegime"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "id": "Compose_Verify_Citation_Payload",
+      "type": "Compose",
+      "description": "Build verifyCitation payload using valid Power Automate setProperty/json expressions and omit optional cited_article when CitedArticle is blank (avoids violating minLength: 1).",
+      "inputs": "@union(setProperty(setProperty(setProperty(json('{}'), 'claim_text', triggerOutputs()?['body/ClaimSummary']), 'cited_doc_number', triggerOutputs()?['body/CitedDocNumber']), 'as_of_date', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/CitedArticle'], ''))), json('{}'), setProperty(json('{}'), 'cited_article', trim(coalesce(triggerOutputs()?['body/CitedArticle'], '')))))"
+    },
+    {
+      "id": "Verify_Citation",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "verifyCitation",
+      "method": "POST",
+      "path": "/citations/verify",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "inputs": "@outputs('Compose_Verify_Citation_Payload')"
+    },
+    {
+      "id": "Check_Point_In_Time_Effectiveness",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "checkEffectiveness",
+      "method": "POST",
+      "path": "/effectiveness",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "inputs": {
+        "doc_uri_or_node_uri": "@{triggerOutputs()?['body/DocUri']}",
+        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Filter_Non_Effective_Evidence",
+      "type": "Query",
+      "description": "Count Verify_Citation evidence items whose effectiveness_at_date is missing or not equal to 'effective'.",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@not(equals(coalesce(item()?['effectiveness_at_date'], ''), 'effective'))"
+      }
+    },
+    {
+      "id": "Filter_Returned_VBHN_Evidence",
+      "type": "Query",
+      "description": "Inspect evidence items returned by Verify_Citation for consolidated texts (doc_type=vbhn/van_ban_hop_nhat, /vbhn/ in node_uri, or VBHN in doc_number).",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@or(equals(toLower(coalesce(item()?['doc_type'], '')), 'vbhn'), equals(toLower(coalesce(item()?['doc_type'], '')), 'van_ban_hop_nhat'), contains(toLower(coalesce(item()?['node_uri'], '')), '/vbhn/'), contains(toUpper(coalesce(item()?['doc_number'], '')), 'VBHN'))"
+      }
+    },
+    {
+      "id": "Trace_VBHN_Primary_Sources",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getRelatedLaws",
+      "method": "POST",
+      "path": "/related",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "runWhen": "@or(greater(length(body('Filter_Returned_VBHN_Evidence')), 0), contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'))",
+      "inputs": {
+        "doc_uri": "@{if(greater(length(body('Filter_Returned_VBHN_Evidence')), 0), join(take(split(first(body('Filter_Returned_VBHN_Evidence'))?['node_uri'], '/'), 4), '/'), triggerOutputs()?['body/DocUri'])}",
+        "relation_types": [
+          "amends",
+          "replaces",
+          "repeals",
+          "partially_repeals"
+        ],
+        "depth": 2
+      }
+    },
+    {
+      "id": "Filter_Effectiveness_Matched_Evidence",
+      "type": "Query",
+      "description": "Confirm Check_Point_In_Time_Effectiveness.uri matches or is a '/'-bounded ancestor/descendant of at least one Verify_Citation evidence node_uri.",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@or(equals(coalesce(item()?['node_uri'], ''), coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], '')), startsWith(coalesce(item()?['node_uri'], ''), concat(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''), '/')), startsWith(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''), concat(coalesce(item()?['node_uri'], ''), '/')))"
+      }
+    },
+    {
+      "id": "Evaluate_VBHN_Primary_Source_Status",
+      "type": "Compose",
+      "description": "Checks SharePoint columns, Verify_Citation evidence items, and Check_Point_In_Time_Effectiveness URI/date correlation so any VBHN, non-effective evidence, or mismatched effectiveness check fails closed.",
+      "inputs": {
+        "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
+        "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0)))",
+        "allEvidenceEffective": "@and(greater(length(coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())), 0), equals(length(body('Filter_Non_Effective_Evidence')), 0))",
+        "effectivenessMatchesEvidenceAndDate": "@and(not(empty(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''))), greater(length(body('Filter_Effectiveness_Matched_Evidence')), 0), not(empty(coalesce(body('Check_Point_In_Time_Effectiveness')?['as_of_date'], ''))), equals(body('Check_Point_In_Time_Effectiveness')?['as_of_date'], body('Verify_Citation')?['evidence_pack']?['query_as_of_date']))",
+        "returnedVbhnCount": "@length(body('Filter_Returned_VBHN_Evidence'))",
+        "relatedEdgesCount": "@length(coalesce(body('Trace_VBHN_Primary_Sources')?['edges'], createArray()))"
+      }
+    },
+    {
+      "id": "Fetch_DVCQG_Procedure_If_Present",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getProcedure",
+      "method": "GET",
+      "path": "/procedures/{codeOrSlug}",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
+      "inputs": {
+        "codeOrSlug": "@{trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))}",
+        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Filter_Drifted_Or_Unlinked_Legal_Bases",
+      "type": "Query",
+      "description": "Count legal_bases entries lacking a canonical doc_uri, not strictly effective, partially repealed, or flagged with drift_alert != false.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
+      "inputs": {
+        "from": "@coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_bases'], createArray())",
+        "where": "@or(empty(trim(coalesce(item()?['doc_uri'], ''))), not(equals(coalesce(item()?['effectiveness_status'], ''), 'effective')), not(equals(item()?['drift_alert'], false)), not(equals(item()?['is_partially_repealed'], false)))"
+      }
+    },
+    {
+      "id": "Evaluate_Procedure_Legal_Basis_Gate",
+      "type": "Compose",
+      "description": "Computes allLegalBasesLinkedAndEffective mirroring src/validator.mjs evaluateProcedureDriftGate: legal_basis_count > 0, full linkage, array length >= legal_basis_count, and zero drifted/unlinked bases.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
+      "inputs": {
+        "allLegalBasesLinkedAndEffective": "@and(greater(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0), 0), greaterOrEquals(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['linked_legal_basis_count'], 0), coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0)), greaterOrEquals(length(coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_bases'], createArray())), coalesce(body('Fetch_DVCQG_Procedure_If_Present')?['legal_basis_count'], 0)), equals(length(body('Filter_Drifted_Or_Unlinked_Legal_Bases')), 0))"
+      }
+    },
+    {
+      "id": "Compose_HS_Tariff_Query",
+      "type": "Compose",
+      "description": "Build getHsCodeDetail parameters and omit optional regime when TariffRegime is blank so empty strings never fail 21-regime enum validation.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": "@union(setProperty(setProperty(json('{}'), 'code', trim(coalesce(triggerOutputs()?['body/HsCode'], ''))), 'as_of', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))), json('{}'), setProperty(json('{}'), 'regime', trim(coalesce(triggerOutputs()?['body/TariffRegime'], '')))))"
+    },
+    {
+      "id": "Fetch_HS_Tariff_If_Present",
+      "connector": "DOS Law Vietnam Legal Intelligence",
+      "operationId": "getHsCodeDetail",
+      "method": "GET",
+      "path": "/hs-codes/{code}",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": "@outputs('Compose_HS_Tariff_Query')"
+    },
+    {
+      "id": "Filter_Matching_HS_Rates",
+      "type": "Query",
+      "description": "Filter active HS tariff rates returned by Fetch_HS_Tariff_If_Present, matching TariffRegime when provided.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": {
+        "from": "@coalesce(body('Fetch_HS_Tariff_If_Present')?['rates'], createArray())",
+        "where": "@or(empty(trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))), equals(item()?['regime'], trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))))"
+      }
+    },
+    {
+      "id": "Evaluate_HS_Tariff_Gate",
+      "type": "Compose",
+      "description": "Confirms that at least one active HS tariff rate (matching TariffRegime if supplied) exists for the requested HsCode and as_of date.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": {
+        "hasActiveTariffRate": "@greater(length(body('Filter_Matching_HS_Rates')), 0)"
+      }
+    },
+    {
+      "id": "Fail_Closed_Compliance_Decision",
+      "type": "Condition",
+      "description": "Fail closed (hold for legal review in Teams) on any connector error/timeout, or unless citation verdict is supported + effective_on_date=true + confidence in [high, medium] + all evidence items effective + effectiveness URI/date correlated, effectiveness_status is effective, VBHN primary-source check passes, when ProcedureCode is provided DVCQG provenance & full legal-basis linkage pass, and when HsCode is provided an active tariff rate exists.",
+      "passCriteria": {
+        "always": {
+          "verifyCitation.verdict": "supported",
+          "verifyCitation.citation_exists": true,
+          "verifyCitation.effective_on_date": true,
+          "verifyCitation.evidence_pack.confidence_in_high_or_medium": true,
+          "Evaluate_VBHN_Primary_Source_Status.allEvidenceEffective": true,
+          "Evaluate_VBHN_Primary_Source_Status.effectivenessMatchesEvidenceAndDate": true,
+          "checkEffectiveness.effectiveness_status": "effective",
+          "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true
+        },
+        "whenProcedureCodeProvided": {
+          "getProcedure.has_drift_alert": false,
+          "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
+          "Evaluate_Procedure_Legal_Basis_Gate.allLegalBasesLinkedAndEffective": true
+        },
+        "whenHsCodeProvided": {
+          "Evaluate_HS_Tariff_Gate.hasActiveTariffRate": true
+        }
+      },
+      "onHold": {
+        "action": "Teams.PostAdaptiveCardAndWaitForResponse",
+        "channel": "Legal & Compliance Review",
+        "status": "HOLD_FOR_LEGAL_REVIEW",
+        "message": "Fail-closed hold triggered: connector failure/timeout, expired/drifted citation, insufficient evidence, non-effective evidence item, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
+      },
+      "onPass": {
+        "action": "Approvals.StartAndWaitForApproval",
+        "status": "PASS_TO_APPROVAL",
+        "includeDisclaimer": true
+      }
+    }
+  ]
+}

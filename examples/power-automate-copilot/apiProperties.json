@@ -1,0 +1,25 @@
+{
+  "properties": {
+    "connectionParameters": {
+      "api_key": {
+        "type": "securestring",
+        "uiDefinition": {
+          "displayName": "Authorization Header (Bearer dos_sk_...)",
+          "description": "Unified DOS.AI API key with the 'Bearer ' prefix (for example: 'Bearer dos_sk_...'). Create or rotate keys at https://luat.app/api-mcp.",
+          "tooltip": "Enter 'Bearer ' followed by your DOS.AI unified API key for https://api.dos.ai/v1/law",
+          "constraints": {
+            "tabIndex": 2,
+            "clearText": false,
+            "required": "true"
+          }
+        }
+      }
+    },
+    "iconBrandColor": "#0AA06E",
+    "capabilities": [],
+    "publisher": "DOS.AI",
+    "stackOwner": "DOS.AI",
+    "scriptOperations": [],
+    "policyTemplateInstances": []
+  }
+}
