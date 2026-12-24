@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.40.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & FTA Tariff lookup, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.41.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & FTA Tariff lookup, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
 
 ## Included Skills
 

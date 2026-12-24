@@ -11,6 +11,7 @@ Composite GitHub Action tái sử dụng đóng gói lệnh CLI `dos-law-check a
 - **Kiểm chứng hiệu lực trực tiếp (khi cung cấp `api-key`):** Gọi `https://api.dos.ai/v1/law` (`POST /citations/verify` & `POST /effectiveness`) để xác định trạng thái hiệu lực theo thời điểm (`as-of-date`): `VALID`, `AMENDED`, `EXPIRED`, `NOT_YET_EFFECTIVE`, `REPEALED`, `REPLACED` hoặc `UNRESOLVED`.
 - **Chế độ trích xuất cú pháp & Canonical URI ngoại tuyến (khi bỏ trống `api-key`, `require-live: false`):** Trích xuất trích dẫn pháp luật và kiểm tra cú pháp Canonical ELI/AKN URI (`vn/...`, gắn cờ `INVALID_URI` cho URI sai định dạng) hoàn toàn cục bộ, không gọi tới DOS APIs — an toàn cho PR từ fork công khai mà không cần secret.
 - **Chế độ bắt buộc trực tuyến (`require-live: true`):** Từ chối chạy (fail closed) nếu thiếu `api-key`, không tự hạ xuống chế độ ngoại tuyến.
+- **Chế độ kiểm toán Mã TTHC & Mã HS tùy chọn (`audit-procedures: true`, `audit-hs-codes: true`):** Quét tùy chọn các mã Thủ tục hành chính DVCQG (ví dụ `1.00xxxx`) & URL `https://dichvucong.gov.vn/` (`GET /procedures/{codeOrSlug}`) và mã thuế quan HS Việt Nam 2/4/6/8 chữ số (`GET /hs-codes/{code}`), sử dụng trình phân tích bảng GFM tuyến tính chống ReDoS, giới hạn kích thước fail-closed và khuyến cáo miễn trừ song ngữ.
 
 ---
 
@@ -40,17 +41,19 @@ jobs:
 
       - name: Kiểm tra trích dẫn pháp luật Việt Nam
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@main
+        uses: DOS/Luat/actions/audit-citations@v0.41.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: |
             docs/**/*.md
             contracts/*.md
-          as-of-date: "2026-12-16"
+          as-of-date: "2026-12-24"
           api-key: ${{ secrets.DOS_API_KEY }}
           base-url: "https://api.dos.ai/v1/law"
           fail-on-error: "true"
           summary: "true"
           require-live: "true"
+          audit-procedures: "true"
+          audit-hs-codes: "true"
 
       - name: In kết quả kiểm toán
         if: always()
@@ -64,7 +67,7 @@ jobs:
 
 ```yaml
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@main
+      - uses: DOS/Luat/actions/audit-citations@v0.41.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: "README.md docs/*.md"
 ```
@@ -82,6 +85,8 @@ jobs:
 | `fail-on-error` | Không | `"true"` | Trả về mã lỗi `1` và gắn `::error` khi phát hiện trích dẫn hết hiệu lực, bị bãi bỏ, bị thay thế, không phân giải được hoặc URI sai cú pháp (`"false"` hạ xuống `::warning` và thoát `0`). |
 | `summary` | Không | `"true"` | Ghi bảng tổng hợp Markdown vào `$GITHUB_STEP_SUMMARY`. |
 | `require-live` | Không | `"false"` | Bắt buộc fail closed nếu thiếu `api-key` thay vì chạy ngoại tuyến. |
+| `audit-procedures` | Không | `"false"` | Kiểm toán tùy chọn mã Thủ tục hành chính DVCQG (vd `1.00xxxx`) và URL nguồn `https://dichvucong.gov.vn/`. |
+| `audit-hs-codes` | Không | `"false"` | Kiểm toán tùy chọn mã thuế quan HS Việt Nam (2/4/6/8 chữ số) trong Markdown/tài liệu/playbook. |
 
 ---
 

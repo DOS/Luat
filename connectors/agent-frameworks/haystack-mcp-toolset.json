@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law-haystack-mcp-toolset",
   "display_name": "DOS Legal Core (Luat.app) — Haystack 2.x MCPToolset Config",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "framework": "Haystack",
   "framework_version": ">=2.0.0",
   "package": "mcp-haystack",

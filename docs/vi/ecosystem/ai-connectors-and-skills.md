@@ -8,8 +8,8 @@ Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để k
 
 ### A. Nền tảng Web, Mobile & Enterprise AI
 - **Claude.ai (Web & Mobile):** Kết nối 1-chạm qua `DOS.Me` OAuth 2.1 tại `https://api.dos.ai/mcp/law` (xem [Kết nối AI 1-chạm](../luat-app/ket-noi-ai-mot-cham.md)).
-- **ChatGPT Connector, OpenAI Apps & Responses MCP:** Hỗ trợ Remote MCP OAuth và Custom GPT Actions ([`connectors/chatgpt/`](https://github.com/DOS/Luat/tree/main/connectors/chatgpt), [`connectors/openai-apps/`](https://github.com/DOS/Luat/tree/main/connectors/openai-apps)).
-- **Gemini CLI Extension & Vertex AI:** Gói mở rộng dựng sẵn tại [`connectors/gemini-extensions/`](https://github.com/DOS/Luat/tree/main/connectors/gemini-extensions).
+- **ChatGPT Connector, OpenAI Apps & Responses MCP:** Hỗ trợ Remote MCP OAuth và Custom GPT Actions 14 thao tác (gồm HS/FTA & TTHC) tại [`connectors/chatgpt/`](https://github.com/DOS/Luat/tree/main/connectors/chatgpt) và [`connectors/openai-apps/`](https://github.com/DOS/Luat/tree/main/connectors/openai-apps).
+- **Gemini Function Calling, CLI Extension & Vertex AI:** Schema Gemini Function Calling & Vertex AI (`function-declarations.json`, `vertex-ai-tools.json`) cùng gói mở rộng Gemini CLI dựng sẵn tại [`connectors/gemini/`](https://github.com/DOS/Luat/tree/main/connectors/gemini) và [`connectors/gemini-extensions/`](https://github.com/DOS/Luat/tree/main/connectors/gemini-extensions).
 
 ### B. 13 MCP Client cục bộ (IDE & CLI)
 Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.com/DOS/Luat/tree/main/mcp/configs) hoặc sinh tự động qua `dos-law-check init <client>`:
@@ -29,7 +29,7 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 
 ### C. Claude Code Plugin & Bộ quy tắc AI Coding Rules
 - **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp 3 lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`.
-- **AI Coding Rule Packs:** Bộ quy tắc chống bịa đặt điều luật cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
+- **AI Coding Rule Packs (22 Công cụ MCP):** Bộ quy tắc chống bịa đặt điều luật kèm rào chắn HS/FTA, TTHC & VBHN cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
 - **Bộ cấu hình MCP cho AI Agent Frameworks:** 4 manifest 22 công cụ Streamable HTTP cho **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x** và **Vercel AI SDK v6+** tại [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **Danh bạ MCP công khai:** Đã đăng ký chuẩn tại **Official MCP Registry (`ai.dos/law`)** ([hướng dẫn](../mcp-registry.md)), cùng manifest cho **Glama**, **Smithery** và **PulseMCP** ([`connectors/directories/`](https://github.com/DOS/Luat/tree/main/connectors/directories)).
 

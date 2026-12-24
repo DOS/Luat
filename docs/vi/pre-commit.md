@@ -82,7 +82,7 @@ repos:
 Có thể truyền qua mục `args:` trong `.pre-commit-config.yaml` hoặc chạy trực tiếp với Node 22+:
 
 ```bash
-node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
+node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--audit-procedures] [--audit-hs-codes] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
 ```
 
 | Cờ | Mô tả |
@@ -90,6 +90,8 @@ node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as
 | `--live` | Bắt buộc kiểm chứng trực tiếp qua `https://api.dos.ai/v1/law` (fail-closed nếu thiếu `DOS_API_KEY`). |
 | `--offline` | Ép chạy ngoại tuyến kiểm tra cú pháp Canonical URI dù đang export `DOS_API_KEY` (không dùng chung với `--strict` hoặc `--live`). |
 | `--strict` | Fail-closed khi thiếu `DOS_API_KEY` hoặc phát hiện trích dẫn không hợp lệ, hết hiệu lực, bị bãi bỏ/thay thế, không phân giải được hoặc chưa xác minh. |
+| `--audit-procedures` | Kiểm toán tùy chọn mã Thủ tục hành chính DVCQG (`1.00xxxx`) và URL `https://dichvucong.gov.vn/` (kiểm tra cú pháp ngoại tuyến + kiểm tra độ trễ căn cứ pháp lý trực tuyến qua `GET /procedures/{codeOrSlug}`). |
+| `--audit-hs-codes` | Kiểm toán tùy chọn mã thuế quan HS Việt Nam (2/4/6/8 chữ số) trong Markdown/tài liệu/playbook (kiểm tra cú pháp ngoại tuyến + xác minh trực tuyến qua `GET /hs-codes/{code}`). |
 | `--as-of <YYYY-MM-DD>` | Ngày mốc kiểm tra hiệu lực theo thời điểm ở chế độ live (mặc định hôm nay theo UTC+7). |
 | `--base-url <url>` | Đổi URL REST v1 (chỉ cho phép `https://` hoặc loopback `127.0.0.1` / `localhost`, không chứa thông tin đăng nhập). |
 | `--api-key-env <var>` | Tên biến môi trường chứa API key DOS (mặc định: `DOS_API_KEY`). |

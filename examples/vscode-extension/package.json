@@ -2,7 +2,7 @@
   "name": "dos-law-vscode",
   "displayName": "DOS.AI Vietnamese Law & Precedents",
   "description": "Zero-dependency VS Code / Cursor / Windsurf starter for Vietnamese Law search, Supreme Court Precedents (Án lệ TANDTC), Canonical ELI/AKN URI hover previews, and citation verification diagnostics.",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "publisher": "dos-ai",
   "license": "Apache-2.0",
   "type": "module",

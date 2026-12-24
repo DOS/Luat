@@ -1,6 +1,6 @@
 {
   "name": "dos-law",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "Vietnamese bitemporal legal intelligence, Administrative Procedures (TTHC), Official Legal Templates (Biểu mẫu pháp lý), Supreme Court Precedents (Án lệ TANDTC), Regulatory Impact Assessment, & Business Risk plugin for Claude Code (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 22 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed citation verification commands.",
   "author": {
     "name": "DOS",

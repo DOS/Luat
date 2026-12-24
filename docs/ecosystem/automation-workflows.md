@@ -13,7 +13,7 @@ All importable blueprints live in [`workflows/` on GitHub](https://github.com/DO
 | **n8n** | `law-search-and-verify`, `legal-watch-webhook-alert`, `regulatory-impact-and-precedents-watch`, `invoice-vendor-risk-webhook` | `rawBody: true` constant-time `HMAC-SHA256` + ±300s replay guard, VBHN separation, fail-closed `HOLD` on invalid MST or HIGH/CRITICAL risk |
 | **Make.com** | `law-search-and-verify`, `legal-watch-webhook-alert`, `regulatory-impact-and-precedents-watch`, `invoice-vendor-risk-check` | `handleErrors: false`, `jsonPassThrough` raw-body HMAC verification, fail-closed `insufficient_evidence` & `HOLD` routing |
 | **Zapier** | `legal-watch-precedents-zap` + `invoice-vendor-risk-zap` + Code by Zapier scripts + Zapier CLI schema | Catch Raw Hook HMAC-SHA256 verification, strict `POST /v1/law/risk/*` calls (never `GET`), `issued_before_notice` dossier handling |
-| **Dify & Flowise** | **Dify:** 10-op OpenAPI 3.0.3 tool + `vn-legal-assistant` Chatflow DSL · **Flowise:** `vn-legal-agentflow` (Agentflow V2 + MCP) + 4 Custom Tools | Pre-check `/v1/law/search` confidence gate with fail-closed `DirectReply` refusal when evidence is insufficient |
+| **Dify & Flowise** | **Dify:** 37-REST / 22-MCP OpenAPI tool + `vn-legal-assistant` Chatflow DSL (HS/FTA & TTHC intent routing) · **Flowise:** `vn-legal-agentflow` (Agentflow V2 + 22-tool MCP) + Custom Tools | Pre-check `/v1/law/search`, `/v1/law/hs-codes`, and `/v1/law/procedures` confidence & `drift_alert` gates with fail-closed `DirectReply` refusal when evidence is insufficient |
 
 ---
 
@@ -23,9 +23,9 @@ Drop deterministic Vietnamese legal compliance checks directly into your CI/CD p
 
 | Action | Path | Purpose |
 |---|---|---|
-| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.40.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
-| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.40.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), *Án lệ TANDTC*, and watched DVCQG TTHC `procedure-codes` for legal-basis drift alerts, opening or updating a GitHub Issue on changes |
-| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.40.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
+| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.41.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs (plus opt-in `audit-procedures` for DVCQG TTHC codes/URLs and `audit-hs-codes` for 2/4/6/8-digit Vietnam HS codes) and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
+| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.41.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), *Án lệ TANDTC*, and watched DVCQG TTHC `procedure-codes` for legal-basis drift alerts, opening or updating a GitHub Issue on changes |
+| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.41.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
 
 Ready-to-copy workflow files (`weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`) are in [`workflows/github-actions/`](https://github.com/DOS/Luat/tree/main/workflows/github-actions).
 
