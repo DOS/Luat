@@ -1,0 +1,481 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  BILINGUAL_DISCLAIMER,
+  fetchJsonStrict,
+  normalizeHsCode,
+  redactSecrets,
+  sanitizeDvcqgUrl,
+  sanitizeOfficialLegalUrl,
+  validateCanonicalUri,
+  validateDosLawBaseUrl,
+  validateHsRegime,
+  validateIsoDate,
+  validateNotionBaseUrl,
+  validateNotionDatabaseId,
+  validateProcedureCodeOrSlug,
+} from "../src/security.mjs";
+import {
+  buildNotionPageProperties,
+  buildNotionUpsertPayload,
+  computeSyncHash,
+  NOTION_API_VERSION,
+  toNotionRichText,
+} from "../src/notion-client.mjs";
+import { syncWatchlistToNotion } from "../src/sync.mjs";
+
+const EXAMPLE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const TEST_DB_ID = "12345678-1234-1234-1234-1234567890ab";
+
+function startLoopbackServer(handler) {
+  return new Promise((resolveServer, reject) => {
+    const server = createServer(handler);
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolveServer({
+        server,
+        origin: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((done) => server.close(done)),
+      });
+    });
+  });
+}
+
+function readRequestBody(req) {
+  return new Promise((resolveBody, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+describe("Security allowlists, SSRF/redirect guards, and secret redaction", () => {
+  it("enforces strict DOS Legal Core and Notion API base URL allowlists", () => {
+    assert.equal(validateDosLawBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
+    assert.equal(
+      validateDosLawBaseUrl("https://beta-api.dos.ai/v1/law/"),
+      "https://beta-api.dos.ai/v1/law"
+    );
+    assert.equal(validateNotionBaseUrl("https://api.notion.com/v1"), "https://api.notion.com/v1");
+
+    // Rejects off-origin, non-allowlisted subdomain, metadata IP, plain HTTP, credentials, path traversal
+    for (const badDos of [
+      "https://legacy.dos.ai/v1/law",
+      "https://evil.example.com/v1/law",
+      "http://api.dos.ai/v1/law",
+      "http://169.254.169.254/v1/law",
+      "https://user:pass@api.dos.ai/v1/law",
+      "https://api.dos.ai/v1/law/../admin",
+      "https://api.dos.ai/v2/law",
+      "http://127.0.0.1:8080/v1/law", // loopback blocked unless allowLoopback: true
+    ]) {
+      assert.throws(() => validateDosLawBaseUrl(badDos), /not allowlisted|path|credentials|traversal/i);
+    }
+
+    for (const badNotion of [
+      "https://evil.notion.site/v1",
+      "http://api.notion.com/v1",
+      "https://user:pass@api.notion.com/v1",
+      "https://api.notion.com/v2",
+      "http://127.0.0.1:9000/v1",
+    ]) {
+      assert.throws(() => validateNotionBaseUrl(badNotion), /not allowlisted|path|credentials/i);
+    }
+
+    // Loopback allowed only when explicitly opted-in for tests
+    assert.equal(
+      validateDosLawBaseUrl("http://127.0.0.1:4321/v1/law", { allowLoopback: true }),
+      "http://127.0.0.1:4321/v1/law"
+    );
+    assert.equal(
+      validateNotionBaseUrl("http://127.0.0.1:4322/v1", { allowLoopback: true }),
+      "http://127.0.0.1:4322/v1"
+    );
+  });
+
+  it("sanitizes DVCQG and official Vietnamese legal portal URLs strictly", () => {
+    assert.equal(
+      sanitizeDvcqgUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet.html?ma=1.000123"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet.html?ma=1.000123"
+    );
+    assert.equal(sanitizeDvcqgUrl("http://dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgUrl("https://evil-dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgUrl("https://dichvucong.gov.vn.evil.com/p/home"), null);
+    assert.equal(sanitizeDvcqgUrl("javascript:alert(1)"), null);
+
+    assert.equal(
+      sanitizeOfficialLegalUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
+      "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"
+    );
+    assert.equal(
+      sanitizeOfficialLegalUrl("https://chinhphu.gov.vn/van-ban"),
+      "https://chinhphu.gov.vn/van-ban"
+    );
+    assert.equal(sanitizeOfficialLegalUrl("https://evil.example.com/law"), null);
+  });
+
+  it("redacts DOS_API_KEY, NOTION_TOKEN, and Bearer tokens from error messages", () => {
+    const fakeDos = "dos_sk_test_999888777";
+    const fakeNotion = "ntn_test_abc123xyz789";
+    const raw = `Auth failed: Authorization: Bearer ${fakeDos} / Notion ${fakeNotion} / secret_legacyToken99999`;
+    const redacted = redactSecrets(raw, [fakeDos, fakeNotion]);
+
+    assert.ok(!redacted.includes(fakeDos));
+    assert.ok(!redacted.includes(fakeNotion));
+    assert.ok(!redacted.includes("secret_legacyToken99999"));
+    assert.match(redacted, /Bearer \[REDACTED\]/);
+    assert.match(redacted, /ntn_\[REDACTED\]/);
+    assert.match(redacted, /secret_\[REDACTED\]/);
+  });
+
+  it("validates Canonical URIs, TTHC codes, HS codes, regimes, dates, and Notion DB IDs", () => {
+    assert.equal(validateCanonicalUri("vn/nd/2020/123-nd-cp/art-10"), "vn/nd/2020/123-nd-cp/art-10");
+    assert.throws(() => validateCanonicalUri("https://evil.com/vn/nd/2020/123"));
+
+    assert.equal(validateProcedureCodeOrSlug("1.000123"), "1.000123");
+    assert.equal(validateProcedureCodeOrSlug("2.002043.H26"), "2.002043.H26");
+    assert.throws(() => validateProcedureCodeOrSlug("../etc/passwd"));
+
+    assert.equal(normalizeHsCode("0901.21.10"), "09012110");
+    assert.equal(normalizeHsCode("0901 21"), "090121");
+    assert.throws(() => normalizeHsCode("09012")); // 5 digits invalid
+
+    assert.equal(validateHsRegime("evfta"), "EVFTA");
+    assert.throws(() => validateHsRegime("INVALID_FTA"));
+
+    assert.equal(validateIsoDate("2026-07-01"), "2026-07-01");
+    assert.throws(() => validateIsoDate("2026-02-30"));
+
+    assert.equal(validateNotionDatabaseId("123456781234123412341234567890AB"), TEST_DB_ID);
+    assert.throws(() => validateNotionDatabaseId("not-a-uuid"));
+  });
+
+  it("blocks 3xx HTTP redirects and oversized responses fail-closed", async () => {
+    const mock = await startLoopbackServer((req, res) => {
+      if (req.url === "/redirect") {
+        res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" });
+        res.end();
+        return;
+      }
+      if (req.url === "/huge") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: "x".repeat(4096) }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      await assert.rejects(
+        () => fetchJsonStrict(`${mock.origin}/redirect`, { secretsToRedact: ["dos_sk_secret123"] }),
+        /unexpected redirect \(302\)/i
+      );
+      await assert.rejects(
+        () => fetchJsonStrict(`${mock.origin}/huge`, { maxResponseBytes: 512 }),
+        /exceeded maximum allowed size/i
+      );
+    } finally {
+      await mock.close();
+    }
+  });
+});
+
+describe("Notion idempotent upsert payload builder", () => {
+  it("chunks long rich_text safely, filters off-origin URLs, and includes bilingual disclaimers", () => {
+    const longText = "A".repeat(4000);
+    const chunks = toNotionRichText(longText);
+    assert.equal(chunks.length, 3);
+    for (const chunk of chunks) {
+      assert.ok(chunk.text.content.length <= 1900);
+    }
+
+    const record = {
+      itemType: "TTHC Procedure",
+      externalKey: "tthc:1.000123",
+      name: "Đăng ký doanh nghiệp",
+      reference: "1.000123",
+      owner: "Legal",
+      asOfDate: "2026-07-01",
+      effectivenessStatus: "drift_alert",
+      validRange: "2024-01-01 -> present",
+      hasDriftAlert: true,
+      driftSummary: "[expired] 01/2021/NĐ-CP",
+      tariffSummary: "",
+      sourceUrl: "https://evil.example.com/phish", // must be stripped to null
+    };
+
+    const props = buildNotionPageProperties(record);
+    assert.equal(props["Source URL"].url, null);
+    assert.equal(props["Drift Alert"].checkbox, true);
+    assert.equal(props["Compliance Status"].select.name, "Drift Alert");
+
+    const disclaimerText = props.Disclaimer.rich_text.map((c) => c.text.content).join("");
+    assert.ok(disclaimerText.includes(BILINGUAL_DISCLAIMER.en));
+    assert.ok(disclaimerText.includes(BILINGUAL_DISCLAIMER.vi));
+
+    const hash1 = computeSyncHash(record);
+    const hash2 = computeSyncHash({ ...record });
+    assert.equal(hash1, hash2);
+
+    const payload = buildNotionUpsertPayload(TEST_DB_ID, record);
+    assert.equal(payload.createPayload.parent.database_id, TEST_DB_ID);
+    assert.equal(payload.createPayload.children.length, 2); // drift callout + disclaimer callout
+  });
+});
+
+describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dry-run)", () => {
+  it("syncs laws, TTHC procedures, and HS/FTA tariffs idempotently against loopback mocks", async () => {
+    let lawStatus = "effective";
+    const notionPages = new Map();
+    const notionOps = [];
+
+    const dosMock = await startLoopbackServer(async (req, res) => {
+      assert.equal(req.headers.authorization, "Bearer dos_sk_loopback_test_key");
+
+      if (req.method === "POST" && req.url === "/v1/law/effectiveness") {
+        const body = JSON.parse(await readRequestBody(req));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            uri: body.doc_uri_or_node_uri,
+            as_of_date: body.as_of_date,
+            effectiveness_status: lawStatus,
+            valid_range: ["2022-07-01", null],
+            modifying_edges:
+              lawStatus === "amended"
+                ? [
+                    {
+                      edge_id: "00000000-0000-4000-8000-000000000001",
+                      relation_type: "amends",
+                      source_node_uri: "vn/nd/2025/70-nd-cp/art-1",
+                      effective_from: "2025-06-01",
+                    },
+                  ]
+                : [],
+            warnings: [],
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && req.url?.startsWith("/v1/law/procedures/1.000123")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "00000000-0000-4000-8000-000000000002",
+            dvcqg_id: "1000123",
+            procedure_code: "1.000123",
+            slug: "1-000123-dang-ky-doanh-nghiep",
+            name: "Đăng ký thành lập doanh nghiệp",
+            decision_date: "2024-02-01",
+            promulgating_agency_name: "Bộ Kế hoạch và Đầu tư",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma=1.000123",
+            legal_basis_count: 2,
+            linked_legal_basis_count: 2,
+            has_drift_alert: true,
+            as_of_date: "2026-07-01",
+            legal_bases: [
+              {
+                id: "00000000-0000-4000-8000-000000000003",
+                raw_code: "01/2021/NĐ-CP",
+                doc_number: "01/2021/NĐ-CP",
+                title: "Nghị định về đăng ký doanh nghiệp",
+                ordinal: 1,
+                doc_uri: "vn/nd/2021/01-nd-cp",
+                effectiveness_status: "amended",
+                is_partially_repealed: false,
+                drift_alert: true,
+                drift_severity: "amended",
+                drift_message: "Linked decree amended since DVCQG publication.",
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && req.url?.startsWith("/v1/law/hs-codes/09012110")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein",
+            description_en: "Roasted coffee, not decaffeinated",
+            source_doc_uri: "vn/nd/2023/26-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+            valid_range: ["2026-01-01", "2026-12-31"],
+            mfn_rate_pct: 15,
+            mfn_rate_text: "15%",
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+            best_fta_rate_text: "0%",
+            best_fta_co_form: "EUR.1",
+            rates: [
+              { regime: "EVFTA", rate_pct: 0, rate_text: "0%", co_form: "EUR.1" },
+              { regime: "MFN", rate_pct: 15, rate_text: "15%", co_form: null },
+            ],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "not_found" }));
+    });
+
+    const notionMock = await startLoopbackServer(async (req, res) => {
+      assert.equal(req.headers.authorization, "Bearer ntn_loopback_test_token");
+      assert.equal(req.headers["notion-version"], NOTION_API_VERSION);
+
+      if (req.method === "POST" && req.url === `/v1/databases/${TEST_DB_ID}/query`) {
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.filter?.rich_text?.equals;
+        const found = notionPages.get(key);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ results: found ? [found] : [] }));
+        return;
+      }
+
+      if (req.method === "POST" && req.url === "/v1/pages") {
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.properties["External Key"].rich_text[0].text.content;
+        const pageId = `page-${notionPages.size + 1}`;
+        const stored = { id: pageId, properties: body.properties };
+        notionPages.set(key, stored);
+        notionOps.push({ op: "create", key, pageId });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(stored));
+        return;
+      }
+
+      if (req.method === "PATCH" && req.url?.startsWith("/v1/pages/")) {
+        const pageId = req.url.slice("/v1/pages/".length);
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.properties["External Key"].rich_text[0].text.content;
+        const stored = { id: pageId, properties: body.properties };
+        notionPages.set(key, stored);
+        notionOps.push({ op: "update", key, pageId });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(stored));
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "not_found" }));
+    });
+
+    const watchlist = {
+      as_of_date: "2026-07-01",
+      laws: [{ uri: "vn/nd/2020/123-nd-cp/art-10", label: "NĐ 123/2020 Điều 10", owner: "Tax" }],
+      procedures: [{ code: "1.000123", label: "Đăng ký doanh nghiệp", owner: "CorpSec" }],
+      hs_codes: [{ code: "0901.21.10", regime: "EVFTA", label: "Cà phê rang", owner: "Customs" }],
+    };
+
+    try {
+      // Pass 1: creates 3 rows
+      const run1 = await syncWatchlistToNotion({
+        watchlist,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionToken: "ntn_loopback_test_token",
+        notionDatabaseId: TEST_DB_ID,
+        notionBaseUrl: `${notionMock.origin}/v1`,
+        allowLoopback: true,
+      });
+
+      assert.equal(run1.counts.total, 3);
+      assert.equal(run1.counts.created, 3);
+      assert.equal(run1.counts.driftAlerts, 1); // TTHC drift alert
+      assert.equal(run1.counts.errors, 0);
+
+      // Pass 2: identical state -> 0 PATCH writes, all 3 unchanged
+      const run2 = await syncWatchlistToNotion({
+        watchlist,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionToken: "ntn_loopback_test_token",
+        notionDatabaseId: TEST_DB_ID,
+        notionBaseUrl: `${notionMock.origin}/v1`,
+        allowLoopback: true,
+      });
+
+      assert.equal(run2.counts.unchanged, 3);
+      assert.equal(run2.counts.updated, 0);
+      assert.equal(notionOps.length, 3);
+
+      // Pass 3: law transitions from effective -> amended -> updates exactly 1 page
+      lawStatus = "amended";
+      const run3 = await syncWatchlistToNotion({
+        watchlist,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionToken: "ntn_loopback_test_token",
+        notionDatabaseId: TEST_DB_ID,
+        notionBaseUrl: `${notionMock.origin}/v1`,
+        allowLoopback: true,
+      });
+
+      assert.equal(run3.counts.updated, 1);
+      assert.equal(run3.counts.unchanged, 2);
+      assert.equal(run3.counts.driftAlerts, 2);
+      assert.equal(notionOps.length, 4);
+      assert.equal(notionOps[3].op, "update");
+      assert.equal(notionOps[3].key, "law:vn/nd/2020/123-nd-cp/art-10");
+
+      // Pass 4: live dry-run makes zero Notion calls
+      const runDry = await syncWatchlistToNotion({
+        watchlist,
+        dryRun: true,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionDatabaseId: TEST_DB_ID,
+        allowLoopback: true,
+      });
+      assert.equal(runDry.mode, "dry_run");
+      assert.equal(runDry.counts.dryRun, 3);
+      assert.equal(notionOps.length, 4);
+    } finally {
+      await dosMock.close();
+      await notionMock.close();
+    }
+  });
+
+  it("runs CLI --offline --json with zero network calls and bilingual disclaimers", () => {
+    const cliPath = resolve(EXAMPLE_ROOT, "src/cli.mjs");
+    const watchlistPath = resolve(EXAMPLE_ROOT, "watchlist.example.json");
+    const res = spawnSync(process.execPath, [cliPath, "--offline", "--watchlist", watchlistPath, "--json"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DOS_API_KEY: "",
+        NOTION_TOKEN: "",
+      },
+    });
+
+    assert.equal(res.status, 0, `CLI exited ${res.status}: ${res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.mode, "offline_dry_run");
+    assert.equal(parsed.counts.total, 4);
+    assert.equal(parsed.counts.dryRun, 4);
+    assert.equal(parsed.counts.errors, 0);
+    assert.ok(parsed.counts.driftAlerts >= 2);
+    assert.ok(parsed.disclaimer.en.includes("Not legal advice"));
+    assert.ok(parsed.disclaimer.vi.includes("Không phải tư vấn pháp lý"));
+
+    const exampleWatchlist = JSON.parse(readFileSync(watchlistPath, "utf8"));
+    assert.equal(
+      parsed.counts.total,
+      exampleWatchlist.laws.length + exampleWatchlist.procedures.length + exampleWatchlist.hs_codes.length
+    );
+  });
+});
