@@ -730,28 +730,40 @@ export class DeliveryReplayCache {
   }
 
   prune(nowMs = Date.now()) {
-    for (const [id, expiresAt] of this.entries.entries()) {
-      if (expiresAt <= nowMs) {
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.expiresAt <= nowMs) {
         this.entries.delete(id);
       }
     }
   }
 
-  has(deliveryId, nowMs = Date.now()) {
+  getState(deliveryId, nowMs = Date.now()) {
     this.prune(nowMs);
-    const expiresAt = this.entries.get(deliveryId);
-    return expiresAt !== undefined && expiresAt > nowMs;
+    const entry = this.entries.get(deliveryId);
+    return entry && entry.expiresAt > nowMs ? entry.state : null;
   }
 
-  record(deliveryId, nowMs = Date.now()) {
+  has(deliveryId, nowMs = Date.now()) {
+    return this.getState(deliveryId, nowMs) !== null;
+  }
+
+  record(deliveryId, nowMs = Date.now(), state = "done") {
     this.prune(nowMs);
-    if (this.entries.size >= this.maxEntries) {
+    if (!this.entries.has(deliveryId) && this.entries.size >= this.maxEntries) {
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey !== undefined) {
         this.entries.delete(oldestKey);
       }
     }
-    this.entries.set(deliveryId, nowMs + this.ttlMs);
+    this.entries.set(deliveryId, { state, expiresAt: nowMs + this.ttlMs });
+  }
+
+  markInFlight(deliveryId, nowMs = Date.now()) {
+    this.record(deliveryId, nowMs, "in_flight");
+  }
+
+  markDone(deliveryId, nowMs = Date.now()) {
+    this.record(deliveryId, nowMs, "done");
   }
 
   delete(deliveryId) {
@@ -880,6 +892,7 @@ export function verifyDosLegalWatchWebhook({
   replayCache,
   nowMs = Date.now(),
   toleranceSeconds = DEFAULT_REPLAY_TOLERANCE_SECONDS,
+  markInFlight = false,
 }) {
   let validSecret;
   try {
@@ -999,7 +1012,22 @@ export function verifyDosLegalWatchWebhook({
 
   const normalizedDeliveryId = deliveryHeader.value.toLowerCase();
   if (replayCache) {
-    if (replayCache.has(normalizedDeliveryId, nowMs)) {
+    const existingState =
+      typeof replayCache.getState === "function"
+        ? replayCache.getState(normalizedDeliveryId, nowMs)
+        : replayCache.has(normalizedDeliveryId, nowMs)
+          ? "done"
+          : null;
+    if (existingState === "in_flight") {
+      return {
+        ok: false,
+        status: 503,
+        code: "WEBHOOK_DELIVERY_IN_FLIGHT",
+        deliveryId: normalizedDeliveryId,
+        message: "Webhook delivery is currently in flight; please retry shortly.",
+      };
+    }
+    if (existingState === "done") {
       return {
         ok: false,
         status: 409,
@@ -1008,7 +1036,11 @@ export function verifyDosLegalWatchWebhook({
         message: "Duplicate X-DOS-Legal-Delivery-Id already processed.",
       };
     }
-    replayCache.record(normalizedDeliveryId, nowMs);
+    if (markInFlight && typeof replayCache.markInFlight === "function") {
+      replayCache.markInFlight(normalizedDeliveryId, nowMs);
+    } else {
+      replayCache.record(normalizedDeliveryId, nowMs);
+    }
   }
 
   return {

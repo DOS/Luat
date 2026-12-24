@@ -447,6 +447,37 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(unconfRes.status, 503);
     assert.equal(unconfRes.code, "WEBHOOK_ACTION_HANDLER_UNCONFIGURED");
     assert.equal(unconfigured.replayCache.has(unconfId, nowMs), false);
+
+    // Concurrent retry while first delivery is still in-flight MUST return retryable 503 (not 409)
+    let releaseInFlight;
+    const gatePromise = new Promise((r) => {
+      releaseInFlight = r;
+    });
+    const slowAdapter = createSapNetSuiteAdapter({
+      offline: true,
+      dosLegalWebhookSecret: TEST_DOS_SECRET,
+      onLegalWatchAction: async () => {
+        await gatePromise;
+      },
+    });
+    const slowId = "01950000-0000-7000-8000-000000000206";
+    const slowBody = JSON.stringify({ ...missingStatusEvent, delivery_id: slowId });
+    const slowHeaders = {
+      "X-DOS-Legal-Timestamp": String(ts),
+      "X-DOS-Legal-Delivery-Id": slowId,
+      "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, slowBody),
+    };
+    const firstAttempt = slowAdapter.handleLegalWatchWebhook({ rawBody: slowBody, headers: slowHeaders, nowMs });
+    const concurrentRetry = await slowAdapter.handleLegalWatchWebhook({ rawBody: slowBody, headers: slowHeaders, nowMs });
+    assert.equal(concurrentRetry.ok, false);
+    assert.equal(concurrentRetry.status, 503);
+    assert.equal(concurrentRetry.code, "WEBHOOK_DELIVERY_IN_FLIGHT");
+    releaseInFlight();
+    const firstDone = await firstAttempt;
+    assert.equal(firstDone.ok, true);
+    const afterDoneRetry = await slowAdapter.handleLegalWatchWebhook({ rawBody: slowBody, headers: slowHeaders, nowMs });
+    assert.equal(afterDoneRetry.status, 409);
+    assert.equal(afterDoneRetry.code, "WEBHOOK_DUPLICATE_DELIVERY");
   });
 
   it("verifies SAP B1 and NetSuite inbound ERP webhook HMAC signatures in constant time", () => {
@@ -575,7 +606,7 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(sapNonVndExplicit.valid, true);
     assert.equal(sapNonVndExplicit.invoiceCheckRequest.invoice_amount_vnd, 279_400_000);
 
-    // NetSuite USD-base subsidiary MUST NOT treat exchangeRate: 1 as VND FX rate
+    // NetSuite USD-base subsidiary MUST NOT treat exchangeRate: 1 or omitted currency as VND
     const nsUsdBaseFail = normalizeNetSuitePayload({
       recordType: "vendorBill",
       taxRegNum: "0100109106",
@@ -587,6 +618,27 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     });
     assert.equal(nsUsdBaseFail.valid, false);
     assert.ok(nsUsdBaseFail.errors.includes("MISSING_OR_INVALID_EXCHANGE_RATE"));
+
+    const nsUsdBaseOmittedCurrency = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "2026-07-01",
+      baseCurrency: "USD",
+      total: 18500,
+    });
+    assert.equal(nsUsdBaseOmittedCurrency.valid, false);
+    assert.ok(nsUsdBaseOmittedCurrency.errors.includes("MISSING_OR_INVALID_EXCHANGE_RATE"));
+
+    // SAP B1 multi-currency BusinessPartners ("##") MUST pass vendor lookup cleanly
+    const sapMultiCurrencyBp = normalizeSapBusinessOnePayload({
+      ObjectType: "BusinessPartners",
+      CardCode: "V-MULTI",
+      FederalTaxID: "0100109106",
+      Currency: "##",
+    });
+    assert.equal(sapMultiCurrencyBp.valid, true);
+    assert.equal(sapMultiCurrencyBp.kind, "vendor");
+    assert.deepEqual(sapMultiCurrencyBp.businessRiskRequest, { tax_code: "0100109106" });
 
     const nsUsdBaseExplicitFx = normalizeNetSuitePayload({
       recordType: "vendorBill",
@@ -767,6 +819,38 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(
       normalizeHsCalculateRequest({ hs_code: "09012110", cif_value: 1000, currency: "USD" }).code,
       "MISSING_EXCHANGE_RATE",
+    );
+    // USD-base SAP B1 & NetSuite subsidiaries MUST NOT treat DocRate / exchangeRate = 1 as VND FX rate
+    assert.equal(
+      normalizeHsCalculateRequest({
+        custcol_hs_code: "0901.21.10",
+        custcol_cif_value: 25000,
+        currency: "USD",
+        baseCurrency: "USD",
+        exchangeRate: 1,
+      }).code,
+      "MISSING_EXCHANGE_RATE",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({
+        U_DOS_HSCode: "0901.21.10",
+        CIFValue: 25000,
+        DocCurrency: "USD",
+        LocalCurrency: "USD",
+        DocRate: 1,
+      }).code,
+      "MISSING_EXCHANGE_RATE",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({
+        custcol_hs_code: "0901.21.10",
+        custcol_cif_value: 25000,
+        currency: "USD",
+        baseCurrency: "USD",
+        exchangeRate: 1,
+        exchange_rate_vnd: 25400,
+      }).valid,
+      true,
     );
     assert.equal(
       normalizeHsCalculateRequest({ hs_code: "../etc", cif_value: 1000, currency: "VND" }).code,

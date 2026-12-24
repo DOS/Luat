@@ -201,7 +201,7 @@ function buildCanonicalErpNormalization({
     errors.push("MISSING_INVOICE_DATE");
   }
 
-  if (!currencyRes.valid) {
+  if (isInvoiceRecord && !currencyRes.valid) {
     errors.push("INVALID_CURRENCY");
   }
   const currency = currencyRes.valid ? currencyRes.value : null;
@@ -475,7 +475,10 @@ export function normalizeNetSuitePayload(payload) {
     firstPresent(payload.baseCurrency, payload.subsidiaryCurrency),
     "VND",
   );
-  const docCurrencyRes = parseCurrencyCode(firstPresent(payload.currency), "VND");
+  const docCurrencyRes = parseCurrencyCode(
+    firstPresent(payload.currency),
+    baseCurrencyRes.valid ? baseCurrencyRes.value : "VND",
+  );
   const currencyRes = !baseCurrencyRes.valid ? baseCurrencyRes : docCurrencyRes;
 
   const baseIsVnd = baseCurrencyRes.valid && baseCurrencyRes.value === "VND";
@@ -581,6 +584,20 @@ export function normalizeHsCalculateRequest(payload = {}) {
     };
   }
 
+  const baseCurrencyRes = parseCurrencyCode(
+    firstPresent(payload.LocalCurrency, payload.baseCurrency, payload.subsidiaryCurrency),
+    "VND",
+  );
+  if (!baseCurrencyRes.valid) {
+    return {
+      valid: false,
+      code: "INVALID_CURRENCY",
+      message: "Invalid base/local currency code.",
+      body: null,
+    };
+  }
+  const baseIsVnd = baseCurrencyRes.value === "VND";
+
   const rawCurrency = firstPresent(payload.currency, payload.DocCurrency);
   let currency;
   if (rawCurrency !== undefined) {
@@ -596,7 +613,11 @@ export function normalizeHsCalculateRequest(payload = {}) {
     currency = parsedCurrency.value;
   }
 
-  const rawFx = firstPresent(payload.exchange_rate_vnd, payload.DocRate, payload.exchangeRate);
+  // DocRate / exchangeRate convert to the company's local/base currency — only use as VND FX
+  // when LocalCurrency / baseCurrency / subsidiaryCurrency is VND; otherwise require explicit exchange_rate_vnd.
+  const rawFx = baseIsVnd
+    ? firstPresent(payload.exchange_rate_vnd, payload.DocRate, payload.exchangeRate)
+    : firstPresent(payload.exchange_rate_vnd);
   const fxRes = parseOptionalFiniteNumber(rawFx, {
     name: "exchange_rate_vnd",
     min: 0,

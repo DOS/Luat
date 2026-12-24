@@ -1225,6 +1225,7 @@ export class SapNetSuiteComplianceAdapter {
       replayCache: this.replayCache,
       nowMs,
       toleranceSeconds,
+      markInFlight: true,
     });
 
     if (!verification.ok) {
@@ -1241,10 +1242,19 @@ export class SapNetSuiteComplianceAdapter {
     const eventType = typeof event?.event_type === "string" ? event.event_type : "";
     const domains = Array.isArray(event?.domains) ? event.domains : [];
 
+    const markProcessed = () => {
+      if (typeof this.replayCache?.markDone === "function") {
+        this.replayCache.markDone(verification.deliveryId, nowMs);
+      } else {
+        this.replayCache?.record(verification.deliveryId, nowMs);
+      }
+    };
+
     const dispatchAndAck = async (resultPayload) => {
       if (typeof onLegalWatchAction === "function") {
         try {
           await onLegalWatchAction(resultPayload);
+          markProcessed();
           return { ...resultPayload, action_dispatched: true };
         } catch (err) {
           this.replayCache?.delete(verification.deliveryId);
@@ -1273,6 +1283,7 @@ export class SapNetSuiteComplianceAdapter {
           disclaimer: BILINGUAL_DISCLAIMER,
         };
       }
+      markProcessed();
       return { ...resultPayload, action_dispatched: false };
     };
 
@@ -1759,7 +1770,10 @@ export function createSapNetSuiteHttpServer(adapterOrConfig) {
   const adapter =
     adapterOrConfig instanceof SapNetSuiteComplianceAdapter
       ? adapterOrConfig
-      : new SapNetSuiteComplianceAdapter(adapterOrConfig);
+      : new SapNetSuiteComplianceAdapter({
+          requireLegalWatchActionHandler: true,
+          ...adapterOrConfig,
+        });
   return http.createServer((req, res) => {
     void adapter.handleHttpRequest(req, res).catch((err) => {
       if (!res.headersSent) {
