@@ -362,20 +362,47 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       /CHẾ ĐỘ THỰC THI: DRAFT/
     );
 
-    // Structured CHANGELOG extraction matches exact tag section and fails on missing version
+    // Order invariance: --channels discord,telegram produces identical Idempotency-Key & prompt as telegram,discord
+    const orderAOut = createMemoryStream();
+    const orderBOut = createMemoryStream();
+    assert.equal(
+      await runCli(["send", "--tag", "v0.44.0", "--channels", "telegram,discord", "--dry-run"], {
+        env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+        stdout: orderAOut,
+        stderr: createMemoryStream(),
+      }),
+      0
+    );
+    assert.equal(
+      await runCli(["send", "--tag", "v0.44.0", "--channels", "discord,telegram,discord", "--dry-run"], {
+        env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+        stdout: orderBOut,
+        stderr: createMemoryStream(),
+      }),
+      0
+    );
+    assert.equal(
+      JSON.parse(orderAOut.toString()).idempotencyKey,
+      JSON.parse(orderBOut.toString()).idempotencyKey
+    );
+
+    // Structured CHANGELOG extraction supports bracketed and unbracketed v-prefixed headings and fails on missing version
     const structured = [
       "# Changelog",
       "",
       "## [0.43.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
-      "## [0.42.0] - 2026-12-01",
+      "## v0.42.0 - 2026-12-01",
       "- Older item",
     ].join("\n");
     const extracted = extractChangelogSectionIfStructured(structured, "v0.43.0");
     assert.equal(extracted.releaseDate, "2026-12-24");
     assert.ok(extracted.body.includes("Added DOS Claw kit"));
     assert.ok(!extracted.body.includes("Older item"));
+    const extractedUnbracketed = extractChangelogSectionIfStructured(structured, "v0.42.0");
+    assert.equal(extractedUnbracketed.releaseDate, "2026-12-01");
+    assert.ok(extractedUnbracketed.body.includes("Older item"));
     assert.throws(
       () => extractChangelogSectionIfStructured(structured, "v0.99.0"),
       /Could not find section/

@@ -132,6 +132,9 @@ export function redactSecrets(text, extraSecrets = []) {
     );
 }
 
+const SENSITIVE_OBJECT_KEY_RE =
+  /^(?:authorization|api_?key|access_?token|token|secret|signing_secret_once|session_?id)$/i;
+
 export function redactValueDeep(value, extraSecrets = []) {
   if (typeof value === "string") {
     return redactSecrets(value, extraSecrets);
@@ -142,7 +145,16 @@ export function redactValueDeep(value, extraSecrets = []) {
   if (value && typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[redactSecrets(k, extraSecrets)] = redactValueDeep(v, extraSecrets);
+      const safeKey = redactSecrets(k, extraSecrets);
+      if (SENSITIVE_OBJECT_KEY_RE.test(k) && v !== null && v !== undefined) {
+        if (typeof v === "string" && v.includes("[REDACTED]")) {
+          out[safeKey] = redactSecrets(v, extraSecrets);
+        } else {
+          out[safeKey] = "[REDACTED]";
+        }
+      } else {
+        out[safeKey] = redactValueDeep(v, extraSecrets);
+      }
     }
     return out;
   }

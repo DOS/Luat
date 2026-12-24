@@ -83,9 +83,12 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const STRUCTURED_HEADING_RE =
+  /^##\s+(?:\[[^\]]+\]|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\s+-\s+\d{4}-\d{2}-\d{2})?)\s*$/;
+
 /**
- * If `changelogText` contains Keep-a-Changelog `## [x.y.z]` headings, extracts strictly
- * the section matching `rawTagOrVersion` (and fails closed if absent or empty).
+ * If `changelogText` contains structured version headings (`## [x.y.z]`, `## x.y.z`, `## vX.Y.Z`),
+ * extracts strictly the section matching `rawTagOrVersion` (and fails closed if absent or empty).
  * Otherwise treats the text as standalone release notes for `rawTagOrVersion`.
  */
 export function extractChangelogSectionIfStructured(changelogText, rawTagOrVersion) {
@@ -94,13 +97,14 @@ export function extractChangelogSectionIfStructured(changelogText, rawTagOrVersi
   }
   const { tag, version } = validateReleaseTag(rawTagOrVersion);
   const lines = changelogText.split(/\r?\n/);
-  const hasStructuredHeadings = lines.some((line) => /^##\s+\[[^\]]+\]/.test(line));
+  const hasStructuredHeadings = lines.some((line) => STRUCTURED_HEADING_RE.test(line));
   if (!hasStructuredHeadings) {
     return { tag, version, releaseDate: null, body: changelogText.trim(), structured: false };
   }
 
+  const escapedVersion = escapeRegExp(version);
   const headingRe = new RegExp(
-    `^##\\s+\\[${escapeRegExp(version)}\\](?:\\s+-\\s+(\\d{4}-\\d{2}-\\d{2}))?\\s*$`
+    `^##\\s+(?:\\[v?${escapedVersion}\\]|v?${escapedVersion})(?:\\s+-\\s+(\\d{4}-\\d{2}-\\d{2}))?\\s*$`
   );
   let startIdx = -1;
   let releaseDate = null;
@@ -114,12 +118,12 @@ export function extractChangelogSectionIfStructured(changelogText, rawTagOrVersi
   }
   if (startIdx === -1) {
     throw new KitValidationError(
-      `Could not find section "## [${version}]" in structured CHANGELOG`
+      `Could not find section for version "${version}" in structured CHANGELOG`
     );
   }
   let endIdx = lines.length;
   for (let i = startIdx + 1; i < lines.length; i += 1) {
-    if (/^##\s+\[/.test(lines[i])) {
+    if (STRUCTURED_HEADING_RE.test(lines[i])) {
       endIdx = i;
       break;
     }
@@ -129,7 +133,7 @@ export function extractChangelogSectionIfStructured(changelogText, rawTagOrVersi
     .join("\n")
     .trim();
   if (body.length === 0) {
-    throw new KitValidationError(`Section "## [${version}]" in CHANGELOG is empty`);
+    throw new KitValidationError(`Section for version "${version}" in CHANGELOG is empty`);
   }
   return { tag, version, releaseDate, body, structured: true };
 }
@@ -143,13 +147,12 @@ export function buildReleaseAnnouncementPrompt({
 }) {
   const { tag, version } = validateReleaseTag(rawTag);
   const validatedMode = validateMode(mode);
-  const normalizedChannels = Array.from(
-    new Set(
-      (Array.isArray(channels) && channels.length > 0 ? channels : SUPPORTED_CHANNELS).map((ch) =>
-        validateChannelName(ch)
-      )
+  const selectedSet = new Set(
+    (Array.isArray(channels) && channels.length > 0 ? channels : SUPPORTED_CHANNELS).map((ch) =>
+      validateChannelName(ch)
     )
   );
+  const normalizedChannels = SUPPORTED_CHANNELS.filter((ch) => selectedSet.has(ch));
   const channelCsv = normalizedChannels.join(", ");
   const releaseUrl = `${OFFICIAL_RELEASE_LINKS.githubReleaseBase}/${tag}`;
   const dateLine = releaseDate ? ` (${releaseDate})` : "";
@@ -818,14 +821,22 @@ export async function runOfflineLoopbackSelfTest() {
   }
 }
 
+const IGNORED_SCAN_DIRS = new Set(["node_modules", ".git"]);
+
 function collectKitFiles(dir) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...collectKitFiles(full));
+      if (IGNORED_SCAN_DIRS.has(entry.name)) continue;
+      out.push(...collectKitFiles(join(dir, entry.name)));
     } else {
-      out.push(full);
+      if (
+        (entry.name === ".env" || entry.name.startsWith(".env.")) &&
+        entry.name !== ".env.example"
+      ) {
+        continue;
+      }
+      out.push(join(dir, entry.name));
     }
   }
   return out;

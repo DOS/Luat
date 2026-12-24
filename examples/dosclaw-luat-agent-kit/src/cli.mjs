@@ -50,10 +50,19 @@ export function derivePromptIdempotencyKey(prompt) {
   return `dos-luat-prompt-${hash}`;
 }
 
+function canonicalizeChannels(rawChannels) {
+  const selectedSet = new Set(rawChannels.map((ch) => validateChannelName(ch)));
+  const ordered = SUPPORTED_CHANNELS.filter((ch) => selectedSet.has(ch));
+  if (ordered.length === 0) {
+    throw new KitValidationError("--channels must specify at least one supported channel");
+  }
+  return ordered;
+}
+
 export function deriveReleaseIdempotencyKey({ tag, mode, channels, prompt }) {
-  const sortedChannels = Array.from(new Set(channels)).sort().join(",");
+  const canonicalChannels = canonicalizeChannels(channels).join(",");
   const hash = createHash("sha256")
-    .update(`${tag}|${mode}|${sortedChannels}|${String(prompt ?? "")}`, "utf8")
+    .update(`${tag}|${mode}|${canonicalChannels}|${String(prompt ?? "")}`, "utf8")
     .digest("hex")
     .slice(0, 12);
   return `dos-luat-kit-${tag}-${mode}-${hash}`;
@@ -220,10 +229,7 @@ export async function runCli(
     }
 
     if (parsed.command === "render-broadcast") {
-      const validatedChannels = parsed.channels.map((ch) => validateChannelName(ch));
-      if (validatedChannels.length === 0) {
-        throw new KitValidationError("--channels must specify at least one supported channel");
-      }
+      const validatedChannels = canonicalizeChannels(parsed.channels);
       const mode = validateMode(parsed.mode);
       let releaseDate = parsed.releaseDate
         ? validateIsoDate(parsed.releaseDate, "releaseDate")
@@ -256,10 +262,7 @@ export async function runCli(
         );
       }
 
-      const validatedChannels = parsed.channels.map((ch) => validateChannelName(ch));
-      if (validatedChannels.length === 0) {
-        throw new KitValidationError("--channels must specify at least one supported channel");
-      }
+      const validatedChannels = canonicalizeChannels(parsed.channels);
 
       let prompt;
       let resolvedIdempotencyKey;

@@ -7,6 +7,7 @@ import {
   DEFAULT_AGENT_API_ORIGIN,
   DVCQG_ORIGIN_PREFIX,
   redactSecrets,
+  redactValueDeep,
   sanitizeDvcqgUrl,
   sanitizePrecedentUrl,
   validateAgentApiKey,
@@ -193,6 +194,22 @@ describe("Security allowlists, validators & secret redaction", () => {
     assert.ok(!redacted.includes("raw_secret_123"));
     assert.ok(!redacted.includes("custom_tok_999"));
     assert.ok(redacted.includes("[REDACTED]"));
+
+    // Object-shaped key-aware redaction covers authorization, api_key, signing_secret_once, token, session_id
+    const objRedacted = redactValueDeep({
+      authorization: "Token opaque_abc123",
+      api_key: "opaque_api_key_val",
+      signing_secret_once: "super_long_webhook_signing_secret_32chars",
+      session_id: "opaque_sess_val",
+      headers: { Authorization: "Bearer dos_ag_[REDACTED]" },
+      safe_field: "hello",
+    });
+    assert.equal(objRedacted.authorization, "[REDACTED]");
+    assert.equal(objRedacted.api_key, "[REDACTED]");
+    assert.equal(objRedacted.signing_secret_once, "[REDACTED]");
+    assert.equal(objRedacted.session_id, "[REDACTED]");
+    assert.equal(objRedacted.headers.Authorization, "Bearer dos_ag_[REDACTED]");
+    assert.equal(objRedacted.safe_field, "hello");
   });
 });
 
