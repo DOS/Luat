@@ -67,8 +67,9 @@ function resolveSafeSourceUrl(record) {
 }
 
 /**
- * Computes a deterministic SHA-256 hash over the normalized compliance fields
- * so unchanged Notion rows are skipped without redundant PATCH calls.
+ * Computes a deterministic SHA-256 hash over the normalized legal state fields
+ * (excluding volatile query metadata such as `asOfDate`) so daily runs with
+ * unchanged legal state skip redundant PATCH calls.
  */
 export function computeSyncHash(record) {
   const canonical = {
@@ -80,7 +81,6 @@ export function computeSyncHash(record) {
     complianceStatus: COMPLIANCE_STATUS_MAP[record.effectivenessStatus] || "Action Required",
     hasDriftAlert: Boolean(record.hasDriftAlert),
     driftSummary: String(record.driftSummary || ""),
-    asOfDate: String(record.asOfDate || ""),
     validRange: String(record.validRange || ""),
     tariffSummary: String(record.tariffSummary || ""),
     sourceUrl: resolveSafeSourceUrl(record),
