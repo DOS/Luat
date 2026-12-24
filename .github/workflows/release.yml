@@ -375,3 +375,27 @@ jobs:
                 -H "Content-Type: application/json" \
                 -d "{\"repository\":{\"url\":\"https://github.com/${PACKAGIST_SPLIT_REPO}\"}}"
           fi
+
+  announce-dosclaw:
+    name: Announce Release to DOS Claw (opt-in)
+    needs: [github-release, publish-npm, publish-pypi]
+    if: always() && !cancelled() && needs.github-release.result == 'success' && (needs.publish-npm.result == 'success' || needs.publish-npm.result == 'skipped') && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped') && vars.ENABLE_DOSCLAW_RELEASE_ANNOUNCE == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Announce release via DOS Claw Direct Agent Chat API
+        env:
+          DOSCLAW_LUAT_AGENT_ID: ${{ vars.DOSCLAW_LUAT_AGENT_ID || secrets.DOSCLAW_LUAT_AGENT_ID }}
+          DOSCLAW_LUAT_API_KEY: ${{ secrets.DOSCLAW_LUAT_API_KEY }}
+          DOSCLAW_ANNOUNCE_MODE: ${{ vars.DOSCLAW_ANNOUNCE_MODE || 'auto' }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/announce-dosclaw-release.mjs --if-configured

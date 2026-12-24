@@ -68,6 +68,7 @@ jobs:
       - run: node --test tests/gitbook-docs-sync.test.mjs
       - run: node --test examples/erp-misa-bravo-adapter/test/erp-adapter.test.mjs
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-directories-and-cli.test.mjs
+      - run: node --test tests/announce-dosclaw-release.test.mjs
 
   typescript-sdk:
     name: TypeScript SDK (@dos.ai/law)

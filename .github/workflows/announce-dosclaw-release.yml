@@ -1,0 +1,54 @@
+name: Announce Release to DOS Claw
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to announce (e.g. v0.43.0)"
+        required: true
+        type: string
+      mode:
+        description: "Announcement mode: auto (publish to channels) or draft (owner 1-tap approval)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - draft
+      dry_run:
+        description: "Print redacted payload without calling api.dos.ai"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  announce-dosclaw:
+    name: Announce Release via DOS Claw
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Run DOS Claw release announcement
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          DOSCLAW_ANNOUNCE_MODE: ${{ inputs.mode }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DOSCLAW_LUAT_AGENT_ID: ${{ vars.DOSCLAW_LUAT_AGENT_ID || secrets.DOSCLAW_LUAT_AGENT_ID }}
+          DOSCLAW_LUAT_API_KEY: ${{ secrets.DOSCLAW_LUAT_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "${DRY_RUN}" = "true" ]; then
+            node scripts/announce-dosclaw-release.mjs --dry-run
+          else
+            node scripts/announce-dosclaw-release.mjs
+          fi

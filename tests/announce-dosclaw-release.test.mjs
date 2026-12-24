@@ -1,0 +1,812 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  DEFAULT_BASE_URL,
+  LINKS,
+  MAX_CHANGELOG_CHARS,
+  SESSION_USER,
+  announceRelease,
+  buildAnnouncementPrompt,
+  extractChangelogSection,
+  parseArgs,
+  redactSecrets,
+  validateAgentId,
+  validateApiKey,
+  validateBaseUrl,
+  validateMode,
+  validateReleaseTag,
+} from "../scripts/announce-dosclaw-release.mjs";
+import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
+
+const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const SCRIPT_PATH = join(REPO_ROOT, "scripts/announce-dosclaw-release.mjs");
+const VALID_UUID = "550e8400-e29b-41d4-a716-446655440000";
+const VALID_API_KEY = "dos_ag_test_secret_token_9f8e7d6c5b4a";
+const VALID_SESSION_ID = "ses_test_session_token_1234567890";
+const SHA40_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[a-f0-9]{40}$/;
+
+async function withLoopbackServer(handler, fn) {
+  const server = createServer(handler);
+  await new Promise((resolveListen, rejectListen) => {
+    server.once("error", rejectListen);
+    server.listen(0, "127.0.0.1", () => resolveListen());
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  try {
+    return await fn(baseUrl);
+  } finally {
+    await new Promise((resolveClose) => server.close(() => resolveClose()));
+  }
+}
+
+function readRequestBody(req) {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", rejectBody);
+  });
+}
+
+function runCliAsync(args, options = {}) {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(process.execPath, [SCRIPT_PATH, ...args], {
+      cwd: REPO_ROOT,
+      env: options.env ?? process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    child.once("error", rejectRun);
+    child.once("close", (status) => {
+      resolveRun({
+        status,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+      });
+    });
+  });
+}
+
+function extractJobBlock(workflowYaml, jobName) {
+  const lines = workflowYaml.split(/\r?\n/);
+  const startIdx = lines.findIndex((line) => line === `  ${jobName}:`);
+  assert.notEqual(startIdx, -1, `Expected job "${jobName}" in workflow`);
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    if (/^  [a-zA-Z0-9_-]+:$/.test(lines[i])) {
+      endIdx = i;
+      break;
+    }
+  }
+  return lines.slice(startIdx, endIdx).join("\n");
+}
+
+describe("CHANGELOG extraction", () => {
+  const repoChangelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
+
+  it("extracts exact ## [0.43.0] section from repo CHANGELOG.md cleanly", () => {
+    const section = extractChangelogSection(repoChangelog, "v0.43.0");
+    assert.equal(section.tag, "v0.43.0");
+    assert.equal(section.version, "0.43.0");
+    assert.equal(section.releaseDate, "2026-12-24");
+    assert.equal(section.truncated, false);
+    assert.match(section.body, /Interactive Bitemporal Point-in-Time Legal Timeline Visualizer/);
+    assert.match(section.body, /Hardened Enterprise MCP Gateway/);
+    assert.doesNotMatch(section.body, /## \[0\.42\.0\]/);
+    assert.doesNotMatch(section.body, /Interactive Corporate Legal Playbook/);
+  });
+
+  it("accepts version without leading v and handles CRLF line endings", () => {
+    const crlfChangelog = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "",
+      "## [1.2.3] - 2026-12-24",
+      "",
+      "### Added",
+      "- Feature A",
+      "- Feature B",
+      "",
+      "## [1.2.2] - 2026-12-01",
+      "- Older item",
+    ].join("\r\n");
+
+    const section = extractChangelogSection(crlfChangelog, "1.2.3");
+    assert.equal(section.tag, "v1.2.3");
+    assert.equal(section.version, "1.2.3");
+    assert.equal(section.releaseDate, "2026-12-24");
+    assert.ok(section.body.includes("- Feature A"));
+    assert.ok(section.body.includes("- Feature B"));
+    assert.ok(!section.body.includes("Older item"));
+  });
+
+  it("fails when version section is missing or empty", () => {
+    assert.throws(
+      () => extractChangelogSection(repoChangelog, "v99.99.99"),
+      /Could not find section "## \[99\.99\.99\]"/
+    );
+    const emptySection = "## [1.0.0] - 2026-12-24\n\n## [0.9.0] - 2026-12-01\n- Item\n";
+    assert.throws(
+      () => extractChangelogSection(emptySection, "v1.0.0"),
+      /is empty/
+    );
+  });
+
+  it("bounds oversized CHANGELOG sections cleanly with truncation notice", () => {
+    const hugeLine = `- ${"A".repeat(400)}\n`;
+    const hugeChangelog = `## [2.0.0] - 2026-12-24\n\n### Added\n${hugeLine.repeat(30)}`;
+    const section = extractChangelogSection(hugeChangelog, "v2.0.0");
+    assert.equal(section.truncated, true);
+    assert.ok(
+      section.body.length <= MAX_CHANGELOG_CHARS,
+      `Expected truncated length <= ${MAX_CHANGELOG_CHARS}, got ${section.body.length}`
+    );
+    assert.match(section.body, /https:\/\/github\.com\/DOS\/Luat\/releases\/tag\/v2\.0\.0/);
+  });
+});
+
+describe("Strict validation & HTTPS pinning", () => {
+  it("enforces strict 36-char lowercase UUID for DOSCLAW_LUAT_AGENT_ID", () => {
+    assert.equal(validateAgentId(VALID_UUID), VALID_UUID);
+    assert.equal(validateAgentId(`  ${VALID_UUID}\n`), VALID_UUID);
+
+    for (const bad of [
+      "",
+      "550E8400-E29B-41D4-A716-446655440000", // uppercase rejected
+      "550e8400-e29b-41d4-a716-44665544000", // too short
+      "550e8400e29b41d4a716446655440000", // missing hyphens
+      "../admin/sessions",
+      "550e8400-e29b-41d4-a716-44665544000g", // non-hex
+      null,
+    ]) {
+      assert.throws(() => validateAgentId(bad), /strict 36-char lowercase UUID/);
+    }
+  });
+
+  it("enforces strict dos_ag_ prefix and token hygiene for DOSCLAW_LUAT_API_KEY", () => {
+    assert.equal(validateApiKey(VALID_API_KEY), VALID_API_KEY);
+    assert.equal(validateApiKey(`  ${VALID_API_KEY}\n`), VALID_API_KEY);
+
+    for (const bad of [
+      "",
+      "dos_sk_1234567890abcdef",
+      "dos_ag_",
+      "dos_ag_abc",
+      "dos_ag_valid\r\nX-Injected: 1",
+      "dos_ag_has space",
+      "Bearer dos_ag_1234567890",
+      undefined,
+    ]) {
+      assert.throws(() => validateApiKey(bad), /dos_ag_/);
+    }
+  });
+
+  it("validates release tags and generates safe Idempotency-Key", () => {
+    assert.deepEqual(validateReleaseTag("v0.43.0"), {
+      tag: "v0.43.0",
+      version: "0.43.0",
+      idempotencyKey: "dos-luat-release-v0.43.0",
+    });
+    assert.deepEqual(validateReleaseTag("0.43.0"), {
+      tag: "v0.43.0",
+      version: "0.43.0",
+      idempotencyKey: "dos-luat-release-v0.43.0",
+    });
+    assert.deepEqual(validateReleaseTag("v1.0.0-rc.1"), {
+      tag: "v1.0.0-rc.1",
+      version: "1.0.0-rc.1",
+      idempotencyKey: "dos-luat-release-v1.0.0-rc.1",
+    });
+
+    for (const bad of ["", "../etc/passwd", "v0.43.0; rm -rf /", "latest", "v0.43"]) {
+      assert.throws(() => validateReleaseTag(bad));
+    }
+  });
+
+  it("validates announcement modes strictly", () => {
+    assert.equal(validateMode("auto"), "auto");
+    assert.equal(validateMode("draft"), "draft");
+    assert.equal(validateMode(""), "auto");
+    assert.equal(validateMode(undefined), "auto");
+    assert.throws(() => validateMode("publish"), /Invalid mode/);
+  });
+
+  it("pins --base-url strictly to https://api.dos.ai unless --allow-loopback-for-test is set", () => {
+    assert.equal(validateBaseUrl(DEFAULT_BASE_URL), "https://api.dos.ai");
+    assert.equal(validateBaseUrl("https://api.dos.ai/"), "https://api.dos.ai");
+
+    for (const rejected of [
+      "http://api.dos.ai",
+      "https://beta-api.dos.ai",
+      "https://evil.example",
+      "https://api.dos.ai:8443",
+      "https://user:pass@api.dos.ai",
+      "https://api.dos.ai/v1",
+      "https://api.dos.ai?foo=bar",
+      "http://127.0.0.1:8787",
+      "http://localhost:8787",
+    ]) {
+      assert.throws(
+        () => validateBaseUrl(rejected, { allowLoopbackForTest: false }),
+        `Expected ${rejected} to be rejected by default`
+      );
+    }
+
+    assert.equal(
+      validateBaseUrl("http://127.0.0.1:8787", { allowLoopbackForTest: true }),
+      "http://127.0.0.1:8787"
+    );
+    assert.equal(
+      validateBaseUrl("http://localhost:9000/", { allowLoopbackForTest: true }),
+      "http://localhost:9000"
+    );
+    assert.throws(
+      () => validateBaseUrl("https://evil.example", { allowLoopbackForTest: true }),
+      /Refusing untrusted --base-url/
+    );
+  });
+
+  it("builds distinct auto vs draft Vietnamese prompts with all 5 required links", () => {
+    const baseInput = {
+      tag: "v0.43.0",
+      version: "0.43.0",
+      releaseDate: "2026-12-24",
+      changelogBody: "### Added\n- Feature X",
+    };
+
+    const autoPrompt = buildAnnouncementPrompt({ ...baseInput, mode: "auto" });
+    const draftPrompt = buildAnnouncementPrompt({ ...baseInput, mode: "draft" });
+
+    for (const prompt of [autoPrompt, draftPrompt]) {
+      assert.ok(prompt.includes("https://github.com/DOS/Luat/releases/tag/v0.43.0"));
+      assert.ok(prompt.includes(LINKS.npm));
+      assert.ok(prompt.includes("@dos.ai/law"));
+      assert.ok(prompt.includes(LINKS.pypi));
+      assert.ok(prompt.includes("dos-law"));
+      assert.ok(prompt.includes(LINKS.docsPortal));
+      assert.ok(prompt.includes(LINKS.gitBook));
+      assert.ok(prompt.includes("Feature X"));
+    }
+
+    assert.match(autoPrompt, /AUTO-PUBLISH/);
+    assert.match(autoPrompt, /ĐĂNG TRỰC TIẾP/);
+    assert.match(draftPrompt, /DRAFT/);
+    assert.match(draftPrompt, /1-tap approval|duyệt 1 chạm/i);
+    assert.match(draftPrompt, /KHÔNG đăng công khai/);
+  });
+
+  it("redacts dos_ag_ keys, session ids, bearer tokens, and encoded secrets", () => {
+    const sample = `Authorization: Bearer ${VALID_API_KEY} session=${VALID_SESSION_ID} raw=${encodeURIComponent(VALID_API_KEY)} other=dos_ag_other_999999 _ses_another_123 passes_check`;
+    const redacted = redactSecrets(sample, [VALID_API_KEY, VALID_SESSION_ID]);
+    assert.ok(!redacted.includes(VALID_API_KEY));
+    assert.ok(!redacted.includes(encodeURIComponent(VALID_API_KEY)));
+    assert.ok(!redacted.includes(VALID_SESSION_ID));
+    assert.ok(!redacted.includes("dos_ag_other_999999"));
+    assert.ok(!redacted.includes("ses_another_123"));
+    assert.ok(redacted.includes("passes_check"), "Should not corrupt unrelated words containing 'ses_'");
+    assert.equal(
+      redactSecrets(redacted, [VALID_API_KEY, VALID_SESSION_ID]),
+      redacted,
+      "redactSecrets must be idempotent"
+    );
+  });
+});
+
+describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
+  it("executes strict 2-step create-session + send-message flow with DisallowUnknownFields checks", async () => {
+    const seenRequests = [];
+
+    await withLoopbackServer(
+      async (req, res) => {
+        const rawBody = await readRequestBody(req);
+        const parsedBody = JSON.parse(rawBody);
+        seenRequests.push({
+          method: req.method,
+          url: req.url,
+          headers: req.headers,
+          body: parsedBody,
+        });
+
+        assert.equal(req.headers.authorization, `Bearer ${VALID_API_KEY}`);
+        assert.equal(req.headers["content-type"], "application/json");
+        assert.equal(req.headers.accept, "application/json");
+
+        if (req.method === "POST" && req.url === `/v1/agent/${VALID_UUID}/sessions`) {
+          // Enforce DisallowUnknownFields on server
+          assert.deepEqual(Object.keys(parsedBody).sort(), ["user"]);
+          assert.equal(parsedBody.user, SESSION_USER);
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "session",
+              id: VALID_SESSION_ID,
+              agent_id: VALID_UUID,
+            })
+          );
+          return;
+        }
+
+        if (
+          req.method === "POST" &&
+          req.url === `/v1/agent/${VALID_UUID}/sessions/${VALID_SESSION_ID}/messages`
+        ) {
+          assert.equal(req.headers["idempotency-key"], "dos-luat-release-v0.43.0");
+          // Enforce DisallowUnknownFields on server
+          assert.deepEqual(Object.keys(parsedBody).sort(), ["content", "stream", "type"]);
+          assert.equal(parsedBody.type, "user.message");
+          assert.equal(parsedBody.stream, false);
+          assert.equal(Array.isArray(parsedBody.content), true);
+          assert.equal(parsedBody.content.length, 1);
+          assert.deepEqual(Object.keys(parsedBody.content[0]).sort(), ["text", "type"]);
+          assert.equal(parsedBody.content[0].type, "text");
+          assert.match(parsedBody.content[0].text, /AUTO-PUBLISH/);
+          assert.match(parsedBody.content[0].text, /0\.43\.0/);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "assistant.message",
+              session_id: VALID_SESSION_ID,
+              echoed_key: VALID_API_KEY,
+            })
+          );
+          return;
+        }
+
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "not_found" }));
+      },
+      async (baseUrl) => {
+        const result = await announceRelease({
+          tag: "v0.43.0",
+          mode: "auto",
+          baseUrl,
+          allowLoopbackForTest: true,
+          agentId: VALID_UUID,
+          apiKey: VALID_API_KEY,
+          cwd: REPO_ROOT,
+        });
+
+        assert.equal(seenRequests.length, 2);
+        assert.equal(result.status, "announced");
+        assert.equal(result.tag, "v0.43.0");
+        assert.equal(result.mode, "auto");
+        assert.equal(result.idempotencyKey, "dos-luat-release-v0.43.0");
+        assert.equal(result.sessionStatus, 201);
+        assert.equal(result.messageStatus, 200);
+        assert.equal(result.responseType, "assistant.message");
+
+        const serialized = JSON.stringify(result);
+        assert.ok(!serialized.includes(VALID_API_KEY));
+        assert.ok(!serialized.includes(VALID_SESSION_ID));
+      }
+    );
+  });
+
+  it("supports draft mode end-to-end", async () => {
+    let capturedPrompt = "";
+
+    await withLoopbackServer(
+      async (req, res) => {
+        const parsedBody = JSON.parse(await readRequestBody(req));
+        if (req.url === `/v1/agent/${VALID_UUID}/sessions`) {
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "session",
+              id: VALID_SESSION_ID,
+              agent_id: VALID_UUID,
+            })
+          );
+          return;
+        }
+        capturedPrompt = parsedBody.content[0].text;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ type: "assistant.message" }));
+      },
+      async (baseUrl) => {
+        const result = await announceRelease({
+          tag: "v0.43.0",
+          mode: "draft",
+          baseUrl,
+          allowLoopbackForTest: true,
+          agentId: VALID_UUID,
+          apiKey: VALID_API_KEY,
+          cwd: REPO_ROOT,
+        });
+
+        assert.equal(result.status, "announced");
+        assert.equal(result.mode, "draft");
+        assert.match(capturedPrompt, /DRAFT/);
+        assert.match(capturedPrompt, /KHÔNG đăng công khai/);
+      }
+    );
+  });
+
+  it("rejects HTTP 302 redirects so credentials are never leaked", async () => {
+    let hitCount = 0;
+
+    await withLoopbackServer(
+      (req, res) => {
+        hitCount += 1;
+        res.writeHead(302, { Location: "https://evil.example/steal" });
+        res.end();
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            announceRelease({
+              tag: "v0.43.0",
+              baseUrl,
+              allowLoopbackForTest: true,
+              agentId: VALID_UUID,
+              apiKey: VALID_API_KEY,
+              cwd: REPO_ROOT,
+            }),
+          /DOS Claw create-session request failed/
+        );
+        assert.equal(hitCount, 1);
+      }
+    );
+  });
+
+  it("rejects invalid session_id or mismatched agent_id from create-session response", async () => {
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ type: "session", id: "../evil", agent_id: VALID_UUID }));
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            announceRelease({
+              tag: "v0.43.0",
+              baseUrl,
+              allowLoopbackForTest: true,
+              agentId: VALID_UUID,
+              apiKey: VALID_API_KEY,
+              cwd: REPO_ROOT,
+            }),
+          /missing valid session id/
+        );
+      }
+    );
+
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            type: "session",
+            id: VALID_SESSION_ID,
+            agent_id: "11111111-1111-1111-1111-111111111111",
+          })
+        );
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            announceRelease({
+              tag: "v0.43.0",
+              baseUrl,
+              allowLoopbackForTest: true,
+              agentId: VALID_UUID,
+              apiKey: VALID_API_KEY,
+              cwd: REPO_ROOT,
+            }),
+          /agent_id mismatch/
+        );
+      }
+    );
+  });
+
+  it("enforces bounded response reads and per-request timeouts", async () => {
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end("x".repeat(600 * 1024));
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            announceRelease({
+              tag: "v0.43.0",
+              baseUrl,
+              allowLoopbackForTest: true,
+              agentId: VALID_UUID,
+              apiKey: VALID_API_KEY,
+              cwd: REPO_ROOT,
+            }),
+          /exceeds maximum allowed size/
+        );
+      }
+    );
+
+    await withLoopbackServer(
+      (_req, res) => {
+        setTimeout(() => {
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ type: "session", id: VALID_SESSION_ID }));
+        }, 400).unref();
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            announceRelease({
+              tag: "v0.43.0",
+              baseUrl,
+              allowLoopbackForTest: true,
+              timeoutMs: 120,
+              agentId: VALID_UUID,
+              apiKey: VALID_API_KEY,
+              cwd: REPO_ROOT,
+            }),
+          /DOS Claw create-session request failed/
+        );
+      }
+    );
+  });
+});
+
+describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
+  it("--dry-run prints redacted payload and makes zero HTTP calls", async () => {
+    let requests = 0;
+
+    await withLoopbackServer(
+      (_req, res) => {
+        requests += 1;
+        res.writeHead(500);
+        res.end();
+      },
+      async (baseUrl) => {
+        const res = spawnSync(
+          process.execPath,
+          [
+            SCRIPT_PATH,
+            "--tag",
+            "v0.43.0",
+            "--mode",
+            "draft",
+            "--dry-run",
+            "--base-url",
+            baseUrl,
+            "--allow-loopback-for-test",
+          ],
+          {
+            cwd: REPO_ROOT,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+              DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+            },
+          }
+        );
+
+        assert.equal(res.status, 0, `Expected exit 0, got ${res.status}:\n${res.stderr}`);
+        assert.equal(requests, 0, "--dry-run must make zero HTTP calls");
+        assert.ok(!res.stdout.includes(VALID_API_KEY), "stdout must not leak API key");
+        assert.ok(!res.stderr.includes(VALID_API_KEY), "stderr must not leak API key");
+
+        const payload = JSON.parse(res.stdout);
+        assert.equal(payload.status, "dry-run");
+        assert.equal(payload.mode, "draft");
+        assert.equal(payload.credentialsConfigured, true);
+        assert.equal(
+          payload.requests.createSession.headers.Authorization,
+          "Bearer dos_ag_[REDACTED]"
+        );
+        assert.equal(
+          payload.requests.sendMessage.headers["Idempotency-Key"],
+          "dos-luat-release-v0.43.0"
+        );
+        assert.equal(payload.requests.sendMessage.body.stream, false);
+        assert.equal(payload.requests.sendMessage.body.type, "user.message");
+      }
+    );
+  });
+
+  it("--dry-run works without secrets configured and marks credentialsConfigured=false", () => {
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.DOSCLAW_LUAT_AGENT_ID;
+    delete cleanEnv.DOSCLAW_LUAT_API_KEY;
+
+    const res = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--tag", "v0.43.0", "--dry-run"],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: cleanEnv,
+      }
+    );
+
+    assert.equal(res.status, 0, `Expected exit 0, got ${res.status}:\n${res.stderr}`);
+    const payload = JSON.parse(res.stdout);
+    assert.equal(payload.status, "dry-run");
+    assert.equal(payload.credentialsConfigured, false);
+    assert.equal(payload.baseUrl, DEFAULT_BASE_URL);
+  });
+
+  it("--if-configured exits 0 with clear skip notice when credentials are missing", async () => {
+    let requests = 0;
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.DOSCLAW_LUAT_AGENT_ID;
+    delete cleanEnv.DOSCLAW_LUAT_API_KEY;
+
+    await withLoopbackServer(
+      (_req, res) => {
+        requests += 1;
+        res.writeHead(500);
+        res.end();
+      },
+      async (baseUrl) => {
+        const res = spawnSync(
+          process.execPath,
+          [
+            SCRIPT_PATH,
+            "--tag",
+            "v0.43.0",
+            "--if-configured",
+            "--base-url",
+            baseUrl,
+            "--allow-loopback-for-test",
+          ],
+          {
+            cwd: REPO_ROOT,
+            encoding: "utf8",
+            env: cleanEnv,
+          }
+        );
+
+        assert.equal(res.status, 0, `Expected exit 0, got ${res.status}:\n${res.stderr}`);
+        assert.equal(requests, 0);
+        const payload = JSON.parse(res.stdout);
+        assert.equal(payload.status, "skipped");
+        assert.match(payload.reason, /DOSCLAW_LUAT_AGENT_ID/);
+        assert.match(payload.reason, /DOSCLAW_LUAT_API_KEY/);
+      }
+    );
+  });
+
+  it("redacts API key and session_id from stderr even when server echoes them in HTTP 500 error", async () => {
+    await withLoopbackServer(
+      (req, res) => {
+        if (req.url === `/v1/agent/${VALID_UUID}/sessions`) {
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "session",
+              id: VALID_SESSION_ID,
+              agent_id: VALID_UUID,
+            })
+          );
+          return;
+        }
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: `Upstream failed for key=${VALID_API_KEY} session=${VALID_SESSION_ID}`,
+          })
+        );
+      },
+      async (baseUrl) => {
+        const res = await runCliAsync(
+          [
+            "--tag",
+            "v0.43.0",
+            "--base-url",
+            baseUrl,
+            "--allow-loopback-for-test",
+            "--timeout-ms",
+            "5000",
+          ],
+          {
+            env: {
+              ...process.env,
+              DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+              DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+            },
+          }
+        );
+
+        assert.equal(res.status, 1);
+        assert.equal(res.stdout, "");
+        assert.match(res.stderr, /HTTP 500/);
+        assert.ok(!res.stderr.includes(VALID_API_KEY), "stderr leaked API key");
+        assert.ok(!res.stderr.includes(VALID_SESSION_ID), "stderr leaked session_id");
+        assert.ok(res.stderr.includes("[REDACTED]"));
+      }
+    );
+  });
+
+  it("rejects unknown CLI flags with exit code 2", () => {
+    assert.throws(() => parseArgs(["--unknown-flag"]), /Unknown argument/);
+    const res = spawnSync(process.execPath, [SCRIPT_PATH, "--unknown-flag"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 2);
+  });
+});
+
+describe("GitHub Actions workflow contract & security for DOS Claw release announcements", () => {
+  it("verifies opt-in announce-dosclaw job in .github/workflows/release.yml", () => {
+    const raw = readFileSync(join(REPO_ROOT, ".github/workflows/release.yml"), "utf8");
+    const block = extractJobBlock(raw, "announce-dosclaw");
+
+    assert.match(block, /needs:\s*\[\s*github-release\s*,\s*publish-npm\s*,\s*publish-pypi\s*\]/);
+    assert.match(
+      block,
+      /if:\s*always\(\)\s*&&\s*!cancelled\(\)\s*&&\s*needs\.github-release\.result == 'success'\s*&&\s*\(needs\.publish-npm\.result == 'success' \|\| needs\.publish-npm\.result == 'skipped'\)\s*&&\s*\(needs\.publish-pypi\.result == 'success' \|\| needs\.publish-pypi\.result == 'skipped'\)\s*&&\s*vars\.ENABLE_DOSCLAW_RELEASE_ANNOUNCE == 'true'/
+    );
+    assert.match(block, /continue-on-error:\s*true/);
+    assert.match(block, /contents:\s*read/);
+    assert.doesNotMatch(block, /contents:\s*write/);
+    assert.doesNotMatch(block, /id-token:\s*write/);
+    assert.match(block, /persist-credentials:\s*false/);
+    assert.match(block, /DOSCLAW_LUAT_AGENT_ID:/);
+    assert.match(block, /DOSCLAW_LUAT_API_KEY:\s*\$\{\{\s*secrets\.DOSCLAW_LUAT_API_KEY\s*\}\}/);
+    assert.match(block, /DOSCLAW_ANNOUNCE_MODE:\s*\$\{\{\s*vars\.DOSCLAW_ANNOUNCE_MODE \|\| 'auto'\s*\}\}/);
+    assert.match(block, /RELEASE_TAG:\s*\$\{\{\s*github\.ref_name\s*\}\}/);
+    assert.match(block, /run:\s*node scripts\/announce-dosclaw-release\.mjs --if-configured/);
+    assert.doesNotMatch(block, /if:.*\bsecrets\./);
+  });
+
+  it("verifies manual .github/workflows/announce-dosclaw-release.yml workflow", () => {
+    const raw = readFileSync(
+      join(REPO_ROOT, ".github/workflows/announce-dosclaw-release.yml"),
+      "utf8"
+    );
+    const wf = parseSimpleYaml(raw);
+
+    assert.deepEqual(wf.permissions, { contents: "read" });
+    assert.deepEqual(Object.keys(wf.on ?? {}), ["workflow_dispatch"]);
+
+    const inputs = wf.on?.workflow_dispatch?.inputs ?? {};
+    assert.equal(inputs.tag?.required, true);
+    assert.equal(inputs.tag?.type, "string");
+    assert.equal(inputs.mode?.type, "choice");
+    assert.equal(inputs.mode?.default, "auto");
+    assert.deepEqual(inputs.mode?.options, ["auto", "draft"]);
+    assert.equal(inputs.dry_run?.type, "boolean");
+    assert.equal(inputs.dry_run?.default, true);
+
+    const job = wf.jobs?.["announce-dosclaw"];
+    assert.ok(job, "announce-dosclaw job must exist");
+    assert.deepEqual(job.permissions, { contents: "read" });
+
+    for (const step of job.steps ?? []) {
+      if (step.uses !== undefined) {
+        assert.match(String(step.uses), SHA40_RE);
+        if (String(step.uses).startsWith("actions/checkout@")) {
+          assert.equal(step.with?.["persist-credentials"], false);
+        }
+      }
+      if (step.run !== undefined) {
+        assert.ok(!String(step.run).includes("${{"), "Never interpolate ${{ inside run:");
+      }
+    }
+
+    for (const [idx, line] of raw.split(/\r?\n/).entries()) {
+      if (line.includes("${{")) {
+        assert.match(
+          line,
+          /^\s*[A-Z][A-Z0-9_]*:\s*\$\{\{/,
+          `announce-dosclaw-release.yml line ${idx + 1}: \${{ expression only allowed in env:`
+        );
+      }
+    }
+  });
+});
