@@ -4597,7 +4597,7 @@
         Object.freeze({
           id: "nd-01-2021",
           doc_number: "01/2021/NĐ-CP",
-          doc_uri: "vn/nd/2021/01-nd-cp",
+          doc_uri: "vn/nd/2021/01-2021-nd-cp",
           issued_date: "2021-01-04",
           valid_from: "2021-01-04",
           amended_from: null,
@@ -4639,7 +4639,7 @@
             Object.freeze({
               relation_type: "repeals",
               target_doc_number: "01/2021/NĐ-CP",
-              target_doc_uri: "vn/nd/2021/01-nd-cp",
+              target_doc_uri: "vn/nd/2021/01-2021-nd-cp",
               effective_from: "2025-07-01",
             }),
           ]),
@@ -4802,7 +4802,7 @@
           doc_uri: "vn/luat/2024/48-2024-qh15",
           issued_date: "2024-11-26",
           valid_from: "2025-07-01",
-          amended_from: "2026-01-01",
+          amended_from: "2025-07-01",
           valid_to: null,
           tthc_drift_procedure: null,
           replaced_by_label: null,
@@ -4819,14 +4819,20 @@
             }),
             Object.freeze({
               relation_type: "amended_by",
+              target_doc_number: "90/2025/QH15",
+              target_doc_uri: "vn/luat/2025/90-2025-qh15",
+              effective_from: "2025-07-01",
+            }),
+            Object.freeze({
+              relation_type: "amended_by",
               target_doc_number: "149/2025/QH15",
               target_doc_uri: "vn/luat/2025/149-2025-qh15",
               effective_from: "2026-01-01",
             }),
           ]),
           note: Object.freeze({
-            vi: "Ban hành ngày 26/11/2024, hiệu lực từ 01/07/2025 (thay thế Luật 13/2008/QH12, ngưỡng thanh toán không dùng tiền mặt 5 triệu VND); từ 01/01/2026 chuyển sang trạng thái 'amended' bởi Luật 149/2025/QH15.",
-            en: "Enacted 2024-11-26, effective 2025-07-01 (replaces Law 13/2008/QH12 with 5,000,000 VND cashless VAT threshold); transitions to 'amended' from 2026-01-01 under Law 149/2025/QH15.",
+            vi: "Ban hành ngày 26/11/2024, hiệu lực từ 01/07/2025 (thay thế Luật 13/2008/QH12, ngưỡng thanh toán không dùng tiền mặt 5 triệu VND); đồng thời được sửa đổi bởi Luật 90/2025/QH15 (01/07/2025) và Luật 149/2025/QH15 (01/01/2026).",
+            en: "Enacted 2024-11-26, effective 2025-07-01 (replaces Law 13/2008/QH12 with 5,000,000 VND cashless VAT threshold); amended by Law 90/2025/QH15 (2025-07-01) and Law 149/2025/QH15 (2026-01-01).",
           }),
         }),
         Object.freeze({
@@ -5073,8 +5079,8 @@
     if (matchedDoc?.tthc_drift_procedure) {
       lines.push(
         "",
-        `# CLI (#545): Inspect DVCQG TTHC procedure ${matchedDoc.tthc_drift_procedure} legal-basis drift as of ${cleanDate}`,
-        `npx --package @dos.ai/law dos-law-check procedures detail '${escapeShellSingleQuote(matchedDoc.tthc_drift_procedure)}' --as-of '${escapeShellSingleQuote(cleanDate)}' --mock`
+        `# CLI (#545): Inspect live DVCQG TTHC procedure ${matchedDoc.tthc_drift_procedure} legal-basis drift as of ${cleanDate}`,
+        `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check procedures detail '${escapeShellSingleQuote(matchedDoc.tthc_drift_procedure)}' --as-of '${escapeShellSingleQuote(cleanDate)}'`
       );
     }
 

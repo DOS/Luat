@@ -2189,6 +2189,28 @@
       background-color: Highlight;
       color: HighlightText;
     }
+
+    .bitemporal-bar-segment,
+    .bitemporal-playhead {
+      forced-color-adjust: none;
+    }
+
+    .bitemporal-seg-pending {
+      background-color: GrayText;
+      opacity: 1;
+    }
+
+    .bitemporal-seg-effective {
+      background-color: Highlight;
+    }
+
+    .bitemporal-seg-amended {
+      background-color: LinkText;
+    }
+
+    .bitemporal-playhead {
+      background-color: CanvasText;
+    }
   }
 }
 

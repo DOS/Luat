@@ -1878,7 +1878,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       // #545 Enterprise Registration boundary: 01/2021/NĐ-CP -> 168/2025/NĐ-CP on 2025-07-01
       const entPre = portal.evaluateBitemporalTimeline("2025-06-30", "enterprise_registration");
-      const nd01Pre = entPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-nd-cp");
+      const nd01Pre = entPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-2021-nd-cp");
       const nd168Pre = entPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/168-nd-cp");
       assert.equal(nd01Pre.effectiveness_status, "effective", "01/2021/NĐ-CP must still be effective on 2025-06-30");
       assert.equal(nd01Pre.tthc_drift_active, false, "No TTHC drift alert before 2025-07-01");
@@ -1886,7 +1886,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(nd168Pre.bitemporal_phase, "issued_pending", "168/2025/NĐ-CP issued 2025-06-30 should be issued_pending");
 
       const entCutoff = portal.evaluateBitemporalTimeline("2025-07-01", "enterprise_registration");
-      const nd01Cutoff = entCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-nd-cp");
+      const nd01Cutoff = entCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-2021-nd-cp");
       const nd168Cutoff = entCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/168-nd-cp");
       assert.equal(nd01Cutoff.effectiveness_status, "expired", "01/2021/NĐ-CP must expire on 2025-07-01 (#545)");
       assert.equal(nd01Cutoff.tthc_drift_active, true, "TTHC 2.002043 drift alert must activate on 2025-07-01 (#545)");
@@ -1922,7 +1922,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const vatJul = portal.evaluateBitemporalTimeline("2025-07-01", "vat_einvoice");
       assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "expired");
-      assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "effective");
+      assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
 
       const vatJan2026 = portal.evaluateBitemporalTimeline("2026-01-01", "vat_einvoice");
       assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
@@ -1942,7 +1942,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(document.getElementById("bitemporal-status-announcer").textContent.includes("2026-12-24"));
       // Reset doc selection to 01/2021/NĐ-CP for preset assertions below
       const docSelect = document.getElementById("bitemporal-doc-select");
-      docSelect.value = "vn/nd/2021/01-nd-cp";
+      docSelect.value = "vn/nd/2021/01-2021-nd-cp";
       docSelect.dispatchEvent({ type: "change", target: docSelect });
 
       // Out-of-slider-range valid date still evaluates accurately
@@ -1965,17 +1965,20 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(document.getElementById("bitemporal-slider-readout").textContent, "2025-07-01");
       assert.ok(timelineOut.textContent.includes("2.002043"), "Expected #545 TTHC drift alert for 2.002043 on 2025-07-01");
 
-      // Verify shell-escaped REST v1 & CLI commands rendered for 01/2021/NĐ-CP
-      assert.ok(commandsOut.textContent.includes("GET 'https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2021%2F01-nd-cp&as_of_date=2025-07-01"));
+      // Verify shell-escaped REST v1 & CLI commands rendered for 01/2021/NĐ-CP (live procedures detail without --mock)
+      assert.ok(commandsOut.textContent.includes("GET 'https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2021%2F01-2021-nd-cp&as_of_date=2025-07-01"));
       assert.ok(commandsOut.textContent.includes("POST 'https://api.dos.ai/v1/law/effectiveness'"));
-      assert.ok(commandsOut.textContent.includes("dos-law-check uri-check 'vn/nd/2021/01-nd-cp'"));
-      assert.ok(commandsOut.textContent.includes("dos-law-check procedures detail '2.002043' --as-of '2025-07-01' --mock"));
+      assert.ok(commandsOut.textContent.includes("dos-law-check uri-check 'vn/nd/2021/01-2021-nd-cp'"));
+      assert.ok(commandsOut.textContent.includes("DOS_API_KEY=\"dos_sk_...\" npx --package @dos.ai/law dos-law-check procedures detail '2.002043' --as-of '2025-07-01'"));
+      assert.equal(commandsOut.textContent.includes("--mock"), false, "Must not emit --mock since mock fixture ignores --as-of date");
 
-      // Slider movement updates as_of_date and re-renders
+      // Slider movement updates as_of_date and re-renders (also verify 2025-06-30 command uses live --as-of without --mock)
       sliderEl.value = String(portal.isoDateToSliderIndex("2025-06-30"));
       sliderEl.dispatchEvent({ type: "input", target: sliderEl });
       assert.equal(asOfInput.value, "2025-06-30");
       assert.equal(timelineOut.textContent.includes("Cảnh báo độ trễ TTHC (#545)"), false, "Drift alert must clear on 2025-06-30");
+      assert.ok(commandsOut.textContent.includes("dos-law-check procedures detail '2.002043' --as-of '2025-06-30'"));
+      assert.equal(commandsOut.textContent.includes("--mock"), false);
 
       // XSS / command injection payload in as_of_date input is rejected fail-closed as INVALID_DATE
       asOfInput.value = "<img src=x onerror=alert(1)>'; rm -rf /";
