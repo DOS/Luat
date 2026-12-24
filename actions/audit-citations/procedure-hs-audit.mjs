@@ -1069,7 +1069,14 @@ export function findHsCodeCitations(text) {
         continue;
       }
       const unambiguous = UNAMBIGUOUS_HS_CODE_RE.test(nextRaw);
-      if (!unambiguous && (THOUSANDS_GROUPED_RE.test(nextRaw) || QUANTITY_UNIT_SUFFIX_RE.test(nextAfter))) {
+      const isBare1or2Digit = /^\d{1,2}$/.test(nextRaw);
+      const allowedBareChapter = firstNormalizedLen === 2 && /^\d{2}$/.test(nextRaw);
+      if (
+        !unambiguous &&
+        (THOUSANDS_GROUPED_RE.test(nextRaw) ||
+          QUANTITY_UNIT_SUFFIX_RE.test(nextAfter) ||
+          (isBare1or2Digit && !allowedBareChapter))
+      ) {
         break;
       }
       if (unambiguous || isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
@@ -1121,6 +1128,7 @@ export function findHsCodeCitations(text) {
       for (const col of hsColIndices) {
         const segments = splitTableCellSegmentsLinear(rowCells[col] ?? "");
         let cellCodeCount = 0;
+        let cellFirstNormalizedLen = 0;
         for (const seg of segments) {
           const trimmedSeg = trimCellDecorationsLinear(seg);
           if (!trimmedSeg || !/^[0-9]/.test(trimmedSeg)) continue;
@@ -1131,18 +1139,25 @@ export function findHsCodeCitations(text) {
           const afterToken = trimmedSeg.slice(leading[1].length);
           if (isProseHsNonCode(cleaned, afterToken, true)) continue;
           // In subsequent segments of a multi-part cell, skip quantity/unit/date/percentage phrases
-          // like "5 chỗ", "500 chiếc", "10kg", "10%", "01/01/2026", while always auditing unambiguous
-          // dotted/spaced HS codes (e.g. "8473.30.90 bộ phận máy tính") and bare malformed codes ("/ 847").
+          // (including bare 1-2 digit quantities like "2 container", "12 container" unless first code is a 2-digit chapter),
+          // while always auditing unambiguous dotted/spaced HS codes and bare malformed codes ("/ 847").
+          const isBare1or2Digit = /^\d{1,2}$/.test(cleaned);
+          const allowedBareChapter = cellFirstNormalizedLen === 2 && /^\d{2}$/.test(cleaned);
           if (
             cellCodeCount > 0 &&
             !UNAMBIGUOUS_HS_CODE_RE.test(cleaned) &&
             (THOUSANDS_GROUPED_RE.test(cleaned) ||
               QUANTITY_UNIT_SUFFIX_RE.test(afterToken) ||
+              (isBare1or2Digit && !allowedBareChapter) ||
               !isCodeShapedHsToken(cleaned))
           ) {
             continue;
           }
           recordHsToken(found, cleaned, rowIdx + 1);
+          if (cellCodeCount === 0) {
+            const firstNorm = normalizeHsCodeInput(cleaned);
+            cellFirstNormalizedLen = firstNorm ? firstNorm.length : 0;
+          }
           cellCodeCount += 1;
         }
       }

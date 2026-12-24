@@ -1192,6 +1192,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Số lượng HS 8471 10 chiếc máy tính.",
         "Mã HS 8471.30.20 số lượng 500 chiếc.",
         "Mã HS: 8471.30.20, 10%, 500kg, 01/01/2026.",
+        "Mã HS: 8471.30.20, 2 container, 12 container.",
         '{"hs_codes": ["84713020", "85171300"]}',
       ].join("\n")
     );
