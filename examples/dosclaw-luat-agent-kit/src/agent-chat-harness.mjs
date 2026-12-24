@@ -604,7 +604,7 @@ export async function createMockDirectAgentChatServer(options = {}) {
       if (faultMode === "message_500_with_secret") {
         writeJson(res, 500, {
           error: "upstream_error",
-          detail: `Failed using ${expectedApiKey} on session ${sessionId}`,
+          detail: `Failed using ${expectedApiKey} on session ${sessionId} with {"signing_secret_once":"whsec_leaked_500_value","api_key":"opaque_500_key"}`,
         });
         return;
       }

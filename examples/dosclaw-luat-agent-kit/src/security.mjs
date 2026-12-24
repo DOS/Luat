@@ -127,13 +127,27 @@ export function redactSecrets(text, extraSecrets = []) {
       (_full, prefix, token) => redactPreservingTrailingPunct(prefix, token)
     )
     .replace(
+      /((?:\\?"|')?(?:signing_secret_once|signing_secret|webhook_secret|client_secret|api_?key|access_?token|session_?id|secret|token)(?:\\?"|')?\s*[:=]\s*)(?:(\\")([^"\\]*(?:\\.[^"\\]*)*)(\\")|(")([^"]*)(")|(')([^']*)('))/gi,
+      (full, prefix, escOpen, escVal, escClose, dOpen, dVal, dClose, sOpen, sVal, sClose) => {
+        const open = escOpen ?? dOpen ?? sOpen ?? "";
+        const val = escVal ?? dVal ?? sVal ?? "";
+        const close = escClose ?? dClose ?? sClose ?? "";
+        if (!val || val.includes("[REDACTED]")) return full;
+        return `${prefix}${open}[REDACTED]${close}`;
+      }
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])((?:signing_secret_once|signing_secret|webhook_secret|client_secret|api_?key|access_?token|session_?id|secret|token)\s*[:=]\s*)(?!null\b|true\b|false\b|undefined\b|\[REDACTED\])([^\s"'`\\,;&)}\]]+)/gi,
+      (_full, prefix, token) => redactPreservingTrailingPunct(prefix, token)
+    )
+    .replace(
       /([?&](?:api_?key|token|access_token|secret|session_?id)=)[^&#\s"']+/gi,
       "$1[REDACTED]"
     );
 }
 
 const SENSITIVE_OBJECT_KEY_RE =
-  /^(?:authorization|api_?key|access_?token|token|secret|signing_secret_once|session_?id)$/i;
+  /^(?:authorization|api_?key|access_?token|token|secret|client_secret|signing_secret|signing_secret_once|webhook_secret|session_?id)$/i;
 
 export function redactValueDeep(value, extraSecrets = []) {
   if (typeof value === "string") {

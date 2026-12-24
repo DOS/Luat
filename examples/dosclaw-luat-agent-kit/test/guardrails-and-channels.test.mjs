@@ -10,6 +10,7 @@ import {
   redactValueDeep,
   sanitizeDvcqgUrl,
   sanitizePrecedentUrl,
+  summarizeErrorSnippet,
   validateAgentApiKey,
   validateAgentId,
   validateBaseUrl,
@@ -195,21 +196,49 @@ describe("Security allowlists, validators & secret redaction", () => {
     assert.ok(!redacted.includes("custom_tok_999"));
     assert.ok(redacted.includes("[REDACTED]"));
 
-    // Object-shaped key-aware redaction covers authorization, api_key, signing_secret_once, token, session_id
+    // Object-shaped key-aware redaction covers authorization, api_key, signing_secret_once, signing_secret, webhook_secret, token, session_id
     const objRedacted = redactValueDeep({
       authorization: "Token opaque_abc123",
       api_key: "opaque_api_key_val",
       signing_secret_once: "super_long_webhook_signing_secret_32chars",
+      signing_secret: "whsec_live_1234567890",
+      webhook_secret: "wh_secret_987654",
       session_id: "opaque_sess_val",
       headers: { Authorization: "Bearer dos_ag_[REDACTED]" },
+      content: [
+        {
+          type: "text",
+          text: '{"signing_secret_once":"whsec_embedded_999","signing_secret":"wh_sig_888","webhook_secret":"wh_hook_777","api_key":"opaque_inline_key","null_field":null}',
+        },
+      ],
       safe_field: "hello",
     });
     assert.equal(objRedacted.authorization, "[REDACTED]");
     assert.equal(objRedacted.api_key, "[REDACTED]");
     assert.equal(objRedacted.signing_secret_once, "[REDACTED]");
+    assert.equal(objRedacted.signing_secret, "[REDACTED]");
+    assert.equal(objRedacted.webhook_secret, "[REDACTED]");
     assert.equal(objRedacted.session_id, "[REDACTED]");
     assert.equal(objRedacted.headers.Authorization, "Bearer dos_ag_[REDACTED]");
     assert.equal(objRedacted.safe_field, "hello");
+
+    // Serialized JSON inside assistant text blocks must be redacted and remain valid JSON
+    const embeddedJson = JSON.parse(objRedacted.content[0].text);
+    assert.equal(embeddedJson.signing_secret_once, "[REDACTED]");
+    assert.equal(embeddedJson.signing_secret, "[REDACTED]");
+    assert.equal(embeddedJson.webhook_secret, "[REDACTED]");
+    assert.equal(embeddedJson.api_key, "[REDACTED]");
+    assert.equal(embeddedJson.null_field, null);
+
+    // HTTP error snippets containing serialized JSON or key=value secrets are fully redacted
+    const errSnippet = summarizeErrorSnippet(
+      '{"error":"webhook_failed","signing_secret_once":"whsec_err_123456","webhook_secret":"wh_err_654321"} api_key=err_key_999 signing_secret=sig_err_111'
+    );
+    assert.ok(!errSnippet.includes("whsec_err_123456"));
+    assert.ok(!errSnippet.includes("wh_err_654321"));
+    assert.ok(!errSnippet.includes("err_key_999"));
+    assert.ok(!errSnippet.includes("sig_err_111"));
+    assert.ok(errSnippet.includes("[REDACTED]"));
   });
 });
 
@@ -447,6 +476,23 @@ describe("Channel templates & multi-channel release/legal formatting", () => {
     });
     assert.equal(autoDiscord.publishable, true);
     assert.ok(autoDiscord.text.includes("[GitHub Release (v0.43.0)]("));
+
+    // Prose-only changelog fallback strips raw Markdown syntax while preserving full URLs on Zalo & Facebook
+    const proseChangelog =
+      "### Summary\nXem chi tiết **bộ khung DOS Claw** và công cụ `verify_citation` tại [Tài liệu hướng dẫn](https://docs.luat.app/dosclaw).";
+    for (const plainChannel of ["zalo", "facebook"]) {
+      const rendered = formatReleaseForChannel({
+        channel: plainChannel,
+        tag: "v0.43.0",
+        releaseDate: "2026-12-24",
+        changelogBody: proseChangelog,
+        mode: "draft",
+      });
+      assert.doesNotMatch(rendered.text, /\[[^\]]+\]\(https?:\/\/[^)]+\)/);
+      assert.ok(!rendered.text.includes("**bộ khung DOS Claw**"));
+      assert.ok(!rendered.text.includes("`verify_citation`"));
+      assert.ok(rendered.text.includes("Tài liệu hướng dẫn (https://docs.luat.app/dosclaw)"));
+    }
   });
 
   it("renders grounded legal briefs with strict DVCQG provenance and mandatory EN/VI disclaimers", () => {

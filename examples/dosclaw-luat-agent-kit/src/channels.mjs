@@ -79,27 +79,30 @@ export function loadChannelTemplate(channel, kitRoot = KIT_ROOT) {
   return readFileSync(templatePath, "utf8");
 }
 
+function normalizeMarkdownToPlainText(text) {
+  return String(text ?? "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1 ($2)")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1");
+}
+
 function extractHighlightsFromChangelog(changelogBody, maxItems = 6) {
   const lines = String(changelogBody ?? "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => /^[-*]\s+/.test(line))
-    .map((line) =>
-      line
-        .replace(/^[-*]\s+/, "")
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1")
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/\*\*([^*]+)\*\*/g, "$1")
-        .trim()
-    )
+    .map((line) => normalizeMarkdownToPlainText(line.replace(/^[-*]\s+/, "")).trim())
     .filter(Boolean);
 
   if (lines.length === 0) {
-    const fallback = String(changelogBody ?? "")
+    const fallback = normalizeMarkdownToPlainText(String(changelogBody ?? ""))
       .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 220);
-    return fallback ? [fallback] : ["Cập nhật độ ổn định và tài liệu hệ sinh thái DOS/Luat."];
+      .trim();
+    return fallback
+      ? [truncatePreservingSuffix(fallback, 220)]
+      : ["Cập nhật độ ổn định và tài liệu hệ sinh thái DOS/Luat."];
   }
 
   return lines.slice(0, maxItems);

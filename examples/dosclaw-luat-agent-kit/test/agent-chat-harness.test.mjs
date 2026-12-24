@@ -175,6 +175,8 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       assert.match(caught.message, /HTTP 500/);
       assert.ok(!caught.message.includes(VALID_API_KEY));
       assert.ok(!caught.message.includes("ses_mock_"));
+      assert.ok(!caught.message.includes("whsec_leaked_500_value"));
+      assert.ok(!caught.message.includes("opaque_500_key"));
       assert.ok(caught.message.includes("[REDACTED]"));
     } finally {
       await errMock.close();
