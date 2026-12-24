@@ -3656,13 +3656,14 @@
       id: "saas-unlimited-liability",
       category: "saas",
       severity: "high",
+      sentence_scoped: true,
       title: {
         vi: "SaaS: Trách nhiệm bồi thường không giới hạn hoặc bao gồm thiệt hại gián tiếp",
         en: "SaaS: Unlimited liability or uncapped consequential/indirect damages exposure",
       },
       match: {
-        any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "thiệt hại gián tiếp"],
-        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng"],
+        any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "bồi thường toàn bộ thiệt hại gián tiếp", "chịu trách nhiệm đối với thiệt hại gián tiếp"],
+        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "not be liable for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "loại trừ thiệt hại gián tiếp"],
       },
       risk_summary: {
         vi: "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS.",
@@ -4018,11 +4019,11 @@
 
     const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
     for (const match of raw.matchAll(docNumRe)) {
-      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 35), match.index || 0).toLowerCase();
+      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
       let hintDocType = null;
-      if (/(?:nghị\s+quyết|resolution)\s*(?:số\s*|no\.?\s*)?$/i.test(prefixWindow)) {
+      if (/(?:nghị\s+quyết|resolution)(?:\s+[\p{L}\p{N}-]+){0,5}\s*(?:số\s*|no\.?\s*)?$/iu.test(prefixWindow)) {
         hintDocType = "nq";
-      } else if (/(?:bộ\s+luật|\bcode)\s*(?:số\s*|no\.?\s*)?$/i.test(prefixWindow)) {
+      } else if (/(?:bộ\s+luật|(?<![\p{L}\p{N}])code)(?:\s+[\p{L}\p{N}-]+){0,5}\s*(?:số\s*|no\.?\s*)?$/iu.test(prefixWindow)) {
         hintDocType = "bl";
       }
       const mapped = normalizeDocNumberToCanonicalUri(match[1], hintDocType);
@@ -4068,23 +4069,44 @@
     return results;
   }
 
+  const NON_PENALTY_RATE_RE = /(?<![\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|lãi|thuế|gtgt|chiết khấu|hoa hồng)(?![\p{L}\p{N}])/iu;
+
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
     const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
-    const subClauses = cleaned.split(/[;!?]+|\.(?!\d)|,(?!\d)|\b(?:and|or|while|whereas|và|hoặc|còn)\b/);
+    const sentences = cleaned.split(/[;!?]+|\.(?!\d)/);
+    const subSplitRe = /,(?!\d)|(?<![\p{L}\p{N}])(?:and|or|while|whereas|và|hoặc|còn)(?![\p{L}\p{N}])/u;
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
-    for (const sub of subClauses) {
-      const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
-      if (!subHasContext) continue;
-      out.hasContext = true;
-      for (const m of sub.matchAll(pctRe)) {
-        const val = Number(m[1].replace(",", "."));
-        if (!Number.isFinite(val)) continue;
-        if (val > cfg.threshold) {
-          out.hasAbove = true;
-        } else {
-          out.hasAtOrBelow = true;
+
+    for (const sentence of sentences) {
+      const subClauses = sentence.split(subSplitRe);
+      let carryContext = false;
+      for (const sub of subClauses) {
+        const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
+        const subHasNonPenaltyRate = !subHasContext && NON_PENALTY_RATE_RE.test(sub);
+        if (subHasNonPenaltyRate) {
+          carryContext = false;
+        }
+        const activeContext = subHasContext || carryContext;
+        if (!activeContext) continue;
+
+        let foundPctInSub = false;
+        for (const m of sub.matchAll(pctRe)) {
+          foundPctInSub = true;
+          out.hasContext = true;
+          const val = Number(m[1].replace(",", "."));
+          if (!Number.isFinite(val)) continue;
+          if (val > cfg.threshold) {
+            out.hasAbove = true;
+          } else {
+            out.hasAtOrBelow = true;
+          }
+        }
+        if (subHasContext && !foundPctInSub) {
+          carryContext = true;
+        } else if (foundPctInSub) {
+          carryContext = false;
         }
       }
     }
@@ -4099,11 +4121,26 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
+    const sentences = lower.split(/[;!?]+|\.(?!\d)/);
     const findings = [];
 
     for (const rule of CONTRACT_PLAYBOOK_RULES) {
       if (category && category !== "all" && rule.category !== category) continue;
       const m = rule.match || {};
+      if (rule.sentence_scoped) {
+        const triggeredInAnySentence = sentences.some((sent) => {
+          const sentHit = Array.isArray(m.any_phrases) && m.any_phrases.some((p) => sent.includes(p.toLowerCase()));
+          if (!sentHit) return false;
+          const sentSuppressed =
+            Array.isArray(m.unless_any_phrases) &&
+            m.unless_any_phrases.some((p) => sent.includes(p.toLowerCase()));
+          return !sentSuppressed;
+        });
+        if (triggeredInAnySentence) {
+          findings.push(rule);
+        }
+        continue;
+      }
       const phraseHit = Array.isArray(m.any_phrases) && m.any_phrases.some((p) => lower.includes(p.toLowerCase()));
       let numericHit = false;
       let suppressedByBoundPercent = false;

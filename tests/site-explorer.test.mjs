@@ -1604,15 +1604,47 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "7.5% penalty must not trigger 8% cap"
       );
 
-      // Verify same-sentence interest 10% does not false-positive when penalty <= 8%
-      const penaltyPlusInterest = portal.evaluateContractPlaybook(
+      // Verify same-sentence interest 10% (EN & VI) does not false-positive when penalty <= 8%,
+      // while conjunction/comma-separated over-cap penalties still trigger
+      for (const safeRateClause of [
         "Penalty shall not exceed 8% of the breached value, and late-payment interest is 10% per year.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và lãi chậm trả 10%/năm.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          false,
+          `Same-sentence interest rate must not trigger 8% cap: ${safeRateClause}`
+        );
+      }
+      for (const splitOverCapClause of [
+        "The penalty for late delivery and non-performance is 15% of the contract value.",
+        "Breaching party shall pay a penalty, equal to 15% of the contract value.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          `Conjunction/comma-separated over-cap penalty must trigger 8% cap: ${splitOverCapClause}`
+        );
+      }
+
+      // Verify one-sided unlimited liability is NOT masked by other party's cap, and protective indirect-damage exclusion is NOT flagged
+      const oneSidedCap = portal.evaluateContractPlaybook(
+        "Customer's liability shall be unlimited. Provider's aggregate liability shall not exceed the fees paid.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.ok(
+        oneSidedCap.findings.some((f) => f.id === "saas-unlimited-liability"),
+        "One-sided unlimited liability must not be hidden by another sentence's liability cap"
+      );
+      const protectiveExclusion = portal.evaluateContractPlaybook(
+        "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
         { asOfDate: "2026-12-24" }
       );
       assert.equal(
-        penaltyPlusInterest.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        protectiveExclusion.findings.some((f) => f.id === "saas-unlimited-liability"),
         false,
-        "Same-sentence interest rate 10% must not trigger 8% penalty cap"
+        "Protective indirect-damage exclusion must not trigger unlimited liability"
       );
 
       // Verify hard line wraps (PDF/Word copy-paste) still match phrases and bound percentages
@@ -1647,13 +1679,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
       );
 
-      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), Nghị quyết (nq), and QĐ-TTg casing
+      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), unlisted Bộ luật, Nghị quyết (nq), and QĐ-TTg casing
       const normCits = portal.extractContractCitations(
-        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Nghị quyết 43/2022/QH15, and Decision 19/2020/QĐ-TTg.",
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, and Decision 19/2020/QĐ-TTg.",
         "2026-12-24"
       );
       assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
       assert.equal(normCits.find((c) => c.docNumber === "45/2019/QH14")?.canonicalUri, "vn/bl/2019/45-2019-qh14");
+      assert.equal(normCits.find((c) => c.docNumber === "10/2012/QH13")?.canonicalUri, "vn/bl/2012/10-2012-qh13");
       assert.equal(normCits.find((c) => c.docNumber === "43/2022/QH15")?.canonicalUri, "vn/nq/2022/43-2022-qh15");
       assert.equal(normCits.find((c) => c.docNumber === "19/2020/QĐ-TTg")?.canonicalUri, "vn/qd/2020/19-2020-qd-ttg");
 
