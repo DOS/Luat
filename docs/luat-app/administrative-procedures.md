@@ -30,9 +30,9 @@ Vietnamese Administrative Procedures (TTHC) lookup is available on the **Free-re
 - **MCP 2025-03-26 Tools (`https://api.dos.ai/mcp/law`):**
   - `search_procedures` — Free-tier, read-only TTHC discovery across 7,145 DVCQG procedures.
   - `get_procedure` — Free-tier, read-only full TTHC dossier checklist, fees, timelines, attachments, and legal-basis drift alerts.
-- **7 Official Zero-Dependency SDKs & 7/7 CLI `dos-law-check procedures` Parity:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.40.0`), all exposing `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
-- **Ecosystem Starters, Office & No-Code Automation (`v0.40.0`):**
-  - **Microsoft Word Add-in Starter (`examples/word-addin/`):** Corporate Legal taskpane for contract citation verification, Vietnamese MST counterparty risk lookup, and TTHC lookup.
+- **7 Official Zero-Dependency SDKs & 7/7 CLI `dos-law-check procedures` Parity:** Available in TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, and Rust (`v0.41.0`), all exposing `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
+- **Ecosystem Starters, Office & No-Code Automation (`v0.41.0`):**
+  - **Microsoft Word Add-in & Google Docs Add-on Starters (`examples/word-addin/`, `examples/google-docs-addon/`):** Corporate Legal taskpanes/sidebars for contract citation verification, VBHN detection, Corporate Legal Playbook redline checklists, Vietnamese MST/HS/FTA checks, and DVCQG TTHC lookup.
   - **5 Chat Bots (`/thutuc` / `/luat thutuc`):** Zalo OA, Slack/Lark, Telegram, Discord, and Microsoft Teams starters.
   - **3 Extensions:** Chrome/Edge Browser Extension, VS Code Extension, and Raycast Extension with DVCQG `https://dichvucong.gov.vn/` detection and TTHC lookup.
   - **Scenario 7, Spreadsheets & 3 No-Code Workflow Suites:** Bruno/Postman/Insomnia Scenario 7 (`07-admin-procedures-drift-audit`), Google Sheets & Microsoft Excel Office Scripts TTHC helpers, plus n8n, Make.com, and Zapier TTHC drift alert templates.

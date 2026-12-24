@@ -13,7 +13,7 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 | **n8n** | [`workflows/n8n/`](https://github.com/DOS/Luat/tree/main/workflows/n8n) | Nhận Legal Watch webhook (xác minh `HMAC-SHA256`), đánh giá tác động quy định và gửi cảnh báo sang Slack/Telegram/Email; kiểm tra rủi ro MST định kỳ |
 | **Make.com** | [`workflows/make/`](https://github.com/DOS/Luat/tree/main/workflows/make) | Tự động kiểm tra rủi ro hóa đơn đầu vào khi có chứng từ mới từ Drive/Email, định tuyến `HOLD` về Kế toán trưởng |
 | **Zapier** | [`workflows/zapier/`](https://github.com/DOS/Luat/tree/main/workflows/zapier) | Code Steps zero-dep kiểm chứng trích dẫn luật, tra cứu MST khách hàng mới trên CRM và đồng bộ bảng theo dõi |
-| **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Xây dựng Chatbot Pháp chế nội bộ có công cụ tra cứu luật song thời, kiểm chứng trích dẫn chống bịa đặt và tra cứu Án lệ TANDTC |
+| **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Xây dựng Chatbot Pháp chế nội bộ (37 REST / 22 MCP) với định tuyến tiền kiểm HS/FTA & TTHC DVCQG, cảnh báo `drift_alert` fail-closed, kiểm chứng trích dẫn chống bịa đặt và tra cứu Án lệ TANDTC |
 
 ---
 
@@ -38,7 +38,7 @@ Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples
 
 | GitHub Action | Thư mục | Chức năng chính |
 |---|---|---|
-| **`audit-citations`** | [`actions/audit-citations/`](https://github.com/DOS/Luat/tree/main/actions/audit-citations) | Quét tài liệu Markdown, hợp đồng mẫu, chính sách nội bộ trên Pull Request để phát hiện trích dẫn luật sai cú pháp Canonical URI hoặc đã hết hiệu lực (hỗ trợ chế độ offline & live) |
+| **`audit-citations`** | [`actions/audit-citations/`](https://github.com/DOS/Luat/tree/main/actions/audit-citations) | Quét tài liệu Markdown, hợp đồng mẫu, chính sách nội bộ trên Pull Request để phát hiện trích dẫn luật sai cú pháp Canonical URI hoặc đã hết hiệu lực, kèm chế độ tùy chọn `audit-procedures` (mã TTHC & URL `dichvucong.gov.vn`) và `audit-hs-codes` (mã HS 2/4/6/8 chữ số) (hỗ trợ offline & live) |
 | **`legal-watch-digest`** | [`actions/legal-watch-digest/`](https://github.com/DOS/Luat/tree/main/actions/legal-watch-digest) | Chạy định kỳ theo lịch cron để tổng hợp biến động văn bản pháp luật đang theo dõi, Án lệ TANDTC mới và kiểm toán độ trễ căn cứ pháp lý TTHC (`procedure-codes`), tự động mở GitHub Issue / báo cáo tóm tắt cho đội Pháp chế |
 | **`vendor-risk-gate`** | [`actions/vendor-risk-gate/`](https://github.com/DOS/Luat/tree/main/actions/vendor-risk-gate) | Cổng kiểm soát **fail-closed** cho danh sách MST nhà cung cấp / hóa đơn trên PR — tự động chặn (`HOLD`) khi phát hiện MST rủi ro `HIGH`/`CRITICAL` hoặc `UNVERIFIED`, giữ nguyên trạng thái `issued_before_notice` kèm checklist hồ sơ giải trình |
 
@@ -56,9 +56,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.40.0
+      - uses: DOS/Luat/actions/audit-citations@v0.41.0
         with:
-          paths: "docs/"
+          paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}
           require-live: "true"
 ```

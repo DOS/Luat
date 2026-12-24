@@ -61,7 +61,7 @@ test("catalog.json defines all 4 templates with canonical StackBlitz and CodeSan
   const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
 
   assert.equal(catalog.schema_version, "1.0.0");
-  assert.equal(catalog.sdk_version, "0.40.0");
+  assert.equal(catalog.sdk_version, "0.41.0");
   assert.ok(Array.isArray(catalog.templates), "catalog.templates must be an array");
   assert.equal(catalog.templates.length, 4, "catalog must define exactly 4 templates");
 
@@ -88,7 +88,7 @@ test("catalog.json defines all 4 templates with canonical StackBlitz and CodeSan
   });
 });
 
-test("every template has valid package.json (zero 3P deps, v0.40.0), .stackblitzrc, and sandbox.config.json", () => {
+test("every template has valid package.json (zero 3P deps, v0.41.0), .stackblitzrc, and sandbox.config.json", () => {
   for (const id of EXPECTED_TEMPLATE_IDS) {
     const dir = join(SANDBOX_ROOT, id);
 
@@ -97,13 +97,13 @@ test("every template has valid package.json (zero 3P deps, v0.40.0), .stackblitz
     assert.ok(existsSync(pkgPath), `${id}/package.json missing`);
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     assert.equal(pkg.private, true, `${id}/package.json must be private: true`);
-    assert.equal(pkg.version, "0.40.0", `${id}/package.json version must stay 0.40.0`);
+    assert.equal(pkg.version, "0.41.0", `${id}/package.json version must stay 0.41.0`);
     assert.equal(pkg.license, "Apache-2.0", `${id}/package.json license must be Apache-2.0`);
     assert.equal(pkg.type, "module", `${id}/package.json type must be module`);
     assert.deepEqual(
       pkg.dependencies,
-      { "@dos.ai/law": "^0.40.0" },
-      `${id}/package.json must depend ONLY on @dos.ai/law ^0.40.0`
+      { "@dos.ai/law": "^0.41.0" },
+      `${id}/package.json must depend ONLY on @dos.ai/law ^0.41.0`
     );
     assert.equal(pkg.devDependencies, undefined, `${id}/package.json must have zero devDependencies`);
     assert.equal(pkg.scripts?.start, "node index.mjs --mock");

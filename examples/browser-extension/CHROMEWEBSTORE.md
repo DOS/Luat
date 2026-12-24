@@ -124,7 +124,7 @@ https://luat.app/privacy
 
 ## Pre-Publish Review Checklist
 
-- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.40.0`).
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.41.0`).
 - [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
 - [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
 - [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
@@ -136,6 +136,7 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
+| 0.41.0 | 2026-12-24 | Synchronized Wave `v0.41.0` ecosystem parity (Dify/Flowise 37 REST / 22 MCP, IDE AI Rules 22 MCP, ChatGPT 14-op / Gemini connectors, `audit-citations` TTHC/HS modes & Google Docs Apps Script Add-on starter). | Draft |
 | 0.40.0 | 2026-12-23 | Synchronized Wave `v0.40.0` full 37-REST / 22-MCP parity across 9 AI Agent Framework starters, 5 Enterprise starters, 3 OpenTelemetry starters & `legal-watch-digest` TTHC drift mode. | Draft |
 | 0.39.0 | 2026-12-23 | Synchronized Wave `v0.39.0` full-ecosystem parity (Word Add-in Corporate Legal Playbooks + 100% Web/Mobile/Edge/ERP/Sandbox HS & TTHC parity). | Draft |
 | 0.38.0 | 2026-12-23 | Added DVCQG Administrative Procedures (TTHC) detection & lookup (`#490`) and synchronized Wave `v0.38.0` ecosystem parity. | Draft |

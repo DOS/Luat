@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.40.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.41.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -456,6 +456,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Nâng cấp 3 Bộ khởi tạo OpenTelemetry & Hướng dẫn SLO Song ngữ lên 37 REST / 22 MCP** | [`#514`](https://github.com/DOS/Luat/issues/514) (PR `#520`) | **Shipped:** Nâng cấp bộ khởi tạo OTLP/HTTP JSON (TS, Python, Go) và `docs/{,vi/}observability.md` lên chuẩn ngữ nghĩa 37 REST / 22 MCP, trích xuất mức độ `has_drift_alert` và mẫu số PromQL/SLO. |
 | **Chế độ Kiểm toán Độ trễ Căn cứ Pháp lý TTHC (`procedure-codes`) cho GitHub Action `legal-watch-digest`** | [`#515`](https://github.com/DOS/Luat/issues/515) (PR `#518`) | **Shipped:** Bổ sung đầu vào `procedure-codes`, kiểm tra mã/slug DVCQG nghiêm ngặt, kiểm toán độ trễ qua `GET /procedures/{codeOrSlug}?as_of_date=...` và cập nhật `workflows/github-actions/weekly-legal-watch-digest.yml` (`@v0.40.0`). |
 | **Kiểm chứng 37 REST / 22 MCP, Đồng bộ GitBook Song ngữ & Chuẩn bị `0.40.0`** | [`#516`](https://github.com/DOS/Luat/issues/516) | **Shipped:** Kiểm chứng đồng bộ 100% 37 REST / 22 MCP trên toàn bộ hạng mục Wave `v0.40.0`, cập nhật tài liệu song ngữ & `actions/legal-watch-digest/README*.md`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.40.0`. |
+
+### `v0.41.0` (2026-12-24) — Dify/Flowise 37 REST / 22 MCP, IDE AI Rules, ChatGPT/Gemini, Kiểm toán Trích dẫn TTHC/HS & Google Docs Add-on Starter
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Nâng cấp Workflow Dify & Flowise lên 37 REST / 22 MCP (HS/FTA & TTHC)** | [`#523`](https://github.com/DOS/Luat/issues/523) (PR `#531`) | **Shipped:** Nâng cấp `workflows/dify/` và `workflows/flowise/` với định tuyến tiền kiểm HS/FTA & TTHC DVCQG, xử lý `drift_alert` fail-closed và khuyến cáo miễn trừ song ngữ. |
+| **Nâng cấp Bộ quy tắc IDE AI Rules lên 22 Công cụ MCP & Rào chắn HS/TTHC/VBHN** | [`#524`](https://github.com/DOS/Luat/issues/524) (PR `#529`) | **Shipped:** Nâng cấp bộ quy tắc Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` tại `connectors/ai-rules/` lên đủ 22 công cụ `MCP 2025-03-26`. |
+| **Kết nối ChatGPT Custom GPT 14 Thao tác & Gemini Function Calling / Vertex AI** | [`#525`](https://github.com/DOS/Luat/issues/525) (PR `#530`) | **Shipped:** Mở rộng `connectors/chatgpt/openapi-custom-gpt.json` lên 14 thao tác (bổ sung HS/FTA & TTHC), thêm schema `connectors/gemini/` cho Function Calling & Vertex AI và gắn `tests/chatgpt-gemini-connectors.test.mjs` vào CI. |
+| **Chế độ Kiểm toán Mã TTHC & Mã HS tùy chọn (`actions/audit-citations/` & `pre-commit`)** | [`#526`](https://github.com/DOS/Luat/issues/526) (PR `#533`) | **Shipped:** Bổ sung chế độ tùy chọn `audit-procedures` / `--audit-procedures` và `audit-hs-codes` / `--audit-hs-codes` với bộ phân tích bảng GFM an toàn ReDoS, giới hạn kích thước fail-closed, xác minh REST trực tiếp và khuyến cáo miễn trừ song ngữ. |
+| **Google Docs Apps Script Add-on Starter (`examples/google-docs-addon/`)** | [`#527`](https://github.com/DOS/Luat/issues/527) (PR `#532`) | **Shipped:** Bộ khởi tạo Google Workspace Apps Script V8 không phụ thuộc ngoài với quyền OAuth tối thiểu, `urlFetchWhitelist` cố định, kiểm chứng trích dẫn, nhận diện VBHN, Playbook pháp chế doanh nghiệp & checklist redline, tra cứu HS/FTA & TTHC, 0 `innerHTML` và khuyến cáo miễn trừ song ngữ. |
+| **Gắn CI Wave `v0.41.0`, Đồng bộ GitBook Song ngữ, Docs Portal & Chuẩn bị `0.41.0`** | [`#528`](https://github.com/DOS/Luat/issues/528) | **Shipped:** Gắn kiểm thử Google Docs Add-on vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ (`actions/audit-citations/README*.md`, `docs/{,vi/}pre-commit.md`, `examples/README.md`, `docs/{,vi/}ecosystem/*`), đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.41.0`. |
 
 ---
 

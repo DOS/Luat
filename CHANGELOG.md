@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-24
+
+### Added
+- **Google Docs Apps Script Add-on Starter (`examples/google-docs-addon/`, `#527`, PR `#532`):** Added zero-dependency Google Workspace Apps Script V8 starter (`appsscript.json`, `Code.gs`, `PlaybookEngine.gs`, `Sidebar.html`, bilingual `README*.md`, and offline tests) with least-privilege OAuth scopes (`documents.currentonly`, `script.container.ui`, `script.external_request`), pinned `urlFetchWhitelist` (`https://api.dos.ai/v1/law/`), Vietnamese legal citation extraction & verification, VBHN detection, Corporate Legal Playbook redline checklists (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP), HS/FTA & DVCQG TTHC lookups, zero `innerHTML`/`outerHTML`/`document.write` sinks, and canonical bilingual non-professional-advice disclaimers.
+- **Opt-In TTHC Procedure-Code & HS-Code Citation Audit Modes (`actions/audit-citations/`, `scripts/precommit-audit-citations.mjs`, `#526`, PR `#533`):** Added opt-in `audit-procedures` / `--audit-procedures` (DVCQG `1.00xxxx` procedure codes & `https://dichvucong.gov.vn/` URLs) and `audit-hs-codes` / `--audit-hs-codes` (2/4/6/8-digit Vietnam HS tariff codes) to the reusable GitHub Action and local `pre-commit` hook with linear-time ReDoS-safe Markdown/GFM table parsing, fail-closed size caps, live REST verification, and bilingual non-professional-advice disclaimers.
+- **ChatGPT 14-Op Custom GPT & Gemini Function Calling / Vertex AI Schemas (`connectors/chatgpt/`, `connectors/gemini/`, `#525`, PR `#530`):** Expanded `connectors/chatgpt/openapi-custom-gpt.json` to 14 operations (adding HS/FTA & TTHC endpoints), added `connectors/gemini/function-declarations.json` and `connectors/gemini/vertex-ai-tools.json` with bilingual guides, and wired `tests/chatgpt-gemini-connectors.test.mjs` into CI.
+- **Dify & Flowise Legal Assistant Workflows Upgraded to 37 REST / 22 MCP (`workflows/dify/`, `workflows/flowise/`, `#523`, PR `#531`):** Upgraded `dos-law-openapi-tool.yaml`, `vn-legal-assistant.dsl.yml`, `dos-law-custom-tools.json`, and `vn-legal-agentflow.json` to full 37-REST / 22-MCP parity with automatic HS/FTA & DVCQG TTHC intent routing, fail-closed `drift_alert` / `drift_severity` handling, and bilingual non-legal/non-tax/non-administrative-advice disclaimers.
+- **IDE AI Coding Rule Packs Upgraded to 22 MCP Tools (`connectors/ai-rules/`, `#524`, PR `#529`):** Upgraded Cursor (`.mdc`), Windsurf, GitHub Copilot, and `CLAUDE.md` rule packs to full 22-tool `MCP 2025-03-26` coverage with HS/FTA, DVCQG TTHC legal-basis drift, and VBHN non-operative separation guardrails.
+
+### Changed
+- **Google Docs Add-on CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.41.0` Prep (`#528`):** Wired `examples/google-docs-addon/test/*.test.mjs` and `tests/google-docs-addon.test.mjs` into `.github/workflows/ci.yml`, updated `README*.md`, `ROADMAP*.md`, `examples/README.md`, `actions/audit-citations/README*.md`, `docs/{,vi/}pre-commit.md`, `docs/{,vi/}PUBLISHING.md`, `docs/{,vi/}README.md`, `docs/{,vi/}ecosystem/*`, synced `docs/en/**`, rebuilt `site/**` (`index.html`, `app.js`, `llms.txt`, `llms-full.txt`), and atomically bumped all 18+ SDK/`server.json` version anchors plus starters/extensions/Word & Google Docs Add-ins/connectors/workflows to `0.41.0`.
+
 ## [0.40.0] - 2026-12-23
 
 ### Added

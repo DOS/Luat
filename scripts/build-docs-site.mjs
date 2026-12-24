@@ -1716,7 +1716,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.40.0",
+    version: versionMatch?.[1] ?? "0.41.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1729,7 +1729,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.40.0",
+    version: versionMatch?.[1] ?? "0.41.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1744,7 +1744,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.40.0",
+    version: versionMatch?.[1] ?? "0.41.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1757,7 +1757,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.40.0",
+    version: versionMatch?.[1] ?? "0.41.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1769,7 +1769,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.40.0",
+    version: versionMatch?.[1] ?? "0.41.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -2092,10 +2092,10 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
     `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 22-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
-    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 22-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
+    `- [OpenAI Apps SDK, ChatGPT 14-Op Custom GPT & Gemini Connectors (connectors/)](${githubTreeBase}/connectors): Drop-in 22-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`), 14-op Custom GPT OpenAPI (\`connectors/chatgpt/\`), Gemini Function Calling & Vertex AI schemas (\`connectors/gemini/\`), and Gemini CLI Extension (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
     `- [MCP 22-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 22 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
-    `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
+    `- [Claude Code Plugin & 22-Tool AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in 22-tool MCP + HS/TTHC/VBHN Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
     "",
     "## Documentation, Workflows & Examples",
@@ -2104,7 +2104,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
     `- [Legal & No-Code Automation Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints (\`workflows/n8n/\`), Make.com scenario blueprints (\`workflows/make/\`), Zapier templates + Code by Zapier scripts (\`workflows/zapier/\`), reusable GitHub Actions workflows (\`workflows/github-actions/\`), Dify OpenAPI tool + Chatflow DSL (\`workflows/dify/\`), and Flowise Agentflow V2 + Custom Tools (\`workflows/flowise/\`)`,
     `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), 5 Zero-Dependency Enterprise Framework Starters (\`examples/java-spring-boot/\`, \`examples/dotnet-aspnet-core/\`, \`examples/php-laravel/\`, \`examples/go-gin/\`, \`examples/rust-axum/\`), Vietnam ERP Adapters (\`examples/erp-misa-bravo-adapter/\`, \`examples/erp-odoo-vn/\`), IDE & Desktop Starters (\`examples/vscode-extension/\`, \`examples/raycast-extension/\`, \`examples/browser-extension/\`), OpenTelemetry Observability Starters (\`examples/observability-otel-ts/\`, \`examples/observability-otel-python/\`, \`examples/observability-otel-go/\`), Google Sheets Apps Script (\`examples/google-sheets/\`), Microsoft Excel Office Scripts (\`examples/excel-office-scripts/\`), Telegram (\`examples/telegram-law-bot/\`, incl. \`/anle\`, \`/mst\`, \`/hoadon\`), Zalo OA (\`examples/zalo-oa-law-bot/\`, incl. \`/anle\`, \`/mst\`, \`/hoadon\`), Slack/Lark (\`examples/slack-lark-law-bot/\`, incl. \`/luat anle|mst|hoadon\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
-    `- [Reusable GitHub Actions & Pre-commit Hook (actions/)](${githubTreeBase}/actions): Composite GitHub Actions for Citation Auditing (\`actions/audit-citations/\`), Legal Watch Digest & Precedents (\`actions/legal-watch-digest/\`), and Vendor/Invoice MST Risk Gating (\`actions/vendor-risk-gate/\`), plus local \`pre-commit\` hook (\`.pre-commit-hooks.yaml\`)`,
+    `- [Reusable GitHub Actions & Pre-commit Hook (actions/)](${githubTreeBase}/actions): Composite GitHub Actions for Citation Auditing with opt-in TTHC & HS-code modes (\`actions/audit-citations/\`), Legal Watch Digest & TTHC Drift (\`actions/legal-watch-digest/\`), and Vendor/Invoice MST Risk Gating (\`actions/vendor-risk-gate/\`), plus local \`pre-commit\` hook (\`.pre-commit-hooks.yaml\`)`,
     "",
     "## Optional",
     "",
@@ -2286,11 +2286,11 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` (\`mcpName: "${serverJson.name}"\`) stdio proxy (\`dos-law-check mcp-proxy\`); validated via \`scripts/validate-mcp-registry.mjs\` & \`.github/workflows/mcp-registry-publish.yml\``,
     `- **MCP & AI Directories (\`glama.json\`, \`smithery.yaml\`, \`connectors/directories/\`):** Glama & Smithery root manifests, 22-tool \`pulsemcp-listing.json\`, \`awesome-mcp-entry.md\`, and bilingual distribution playbook`,
-    `- **OpenAI Apps & Gemini Extensions (\`connectors/openai-apps/\`, \`connectors/gemini-extensions/\`):** 22-tool OpenAI Responses API Remote MCP (\`responses-mcp.json\`), ChatGPT Connector (\`chatgpt-connector.json\`), Apps SDK manifest (\`apps-sdk-manifest.json\`), Gemini CLI Extension (\`gemini-extension.json\` + \`GEMINI.md\`), and Vertex AI tool template (\`vertex-ai-tool.json\`)`,
+    `- **OpenAI Apps, ChatGPT 14-Op Custom GPT & Gemini Connectors (\`connectors/openai-apps/\`, \`connectors/chatgpt/\`, \`connectors/gemini/\`, \`connectors/gemini-extensions/\`):** 22-tool OpenAI Responses API Remote MCP (\`responses-mcp.json\`), ChatGPT Connector (\`chatgpt-connector.json\`), Apps SDK manifest (\`apps-sdk-manifest.json\`), 14-op Custom GPT OpenAPI (\`openapi-custom-gpt.json\`), Gemini Function Calling (\`function-declarations.json\`) & Vertex AI tools (\`vertex-ai-tools.json\`), and Gemini CLI Extension (\`gemini-extension.json\` + \`GEMINI.md\`)`,
     `- **End-to-End MCP Tester CLI (\`dos-law-check mcp-test\`):** Available in both TypeScript (\`@dos.ai/law\`) and Python (\`dos-law\`) with offline loopback \`--mock\`, \`--all\`, and \`--json\` exercising \`initialize\`, \`tools/list\` (22 tools), and 6 read-only \`tools/call\` checks`,
     `- **Multi-Registry SDK Publishing (\`docs/PUBLISHING.md\` / \`docs/vi/PUBLISHING.md\`):** Opt-in release automation in \`.github/workflows/release.yml\` for npm, PyPI, NuGet.org (\`Dos.Law\`), crates.io (\`dos-law\`), Maven Central Portal (\`ai.dos:dos-law\`), and Packagist (\`dos-ai/law\`) + Go Module Proxy tag \`sdks/go/v<ver>\`, guarded by \`scripts/validate-package-manifests.mjs\``,
     `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
-    "- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",
+    "- **Claude Code Plugin & 22-Tool AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (22 MCP tools + HS/TTHC/VBHN guardrails for Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",
     `- **${skills.length} Agent Skills (\`npx skills add DOS/Luat\`):**`,
     ...skills.map((s) => `  - \`${s.name}\` (\`skills/${s.dir}/SKILL.md\`): ${s.description}`),
     "- **Legal & No-Code Automation Workflows & Collections (`workflows/`, `collections/`):**",
@@ -2303,7 +2303,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`",
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
     "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`",
-    "- **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).",
+    "- **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + opt-in `audit-procedures` / `audit-hs-codes` modes + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, Supreme Court Precedents & TTHC `procedure-codes` drift digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).",
     "- **Offline Sandbox Explorer, HS/FTA & TTHC Inspectors & Interactive Walkthroughs (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 37 REST v1 routes and 22 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands, Offline HS Code Normalizer & 21-Regime FTA Tariff Calculator (`#hs-fta-inspector`), Offline TTHC Procedure Code & DVCQG URL Inspector (`#tthc-inspector`), plus 4 Interactive Walkthroughs & Cloud Sandbox Launcher (`#interactive-walkthroughs`: `legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) with offline simulated dry-run and 1-click StackBlitz, CodeSandbox & Playwright deep links.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,

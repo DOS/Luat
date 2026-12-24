@@ -43,8 +43,10 @@ Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính th
 
 ---
 
-## 4. Tiện ích Trình duyệt, IDE & Desktop (Chrome/Edge MV3, VS Code & Raycast)
+## 4. Tiện ích Văn phòng, Trình duyệt, IDE & Desktop (Word, Google Docs, Chrome/Edge MV3, VS Code & Raycast)
 
+- **Microsoft Word Add-in (`examples/word-addin/`)** — [`examples/word-addin/`](https://github.com/DOS/Luat/tree/main/examples/word-addin): Bộ khởi tạo Office.js không phụ thuộc ngoài tích hợp Playbook Pháp chế Doanh nghiệp & checklist redline, kiểm chứng trích dẫn hợp đồng, tra cứu rủi ro MST đối tác và tra cứu TTHC DVCQG.
+- **Google Docs Apps Script Add-on (`examples/google-docs-addon/`)** — [`examples/google-docs-addon/`](https://github.com/DOS/Luat/tree/main/examples/google-docs-addon): Bộ khởi tạo Google Workspace Apps Script V8 không phụ thuộc ngoài với quyền OAuth tối thiểu (`documents.currentonly`), `urlFetchWhitelist` cố định (`https://api.dos.ai/v1/law/`), trích xuất & xác minh trích dẫn pháp luật, nhận diện VBHN, Playbook Pháp chế Doanh nghiệp & checklist redline, tra cứu HS/FTA & TTHC DVCQG.
 - **Chrome & Edge Browser Extension (Manifest V3 — `Luat.app`)** — [`examples/browser-extension/`](https://github.com/DOS/Luat/tree/main/examples/browser-extension): Tiện ích mở rộng trình duyệt không phụ thuộc ngoài với Side Panel song ngữ VI/EN, 5 menu chuột phải theo vùng bôi đen, hỗ trợ đầy đủ 9 tuyến REST v1 (hiệu lực/trích dẫn, Án lệ TANDTC `anle.toaan.gov.vn`, Biểu mẫu `.gov.vn`, rủi ro MST/hóa đơn fail-closed `HOLD`/`REFUSE`), không yêu cầu `<all_urls>` và đi kèm bộ hồ sơ xuất bản Chrome Web Store / Edge Add-ons (`CHROMEWEBSTORE.md`).
 - **VS Code Extension** (tương thích cả **Cursor** & **Windsurf**) — [`examples/vscode-extension/`](https://github.com/DOS/Luat/tree/main/examples/vscode-extension): Tra cứu nhanh điều luật, kiểm tra hiệu lực Canonical URI và xác minh trích dẫn ngay trên đoạn văn bản đang bôi đen trong trình soạn thảo.
 - **Raycast Extension (macOS)** — [`examples/raycast-extension/`](https://github.com/DOS/Luat/tree/main/examples/raycast-extension): Mở phím tắt toàn hệ thống để tra cứu văn bản pháp luật, Án lệ TANDTC và kiểm tra nhanh MST đối tác trong 2 giây.

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-const EXPECTED_RELEASE_VERSION = "0.40.0";
+const EXPECTED_RELEASE_VERSION = "0.41.0";
 
 const SANDBOX_ROOT_REL = "examples/sandbox-templates";
 const PLAYWRIGHT_ROOT_REL = "examples/playwright-demos";
@@ -96,7 +96,7 @@ function extractAllMatches(text, regex) {
   return results;
 }
 
-describe("Wave v0.40.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos parity", () => {
+describe("Wave v0.41.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos parity", () => {
   it("sandbox-templates and playwright-demos both have non-empty bilingual README.md and README.vi.md (>= 200 chars)", () => {
     for (const relDir of [SANDBOX_ROOT_REL, PLAYWRIGHT_ROOT_REL]) {
       for (const readmeName of ["README.md", "README.vi.md"]) {
@@ -115,7 +115,7 @@ describe("Wave v0.40.0 Interactive Walkthroughs, Cloud Sandboxes & Playwright De
     }
   });
 
-  it("all sandbox-templates and playwright-demos manifests have zero third-party runtime deps and align to v0.40.0", () => {
+  it("all sandbox-templates and playwright-demos manifests have zero third-party runtime deps and align to v0.41.0", () => {
     const catalogPath = join(REPO_ROOT, SANDBOX_ROOT_REL, "catalog.json");
     assert.ok(existsSync(catalogPath), "Missing examples/sandbox-templates/catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));

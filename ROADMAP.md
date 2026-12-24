@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.40.0`)
+## Shipped Milestones (`v0.1.0` – `v0.41.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -456,6 +456,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **3 OpenTelemetry Starters & Bilingual SLO Guide Upgraded to 37 REST / 22 MCP** | [`#514`](https://github.com/DOS/Luat/issues/514) (PR `#520`) | **Shipped:** Upgraded TS, Python, and Go OTLP/HTTP JSON starters and `docs/{,vi/}observability.md` to full 37-REST / 22-MCP semantic conventions, `has_drift_alert` severity extraction, and PromQL/SLO denominators. |
 | **Reusable `actions/legal-watch-digest/` TTHC `procedure-codes` Legal-Basis Drift Audit Mode** | [`#515`](https://github.com/DOS/Luat/issues/515) (PR `#518`) | **Shipped:** Added `procedure-codes` input, strict DVCQG code/slug validation, `GET /procedures/{codeOrSlug}?as_of_date=...` drift auditing, and updated `workflows/github-actions/weekly-legal-watch-digest.yml` (`@v0.40.0`). |
 | **Full 37-REST / 22-MCP Parity Verification, Bilingual GitBook Sync & Atomic `0.40.0` Prep** | [`#516`](https://github.com/DOS/Luat/issues/516) | **Shipped:** Verified 100% 37-REST / 22-MCP parity across all Wave `v0.40.0` deliverables, updated bilingual docs & `actions/legal-watch-digest/README*.md`, synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.40.0`. |
+
+### `v0.41.0` (2026-12-24) — Dify/Flowise 37 REST / 22 MCP, IDE AI Rules, ChatGPT/Gemini, TTHC/HS Citation Audit & Google Docs Add-on Starter
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Dify & Flowise Workflows Upgraded to 37 REST / 22 MCP (HS/FTA & TTHC)** | [`#523`](https://github.com/DOS/Luat/issues/523) (PR `#531`) | **Shipped:** Upgraded `workflows/dify/` and `workflows/flowise/` with HS/FTA & DVCQG TTHC precheck routing, fail-closed `drift_alert` handling, and bilingual disclaimers. |
+| **IDE AI Coding Rule Packs Upgraded to 22 MCP Tools & HS/TTHC/VBHN Guardrails** | [`#524`](https://github.com/DOS/Luat/issues/524) (PR `#529`) | **Shipped:** Upgraded Cursor (`.mdc`), Windsurf, GitHub Copilot, and `CLAUDE.md` rule packs in `connectors/ai-rules/` to full 22-tool `MCP 2025-03-26` parity. |
+| **ChatGPT 14-Op Custom GPT & Gemini Function Calling / Vertex AI Connectors** | [`#525`](https://github.com/DOS/Luat/issues/525) (PR `#530`) | **Shipped:** Expanded `connectors/chatgpt/openapi-custom-gpt.json` to 14 operations (adding HS/FTA & TTHC), added `connectors/gemini/` Function Calling & Vertex AI schemas, and wired `tests/chatgpt-gemini-connectors.test.mjs` into CI. |
+| **Opt-In TTHC Procedure-Code & HS-Code Citation Audit Modes (`actions/audit-citations/` & `pre-commit`)** | [`#526`](https://github.com/DOS/Luat/issues/526) (PR `#533`) | **Shipped:** Added opt-in `audit-procedures` / `--audit-procedures` and `audit-hs-codes` / `--audit-hs-codes` modes with ReDoS-safe GFM parsing, fail-closed size caps, live REST verification, and bilingual disclaimers. |
+| **Google Docs Apps Script Add-on Starter (`examples/google-docs-addon/`)** | [`#527`](https://github.com/DOS/Luat/issues/527) (PR `#532`) | **Shipped:** Zero-dependency Google Workspace Apps Script V8 starter with least-privilege OAuth scopes, pinned `urlFetchWhitelist`, citation verification, VBHN detection, Corporate Legal Playbook redline checklists, HS/FTA & TTHC lookups, zero `innerHTML`, and bilingual disclaimers. |
+| **Wave `v0.41.0` CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.41.0` Prep** | [`#528`](https://github.com/DOS/Luat/issues/528) | **Shipped:** Wired Google Docs Add-on tests into `.github/workflows/ci.yml`, updated bilingual docs (`actions/audit-citations/README*.md`, `docs/{,vi/}pre-commit.md`, `examples/README.md`, `docs/{,vi/}ecosystem/*`), synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.41.0`. |
 
 ---
 

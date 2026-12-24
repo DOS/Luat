@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law-langgraph-mcp",
   "display_name": "DOS Legal Core (Luat.app) — LangGraph MCP Config",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "framework": "LangGraph",
   "package": "langchain-mcp-adapters",
   "client_class": "MultiServerMCPClient",

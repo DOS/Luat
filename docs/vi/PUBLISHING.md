@@ -107,16 +107,16 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
 Go module nằm trong thư mục con của monorepo cần tag SemVer có tiền tố đường dẫn `sdks/go/v<ver>` song song với tag gốc `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.40.0 -m "Release Go SDK v0.40.0"
-git push origin sdks/go/v0.40.0
+git tag -a sdks/go/v0.41.0 -m "Release Go SDK v0.41.0"
+git push origin sdks/go/v0.41.0
 ```
 
 Kích hoạt Go Module Proxy (`proxy.golang.org`) và `pkg.go.dev` lập chỉ mục ngay sau khi đẩy tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.40.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.41.0
 # Hoặc gọi trực tiếp qua HTTP (lưu ý quy tắc mã hóa chữ hoa của Go proxy: chữ hoa thành !<chữ thường>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.40.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.41.0.info"
 ```
 
 ---
@@ -240,7 +240,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Quy trình đẩy subtree-split an toàn (không nhúng token vào URL và không ghi đè tag đã tồn tại):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # ví dụ: v0.40.0
+TAG="${GITHUB_REF_NAME}" # ví dụ: v0.41.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Phương án A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY lưu vào tệp tạm quyền 0600)
@@ -305,10 +305,10 @@ fi
 3. **Gắn tag và đẩy lên origin:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.40.0 -m "Release v0.40.0"
-   git tag -a sdks/go/v0.40.0 -m "Release Go SDK v0.40.0"
-   git push origin v0.40.0
-   git push origin sdks/go/v0.40.0
+   git tag -a v0.41.0 -m "Release v0.41.0"
+   git tag -a sdks/go/v0.41.0 -m "Release Go SDK v0.41.0"
+   git push origin v0.41.0
+   git push origin sdks/go/v0.41.0
    ```
 4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release` và mọi job publish đã nối bật opt-in đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
 5. **Kích hoạt Official MCP Registry:** Sau khi `@dos.ai/law@<ver>` đã lên npm, chạy `mcp-registry-publish.yml` trên nhánh `main` với `dry_run=false`.

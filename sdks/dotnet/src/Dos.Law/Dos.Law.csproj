@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>Dos.Law</PackageId>
-    <Version>0.40.0</Version>
+    <Version>0.41.0</Version>
     <Authors>DOS</Authors>
     <Company>DOS</Company>
     <Description>Zero-dependency .NET 8+ SDK, Canonical ELI/AKN Legal URI parser, Streamable HTTP MCP 2025-03-26 client, and constant-time HMAC-SHA256 webhook verifier for the DOS Legal Core API (https://api.dos.ai/v1/law).</Description>

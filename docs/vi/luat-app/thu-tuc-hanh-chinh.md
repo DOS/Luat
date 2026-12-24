@@ -30,9 +30,9 @@ Tra cứu Thủ tục hành chính (TTHC) thuộc **nhóm đọc miễn phí (`A
 - **Công cụ MCP 2025-03-26 (`https://api.dos.ai/mcp/law`):**
   - `search_procedures` — Tìm kiếm TTHC trên 7.145 thủ tục DVCQG (miễn phí, chỉ đọc).
   - `get_procedure` — Lấy đầy đủ thành phần hồ sơ, lệ phí, trình tự, tệp đính kèm và cảnh báo độ trễ căn cứ pháp lý (miễn phí, chỉ đọc).
-- **7 SDK Chính thức (Zero-Dependency) & Đồng bộ 7/7 CLI `dos-law-check procedures`:** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java và Rust (`v0.40.0`), hỗ trợ đầy đủ `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
-- **Hệ sinh thái Starter, Office & Tự động hóa No-Code (`v0.40.0`):**
-  - **Microsoft Word Add-in Starter (`examples/word-addin/`):** Bảng công cụ pháp chế doanh nghiệp kiểm chứng trích dẫn hợp đồng, tra cứu rủi ro MST đối tác và tra cứu TTHC.
+- **7 SDK Chính thức (Zero-Dependency) & Đồng bộ 7/7 CLI `dos-law-check procedures`:** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java và Rust (`v0.41.0`), hỗ trợ đầy đủ `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
+- **Hệ sinh thái Starter, Office & Tự động hóa No-Code (`v0.41.0`):**
+  - **Microsoft Word Add-in & Google Docs Add-on Starters (`examples/word-addin/`, `examples/google-docs-addon/`):** Bảng công cụ pháp chế doanh nghiệp kiểm chứng trích dẫn hợp đồng, nhận diện VBHN, Playbook & checklist redline, tra cứu rủi ro MST/HS/FTA và tra cứu TTHC DVCQG.
   - **5 Chat Bot (`/thutuc` / `/luat thutuc`):** Zalo OA, Slack/Lark, Telegram, Discord và Microsoft Teams.
   - **3 Extension:** Chrome/Edge Browser Extension, VS Code Extension và Raycast Extension tự động nhận diện URL `https://dichvucong.gov.vn/` và tra cứu TTHC.
   - **Kịch bản 7, Bảng tính & 3 Bộ Workflow No-Code:** Kịch bản 7 trên Bruno/Postman/Insomnia (`07-admin-procedures-drift-audit`), hàm TTHC trên Google Sheets & Excel Office Scripts, cùng mẫu cảnh báo độ trễ TTHC cho n8n, Make.com và Zapier.

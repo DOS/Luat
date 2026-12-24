@@ -19,7 +19,7 @@ By default, both hooks target Markdown and plain-text legal files matching `\.(?
 
 ## Quick Setup (`.pre-commit-config.yaml`)
 
-> **Important (Pre-publish Note):** Remote `pre-commit` checkouts (`repo: https://github.com/DOS/Luat`) do not contain built `sdks/typescript/dist/cli.js` and fall back to `npx --package @dos.ai/law@0.8.0 dos-law-check`. Until `@dos.ai/law` is published to npm (`ENABLE_REGISTRY_PUBLISH`), use the **Local Repository Hook** (`repo: local`) below inside a built `DOS/Luat` checkout so the hook runs directly from `sdks/typescript/dist/cli.js`.
+> **Important (Pre-publish Note):** Remote `pre-commit` checkouts (`repo: https://github.com/DOS/Luat`) do not contain built `sdks/typescript/dist/cli.js` and fall back to `npx --package @dos.ai/law@0.41.0 dos-law-check`. Until `@dos.ai/law` is published to npm (`ENABLE_REGISTRY_PUBLISH`), use the **Local Repository Hook** (`repo: local`) below inside a built `DOS/Luat` checkout so the hook runs directly from `sdks/typescript/dist/cli.js`.
 
 ### 1. Standard Hook (Offline Syntax Check by Default, Live with `DOS_API_KEY`)
 
@@ -82,7 +82,7 @@ repos:
 You can pass extra options via `args:` in `.pre-commit-config.yaml` or run the script directly with Node 22+:
 
 ```bash
-node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
+node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--audit-procedures] [--audit-hs-codes] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
 ```
 
 | Flag | Description |
@@ -90,6 +90,8 @@ node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as
 | `--live` | Force live verification against `https://api.dos.ai/v1/law` (fails closed if `DOS_API_KEY` is unset). |
 | `--offline` | Force offline Canonical URI & citation extraction even if `DOS_API_KEY` is exported (cannot be combined with `--strict` or `--live`). |
 | `--strict` | Fail closed on missing `DOS_API_KEY` or any invalid, expired, repealed, replaced, unresolved, or unverified citation. |
+| `--audit-procedures` | Opt-in audit of DVCQG TTHC procedure codes (`1.00xxxx`) and `https://dichvucong.gov.vn/` URLs (offline syntax + live `GET /procedures/{codeOrSlug}` legal-basis drift check). |
+| `--audit-hs-codes` | Opt-in audit of Vietnam HS tariff codes (2/4/6/8-digit) referenced in Markdown/docs/playbooks (offline syntax + live `GET /hs-codes/{code}` verification). |
 | `--as-of <YYYY-MM-DD>` | Point-in-time legal evaluation date for live checks (default: today UTC+7). |
 | `--base-url <url>` | Override REST v1 base URL (restricted to `https://` or local loopback `127.0.0.1` / `localhost` without embedded credentials). |
 | `--api-key-env <var>` | Environment variable name holding the DOS API key (default: `DOS_API_KEY`). |
@@ -100,7 +102,7 @@ node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as
 ## Security & Runtime Guarantees
 
 - **Node 22+, zero external dependencies:** `scripts/precommit-audit-citations.mjs` uses only Node built-in modules (`node:child_process`, `node:fs`, `node:path`, `node:os`, `node:url`).
-- **Trusted CLI resolution:** Uses the local `sdks/typescript/dist/cli.js` strictly from the trusted hook repository checkout when built, or falls back in an isolated empty directory to pinned `npx --yes --package @dos.ai/law@0.8.0 dos-law-check` (never executing untrusted `dist/cli.js` or `.npmrc` from consumer repositories). Note: "offline" means zero calls to `api.dos.ai`; external `pre-commit` checkouts without a local `dist/` build require npm network access (or a populated npx cache) to fetch `@dos.ai/law@0.8.0` from npm once published (`ENABLE_REGISTRY_PUBLISH`).
+- **Trusted CLI resolution:** Uses the local `sdks/typescript/dist/cli.js` strictly from the trusted hook repository checkout when built, or falls back in an isolated empty directory to pinned `npx --yes --package @dos.ai/law@0.41.0 dos-law-check` (never executing untrusted `dist/cli.js` or `.npmrc` from consumer repositories). Note: "offline" means zero calls to `api.dos.ai`; external `pre-commit` checkouts without a local `dist/` build require npm network access (or a populated npx cache) to fetch `@dos.ai/law@0.41.0` from npm once published (`ENABLE_REGISTRY_PUBLISH`).
 - **No shell interpolation:** Invokes Node / `npx-cli.js` via `execFileSync` with `shell: false` and a temporary stdout file descriptor so special filenames (spaces, `&`, `(`, `)`) and >64 KiB JSON outputs never break or truncate.
 - **Repository-bounded path validation:** Rejects `..` path traversal segments, out-of-repo absolute paths, `-`, null bytes, and symlinks pointing outside the repository root.
 - **Secret redaction:** Passes `DOS_API_KEY` exclusively through child environment variables (never CLI flags) and redacts `dos_sk_...`, `whsec_...`, and `Bearer` tokens from logs and JSON errors.

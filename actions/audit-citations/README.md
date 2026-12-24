@@ -11,6 +11,7 @@ Reusable composite GitHub Action wrapping [`@dos.ai/law`](../../sdks/typescript/
 - **Live Effectiveness Verification (`api-key` provided):** Calls `https://api.dos.ai/v1/law` (`POST /citations/verify` & `POST /effectiveness`) to verify whether each cited law, decree, circular, or article is `VALID`, `AMENDED`, `EXPIRED`, `NOT_YET_EFFECTIVE`, `REPEALED`, `REPLACED`, or `UNRESOLVED` as of `as-of-date`.
 - **Offline Syntax & Canonical URI Mode (`api-key` omitted, `require-live: false`):** Extracts Vietnamese document citations and validates Canonical ELI/AKN URI syntax (`vn/...`, flagging malformed URIs as `INVALID_URI`) locally with zero calls to DOS APIs — safe for public PRs from forks without exposing secrets.
 - **Strict Fail-Closed Live Mode (`require-live: true`):** Fails immediately if `api-key` is missing instead of falling back to offline extraction.
+- **Opt-In TTHC & HS-Code Modes (`audit-procedures: true`, `audit-hs-codes: true`):** Optionally scans Markdown/docs/playbooks for DVCQG Administrative Procedure codes (e.g., `1.00xxxx`) & `https://dichvucong.gov.vn/` URLs (`GET /procedures/{codeOrSlug}`) and 2/4/6/8-digit Vietnam HS tariff codes (`GET /hs-codes/{code}`), with linear-time ReDoS-safe GFM table parsing, fail-closed size caps, and bilingual non-professional-advice disclaimers.
 
 ---
 
@@ -40,17 +41,19 @@ jobs:
 
       - name: Audit Vietnamese Legal Citations
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@main
+        uses: DOS/Luat/actions/audit-citations@v0.41.0 # Pin to a release tag or commit SHA in production
         with:
           paths: |
             docs/**/*.md
             contracts/*.md
-          as-of-date: "2026-12-16"
+          as-of-date: "2026-12-24"
           api-key: ${{ secrets.DOS_API_KEY }}
           base-url: "https://api.dos.ai/v1/law"
           fail-on-error: "true"
           summary: "true"
           require-live: "true"
+          audit-procedures: "true"
+          audit-hs-codes: "true"
 
       - name: Print Audit Counts
         if: always()
@@ -64,7 +67,7 @@ jobs:
 
 ```yaml
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@main
+      - uses: DOS/Luat/actions/audit-citations@v0.41.0 # Pin to a release tag or commit SHA in production
         with:
           paths: "README.md docs/*.md"
 ```
@@ -82,6 +85,8 @@ jobs:
 | `fail-on-error` | No | `"true"` | Exit with code `1` and emit `::error` annotations when invalid, expired, repealed, replaced, unresolved, or malformed-URI citations are found (`"false"` downgrades to `::warning` and exits `0`). |
 | `summary` | No | `"true"` | Append a Markdown citation summary table to `$GITHUB_STEP_SUMMARY`. |
 | `require-live` | No | `"false"` | Fail closed if `api-key` is omitted instead of falling back to offline mode. |
+| `audit-procedures` | No | `"false"` | Opt-in audit of DVCQG TTHC administrative procedure codes (e.g. `1.00xxxx`) and `https://dichvucong.gov.vn/` source URLs. |
+| `audit-hs-codes` | No | `"false"` | Opt-in audit of Vietnam HS tariff codes (2/4/6/8-digit) referenced in Markdown/docs/playbooks. |
 
 ---
 
