@@ -1,0 +1,16 @@
+{
+  "name": "dos-law-mcp-proxy-docker",
+  "version": "0.42.0",
+  "private": true,
+  "description": "Hardened, zero-dependency self-hosted Enterprise MCP Gateway starter (Docker, Docker Compose, Kubernetes Deployment/Service/NetworkPolicy) forwarding Streamable HTTP MCP 2025-03-26 traffic to https://api.dos.ai/mcp/law (22 MCP tools) with centralized DOS_API_KEY management and OTel export hooks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/gateway.mjs",
+    "healthcheck": "node src/healthcheck.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

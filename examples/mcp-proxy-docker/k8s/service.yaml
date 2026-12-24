@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dos-law-mcp-gateway
+  namespace: dos-law-gateway
+  labels:
+    app.kubernetes.io/name: dos-law-mcp-gateway
+    app.kubernetes.io/component: mcp-gateway
+    app.kubernetes.io/part-of: dos-law-enterprise-mcp-gateway
+spec:
+  # Internal ClusterIP only — never expose the gateway directly on a public LoadBalancer/NodePort
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dos-law-mcp-gateway
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: http
