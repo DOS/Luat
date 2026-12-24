@@ -243,6 +243,16 @@ describe("Issue #592 — Google Sheets HS/FTA & DVCQG TTHC full parity (Code.gs 
     );
     assert.equal(cachePuts[cachePuts.length - 1].ttlSeconds, CACHE_TTL_SECONDS);
 
+    // 1b. Absent requested regime (RCEP not in rates[]) must NOT borrow EVFTA's 0%, C/O, or savings
+    const rcepRows = sandbox.DOS_LAW_HS_TARIFF("0901.21.10", "RCEP", "2026-01-01");
+    assert.ok(Array.isArray(rcepRows));
+    const rcepCmpRow = rcepRows.find((r) => r[0] === "So sánh MFN vs RCEP");
+    assert.ok(rcepCmpRow);
+    assert.ok(rcepCmpRow[1].includes("RCEP (N/A)"));
+    assert.equal(rcepCmpRow[1].includes("EUR.1"), false, "Absent regime must not leak EVFTA C/O");
+    assert.equal(rcepCmpRow[1].includes("Tiết kiệm"), false, "Absent regime must not claim savings");
+    assert.equal(rcepCmpRow[2], "");
+
     // Cache hit on identical second call -> zero extra HTTP requests
     const callsAfterFirst = fetchCalls.length;
     const cachedEvfta = sandbox.DOS_LAW_HS_TARIFF("0901.21.10", "EVFTA");
@@ -252,7 +262,13 @@ describe("Issue #592 — Google Sheets HS/FTA & DVCQG TTHC full parity (Code.gs 
     );
     assert.equal(fetchCalls.length, callsAfterFirst, "Healthy 2xx response must be served from 10-minute cache");
 
-    // 2. Concise 2-arg DOS_LAW_HS_SEARCH(query, limit) works alongside 5-arg legacy form
+    // 2. Concise 2-arg DOS_LAW_HS_SEARCH(query, limit) accepts 1..50 and rejects numeric chapters like 84
+    const callsBeforeBadChapter = fetchCalls.length;
+    const numericChapterErr = sandbox.DOS_LAW_HS_SEARCH("máy", 84);
+    assert.equal(typeof numericChapterErr, "string");
+    assert.ok(numericChapterErr.includes('"84"'));
+    assert.equal(fetchCalls.length, callsBeforeBadChapter, "Numeric chapter 84 must fail closed pre-HTTP");
+
     const conciseSearch = sandbox.DOS_LAW_HS_SEARCH("cà phê", 5);
     assert.ok(Array.isArray(conciseSearch));
     assert.equal(conciseSearch.length, 2);
@@ -352,6 +368,124 @@ describe("Issue #592 — Google Sheets HS/FTA & DVCQG TTHC full parity (Code.gs 
     assert.equal(errOut.includes("whsec_leak_999999"), false, "Must redact whsec_ tokens");
     assert.ok(errOut.includes("[REDACTED]"));
     assert.equal(errHarness.cacheStore.size, 0, "HTTP 500 error response must NOT be cached");
+
+    // D. Two-call formulas (LUAT_HIEU_LUC & LUAT_XAC_MINH): if step 1 is degraded and step 2 is healthy,
+    //    the combined output must include degraded warning and MUST NOT be cached.
+    const twoCallHarness = createGoogleSheetsHarness({
+      fetchImpl: (url) => {
+        if (url.includes("/citations/verify")) {
+          return {
+            getResponseCode: () => 200,
+            getAllHeaders: () => ({ "Cache-Control": "no-store" }),
+            getContentText: () =>
+              JSON.stringify({
+                verdict: "supported",
+                citation_exists: true,
+                effective_on_date: true,
+                evidence_pack: {
+                  evidence: [
+                    {
+                      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                      doc_number: "123/2020/NĐ-CP",
+                      official_url: "https://vanban.chinhphu.vn/?docid=1",
+                    },
+                  ],
+                },
+              }),
+          };
+        }
+        if (url.includes("/article")) {
+          return {
+            getResponseCode: () => 200,
+            getAllHeaders: () => ({}),
+            getContentText: () =>
+              JSON.stringify({
+                degraded: true,
+                evidence_pack: {
+                  evidence: [
+                    {
+                      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                      doc_number: "123/2020/NĐ-CP",
+                      excerpt: "Điều 10",
+                    },
+                  ],
+                },
+              }),
+          };
+        }
+        return {
+          getResponseCode: () => 200,
+          getAllHeaders: () => ({}),
+          getContentText: () =>
+            JSON.stringify({
+              uri: "vn/nd/2020/123-nd-cp/art-10",
+              as_of_date: "2026-07-01",
+              effectiveness_status: "effective",
+              valid_range: ["2020-10-19", null],
+              modifying_edges: [],
+              warnings: [],
+            }),
+        };
+      },
+    });
+    const effOut = twoCallHarness.sandbox.LUAT_HIEU_LUC("Điều 10 Nghị định 123/2020/NĐ-CP", "2026-07-01");
+    assert.ok(effOut.includes("degraded"));
+    assert.equal(twoCallHarness.cacheStore.size, 0, "LUAT_HIEU_LUC must not cache when pre-verify was degraded");
+
+    const xacMinhHarness = createGoogleSheetsHarness({
+      fetchImpl: (url) => {
+        if (url.includes("/article")) {
+          return {
+            getResponseCode: () => 200,
+            getAllHeaders: () => ({ "Cache-Control": "no-store" }),
+            getContentText: () =>
+              JSON.stringify({
+                evidence_pack: {
+                  evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10", doc_number: "123/2020/NĐ-CP", excerpt: "Điều 10" }],
+                },
+              }),
+          };
+        }
+        return {
+          getResponseCode: () => 200,
+          getAllHeaders: () => ({}),
+          getContentText: () =>
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              evidence_pack: { evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10" }] },
+            }),
+        };
+      },
+    });
+    const verifyOut = xacMinhHarness.sandbox.LUAT_XAC_MINH("vn/nd/2020/123-nd-cp/art-10", "2026-07-01");
+    assert.ok(verifyOut.includes("degraded"));
+    assert.equal(xacMinhHarness.cacheStore.size, 0, "LUAT_XAC_MINH must not cache when /article was degraded");
+  });
+
+  it("does not compute MFN savings for non-FTA regimes (VAT, EXPORT, SCT, NORMAL) in Google Sheets Code.gs", () => {
+    const nonFtaFixture = {
+      ...EXCEL_HS_FIXTURES["09012110"],
+      rates: [
+        ...EXCEL_HS_FIXTURES["09012110"].rates,
+        { regime: "VAT", rate_pct: 8, rate_text: "8%", co_form: null, source_doc_uri: "vn/luat/2024/48-2024-qh15", valid_range: ["2025-07-01", null] },
+        { regime: "EXPORT", rate_pct: 0, rate_text: "0%", co_form: null, source_doc_uri: "vn/nd/2023/26-2023-nd-cp", valid_range: ["2023-07-15", null] },
+      ],
+    };
+    const { sandbox } = createGoogleSheetsHarness({
+      fetchImpl: () => ({
+        getResponseCode: () => 200,
+        getAllHeaders: () => ({}),
+        getContentText: () => JSON.stringify(nonFtaFixture),
+      }),
+    });
+    for (const nonFta of ["VAT", "EXPORT"]) {
+      const rows = sandbox.DOS_LAW_HS_TARIFF("09012110", nonFta, "2026-01-01");
+      const cmpRow = rows.find((r) => r[0] === `So sánh MFN vs ${nonFta}`);
+      assert.ok(cmpRow);
+      assert.equal(cmpRow[1].includes("Tiết kiệm"), false, `${nonFta} must not show MFN savings`);
+    }
   });
 
   it("enforces strict https://api.dos.ai/v1/law and https://dichvucong.gov.vn/ URL sanitization and preserves legacy formulas", () => {
@@ -434,6 +568,22 @@ describe("Issue #592 — Excel Office Scripts HS/FTA regime & DVCQG TTHC drift p
     assert.equal(atigaSummary.selectedRatePct, 5);
     assert.equal(atigaSummary.selectedCoForm, "Form D");
     assert.equal(atigaSummary.mfnVsFtaDeltaPct, 25);
+
+    // Non-FTA regimes (VAT, EXPORT, SCT, NORMAL) must NOT claim MFN savings
+    const fixtureWithVatExport = {
+      ...hsFixture,
+      rates: [
+        ...hsFixture.rates,
+        { regime: "VAT", rate_pct: 8, rate_text: "8%", co_form: null },
+        { regime: "EXPORT", rate_pct: 0, rate_text: "0%", co_form: null },
+      ],
+    };
+    for (const nonFta of ["VAT", "EXPORT"]) {
+      const nonFtaSummary = summarizeHsTariffRegime(fixtureWithVatExport, nonFta);
+      assert.equal(nonFtaSummary.selectedRegime, nonFta);
+      assert.equal(nonFtaSummary.mfnVsFtaDeltaPct, null, `${nonFta} must not compute MFN savings delta`);
+      assert.equal(nonFtaSummary.comparison.includes("tiết kiệm"), false);
+    }
 
     // #545 TTHC drift audit on official codes 1.001193, 1.004602, 2.002043
     const birthAudit = auditProcedureLegalBasisDrift(EXCEL_TTHC_FIXTURES["1.001193"]);
@@ -541,50 +691,81 @@ describe("Issue #592 — Excel Office Scripts HS/FTA regime & DVCQG TTHC drift p
     }
   });
 
-  it("supports HS/FTA & TTHC payloads in write_pre_fetched across both core and zero-URL .osts sandbox", async () => {
+  it("supports schema-conformant HS/FTA & TTHC payloads (with headers & requestedRegime/table regime) in write_pre_fetched across core and zero-URL .osts", async () => {
+    // Strict OpenAPI HsCodeDetail has NO top-level `regime` field; regime comes from wrapper `requestedRegime` or table column `Biểu thuế`.
+    const schemaConformantHsDetail = { ...EXCEL_HS_FIXTURES["09012110"] };
+    assert.equal("regime" in schemaConformantHsDetail, false);
+
     const preFetchedPayload = [
-      { ...EXCEL_HS_FIXTURES["09012110"], regime: "ATIGA" },
       {
-        hs_code: "09012110",
-        regime: "EVFTA",
-        co_form: "EUR.1 / REX",
-        as_of: "2026-01-01",
-        total_tax_vnd: 25500000,
-        landed_cost_vnd: 280500000,
-        source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+        statusCode: 200,
+        headers: { "Cache-Control": "no-store, private" },
+        body: schemaConformantHsDetail,
+        requestedRegime: "ATIGA",
       },
-      EXCEL_TTHC_FIXTURES["2.002043"],
+      {
+        statusCode: 200,
+        headers: {},
+        body: {
+          hs_code: "09012110",
+          regime: "EVFTA",
+          co_form: "EUR.1 / REX",
+          as_of: "2026-01-01",
+          total_tax_vnd: 25500000,
+          landed_cost_vnd: 280500000,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+        },
+      },
+      {
+        statusCode: 200,
+        headers: { "cache-control": "no-store" },
+        body: EXCEL_TTHC_FIXTURES["2.002043"],
+      },
       {
         ...EXCEL_TTHC_FIXTURES["1.001193"],
         source_url: "https://evil.example.com/spoofed-dvcqg",
       },
     ];
 
-    // 1. Core formatPreFetchedBatchRows
+    // 1. Core formatPreFetchedBatchRows respects requestedRegime + Cache-Control: no-store headers
     const coreRows = formatPreFetchedBatchRows(preFetchedPayload, 4);
     assert.equal(coreRows.length, 4);
     assert.ok(coreRows[0].statusVi.includes("ATIGA: 5%"));
     assert.ok(coreRows[0].statusVi.includes("Form D"));
+    assert.ok(coreRows[0].notes.includes(DEGRADED_RESPONSE_WARNING));
     assert.ok(coreRows[1].statusVi.includes("EVFTA"));
     assert.ok(coreRows[1].notes.includes("280500000"));
     assert.ok(coreRows[2].statusVi.includes("CẢNH BÁO BIẾN ĐỘNG"));
     assert.ok(coreRows[2].notes.includes("168/2025/NĐ-CP"));
+    assert.ok(coreRows[2].notes.includes(DEGRADED_RESPONSE_WARNING));
     assert.equal(
       coreRows[2].officialUrl,
       "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
     );
     assert.equal(coreRows[3].officialUrl, "", "Spoofed non-DVCQG URL must be stripped");
 
-    // 2. .osts write_pre_fetched in zero-URL sandbox with zero fetch() calls
+    // 2. .osts write_pre_fetched in zero-URL sandbox reads table `Biểu thuế` column AND wrapper headers with zero fetch() calls
     let fetchCalled = false;
     const ostsSandbox = createExcelOstsSandbox(async () => {
       fetchCalled = true;
       throw new Error("write_pre_fetched must never call fetch()");
     });
     const wb = makeMockExcelWorkbook(
-      ["Mã tra cứu"],
-      [["09012110"], ["09012110"], ["2.002043"], ["1.001193"]]
+      ["Mã tra cứu", "Biểu thuế"],
+      [
+        ["09012110", "ATIGA"],
+        ["09012110", "EVFTA"],
+        ["2.002043", ""],
+        ["1.001193", ""],
+      ]
     );
+    // Row 0 intentionally omits requestedRegime so .osts must fall back to the table's "Biểu thuế" column ("ATIGA")
+    const ostsPreFetched = [
+      { statusCode: 200, headers: { "Cache-Control": "no-store" }, body: schemaConformantHsDetail },
+      preFetchedPayload[1],
+      preFetchedPayload[2],
+      preFetchedPayload[3],
+    ];
     const ostsRes = await ostsSandbox.main(
       wb.workbook,
       "",
@@ -595,16 +776,18 @@ describe("Issue #592 — Excel Office Scripts HS/FTA regime & DVCQG TTHC drift p
       3,
       "",
       "TableAudit",
-      JSON.stringify(preFetchedPayload)
+      JSON.stringify(ostsPreFetched)
     );
     assert.equal(fetchCalled, false);
     assert.equal(ostsRes.ok, true);
     assert.equal(ostsRes.processedRows, 4);
-    assert.ok(wb.grid[1][2].includes("ATIGA: 5%"));
-    assert.ok(wb.grid[2][2].includes("EVFTA"));
-    assert.ok(wb.grid[3][2].includes("CẢNH BÁO BIẾN ĐỘNG"));
-    assert.ok(wb.grid[3][5].includes("168/2025/NĐ-CP"));
-    assert.equal(wb.grid[4][4], "");
+    assert.ok(wb.grid[1][3].includes("ATIGA: 5%"));
+    assert.ok(wb.grid[1][6].includes("degraded"));
+    assert.ok(wb.grid[2][3].includes("EVFTA"));
+    assert.ok(wb.grid[3][3].includes("CẢNH BÁO BIẾN ĐỘNG"));
+    assert.ok(wb.grid[3][6].includes("168/2025/NĐ-CP"));
+    assert.ok(wb.grid[3][6].includes("degraded"));
+    assert.equal(wb.grid[4][5], "");
   });
 
   it("executes .osts hs_detail and procedure_detail directly with MFN vs FTA + #545 drift + degraded warning", async () => {
@@ -666,6 +849,32 @@ describe("Issue #592 — Excel Office Scripts HS/FTA regime & DVCQG TTHC drift p
     assert.equal(flow.security.officeScriptAction, "write_pre_fetched");
     assert.ok(flow.disclaimer.en.includes(NON_ADVICE_DISCLAIMER));
     assert.ok(flow.disclaimer.vi.includes(EXCEL_DISCLAIMER_VI));
+
+    // Verify Power Automate expressions are valid (no SQL nullif(), no null exchange_rate_vnd, empty-string date fallback, runAfter on Append)
+    assert.equal(/\bnullif\s*\(/i.test(flowRaw), false, "Power Automate has no nullif() function");
+    assert.equal(
+      /"exchange_rate_vnd"\s*:\s*[^"]*null\b/i.test(flowRaw),
+      false,
+      "Must omit exchange_rate_vnd instead of sending null"
+    );
+    const loopStep = flow.steps.find((s) => s.id === "For_Each_Row_Call_DOS_Law_API");
+    assert.ok(loopStep && Array.isArray(loopStep.actions));
+    const dateAction = loopStep.actions.find((a) => a.id === "Resolve_Default_Vietnam_Date");
+    assert.ok(dateAction && dateAction.inputs.includes("if(empty(trim(coalesce("));
+    const appendAction = loopStep.actions.find((a) => a.id === "Append_Row_Result");
+    assert.ok(appendAction && appendAction.runAfter);
+    for (const httpId of [
+      "HTTP_Get_HS_Tariff_Detail",
+      "HTTP_Calculate_HS_Landed_Cost",
+      "HTTP_Get_DVCQG_Procedure_Drift",
+    ]) {
+      assert.deepEqual(appendAction.runAfter[httpId], [
+        "Succeeded",
+        "Failed",
+        "Skipped",
+        "TimedOut",
+      ]);
+    }
 
     // Check all files under both starters for hygiene, #545 parity, and zero obsolete codes
     const allStarterFiles = [

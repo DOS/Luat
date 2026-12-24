@@ -77,6 +77,24 @@ const HS_TARIFF_REGIMES = [
 ];
 
 const HS_TARIFF_CURRENCIES = ['VND', 'USD'];
+const HS_PREFERENTIAL_FTA_REGIMES = [
+  'ATIGA',
+  'ACFTA',
+  'AJCEP',
+  'VJEPA',
+  'AKFTA',
+  'AANZFTA',
+  'AIFTA',
+  'VKFTA',
+  'VCFTA',
+  'VN_EAEU',
+  'CPTPP',
+  'EVFTA',
+  'UKVFTA',
+  'RCEP',
+  'AHKFTA',
+  'VIFTA',
+];
 
 const PROCEDURE_LEVELS = ['ministry', 'province', 'ward'];
 const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
@@ -234,6 +252,7 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
 
   let resolvedUri = target;
   let preVerifyNote = '';
+  let anyDegraded = false;
 
   if (!isCanonicalUri_(target)) {
     const parsed = parseCitationString_(target);
@@ -246,6 +265,9 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
     if (!verifyRes.ok) {
       return verifyRes.message;
     }
+    if (verifyRes.degraded) {
+      anyDegraded = true;
+    }
 
     const vData = verifyRes.data || {};
     const vEvidence =
@@ -253,7 +275,13 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
         ? vData.evidence_pack.evidence
         : [];
     if (vEvidence.length === 0 || !vEvidence[0].node_uri) {
-      const notFoundMsg = 'Không tìm thấy căn cứ/URI cho "' + target + '" tại ngày ' + dateStr + '.';
+      const notFoundMsg =
+        'Không tìm thấy căn cứ/URI cho "' +
+        target +
+        '" tại ngày ' +
+        dateStr +
+        '.' +
+        (anyDegraded ? ' | ' + DEGRADED_RESPONSE_WARNING : '');
       putCachedIfEligible_(cacheKey, notFoundMsg, verifyRes);
       return notFoundMsg;
     }
@@ -295,12 +323,13 @@ function LUAT_HIEU_LUC(uriOrCitation, asOfDate) {
   if (Array.isArray(eff.warnings) && eff.warnings.length > 0) {
     parts.push('Lưu ý: ' + eff.warnings.join(' | '));
   }
-  if (effRes.degraded) {
+  const combinedDegraded = anyDegraded || Boolean(effRes.degraded);
+  if (combinedDegraded) {
     parts.push(DEGRADED_RESPONSE_WARNING);
   }
 
   const formatted = parts.join(' | ');
-  putCachedIfEligible_(cacheKey, formatted, effRes);
+  putCachedIfEligible_(cacheKey, formatted, { ok: effRes.ok, degraded: combinedDegraded });
   return formatted;
 }
 
@@ -339,6 +368,7 @@ function LUAT_XAC_MINH(citation, asOfDate) {
   let citedDocNumber = '';
   let citedArticle = '';
   let claimText = cleanCitation;
+  let anyDegraded = false;
 
   if (isCanonicalUri_(cleanCitation)) {
     const articleRes = callDosLawApi_('GET', '/article', null, {
@@ -348,6 +378,9 @@ function LUAT_XAC_MINH(citation, asOfDate) {
     if (!articleRes.ok) {
       return articleRes.message;
     }
+    if (articleRes.degraded) {
+      anyDegraded = true;
+    }
     const artEv =
       articleRes.data &&
       articleRes.data.evidence_pack &&
@@ -355,7 +388,10 @@ function LUAT_XAC_MINH(citation, asOfDate) {
         ? articleRes.data.evidence_pack.evidence
         : [];
     if (artEv.length === 0 || !artEv[0].doc_number) {
-      const notFoundUri = 'Không tìm thấy căn cứ cho Canonical URI: ' + cleanCitation;
+      const notFoundUri =
+        'Không tìm thấy căn cứ cho Canonical URI: ' +
+        cleanCitation +
+        (anyDegraded ? ' | ' + DEGRADED_RESPONSE_WARNING : '');
       putCachedIfEligible_(cacheKey, notFoundUri, articleRes);
       return notFoundUri;
     }
@@ -417,12 +453,13 @@ function LUAT_XAC_MINH(citation, asOfDate) {
   if (warnings.length > 0) {
     parts.push('Lưu ý: ' + warnings.join(' | '));
   }
-  if (verifyRes.degraded) {
+  const combinedDegraded = anyDegraded || Boolean(verifyRes.degraded);
+  if (combinedDegraded) {
     parts.push(DEGRADED_RESPONSE_WARNING);
   }
 
   const formatted = parts.join(' | ');
-  putCachedIfEligible_(cacheKey, formatted, verifyRes);
+  putCachedIfEligible_(cacheKey, formatted, { ok: verifyRes.ok, degraded: combinedDegraded });
   return formatted;
 }
 
@@ -691,8 +728,16 @@ function DOS_LAW_HS_SEARCH(query, chapter, regime, asOfDate, limit) {
     asOfDate === undefined &&
     limit === undefined
   ) {
-    effectiveChapterArg = '';
-    effectiveLimitArg = chapter;
+    if (Number.isInteger(chapter) && chapter >= 1 && chapter <= 50) {
+      effectiveChapterArg = '';
+      effectiveLimitArg = chapter;
+    } else {
+      return escapeSpreadsheetFormula_(
+        'Lỗi tham số thứ 2 ("' +
+          String(chapter) +
+          '"): Dạng rút gọn DOS_LAW_HS_SEARCH(query, limit) chỉ chấp nhận số nguyên limit từ 1..50. Nếu muốn lọc theo chương HS 2 chữ số, vui lòng truyền chuỗi văn bản (vd: DOS_LAW_HS_SEARCH("máy", "84")).'
+      );
+    }
   }
   const cleanChapter = normalizeCellString_(effectiveChapterArg);
   const cleanRegime = normalizeCellString_(regime).toUpperCase();
@@ -926,30 +971,34 @@ function getHsTariffDetailRows_(hsCode, regime, asOfDate, defaultDateToToday) {
       })
     : null;
   const targetFtaRegime = cleanRegime || (detail.best_fta_regime ? String(detail.best_fta_regime) : '');
-  const targetFtaPct = selectedRateObj
-    ? typeof selectedRateObj.rate_pct === 'number' && Number.isFinite(selectedRateObj.rate_pct)
+  const targetFtaPct = cleanRegime
+    ? selectedRateObj && typeof selectedRateObj.rate_pct === 'number' && Number.isFinite(selectedRateObj.rate_pct)
       ? selectedRateObj.rate_pct
       : null
     : typeof detail.best_fta_rate_pct === 'number' && Number.isFinite(detail.best_fta_rate_pct)
     ? detail.best_fta_rate_pct
     : null;
-  const targetFtaRateText = selectedRateObj
-    ? selectedRateObj.rate_text || (targetFtaPct !== null ? String(targetFtaPct) + '%' : 'N/A')
+  const targetFtaRateText = cleanRegime
+    ? selectedRateObj
+      ? selectedRateObj.rate_text || (targetFtaPct !== null ? String(targetFtaPct) + '%' : 'N/A')
+      : 'N/A'
     : detail.best_fta_rate_text || (targetFtaPct !== null ? String(targetFtaPct) + '%' : 'N/A');
-  const targetCoForm = selectedRateObj
-    ? selectedRateObj.co_form
+  const targetCoForm = cleanRegime
+    ? selectedRateObj && selectedRateObj.co_form
       ? String(selectedRateObj.co_form)
       : ''
     : detail.best_fta_co_form
     ? String(detail.best_fta_co_form)
     : '';
+  const isPreferentialFta =
+    targetFtaRegime !== '' && HS_PREFERENTIAL_FTA_REGIMES.indexOf(targetFtaRegime) !== -1;
   const savingsNote =
-    mfnPct !== null && targetFtaPct !== null && targetFtaRegime && targetFtaRegime !== 'MFN'
+    mfnPct !== null && targetFtaPct !== null && isPreferentialFta
       ? mfnPct > targetFtaPct
         ? ' — Tiết kiệm ' + String(Number((mfnPct - targetFtaPct).toFixed(2))) + '%'
         : ' — Bằng/Cao hơn MFN'
       : '';
-  const bestFtaSummary = targetFtaRegime
+  const targetSummary = targetFtaRegime
     ? targetFtaRegime +
       ' (' +
       targetFtaRateText +
@@ -957,6 +1006,9 @@ function getHsTariffDetailRows_(hsCode, regime, asOfDate, defaultDateToToday) {
       ')' +
       savingsNote
     : 'Không có';
+  const comparisonCellValue = cleanRegime
+    ? 'MFN: ' + (mfnText || 'N/A') + ' | ' + targetSummary
+    : 'MFN: ' + (mfnText || 'N/A') + ' | Best FTA: ' + targetSummary;
 
   const rows = [
     ['Trường / Biểu thuế', 'Giá trị / Thuế suất', 'C/O Form / Hiệu lực', 'Nguồn pháp lý'],
@@ -976,7 +1028,7 @@ function getHsTariffDetailRows_(hsCode, regime, asOfDate, defaultDateToToday) {
     ],
     [
       cleanRegime ? 'So sánh MFN vs ' + cleanRegime : 'Thuế MFN / FTA tốt nhất',
-      escapeSpreadsheetFormula_('MFN: ' + (mfnText || 'N/A') + ' | Best FTA: ' + bestFtaSummary),
+      escapeSpreadsheetFormula_(comparisonCellValue),
       escapeSpreadsheetFormula_(targetCoForm ? 'C/O: ' + targetCoForm : ''),
       '',
     ],

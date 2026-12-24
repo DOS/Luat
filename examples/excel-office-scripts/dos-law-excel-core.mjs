@@ -51,6 +51,25 @@ export const HS_TARIFF_REGIMES = Object.freeze([
 
 export const HS_TARIFF_CURRENCIES = Object.freeze(["VND", "USD"]);
 
+export const HS_PREFERENTIAL_FTA_REGIMES = Object.freeze([
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+]);
+
 export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
 
 export const PROCEDURE_DRIFT_SEVERITY_VI = Object.freeze({
@@ -729,8 +748,20 @@ function readHeadersMap(responseHeaders) {
 }
 
 export function isDegradedOrNoStoreResponse(data, headersMap = {}) {
-  const cc = String(headersMap?.["cache-control"] ?? headersMap?.["Cache-Control"] ?? "").toLowerCase();
-  if (cc.includes("no-store")) {
+  let cc = "";
+  if (headersMap && typeof headersMap === "object") {
+    if (typeof headersMap.get === "function") {
+      cc = String(headersMap.get("cache-control") ?? headersMap.get("Cache-Control") ?? "");
+    } else {
+      for (const [k, v] of Object.entries(headersMap)) {
+        if (String(k).toLowerCase() === "cache-control") {
+          cc = String(v ?? "");
+          break;
+        }
+      }
+    }
+  }
+  if (cc.toLowerCase().includes("no-store")) {
     return true;
   }
   if (data && typeof data === "object") {
@@ -788,11 +819,10 @@ export function summarizeHsTariffRegime(detail, requestedRegime = "") {
   const selectedCoForm = String(
     selectedEntry?.co_form ?? (!cleanReq ? rec.best_fta_co_form ?? "" : "")
   );
+  const isPreferentialFta =
+    selectedRegime !== "" && HS_PREFERENTIAL_FTA_REGIMES.includes(selectedRegime);
   const mfnVsFtaDeltaPct =
-    mfnRatePct !== null &&
-    selectedRatePct !== null &&
-    selectedRegime &&
-    selectedRegime !== "MFN"
+    mfnRatePct !== null && selectedRatePct !== null && isPreferentialFta
       ? Number((mfnRatePct - selectedRatePct).toFixed(2))
       : null;
 
@@ -1805,7 +1835,15 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
       hasHttpStatus && item.body && typeof item.body === "object" && !Array.isArray(item.body)
         ? item.body
         : null;
+    const rawHeaders =
+      item.headers && typeof item.headers === "object" && !Array.isArray(item.headers)
+        ? item.headers
+        : null;
     const payload = wrappedBody || item;
+    const rowDegraded = isDegradedOrNoStoreResponse(payload, rawHeaders);
+    const requestedRegime = String(
+      item.requestedRegime ?? item.requested_regime ?? payload.requestedRegime ?? ""
+    ).trim();
 
     let formatted;
     if (hasHttpStatus && item.statusCode >= 400) {
@@ -1862,11 +1900,10 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
         officialUrl: "",
         notes:
           `Landed Cost: ${landed} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}` +
-          (payload.notes ? ` | ${String(payload.notes)}` : "") +
-          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+          (payload.notes ? ` | ${String(payload.notes)}` : ""),
       };
     } else if ("code" in payload && Array.isArray(payload.rates)) {
-      const hsSummary = summarizeHsTariffRegime(payload, String(payload.regime ?? ""));
+      const hsSummary = summarizeHsTariffRegime(payload, requestedRegime);
       formatted = {
         ok: true,
         canonicalUri: String(payload.source_doc_uri ?? payload.code ?? ""),
@@ -1875,8 +1912,7 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
         officialUrl: sanitizeOfficialGovDownloadUrl(String(payload.source_url ?? "")) || "",
         notes:
           `${String(payload.description_vi ?? "")} | ${payload.rates.length} biểu thuế` +
-          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : "") +
-          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : ""),
       };
     } else if ("procedure_code" in payload) {
       const driftAudit = auditProcedureLegalBasisDrift(payload);
@@ -1889,11 +1925,9 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
         statusVi,
         validRangeText: String(payload.as_of_date ?? ""),
         officialUrl: driftAudit.verifiedSourceUrl,
-        notes:
-          (driftAudit.hasDriftAlert
-            ? `${String(payload.name ?? "")} | Drift: ${driftAudit.driftDetails}`
-            : String(payload.name ?? "")) +
-          (payload.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+        notes: driftAudit.hasDriftAlert
+          ? `${String(payload.name ?? "")} | Drift: ${driftAudit.driftDetails}`
+          : String(payload.name ?? ""),
       };
     } else if ("effectiveness_status" in payload) {
       formatted = formatEffectivenessResponse(payload, {
@@ -1914,6 +1948,15 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
         validRangeText: String(payload.validRangeText ?? formatValidRange(payload.valid_range)),
         officialUrl: String(payload.officialUrl ?? payload.official_url ?? ""),
         notes: sanitizeSecrets(String(payload.notes ?? payload.message ?? "")),
+      };
+    }
+
+    if (formatted.ok && rowDegraded && !String(formatted.notes || "").includes(DEGRADED_RESPONSE_WARNING)) {
+      formatted = {
+        ...formatted,
+        notes: formatted.notes
+          ? `${formatted.notes} | ${DEGRADED_RESPONSE_WARNING}`
+          : DEGRADED_RESPONSE_WARNING,
       };
     }
 

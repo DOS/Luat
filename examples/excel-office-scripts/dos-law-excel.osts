@@ -70,6 +70,24 @@ const HS_TARIFF_REGIMES: string[] = [
 ];
 
 const HS_TARIFF_CURRENCIES: string[] = ["VND", "USD"];
+const HS_PREFERENTIAL_FTA_REGIMES: string[] = [
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+];
 
 const PROCEDURE_LEVELS: string[] = ["ministry", "province", "ward"];
 const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
@@ -898,6 +916,17 @@ function writePreFetchedTableResults(
   }
 
   const cols = resolveBatchColumns_(ctx);
+  const preFetchedNonOutputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (cols.outputColIndices.indexOf(i) === -1) {
+      preFetchedNonOutputPool.push(i);
+    }
+  }
+  const preFetchedRegimeCol = findColumnIndexFromPool_(ctx.headers, preFetchedNonOutputPool, [
+    "regime",
+    "bieu thue",
+    "fta",
+  ]);
   const colBuffers: string[][] = cols.outputColIndices.map(() => []);
   let processedRows = 0;
   let succeededRows = 0;
@@ -918,7 +947,16 @@ function writePreFetchedTableResults(
       hasHttpStatus && rawRec.body && typeof rawRec.body === "object" && !Array.isArray(rawRec.body)
         ? (rawRec.body as Record<string, unknown>)
         : null;
+    const rawHeaders =
+      rawRec.headers && typeof rawRec.headers === "object" && !Array.isArray(rawRec.headers)
+        ? (rawRec.headers as Record<string, unknown>)
+        : null;
     const item = wrappedBody || rawRec;
+    const rowDegraded = isDegradedOrNoStoreResponse_(item, rawHeaders);
+    const rowTableRegime =
+      preFetchedRegimeCol >= 0 ? String((ctx.rows[r] || [])[preFetchedRegimeCol] ?? "").trim() : "";
+    const requestedRegime =
+      String(rawRec.requestedRegime ?? rawRec.requested_regime ?? "").trim() || rowTableRegime;
 
     processedRows += 1;
     let formatted: LawRowResult;
@@ -982,12 +1020,11 @@ function writePreFetchedTableResults(
         officialUrl: "",
         notes:
           `Landed Cost: ${landed} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}` +
-          (item.notes ? ` | ${String(item.notes)}` : "") +
-          (item.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+          (item.notes ? ` | ${String(item.notes)}` : ""),
         summary: "",
       };
     } else if ("code" in item && Array.isArray(item.rates)) {
-      const hsSummary = summarizeHsTariffRegime_(item, String(item.regime ?? ""));
+      const hsSummary = summarizeHsTariffRegime_(item, requestedRegime);
       formatted = {
         ok: true,
         canonicalUri: String(item.source_doc_uri ?? item.code ?? ""),
@@ -996,8 +1033,7 @@ function writePreFetchedTableResults(
         officialUrl: sanitizeOfficialGovDownloadUrl_(String(item.source_url ?? "")) || "",
         notes:
           `${String(item.description_vi ?? "")} | ${(item.rates as unknown[]).length} biểu thuế` +
-          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : "") +
-          (item.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : ""),
         summary: "",
       };
     } else if ("procedure_code" in item) {
@@ -1011,11 +1047,9 @@ function writePreFetchedTableResults(
         statusVi,
         validRangeText: String(item.as_of_date ?? ""),
         officialUrl: driftAudit.verifiedSourceUrl,
-        notes:
-          (driftAudit.hasDriftAlert
-            ? `${String(item.name ?? "")} | Drift: ${driftAudit.driftDetails}`
-            : String(item.name ?? "")) +
-          (item.degraded === true ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
+        notes: driftAudit.hasDriftAlert
+          ? `${String(item.name ?? "")} | Drift: ${driftAudit.driftDetails}`
+          : String(item.name ?? ""),
         summary: "",
       };
     } else if ("effectiveness_status" in item) {
@@ -1040,6 +1074,15 @@ function writePreFetchedTableResults(
         officialUrl: String(item.officialUrl ?? item.official_url ?? ""),
         notes: String(item.notes ?? item.message ?? ""),
         summary: "",
+      };
+    }
+
+    if (formatted.ok && rowDegraded && formatted.notes.indexOf(DEGRADED_RESPONSE_WARNING) === -1) {
+      formatted = {
+        ...formatted,
+        notes: formatted.notes
+          ? `${formatted.notes} | ${DEGRADED_RESPONSE_WARNING}`
+          : DEGRADED_RESPONSE_WARNING,
       };
     }
 
@@ -3252,11 +3295,19 @@ function readResponseHeader_(headers: unknown, name: string): string {
   if (!headers || typeof headers !== "object") {
     return "";
   }
+  const target = name.toLowerCase();
   const hAny = headers as { get?: (k: string) => string | null | undefined };
   if (typeof hAny.get === "function") {
-    const direct = hAny.get(name) ?? hAny.get(name.toLowerCase());
+    const direct = hAny.get(name) ?? hAny.get(target);
     if (direct !== null && direct !== undefined) {
       return String(direct);
+    }
+  }
+  const rec = headers as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (key.toLowerCase() === target) {
+      const v = rec[key];
+      return v !== null && v !== undefined ? String(v) : "";
     }
   }
   return "";
@@ -3337,11 +3388,10 @@ function summarizeHsTariffRegime_(
   const selectedCoForm = String(
     selectedEntry?.co_form ?? (!cleanReq ? detail.best_fta_co_form ?? "" : "")
   );
+  const isPreferentialFta =
+    selectedRegime !== "" && HS_PREFERENTIAL_FTA_REGIMES.indexOf(selectedRegime) !== -1;
   const mfnVsFtaDeltaPct =
-    mfnRatePct !== null &&
-    selectedRatePct !== null &&
-    selectedRegime &&
-    selectedRegime !== "MFN"
+    mfnRatePct !== null && selectedRatePct !== null && isPreferentialFta
       ? Number((mfnRatePct - selectedRatePct).toFixed(2))
       : null;
   const targetSummary = selectedRegime

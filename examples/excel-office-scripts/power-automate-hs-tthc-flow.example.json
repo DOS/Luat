@@ -71,20 +71,28 @@
         {
           "id": "Resolve_Default_Vietnam_Date",
           "type": "Compose",
-          "inputs": "@coalesce(item()?['Ngày tra cứu'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))"
+          "description": "Use the row's non-empty Ngày tra cứu or default to today in SE Asia Standard Time (Asia/Ho_Chi_Minh).",
+          "inputs": "@if(empty(trim(coalesce(item()?['Ngày tra cứu'], ''))), convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'), trim(item()?['Ngày tra cứu']))"
+        },
+        {
+          "id": "Compose_HS_Detail_Queries",
+          "type": "Compose",
+          "description": "Build GET /hs-codes/{code} query parameters and omit optional regime when Biểu thuế is blank.",
+          "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), empty(trim(coalesce(item()?['Trị giá CIF'], ''))))",
+          "inputs": "@union(setProperty(json('{}'), 'as_of', outputs('Resolve_Default_Vietnam_Date')), if(empty(trim(coalesce(item()?['Biểu thuế'], ''))), json('{}'), setProperty(json('{}'), 'regime', toUpper(trim(item()?['Biểu thuế'])))))"
         },
         {
           "id": "HTTP_Get_HS_Tariff_Detail",
           "type": "Http",
           "secureInputs": true,
+          "runAfter": {
+            "Compose_HS_Detail_Queries": ["Succeeded"]
+          },
           "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), empty(trim(coalesce(item()?['Trị giá CIF'], ''))))",
           "inputs": {
             "method": "GET",
             "uri": "https://api.dos.ai/v1/law/hs-codes/@{encodeUriComponent(replace(replace(trim(item()?['Mã HS']), '.', ''), ' ', ''))}",
-            "queries": {
-              "regime": "@{trim(coalesce(item()?['Biểu thuế'], ''))}",
-              "as_of": "@{outputs('Resolve_Default_Vietnam_Date')}"
-            },
+            "queries": "@outputs('Compose_HS_Detail_Queries')",
             "headers": {
               "Authorization": "Bearer @{parameters('DOS_API_KEY')}",
               "Accept": "application/json"
@@ -92,9 +100,19 @@
           }
         },
         {
+          "id": "Compose_HS_Calculate_Payload",
+          "type": "Compose",
+          "description": "Build POST /hs-codes/calculate JSON body using valid Power Automate expressions, omitting exchange_rate_vnd when Tỷ giá is blank (never sending null).",
+          "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), not(empty(trim(coalesce(item()?['Trị giá CIF'], '')))))",
+          "inputs": "@union(setProperty(setProperty(setProperty(setProperty(setProperty(json('{}'), 'hs_code', replace(replace(trim(item()?['Mã HS']), '.', ''), ' ', '')), 'cif_value', float(trim(item()?['Trị giá CIF']))), 'currency', if(empty(trim(coalesce(item()?['Tiền tệ'], ''))), 'VND', toUpper(trim(item()?['Tiền tệ'])))), 'regime', if(empty(trim(coalesce(item()?['Biểu thuế'], ''))), 'MFN', toUpper(trim(item()?['Biểu thuế'])))), 'as_of', outputs('Resolve_Default_Vietnam_Date')), if(empty(trim(coalesce(item()?['Tỷ giá'], ''))), json('{}'), setProperty(json('{}'), 'exchange_rate_vnd', float(trim(item()?['Tỷ giá'])))))"
+        },
+        {
           "id": "HTTP_Calculate_HS_Landed_Cost",
           "type": "Http",
           "secureInputs": true,
+          "runAfter": {
+            "Compose_HS_Calculate_Payload": ["Succeeded"]
+          },
           "runWhen": "@and(not(empty(trim(coalesce(item()?['Mã HS'], '')))), not(empty(trim(coalesce(item()?['Trị giá CIF'], '')))))",
           "inputs": {
             "method": "POST",
@@ -104,21 +122,14 @@
               "Content-Type": "application/json",
               "Accept": "application/json"
             },
-            "body": {
-              "hs_code": "@{replace(replace(trim(item()?['Mã HS']), '.', ''), ' ', '')}",
-              "cif_value": "@float(item()?['Trị giá CIF'])",
-              "currency": "@{coalesce(nullif(trim(item()?['Tiền tệ']), ''), 'VND')}",
-              "exchange_rate_vnd": "@if(empty(trim(coalesce(item()?['Tỷ giá'], ''))), null, float(item()?['Tỷ giá']))",
-              "regime": "@{coalesce(nullif(trim(item()?['Biểu thuế']), ''), 'MFN')}",
-              "as_of": "@{outputs('Resolve_Default_Vietnam_Date')}"
-            }
+            "body": "@outputs('Compose_HS_Calculate_Payload')"
           }
         },
         {
           "id": "HTTP_Get_DVCQG_Procedure_Drift",
           "type": "Http",
           "secureInputs": true,
-          "runWhen": "@not(empty(trim(coalesce(item()?['Mã TTHC'], ''))))",
+          "runWhen": "@and(empty(trim(coalesce(item()?['Mã HS'], ''))), not(empty(trim(coalesce(item()?['Mã TTHC'], '')))))",
           "inputs": {
             "method": "GET",
             "uri": "https://api.dos.ai/v1/law/procedures/@{encodeUriComponent(trim(item()?['Mã TTHC']))}",
@@ -134,9 +145,15 @@
         {
           "id": "Append_Row_Result",
           "type": "AppendToArrayVariable",
+          "description": "Always runs after conditional/failed/skipped HTTP branches so the output array keeps exact 1:1 row alignment with the Excel table and preserves statusCode, headers (including Cache-Control: no-store), body, and requestedRegime.",
+          "runAfter": {
+            "HTTP_Get_HS_Tariff_Detail": ["Succeeded", "Failed", "Skipped", "TimedOut"],
+            "HTTP_Calculate_HS_Landed_Cost": ["Succeeded", "Failed", "Skipped", "TimedOut"],
+            "HTTP_Get_DVCQG_Procedure_Drift": ["Succeeded", "Failed", "Skipped", "TimedOut"]
+          },
           "inputs": {
             "name": "preFetchedResults",
-            "value": "@coalesce(outputs('HTTP_Calculate_HS_Landed_Cost'), outputs('HTTP_Get_HS_Tariff_Detail'), outputs('HTTP_Get_DVCQG_Procedure_Drift'), json('{}'))"
+            "value": "@if(not(empty(outputs('HTTP_Calculate_HS_Landed_Cost'))), setProperty(outputs('HTTP_Calculate_HS_Landed_Cost'), 'requestedRegime', if(empty(trim(coalesce(item()?['Biểu thuế'], ''))), 'MFN', toUpper(trim(item()?['Biểu thuế'])))), if(not(empty(outputs('HTTP_Get_HS_Tariff_Detail'))), setProperty(outputs('HTTP_Get_HS_Tariff_Detail'), 'requestedRegime', toUpper(trim(coalesce(item()?['Biểu thuế'], '')))), coalesce(outputs('HTTP_Get_DVCQG_Procedure_Drift'), json('{}'))))"
           }
         }
       ]
