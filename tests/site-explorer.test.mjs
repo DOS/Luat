@@ -1618,6 +1618,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Penalty shall not exceed 8%, and upon breach Vendor shall refund 100% of fees.",
         "Phạt vi phạm 8% giá trị nghĩa vụ đồng thời bồi thường 100% thiệt hại thực tế.",
         "The penalty is 5% plus 10% VAT.",
+        "Provider shall pay a penalty of 5% of monthly fees if uptime falls below 99.9%.",
         "Bên A thanh toán 50% giá trị hợp đồng khi ký, nếu chậm thanh toán sẽ bị phạt vi phạm theo Điều 9.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
@@ -1641,6 +1642,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Bên B phải nộp phạt 12% giá trị hợp đồng.",
         "Khoản phạt là 15% giá trị hợp đồng.",
         "Bên B phải trả 15% giá trị hợp đồng, như một khoản phạt.",
+        "Liquidated damages of 1% of the contract value per day of delay.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1658,6 +1660,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Customer shall be liable for all indirect and consequential damages.",
         "Customer shall be liable for all indirect or consequential damages.",
         "Customer shall be liable for all indirect, incidental and consequential damages.",
+        "Customer shall be liable for all indirect, incidental, and consequential damages.",
+        "Provider shall not be liable for any indirect damages, and Customer shall be liable for all indirect and consequential damages.",
         "Although Provider shall not be liable for indirect damages, Customer's liability shall be unlimited.",
         "Customer shall be liable without limitation for all indirect and consequential damages.",
         "Customer shall be liable for all indirect and consequential damages whether or not foreseeable.",
@@ -1691,6 +1695,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "In no event shall Provider be liable for lost profits and all indirect and consequential damages.",
         "Provider shall not, under any circumstances, be liable for all indirect and consequential damages.",
         "Provider shall not have unlimited liability.",
+        "Neither party shall have unlimited liability.",
+        "In no event shall Provider have unlimited liability.",
         "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });

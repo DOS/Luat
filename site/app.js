@@ -4084,17 +4084,19 @@
 
   const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|refund|reimburse|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|hoàn\s+trả|hoàn\s+lại)(?![\p{L}\p{N}])|(?:uptime|sla|availability)\s*(?:of|là|đạt)?\s*\d/iu;
   const BACKWARD_PENALTY_CONTINUATION_RE = /^\s*(?:as\s+a\s+penalty|as\s+penalties|as\s+liquidated\s+damages|như\s+một\s+khoản\s+phạt|làm\s+tiền\s+phạt)/iu;
-  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never)(?:(?!(?:^|[^\p{L}\p{N}])(?:shall|will|must|may)(?![\p{L}\p{N}]))[^;.!?]){0,60}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])(?:neither\s+party|in\s+no\s+event|under\s+no\s+circumstances?)[^;.!?]{0,50}be\s+liable|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
+  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never)(?:(?!(?:^|[^\p{L}\p{N}])(?:shall|will|must|may)(?![\p{L}\p{N}]))[^;.!?]){0,60}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])(?:neither\s+party|in\s+no\s+event|under\s+no\s+circumstances?)[^;.!?]{0,50}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
+  const SLA_THRESHOLD_PCT_RE = /(?:uptime|sla|availability)\s*(?:of|là|đạt|falls?\s+below|below|dưới)?\s*\d+(?:[.,]\d+)?\s*(?:%|percent|phần\s+trăm)/giu;
+  const PERIODIC_RATE_AFTER_RE = /^\s*(?:of\s+[^,;.!?]{0,30})?(?:per\s+(?:day|week|month)|mỗi\s+(?:ngày|tuần|tháng)|\/\s*(?:ngày|tuần|tháng))/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
-    const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
+    const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ").replace(SLA_THRESHOLD_PCT_RE, " ");
     const sentences = cleaned.split(/[;!?]+|\.(?!\d)/);
     const subSplitRe = /(?:,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|or|while|whereas|plus|in\s+addition\s+to|as\s+well\s+as|và|hoặc|còn|đồng\s+thời|cùng\s+với)(?![\p{L}\p{N}]))/u;
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
 
-    const recordMatches = (matches) => {
+    const recordMatches = (matches, subText) => {
       for (const m of matches) {
         out.hasContext = true;
         const val = Number(m[1].replace(",", "."));
@@ -4102,7 +4104,10 @@
         if (val > cfg.threshold) {
           out.hasAbove = true;
         } else {
-          out.hasAtOrBelow = true;
+          const tail = subText.slice((m.index || 0) + m[0].length);
+          if (!PERIODIC_RATE_AFTER_RE.test(tail)) {
+            out.hasAtOrBelow = true;
+          }
         }
       }
     };
@@ -4120,7 +4125,7 @@
         }
         const activeContext = subHasContext || carryContext;
         if (activeContext) {
-          recordMatches(subPctMatches);
+          recordMatches(subPctMatches, sub);
           if (
             subHasContext &&
             subPctMatches.length === 0 &&
@@ -4129,13 +4134,13 @@
             !prevSub.nonPenalty &&
             prevSub.matches.length > 0
           ) {
-            recordMatches(prevSub.matches);
+            recordMatches(prevSub.matches, prevSub.text);
           }
           if (subHasContext) {
             carryContext = true;
           }
         }
-        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || NON_PENALTY_RATE_RE.test(sub) };
+        prevSub = { text: sub, matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || NON_PENALTY_RATE_RE.test(sub) };
       }
     }
     return out;
@@ -4149,9 +4154,9 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
-    const protectedLower = lower.replace(/indirect(?:,\s*[a-z]+)*\s+(?:and\/or|and|or)\s+consequential/g, "indirect/consequential");
+    const protectedLower = lower.replace(/indirect(?:,\s*[a-z]+)*,?\s+(?:and\/or|and|or)\s+consequential/g, "indirect/consequential");
     const scopedClauses = protectedLower.split(
-      /(?:[;!?]+|\.(?!\d)|(?:^|[^\p{L}\p{N}])(?:while|whereas|but|còn|nhưng)(?![\p{L}\p{N}])|,(?=\s*[^;.!?]{0,40}(?:liability|trách\s+nhiệm))|(?:^|[^\p{L}\p{N}])(?:and|và)(?=\s+[^;.!?]{0,40}(?:liability|trách\s+nhiệm)))/u
+      /(?:[;!?]+|\.(?!\d)|(?:^|[^\p{L}\p{N}])(?:while|whereas|but|còn|nhưng)(?![\p{L}\p{N}])|,(?=\s*[^;.!?]{0,45}(?:liability|trách\s+nhiệm|(?:shall|will|must)\s+(?:not\s+)?be\s+liable))|(?:^|[^\p{L}\p{N}])(?:and|và)(?=\s+[^;.!?]{0,45}(?:liability|trách\s+nhiệm|(?:shall|will|must)\s+(?:not\s+)?be\s+liable)))/u
     );
     const findings = [];
 
