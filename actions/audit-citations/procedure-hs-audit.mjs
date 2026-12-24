@@ -519,7 +519,7 @@ export function findProcedureCitations(text) {
   };
 
   // 1. Linear single-pass URL scan; inspect ONLY URLs whose authority references dichvucong.gov.vn.
-  const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~“”‘’«»…–—]+/gi;
+  const urlTokenRe = /https?:\/\/[^\s"'`<>()[\]{},;!*|~\\“”‘’«»…–—]+/gi;
   let match;
   while ((match = urlTokenRe.exec(text)) !== null) {
     const start = match.index;
@@ -696,9 +696,9 @@ export function findProcedureCitations(text) {
   };
   // Bounded decoration runs `{0,4}` prevent quadratic backtracking on long runs of `*` / `` ` ``.
   const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"' ]{0,0}[*_`"']{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"' ]{0,0}[*_`"']{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const procContinuationRe =
-    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
+    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 
   while ((match = labeledProcRe.exec(text)) !== null) {
     const labelText = (match[1] ?? "").trim().toLowerCase();
@@ -925,8 +925,16 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = 
     ) {
       return true;
     }
-    // Skip Vietnamese legal doc numbers (e.g. "HS 26/2023/NĐ-CP").
-    if (LEGAL_DOC_NUMBER_RE.test(rawCandidate)) {
+    // Skip Vietnamese legal doc numbers (e.g. "HS 26/2023/NĐ-CP"), dates ("01/07/2026", "2026-07-01"),
+    // "24/7", percentages ("10%"), and bare 1-2 digit quantities ("mã HS 10 chiếc").
+    if (
+      LEGAL_DOC_NUMBER_RE.test(rawCandidate) ||
+      rawCandidate === "24/7" ||
+      /^\d{1,2}\/\d{1,2}\/(?:19|20)\d{2}$/.test(rawCandidate) ||
+      /^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(rawCandidate) ||
+      /^\d+(?:[.,]\d+)?%$/.test(rawCandidate) ||
+      (/^\d{1,2}$/.test(rawCandidate) && QUANTITY_UNIT_SUFFIX_RE.test(afterText))
+    ) {
       return true;
     }
   }
@@ -1022,9 +1030,9 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
-    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
+    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
@@ -1071,11 +1079,16 @@ export function findHsCodeCitations(text) {
       const unambiguous = UNAMBIGUOUS_HS_CODE_RE.test(nextRaw);
       const isBare1or2Digit = /^\d{1,2}$/.test(nextRaw);
       const allowedBareChapter = firstNormalizedLen === 2 && /^\d{2}$/.test(nextRaw);
+      const isBare3or4BeforeWord =
+        firstNormalizedLen >= 6 &&
+        /^\d{3,4}$/.test(nextRaw) &&
+        /^[^\S\r\n]+(?!(?:và|hoặc|and|or)(?![\p{L}\p{N}_]))[\p{L}%$]/u.test(nextAfter);
       if (
         !unambiguous &&
         (THOUSANDS_GROUPED_RE.test(nextRaw) ||
           QUANTITY_UNIT_SUFFIX_RE.test(nextAfter) ||
-          (isBare1or2Digit && !allowedBareChapter))
+          (isBare1or2Digit && !allowedBareChapter) ||
+          isBare3or4BeforeWord)
       ) {
         break;
       }
@@ -1099,7 +1112,7 @@ export function findHsCodeCitations(text) {
       .some((part) => hsHeaderPartRe.test(trimCellDecorationsLinear(part)));
   const separatorCellRe = /^:?-+:?$/;
   const cellLeadingCodeRe =
-    /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/;
+    /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/;
 
   for (let i = 0; i < lines.length - 1; i++) {
     const headerCells = splitMarkdownTableRow(lines[i]);
@@ -1143,12 +1156,17 @@ export function findHsCodeCitations(text) {
           // while always auditing unambiguous dotted/spaced HS codes and bare malformed codes ("/ 847").
           const isBare1or2Digit = /^\d{1,2}$/.test(cleaned);
           const allowedBareChapter = cellFirstNormalizedLen === 2 && /^\d{2}$/.test(cleaned);
+          const isBare3or4BeforeWord =
+            cellFirstNormalizedLen >= 6 &&
+            /^\d{3,4}$/.test(cleaned) &&
+            /^[^\S\r\n]+(?!(?:và|hoặc|and|or)(?![\p{L}\p{N}_]))[\p{L}%$]/u.test(afterToken);
           if (
             cellCodeCount > 0 &&
             !UNAMBIGUOUS_HS_CODE_RE.test(cleaned) &&
             (THOUSANDS_GROUPED_RE.test(cleaned) ||
               QUANTITY_UNIT_SUFFIX_RE.test(afterToken) ||
               (isBare1or2Digit && !allowedBareChapter) ||
+              isBare3or4BeforeWord ||
               !isCodeShapedHsToken(cleaned))
           ) {
             continue;

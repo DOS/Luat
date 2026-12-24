@@ -1181,6 +1181,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Các bước tra cứu mã HS:",
         "1. Truy cập cổng Hải quan.",
         "Hỗ trợ mã HS 8 số, mã HS 8-số, HS 8-digit, HS 2/4/6/8-digit, mã HS 6 hoặc 8 số, mã HS 6 và 8 số, HS 2, 4, 6, 8 số, HS codes 2, 4, 6, or 8 digits, mã HS 2, 4, 6, hoặc 8 số, và Mã HS 2/4/6/8 số theo danh mục HS 2022, HS 2017/2022, và biểu thuế HS 2026.",
+        "Tra cứu mã HS 24/7, cập nhật mã HS 01/07/2026, thuế mã HS 10%, số lượng mã HS 10 chiếc.",
       ].join("\n")
     );
     assert.deepEqual(noFalsePosHs, []);
@@ -1192,7 +1193,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Số lượng HS 8471 10 chiếc máy tính.",
         "Mã HS 8471.30.20 số lượng 500 chiếc.",
         "Mã HS: 8471.30.20, 10%, 500kg, 01/01/2026.",
-        "Mã HS: 8471.30.20, 2 container, 12 container.",
+        "Mã HS: 8471.30.20, 2 container, 12 container, 500 container, 1000 container.",
         '{"hs_codes": ["84713020", "85171300"]}',
       ].join("\n")
     );
