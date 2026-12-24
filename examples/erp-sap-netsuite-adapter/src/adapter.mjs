@@ -1852,6 +1852,7 @@ export async function runCompliancePipeline({
   apiKey = "",
   baseUrl = DEFAULT_API_BASE_URL,
   allowLoopbackHttp = false,
+  erpBaseCurrency = null,
   fetchImpl = globalThis.fetch,
   nowMs = Date.now(),
 } = {}) {
@@ -1884,6 +1885,7 @@ export async function runCompliancePipeline({
     apiKey,
     baseUrl,
     allowLoopbackHttp,
+    erpBaseCurrency,
     fetchImpl,
     offline,
   });

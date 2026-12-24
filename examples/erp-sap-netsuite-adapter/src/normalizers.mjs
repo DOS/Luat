@@ -38,6 +38,12 @@ function isPresent(v) {
   return true;
 }
 
+function isZeroAmount(v) {
+  if (v === 0) return true;
+  if (typeof v === "string") return /^0+(?:\.0+)?$/.test(v.trim());
+  return false;
+}
+
 /**
  * Return the first non-null, non-undefined, non-empty-string candidate
  * (preserving numeric `0`, booleans, and objects).
@@ -169,6 +175,7 @@ function buildCanonicalErpNormalization({
   rawExplicitVndAmount,
   rawForeignAmount,
   currencyRes,
+  missingCurrency = false,
   rawExchangeRate,
   requireExplicitVndAmount = false,
   rawSameDayTotalVnd,
@@ -201,10 +208,12 @@ function buildCanonicalErpNormalization({
     errors.push("MISSING_INVOICE_DATE");
   }
 
-  if (isInvoiceRecord && !currencyRes.valid) {
+  if (isInvoiceRecord && missingCurrency) {
+    errors.push("MISSING_CURRENCY");
+  } else if (isInvoiceRecord && !currencyRes.valid) {
     errors.push("INVALID_CURRENCY");
   }
-  const currency = currencyRes.valid ? currencyRes.value : null;
+  const currency = !missingCurrency && currencyRes.valid ? currencyRes.value : null;
 
   let resolvedAmountVnd;
   if (isPresent(rawExplicitVndAmount)) {
@@ -392,40 +401,55 @@ export function normalizeSapBusinessOnePayload(payload, options = {}) {
   );
   const localIsExplicitVnd = localCurrencyRes.valid && localCurrencyRes.value === "VND";
   const docIsVnd = docCurrencyRes.valid && docCurrencyRes.value === "VND";
+  const hasNonZeroDocTotal = isPresent(payload.DocTotal) && !isZeroAmount(payload.DocTotal);
+  const effectiveDocTotalFc =
+    isPresent(payload.DocTotalFc) && !(hasNonZeroDocTotal && isZeroAmount(payload.DocTotalFc))
+      ? payload.DocTotalFc
+      : undefined;
   const hasAnyDocTotalField =
     isPresent(payload.DocTotal) ||
-    isPresent(payload.DocTotalFc) ||
+    isPresent(effectiveDocTotalFc) ||
     isPresent(payload.DocTotalSys);
+  const missingCurrency =
+    !isPresent(explicitOverrideVnd) &&
+    hasAnyDocTotalField &&
+    rawDocCurrency === undefined &&
+    !localCurrencyExplicit;
 
   let rawExplicitVndAmount = explicitOverrideVnd;
   let rawForeignAmount;
   let rawExchangeRate;
   let requireExplicitVndAmount = false;
 
-  if (!isPresent(rawExplicitVndAmount) && hasAnyDocTotalField) {
+  if (!isPresent(rawExplicitVndAmount) && hasAnyDocTotalField && !missingCurrency) {
     if (localIsExplicitVnd) {
-      if (isPresent(payload.DocTotalFc) && rawDocCurrency !== undefined && !docIsVnd) {
+      if (isPresent(effectiveDocTotalFc) && rawDocCurrency !== undefined && !docIsVnd) {
         // Explicit VND-local company, foreign-currency document: DocTotalFc * DocRate = VND
-        rawForeignAmount = payload.DocTotalFc;
+        rawForeignAmount = effectiveDocTotalFc;
         rawExchangeRate = firstPresent(payload.exchange_rate_vnd, payload.DocRate);
-      } else if (isPresent(payload.DocTotal) && (docIsVnd || !isPresent(payload.DocTotalFc))) {
+      } else if (isPresent(payload.DocTotal) && (docIsVnd || !isPresent(effectiveDocTotalFc))) {
         // Explicit VND-local company: DocTotal is in VND local currency
         rawExplicitVndAmount = payload.DocTotal;
       } else {
         // Ambiguous DocTotalFc without DocCurrency or only DocTotalSys -> fail closed
         requireExplicitVndAmount = true;
       }
-    } else if (!localCurrencyExplicit && docIsVnd && isPresent(payload.DocTotal) && !isPresent(payload.DocTotalFc)) {
-      // Pure VND invoice with LocalCurrency omitted -> DocTotal is VND
+    } else if (
+      !localCurrencyExplicit &&
+      docIsVnd &&
+      isPresent(payload.DocTotal) &&
+      !isPresent(effectiveDocTotalFc)
+    ) {
+      // Pure VND invoice with LocalCurrency omitted (DocTotalFc absent or 0) -> DocTotal is VND
       rawExplicitVndAmount = payload.DocTotal;
     } else if (
-      isPresent(payload.DocTotalFc) &&
+      isPresent(effectiveDocTotalFc) &&
       rawDocCurrency !== undefined &&
       !docIsVnd &&
       isPresent(payload.exchange_rate_vnd)
     ) {
       // Non-VND or omitted LocalCurrency with explicit exchange_rate_vnd (never DocRate)
-      rawForeignAmount = payload.DocTotalFc;
+      rawForeignAmount = effectiveDocTotalFc;
       rawExchangeRate = payload.exchange_rate_vnd;
     } else {
       // Non-VND or omitted LocalCurrency on non-VND / ambiguous DocTotal* -> fail closed
@@ -448,6 +472,7 @@ export function normalizeSapBusinessOnePayload(payload, options = {}) {
     rawExplicitVndAmount,
     rawForeignAmount,
     currencyRes,
+    missingCurrency,
     rawExchangeRate,
     requireExplicitVndAmount,
     rawSameDayTotalVnd: firstPresent(payload.U_DOS_SameDayTotalVND, payload.same_day_total_vnd),
@@ -501,19 +526,28 @@ export function normalizeNetSuitePayload(payload, options = {}) {
     rawBaseCurrency !== undefined
       ? parseCurrencyCode(rawBaseCurrency, null)
       : { valid: true, value: null };
+  const rawDocCurrency = firstPresent(payload.currency);
   const docCurrencyRes = parseCurrencyCode(
-    firstPresent(payload.currency),
+    rawDocCurrency,
     baseCurrencyRes.valid && baseCurrencyRes.value ? baseCurrencyRes.value : "VND",
   );
   const currencyRes = !baseCurrencyRes.valid ? baseCurrencyRes : docCurrencyRes;
 
   const baseIsExplicitVnd = baseCurrencyRes.valid && baseCurrencyRes.value === "VND";
   const isVnd = docCurrencyRes.valid && docCurrencyRes.value === "VND";
-  const explicitVnd = firstPresent(
+  const explicitOverrideVnd = firstPresent(
     payload.invoice_amount_vnd,
     payload.totalVnd,
     payload.custbody_vn_total_vnd,
-    isVnd ? payload.total : undefined,
+  );
+  const missingCurrency =
+    !isPresent(explicitOverrideVnd) &&
+    isPresent(payload.total) &&
+    rawDocCurrency === undefined &&
+    rawBaseCurrency === undefined;
+  const explicitVnd = firstPresent(
+    explicitOverrideVnd,
+    !missingCurrency && isVnd ? payload.total : undefined,
   );
   const resolvedFxRate = baseIsExplicitVnd
     ? firstPresent(payload.exchange_rate_vnd, payload.exchangeRate)
@@ -532,8 +566,9 @@ export function normalizeNetSuitePayload(payload, options = {}) {
     rawInvNo: firstPresent(payload.custbody_vn_invoice_no, payload.tranId),
     rawInvSeries: firstPresent(payload.custbody_vn_invoice_series),
     rawExplicitVndAmount: explicitVnd,
-    rawForeignAmount: !isVnd ? payload.total : undefined,
+    rawForeignAmount: !missingCurrency && !isVnd ? payload.total : undefined,
     currencyRes,
+    missingCurrency,
     rawExchangeRate: resolvedFxRate,
     rawSameDayTotalVnd: firstPresent(
       payload.custbody_vn_same_day_total_vnd,
@@ -631,7 +666,16 @@ export function normalizeHsCalculateRequest(payload = {}, options = {}) {
   }
   const baseIsExplicitVnd = baseCurrencyRes.value === "VND";
 
+  const isErpNativeCif = !isPresent(payload.cif_value);
   const rawCurrency = firstPresent(payload.currency, payload.DocCurrency);
+  if (isErpNativeCif && rawCurrency === undefined && rawBaseCurrency === undefined) {
+    return {
+      valid: false,
+      code: "MISSING_CURRENCY",
+      message: "currency or base/local currency is required for ERP-native CIF values.",
+      body: null,
+    };
+  }
   const effectiveRawCurrency =
     rawCurrency !== undefined
       ? rawCurrency

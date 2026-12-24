@@ -34,6 +34,7 @@ Options:
   --serve              Start loopback-bound zero-dependency HTTP adapter & HMAC webhook server
   --audit-only         In --serve mode, emit verified Legal Watch ERP actions as JSONL audit lines
                        (for production ERP write-back, instantiate createSapNetSuiteHttpServer with onLegalWatchAction)
+  --base-currency <ccy> Explicit ERP local/base currency (e.g. VND or USD; default: ERP_BASE_CURRENCY)
   --host <addr>        HTTP server bind host (default: ERP_ADAPTER_HOST or 127.0.0.1)
   --port <num>         HTTP server bind port (default: ERP_ADAPTER_PORT or 8787)
   --json               Print full JSON report to stdout
@@ -42,6 +43,7 @@ Options:
 Environment variables:
   DOS_API_KEY                DOS.AI API key (required unless --offline)
   DOS_LAW_BASE_URL           Allowlisted DOS API URL (default: https://api.dos.ai/v1/law)
+  ERP_BASE_CURRENCY          Optional explicit ERP local/base currency (e.g. VND or USD)
   DOS_LEGAL_WEBHOOK_SECRET   HMAC-SHA256 secret for X-DOS-Legal-Signature (>= 16 chars)
   SAP_B1_WEBHOOK_SECRET      HMAC-SHA256 secret for X-SAP-Signature (>= 16 chars)
   NETSUITE_WEBHOOK_SECRET    HMAC-SHA256 secret for X-NetSuite-Signature (>= 16 chars)
@@ -68,6 +70,7 @@ export function parseCliArgs(argv) {
     dryRun: false,
     serve: false,
     auditOnly: false,
+    baseCurrency: null,
     host: null,
     port: null,
     json: false,
@@ -102,6 +105,13 @@ export function parseCliArgs(argv) {
         throw new Error("--as-of requires a YYYY-MM-DD date");
       }
       args.asOfDate = next;
+      i += 1;
+    } else if (token === "--base-currency") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        throw new Error("--base-currency requires a 3-letter currency code (e.g. VND or USD)");
+      }
+      args.baseCurrency = next;
       i += 1;
     } else if (token === "--host") {
       const next = argv[i + 1];
@@ -162,10 +172,12 @@ async function main() {
             }
           : null;
 
+      const erpBaseCurrency = args.baseCurrency || process.env.ERP_BASE_CURRENCY || null;
       const server = createSapNetSuiteHttpServer({
         apiKey,
         baseUrl: process.env.DOS_LAW_BASE_URL || DEFAULT_API_BASE_URL,
         offline: args.offline,
+        erpBaseCurrency,
         sapWebhookSecret,
         netsuiteWebhookSecret,
         dosLegalWebhookSecret,
@@ -192,6 +204,7 @@ async function main() {
       apiKey,
       baseUrl: process.env.DOS_LAW_BASE_URL || DEFAULT_API_BASE_URL,
       allowLoopbackHttp: false,
+      erpBaseCurrency: args.baseCurrency || process.env.ERP_BASE_CURRENCY || null,
     });
 
     if (args.json) {

@@ -605,6 +605,50 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(sapLocalVnd.valid, true);
     assert.equal(sapLocalVnd.invoiceCheckRequest.invoice_amount_vnd, 381_000_000);
 
+    // 2b. SAP Service Layer DocTotalFc: 0 with non-zero DocTotal MUST NOT discard DocTotal or trigger HOLD
+    const sapVndZeroFc = normalizeSapBusinessOnePayload({
+      ObjectType: "PurchaseInvoices",
+      FederalTaxID: "0100109106",
+      DocDate: "2026-07-01",
+      DocCurrency: "VND",
+      DocTotal: 485_000_000,
+      DocTotalFc: 0,
+    });
+    assert.equal(sapVndZeroFc.valid, true);
+    assert.equal(sapVndZeroFc.invoiceCheckRequest.invoice_amount_vnd, 485_000_000);
+
+    const sapUsdLocalVndZeroFc = normalizeSapBusinessOnePayload({
+      ObjectType: "PurchaseInvoices",
+      FederalTaxID: "0100109106",
+      DocDate: "2026-07-01",
+      LocalCurrency: "VND",
+      DocCurrency: "USD",
+      DocTotal: 381_000_000,
+      DocTotalFc: 0,
+      DocRate: 25400,
+    });
+    assert.equal(sapUsdLocalVndZeroFc.valid, true);
+    assert.equal(sapUsdLocalVndZeroFc.invoiceCheckRequest.invoice_amount_vnd, 381_000_000);
+
+    // 2c. ERP-native invoice amounts with NEITHER document nor base currency MUST fail closed with MISSING_CURRENCY
+    const sapMissingCurrency = normalizeSapBusinessOnePayload({
+      ObjectType: "PurchaseInvoices",
+      FederalTaxID: "0100109106",
+      DocDate: "2026-07-01",
+      DocTotal: 15000,
+    });
+    assert.equal(sapMissingCurrency.valid, false);
+    assert.ok(sapMissingCurrency.errors.includes("MISSING_CURRENCY"));
+
+    const nsMissingCurrency = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "2026-07-01",
+      total: 18500,
+    });
+    assert.equal(nsMissingCurrency.valid, false);
+    assert.ok(nsMissingCurrency.errors.includes("MISSING_CURRENCY"));
+
     // 3. Non-VND or omitted LocalCurrency / ambiguous DocTotal* MUST fail closed (MISSING_VND_AMOUNT)
     for (const sapNonVndPayload of [
       {
@@ -931,6 +975,19 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
       }).code,
       "MISSING_EXCHANGE_RATE",
     );
+    // ERP-native HS CIF without document or base currency MUST return MISSING_CURRENCY; canonical cif_value keeps OpenAPI VND default
+    assert.equal(
+      normalizeHsCalculateRequest({ U_DOS_HSCode: "0901.21.10", CIFValue: 25000 }).code,
+      "MISSING_CURRENCY",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({ custcol_hs_code: "0901.21.10", custcol_cif_value: 25000 }).code,
+      "MISSING_CURRENCY",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({ hs_code: "0901.21.10", cif_value: 250_000_000 }).valid,
+      true,
+    );
     // Omitted base currency with USD DocRate/exchangeRate MUST fail closed (MISSING_EXCHANGE_RATE)
     assert.equal(
       normalizeHsCalculateRequest({
@@ -1045,6 +1102,8 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     const parsed = parseCliArgs([
       "--offline",
       "--audit-only",
+      "--base-currency",
+      "VND",
       "--input",
       "compliance-sample.example.json",
       "--as-of",
@@ -1053,6 +1112,7 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     ]);
     assert.equal(parsed.offline, true);
     assert.equal(parsed.auditOnly, true);
+    assert.equal(parsed.baseCurrency, "VND");
     assert.equal(parsed.asOfDate, "2026-07-01");
     assert.equal(parsed.json, true);
 
