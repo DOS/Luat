@@ -32,6 +32,18 @@ const ADVERSE_OVERALL_STATUSES = new Set([
   "not_found",
 ]);
 
+const NON_ADVERSE_NOTICE_TYPES = new Set(["tax_invoice_suspension_lifted"]);
+
+function hasActiveAdverseConfirmedSignal(signals) {
+  return signals.some(
+    (s) =>
+      s &&
+      typeof s === "object" &&
+      s.is_active !== false &&
+      !NON_ADVERSE_NOTICE_TYPES.has(s.notice_type),
+  );
+}
+
 function isPresent(v) {
   if (v === undefined || v === null) return false;
   if (typeof v === "string") return v.trim() !== "";
@@ -937,7 +949,7 @@ export function evaluateAccountingGate({
     const confirmedSignals = Array.isArray(response.business_risk_summary?.confirmed_signals)
       ? response.business_risk_summary.confirmed_signals
       : [];
-    const degraded = response.business_risk_summary?.entity_profile?.degraded === true;
+    const degraded = response.business_risk_summary?.entity_profile?.degraded !== false;
     const checklist = Array.isArray(response.explanatory_dossier_checklist)
       ? response.explanatory_dossier_checklist
       : [];
@@ -986,7 +998,7 @@ export function evaluateAccountingGate({
         reasons.push(`NON_CLEAN_BUSINESS_STATUS:${summaryStatus ?? "unknown"}`);
         riskLevel = riskLevel === "CRITICAL" ? "CRITICAL" : "HIGH";
       }
-      if (confirmedSignals.some((s) => s && s.is_active !== false)) {
+      if (hasActiveAdverseConfirmedSignal(confirmedSignals)) {
         reasons.push("ACTIVE_CONFIRMED_RISK_SIGNALS");
         riskLevel = "CRITICAL";
       }
@@ -1039,7 +1051,7 @@ export function evaluateAccountingGate({
   const confirmedSignals = Array.isArray(response.confirmed_signals)
     ? response.confirmed_signals
     : [];
-  const degraded = response.entity_profile?.degraded === true;
+  const degraded = response.entity_profile?.degraded !== false;
   const reasons = [];
   let riskLevel = "LOW";
 
@@ -1052,7 +1064,7 @@ export function evaluateAccountingGate({
           ? "HIGH"
           : "HIGH";
   }
-  if (confirmedSignals.some((s) => s && s.is_active !== false)) {
+  if (hasActiveAdverseConfirmedSignal(confirmedSignals)) {
     reasons.push("ACTIVE_CONFIRMED_RISK_SIGNALS");
     riskLevel = "CRITICAL";
   }

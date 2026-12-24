@@ -1950,16 +1950,18 @@ export async function runCompliancePipeline({
 
   const hsResults = [];
   for (const shipment of hsShipments) {
+    const isPlainShipment = Boolean(shipment && typeof shipment === "object" && !Array.isArray(shipment));
     const hasShipmentDate =
-      (shipment.as_of !== undefined && shipment.as_of !== null && String(shipment.as_of).trim() !== "") ||
-      (shipment.DocDate !== undefined && shipment.DocDate !== null && String(shipment.DocDate).trim() !== "") ||
-      (shipment.tranDate !== undefined && shipment.tranDate !== null && String(shipment.tranDate).trim() !== "");
+      isPlainShipment &&
+      ((shipment.as_of !== undefined && shipment.as_of !== null && String(shipment.as_of).trim() !== "") ||
+        (shipment.DocDate !== undefined && shipment.DocDate !== null && String(shipment.DocDate).trim() !== "") ||
+        (shipment.tranDate !== undefined && shipment.tranDate !== null && String(shipment.tranDate).trim() !== ""));
     const res = await adapter.calculateHsTariff(
-      hasShipmentDate ? shipment : { ...shipment, as_of: effectiveAsOf },
+      !isPlainShipment || hasShipmentDate ? shipment : { ...shipment, as_of: effectiveAsOf },
     );
     hsResults.push({
-      erp: shipment.erp ?? "unknown",
-      reference: shipment.reference ?? null,
+      erp: isPlainShipment ? shipment.erp ?? "unknown" : "unknown",
+      reference: isPlainShipment ? shipment.reference ?? null : null,
       result: res,
     });
   }

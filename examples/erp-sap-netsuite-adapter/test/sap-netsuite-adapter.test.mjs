@@ -1008,6 +1008,48 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(errGate.decision, "HOLD");
     assert.equal(errGate.block_posting, true);
     assert.ok(!errGate.upstream_message.includes("dos_sk_mock_leak123"));
+
+    // Active non-adverse tax_invoice_suspension_lifted signal MUST allow (vendor & invoice gates)
+    const liftedSignal = [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }];
+    const vendorLiftedGate = evaluateAccountingGate({
+      kind: "vendor",
+      response: {
+        overall_status: "no_adverse_record",
+        confirmed_signals: liftedSignal,
+        entity_profile: { degraded: false },
+      },
+    });
+    assert.equal(vendorLiftedGate.decision, "ALLOW");
+    assert.equal(vendorLiftedGate.block_posting, false);
+
+    const invoiceLiftedGate = evaluateAccountingGate({
+      kind: "invoice",
+      normalization: norm,
+      response: {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
+        applicable_regime: {
+          regime_label: "Nghị định 181/2025/NĐ-CP",
+          gate4_approved: true,
+          cashless_proof_required: "mandatory",
+          cashless_threshold_vnd: 5_000_000,
+        },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          confirmed_signals: liftedSignal,
+          entity_profile: { degraded: false },
+        },
+      },
+    });
+    assert.equal(invoiceLiftedGate.decision, "ALLOW");
+
+    // Missing entity_profile / missing degraded MUST fail closed with TAXPAYER_PROVIDER_DEGRADED
+    const missingProfileVendorGate = evaluateAccountingGate({
+      kind: "vendor",
+      response: { overall_status: "no_adverse_record", confirmed_signals: [] },
+    });
+    assert.equal(missingProfileVendorGate.decision, "HOLD");
+    assert.ok(missingProfileVendorGate.reasons.includes("TAXPAYER_PROVIDER_DEGRADED"));
   });
 
   it("normalizes SAP B1 and NetSuite HS tariff payloads and rejects ambiguous locale decimals & invalid currency objects", () => {
@@ -1227,6 +1269,14 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     assert.equal(hsDateReport.hs_results[0].result.error.code, "INVALID_AS_OF_DATE");
     assert.equal(hsDateReport.hs_results[1].result.ok, true);
     assert.equal(hsDateReport.hs_results[1].result.data.as_of, "2026-07-01");
+
+    // Null entry in manifest.hs_shipments MUST NOT crash the pipeline
+    const nullShipmentReport = await runCompliancePipeline({
+      manifest: { hs_shipments: [null] },
+      offline: true,
+    });
+    assert.equal(nullShipmentReport.counts.hs_shipments_failed, 1);
+    assert.equal(nullShipmentReport.hs_results[0].result.error.code, "INVALID_HS_CALCULATE_PAYLOAD");
     assert.equal(report.counts.hs_shipments_calculated, 2);
     assert.equal(report.counts.tthc_checked, 3);
     assert.equal(report.counts.tthc_drift_alerts, 1);
@@ -1360,7 +1410,11 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
           tax_code: jsonBody.tax_code,
           overall_status: jsonBody.tax_code === "0309999999" ? "tax_status_abnormal" : "no_adverse_record",
           confirmed_signals:
-            jsonBody.tax_code === "0309999999" ? [{ notice_type: "tax_abandoned_address", is_active: true }] : [],
+            jsonBody.tax_code === "0309999999"
+              ? [{ notice_type: "tax_abandoned_address", is_active: true }]
+              : jsonBody.tax_code === "0100109107"
+                ? [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }]
+                : [],
           entity_profile: { degraded: false },
         });
         return;
@@ -1594,6 +1648,31 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
     assert.equal(json.enrichment.vbhn_separation.consolidated_reference_vbhn.is_reference_only, true);
     assert.equal(json.enrichment.case_law.length, 1);
     assert.equal(json.enrichment.case_law[0].slug, "an-le-09");
+
+    // Live loopback lifted webhook where /risk/lookup returns active tax_invoice_suspension_lifted -> REVIEW_VENDOR
+    const liftedId = "01950000-0000-7000-8000-000000000778";
+    const liftedBody = JSON.stringify({
+      event_type: "business.risk.detected",
+      delivery_id: liftedId,
+      occurred_at: new Date().toISOString(),
+      tax_code: "0100109107",
+      tax_status_code: "00",
+      provenance: { notice_type: "tax_invoice_suspension_lifted", is_active: true },
+    });
+    const liftedHttpRes = await fetch(`${erpOrigin}/v1/erp/webhooks/dos-legal`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-DOS-Legal-Timestamp": String(nowSec),
+        "X-DOS-Legal-Delivery-Id": liftedId,
+        "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, nowSec, liftedBody),
+      },
+      body: liftedBody,
+    });
+    assert.equal(liftedHttpRes.status, 200);
+    const liftedHttpJson = await liftedHttpRes.json();
+    assert.equal(liftedHttpJson.erp_action.action, "REVIEW_VENDOR");
+    assert.equal(liftedHttpJson.erp_action.live_risk_reverified, true);
   });
 
   it("validates HS/FTA calculation, catalog degraded no-store, and TTHC drift + XSS-safe HTML", async () => {
