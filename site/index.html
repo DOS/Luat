@@ -936,6 +936,91 @@
               </div>
             </article>
 
+            <article id="contract-playbook-inspector" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="playbookToolTitle">Playbook Pháp chế Doanh nghiệp &amp; Kiểm tra Trích dẫn Hợp đồng Offline</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="playbookToolDesc">
+                Dán điều khoản hợp đồng thương mại (NDA, SaaS, Cấp phép Game/Tech, Thuế nhà thầu FCT, Bảo vệ dữ liệu cá nhân PDPA, Sở hữu trí tuệ, Trần phạt 8% Luật Thương mại &amp; Trọng tài) để rà soát rủi ro offline, xem gợi ý redline song ngữ Việt–Anh, trích xuất Canonical ELI/AKN URI và tạo lệnh xác minh qua DOS Legal API (<code>POST /v1/law/citations/verify</code>).
+              </p>
+
+              <div id="playbook-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="playbookDisclaimerTitle">Miễn trừ trách nhiệm:</strong>
+                <span data-i18n="playbookDisclaimerBody">
+                  Lưu ý: Kết quả rà soát hợp đồng, phát hiện rủi ro playbook và gợi ý redline chỉ mang tính tham khảo tự động, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức qua DOS Legal API (/citations/verify, /effectiveness) và tham vấn luật sư hoặc chuyên gia thuế có thẩm quyền trước khi ký kết.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="playbookPresetsLabel">Điều khoản mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Mẫu điều khoản hợp đồng nhanh" data-i18n-aria="playbookPresetsAria">
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="nda" data-i18n="playbookPresetNda">NDA (Bảo mật)</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="saas" data-i18n="playbookPresetSaas">SaaS (Trách nhiệm &amp; Gia hạn)</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="game" data-i18n="playbookPresetGame">Game / Tech Licensing</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="fct" data-i18n="playbookPresetFct">Thuế nhà thầu (FCT)</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="pdpa" data-i18n="playbookPresetPdpa">PDPA (Dữ liệu cá nhân)</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="ip" data-i18n="playbookPresetIp">Sở hữu trí tuệ (IP)</button>
+                  <button type="button" class="pill-btn playbook-preset-btn" data-playbook-preset="penalty" data-i18n="playbookPresetPenalty">Trần phạt 8% &amp; Tòa án</button>
+                </div>
+              </div>
+
+              <div class="composer-grid">
+                <div class="playground-field">
+                  <label for="playbook-category-select" data-i18n="playbookCategoryLabel">Lọc theo nhóm rủi ro (7 lĩnh vực)</label>
+                  <select id="playbook-category-select" class="search-input mono-input">
+                    <option value="all" data-i18n="playbookCatAll">Tất cả 7 lĩnh vực (all)</option>
+                    <option value="nda" data-i18n="playbookCatNda">NDA / Bảo mật (nda)</option>
+                    <option value="saas" data-i18n="playbookCatSaas">SaaS / Đám mây (saas)</option>
+                    <option value="cross_border_licensing" data-i18n="playbookCatLicensing">Game &amp; Cấp phép xuyên biên giới</option>
+                    <option value="fct_tax" data-i18n="playbookCatFct">Thuế nhà thầu FCT (fct_tax)</option>
+                    <option value="pdpa" data-i18n="playbookCatPdpa">Bảo vệ dữ liệu cá nhân (pdpa)</option>
+                    <option value="ip_ownership" data-i18n="playbookCatIp">Sở hữu trí tuệ (ip_ownership)</option>
+                    <option value="governing_law_arbitration" data-i18n="playbookCatGovLaw">Luật áp dụng, Trọng tài &amp; Trần phạt 8%</option>
+                  </select>
+                </div>
+                <div class="playground-field">
+                  <label for="playbook-as-of-input" data-i18n="playbookAsOfLabel">Ngày đối chiếu hiệu lực (as_of_date, YYYY-MM-DD)</label>
+                  <input
+                    id="playbook-as-of-input"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="2026-12-24"
+                    placeholder="2026-12-24"
+                  />
+                </div>
+              </div>
+
+              <div class="playground-field">
+                <label for="playbook-clause-input" data-i18n="playbookClauseInputLabel">Dán điều khoản hợp đồng cần rà soát (hỗ trợ Tiếng Việt &amp; Tiếng Anh — xử lý 100% cục bộ)</label>
+                <div class="input-action-row">
+                  <textarea
+                    id="playbook-clause-input"
+                    class="search-input mono-input playbook-textarea"
+                    rows="5"
+                    spellcheck="false"
+                    placeholder="Dán điều khoản hợp đồng hoặc chọn một mẫu nhanh phía trên..."
+                    data-i18n-placeholder="playbookClausePlaceholder"
+                  >In the event of any breach, the breaching party shall pay liquidated damages equal to 15% of the contract value under Commercial Law 36/2005/QH11. All fees are net of all taxes and free and clear of any withholding tax. Any dispute shall be submitted exclusively to the courts of Singapore.</textarea>
+                  <button type="button" id="playbook-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                </div>
+              </div>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="playbookFindingsHeading">1. Kết quả Rà soát Playbook &amp; Gợi ý Redline</h4>
+                  <div id="playbook-findings-output" class="playground-output" aria-live="polite"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="playbookCitationsHeading">2. Kiểm tra Trích dẫn ELI/AKN &amp; Lệnh xác minh API</h4>
+                  <div id="playbook-citations-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

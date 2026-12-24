@@ -1515,4 +1515,323 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Offline Corporate Legal Playbook & Citation Checker (#contract-playbook-inspector) with all 7 domains, ELI/AKN extraction, bilingual disclaimer & zero unsafe DOM sinks", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-playbook-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(/\bouterHTML\b/.test(appJs), false, "site/app.js must never use outerHTML");
+      assert.equal(/\bdocument\.write\b/.test(appJs), false, "site/app.js must never use document.write");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Verify all 7 sample presets exist & trigger expected domain findings
+      const expectedPresetRules = {
+        nda: "nda-perpetual-or-missing-return",
+        saas: "saas-unlimited-liability",
+        game: "game-local-licensing-compliance",
+        fct: "fct-gross-up-net-of-tax",
+        pdpa: "pdpa-cross-border-transfer-tia",
+        ip: "ip-moral-rights-waiver-unenforceable",
+        penalty: "commercial-penalty-cap-8-percent",
+      };
+      for (const [presetKey, expectedRuleId] of Object.entries(expectedPresetRules)) {
+        const sampleText = portal.CONTRACT_PLAYBOOK_SAMPLES[presetKey];
+        assert.ok(sampleText && sampleText.length > 20, `Missing sample clause for ${presetKey}`);
+        const res = portal.evaluateContractPlaybook(sampleText, { asOfDate: "2026-12-24" });
+        assert.equal(res.empty, false);
+        assert.ok(
+          res.findings.some((f) => f.id === expectedRuleId),
+          `Preset "${presetKey}" should trigger rule "${expectedRuleId}"`
+        );
+      }
+
+      // Verify safeguard suppression prevents false positives
+      const safePenalty = portal.evaluateContractPlaybook(
+        "The breaching party shall pay a penalty not exceeding 8% of the breached obligation value under Commercial Law 36/2005/QH11.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        safePenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Compliant <=8% penalty clause must not trigger 8% cap risk flag"
+      );
+
+      // Verify sub-clause binding prevents VAT 10% from triggering penalty 5% & compliant 5% liquidated damages
+      const vatAndSmallPenalty = portal.evaluateContractPlaybook(
+        "Penalty is 5% of the breached value. VAT is 10%.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        vatAndSmallPenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Unrelated VAT 10% in another sub-clause must not trigger 8% penalty cap"
+      );
+      const smallLiquidated = portal.evaluateContractPlaybook(
+        "Liquidated damages shall be 5% of the breached obligation value.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        smallLiquidated.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Compliant 5% liquidated damages must not trigger 8% cap"
+      );
+
+      // Verify decimal percentages (12.5%, 8.5%, 7.5%), abbreviations (Art. 301), and mixed-clause over-cap
+      for (const overCapClause of [
+        "The penalty is 12.5% of the contract value.",
+        "12.5% liquidated damages apply upon breach.",
+        "Breach penalty is 8.5% of the breached obligation.",
+        "Penalty under Art. 301 is 12% of the obligation.",
+        "Late-delivery penalty shall not exceed 8%. Liquidated damages for termination are 20%.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(overCapClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          `Clause should trigger 8% penalty cap: ${overCapClause}`
+        );
+      }
+      const underCapDecimal = portal.evaluateContractPlaybook(
+        "The penalty is 7.5% of the breached obligation value.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        underCapDecimal.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "7.5% penalty must not trigger 8% cap"
+      );
+
+      // Verify same-sentence interest 10% (EN & VI) does not false-positive when penalty <= 8%,
+      // while conjunction/comma-separated over-cap penalties still trigger
+      for (const safeRateClause of [
+        "Penalty shall not exceed 8% of the breached value, and late-payment interest is 10% per year.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và lãi chậm trả 10%/năm.",
+        "Penalty shall not exceed 8% of the breached value, and Customer shall pay a 30% deposit.",
+        "Phạt vi phạm không quá 8% giá trị nghĩa vụ và bồi thường 100% thiệt hại thực tế.",
+        "Penalty shall not exceed 8%, and the breaching party shall compensate 100% of actual damages.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ, cam kết uptime 99,9%.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và hoàn trả 100% số tiền đã nhận.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và bên vi phạm phải bồi thường 100% thiệt hại thực tế.",
+        "Penalty shall not exceed 8%, and upon breach Vendor shall refund 100% of fees.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ đồng thời bồi thường 100% thiệt hại thực tế.",
+        "The penalty is 5% plus 10% VAT.",
+        "Provider shall pay a penalty of 5% of monthly fees if uptime falls below 99.9%.",
+        "Bên A thanh toán 50% giá trị hợp đồng khi ký, nếu chậm thanh toán sẽ bị phạt vi phạm theo Điều 9.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          false,
+          `Same-sentence interest/deposit/damages rate must not trigger 8% cap: ${safeRateClause}`
+        );
+      }
+      for (const splitOverCapClause of [
+        "The penalty for late delivery and non-performance is 15% of the contract value.",
+        "Breaching party shall pay a penalty, equal to 15% of the contract value.",
+        "Penalty of 0.05% per day, up to a maximum of 12% of the contract value.",
+        "Phạt vi phạm 0,05%/ngày, tối đa 12% giá trị hợp đồng.",
+        "The penalty, exclusive of VAT, is 12% of the contract value.",
+        "Phạt vi phạm, chưa bao gồm thuế GTGT, là 12% giá trị hợp đồng.",
+        "Bên vi phạm chịu phạt vi phạm và phải thanh toán 15% giá trị hợp đồng.",
+        "The breaching party shall pay 15% of the contract value, as a penalty.",
+        "Phạt vi phạm 5% giá trị hợp đồng nếu chậm giao hàng, 15% nếu vi phạm cam kết bảo mật.",
+        "The penalty is 5% for late delivery, and 15% for breach of the uptime commitment.",
+        "Bên B phải nộp phạt 12% giá trị hợp đồng.",
+        "Khoản phạt là 15% giá trị hợp đồng.",
+        "Bên B phải trả 15% giá trị hợp đồng, như một khoản phạt.",
+        "Liquidated damages of 1% of the contract value per day of delay.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+          `Conjunction/comma-separated over-cap penalty must trigger 8% cap: ${splitOverCapClause}`
+        );
+      }
+
+      // Verify one-sided unlimited liability & affirmative indirect-and-consequential damages trigger HIGH,
+      // while protective exclusions and explicit non-auto-renewal do NOT trigger
+      for (const oneSidedClause of [
+        "Customer's liability shall be unlimited. Provider's aggregate liability shall not exceed the fees paid.",
+        "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
+        "Customer's liability shall be unlimited and Provider's total liability shall not exceed the fees paid.",
+        "Customer shall be liable for all indirect and consequential damages.",
+        "Customer shall be liable for all indirect or consequential damages.",
+        "Customer shall be liable for all indirect, incidental and consequential damages.",
+        "Customer shall be liable for all indirect, incidental, and consequential damages.",
+        "Provider shall not be liable for any indirect damages, and Customer shall be liable for all indirect and consequential damages.",
+        "Although Provider shall not be liable for indirect damages, Customer's liability shall be unlimited.",
+        "Customer shall be liable without limitation for all indirect and consequential damages.",
+        "Customer shall be liable for all indirect and consequential damages whether or not foreseeable.",
+        "If Customer does not pay within 30 days, Customer shall be liable for all indirect and consequential damages.",
+        "The cap shall not apply and Customer shall be liable for all indirect and consequential damages.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "saas-unlimited-liability"),
+          `Unlimited/consequential liability must trigger HIGH: ${oneSidedClause}`
+        );
+      }
+      for (const nonAutoClause of [
+        "This Agreement shall not automatically renew at the end of the initial term.",
+        "This Agreement will not auto-renew.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(nonAutoClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "saas-auto-renewal"),
+          false,
+          `Explicit non-auto-renewal clause must not trigger auto-renewal flag: ${nonAutoClause}`
+        );
+      }
+      for (const protectiveClause of [
+        "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
+        "Không Bên nào phải chịu trách nhiệm đối với thiệt hại gián tiếp.",
+        "Nhà cung cấp không chịu trách nhiệm đối với thiệt hại gián tiếp.",
+        "Provider shall not be liable for all indirect and consequential damages.",
+        "Neither party shall be liable for all indirect and consequential damages.",
+        "In no event shall Provider be liable for all indirect and consequential damages.",
+        "In no event shall Provider be liable for lost profits and all indirect and consequential damages.",
+        "Provider shall not, under any circumstances, be liable for all indirect and consequential damages.",
+        "Provider shall not have unlimited liability.",
+        "Neither party shall have unlimited liability.",
+        "In no event shall Provider have unlimited liability.",
+        "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "saas-unlimited-liability"),
+          false,
+          `Protective indirect-damage exclusion must not trigger unlimited liability: ${protectiveClause}`
+        );
+      }
+      const noGrossUp = portal.evaluateContractPlaybook(
+        "The Vietnamese payer shall have no obligation to gross up any payment.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        noGrossUp.findings.some((f) => f.id === "fct-gross-up-net-of-tax"),
+        false,
+        "Negated gross-up clause must not trigger FCT gross-up risk flag"
+      );
+
+      // Verify hard line wraps (PDF/Word copy-paste) still match phrases and bound percentages
+      const wrappedPenalty = portal.evaluateContractPlaybook(
+        "The breaching party shall pay a penalty equal to\n15% of the contract value and fees are net of all\ntaxes.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.ok(wrappedPenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"));
+      assert.ok(wrappedPenalty.findings.some((f) => f.id === "fct-gross-up-net-of-tax"));
+
+      // Verify NO rule's own VI or EN suggested redline re-triggers that same rule
+      for (const rule of portal.CONTRACT_PLAYBOOK_RULES) {
+        const viRedlineRes = portal.evaluateContractPlaybook(rule.redline_suggestion.vi, { asOfDate: "2026-12-24" });
+        assert.equal(
+          viRedlineRes.findings.some((f) => f.id === rule.id),
+          false,
+          `Rule "${rule.id}" VI redline must not re-trigger itself`
+        );
+        const enRedlineRes = portal.evaluateContractPlaybook(rule.redline_suggestion.en, { asOfDate: "2026-12-24" });
+        assert.equal(
+          enRedlineRes.findings.some((f) => f.id === rule.id),
+          false,
+          `Rule "${rule.id}" EN redline must not re-trigger itself`
+        );
+      }
+
+      // Verify NFD decomposed Vietnamese text is NFC-normalized before matching
+      const nfdClause = "Điều khoản tự động gia hạn hợp đồng.".normalize("NFD");
+      const nfdRes = portal.evaluateContractPlaybook(nfdClause, { asOfDate: "2026-12-24" });
+      assert.ok(
+        nfdRes.findings.some((f) => f.id === "saas-auto-renewal"),
+        "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
+      );
+
+      // Verify canonical URI normalization for decrees, codes, nearest instrument keyword (Law after resolution/Code), Nghị quyết & QĐ-TTg
+      const normCits = portal.extractContractCitations(
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, Decision 19/2020/QD-TTg, dispute resolution under Investment Law 61/2020/QH14, and Civil Code and Enterprise Law 59/2020/QH14.",
+        "2026-12-24"
+      );
+      assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
+      assert.equal(normCits.find((c) => c.docNumber === "45/2019/QH14")?.canonicalUri, "vn/bl/2019/45-2019-qh14");
+      assert.equal(normCits.find((c) => c.docNumber === "10/2012/QH13")?.canonicalUri, "vn/bl/2012/10-2012-qh13");
+      assert.equal(normCits.find((c) => c.docNumber === "43/2022/QH15")?.canonicalUri, "vn/nq/2022/43-2022-qh15");
+      assert.equal(normCits.find((c) => c.docNumber === "19/2020/QĐ-TTg")?.canonicalUri, "vn/qd/2020/19-2020-qd-ttg");
+      assert.equal(normCits.find((c) => c.docNumber === "61/2020/QH14")?.canonicalUri, "vn/luat/2020/61-2020-qh14");
+      assert.equal(normCits.find((c) => c.docNumber === "59/2020/QH14")?.canonicalUri, "vn/luat/2020/59-2020-qh14");
+
+      // Verify ELI/AKN citation extraction & superseded detection for both doc numbers and ELI URIs (doc & article)
+      const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");
+      const decree13 = pdpaCits2026.find((c) => c.docNumber === "13/2023/NĐ-CP");
+      assert.ok(decree13, "Should extract 13/2023/NĐ-CP from PDPA sample");
+      assert.equal(decree13.canonicalUri, "vn/nd/2023/13-nd-cp");
+      assert.equal(decree13.uriValid, true);
+      assert.equal(decree13.superseded, true, "Decree 13/2023/NĐ-CP must be flagged superseded in 2026");
+
+      const eliSuperseded = portal.extractContractCitations(
+        "See vn/nd/2023/13-nd-cp and vn/nd/2023/13-nd-cp/art-25 for legacy transfer rules.",
+        "2026-12-24"
+      );
+      assert.equal(eliSuperseded.length, 2);
+      assert.equal(eliSuperseded[0].superseded, true, "Document ELI URI vn/nd/2023/13-nd-cp must be flagged superseded");
+      assert.equal(eliSuperseded[0].docNumber, "13/2023/NĐ-CP");
+      assert.equal(eliSuperseded[1].superseded, true, "Article ELI URI vn/nd/2023/13-nd-cp/art-25 must be flagged superseded");
+
+      const pdpaCits2024 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2024-06-01");
+      const decree13Pre2026 = pdpaCits2024.find((c) => c.docNumber === "13/2023/NĐ-CP");
+      assert.equal(decree13Pre2026.superseded, false, "Decree 13/2023/NĐ-CP was not yet superseded in 2024");
+
+      const pdpaFuture2025 = portal.extractContractCitations("Law 91/2025/QH15 and Decree 356/2025/NĐ-CP", "2025-06-01");
+      assert.equal(pdpaFuture2025.find((c) => c.docNumber === "91/2025/QH15")?.notYetEffective, true);
+      assert.equal(pdpaFuture2025.find((c) => c.docNumber === "356/2025/NĐ-CP")?.notYetEffective, true);
+
+      const gameFuture2024 = portal.extractContractCitations("Decree 147/2024/NĐ-CP", "2024-12-01");
+      assert.equal(gameFuture2024.find((c) => c.docNumber === "147/2024/NĐ-CP")?.notYetEffective, true);
+
+      const ipFuture2022 = portal.extractContractCitations("Law 07/2022/QH15", "2022-07-01");
+      assert.equal(ipFuture2022.find((c) => c.docNumber === "07/2022/QH15")?.notYetEffective, true);
+
+      const civilCodeFuture2016 = portal.extractContractCitations("Civil Code 91/2015/QH13 and Decree 13/2023/NĐ-CP", "2016-06-01");
+      assert.equal(civilCodeFuture2016.find((c) => c.docNumber === "91/2015/QH13")?.notYetEffective, true);
+      assert.equal(civilCodeFuture2016.find((c) => c.docNumber === "13/2023/NĐ-CP")?.notYetEffective, true);
+
+      // Verify invalid ELI URI is marked invalid and not used as primaryCit
+      const clauseInput = document.getElementById("playbook-clause-input");
+      const findingsOut = document.getElementById("playbook-findings-output");
+      const citationsOut = document.getElementById("playbook-citations-output");
+      clauseInput.value = "Refers to vn/foo/2020/abc only.";
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("URI ELI/AKN không hợp lệ"));
+      assert.equal(citationsOut.textContent.includes("POST /v1/law/citations/verify"), false);
+
+      // Verify single-quote shell escaping on SaaS preset and adversarial quote-breaking input
+      clauseInput.value = portal.CONTRACT_PLAYBOOK_SAMPLES.saas;
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("'\\''as-is'\\''"));
+      clauseInput.value = "x'; rm -rf /; ' liquidated damages 15% under 36/2005/QH11";
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("x'\\''"));
+
+      // Verify DOM elements, XSS safety & bilingual disclaimer toggle
+      const widgetEl = document.getElementById("contract-playbook-inspector");
+      assert.ok(widgetEl);
+      const disclaimerEl = document.getElementById("playbook-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+
+      // XSS payload pasted into textarea stays inert text
+      clauseInput.value = '<img src=x onerror=alert(1)> liquidated damages 15% under 36/2005/QH11';
+      portal.renderContractPlaybookInspector();
+      assert.ok(findingsOut.textContent.includes("vn/luat/2005/36-2005-qh11"));
+      assert.ok(citationsOut.textContent.includes("36/2005/QH11"));
+
+      // Switch to EN and verify bilingual disclaimer & labels
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
+      assert.ok(findingsOut.textContent.includes("Suggested Redline:"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
