@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.43.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.44.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -489,6 +489,18 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Trình trực quan hóa Dòng thời gian Pháp lý Song thời trên Docs Portal (`#bitemporal-timeline-inspector`)** | [`#554`](https://github.com/DOS/Luat/issues/554) (PR `#557`) | **Shipped:** Tích hợp `#bitemporal-timeline-inspector` chạy 100% cục bộ trên `site/` trực quan hóa lịch sử sửa đổi/thay thế Đăng ký doanh nghiệp, Bảo vệ dữ liệu cá nhân (PDPA) và Thuế GTGT/Hóa đơn điện tử với thanh trượt `as_of_date`, lệnh CLI/REST theo mốc ngày, 0 `innerHTML` và miễn trừ song ngữ. |
 | **Enterprise MCP Gateway Docker / Compose / Kubernetes gia cố bảo mật (`examples/mcp-proxy-docker/`)** | [`#555`](https://github.com/DOS/Luat/issues/555) (PR `#559`) | **Shipped:** Reverse-proxy gateway Streamable HTTP `MCP 2025-03-26` (22 công cụ) bằng Node.js 22+ không phụ thuộc ngoài (`node:22-alpine` UID `10001`, Docker Compose, K8s `Deployment`/`Service`/`NetworkPolicy`) tích hợp W3C `traceparent` + OTLP/HTTP JSON, probe `/healthz` + `/readyz` và kiểm thử offline gắn CI. |
 | **Gắn CI 4 Bộ khởi tạo Wave `v0.43.0`, Đồng bộ GitBook/Portal & Chuẩn bị `0.43.0`** | [`#556`](https://github.com/DOS/Luat/issues/556) | **Shipped:** Gắn đủ 4 bộ kiểm thử mới vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ README/Roadmap/Examples/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.43.0`. |
+
+### `v0.44.0` (2026-12-24) — Tự động Công bố Phát hành DOS Claw, Sổ đăng ký Lark Base, Adapter ERP SAP/NetSuite, Bộ Blueprint DOS Claw Agent, Bộ công cụ JetBrains MCP & Công cụ Lập kế hoạch Sử dụng 22-MCP
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Tự động Công bố Phát hành qua DOS Claw (`scripts/announce-dosclaw-release.mjs` & Workflows)** | [`#563`](https://github.com/DOS/Luat/issues/563) (PR `#564`) | **Shipped:** Bộ phát tin phát hành opt-in (`ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`, `continue-on-error: true`) gọi DOS Claw Direct Agent Chat API với `Idempotency-Key` xác định, chế độ `auto`/`draft`, `workflow_dispatch` (`dry_run: true` mặc định), ẩn bí mật và `tests/announce-dosclaw-release.test.mjs` gắn CI. |
+| **Bộ khởi tạo Đồng bộ Sổ đăng ký Pháp lý Lark Base / Bitable (`examples/lark-base-legal-sync/`)** | [`#565`](https://github.com/DOS/Luat/issues/565) (PR `#571`) | **Shipped:** CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA sang Lark Base / Feishu Bitable với xác thực `tenant_access_token`, chống trùng khóa chuẩn hóa, cảnh báo độ trễ căn cứ pháp lý, rào chắn SSRF/bí mật và kiểm thử offline gắn CI. |
+| **Adapter Tuân thủ ERP SAP Business One & Oracle NetSuite + HMAC Webhook (`examples/erp-sap-netsuite-adapter/`)** | [`#566`](https://github.com/DOS/Luat/issues/566) (PR `#575`) | **Shipped:** Adapter HTTP & batch Node.js 22+ không phụ thuộc ngoài kết nối SAP Business One và Oracle NetSuite với cổng tiền ghi sổ rủi ro hóa đơn fail-closed, kiểm tra tỷ giá VND, tra cứu HS/FTA & độ trễ TTHC, xác minh webhook Legal Watch HMAC-SHA256 chống phát lại và kiểm thử offline gắn CI. |
+| **Bộ Blueprint Trợ lý Pháp lý DOS Claw / OpenClaw & Phát tin Đa kênh (`examples/dosclaw-luat-agent-kit/`)** | [`#567`](https://github.com/DOS/Luat/issues/567) (PR `#573`) | **Shipped:** Bộ blueprint Node.js 20+ không phụ thuộc ngoài (`SOUL.md`, `AGENTS.md`, `mcp-tool-guardrails.json`, mẫu Telegram/Zalo/Facebook/Discord, CLI & harness Direct Agent Chat) kèm rào chắn 22 công cụ MCP fail-closed, khóa idempotency theo phạm vi, ẩn bí mật JSON sâu và kiểm thử offline gắn CI. |
+| **Bộ công cụ JetBrains IDEs MCP & Kiểm toán Trích dẫn Ngoại vi (`examples/jetbrains-mcp-kit/`)** | [`#568`](https://github.com/DOS/Luat/issues/568) (PR `#574`) | **Shipped:** Bộ công cụ Node.js 20+ cho JetBrains IDEs (`jetbrains/mcp.json`, `DOS_Law_Tools.xml`, `DOS_Law_Vietnamese_ELI.xml`, `src/audit-file.mjs`) quét mã nguồn TS/JS/Kotlin/Java/Python/Go/PHP/Rust & Markdown tìm Canonical URI (`vn/...`), nghị định hết hiệu lực, mã TTHC DVCQG và mã HS/FTA kèm kiểm thử offline gắn CI. |
+| **Công cụ Lập kế hoạch Sử dụng 22-MCP Free vs Paid trên Docs Portal (`#api-usage-estimator`)** | [`#569`](https://github.com/DOS/Luat/issues/569) (PR `#572`) | **Shipped:** Tích hợp `#api-usage-estimator` chạy 100% cục bộ trên `site/` đồng bộ chính xác 17 Free / 5 Paid từ `mcp/tools.json`, cấu hình số ghế/môi trường/client, không bịa bảng giá, sinh lệnh REST/MCP an toàn shell, 0 `innerHTML` và miễn trừ song ngữ. |
+| **Gắn CI 4 Bộ khởi tạo Wave `v0.44.0`, Đồng bộ GitBook/Portal & Chuẩn bị `0.44.0`** | [`#570`](https://github.com/DOS/Luat/issues/570) | **Shipped:** Gắn đủ 4 bộ kiểm thử mới song song `announce-dosclaw-release` vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ README/Roadmap/Publishing/Examples/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.44.0`. |
 
 ---
 

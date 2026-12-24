@@ -19,7 +19,7 @@ import { auditVault } from "./auditor.mjs";
 import { DEFAULT_DOS_LAW_BASE_URL, redactSecrets } from "./security.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Research Vault Citation Auditor for Obsidian (v0.43.0)
+  console.log(`DOS Legal Research Vault Citation Auditor for Obsidian (v0.44.0)
 
 Usage:
   node src/cli.mjs [options]

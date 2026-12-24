@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — DOS.AI Vietnamese Law & Precedents
 
-> Last Updated: 2026-12-20
+> Last Updated: 2026-12-24
 
 ## Store Listing
 
@@ -124,7 +124,7 @@ https://luat.app/privacy
 
 ## Pre-Publish Review Checklist
 
-- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.43.0`).
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.44.0`).
 - [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
 - [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
 - [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
@@ -136,6 +136,7 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
+| 0.44.0 | 2026-12-24 | Synchronized Wave `v0.44.0` ecosystem parity (DOS Claw Release Auto-Announcer, Lark Base / Bitable Legal Register Sync, SAP Business One & Oracle NetSuite ERP Compliance Adapter, DOS Claw / OpenClaw Legal Assistant & Multi-Channel Release Broadcaster Blueprint, JetBrains IDEs MCP & External Citation Auditor Kit, and Docs Portal `#api-usage-estimator`). | Draft |
 | 0.43.0 | 2026-12-24 | Synchronized Wave `v0.43.0` ecosystem parity (Power Automate & M365 Copilot Declarative Agent, Airtable Legal Register, Obsidian Legal Vault Auditor, Docs Portal `#bitemporal-timeline-inspector`, and Enterprise MCP Gateway Docker/Compose/K8s). | Draft |
 | 0.42.0 | 2026-12-24 | Synchronized Wave `v0.42.0` ecosystem parity (Gemini/OpenAI/Claude 22 MCP, `vendor-risk-gate` HS/TTHC gate, Claude Code slash commands, Notion Legal Register Sync starter, Docs Portal `#contract-playbook-inspector` & `#545` offline TTHC sample parity). | Draft |
 | 0.41.0 | 2026-12-24 | Synchronized Wave `v0.41.0` ecosystem parity (Dify/Flowise 37 REST / 22 MCP, IDE AI Rules 22 MCP, ChatGPT 14-op / Gemini connectors, `audit-citations` TTHC/HS modes & Google Docs Apps Script Add-on starter). | Draft |

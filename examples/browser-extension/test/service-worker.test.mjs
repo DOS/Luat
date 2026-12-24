@@ -161,7 +161,7 @@ describe("manifest.json — strict Manifest V3 compliance", () => {
   it("declares manifest_version 3 and valid metadata", () => {
     assert.equal(manifest.manifest_version, 3);
     assert.equal(manifest.name, "Luat.app — DOS Vietnamese Legal Assistant");
-    assert.equal(manifest.version, "0.43.0");
+    assert.equal(manifest.version, "0.44.0");
     assert.equal(typeof manifest.description, "string");
     assert.ok(manifest.description.length > 20 && manifest.description.length <= 132);
   });

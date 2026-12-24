@@ -2011,9 +2011,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
       const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
 
-      // Keep portal version pinned at 0.43.0 (Stage B handles 0.44.0)
-      assert.equal(data.meta.tsSdk.version, "0.43.0");
-      assert.equal(data.meta.pySdk.version, "0.43.0");
+      // Portal SDK versions stay atomically synchronized with Wave v0.44.0
+      assert.equal(data.meta.tsSdk.version, "0.44.0");
+      assert.equal(data.meta.pySdk.version, "0.44.0");
 
       // Strict DOM safety invariants (zero unsafe HTML sinks)
       assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");

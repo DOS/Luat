@@ -386,7 +386,7 @@ export function validateBundledJetBrainsAssets(kitRoot = KIT_ROOT) {
 }
 
 function printHelp() {
-  console.log(`DOS.AI Vietnamese Law — JetBrains IDEs External Tool & Citation Auditor (v0.43.0)
+  console.log(`DOS.AI Vietnamese Law — JetBrains IDEs External Tool & Citation Auditor (v0.44.0)
 
 Usage:
   node src/audit-file.mjs --file <path> [options]

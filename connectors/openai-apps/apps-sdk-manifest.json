@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.43.0",
+  "version": "0.44.0",
   "description": "OpenAI Apps SDK manifest and 22-tool MCP annotation map (17 Free / 5 Paid, 21 Read-Only / 1 Write) for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Vietnam HS Code & FTA Tariffs (21 regimes), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "guardrails": {
     "dvcqg_source_url_prefix": "https://dichvucong.gov.vn/",

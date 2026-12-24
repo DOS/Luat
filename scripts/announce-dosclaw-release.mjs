@@ -164,7 +164,7 @@ export function validateReleaseTag(rawTag) {
   const match = trimmed.match(STRICT_TAG_RE);
   if (!match) {
     throw new CliUsageError(
-      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.43.0`
+      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.44.0`
     );
   }
   const version = match[1];
@@ -824,7 +824,7 @@ export function getUsageText() {
     "  DOSCLAW_LUAT_AGENT_ID       Strict 36-char lowercase UUID of the Luat agent",
     "  DOSCLAW_LUAT_API_KEY        Per-agent Bearer API key starting with dos_ag_",
     "  DOSCLAW_ANNOUNCE_MODE       Default mode (auto or draft)",
-    "  RELEASE_TAG                 Default release tag (e.g. v0.43.0)",
+    "  RELEASE_TAG                 Default release tag (e.g. v0.44.0)",
   ].join("\n");
 }
 

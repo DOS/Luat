@@ -280,7 +280,7 @@ function createMockDocument(uri, text, languageId = "markdown") {
 describe("VS Code Extension manifest & static hygiene", () => {
   it("validates package.json manifest, 6 commands, baseUrl default, and zero runtime deps", () => {
     const pkg = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.43.0");
+    assert.equal(pkg.version, "0.44.0");
     assert.ok(pkg.engines?.vscode, "engines.vscode must be set");
     assert.equal(pkg.dependencies, undefined, "must have zero runtime npm dependencies");
     assert.equal(pkg.devDependencies, undefined, "must have zero devDependencies");

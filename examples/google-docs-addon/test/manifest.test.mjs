@@ -49,10 +49,10 @@ describe("Google Docs Apps Script appsscript.json Validation", () => {
 });
 
 describe("package.json Alignment & Zero-Dependency Policy", () => {
-  it("matches active repo version 0.43.0, Apache-2.0 license, and zero runtime dependencies", () => {
+  it("matches active repo version 0.44.0, Apache-2.0 license, and zero runtime dependencies", () => {
     const pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
     assert.equal(pkg.name, "dos-law-google-docs-addon");
-    assert.equal(pkg.version, "0.43.0");
+    assert.equal(pkg.version, "0.44.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.type, "module");
