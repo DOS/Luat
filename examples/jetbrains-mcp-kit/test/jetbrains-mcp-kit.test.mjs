@@ -379,24 +379,45 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.ok(unknownAmendedSub.warnings.some((w) => /amended/i.test(w)));
     assert.ok(unknownAmendedSub.warnings.some((w) => /not in offline fixtures/i.test(w)));
 
-    // 7. Numeric decimal literals in source code or prose expressions never false-positive as TTHC codes
+    // 7. Numeric decimal literals & bare `hs` variables in source code never false-positive,
+    // while Markdown table-cell, parenthesized, and comma-list TTHC codes ARE extracted cleanly
     const tsCode = [
       "const RATE = 1.012345;",
       "const FACTOR = 2.000123;",
-      'const proc = { procedureCode: "1.001193" };',
+      "const hs = 100;",
+      "let hs2 = 10;",
+      'const proc = { procedureCode: "1.001193", hsCode: "84713020" };',
     ].join("\n");
     const tsParsed = parseFileCitations(tsCode, { filePath: "pricing.ts" });
     assert.deepEqual(
-      tsParsed.citations.map((c) => c.procedureCode),
+      tsParsed.citations.filter((c) => c.kind === "procedure_code").map((c) => c.procedureCode),
       ["1.001193"]
     );
-    const mdNumericParsed = parseFileCitations("```ts\nconst RATE = 1.012345;\n```\n- 1.001193\n", {
-      filePath: "notes.md",
-    });
     assert.deepEqual(
-      mdNumericParsed.citations.map((c) => c.procedureCode),
-      ["1.001193"]
+      tsParsed.citations.filter((c) => c.kind === "hs_code").map((c) => c.hsCode),
+      ["84713020"]
     );
+
+    const mdProseTthc = [
+      "```ts",
+      "const RATE = 1.012345;",
+      "```",
+      "| Thủ tục | Mã TTHC |",
+      "| --- | --- |",
+      "| Đăng ký công ty cổ phần | 2.002043 |",
+      "Đăng ký khai sinh (1.001193) và danh sách: 1.001193, 1.004602",
+    ].join("\n");
+    const mdProseParsed = parseFileCitations(mdProseTthc, { filePath: "notes.md" });
+    assert.deepEqual(
+      mdProseParsed.citations.map((c) => c.procedureCode).sort(),
+      ["1.001193", "1.004602", "2.002043"]
+    );
+
+    // 8. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)
+    const upperUriParsed = parseFileCitations("Bad slug: vn/nd/2021/01-ND-CP");
+    assert.equal(upperUriParsed.citations.length, 1);
+    assert.equal(upperUriParsed.citations[0].status, "INVALID_URI");
+    assert.equal(upperUriParsed.citations[0].invalid, true);
   });
 });
 

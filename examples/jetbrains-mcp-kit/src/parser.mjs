@@ -46,7 +46,7 @@ export const SUPERSEDED_DECREES = Object.freeze([
 ]);
 
 const URI_CANDIDATE_RE =
-  /vn\/[a-z0-9_-]+\/[0-9]{4}\/[a-z0-9][a-z0-9-]*(?:\/[a-z0-9_-]+)*(?:#[A-Za-z0-9_-]+)?/g;
+  /vn\/[A-Za-z0-9_-]+\/[0-9]{4}\/[A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_-]+)*(?:#[A-Za-z0-9_-]+)?/g;
 const URL_TOKEN_RE = /https?:\/\/[^\s"'`<>()[\]{},;!*|~\\“”‘’«»…–—]+/gi;
 
 const HS_EDITION_YEARS_NON_HEADING = new Set([
@@ -432,7 +432,7 @@ export function findLegalCitations(text) {
 }
 
 const PROSE_FILE_EXT_RE = /\.(?:md|markdown|mdx|txt|rst|adoc)$/i;
-const NUMERIC_LITERAL_CONTEXT_RE = /(?:[=+\-*/<>!&|,(\[]|\b(?:return|const|let|var|final|val|float|double|decimal|rate|factor|ratio|version|pi))\s*$/i;
+const NUMERIC_LITERAL_CONTEXT_RE = /(?:[=+*/<>!&]|\b(?:return|const|let|var|final|val|float|double|decimal|rate|factor|ratio|version|pi))\s*$/i;
 
 function isProseFilePath(filePath) {
   if (typeof filePath !== "string" || !filePath.trim()) {
@@ -932,26 +932,32 @@ function isCodeShapedHsToken(raw) {
 
 /**
  * Extracts labeled HS tariff codes (prose, comments, JSON/TS/YAML keys) and Markdown table columns
- * headed `Mã HS` / `HS Code`, skipping prose false positives (`HS 2022`, `mã HS 8 số`, `10 chiếc`).
+ * headed `Mã HS` / `HS Code`, skipping prose false positives (`HS 2022`, `mã HS 8 số`, `10 chiếc`)
+ * and bare `hs = ...` variable names in source code files.
  */
-export function findHsCodeCitations(text) {
+export function findHsCodeCitations(text, { isProseFile = true } = {}) {
   if (!text) return [];
   const lineStarts = buildLineStarts(text);
   const found = new Map();
 
   // 1. Same-line labeled HS codes (`Mã HS: ...`, `HS Code: ...`, `hs_code: ...`, `hsCode: "..."`).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?|hsCodes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:hs_codes?|hs-codes?|hsCodes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
     /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
-    const separator = match[1] ?? "";
+    const labelText = (match[1] ?? "").trim();
+    const separator = match[2] ?? "";
     const hasExplicitSep = /[:=#]/.test(separator);
-    let rawCandidate = stripTrailingPunctuation(match[2]);
+    // In source code files, skip bare `hs = 100` / `hs: 10` identifiers to avoid false positives on short variable names.
+    if (!isProseFile && /^hs$/i.test(labelText)) {
+      continue;
+    }
+    let rawCandidate = stripTrailingPunctuation(match[3]);
     if (!rawCandidate) continue;
-    const tokenOffset = match.index + match[0].lastIndexOf(match[2]);
+    const tokenOffset = match.index + match[0].lastIndexOf(match[3]);
     let tokenEnd = tokenOffset + rawCandidate.length;
     let afterText = text.slice(tokenEnd, tokenEnd + 32);
     const beforeText = text.slice(Math.max(0, match.index - 40), match.index);
@@ -1102,11 +1108,12 @@ export function findHsCodeCitations(text) {
 export function parseFileCitations(content, { filePath = "" } = {}) {
   const raw = String(content ?? "");
   const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
+  const isProse = isProseFilePath(filePath);
   const legal = findLegalCitations(text);
   const procedures = findProcedureCitations(text, {
-    allowStandalone: isProseFilePath(filePath),
+    allowStandalone: isProse,
   });
-  const hsCodes = findHsCodeCitations(text);
+  const hsCodes = findHsCodeCitations(text, { isProseFile: isProse });
 
   const citations = [...legal, ...procedures, ...hsCodes].sort(
     (a, b) => (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0)
