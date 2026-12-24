@@ -2002,4 +2002,278 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive Free vs Paid 22-MCP Tool & API Usage Planner (#api-usage-estimator) with exact 17 Free / 5 Paid mcp/tools.json parity, zero invented prices, XSS safety, shell-escaped snippets & bilingual disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-usage-planner-"));
+    try {
+      const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+
+      // Keep portal version pinned at 0.43.0 (Stage B handles 0.44.0)
+      assert.equal(data.meta.tsSdk.version, "0.43.0");
+      assert.equal(data.meta.pySdk.version, "0.43.0");
+
+      // Strict DOM safety invariants (zero unsafe HTML sinks)
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(/\bouterHTML\b/.test(appJs), false, "site/app.js must never use outerHTML");
+      assert.equal(/\bdocument\.write\b/.test(appJs), false, "site/app.js must never use document.write");
+      assert.equal(/\binsertAdjacentHTML\b/.test(appJs), false, "site/app.js must never use insertAdjacentHTML");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "api-usage-estimator",
+        "usage-planner-disclaimer",
+        "usage-planner-seats-input",
+        "usage-planner-env-select",
+        "usage-planner-client-select",
+        "usage-planner-tier-filter",
+        "usage-planner-free-only-btn",
+        "usage-planner-select-all-btn",
+        "usage-planner-clear-all-btn",
+        "usage-planner-tools-mount",
+        "usage-planner-status-announcer",
+        "usage-planner-summary-output",
+        "usage-planner-snippets-output",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing usage planner element #${id}`);
+      }
+
+      // Exact 17 Free / 5 Paid parity against mcp/tools.json
+      const catalog = portal.getUsagePlannerToolCatalog();
+      const manifestNames = mcpManifest.tools.map((t) => t.name);
+      assert.equal(catalog.length, 22, "Usage planner catalog must contain all 22 MCP tools");
+      assert.deepEqual(
+        catalog.map((t) => t.name),
+        manifestNames,
+        "Usage planner tool names must match mcp/tools.json exactly in order"
+      );
+
+      const expectedPaidTools = [
+        "check_obligations",
+        "subscribe_changes",
+        "assess_regulatory_impact",
+        "check_business_risk",
+        "check_invoice_vendor_risk",
+      ];
+      const freeTools = catalog.filter((t) => t.tier === "free");
+      const paidTools = catalog.filter((t) => t.tier === "paid");
+      assert.equal(freeTools.length, 17, "Expected exactly 17 Free MCP tools");
+      assert.equal(paidTools.length, 5, "Expected exactly 5 Paid MCP tools");
+      assert.deepEqual(
+        paidTools.map((t) => t.name).sort(),
+        [...expectedPaidTools].sort(),
+        "Paid MCP tool set must match canonical 5 Paid tools"
+      );
+
+      // Every workflow group tool exists in catalog and all 22 tools are assigned to a group
+      const groupedNames = portal.USAGE_PLANNER_WORKFLOW_GROUPS.flatMap((g) => g.tools);
+      assert.equal(groupedNames.length, 22);
+      assert.deepEqual([...groupedNames].sort(), [...manifestNames].sort());
+
+      // Default preset (solo_research) classifies as Free Tier with 0 paid calls
+      const summaryOut = document.getElementById("usage-planner-summary-output");
+      const snippetsOut = document.getElementById("usage-planner-snippets-output");
+      const toolsMount = document.getElementById("usage-planner-tools-mount");
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 22);
+      assert.ok(summaryOut.textContent.includes("Gói Miễn phí"));
+      assert.ok(summaryOut.textContent.includes("100%"));
+
+      // No invented VND/USD currency pricing claims in widget DOM; live pricing links present
+      const widgetText = document.getElementById("api-usage-estimator").textContent;
+      assert.equal(
+        /\b\d[\d.,]*\s*(?:VND|VNĐ|USD|đ\/tháng|\/month)\b/i.test(widgetText),
+        false,
+        "Usage planner must not invent static VND/USD pricing claims"
+      );
+      const pricingLinks = summaryOut.querySelectorAll("a[href]");
+      const linkHrefs = pricingLinks.map((a) => a.getAttribute("href"));
+      assert.ok(linkHrefs.includes("https://luat.app"), "Must link to https://luat.app");
+      assert.ok(linkHrefs.includes("https://luat.app/api-mcp"), "Must link to https://luat.app/api-mcp");
+      assert.ok(linkHrefs.includes("https://dos.ai"), "Must link to https://dos.ai");
+      for (const a of pricingLinks) {
+        assert.equal(a.getAttribute("rel"), "noopener noreferrer");
+      }
+
+      // Verify all 5 workflow presets produce expected tier classification
+      const expectedPresetTiers = {
+        solo_research: { tier: "free", writeRole: false },
+        import_export: { tier: "free", writeRole: false },
+        law_firm: { tier: "paid", writeRole: true },
+        accounting_erp: { tier: "paid", writeRole: true },
+        ai_agent_saas: { tier: "paid", writeRole: true },
+      };
+      for (const [presetKey, expected] of Object.entries(expectedPresetTiers)) {
+        const presetBtn = document.querySelector(`.usage-preset-btn[data-usage-preset="${presetKey}"]`);
+        assert.ok(presetBtn, `Missing preset button for ${presetKey}`);
+        presetBtn.click();
+        assert.equal(presetBtn.getAttribute("aria-pressed"), "true");
+        const plan = portal.evaluateApiUsagePlan({
+          seats: portal.state.usageSeatsRaw,
+          enabledByTool: portal.state.usageEnabledByTool,
+          callsByTool: portal.state.usageCallsByToolRaw,
+        });
+        assert.equal(plan.valid, true, `Preset ${presetKey} must evaluate validly`);
+        assert.equal(plan.recommendedTier, expected.tier, `Preset ${presetKey} tier mismatch`);
+        assert.equal(plan.requiresWriteRole, expected.writeRole, `Preset ${presetKey} writeRole mismatch`);
+        if (expected.tier === "free") {
+          assert.equal(plan.counts.paidMonthlyCalls, 0);
+          assert.equal(plan.counts.activePaidTools, 0);
+        } else {
+          assert.ok(plan.counts.paidMonthlyCalls > 0);
+          assert.ok(plan.counts.activePaidTools > 0);
+        }
+      }
+
+      // Tier filter shows 17 Free tools, 5 Paid tools, or all 22 tools without losing selections
+      const filterSelect = document.getElementById("usage-planner-tier-filter");
+      filterSelect.value = "free";
+      filterSelect.dispatchEvent({ type: "change", target: filterSelect });
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 17);
+
+      filterSelect.value = "paid";
+      filterSelect.dispatchEvent({ type: "change", target: filterSelect });
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 5);
+
+      filterSelect.value = "all";
+      filterSelect.dispatchEvent({ type: "change", target: filterSelect });
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 22);
+
+      // Quick bulk actions: Free Only -> 17 Free, 0 Paid; Clear All -> 0; Select All -> 22
+      document.getElementById("usage-planner-free-only-btn").click();
+      assert.ok(summaryOut.textContent.includes("17/22"));
+      assert.ok(summaryOut.textContent.includes("Gói Miễn phí"));
+
+      document.getElementById("usage-planner-clear-all-btn").click();
+      assert.ok(summaryOut.textContent.includes("Chưa bật công cụ nào"));
+      assert.ok(snippetsOut.textContent.includes("Chọn ít nhất 1 công cụ MCP"));
+
+      document.getElementById("usage-planner-select-all-btn").click();
+      assert.ok(summaryOut.textContent.includes("22/22"));
+      assert.ok(summaryOut.textContent.includes("Gói Trả phí / Tenant"));
+
+      // Individual checkbox toggle + calls input edit updates plan
+      const riskChk = document.getElementById("usage-tool-chk-check_business_risk");
+      const riskCalls = document.getElementById("usage-tool-calls-check_business_risk");
+      assert.ok(riskChk && riskCalls);
+      riskCalls.value = "500";
+      riskCalls.dispatchEvent({ type: "input", target: riskCalls });
+      assert.equal(portal.state.usageCallsByToolRaw.check_business_risk, "500");
+
+      // Snippet generation across all 5 formats & Prod/Beta toggle
+      const envSelect = document.getElementById("usage-planner-env-select");
+      const clientSelect = document.getElementById("usage-planner-client-select");
+
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+
+      for (const [format, expectedSubstring] of [
+        ["curl", "https://beta-api.dos.ai/v1/law/entitlements"],
+        ["cli", "dos-law-check doctor --base-url 'https://beta-api.dos.ai/v1/law'"],
+        ["typescript", 'import { DosLawClient, DosLawMcpClient } from "@dos.ai/law";'],
+        ["python", "from dos_law import DosLawClient, DosLawMcpClient"],
+        ["mcp-json", '"url": "https://beta-api.dos.ai/mcp/law"'],
+      ]) {
+        clientSelect.value = format;
+        clientSelect.dispatchEvent({ type: "change", target: clientSelect });
+        assert.ok(
+          snippetsOut.textContent.includes(expectedSubstring),
+          `Format ${format} missing expected substring: ${expectedSubstring}`
+        );
+        assert.equal(
+          /dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent),
+          false,
+          `Format ${format} must never leak a real dos_sk_ secret`
+        );
+      }
+
+      // XSS & command-injection payloads in seats or tool calls fail closed without emitting commands
+      const seatsInput = document.getElementById("usage-planner-seats-input");
+      seatsInput.value = "<img src=x onerror=alert(1)>'; rm -rf /";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
+      assert.equal(seatsInput.getAttribute("aria-invalid"), "true");
+      assert.ok(summaryOut.textContent.includes("INVALID_SEATS"));
+      assert.equal(snippetsOut.textContent.includes("curl"), false);
+
+      seatsInput.value = "2";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
+      assert.equal(seatsInput.getAttribute("aria-invalid"), "false");
+
+      riskCalls.value = "<script>alert(1)</script>";
+      riskCalls.dispatchEvent({ type: "input", target: riskCalls });
+      assert.equal(riskCalls.getAttribute("aria-invalid"), "true");
+      assert.ok(summaryOut.textContent.includes("INVALID_CALL_VOLUME"));
+      assert.equal(snippetsOut.textContent.includes("dos-law-check"), false);
+
+      // Restore valid calls and verify bilingual VI/EN disclaimer & toggle parity
+      riskCalls.value = "100";
+      riskCalls.dispatchEvent({ type: "input", target: riskCalls });
+
+      // Edge-case hardening: small paid volume (999 Free + 1 Paid) clamps to 99%/1% (never hides Paid share),
+      // and mutating subscribe_changes as sole paid tool is emitted commented out with a warning across curl/cli/ts/py
+      const smallPaidPlan = portal.evaluateApiUsagePlan({
+        seats: 1,
+        enabledByTool: { search_laws: true, subscribe_changes: true },
+        callsByTool: { search_laws: 999, subscribe_changes: 1 },
+      });
+      assert.equal(smallPaidPlan.valid, true);
+      assert.equal(smallPaidPlan.recommendedTier, "paid");
+      assert.equal(smallPaidPlan.requiresWriteRole, true);
+      assert.equal(smallPaidPlan.counts.freeCallSharePct, 99);
+      assert.equal(smallPaidPlan.counts.paidCallSharePct, 1);
+
+      const curlMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "curl" });
+      assert.ok(curlMutSnippet.snippet.includes("notifications/initialized"));
+      assert.ok(curlMutSnippet.snippet.includes('tolower($1)=="mcp-session-id:"'));
+      assert.ok(
+        curlMutSnippet.snippet.includes(
+          '${MCP_SESSION_ID:+-H} ${MCP_SESSION_ID:+"Mcp-Session-Id: $MCP_SESSION_ID"}'
+        )
+      );
+      assert.ok(curlMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));
+      assert.ok(curlMutSnippet.snippet.includes("# curl -sS -X POST"));
+
+      // High-volume Free-tool-only plan must warn about RPM/daily caps & GET /v1/law/entitlements
+      document.getElementById("usage-planner-free-only-btn").click();
+      seatsInput.value = "10000";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
+      assert.ok(summaryOut.textContent.includes("GET /v1/law/entitlements"));
+      assert.ok(summaryOut.textContent.includes("RPM"));
+      portal.setLanguage("en", false);
+      assert.ok(summaryOut.textContent.includes("subject to Free-tier RPM & daily caps"));
+      assert.ok(summaryOut.textContent.includes("GET /v1/law/entitlements"));
+      portal.setLanguage("vi", false);
+      document.getElementById("usage-planner-select-all-btn").click();
+      seatsInput.value = "2";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
+
+      const cliMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "cli" });
+      assert.ok(cliMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));
+      assert.ok(cliMutSnippet.snippet.includes('# DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test'));
+
+      const disclaimerEl = document.getElementById("usage-planner-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(
+        disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice")
+      );
+      assert.ok(summaryOut.textContent.includes("Paid / Tenant Plan Required"));
+      assert.ok(summaryOut.textContent.includes("Live Plan Pricing & Quotas"));
+      assert.equal(
+        /\b\d[\d.,]*\s*(?:VND|VNĐ|USD|\/month)\b/i.test(
+          document.getElementById("api-usage-estimator").textContent
+        ),
+        false,
+        "EN usage planner must not invent static VND/USD pricing claims"
+      );
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
