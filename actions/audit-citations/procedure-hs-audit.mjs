@@ -662,7 +662,27 @@ export function findProcedureCitations(text) {
     }
   };
 
-  // 2. Scan explicitly labeled TTHC procedure codes on the same line (including comma/and lists).
+  const recordProcedureToken = (rawCandidate, tokenOffset, line) => {
+    if (rawCandidate.endsWith("-")) {
+      const withoutTrail = rawCandidate.slice(0, -1);
+      if (isValidTthcProcedureCode(withoutTrail)) {
+        recordProcedureCandidate(withoutTrail, tokenOffset, line);
+        return;
+      }
+    }
+    if (rawCandidate.includes("/") || rawCandidate.includes("-")) {
+      const parts = rawCandidate.split(/[/-]/);
+      if (parts.length > 1 && parts.every((p) => isValidTthcProcedureCode(p))) {
+        let partOffset = tokenOffset;
+        for (const part of parts) {
+          recordProcedureCandidate(part, partOffset, line);
+          partOffset += part.length + 1;
+        }
+        return;
+      }
+    }
+    recordProcedureCandidate(rawCandidate, tokenOffset, line);
+  };
   // Bounded decoration runs `{0,4}` prevent quadratic backtracking on long runs of `*` / `` ` ``.
   const labeledProcRe =
     /(?:^|[^\p{L}\p{N}_*`"'])[*_`"' ]{0,0}[*_`"']{0,4}((?:procedure_code|procedure-code|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
@@ -690,7 +710,7 @@ export function findProcedureCitations(text) {
     }
 
     const line = getLineNumber(lineStarts, tokenOffset);
-    recordProcedureCandidate(rawCandidate, tokenOffset, line);
+    recordProcedureToken(rawCandidate, tokenOffset, line);
 
     // Continue consuming comma/semicolon/"và"/"and"-separated procedure codes on the same line.
     let cursor = match.index + match[0].length;
@@ -708,7 +728,7 @@ export function findProcedureCitations(text) {
       }
       const nextOffset = cursor + cont[0].lastIndexOf(cont[1]);
       if (!isInsideConsumedSpan(nextOffset)) {
-        recordProcedureCandidate(nextRaw, nextOffset, line);
+        recordProcedureToken(nextRaw, nextOffset, line);
       }
       cursor += cont[0].length;
     }
@@ -861,7 +881,7 @@ function splitMarkdownTableRow(line) {
   return cells;
 }
 
-const DIGIT_COUNT_CANDIDATE_RE = /^[2468](?:[/-][2468])*$/;
+const DIGIT_COUNT_CANDIDATE_RE = /^(?:\d{1,2}|[2468](?:[/-][2468])+)$/;
 const QUANTITY_UNIT_SUFFIX_RE =
   /^[^\S\r\n]+(?:chiếc|cái|bộ|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|usd|vnd|eur|pcs|units?|%)(?![\p{L}\p{N}_])/iu;
 

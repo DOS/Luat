@@ -1208,6 +1208,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
       [
         "**TTHC: 1.004912**",
         "Mã TTHC: 1.004912, 150.000 đồng.",
+        "Mã TTHC: 1.004912/2.002043 và Mã TTHC: 1.007410- Đăng ký.",
         "Mã TTHC: 1.004912? Xem thêm https://example.vn/?ma_thu_tuc=1.007410&tab=1",
         "**https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410**",
         "| 2.002043 | Row 1 |",
@@ -1216,7 +1217,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
     );
     assert.equal(mdProc.every((i) => !i.invalid), true);
     const repeated2002043 = mdProc.find((i) => i.procedureCode === "2.002043");
-    assert.deepEqual(repeated2002043?.lines, [5, 6]);
+    assert.deepEqual(repeated2002043?.lines, [3, 6, 7]);
 
     const mdHs = findHsCodeCitations(
       [
