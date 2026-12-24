@@ -329,12 +329,12 @@ function buildMockToolOutput(toolName) {
             title: "Nghị định về đăng ký doanh nghiệp",
             ordinal: 2,
             doc_uri: "vn/nd/2021/01-2021-nd-cp",
-            effectiveness_status: "amended",
+            effectiveness_status: "expired",
             is_partially_repealed: false,
             drift_alert: true,
-            drift_severity: "warning",
+            drift_severity: "expired",
             drift_message:
-              "Underlying enterprise registration decree amended; verify current DVCQG dossier forms.",
+              "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01); verify current DVCQG dossier forms.",
           },
         ],
         attachments: [],
@@ -388,7 +388,7 @@ async function startMockMcpServer() {
             result: {
               protocolVersion: MCP_PROTOCOL_VERSION,
               capabilities: { tools: { listChanged: false } },
-              serverInfo: { name: "dos-law-mcp-mock", version: "0.41.0" },
+              serverInfo: { name: "dos-law-mcp-mock", version: "0.42.0" },
             },
           })
         );
@@ -623,7 +623,7 @@ export async function runSandbox({ mock = false, env = process.env, sdkLoader = 
         {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.41.0" },
+          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.42.0" },
         },
         1,
         null

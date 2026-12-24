@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.41.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.42.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -467,6 +467,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Chế độ Kiểm toán Mã TTHC & Mã HS tùy chọn (`actions/audit-citations/` & `pre-commit`)** | [`#526`](https://github.com/DOS/Luat/issues/526) (PR `#533`) | **Shipped:** Bổ sung chế độ tùy chọn `audit-procedures` / `--audit-procedures` và `audit-hs-codes` / `--audit-hs-codes` với bộ phân tích bảng GFM an toàn ReDoS, giới hạn kích thước fail-closed, xác minh REST trực tiếp và khuyến cáo miễn trừ song ngữ. |
 | **Google Docs Apps Script Add-on Starter (`examples/google-docs-addon/`)** | [`#527`](https://github.com/DOS/Luat/issues/527) (PR `#532`) | **Shipped:** Bộ khởi tạo Google Workspace Apps Script V8 không phụ thuộc ngoài với quyền OAuth tối thiểu, `urlFetchWhitelist` cố định, kiểm chứng trích dẫn, nhận diện VBHN, Playbook pháp chế doanh nghiệp & checklist redline, tra cứu HS/FTA & TTHC, 0 `innerHTML` và khuyến cáo miễn trừ song ngữ. |
 | **Gắn CI Wave `v0.41.0`, Đồng bộ GitBook Song ngữ, Docs Portal & Chuẩn bị `0.41.0`** | [`#528`](https://github.com/DOS/Luat/issues/528) | **Shipped:** Gắn kiểm thử Google Docs Add-on vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ (`actions/audit-citations/README*.md`, `docs/{,vi/}pre-commit.md`, `examples/README.md`, `docs/{,vi/}ecosystem/*`), đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.41.0`. |
+
+### `v0.42.0` (2026-12-24) — Gemini/OpenAI/Claude 22 MCP, Cổng Rủi ro Nhà cung cấp HS/TTHC, 4 Lệnh Slash Claude Code, Đồng bộ Notion Legal Register, Docs Portal Playbook Inspector & Đồng bộ Mẫu `#545`
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Nâng cấp Gemini CLI Extension, OpenAI Apps SDK & Claude Desktop lên 22 Công cụ MCP** | [`#535`](https://github.com/DOS/Luat/issues/535) (PR `#544`) | **Shipped:** Nâng cấp `connectors/gemini-extensions/`, `connectors/openai-apps/` và cấu hình Claude Desktop lên đủ 22 công cụ `MCP 2025-03-26` (HS/FTA & TTHC), gắn `tests/connectors-22-mcp-parity.test.mjs` vào CI. |
+| **Cổng Tuân thủ Mã HS/FTA & Giấy phép con TTHC tùy chọn trong `vendor-risk-gate`** | [`#536`](https://github.com/DOS/Luat/issues/536) (PR `#542`) | **Shipped:** Bổ sung kiểm tra biểu thuế HS/FTA & độ trễ căn cứ pháp lý TTHC tùy chọn vào `actions/vendor-risk-gate/` (`@v0.42.0`) với báo cáo `HOLD`/`WARN` fail-closed và khuyến cáo miễn trừ song ngữ. |
+| **4 Lệnh Slash Song ngữ cho Claude Code (`/luat-check`, `/luat-hs`, `/luat-thutuc`, `/luat-contract`)** | [`#537`](https://github.com/DOS/Luat/issues/537) (PR `#541`) | **Shipped:** Bổ sung 4 lệnh slash song ngữ vào `connectors/claude-code-plugin/` kèm rào chắn trích dẫn, VBHN, HS/FTA, độ trễ TTHC và Playbook hợp đồng fail-closed. |
+| **Docs Portal Playbook Pháp chế & Kiểm tra Trích dẫn Tương tác (`#contract-playbook-inspector`)** | [`#538`](https://github.com/DOS/Luat/issues/538) (PR `#548`) | **Shipped:** Tích hợp `#contract-playbook-inspector` chạy 100% cục bộ trên `site/` (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP, trần phạt 8% Luật Thương mại, 0 `innerHTML`, miễn trừ song ngữ). |
+| **Bộ khởi tạo Đồng bộ Sổ đăng ký Pháp lý Notion không phụ thuộc ngoài (`examples/notion-legal-sync/`)** | [`#539`](https://github.com/DOS/Luat/issues/539) (PR `#543`), [`#546`](https://github.com/DOS/Luat/issues/546) (PR `#547`) | **Shipped:** Bổ sung bộ khởi tạo Node.js 20+ đồng bộ văn bản, TTHC DVCQG và mã HS/FTA sang Notion kèm cảnh báo độ trễ căn cứ pháp lý, ngày mặc định `Asia/Ho_Chi_Minh` & Sync Hash ổn định (`#546`), gắn kiểm thử offline vào CI. |
+| **Đồng bộ Mẫu TTHC Ngoại tuyến (`#545`), Gắn CI Wave `v0.42.0`, GitBook/Portal & Chuẩn bị `0.42.0`** | [`#540`](https://github.com/DOS/Luat/issues/540), [`#545`](https://github.com/DOS/Luat/issues/545) (PR `#549`) | **Shipped:** Chuẩn hóa toàn bộ mẫu offline trên 7 CLI, GitHub Actions, Docs Portal, Notion, Playwright, Cloud Sandbox và AI Agent cho Nghị định `01/2021/NĐ-CP` hết hiệu lực (`168/2025/NĐ-CP`) & mã DVCQG chính thức (`1.001193`, `1.004602`), gắn test Notion vào CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.42.0`. |
 
 ---
 

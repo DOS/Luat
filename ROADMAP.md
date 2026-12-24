@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.41.0`)
+## Shipped Milestones (`v0.1.0` – `v0.42.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -467,6 +467,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Opt-In TTHC Procedure-Code & HS-Code Citation Audit Modes (`actions/audit-citations/` & `pre-commit`)** | [`#526`](https://github.com/DOS/Luat/issues/526) (PR `#533`) | **Shipped:** Added opt-in `audit-procedures` / `--audit-procedures` and `audit-hs-codes` / `--audit-hs-codes` modes with ReDoS-safe GFM parsing, fail-closed size caps, live REST verification, and bilingual disclaimers. |
 | **Google Docs Apps Script Add-on Starter (`examples/google-docs-addon/`)** | [`#527`](https://github.com/DOS/Luat/issues/527) (PR `#532`) | **Shipped:** Zero-dependency Google Workspace Apps Script V8 starter with least-privilege OAuth scopes, pinned `urlFetchWhitelist`, citation verification, VBHN detection, Corporate Legal Playbook redline checklists, HS/FTA & TTHC lookups, zero `innerHTML`, and bilingual disclaimers. |
 | **Wave `v0.41.0` CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.41.0` Prep** | [`#528`](https://github.com/DOS/Luat/issues/528) | **Shipped:** Wired Google Docs Add-on tests into `.github/workflows/ci.yml`, updated bilingual docs (`actions/audit-citations/README*.md`, `docs/{,vi/}pre-commit.md`, `examples/README.md`, `docs/{,vi/}ecosystem/*`), synced GitBook `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.41.0`. |
+
+### `v0.42.0` (2026-12-24) — Gemini/OpenAI/Claude 22 MCP, Vendor Risk HS/TTHC Gate, Claude Code Slash Commands, Notion Legal Sync, Docs Portal Playbook Inspector & `#545` Sample Parity
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Gemini CLI Extension, OpenAI Apps SDK & Claude Desktop Upgraded to 22 MCP Tools** | [`#535`](https://github.com/DOS/Luat/issues/535) (PR `#544`) | **Shipped:** Upgraded `connectors/gemini-extensions/`, `connectors/openai-apps/`, and Claude Desktop configs to full 22-tool `MCP 2025-03-26` parity (HS/FTA & TTHC) with `tests/connectors-22-mcp-parity.test.mjs` wired in CI. |
+| **Opt-In HS/FTA & TTHC Sub-License Compliance Gate in `vendor-risk-gate`** | [`#536`](https://github.com/DOS/Luat/issues/536) (PR `#542`) | **Shipped:** Added opt-in HS/FTA tariff & DVCQG TTHC sub-license drift checks to `actions/vendor-risk-gate/` (`@v0.42.0`) with fail-closed `HOLD`/`WARN` reporting and bilingual disclaimers. |
+| **4 Bilingual Claude Code Slash Commands (`/luat-check`, `/luat-hs`, `/luat-thutuc`, `/luat-contract`)** | [`#537`](https://github.com/DOS/Luat/issues/537) (PR `#541`) | **Shipped:** Added 4 bilingual slash commands to `connectors/claude-code-plugin/` with fail-closed citation, VBHN, HS/FTA, TTHC drift, and contract playbook guardrails. |
+| **Docs Portal Interactive Corporate Legal Playbook & Citation Checker (`#contract-playbook-inspector`)** | [`#538`](https://github.com/DOS/Luat/issues/538) (PR `#548`) | **Shipped:** Embedded 100% client-side, zero-network `#contract-playbook-inspector` into `site/` (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP, 8% Commercial Penalty Cap, zero `innerHTML`, bilingual disclaimers). |
+| **Zero-Dependency Notion Legal Register Sync Starter (`examples/notion-legal-sync/`)** | [`#539`](https://github.com/DOS/Luat/issues/539) (PR `#543`), [`#546`](https://github.com/DOS/Luat/issues/546) (PR `#547`) | **Shipped:** Added zero-dependency Node.js 20+ Notion Legal Register sync starter with legal-basis drift alerts, `Asia/Ho_Chi_Minh` default date & stable Sync Hash (`#546`), and offline `--offline` tests wired into CI. |
+| **Offline TTHC Sample Parity (`#545`), Wave `v0.42.0` CI Wiring, GitBook/Portal Sync & Atomic `0.42.0` Prep** | [`#540`](https://github.com/DOS/Luat/issues/540), [`#545`](https://github.com/DOS/Luat/issues/545) (PR `#549`) | **Shipped:** Aligned all offline CLI, Action, Docs Portal, Notion, Playwright, Cloud Sandbox, and AI Agent samples for Decree `01/2021/NĐ-CP` expiry (`168/2025/NĐ-CP`) & official DVCQG codes (`1.001193`, `1.004602`), wired Notion Sync tests in CI, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.42.0`. |
 
 ---
 

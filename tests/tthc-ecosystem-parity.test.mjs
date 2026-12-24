@@ -575,6 +575,56 @@ describe("Wave v0.38.0 Cross-CLI, Cross-Starter TTHC & Word Add-in Ecosystem Par
       assert.match(content, /1\.001193/, `${spec.label} CLI must use official code 1.001193 for Đăng ký khai sinh`);
       assert.match(content, /168\/2025\/NĐ-CP/, `${spec.label} CLI must name replacement Decree 168/2025/NĐ-CP`);
     }
+
+    // Issue #545: assert remaining offline samples & Docs Portal never regress Decree 01/2021/NĐ-CP
+    // to valid/effective/amended or reintroduce mismatched DVCQG codes (1.007410, 1.004912).
+    const offlineSampleFiles = [
+      "site/app.js",
+      "site/index.html",
+      "examples/notion-legal-sync/src/sync.mjs",
+      "examples/playwright-demos/src/demo-server.mjs",
+      "examples/sandbox-templates/mcp-agent-inspector/index.mjs",
+      "examples/python/integration_crewai.py",
+      "examples/python/integration_google_adk.py",
+      "examples/python/integration_pydantic_ai.py",
+      "examples/python/integration_llamaindex.py",
+      "examples/typescript/integration-claude-agent.ts",
+    ];
+    for (const rel of offlineSampleFiles) {
+      const content = readFileSync(join(REPO_ROOT, rel), "utf8");
+      assert.equal(
+        /\b1\.007410\b|\b1\.004912\b/.test(content),
+        false,
+        `${rel} must not contain obsolete/mismatched procedure codes (1.007410, 1.004912)`
+      );
+      if (content.includes("01/2021/NĐ-CP")) {
+        assert.match(
+          content,
+          /168\/2025\/NĐ-CP/,
+          `${rel} referencing 01/2021/NĐ-CP must name replacement Decree 168/2025/NĐ-CP`
+        );
+        assert.equal(
+          /01\/2021\/NĐ-CP["'][\s\S]{0,220}effectiveness_status["']?\s*:\s*["'](?:valid|effective|amended)["']/.test(
+            content
+          ),
+          false,
+          `${rel} must mark 01/2021/NĐ-CP as expired (never valid/effective/amended)`
+        );
+        if (rel !== "examples/notion-legal-sync/src/sync.mjs") {
+          assert.equal(
+            /01\/2021\/NĐ-CP["'][\s\S]{0,320}drift_alert["']?\s*:\s*(?:false|False)\b/.test(
+              content
+            ),
+            false,
+            `${rel} must set drift_alert=true for expired 01/2021/NĐ-CP`
+          );
+        }
+      }
+    }
+    const siteHtml = readFileSync(join(REPO_ROOT, "site/index.html"), "utf8");
+    const siteAppJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+    assert.ok(siteHtml.includes('data-tthc-preset="1.004602"'), "site/index.html must use official DVCQG code 1.004602");
+    assert.ok(siteAppJs.includes("1.004602"), "site/app.js must use official DVCQG code 1.004602");
   });
 
   it("verifies Docs Portal (site/) contains Offline TTHC Inspector card (#tthc-inspector), bilingual disclaimer & zero innerHTML", () => {

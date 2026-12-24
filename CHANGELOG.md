@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-24
+
+### Added
+- **Interactive Corporate Legal Playbook & Citation Checker on Docs Portal (`site/`, `#538`, PR `#548`):** Added 100% client-side, zero-network `#contract-playbook-inspector` card to the bilingual Docs Portal (`site/index.html`, `site/app.js`, `site/styles.css`, `scripts/build-docs-site.mjs`) supporting NDA, SaaS, Game/Tech Licensing, FCT, PDPA (`91/2025/QH15`), IP, and Vietnam 8% Commercial Law penalty-cap checks, citation syntax inspection, zero `innerHTML`, and bilingual non-legal/non-professional-advice disclaimers.
+- **Zero-Dependency Notion Legal Register Sync Starter (`examples/notion-legal-sync/`, `#539`, PR `#543`, `#546`, PR `#547`):** Added zero-dependency Node.js 20+ ESM starter syncing Vietnamese laws, DVCQG TTHC procedures, and HS/FTA tariff lines from `https://api.dos.ai/v1/law` into a Notion Legal Register database with legal-basis drift alerts, fail-closed SSRF/secret guards, deterministic Sync Hash excluding `asOfDate` and defaulting to `Asia/Ho_Chi_Minh` (`#546`, PR `#547`), and full offline `--offline` dry-run & test suite wired into CI.
+- **Gemini CLI Extension, OpenAI Apps SDK & Claude Desktop Upgraded to 22 MCP Tools (`connectors/`, `#535`, PR `#544`):** Upgraded Gemini CLI Extension (`connectors/gemini-extensions/`), OpenAI Apps SDK / ChatGPT Remote MCP (`connectors/openai-apps/`), and Claude Desktop manifests to full 22-tool `MCP 2025-03-26` parity (`17 Free / 5 Paid`, `21 Read-Only / 1 Write`) covering Vietnam HS/FTA tariffs (21 regimes) and DVCQG TTHC procedures with `tests/connectors-22-mcp-parity.test.mjs` wired into CI.
+- **Opt-In HS/FTA & TTHC Sub-License Compliance Gate in `vendor-risk-gate` (`actions/vendor-risk-gate/`, `#536`, PR `#542`):** Added opt-in HS/FTA tariff regime (`check-hs-codes`) and DVCQG TTHC sub-license / legal-basis drift (`check-procedures`) compliance checks to `DOS/Luat/actions/vendor-risk-gate@v0.42.0` with fail-closed `HOLD`/`WARN` reporting, `contents: read` least-privilege permissions, and bilingual non-professional-advice disclaimers.
+- **4 Bilingual Claude Code Slash Commands (`connectors/claude-code-plugin/`, `#537`, PR `#541`):** Added `/dos-law:luat-check`, `/dos-law:luat-hs`, `/dos-law:luat-thutuc`, and `/dos-law:luat-contract` bilingual VI/EN slash commands to the `dos-law` Claude Code plugin with fail-closed citation, VBHN, HS/FTA, TTHC drift, and contract playbook guardrails.
+
+### Fixed
+- **Offline TTHC & Legal-Basis Sample Parity (`#545`, PR `#549` & `#540`):** Aligned all offline CLI fixtures (`7/7` Official CLIs), GitHub Actions (`audit-citations`, `vendor-risk-gate`), Docs Portal (`site/app.js`, `site/index.html`), Notion Sync, Playwright Demo Server, Cloud Sandbox (`mcp-agent-inspector`), and Python/TypeScript AI Agent integration offline samples so Decree `01/2021/NĐ-CP` is consistently marked `expired` (`drift_alert: true`, naming replacement Decree `168/2025/NĐ-CP` effective `2025-07-01`), "Đăng ký khai sinh" uses official MOJ/DVCQG code `1.001193`, and "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế" uses official DVCQG code `1.004602`, guarded by `tests/tthc-ecosystem-parity.test.mjs`.
+
+### Changed
+- **Notion Starter CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.42.0` Prep (`#540`):** Wired `examples/notion-legal-sync/test/*.test.mjs` and `tests/notion-legal-sync.test.mjs` into `.github/workflows/ci.yml`, updated `README*.md`, `ROADMAP*.md`, `examples/README.md`, `actions/*/README*.md`, `docs/{,vi/}PUBLISHING.md`, `docs/{,vi/}README.md`, `docs/{,vi/}ecosystem/*`, synced `docs/en/**`, rebuilt `site/**` (`index.html`, `app.js`, `llms.txt`, `llms-full.txt`), and atomically bumped all 18+ SDK/`server.json` version anchors plus starters/extensions/Word & Google Docs Add-ins/Notion Sync/connectors/workflows to `0.42.0`.
+
 ## [0.41.0] - 2026-12-24
 
 ### Added

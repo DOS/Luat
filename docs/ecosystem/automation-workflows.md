@@ -23,9 +23,9 @@ Drop deterministic Vietnamese legal compliance checks directly into your CI/CD p
 
 | Action | Path | Purpose |
 |---|---|---|
-| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.41.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs (plus opt-in `audit-procedures` for DVCQG TTHC codes/URLs and `audit-hs-codes` for 2/4/6/8-digit Vietnam HS codes) and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
-| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.41.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), *Án lệ TANDTC*, and watched DVCQG TTHC `procedure-codes` for legal-basis drift alerts, opening or updating a GitHub Issue on changes |
-| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.41.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
+| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.42.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs (plus opt-in `audit-procedures` for DVCQG TTHC codes/URLs and `audit-hs-codes` for 2/4/6/8-digit Vietnam HS codes) and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
+| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.42.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), *Án lệ TANDTC*, and watched DVCQG TTHC `procedure-codes` for legal-basis drift alerts, opening or updating a GitHub Issue on changes |
+| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.42.0` | Pull-request compliance gate validating supplier MST manifests, e-invoice risk (`POST /v1/law/risk/invoice-check` / `lookup`), and opt-in HS/FTA tariff & DVCQG TTHC sub-license drift checks with least-privilege `contents: read` permissions |
 
 Ready-to-copy workflow files (`weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`) are in [`workflows/github-actions/`](https://github.com/DOS/Luat/tree/main/workflows/github-actions).
 

@@ -153,7 +153,7 @@ export function redactSecrets(text, extraSecrets = []) {
 }
 
 /**
- * Strict pre-HTTP validation for DVCQG TTHC procedure codes (e.g. `1.004912`, `2.002043.H26`).
+ * Strict pre-HTTP validation for DVCQG TTHC procedure codes (e.g. `1.004602`, `2.002043.H26`).
  */
 export function isValidTthcProcedureCode(raw) {
   if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw) || WHITESPACE_RE.test(raw)) {
@@ -624,7 +624,7 @@ export function findProcedureCitations(text) {
             invalid: true,
             warnings: [],
             modifyingEdges: [],
-            error: `Invalid DVCQG TTHC procedure code "${trimmedCode}": expected format like 1.004912 or 2.002043.H26.`,
+            error: `Invalid DVCQG TTHC procedure code "${trimmedCode}": expected format like 1.004602 or 2.002043.H26.`,
           }),
           trimmedCode || rawUrl,
           line
@@ -675,7 +675,7 @@ export function findProcedureCitations(text) {
           invalid: true,
           warnings: [],
           modifyingEdges: [],
-          error: `Invalid DVCQG TTHC procedure code "${rawCandidate}": expected format like 1.004912 or 2.002043.H26.`,
+          error: `Invalid DVCQG TTHC procedure code "${rawCandidate}": expected format like 1.004602 or 2.002043.H26.`,
         }),
         rawCandidate,
         line

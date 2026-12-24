@@ -94,8 +94,8 @@ test.describe("05 - HS Tariff & TTHC Drift Walkthrough", () => {
     expect(procDetailData.has_drift_alert).toBe(true);
     expect(procDetailData.legal_bases.some((b) => b.drift_alert)).toBe(true);
     const driftedBasis = procDetailData.legal_bases.find((b) => b.drift_alert);
-    expect(driftedBasis?.effectiveness_status).toBe("amended");
-    expect(driftedBasis?.drift_severity).toBe("warning");
+    expect(driftedBasis?.effectiveness_status).toBe("expired");
+    expect(driftedBasis?.drift_severity).toBe("expired");
     expect(procDetailData.disclaimer?.en).toMatch(/not legal/i);
     expect(procDetailData.disclaimer?.vi).toContain("tư vấn pháp lý");
   });

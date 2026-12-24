@@ -448,7 +448,7 @@ export function formatHsCodeDigits(digits) {
 
 /**
  * Strict pre-HTTP validation for DVCQG TTHC procedure codes or canonical slugs
- * (e.g. `1.004912`, `2.002043.H26`, `1-002044-dang-ky-thanh-lap-doanh-nghiep`).
+ * (e.g. `1.004602`, `2.002043.H26`, `1-002044-dang-ky-thanh-lap-doanh-nghiep`).
  */
 export function isValidProcedureCodeOrSlug(raw) {
   if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw) || WHITESPACE_RE.test(raw)) {

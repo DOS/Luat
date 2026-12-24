@@ -1,4 +1,4 @@
-# DOS Legal — Django 5 Full-Stack Web Starter (`dos-law` SDK v0.41.0)
+# DOS Legal — Django 5 Full-Stack Web Starter (`dos-law` SDK v0.42.0)
 
 > Vietnamese version: [README.vi.md](./README.vi.md)
 
