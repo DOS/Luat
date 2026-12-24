@@ -742,4 +742,259 @@ describe("actions/vendor-risk-gate subprocess integration", () => {
       rmSync(ws, { recursive: true, force: true });
     }
   });
+
+  it("supports opt-in hs-codes and procedure-codes offline dry-run, pre-HTTP regex rejection, live HS/TTHC verification, DVCQG allowlist, redirect blocking, and secret redaction", async () => {
+    // 1. Offline dry-run with HS fixtures + TTHC fixtures + MST + bilingual disclaimers
+    const offlineRun = await runActionSubprocess(VENDOR_RISK_ACTION, {
+      INPUT_TAX_IDS: "0101234567",
+      INPUT_HS_CODES: "8471.30.20\n0901.21.10\n84713020",
+      INPUT_PROCEDURE_CODES: "1.004912\n2.002043.H26",
+      INPUT_AS_OF_DATE: "2026-07-15",
+      INPUT_SUMMARY: "true",
+      INPUT_REQUIRE_LIVE: "false",
+    });
+    assert.equal(offlineRun.status, 0);
+    assert.equal(offlineRun.outputs.checked, "1");
+    assert.equal(offlineRun.outputs["hs-checked"], "2");
+    assert.equal(offlineRun.outputs["hs-flagged"], "0");
+    assert.equal(offlineRun.outputs["procedures-checked"], "2");
+    assert.equal(offlineRun.outputs["procedure-drifts"], "0");
+    assert.equal(offlineRun.outputs.passed, "true");
+    assert.ok(offlineRun.summaryRaw.includes("8471.30.20"));
+    assert.ok(offlineRun.summaryRaw.includes("OFFLINE_FIXTURE"));
+    assert.ok(offlineRun.summaryRaw.includes("https://dichvucong.gov.vn/"));
+    assert.ok(offlineRun.summaryRaw.includes("Not legal advice, not tax advice"));
+    assert.ok(offlineRun.summaryRaw.includes("Không phải tư vấn pháp lý, tư vấn thuế"));
+
+    // 2. Pre-HTTP rejection of malformed HS code and malformed procedure code
+    const badHsRun = await runActionSubprocess(VENDOR_RISK_ACTION, {
+      INPUT_HS_CODES: "8471.30.20, ../bad-hs",
+      INPUT_REQUIRE_LIVE: "false",
+    });
+    assert.equal(badHsRun.status, 1);
+    assert.equal(badHsRun.outputs["hs-flagged"], "1");
+    assert.equal(badHsRun.outputs.passed, "false");
+
+    const badProcRun = await runActionSubprocess(VENDOR_RISK_ACTION, {
+      INPUT_PROCEDURE_CODES: "1.004912, ../evil-proc",
+      INPUT_REQUIRE_LIVE: "false",
+    });
+    assert.equal(badProcRun.status, 1);
+    assert.equal(badProcRun.outputs["procedure-drifts"], "1");
+    assert.equal(badProcRun.outputs.passed, "false");
+
+    // 3. require-live=true without api-key fails closed on HS/procedure-only mode
+    const requireLiveHs = await runActionSubprocess(VENDOR_RISK_ACTION, {
+      INPUT_HS_CODES: "84713020",
+      INPUT_PROCEDURE_CODES: "1.004912",
+      INPUT_REQUIRE_LIVE: "true",
+    });
+    assert.equal(requireLiveHs.status, 1);
+    assert.equal(requireLiveHs.outputs.passed, "false");
+
+    // 4. Live loopback tests for GET /hs-codes/{code} and GET /procedures/{codeOrSlug}
+    const apiKey = "dos_sk_vendor_hs_tthc_secret_536";
+    await withLoopbackServer(
+      async (req, res) => {
+        const url = new URL(req.url, "http://127.0.0.1");
+        assert.equal(req.headers.authorization, `Bearer ${apiKey}`);
+
+        if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+          const body = JSON.parse(await readRequestBody(req));
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              tax_code: body.tax_code,
+              overall_status: "no_adverse_record",
+              entity_profile: { official_name: "Cong ty XNK Sach", tax_status_code: "00" },
+              confirmed_signals: [],
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/84713020") {
+          assert.equal(url.searchParams.get("as_of"), "2026-07-15");
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              code: "84713020",
+              code_formatted: "8471.30.20",
+              description_vi: "Máy tính xách tay (laptop)",
+              valid_range: ["2023-07-15", null],
+              rates: [{ regime: "MFN", rate_pct: 0 }],
+              best_preferential_rate: { regime: "EVFTA", rate_pct: 0 },
+              source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/99999999") {
+          res.writeHead(404, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "HS code not found" } }));
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/85171300") {
+          res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data" });
+          res.end();
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.004912") {
+          assert.equal(url.searchParams.get("as_of_date"), "2026-07-15");
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.004912",
+              name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+              state: "PUBLISHED",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+              has_drift_alert: false,
+              legal_bases: [
+                {
+                  doc_number: "09/2017/QH14",
+                  drift_alert: false,
+                },
+              ],
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/1.002044") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "1.002044",
+              name: "Đăng ký thành lập doanh nghiệp",
+              state: "active",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.002044",
+              has_drift_alert: true,
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  drift_alert: true,
+                  drift_severity: "expired",
+                  drift_message: `Expired basis leaking ${apiKey}`,
+                },
+              ],
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/v1/law/procedures/9.999999") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              procedure_code: "9.999999",
+              name: "Spoofed DVCQG URL",
+              state: "active",
+              source_url: "https://spoofed.example.com/tthc/9.999999",
+              has_drift_alert: false,
+              legal_bases: [],
+            })
+          );
+          return;
+        }
+
+        res.writeHead(404);
+        res.end();
+      },
+      async (baseUrl) => {
+        // 4a. Combined clean PASS (MST + HS + TTHC)
+        const cleanPass = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_TAX_IDS: "0101234567",
+          INPUT_HS_CODES: "8471.30.20",
+          INPUT_PROCEDURE_CODES: "1.004912",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "high",
+          INPUT_SUMMARY: "true",
+        });
+        assert.equal(cleanPass.status, 0);
+        assert.equal(cleanPass.outputs.checked, "1");
+        assert.equal(cleanPass.outputs["hs-checked"], "1");
+        assert.equal(cleanPass.outputs["hs-flagged"], "0");
+        assert.equal(cleanPass.outputs["procedures-checked"], "1");
+        assert.equal(cleanPass.outputs["procedure-drifts"], "0");
+        assert.equal(cleanPass.outputs.passed, "true");
+        assert.ok(cleanPass.summaryRaw.includes("8471.30.20"));
+        assert.ok(cleanPass.summaryRaw.includes("1.004912"));
+        assert.ok(cleanPass.summaryRaw.includes("EVFTA 0%"));
+        assert.equal(cleanPass.summaryRaw.includes(apiKey), false);
+
+        // 4b. Unresolved HS code (404) + expired TTHC drift -> exit 1 & secret redacted
+        const failDrift = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_HS_CODES: "99999999",
+          INPUT_PROCEDURE_CODES: "1.002044",
+          INPUT_AS_OF_DATE: "2026-07-15",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "high",
+          INPUT_SUMMARY: "true",
+        });
+        assert.equal(failDrift.status, 1);
+        assert.equal(failDrift.outputs["hs-flagged"], "1");
+        assert.equal(failDrift.outputs["procedure-drifts"], "1");
+        assert.equal(failDrift.outputs.passed, "false");
+        assert.ok(failDrift.summaryRaw.includes("UNRESOLVED"));
+        assert.ok(failDrift.summaryRaw.includes("DRIFT_ALERT"));
+        assert.equal(failDrift.stdout.includes(apiKey), false);
+        assert.equal(failDrift.stderr.includes(apiKey), false);
+        assert.equal(failDrift.summaryRaw.includes(apiKey), false);
+
+        // 4c. Spoofed DVCQG source_url -> fail closed (exit 1)
+        const spoofedUrl = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_PROCEDURE_CODES: "9.999999",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "critical",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(spoofedUrl.status, 1);
+        assert.equal(spoofedUrl.outputs.passed, "false");
+
+        // 4d. HTTP 302 redirect on HS lookup -> blocked by redirect: "error" (exit 1)
+        const redirectBlocked = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_HS_CODES: "85171300",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(redirectBlocked.status, 1);
+        assert.equal(redirectBlocked.outputs.passed, "false");
+        assert.equal(redirectBlocked.stdout.includes(apiKey), false);
+        assert.equal(redirectBlocked.stderr.includes(apiKey), false);
+
+        // 4e. 404 UNRESOLVED on HS & TTHC fails closed even at fail-on-level: critical
+        const critical404Hs = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_HS_CODES: "99999999",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "critical",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(critical404Hs.status, 1);
+        assert.equal(critical404Hs.outputs["hs-flagged"], "1");
+        assert.equal(critical404Hs.outputs.passed, "false");
+
+        const critical404Proc = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_PROCEDURE_CODES: "8.888888",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "critical",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(critical404Proc.status, 1);
+        assert.equal(critical404Proc.outputs["procedure-drifts"], "1");
+        assert.equal(critical404Proc.outputs.passed, "false");
+      }
+    );
+  });
 });

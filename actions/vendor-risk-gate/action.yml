@@ -1,5 +1,5 @@
 name: "DOS Vendor & Invoice Risk Gate"
-description: "Gate CI/CD pull requests and vendor/invoice manifests against Vietnamese MST tax-ID risk bulletins and e-invoice compliance windows using DOS Legal Core REST API v1."
+description: "Gate CI/CD pull requests and vendor/invoice manifests against Vietnamese MST tax-ID risk bulletins, e-invoice compliance windows, opt-in HS/FTA tariff codes, and DVCQG TTHC sub-license procedures using DOS Legal Core REST API v1."
 author: "DOS.AI"
 branding:
   icon: "shield"
@@ -14,12 +14,24 @@ inputs:
     description: "Optional newline- or comma-separated Vietnamese MST tax codes (10-digit, 10-3 branch, or 12-digit CCCD format)."
     required: false
     default: ""
+  hs-codes:
+    description: "Optional newline-, comma-, or semicolon-separated Vietnam HS tariff codes (2/4/6/8-digit, e.g. 84713020 or 8471.30.20) to verify via GET /hs-codes/{code}."
+    required: false
+    default: ""
+  procedure-codes:
+    description: "Optional newline-, comma-, or semicolon-separated DVCQG administrative procedure (TTHC) codes or canonical slugs (e.g. 1.004912, 2.002043.H26) to verify sub-license requirements and legal-basis drift via GET /procedures/{codeOrSlug}."
+    required: false
+    default: ""
+  as-of-date:
+    description: "Optional ISO-8601 date (YYYY-MM-DD) for point-in-time HS tariff validity (?as_of=) and TTHC legal-basis drift (?as_of_date=) checks."
+    required: false
+    default: ""
   fail-on-level:
     description: "Minimum risk severity level that fails the gate: medium, high, or critical."
     required: false
     default: "high"
   api-key:
-    description: "Optional DOS.AI API key (dos_sk_...). Runs offline MST syntax validation when omitted unless require-live is true."
+    description: "Optional DOS.AI API key (dos_sk_...). Runs offline MST/HS/TTHC syntax validation and dry-run fixtures when omitted unless require-live is true."
     required: false
     default: ""
   base-url:
@@ -27,11 +39,11 @@ inputs:
     required: false
     default: "https://api.dos.ai/v1/law"
   summary:
-    description: "Write a Markdown vendor/invoice compliance summary table to $GITHUB_STEP_SUMMARY."
+    description: "Write a Markdown vendor/invoice/HS/TTHC compliance summary table to $GITHUB_STEP_SUMMARY."
     required: false
     default: "true"
   require-live:
-    description: "Fail closed if api-key is not provided instead of running offline MST syntax validation."
+    description: "Fail closed if api-key is not provided instead of running offline syntax validation."
     required: false
     default: "false"
 
@@ -40,13 +52,25 @@ outputs:
     description: "Total number of vendor and invoice records checked."
     value: ${{ steps.gate.outputs.checked }}
   flagged:
-    description: "Number of records flagged with medium, high, or critical risk (or malformed MST)."
+    description: "Number of vendor/invoice records flagged with medium, high, or critical risk (or malformed MST)."
     value: ${{ steps.gate.outputs.flagged }}
   high-risk:
-    description: "Number of records classified as high or critical risk (or malformed MST)."
+    description: "Number of vendor/invoice records classified as high or critical risk (or malformed MST)."
     value: ${{ steps.gate.outputs.high-risk }}
+  hs-checked:
+    description: "Total unique Vietnam HS tariff codes checked (0 when hs-codes is omitted)."
+    value: ${{ steps.gate.outputs.hs-checked }}
+  hs-flagged:
+    description: "Number of HS tariff codes flagged with medium, high, or critical risk (or malformed/unresolved/expired)."
+    value: ${{ steps.gate.outputs.hs-flagged }}
+  procedures-checked:
+    description: "Total unique DVCQG administrative procedure (TTHC) codes/slugs checked (0 when procedure-codes is omitted)."
+    value: ${{ steps.gate.outputs.procedures-checked }}
+  procedure-drifts:
+    description: "Number of DVCQG administrative procedures with legal-basis drift alerts, expired/repealed state, or unresolved/malformed status."
+    value: ${{ steps.gate.outputs.procedure-drifts }}
   passed:
-    description: "Whether the risk gate passed (true or false)."
+    description: "Whether the risk gate passed across all enabled MST, HS, and TTHC checks (true or false)."
     value: ${{ steps.gate.outputs.passed }}
 
 runs:
@@ -70,6 +94,9 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         INPUT_MANIFEST_PATH: ${{ inputs.manifest-path }}
         INPUT_TAX_IDS: ${{ inputs.tax-ids }}
+        INPUT_HS_CODES: ${{ inputs.hs-codes }}
+        INPUT_PROCEDURE_CODES: ${{ inputs.procedure-codes }}
+        INPUT_AS_OF_DATE: ${{ inputs.as-of-date }}
         INPUT_FAIL_ON_LEVEL: ${{ inputs.fail-on-level }}
         INPUT_API_KEY: ${{ inputs.api-key }}
         INPUT_BASE_URL: ${{ inputs.base-url }}

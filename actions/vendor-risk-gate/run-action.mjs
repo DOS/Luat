@@ -7,13 +7,143 @@ export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const MAX_RECORDS = 500;
+const MAX_HS_CODES = 100;
+const MAX_PROCEDURE_CODES = 100;
+const MAX_HS_CODE_RAW_LENGTH = 32;
+const MAX_PROCEDURE_CODE_LENGTH = 200;
+const MAX_URL_LENGTH = 2048;
 const MAX_SUMMARY_ROWS = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export const MST_REGEX = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
+export const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+export const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+export const TTHC_PROCEDURE_CODE_RE = /^[1-9]\.\d{6}(?:\.[A-Za-z0-9]{1,12}){0,5}$/;
+export const PROCEDURE_CODE_OR_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ASCII_CONTROL_RE = /[\x00-\x1f\x7f]/;
+const WHITESPACE_RE = /\s/;
 const ALLOWED_FAIL_LEVELS = new Set(["medium", "high", "critical"]);
 const ALLOWED_INVOICE_TYPES = new Set(["vat_einvoice", "sales_einvoice", "pos_cash_register"]);
+const VALID_PROCEDURE_DRIFT_SEVERITIES = new Set([
+  "expired",
+  "partially_repealed",
+  "amended",
+  "not_yet_effective",
+]);
+
+export const NON_PROFESSIONAL_ADVICE_DISCLAIMER = Object.freeze({
+  en: "Not legal advice, not tax advice, and not professional advice. Vendor MST risk bulletins, HS/FTA tariff classifications, and DVCQG administrative procedure (TTHC) sub-license checks are informational only; verify current filings directly on https://dichvucong.gov.vn/ or with Vietnam Customs / tax authorities and consult qualified counsel (human_review_required: true).",
+  vi: "Không phải tư vấn pháp lý, tư vấn thuế hay tư vấn chuyên môn. Kết quả kiểm tra rủi ro MST nhà cung cấp, phân loại mã HS/FTA và thủ tục hành chính (TTHC) giấy phép con chỉ mang tính tham khảo; vui lòng đối chiếu trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) hoặc cơ quan Hải quan / cơ quan thuế và tham vấn chuyên gia có thẩm quyền.",
+});
+
+export const OFFLINE_HS_CODE_FIXTURES = Object.freeze({
+  "84713020": Object.freeze({
+    code: "84713020",
+    code_formatted: "8471.30.20",
+    description_vi: "Máy tính xách tay (laptop), trọng lượng không quá 10 kg",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "09012110": Object.freeze({
+    code: "09012110",
+    code_formatted: "0901.21.10",
+    description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+    mfn_rate_pct: 30,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 5,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "85171300": Object.freeze({
+    code: "85171300",
+    code_formatted: "8517.13.00",
+    description_vi: "Điện thoại thông minh (smartphones)",
+    mfn_rate_pct: 0,
+    best_fta_regime: "EVFTA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+  "87032391": Object.freeze({
+    code: "87032391",
+    code_formatted: "8703.23.91",
+    description_vi: "Ô tô chở người loại khác, dung tích xi lanh từ 1.500 cc đến 3.000 cc",
+    mfn_rate_pct: 70,
+    best_fta_regime: "ATIGA",
+    best_fta_rate_pct: 0,
+    source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+  }),
+});
+
+export const OFFLINE_PROCEDURE_FIXTURES = Object.freeze({
+  "1.004912": Object.freeze({
+    procedure_code: "1.004912",
+    name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+    state: "PUBLISHED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "09/2017/QH14",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "1.007410": Object.freeze({
+    procedure_code: "1.007410",
+    name: "Đăng ký khai sinh",
+    state: "PUBLISHED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410",
+    has_drift_alert: false,
+    legal_bases: [
+      {
+        doc_number: "60/2014/QH13",
+        drift_alert: false,
+        drift_severity: null,
+        drift_message: null,
+      },
+    ],
+  }),
+  "2.002043": Object.freeze({
+    procedure_code: "2.002043",
+    name: "Đăng ký thành lập công ty cổ phần",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        drift_alert: true,
+        drift_severity: "amended",
+        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+  "2.002043.H26": Object.freeze({
+    procedure_code: "2.002043.H26",
+    name: "Đăng ký thành lập công ty cổ phần (cấp tỉnh)",
+    state: "UPDATED",
+    source_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043.H26",
+    has_drift_alert: true,
+    legal_bases: [
+      {
+        doc_number: "01/2021/NĐ-CP",
+        drift_alert: true,
+        drift_severity: "amended",
+        drift_message: "Legal basis 01/2021/NĐ-CP amended; confirm latest filing checklist on DVCQG.",
+      },
+    ],
+  }),
+});
 const ALLOWED_ANNOTATION_PROPS = new Set([
   "file",
   "line",
@@ -135,6 +265,17 @@ function escapeMarkdownCell(value) {
     .trim();
 }
 
+function formatSafeMarkdownUrl(rawUrl) {
+  return new URL(rawUrl).href
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/\[/g, "%5B")
+    .replace(/\]/g, "%5D")
+    .replace(/\|/g, "%7C")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E");
+}
+
 export function isValidMst(raw) {
   return typeof raw === "string" && MST_REGEX.test(raw.trim());
 }
@@ -155,8 +296,84 @@ export function isValidIsoDate(raw) {
   );
 }
 
+function isPrivateIpv4Octets(a, b) {
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function parseDottedIpv4(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    nums.push(n);
+  }
+  return nums;
+}
+
 /**
- * Allows HTTPS or local loopback HTTP URLs without embedded credentials.
+ * Returns true if the hostname is a cloud metadata, link-local, or private RFC1918/ULA IP literal.
+ */
+export function isSsrfBlockedHost(hostname) {
+  if (typeof hostname !== "string" || hostname.length === 0) {
+    return true;
+  }
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (
+    normalized === "metadata.google.internal" ||
+    normalized === "metadata.goog" ||
+    normalized === "metadata" ||
+    normalized === "instance-data"
+  ) {
+    return true;
+  }
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(normalized)) {
+    return true;
+  }
+  const ipv4 = parseDottedIpv4(normalized);
+  if (ipv4) {
+    return isPrivateIpv4Octets(ipv4[0], ipv4[1]);
+  }
+  if (normalized.includes(":")) {
+    if (
+      normalized === "::" ||
+      normalized === "::1" ||
+      normalized === "0:0:0:0:0:0:0:0" ||
+      normalized.startsWith("fc") ||
+      normalized.startsWith("fd") ||
+      normalized.startsWith("fe8") ||
+      normalized.startsWith("fe9") ||
+      normalized.startsWith("fea") ||
+      normalized.startsWith("feb")
+    ) {
+      return true;
+    }
+    const v4MappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(normalized);
+    if (v4MappedDotted) {
+      const mapped = parseDottedIpv4(v4MappedDotted[1]);
+      return mapped ? isPrivateIpv4Octets(mapped[0], mapped[1]) : true;
+    }
+    const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
+    if (v4MappedHex) {
+      const hi = Number.parseInt(v4MappedHex[1], 16);
+      const a = (hi >> 8) & 0xff;
+      const b = hi & 0xff;
+      return isPrivateIpv4Octets(a, b);
+    }
+  }
+  return false;
+}
+
+/**
+ * Allows public HTTPS URLs or local loopback HTTP URLs without embedded credentials,
+ * query strings, fragments, or private/link-local/metadata IP literals.
  */
 export function isAllowedEndpointUrl(raw) {
   if (typeof raw !== "string" || raw.trim().length === 0) {
@@ -171,14 +388,198 @@ export function isAllowedEndpointUrl(raw) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     return false;
   }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (parsed.protocol === "http:") {
-    const host = parsed.hostname.toLowerCase();
     return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
   }
+  if (parsed.protocol === "https:") {
+    if (host === "localhost" || isSsrfBlockedHost(host)) {
+      return false;
+    }
+    return true;
+  }
   return false;
+}
+
+/**
+ * Normalizes a raw HS code input by trimming, stripping `.` and ASCII spaces,
+ * and validating strict 2/4/6/8 ASCII digits. Returns `null` if invalid.
+ */
+export function normalizeHsCodeInput(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+export function isValidHsCode(raw) {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+export function formatHsCodeDigits(digits) {
+  if (typeof digits !== "string") return "";
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 4)}.${digits.slice(4, 6)}`;
+  }
+  return digits;
+}
+
+/**
+ * Strict pre-HTTP validation for DVCQG TTHC procedure codes or canonical slugs
+ * (e.g. `1.004912`, `2.002043.H26`, `1-002044-dang-ky-thanh-lap-doanh-nghiep`).
+ */
+export function isValidProcedureCodeOrSlug(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw) || WHITESPACE_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_PROCEDURE_CODE_LENGTH ||
+    trimmed.includes("..") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\")
+  ) {
+    return false;
+  }
+  return PROCEDURE_CODE_OR_SLUG_RE.test(trimmed);
+}
+
+/**
+ * Strict allowlist check for National Public Service Portal (DVCQG) URLs:
+ * exact `https://dichvucong.gov.vn/` origin, default port (empty or 443),
+ * no embedded credentials, no whitespace or ASCII control chars, length <= 2048.
+ */
+export function isValidDvcqgSourceUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH || WHITESPACE_RE.test(trimmed)) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "dichvucong.gov.vn" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return false;
+  }
+  return parsed.toString().startsWith(DVCQG_SOURCE_URL_PREFIX);
+}
+
+export function isSafeHttpsSourceUrl(raw) {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH || WHITESPACE_RE.test(trimmed)) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  return (
+    parsed.protocol === "https:" &&
+    parsed.username === "" &&
+    parsed.password === "" &&
+    host !== "localhost" &&
+    !isSsrfBlockedHost(host)
+  );
+}
+
+export function getTodayUtcPlus7(now = new Date()) {
+  const shifted = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 10);
+}
+
+/**
+ * Parses inline `hs-codes` (newline, comma, or semicolon separated), deduplicating valid normalized codes.
+ */
+export function parseHsCodesInput(raw) {
+  const tokens = String(raw ?? "")
+    .split(/[\r\n,;]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+
+  const items = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    const normalized = normalizeHsCodeInput(token);
+    const dedupeKey = normalized ? `valid:${normalized}` : `invalid:${token}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    items.push({
+      raw: token,
+      normalized,
+      formatted: normalized ? formatHsCodeDigits(normalized) : token,
+      valid: normalized !== null,
+    });
+  }
+
+  if (items.length > MAX_HS_CODES) {
+    throw new Error(
+      `Input 'hs-codes' contains ${items.length} unique codes, exceeding the maximum of ${MAX_HS_CODES} per run.`
+    );
+  }
+  return items;
+}
+
+/**
+ * Parses inline `procedure-codes` (newline, comma, or semicolon separated), deduplicating entries.
+ */
+export function parseProcedureCodesInput(raw) {
+  const tokens = String(raw ?? "")
+    .split(/[\r\n,;]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+
+  const items = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    if (seen.has(token)) continue;
+    seen.add(token);
+    items.push({
+      raw: token,
+      codeOrSlug: token,
+      valid: isValidProcedureCodeOrSlug(token),
+    });
+  }
+
+  if (items.length > MAX_PROCEDURE_CODES) {
+    throw new Error(
+      `Input 'procedure-codes' contains ${items.length} unique codes/slugs, exceeding the maximum of ${MAX_PROCEDURE_CODES} per run.`
+    );
+  }
+  return items;
 }
 
 function getInputEnv(env, name) {
@@ -205,16 +606,23 @@ function parseBooleanInput(raw, defaultValue, inputName) {
 export function parseActionInputs(env = process.env) {
   const manifestPath = (getInputEnv(env, "manifest-path") ?? "").trim();
   const taxIdsRaw = (getInputEnv(env, "tax-ids") ?? "").trim();
+  const hsCodesRaw = (getInputEnv(env, "hs-codes") ?? "").trim();
+  const procedureCodesRaw = (getInputEnv(env, "procedure-codes") ?? "").trim();
+  const asOfDate = (getInputEnv(env, "as-of-date") ?? "").trim();
   const failOnLevel = (getInputEnv(env, "fail-on-level") ?? "high").trim().toLowerCase() || "high";
   const apiKey = (getInputEnv(env, "api-key") ?? "").trim();
   const rawBaseUrl = (getInputEnv(env, "base-url") ?? "").trim() || DEFAULT_BASE_URL;
   const summary = parseBooleanInput(getInputEnv(env, "summary"), true, "summary");
   const requireLive = parseBooleanInput(getInputEnv(env, "require-live"), false, "require-live");
 
-  if (!manifestPath && !taxIdsRaw) {
+  if (!manifestPath && !taxIdsRaw && !hsCodesRaw && !procedureCodesRaw) {
     throw new Error(
-      "At least one of 'manifest-path' or 'tax-ids' must be provided."
+      "At least one of 'manifest-path', 'tax-ids', 'hs-codes', or 'procedure-codes' must be provided."
     );
+  }
+
+  if (asOfDate && !isValidIsoDate(asOfDate)) {
+    throw new Error(`Invalid 'as-of-date': expected YYYY-MM-DD, got "${asOfDate}".`);
   }
 
   if (!ALLOWED_FAIL_LEVELS.has(failOnLevel)) {
@@ -225,7 +633,7 @@ export function parseActionInputs(env = process.env) {
 
   if (!isAllowedEndpointUrl(rawBaseUrl)) {
     throw new Error(
-      "Invalid 'base-url': must use https:// or local loopback http://127.0.0.1 / http://localhost / http://[::1] without embedded credentials."
+      "Invalid 'base-url': must use public https:// or local loopback http://127.0.0.1 / http://localhost / http://[::1] without embedded credentials, query strings, or private/metadata IP literals."
     );
   }
 
@@ -238,6 +646,9 @@ export function parseActionInputs(env = process.env) {
   return {
     manifestPath: manifestPath || undefined,
     taxIdsRaw: taxIdsRaw || undefined,
+    hsCodesRaw: hsCodesRaw || undefined,
+    procedureCodesRaw: procedureCodesRaw || undefined,
+    asOfDate: asOfDate || undefined,
     failOnLevel,
     apiKey: apiKey || undefined,
     baseUrl: rawBaseUrl.replace(/\/+$/, ""),
@@ -948,66 +1359,471 @@ async function callRiskApi({ baseUrl, apiKey, record, fetchImpl }) {
 }
 
 /**
+ * Classifies a `GET /hs-codes/{code}` (`HsCodeDetail`) payload into
+ * `low` | `medium` | `high` | `critical`.
+ */
+export function classifyHsCodeDetail(payload, normalizedCode, asOfDate = undefined) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error(`Upstream /hs-codes/${normalizedCode} returned a non-object JSON payload.`);
+  }
+  if (typeof payload.code !== "string" || normalizeHsCodeInput(payload.code) !== normalizedCode) {
+    throw new Error(`Malformed or mismatched HsCodeDetail payload from /hs-codes/${normalizedCode}.`);
+  }
+
+  let hasValidRange = false;
+  if (payload.valid_range === null) {
+    hasValidRange = false;
+  } else if (
+    Array.isArray(payload.valid_range) &&
+    payload.valid_range.length === 2 &&
+    typeof payload.valid_range[0] === "string" &&
+    isValidIsoDate(payload.valid_range[0]) &&
+    (payload.valid_range[1] === null ||
+      (typeof payload.valid_range[1] === "string" && isValidIsoDate(payload.valid_range[1])))
+  ) {
+    hasValidRange = true;
+  } else {
+    throw new Error(`Malformed or missing valid_range in HsCodeDetail payload from /hs-codes/${normalizedCode}.`);
+  }
+
+  const details = [];
+  let status = "VALID";
+  let riskLevel = "low";
+
+  if (!hasValidRange) {
+    details.push("effective valid_range unspecified; verify with Vietnam Customs");
+  } else {
+    const evalDate = asOfDate || getTodayUtcPlus7();
+    const [rangeStart, rangeEnd] = payload.valid_range;
+    if (evalDate < rangeStart) {
+      status = "NOT_YET_EFFECTIVE";
+      riskLevel = "high";
+      details.push(`Not yet effective until ${rangeStart}`);
+    } else if (typeof rangeEnd === "string" && evalDate >= rangeEnd) {
+      status = "EXPIRED";
+      riskLevel = "high";
+      details.push(`Expired on ${rangeEnd}`);
+    }
+  }
+
+  let mfnRatePct = typeof payload.mfn_rate_pct === "number" ? payload.mfn_rate_pct : undefined;
+  let bestFtaRegime =
+    typeof payload.best_fta_regime === "string" && payload.best_fta_regime.trim()
+      ? payload.best_fta_regime.trim()
+      : undefined;
+  let bestFtaRatePct =
+    typeof payload.best_fta_rate_pct === "number" ? payload.best_fta_rate_pct : undefined;
+
+  if (Array.isArray(payload.rates)) {
+    const mfnEntry = payload.rates.find(
+      (r) => r && typeof r === "object" && String(r.regime ?? "").toUpperCase() === "MFN"
+    );
+    if (mfnEntry && typeof mfnEntry.rate_pct === "number") {
+      mfnRatePct = mfnEntry.rate_pct;
+    }
+  }
+  if (
+    payload.best_preferential_rate &&
+    typeof payload.best_preferential_rate === "object" &&
+    !Array.isArray(payload.best_preferential_rate)
+  ) {
+    if (typeof payload.best_preferential_rate.regime === "string") {
+      bestFtaRegime = payload.best_preferential_rate.regime.trim() || bestFtaRegime;
+    }
+    if (typeof payload.best_preferential_rate.rate_pct === "number") {
+      bestFtaRatePct = payload.best_preferential_rate.rate_pct;
+    }
+  }
+
+  if (mfnRatePct !== undefined) {
+    details.push(`MFN ${mfnRatePct}%`);
+  }
+  if (bestFtaRegime && bestFtaRatePct !== undefined) {
+    details.push(`Best FTA ${bestFtaRegime} ${bestFtaRatePct}%`);
+  }
+  if (typeof payload.source_doc_uri === "string" && payload.source_doc_uri.trim()) {
+    details.push(payload.source_doc_uri.trim());
+  }
+  if (payload.source_url && !isSafeHttpsSourceUrl(String(payload.source_url))) {
+    details.push("untrusted source_url ignored");
+  }
+
+  return {
+    code: normalizedCode,
+    codeFormatted:
+      typeof payload.code_formatted === "string" && payload.code_formatted.trim()
+        ? payload.code_formatted.trim()
+        : formatHsCodeDigits(normalizedCode),
+    description:
+      typeof payload.description_vi === "string" && payload.description_vi.trim()
+        ? payload.description_vi.trim()
+        : typeof payload.description_en === "string" && payload.description_en.trim()
+          ? payload.description_en.trim()
+          : undefined,
+    riskLevel,
+    status,
+    detail: details.length > 0 ? details.join("; ") : "Verified in Vietnam HS tariff schedule",
+  };
+}
+
+/**
+ * Classifies a `GET /procedures/{codeOrSlug}` (`ProcedureDetail`) payload,
+ * strictly enforcing the `https://dichvucong.gov.vn/` URL allowlist.
+ */
+export function classifyProcedureDetail(payload, requestedCodeOrSlug) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error(
+      `Upstream /procedures/${requestedCodeOrSlug} returned a non-object JSON payload.`
+    );
+  }
+  const sourceUrl = typeof payload.source_url === "string" ? payload.source_url.trim() : "";
+  if (!isValidDvcqgSourceUrl(sourceUrl)) {
+    throw new Error(
+      `Invalid procedure source_url "${sourceUrl}" for "${requestedCodeOrSlug}": must match "${DVCQG_SOURCE_URL_PREFIX}".`
+    );
+  }
+  if (typeof payload.has_drift_alert !== "boolean") {
+    throw new Error(
+      `Invalid procedure has_drift_alert for "${requestedCodeOrSlug}": expected boolean.`
+    );
+  }
+  if (!Array.isArray(payload.legal_bases)) {
+    throw new Error(
+      `Invalid procedure legal_bases for "${requestedCodeOrSlug}": expected array.`
+    );
+  }
+  if (typeof payload.procedure_code !== "string" || payload.procedure_code.trim().length === 0) {
+    throw new Error(
+      `Missing or empty procedure_code for "${requestedCodeOrSlug}".`
+    );
+  }
+  if (typeof payload.state !== "string" || payload.state.trim().length === 0) {
+    throw new Error(
+      `Missing or empty procedure state for "${requestedCodeOrSlug}".`
+    );
+  }
+  if (
+    TTHC_PROCEDURE_CODE_RE.test(requestedCodeOrSlug) &&
+    payload.procedure_code.trim() !== requestedCodeOrSlug
+  ) {
+    throw new Error(
+      `Mismatched procedure_code "${payload.procedure_code}" for requested "${requestedCodeOrSlug}".`
+    );
+  }
+
+  const driftedBases = [];
+  let hasSevereDrift = false;
+  for (const lb of payload.legal_bases) {
+    if (!lb || typeof lb !== "object" || Array.isArray(lb)) {
+      throw new Error(
+        `Invalid legal_bases item for "${requestedCodeOrSlug}": expected JSON object.`
+      );
+    }
+    let driftSeverity = null;
+    if (
+      lb.drift_severity !== undefined &&
+      lb.drift_severity !== null &&
+      String(lb.drift_severity).trim() !== ""
+    ) {
+      const normalizedSeverity = String(lb.drift_severity).trim();
+      if (!VALID_PROCEDURE_DRIFT_SEVERITIES.has(normalizedSeverity)) {
+        throw new Error(
+          `Invalid procedure drift_severity "${normalizedSeverity}" for "${requestedCodeOrSlug}".`
+        );
+      }
+      driftSeverity = normalizedSeverity;
+    }
+    const isDrifted =
+      Boolean(lb.drift_alert) || Boolean(lb.is_partially_repealed) || driftSeverity !== null;
+    if (isDrifted) {
+      if (
+        driftSeverity === "expired" ||
+        driftSeverity === "partially_repealed" ||
+        Boolean(lb.is_partially_repealed)
+      ) {
+        hasSevereDrift = true;
+      }
+      const docNum = typeof lb.doc_number === "string" ? lb.doc_number.trim() : "";
+      const sevLabel = driftSeverity || (lb.is_partially_repealed ? "partially_repealed" : "drift");
+      const msg = typeof lb.drift_message === "string" && lb.drift_message.trim()
+        ? lb.drift_message.trim()
+        : `${docNum || "legal basis"} (${sevLabel})`;
+      driftedBases.push(docNum && !msg.includes(docNum) ? `${docNum} (${sevLabel}): ${msg}` : msg);
+    }
+  }
+
+  const stateUpper = typeof payload.state === "string" ? payload.state.trim().toUpperCase() : "";
+  const isExpired =
+    stateUpper === "EXPIRED" || stateUpper === "REPEALED" || stateUpper === "ABOLISHED";
+  const hasDriftAlert = Boolean(payload.has_drift_alert) || driftedBases.length > 0;
+
+  let status = "VALID";
+  let riskLevel = "low";
+  const details = [];
+
+  if (isExpired) {
+    status = "EXPIRED";
+    riskLevel = "critical";
+    details.push(`Procedure state is ${stateUpper}`);
+  } else if (hasDriftAlert) {
+    status = "DRIFT_ALERT";
+    riskLevel = hasSevereDrift ? "high" : "medium";
+    if (driftedBases.length > 0) {
+      details.push(`Legal-basis drift: ${driftedBases.join("; ")}`);
+    } else {
+      details.push("Legal-basis drift alert detected; verify latest dossier on DVCQG");
+    }
+  } else {
+    details.push(stateUpper ? `State: ${stateUpper}` : "Verified on DVCQG");
+  }
+
+  return {
+    procedureCode:
+      typeof payload.procedure_code === "string" && payload.procedure_code.trim()
+        ? payload.procedure_code.trim()
+        : requestedCodeOrSlug,
+    name: typeof payload.name === "string" && payload.name.trim() ? payload.name.trim() : undefined,
+    sourceUrl,
+    hasDriftAlert: isExpired || hasDriftAlert,
+    riskLevel,
+    status,
+    detail: details.join("; "),
+  };
+}
+
+async function callHsCodeApi({ baseUrl, apiKey, code, asOfDate, fetchImpl }) {
+  const qs = asOfDate ? `?as_of=${encodeURIComponent(asOfDate)}` : "";
+  const endpoint = `/hs-codes/${encodeURIComponent(code)}`;
+  const url = `${baseUrl}${endpoint}${qs}`;
+
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+        "User-Agent": "dos-vendor-risk-gate-action/0.19.0",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new Error(
+      `Upstream request to ${endpoint} failed for HS code "${code}": ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
+  const rawText = await readBoundedResponseText(response, MAX_RESPONSE_BYTES, endpoint, code);
+  if (response.status === 404) {
+    return {
+      code,
+      codeFormatted: formatHsCodeDigits(code),
+      description: undefined,
+      riskLevel: "critical",
+      status: "UNRESOLVED",
+      detail: "HS tariff code not found in Vietnam tariff schedule.",
+    };
+  }
+  if (!response.ok) {
+    const snippet = rawText.replace(/[\r\n]+/g, " ").slice(0, 300).trim();
+    throw new Error(
+      `Upstream ${endpoint} returned HTTP ${response.status} for HS code "${code}"${
+        snippet ? `: ${snippet}` : ""
+      }`
+    );
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawText);
+  } catch (err) {
+    throw new Error(
+      `Upstream ${endpoint} returned invalid JSON for HS code "${code}": ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
+  return classifyHsCodeDetail(payload, code, asOfDate);
+}
+
+async function callProcedureApi({ baseUrl, apiKey, codeOrSlug, asOfDate, fetchImpl }) {
+  const qs = asOfDate ? `?as_of_date=${encodeURIComponent(asOfDate)}` : "";
+  const endpoint = `/procedures/${encodeURIComponent(codeOrSlug)}`;
+  const url = `${baseUrl}${endpoint}${qs}`;
+
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+        "User-Agent": "dos-vendor-risk-gate-action/0.19.0",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new Error(
+      `Upstream request to ${endpoint} failed for procedure "${codeOrSlug}": ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
+  const rawText = await readBoundedResponseText(response, MAX_RESPONSE_BYTES, endpoint, codeOrSlug);
+  if (response.status === 404) {
+    return {
+      procedureCode: codeOrSlug,
+      name: undefined,
+      sourceUrl: undefined,
+      hasDriftAlert: true,
+      riskLevel: "critical",
+      status: "UNRESOLVED",
+      detail: "Procedure code not found in DVCQG registry.",
+    };
+  }
+  if (!response.ok) {
+    const snippet = rawText.replace(/[\r\n]+/g, " ").slice(0, 300).trim();
+    throw new Error(
+      `Upstream ${endpoint} returned HTTP ${response.status} for procedure "${codeOrSlug}"${
+        snippet ? `: ${snippet}` : ""
+      }`
+    );
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawText);
+  } catch (err) {
+    throw new Error(
+      `Upstream ${endpoint} returned invalid JSON for procedure "${codeOrSlug}": ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
+  return classifyProcedureDetail(payload, codeOrSlug);
+}
+
+/**
  * Renders a Markdown compliance summary table for `$GITHUB_STEP_SUMMARY`.
  */
 export function renderStepSummary({
   mode,
   failOnLevel,
-  results,
-  checked,
-  flagged,
-  highRisk,
+  results = [],
+  hsResults = [],
+  procedureResults = [],
+  checked = 0,
+  flagged = 0,
+  highRisk = 0,
+  hsChecked = 0,
+  hsFlagged = 0,
+  proceduresChecked = 0,
+  procedureDrifts = 0,
   passed,
   fatalError,
 }) {
   const modeLabel =
     mode === "offline"
-      ? "Offline MST syntax validation"
-      : "Live DOS Legal Core API risk verification";
+      ? "Offline MST / HS / TTHC syntax validation & dry-run fixtures"
+      : "Live DOS Legal Core API risk & compliance verification";
   const lines = [
     "### DOS Vendor & Invoice Risk Gate",
     "",
     `- **Mode:** ${modeLabel}`,
     `- **Fail threshold:** \`${failOnLevel}\``,
     `- **Result:** ${passed ? "**PASS**" : "**FAIL**"}`,
-    `- **Checked:** ${checked} | **Flagged:** ${flagged} | **High-Risk:** ${highRisk}`,
-    "",
+    `- **MST Checked:** ${checked} | **Flagged:** ${flagged} | **High-Risk:** ${highRisk}`,
   ];
+
+  if (hsChecked > 0 || hsResults.length > 0) {
+    lines.push(`- **HS Tariff Codes Checked:** ${hsChecked} | **HS Flagged:** ${hsFlagged}`);
+  }
+  if (proceduresChecked > 0 || procedureResults.length > 0) {
+    lines.push(
+      `- **TTHC Sub-License Procedures Checked:** ${proceduresChecked} | **Drift / Alerts:** ${procedureDrifts}`
+    );
+  }
+  lines.push("");
 
   if (fatalError) {
     lines.push(`> **Error:** ${escapeMarkdownCell(fatalError)}`, "");
   }
 
-  if (results.length === 0) {
-    lines.push("_No vendor or invoice records were evaluated._", "");
-    return lines.join("\n");
-  }
+  if (results.length > 0) {
+    lines.push("| Tax ID (MST) | Vendor / Ref | Type | Risk Level | Status / Verdict | Detail |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
 
-  lines.push("| Tax ID (MST) | Vendor / Ref | Type | Risk Level | Status / Verdict | Detail |");
-  lines.push("| --- | --- | --- | --- | --- | --- |");
+    const displayed = results.slice(0, MAX_SUMMARY_ROWS);
+    for (const item of displayed) {
+      const refParts = [];
+      if (item.label) refParts.push(item.label);
+      else if (item.officialName) refParts.push(item.officialName);
+      if (item.invoiceSymbol || item.invoiceNumber) {
+        refParts.push([item.invoiceSymbol, item.invoiceNumber].filter(Boolean).join("/"));
+      }
+      if (item.invoiceDate) {
+        refParts.push(item.invoiceDate);
+      }
+      const refDisplay = refParts.length > 0 ? refParts.join(" · ") : "—";
 
-  const displayed = results.slice(0, MAX_SUMMARY_ROWS);
-  for (const item of displayed) {
-    const refParts = [];
-    if (item.label) refParts.push(item.label);
-    else if (item.officialName) refParts.push(item.officialName);
-    if (item.invoiceSymbol || item.invoiceNumber) {
-      refParts.push([item.invoiceSymbol, item.invoiceNumber].filter(Boolean).join("/"));
+      lines.push(
+        `| \`${escapeMarkdownCell(item.taxCode || "<empty>")}\` | ${escapeMarkdownCell(refDisplay)} | ${item.isInvoice ? "Invoice" : "Vendor"} | **${escapeMarkdownCell(item.riskLevel.toUpperCase())}** | ${escapeMarkdownCell(item.status)} | ${escapeMarkdownCell(item.detail)} |`
+      );
     }
-    if (item.invoiceDate) {
-      refParts.push(item.invoiceDate);
+
+    if (results.length > MAX_SUMMARY_ROWS) {
+      lines.push("", `_Showing first ${MAX_SUMMARY_ROWS} of ${results.length} records._`);
     }
-    const refDisplay = refParts.length > 0 ? refParts.join(" · ") : "—";
-
-    lines.push(
-      `| \`${escapeMarkdownCell(item.taxCode || "<empty>")}\` | ${escapeMarkdownCell(refDisplay)} | ${item.isInvoice ? "Invoice" : "Vendor"} | **${escapeMarkdownCell(item.riskLevel.toUpperCase())}** | ${escapeMarkdownCell(item.status)} | ${escapeMarkdownCell(item.detail)} |`
-    );
+    lines.push("");
   }
 
-  if (results.length > MAX_SUMMARY_ROWS) {
-    lines.push("", `_Showing first ${MAX_SUMMARY_ROWS} of ${results.length} records._`);
+  if (hsResults.length > 0) {
+    lines.push("#### HS/FTA Tariff Compliance Checks", "");
+    lines.push("| HS Code | Description | Risk Level | Status | Detail |");
+    lines.push("| --- | --- | --- | --- | --- |");
+    const displayedHs = hsResults.slice(0, MAX_SUMMARY_ROWS);
+    for (const item of displayedHs) {
+      lines.push(
+        `| \`${escapeMarkdownCell(item.codeFormatted || item.code)}\` | ${escapeMarkdownCell(item.description || "—")} | **${escapeMarkdownCell(item.riskLevel.toUpperCase())}** | ${escapeMarkdownCell(item.status)} | ${escapeMarkdownCell(item.detail)} |`
+      );
+    }
+    lines.push("");
   }
-  lines.push("");
+
+  if (procedureResults.length > 0) {
+    lines.push("#### DVCQG TTHC Sub-License Compliance Checks", "");
+    lines.push("| Procedure Code | Name | Risk Level | Status | Official DVCQG Source | Detail |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
+    const displayedProcs = procedureResults.slice(0, MAX_SUMMARY_ROWS);
+    for (const item of displayedProcs) {
+      const sourceCell =
+        item.sourceUrl && isValidDvcqgSourceUrl(item.sourceUrl)
+          ? `[DVCQG](${formatSafeMarkdownUrl(item.sourceUrl)})`
+          : "—";
+      lines.push(
+        `| \`${escapeMarkdownCell(item.procedureCode)}\` | ${escapeMarkdownCell(item.name || "—")} | **${escapeMarkdownCell(item.riskLevel.toUpperCase())}** | ${escapeMarkdownCell(item.status)} | ${sourceCell} | ${escapeMarkdownCell(item.detail)} |`
+      );
+    }
+    lines.push("");
+  }
+
+  if (results.length === 0 && hsResults.length === 0 && procedureResults.length === 0) {
+    lines.push("_No vendor, invoice, HS tariff, or TTHC procedure records were evaluated._", "");
+  }
+
+  lines.push(
+    `> **Disclaimer (EN):** ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.en}`,
+    ">",
+    `> **Khuyến cáo (VI):** ${NON_PROFESSIONAL_ADVICE_DISCLAIMER.vi}`,
+    ""
+  );
   return lines.join("\n");
 }
 
@@ -1017,6 +1833,10 @@ function writeGithubOutputs(outputFile, outputs) {
     `checked=${outputs.checked}`,
     `flagged=${outputs.flagged}`,
     `high-risk=${outputs.highRisk}`,
+    `hs-checked=${outputs.hsChecked ?? 0}`,
+    `hs-flagged=${outputs.hsFlagged ?? 0}`,
+    `procedures-checked=${outputs.proceduresChecked ?? 0}`,
+    `procedure-drifts=${outputs.procedureDrifts ?? 0}`,
     `passed=${outputs.passed ? "true" : "false"}`,
     "",
   ].join("\n");
@@ -1058,9 +1878,31 @@ export async function runAction(options = {}) {
   }
 
   const results = [];
-  let counts = { checked: 0, flagged: 0, highRisk: 0, passed: false };
+  const hsResults = [];
+  const procedureResults = [];
+  let counts = {
+    checked: 0,
+    flagged: 0,
+    highRisk: 0,
+    hsChecked: 0,
+    hsFlagged: 0,
+    proceduresChecked: 0,
+    procedureDrifts: 0,
+    passed: false,
+  };
   let exitCode = 1;
   let fatalError = null;
+
+  const buildCounts = (passed) => ({
+    checked: results.length,
+    flagged: results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.medium).length,
+    highRisk: results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.high).length,
+    hsChecked: hsResults.length,
+    hsFlagged: hsResults.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.medium).length,
+    proceduresChecked: procedureResults.length,
+    procedureDrifts: procedureResults.filter((r) => r.hasDriftAlert || (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.medium).length,
+    passed,
+  });
 
   try {
     try {
@@ -1080,6 +1922,8 @@ export async function runAction(options = {}) {
     }
 
     const records = [];
+    let hsItems = [];
+    let procedureItems = [];
     try {
       if (inputs.manifestPath) {
         const workspaceDir = env.GITHUB_WORKSPACE?.trim() || cwd;
@@ -1090,8 +1934,16 @@ export async function runAction(options = {}) {
       if (inputs.taxIdsRaw) {
         records.push(...parseInlineTaxIds(inputs.taxIdsRaw));
       }
-      if (records.length === 0) {
-        throw new Error("No vendor or invoice records found in inputs.");
+      if (inputs.hsCodesRaw) {
+        hsItems = parseHsCodesInput(inputs.hsCodesRaw);
+      }
+      if (inputs.procedureCodesRaw) {
+        procedureItems = parseProcedureCodesInput(inputs.procedureCodesRaw);
+      }
+      if (records.length === 0 && hsItems.length === 0 && procedureItems.length === 0) {
+        throw new Error(
+          "No vendor, invoice, HS tariff, or TTHC procedure records found in inputs."
+        );
       }
       if (records.length > MAX_RECORDS) {
         throw new Error(
@@ -1109,15 +1961,12 @@ export async function runAction(options = {}) {
       return { exitCode: 1, ...counts };
     }
 
-    // Step 1: Offline MST syntax check across all records (fail closed if any malformed MST).
-    const invalidMstRecords = [];
-    for (const record of records) {
-      if (!isValidMst(record.taxCode)) {
-        invalidMstRecords.push(record);
-      }
-    }
+    // Step 1: Strict pre-HTTP regex syntax validation across MSTs, HS codes, and TTHC procedures.
+    const invalidMstRecords = records.filter((record) => !isValidMst(record.taxCode));
+    const invalidHsItems = hsItems.filter((item) => !item.valid);
+    const invalidProcItems = procedureItems.filter((item) => !item.valid);
 
-    if (invalidMstRecords.length > 0) {
+    if (invalidMstRecords.length > 0 || invalidHsItems.length > 0 || invalidProcItems.length > 0) {
       for (const record of records) {
         const valid = isValidMst(record.taxCode);
         const entry = {
@@ -1139,18 +1988,66 @@ export async function runAction(options = {}) {
         }
       }
 
-      counts = {
-        checked: results.length,
-        flagged: invalidMstRecords.length,
-        highRisk: invalidMstRecords.length,
-        passed: false,
-      };
-      fatalError = `Found ${invalidMstRecords.length} malformed Vietnamese MST tax code(s). Failing closed.`;
+      for (const item of hsItems) {
+        const entry = {
+          code: item.normalized || item.raw,
+          codeFormatted: item.formatted,
+          description: undefined,
+          riskLevel: item.valid ? "low" : "critical",
+          status: item.valid ? "SYNTAX_OK" : "INVALID_HS_CODE",
+          detail: item.valid
+            ? "HS code syntax valid"
+            : `Malformed Vietnam HS tariff code "${item.raw}" (expected 2, 4, 6, or 8 ASCII digits with optional dots/spaces).`,
+        };
+        hsResults.push(entry);
+        if (!item.valid) {
+          logOut(
+            formatAnnotation("error", entry.detail, {
+              title: "Vendor Risk Gate (INVALID_HS_CODE)",
+            })
+          );
+        }
+      }
+
+      for (const item of procedureItems) {
+        const entry = {
+          procedureCode: item.codeOrSlug,
+          name: undefined,
+          sourceUrl: undefined,
+          hasDriftAlert: !item.valid,
+          riskLevel: item.valid ? "low" : "critical",
+          status: item.valid ? "SYNTAX_OK" : "INVALID_PROCEDURE_CODE",
+          detail: item.valid
+            ? "TTHC procedure code syntax valid"
+            : `Malformed DVCQG TTHC procedure code/slug "${item.raw}" (expected 1..${MAX_PROCEDURE_CODE_LENGTH} ASCII [A-Za-z0-9._-] starting with alphanumeric, no "..").`,
+        };
+        procedureResults.push(entry);
+        if (!item.valid) {
+          logOut(
+            formatAnnotation("error", entry.detail, {
+              title: "Vendor Risk Gate (INVALID_PROCEDURE_CODE)",
+            })
+          );
+        }
+      }
+
+      counts = buildCounts(false);
+      const errParts = [];
+      if (invalidMstRecords.length > 0) {
+        errParts.push(`${invalidMstRecords.length} malformed Vietnamese MST tax code(s)`);
+      }
+      if (invalidHsItems.length > 0) {
+        errParts.push(`${invalidHsItems.length} malformed Vietnam HS tariff code(s)`);
+      }
+      if (invalidProcItems.length > 0) {
+        errParts.push(`${invalidProcItems.length} malformed DVCQG TTHC procedure code(s)`);
+      }
+      fatalError = `Found ${errParts.join(", ")}. Failing closed.`;
       logErr(fatalError);
       return { exitCode: 1, ...counts };
     }
 
-    // Step 2: Offline mode (no api-key, require-live=false)
+    // Step 2: Offline dry-run mode (no api-key, require-live=false)
     if (offline) {
       for (const record of records) {
         results.push({
@@ -1160,17 +2057,61 @@ export async function runAction(options = {}) {
           detail: "Offline MST syntax valid (no live API check performed).",
         });
       }
-      counts = {
-        checked: results.length,
-        flagged: 0,
-        highRisk: 0,
-        passed: true,
-      };
+
+      for (const item of hsItems) {
+        const fixture = OFFLINE_HS_CODE_FIXTURES[item.normalized];
+        if (fixture) {
+          hsResults.push({
+            code: fixture.code,
+            codeFormatted: fixture.code_formatted,
+            description: fixture.description_vi,
+            riskLevel: "low",
+            status: "OFFLINE_FIXTURE",
+            detail: `Offline fixture: MFN ${fixture.mfn_rate_pct}%; Best FTA ${fixture.best_fta_regime} ${fixture.best_fta_rate_pct}%; ${fixture.source_doc_uri}`,
+          });
+        } else {
+          hsResults.push({
+            code: item.normalized,
+            codeFormatted: item.formatted,
+            description: undefined,
+            riskLevel: "low",
+            status: "OFFLINE_VALIDATED",
+            detail: "Offline HS syntax valid (no live API check performed).",
+          });
+        }
+      }
+
+      for (const item of procedureItems) {
+        const fixture = OFFLINE_PROCEDURE_FIXTURES[item.codeOrSlug];
+        if (fixture && isValidDvcqgSourceUrl(fixture.source_url)) {
+          procedureResults.push({
+            procedureCode: fixture.procedure_code,
+            name: fixture.name,
+            sourceUrl: fixture.source_url,
+            hasDriftAlert: false,
+            riskLevel: "low",
+            status: "OFFLINE_FIXTURE",
+            detail: `Offline fixture: state=${fixture.state}${fixture.has_drift_alert ? " (sample drift fixture; run live mode for current legal-basis audit)" : ""}`,
+          });
+        } else {
+          procedureResults.push({
+            procedureCode: item.codeOrSlug,
+            name: undefined,
+            sourceUrl: undefined,
+            hasDriftAlert: false,
+            riskLevel: "low",
+            status: "OFFLINE_VALIDATED",
+            detail: "Offline TTHC syntax valid (no live API check performed).",
+          });
+        }
+      }
+
+      counts = buildCounts(true);
       exitCode = 0;
       logOut(
         formatAnnotation(
           "notice",
-          `Offline MST syntax validation passed for ${results.length} record(s).`,
+          `Offline syntax validation passed (${results.length} MST, ${hsResults.length} HS, ${procedureResults.length} TTHC).`,
           { title: "Vendor Risk Gate (Offline)" }
         )
       );
@@ -1203,12 +2144,7 @@ export async function runAction(options = {}) {
           })
         );
         logErr(msg);
-        counts = {
-          checked: results.length,
-          flagged: results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.medium).length,
-          highRisk: results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.high).length,
-          passed: false,
-        };
+        counts = buildCounts(false);
         return { exitCode: 1, ...counts };
       }
 
@@ -1248,15 +2184,96 @@ export async function runAction(options = {}) {
       }
     }
 
-    const flagged = results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.medium).length;
-    const highRisk = results.filter((r) => (RISK_RANK[r.riskLevel] ?? 0) >= RISK_RANK.high).length;
+    for (const item of hsItems) {
+      let evaluation;
+      try {
+        evaluation = await callHsCodeApi({
+          baseUrl: inputs.baseUrl,
+          apiKey: inputs.apiKey,
+          code: item.normalized,
+          asOfDate: inputs.asOfDate,
+          fetchImpl,
+        });
+      } catch (err) {
+        const msg = sanitizeSingleLineError(
+          err instanceof Error ? err.message : String(err),
+          secretList
+        );
+        fatalError = msg;
+        logOut(formatAnnotation("error", msg, { title: "Vendor Risk Gate HS Upstream Error" }));
+        logErr(msg);
+        counts = buildCounts(false);
+        return { exitCode: 1, ...counts };
+      }
+
+      hsResults.push(evaluation);
+      const rank = RISK_RANK[evaluation.riskLevel] ?? 0;
+      if (rank >= thresholdRank) {
+        thresholdBreached = true;
+        logOut(
+          formatAnnotation(
+            "error",
+            `[${evaluation.riskLevel.toUpperCase()}] HS ${evaluation.codeFormatted}: ${evaluation.status} — ${evaluation.detail}`,
+            { title: `Vendor Risk Gate HS (${evaluation.riskLevel.toUpperCase()})` }
+          )
+        );
+      } else if (rank >= RISK_RANK.medium) {
+        logOut(
+          formatAnnotation(
+            "warning",
+            `[${evaluation.riskLevel.toUpperCase()}] HS ${evaluation.codeFormatted}: ${evaluation.status} — ${evaluation.detail}`,
+            { title: `Vendor Risk Gate HS (${evaluation.riskLevel.toUpperCase()})` }
+          )
+        );
+      }
+    }
+
+    for (const item of procedureItems) {
+      let evaluation;
+      try {
+        evaluation = await callProcedureApi({
+          baseUrl: inputs.baseUrl,
+          apiKey: inputs.apiKey,
+          codeOrSlug: item.codeOrSlug,
+          asOfDate: inputs.asOfDate,
+          fetchImpl,
+        });
+      } catch (err) {
+        const msg = sanitizeSingleLineError(
+          err instanceof Error ? err.message : String(err),
+          secretList
+        );
+        fatalError = msg;
+        logOut(formatAnnotation("error", msg, { title: "Vendor Risk Gate TTHC Upstream Error" }));
+        logErr(msg);
+        counts = buildCounts(false);
+        return { exitCode: 1, ...counts };
+      }
+
+      procedureResults.push(evaluation);
+      const rank = RISK_RANK[evaluation.riskLevel] ?? 0;
+      if (rank >= thresholdRank) {
+        thresholdBreached = true;
+        logOut(
+          formatAnnotation(
+            "error",
+            `[${evaluation.riskLevel.toUpperCase()}] TTHC ${evaluation.procedureCode}: ${evaluation.status} — ${evaluation.detail}`,
+            { title: `Vendor Risk Gate TTHC (${evaluation.riskLevel.toUpperCase()})` }
+          )
+        );
+      } else if (rank >= RISK_RANK.medium) {
+        logOut(
+          formatAnnotation(
+            "warning",
+            `[${evaluation.riskLevel.toUpperCase()}] TTHC ${evaluation.procedureCode}: ${evaluation.status} — ${evaluation.detail}`,
+            { title: `Vendor Risk Gate TTHC (${evaluation.riskLevel.toUpperCase()})` }
+          )
+        );
+      }
+    }
+
     const passed = !thresholdBreached;
-    counts = {
-      checked: results.length,
-      flagged,
-      highRisk,
-      passed,
-    };
+    counts = buildCounts(passed);
     exitCode = passed ? 0 : 1;
     return { exitCode, ...counts };
   } finally {
@@ -1273,6 +2290,8 @@ export async function runAction(options = {}) {
             mode: offline ? "offline" : "live",
             failOnLevel,
             results,
+            hsResults,
+            procedureResults,
             ...counts,
             fatalError,
           }),
