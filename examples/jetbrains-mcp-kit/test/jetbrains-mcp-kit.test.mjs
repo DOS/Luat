@@ -443,7 +443,7 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       "uri:vn/nd/2025/168-nd-cp",
     ]);
 
-    // 9. Typed variable declarations across Kotlin, TypeScript, and Python extract HS & TTHC codes
+    // 9. Typed variable declarations & multi-character operators across Kotlin, TypeScript, Python, Go, and PHP
     const kotlinParsed = parseFileCitations('val hsCode: String = "8471.30.20"', {
       filePath: "Tariff.kt",
     });
@@ -451,12 +451,13 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       kotlinParsed.citations.map((c) => c.hsCode),
       ["84713020"]
     );
-    const tsTypedParsed = parseFileCitations('const procedureCode: string = "2.002043";', {
-      filePath: "filing.ts",
-    });
+    const tsTypedParsed = parseFileCitations(
+      'const procedureCode: string = "2.002043"; if (procedureCode === "1.001193") {}',
+      { filePath: "filing.ts" }
+    );
     assert.deepEqual(
-      tsTypedParsed.citations.map((c) => c.procedureCode),
-      ["2.002043"]
+      tsTypedParsed.citations.map((c) => c.procedureCode).sort(),
+      ["1.001193", "2.002043"]
     );
     const pyTypedParsed = parseFileCitations('hs_code: str = "09012110"', {
       filePath: "customs.py",
@@ -464,6 +465,30 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.deepEqual(
       pyTypedParsed.citations.map((c) => c.hsCode),
       ["09012110"]
+    );
+    const goParsed = parseFileCitations('hsCode := "85171300"\nprocedureCode := "1.004602"', {
+      filePath: "tariff.go",
+    });
+    assert.deepEqual(
+      goParsed.citations.map((c) => c.hsCode || c.procedureCode).sort(),
+      ["1.004602", "85171300"]
+    );
+    const phpParsed = parseFileCitations("['hs_code' => '84713020', 'procedure_code' => '1.001193']", {
+      filePath: "customs.php",
+    });
+    assert.deepEqual(
+      phpParsed.citations.map((c) => c.hsCode || c.procedureCode).sort(),
+      ["1.001193", "84713020"]
+    );
+
+    // 10. Schemeless luat.app links are audited, while unrelated `*luat.app` domains are ignored
+    const schemelessParsed = parseFileCitations(
+      "Check luat.app/law/vn/nd/2021/01-nd-cp and ignore https://baoluat.app/news",
+      { filePath: "links.md" }
+    );
+    assert.deepEqual(
+      schemelessParsed.citations.map((c) => c.key),
+      ["uri:vn/nd/2021/01-nd-cp"]
     );
 
     // 10. Uppercase Canonical URI slugs are captured and flagged as INVALID_URI (never silently skipped)

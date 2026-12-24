@@ -124,6 +124,9 @@ function stripTrailingPunctuation(raw) {
   return out;
 }
 
+const LUAT_APP_AUTHORITY_RE = /(?:^|[.@])luat\.app(?=$|[.:@])/;
+const DVCQG_AUTHORITY_RE = /(?:^|[.@])dichvucong\.gov\.vn(?=$|[.:@])/;
+const SCHEMELESS_LUAT_PREFIX_RE = /(?:^|[\s"'`(\[<>,;|])luat\.app\/(?:law\/)?$/i;
 const ANGLE_PLACEHOLDER_RE = /^<[A-Za-z_][A-Za-z0-9_.-]*>/;
 const HTML_VOID_OR_BLOCK_TAG_RE = /^<(?:br|hr|p|div|span|td|th|tr|li|ul|ol|a|img|code|pre)\b/i;
 
@@ -259,7 +262,7 @@ export function findLegalCitations(text) {
     const isTemplate = isInterpolatedUrlTemplate(rawUrl, text, end);
     markConsumed(start, isTemplate ? consumeTemplateTail(text, end) : end);
     const authority = extractAuthorityPortion(rawUrl);
-    if (!authority.includes("luat.app")) continue;
+    if (!LUAT_APP_AUTHORITY_RE.test(authority)) continue;
 
     const pos = getLineCol(lineStarts, start);
 
@@ -377,12 +380,15 @@ export function findLegalCitations(text) {
       continue;
     }
     const isSingleTrailingSlash = nextCh === "/" && !isUriBoundaryChar(text[end + 1]);
+    // Allow schemeless `luat.app/vn/...` or `luat.app/law/vn/...` links at a host boundary.
+    const hasSchemelessLuatPrefix =
+      prevCh === "/" && SCHEMELESS_LUAT_PREFIX_RE.test(text.slice(Math.max(0, start - 20), start));
     // Treat a preceding `.` as a boundary so schemeless `.vn` hosts (`example.com.vn/news/2024/foo`)
     // are never misparsed as `vn/...` Canonical URIs, while keeping sentence-final `.` valid.
     const hasLeadingHostDot = prevCh === ".";
     if (
       hasLeadingHostDot ||
-      (!isPairedEmphasis && isUriBoundaryChar(prevCh)) ||
+      (!isPairedEmphasis && !hasSchemelessLuatPrefix && isUriBoundaryChar(prevCh)) ||
       (!isPairedEmphasis && !isSingleTrailingSlash && isUriBoundaryChar(nextCh))
     ) {
       continue;
@@ -523,7 +529,7 @@ export function findProcedureCitations(text, { allowStandalone = true } = {}) {
     while (rawUrl.endsWith("?")) rawUrl = rawUrl.slice(0, -1);
     if (!rawUrl) continue;
     const authority = extractAuthorityPortion(rawUrl);
-    if (!authority.includes("dichvucong.gov.vn")) continue;
+    if (!DVCQG_AUTHORITY_RE.test(authority)) continue;
 
     const end = start + rawUrl.length;
     const isTemplate = isInterpolatedUrlTemplate(rawUrl, text, end);
@@ -663,9 +669,9 @@ export function findProcedureCitations(text, { allowStandalone = true } = {}) {
     }
   };
 
-  // 2. Labeled TTHC codes (`Mã TTHC: 1.001193`, `procedure_code: 1.004602`, `const procedureCode: string = "2.002043"`).
+  // 2. Labeled TTHC codes (`Mã TTHC: 1.001193`, `procedure_code := "1.004602"`, `'procedure_code' => '2.002043'`, `procedureCode === "2.002043"`).
   const labeledProcRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:procedure_code|procedure-code|procedureCode|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}((?:[^\S\r\n]*:[^\S\r\n]*[A-Za-z_][\w.<>?\[\]|]*[^\S\r\n]*(?==))?[^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:procedure_code|procedure-code|procedureCode|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}((?:[^\S\r\n]*:[^\S\r\n]*[A-Za-z_][\w.<>?\[\]|]*[^\S\r\n]*(?==))?[^\S\r\n]*(?::=|=>|={1,3}|[:#])[*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const procContinuationRe =
     /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 
@@ -989,9 +995,9 @@ export function findHsCodeCitations(text, { isProseFile = true } = {}) {
   const lineStarts = buildLineStarts(text);
   const found = new Map();
 
-  // 1. Same-line labeled HS codes (`Mã HS: ...`, `HS Code: ...`, `val hsCode: String = "8471.30.20"`, `hs_code: str = "84713020"`).
+  // 1. Same-line labeled HS codes (`Mã HS: ...`, `hsCode := "84713020"`, `'hs_code' => '09012110'`, `val hsCode: String = "8471.30.20"`).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:hs_codes?|hs-codes?|hsCodes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}((?:[^\S\r\n]*:[^\S\r\n]*[A-Za-z_][\w.<>?\[\]|]*[^\S\r\n]*(?==))?[^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:hs_codes?|hs-codes?|hsCodes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}((?:[^\S\r\n]*:[^\S\r\n]*[A-Za-z_][\w.<>?\[\]|]*[^\S\r\n]*(?==))?[^\S\r\n]*(?::=|=>|={1,3}|[:#])[*_`"']{0,4}[^\S\r\n]*(?:\[[^\S\r\n]*)?[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
     /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 

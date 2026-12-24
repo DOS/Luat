@@ -61,6 +61,9 @@ function collectFiles(dir) {
   return results;
 }
 
+// Stage A starter contract for Issue #568 (strictly disjoint to `examples/jetbrains-mcp-kit/`
+// and `tests/jetbrains-mcp-kit.test.mjs`; `.github/workflows/ci.yml`, `examples/README.md`,
+// `CHANGELOG.md`, and portal/GitBook sync are wired in Stage B release-wave Issue #570).
 describe("examples/jetbrains-mcp-kit repo-level contract (Issue #568)", () => {
   it("contains all required starter files and valid zero-dependency package.json pinned at 0.43.0", () => {
     for (const rel of REQUIRED_FILES) {
