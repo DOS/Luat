@@ -78,7 +78,7 @@ paconn create --api-prop apiProperties.json --api-def apiDefinition.swagger.json
 ### 2. Cài đặt Microsoft 365 Copilot Declarative Agent
 
 1. Chép `declarativeAgent.json`, `ai-plugin.json` và `openapi-copilot.json` vào thư mục `appPackage/` trong dự án Microsoft 365 Agents Toolkit (Teams Toolkit) và khai báo `declarativeAgent.json` trong `manifest.json` (`copilotAgents.declarativeAgents`).
-2. Đăng ký API key `Bearer dos_sk_...` trong **Microsoft 365 Developer Portal → Tools → API key registration** (Target URL: `https://api.dos.ai/v1/law`, Header: `Authorization`).
+2. Đăng ký khóa API gốc `dos_sk_...` (KHÔNG thêm tiền tố `Bearer ` — vì `openapi-copilot.json` khai báo `type: http, scheme: bearer`, Microsoft 365 Copilot sẽ tự động gắn tiền tố `Bearer `; chỉ giữ tiền tố `Bearer ` cho Power Automate Custom Connector ở mục 1) trong **Microsoft 365 Developer Portal → Tools → API key registration** (Target URL: `https://api.dos.ai/v1/law`, Auth Type: `Bearer Token`).
 3. Gán biến môi trường `DOS_LAW_API_KEY_REGISTRATION_ID` trong Teams Toolkit để thay thế `${{DOS_LAW_API_KEY_REGISTRATION_ID}}` khi đóng gói.
 4. Sideload hoặc phát hành gói ứng dụng lên tenant Microsoft 365 và thử ngay các câu hỏi mẫu tích hợp sẵn trong M365 Copilot.
 

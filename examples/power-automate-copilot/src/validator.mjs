@@ -306,60 +306,108 @@ export function detectVbhnPrimarySourceRequirement(doc) {
 
 /**
  * Fail-closed legal-basis drift gate for DVCQG Administrative Procedures (TTHC).
+ * Blocks unless official DVCQG provenance is present, has_drift_alert === false,
+ * counts are valid non-negative integers with full linkage, and every legal basis
+ * has a non-empty doc_uri, effectiveness_status === "effective", drift_alert === false,
+ * and is_partially_repealed === false.
  */
 export function evaluateProcedureDriftGate(procedureDetail) {
   const blockers = [];
-  const safeSourceUrl = sanitizeDvcqgSourceUrl(procedureDetail?.source_url);
+  if (!procedureDetail || typeof procedureDetail !== "object") {
+    return {
+      approved: false,
+      decision: "HOLD_FOR_LEGAL_REVIEW",
+      procedure_code: null,
+      source_url: null,
+      drifted_bases: [],
+      blockers: ["Missing or malformed procedureDetail payload; fail-closed review required."],
+      disclaimer: BILINGUAL_DISCLAIMER,
+    };
+  }
+
+  const safeSourceUrl = sanitizeDvcqgSourceUrl(procedureDetail.source_url);
   if (!safeSourceUrl) {
     blockers.push(
       "Missing or non-official DVCQG provenance URL (source_url must start with https://dichvucong.gov.vn/)."
     );
   }
 
-  const legalBases = Array.isArray(procedureDetail?.legal_bases)
-    ? procedureDetail.legal_bases
-    : [];
-
-  if (procedureDetail?.has_drift_alert === true) {
+  if (procedureDetail.has_drift_alert === true) {
     blockers.push("Procedure reports has_drift_alert=true.");
+  } else if (procedureDetail.has_drift_alert !== false) {
+    blockers.push("Missing or non-boolean has_drift_alert field; fail-closed review required.");
+  }
+
+  const hasValidLegalBasesArray = Array.isArray(procedureDetail.legal_bases);
+  if (!hasValidLegalBasesArray) {
+    blockers.push("Missing or non-array legal_bases field; fail-closed review required.");
+  }
+  const legalBases = hasValidLegalBasesArray ? procedureDetail.legal_bases : [];
+
+  const basisCount = procedureDetail.legal_basis_count;
+  const linkedCount = procedureDetail.linked_legal_basis_count;
+  const countsValid =
+    Number.isInteger(basisCount) &&
+    basisCount >= 0 &&
+    Number.isInteger(linkedCount) &&
+    linkedCount >= 0;
+
+  if (!countsValid) {
+    blockers.push(
+      "Missing or invalid legal_basis_count / linked_legal_basis_count integers; fail-closed review required."
+    );
+  } else {
+    if (linkedCount < basisCount) {
+      blockers.push(
+        `Procedure legal bases are only partially linked (${linkedCount}/${basisCount}); fail-closed review required.`
+      );
+    }
+    if (legalBases.length < basisCount) {
+      blockers.push(
+        `Procedure legal_bases array length (${legalBases.length}) is smaller than legal_basis_count (${basisCount}); fail-closed review required.`
+      );
+    }
   }
 
   const driftedBases = [];
   for (const basis of legalBases) {
     const status = basis?.effectiveness_status ?? null;
+    const missingDocUri = typeof basis?.doc_uri !== "string" || basis.doc_uri.trim().length === 0;
     const isDrifted =
-      basis?.drift_alert === true ||
-      basis?.is_partially_repealed === true ||
-      (status !== null && status !== "effective");
+      !basis ||
+      typeof basis !== "object" ||
+      basis.drift_alert !== false ||
+      basis.is_partially_repealed !== false ||
+      missingDocUri ||
+      status !== "effective";
     if (isDrifted) {
+      const label = basis?.doc_number ?? basis?.raw_code ?? "unknown";
+      const severity =
+        basis?.drift_severity ??
+        (status !== "effective" ? (status ?? "unlinked_or_unknown") : "unlinked");
+      const message =
+        basis?.drift_message ??
+        (missingDocUri
+          ? "Legal basis is not linked to a canonical doc_uri in the statutory graph."
+          : status !== "effective"
+            ? `Legal basis effectiveness_status is ${String(status)} (must be 'effective').`
+            : "Legal basis failed fail-closed drift checks.");
       driftedBases.push({
-        doc_number: basis.doc_number ?? basis.raw_code ?? "unknown",
-        doc_uri: basis.doc_uri ?? null,
+        doc_number: label,
+        doc_uri: basis?.doc_uri ?? null,
         effectiveness_status: status,
-        drift_severity: basis.drift_severity ?? status ?? "unknown",
-        drift_message: basis.drift_message ?? null,
+        drift_severity: severity,
+        drift_message: message,
       });
-      blockers.push(
-        `Legal basis ${basis.doc_number ?? basis.raw_code ?? "unknown"} flagged (${basis.drift_severity ?? status ?? "drift"}${basis.drift_message ? `: ${basis.drift_message}` : ""}).`
-      );
+      blockers.push(`Legal basis ${label} flagged (${severity}: ${message}).`);
     }
-  }
-
-  if (
-    typeof procedureDetail?.legal_basis_count === "number" &&
-    procedureDetail.legal_basis_count > 0 &&
-    (procedureDetail.linked_legal_basis_count === 0 || legalBases.length === 0)
-  ) {
-    blockers.push(
-      "Procedure declares legal bases that are unlinked in the statutory graph; fail-closed review required."
-    );
   }
 
   const approved = blockers.length === 0;
   return {
     approved,
     decision: approved ? "PASS_TO_APPROVAL" : "HOLD_FOR_LEGAL_REVIEW",
-    procedure_code: procedureDetail?.procedure_code ?? null,
+    procedure_code: procedureDetail.procedure_code ?? null,
     source_url: safeSourceUrl,
     drifted_bases: driftedBases,
     blockers,

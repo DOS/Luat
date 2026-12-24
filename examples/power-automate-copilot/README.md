@@ -78,7 +78,7 @@ paconn create --api-prop apiProperties.json --api-def apiDefinition.swagger.json
 ### 2. Deploy the Microsoft 365 Copilot Declarative Agent
 
 1. Copy `declarativeAgent.json`, `ai-plugin.json`, and `openapi-copilot.json` into your Microsoft 365 Agents Toolkit (Teams Toolkit) `appPackage/` folder and reference `declarativeAgent.json` inside your app `manifest.json` (`copilotAgents.declarativeAgents`).
-2. Register your `Bearer dos_sk_...` API key in the **Microsoft 365 Developer Portal → Tools → API key registration** (Target URL: `https://api.dos.ai/v1/law`, Header: `Authorization`).
+2. Register your raw `dos_sk_...` API key (without the `Bearer ` prefix — because `openapi-copilot.json` declares `type: http, scheme: bearer`, Microsoft 365 Copilot prepends `Bearer ` automatically; keep the `Bearer ` prefix only in the Power Automate connection above) in the **Microsoft 365 Developer Portal → Tools → API key registration** (Target URL: `https://api.dos.ai/v1/law`, Auth Type: `Bearer Token`).
 3. Set `DOS_LAW_API_KEY_REGISTRATION_ID` in your Teams Toolkit environment file so `${{DOS_LAW_API_KEY_REGISTRATION_ID}}` resolves to your vault registration ID at package build time.
 4. Sideload or publish the app package to your Microsoft 365 tenant and test the built-in conversation starters in M365 Copilot.
 

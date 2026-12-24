@@ -104,6 +104,51 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.equal(travelGate.decision, "PASS_TO_APPROVAL");
     assert.equal(travelGate.procedure_code, "1.004602");
     assert.ok(travelGate.source_url.startsWith(DVCQG_ORIGIN));
+
+    // Partial legal-basis linkage & null doc_uri/effectiveness_status must fail closed
+    const partiallyLinkedGate = evaluateProcedureDriftGate({
+      procedure_code: "1.001193",
+      source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+      has_drift_alert: false,
+      legal_basis_count: 2,
+      linked_legal_basis_count: 1,
+      legal_bases: [
+        OFFLINE_FIXTURES.procedureBirthRegistration.legal_bases[0],
+        {
+          id: "00000000-0000-4000-8000-000000000202",
+          raw_code: "99/2020/TT-BTP",
+          doc_number: "99/2020/TT-BTP",
+          title: "Unlinked circular",
+          ordinal: 2,
+          doc_uri: null,
+          effectiveness_status: null,
+          is_partially_repealed: false,
+          drift_alert: false,
+          drift_severity: null,
+          drift_message: null,
+        },
+      ],
+    });
+    assert.equal(partiallyLinkedGate.approved, false);
+    assert.equal(partiallyLinkedGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.equal(partiallyLinkedGate.drifted_bases.length, 1);
+    assert.ok(
+      partiallyLinkedGate.blockers.some((b) => b.includes("partially linked (1/2)"))
+    );
+
+    // Missing or malformed drift fields must fail closed
+    const sparseGate = evaluateProcedureDriftGate({
+      source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+    });
+    assert.equal(sparseGate.approved, false);
+    assert.equal(sparseGate.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(sparseGate.blockers.some((b) => b.includes("has_drift_alert")));
+    assert.ok(sparseGate.blockers.some((b) => b.includes("legal_bases")));
+    assert.ok(sparseGate.blockers.some((b) => b.includes("legal_basis_count")));
+
+    const nullGate = evaluateProcedureDriftGate(null);
+    assert.equal(nullGate.approved, false);
+    assert.equal(nullGate.decision, "HOLD_FOR_LEGAL_REVIEW");
   });
 
   it("fails closed on expired or VBHN-only citations in SharePoint approval gate", () => {
@@ -188,5 +233,15 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
       "getProcedure",
       "getHsCodeDetail",
     ]);
+
+    // Blank CitedArticle must be omitted via Compose action rather than passing ""
+    const composePayload = flow.actions.find((a) => a.id === "Compose_Verify_Citation_Payload");
+    assert.ok(composePayload);
+    assert.match(composePayload.inputs, /if\(empty\(trim/);
+    const vbhnStep = flow.actions.find((a) => a.id === "Evaluate_VBHN_Primary_Source_Status");
+    assert.ok(vbhnStep);
+    const decision = flow.actions.find((a) => a.id === "Fail_Closed_Compliance_Decision");
+    assert.ok(decision.passCriteria.always);
+    assert.ok(decision.passCriteria.whenProcedureCodeProvided);
   });
 });

@@ -157,6 +157,17 @@ describe("Microsoft Power Automate Custom Connector & M365 Copilot Declarative A
       canonicalOpenApi.components.schemas.ProcedureLevel.enum,
       EXPECTED_PROCEDURE_LEVELS
     );
+
+    // Verify Swagger 2.0 response nullability markers match canonical nullable fields in docs/openapi-v1.yaml
+    assert.equal(swagger.definitions.VerifyCitationResponse.properties.effective_on_date["x-nullable"], true);
+    assert.equal(swagger.definitions.CheckEffectivenessResponse.properties.valid_range["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureLegalBasis.properties.doc_uri["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureLegalBasis.properties.effectiveness_status["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureLegalBasis.properties.drift_severity["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureLegalBasis.properties.drift_message["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureSummary.properties.decision_date["x-nullable"], true);
+    assert.equal(swagger.definitions.ProcedureDetail.properties.decision_date["x-nullable"], true);
+    assert.equal(swagger.definitions.HsCodeSearchResponse.properties.as_of["x-nullable"], true);
   });
 
   it("maintains strict hygiene (zero retired hosts, hardcoded secrets, tenant_org_id, or obsolete #545 codes) and bilingual disclaimers", () => {

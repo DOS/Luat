@@ -27,17 +27,18 @@
   },
   "actions": [
     {
+      "id": "Compose_Verify_Citation_Payload",
+      "type": "Compose",
+      "description": "Build verifyCitation payload and omit optional cited_article when the SharePoint CitedArticle column is blank (avoids violating minLength: 1).",
+      "inputs": "@union(createObject('claim_text', triggerOutputs()?['body/ClaimSummary'], 'cited_doc_number', triggerOutputs()?['body/CitedDocNumber'], 'as_of_date', coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))), if(empty(trim(coalesce(triggerOutputs()?['body/CitedArticle'], ''))), createObject(), createObject('cited_article', trim(triggerOutputs()?['body/CitedArticle']))))"
+    },
+    {
       "id": "Verify_Citation",
       "connector": "DOS Law Vietnam Legal Intelligence",
       "operationId": "verifyCitation",
       "method": "POST",
       "path": "/citations/verify",
-      "inputs": {
-        "claim_text": "@{triggerOutputs()?['body/ClaimSummary']}",
-        "cited_doc_number": "@{triggerOutputs()?['body/CitedDocNumber']}",
-        "cited_article": "@{triggerOutputs()?['body/CitedArticle']}",
-        "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
-      }
+      "inputs": "@outputs('Compose_Verify_Citation_Payload')"
     },
     {
       "id": "Check_Point_In_Time_Effectiveness",
@@ -69,14 +70,24 @@
       }
     },
     {
+      "id": "Evaluate_VBHN_Primary_Source_Status",
+      "type": "Compose",
+      "description": "Sets vbhnPrimarySourceRequired=true whenever a VBHN consolidated text is detected so the approval gate fails closed for primary-source human verification.",
+      "inputs": {
+        "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'))",
+        "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN')))",
+        "relatedEdgesCount": "@length(coalesce(body('Trace_VBHN_Primary_Sources')?['edges'], createArray()))"
+      }
+    },
+    {
       "id": "Fetch_DVCQG_Procedure_If_Present",
       "connector": "DOS Law Vietnam Legal Intelligence",
       "operationId": "getProcedure",
       "method": "GET",
       "path": "/procedures/{codeOrSlug}",
-      "runWhen": "@not(empty(triggerOutputs()?['body/ProcedureCode']))",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
       "inputs": {
-        "codeOrSlug": "@{triggerOutputs()?['body/ProcedureCode']}",
+        "codeOrSlug": "@{trim(triggerOutputs()?['body/ProcedureCode'])}",
         "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
       }
     },
@@ -86,9 +97,9 @@
       "operationId": "getHsCodeDetail",
       "method": "GET",
       "path": "/hs-codes/{code}",
-      "runWhen": "@not(empty(triggerOutputs()?['body/HsCode']))",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
       "inputs": {
-        "code": "@{triggerOutputs()?['body/HsCode']}",
+        "code": "@{trim(triggerOutputs()?['body/HsCode'])}",
         "regime": "@{triggerOutputs()?['body/TariffRegime']}",
         "as_of": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
       }
@@ -96,21 +107,26 @@
     {
       "id": "Fail_Closed_Compliance_Decision",
       "type": "Condition",
-      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true, effectiveness_status is effective, DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false, and any VBHN citation has been verified against primary statutory texts.",
+      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true, effectiveness_status is effective, VBHN primary-source check passes (or no VBHN was cited), and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
       "passCriteria": {
-        "verifyCitation.verdict": "supported",
-        "verifyCitation.citation_exists": true,
-        "verifyCitation.effective_on_date": true,
-        "checkEffectiveness.effectiveness_status": "effective",
-        "getProcedure.has_drift_alert": false,
-        "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
-        "vbhnPrimarySourceVerified": true
+        "always": {
+          "verifyCitation.verdict": "supported",
+          "verifyCitation.citation_exists": true,
+          "verifyCitation.effective_on_date": true,
+          "checkEffectiveness.effectiveness_status": "effective",
+          "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true
+        },
+        "whenProcedureCodeProvided": {
+          "getProcedure.has_drift_alert": false,
+          "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
+          "getProcedure.allLegalBasesLinkedAndEffective": true
+        }
       },
       "onHold": {
         "action": "Teams.PostAdaptiveCardAndWaitForResponse",
         "channel": "Legal & Compliance Review",
         "status": "HOLD_FOR_LEGAL_REVIEW",
-        "message": "Fail-closed hold triggered: expired/drifted citation, unverified VBHN consolidated text, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
+        "message": "Fail-closed hold triggered: expired/drifted citation, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
       },
       "onPass": {
         "action": "Approvals.StartAndWaitForApproval",
