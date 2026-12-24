@@ -1009,7 +1009,7 @@ def _start_offline_mock_server(
                                 "source_updated_at": "2026-01-10T00:00:00Z",
                                 "legal_basis_count": 1,
                                 "linked_legal_basis_count": 1,
-                                "has_drift_alert": False,
+                                "has_drift_alert": True,
                             }
                         ],
                         "pagination": {
@@ -1060,7 +1060,7 @@ def _start_offline_mock_server(
                         "source_updated_at": "2026-01-10T00:00:00Z",
                         "legal_basis_count": 1,
                         "linked_legal_basis_count": 1,
-                        "has_drift_alert": False,
+                        "has_drift_alert": True,
                         "executing_agencies_details": [{"code": "STC", "name": "Sở Tài chính"}],
                         "categories_details": [{"name": "Đăng ký doanh nghiệp"}],
                         "subject_types": [{"name": "Doanh nghiệp"}],

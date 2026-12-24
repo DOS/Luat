@@ -1721,7 +1721,7 @@ export async function startClaudeAgentOfflineMockServer(): Promise<{
             source_updated_at: "2026-01-10T00:00:00Z",
             legal_basis_count: 1,
             linked_legal_basis_count: 1,
-            has_drift_alert: false,
+            has_drift_alert: true,
           },
         ],
         pagination: {
@@ -1772,7 +1772,7 @@ export async function startClaudeAgentOfflineMockServer(): Promise<{
         source_updated_at: "2026-01-10T00:00:00Z",
         legal_basis_count: 1,
         linked_legal_basis_count: 1,
-        has_drift_alert: false,
+        has_drift_alert: true,
         executing_agencies_details: [{ code: "STC", name: "Sở Tài chính" }],
         categories_details: [{ name: "Đăng ký doanh nghiệp" }],
         subject_types: [{ name: "Doanh nghiệp" }],

@@ -7125,40 +7125,49 @@
       }
       case "listTemplates":
       case "search_templates": {
+        const requestedStatus = payloadObj.status || "all";
+        const allItems = [
+          {
+            id: "proc:1.000123-mau-01",
+            title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+            form_code: "Mẫu số 01",
+            source_type: "procedure_attachment",
+            domain: "Doanh nghiệp",
+            issuing_body: "Bộ Kế hoạch và Đầu tư",
+            legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            legal_basis_doc_number: "01/2021/NĐ-CP",
+            effectiveness_status: "expired",
+            drift_alert: true,
+            drift_severity: "expired",
+            drift_message:
+              "Nghị định 01/2021/NĐ-CP đã hết hiệu lực (thay thế bởi Nghị định 168/2025/NĐ-CP từ 2025-07-01); kiểm tra biểu mẫu mới nhất trên DVCQG.",
+            download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+            file_type: "docx",
+            reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
+            procedure_code: "1.000123",
+            procedure_slug: "dang-ky-doanh-nghiep",
+            procedure_name: "Đăng ký thành lập doanh nghiệp",
+            updated_at: "2026-12-20T00:00:00Z",
+          },
+        ];
+        const items =
+          requestedStatus === "all" || requestedStatus === "expired" ? allItems : [];
         const out = {
-          items: [
-            {
-              id: "proc:1.000123-mau-01",
-              title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
-              form_code: "Mẫu số 01",
-              source_type: "procedure_attachment",
-              domain: "Doanh nghiệp",
-              issuing_body: "Bộ Kế hoạch và Đầu tư",
-              legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
-              legal_basis_doc_number: "01/2021/NĐ-CP",
-              effectiveness_status: "expired",
-              drift_alert: true,
-              drift_severity: "expired",
-              drift_message:
-                "Nghị định 01/2021/NĐ-CP đã hết hiệu lực (thay thế bởi Nghị định 168/2025/NĐ-CP từ 2025-07-01); kiểm tra biểu mẫu mới nhất trên DVCQG.",
-              download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
-              file_type: "docx",
-              reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
-              procedure_code: "1.000123",
-              procedure_slug: "dang-ky-doanh-nghiep",
-              procedure_name: "Đăng ký thành lập doanh nghiệp",
-              updated_at: "2026-12-20T00:00:00Z",
-            },
-          ],
-          pagination: { page: 1, limit: 20, total_items: 1, total_pages: 1 },
+          items,
+          pagination: {
+            page: 1,
+            limit: 20,
+            total_items: items.length,
+            total_pages: items.length > 0 ? 1 : 0,
+          },
           as_of_date: payloadObj.as_of_date || "2026-12-20",
           filters: {
             q: payloadObj.q || null,
             domain: payloadObj.domain || null,
             source_type: payloadObj.source_type || "all",
-            status: payloadObj.status || "valid",
+            status: requestedStatus,
           },
-          counts_by_source: { all: 1, procedure: 1, appendix: 0 },
+          counts_by_source: { all: items.length, procedure: items.length, appendix: 0 },
           available_domains: ["Doanh nghiệp"],
         };
         return {
@@ -9441,8 +9450,8 @@
             en: "Step 3 — Enforce page_size <= 50, Inspect TTHC Legal-Basis Drift & Run Playwright",
           },
           explanation: {
-            vi: "Chặn page_size > 50 (HTTP 400), tra cứu thủ tục 1.000123 theo as_of_date=2026-01-15 để phát hiện cảnh báo độ trễ căn cứ pháp lý (has_drift_alert: true, drift_severity: warning) và chạy kịch bản 05-hs-and-tthc.spec.mjs.example.",
-            en: "Enforce page_size <= 50 (HTTP 400 on overflow), inspect procedure 1.000123 as_of_date=2026-01-15 for deterministic legal-basis drift alerts (has_drift_alert: true, drift_severity: warning), and verify via 05-hs-and-tthc.spec.mjs.example.",
+            vi: "Chặn page_size > 50 (HTTP 400), tra cứu thủ tục 1.000123 theo as_of_date=2026-01-15 để phát hiện cảnh báo độ trễ căn cứ pháp lý (has_drift_alert: true, drift_severity: expired) và chạy kịch bản 05-hs-and-tthc.spec.mjs.example.",
+            en: "Enforce page_size <= 50 (HTTP 400 on overflow), inspect procedure 1.000123 as_of_date=2026-01-15 for deterministic legal-basis drift alerts (has_drift_alert: true, drift_severity: expired), and verify via 05-hs-and-tthc.spec.mjs.example.",
           },
           code: [
             "// Enforce bounded page_size <= 50 before HTTP (page_size: 51 throws/returns 400):",
@@ -9468,9 +9477,9 @@
               procedure_code: "1.000123",
               has_drift_alert: true,
               drifted_legal_basis: {
-                effectiveness_status: "amended",
+                effectiveness_status: "expired",
                 drift_alert: true,
-                drift_severity: "warning",
+                drift_severity: "expired",
               },
               disclaimer: {
                 vi: "Thông tin tham khảo — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn.",

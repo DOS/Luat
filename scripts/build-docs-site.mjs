@@ -628,7 +628,7 @@ const REST_OPERATION_META = {
     viSummary: "Tìm kiếm và lọc Biểu mẫu pháp lý chính thức theo từ khóa, lĩnh vực, nguồn, trạng thái hiệu lực và as_of_date",
     tsMethod: "listTemplates",
     pyMethod: "list_templates",
-    sampleQuery: { source_type: "all", status: "valid", page: 1, limit: 20 },
+    sampleQuery: { source_type: "all", status: "all", page: 1, limit: 20 },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getTemplateById: {

@@ -3138,7 +3138,7 @@ Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu 
 - Responses: `200` (Paginated Official Legal Templates list with filters, source counts, and available domains), `400` (), `401` (), `429` (), `503` ()
 
 ```bash
-curl -sS -X GET "https://api.dos.ai/v1/law/templates?source_type=all&status=valid&page=1&limit=20" \
+curl -sS -X GET "https://api.dos.ai/v1/law/templates?source_type=all&status=all&page=1&limit=20" \
   -H "Authorization: Bearer ${DOS_API_KEY}"
 ```
 

@@ -625,6 +625,26 @@ describe("Wave v0.38.0 Cross-CLI, Cross-Starter TTHC & Word Add-in Ecosystem Par
     const siteAppJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
     assert.ok(siteHtml.includes('data-tthc-preset="1.004602"'), "site/index.html must use official DVCQG code 1.004602");
     assert.ok(siteAppJs.includes("1.004602"), "site/app.js must use official DVCQG code 1.004602");
+    assert.equal(
+      /drift_severity\s*:\s*["']warning["']/.test(siteAppJs),
+      false,
+      "site/app.js must not use non-enum drift_severity: 'warning'"
+    );
+    const agentSampleFiles = [
+      "examples/python/integration_crewai.py",
+      "examples/python/integration_google_adk.py",
+      "examples/python/integration_pydantic_ai.py",
+      "examples/python/integration_llamaindex.py",
+      "examples/typescript/integration-claude-agent.ts",
+    ];
+    for (const rel of agentSampleFiles) {
+      const content = readFileSync(join(REPO_ROOT, rel), "utf8");
+      assert.equal(
+        /has_drift_alert["']?\s*:\s*(?:false|False)\b/.test(content),
+        false,
+        `${rel} must set top-level has_drift_alert=true for expired 01/2021/NĐ-CP`
+      );
+    }
   });
 
   it("verifies Docs Portal (site/) contains Offline TTHC Inspector card (#tthc-inspector), bilingual disclaimer & zero innerHTML", () => {
