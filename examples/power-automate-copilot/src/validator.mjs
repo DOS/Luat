@@ -447,16 +447,22 @@ export function evaluateCitationApprovalGate(verifyResponse, effectivenessRespon
     if (!evidencePack || typeof evidencePack !== "object") {
       blockers.push("Missing evidence_pack in verifyCitation response; fail-closed review required.");
     } else {
-      if (evidencePack.confidence === "insufficient_evidence") {
-        blockers.push("EvidencePack confidence is 'insufficient_evidence'; fail-closed review required.");
+      if (!["high", "medium"].includes(evidencePack.confidence)) {
+        blockers.push(
+          `EvidencePack confidence is '${String(evidencePack.confidence ?? "missing")}' (must be 'high' or 'medium'); fail-closed review required.`
+        );
       }
       if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
         blockers.push("EvidencePack evidence array is missing or empty; fail-closed review required.");
       } else {
         for (const item of evidencePack.evidence) {
-          if (item?.effectiveness_at_date && item.effectiveness_at_date !== "effective") {
+          if (!item || typeof item !== "object") {
+            blockers.push("Malformed non-object evidence item in EvidencePack; fail-closed review required.");
+            continue;
+          }
+          if (item.effectiveness_at_date !== "effective") {
             blockers.push(
-              `Evidence item ${item.doc_number ?? item.node_uri ?? "unknown"} has effectiveness_at_date='${item.effectiveness_at_date}' (must be 'effective').`
+              `Evidence item ${item.doc_number ?? item.node_uri ?? "unknown"} has effectiveness_at_date='${String(item.effectiveness_at_date ?? "missing")}' (must be 'effective').`
             );
           }
           const vbhn = detectVbhnPrimarySourceRequirement(item);

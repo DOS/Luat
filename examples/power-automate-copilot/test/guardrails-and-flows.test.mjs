@@ -243,6 +243,49 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.equal(insufficientConf.decision, "HOLD_FOR_LEGAL_REVIEW");
     assert.ok(insufficientConf.blockers.some((b) => b.includes("insufficient_evidence")));
 
+    // Missing or unknown confidence must fail closed (allowlist: high | medium)
+    for (const badConfidence of [undefined, null, "low", "unknown"]) {
+      const badConfRes = evaluateCitationApprovalGate(
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            ...(badConfidence !== undefined ? { confidence: badConfidence } : {}),
+            evidence: [
+              {
+                node_uri: "vn/nd/2025/168-nd-cp/art-1",
+                doc_number: "168/2025/NĐ-CP",
+                doc_type: "nd",
+                effectiveness_at_date: "effective",
+              },
+            ],
+          },
+        },
+        effectiveRes
+      );
+      assert.equal(badConfRes.approved, false);
+      assert.equal(badConfRes.decision, "HOLD_FOR_LEGAL_REVIEW");
+    }
+
+    // Malformed evidence items (null, {}, or missing effectiveness_at_date) must fail closed
+    for (const badEvidence of [[null], [{}], [{ node_uri: "vn/nd/2025/168-nd-cp/art-1", doc_number: "168/2025/NĐ-CP" }]]) {
+      const badItemRes = evaluateCitationApprovalGate(
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            confidence: "high",
+            evidence: badEvidence,
+          },
+        },
+        effectiveRes
+      );
+      assert.equal(badItemRes.approved, false);
+      assert.equal(badItemRes.decision, "HOLD_FOR_LEGAL_REVIEW");
+    }
+
     // VBHN-only citation requires primary-source verification
     const vbhnCheck = evaluateCitationApprovalGate(
       {

@@ -4,6 +4,18 @@
   "apiBaseUrl": "https://api.dos.ai/v1/law",
   "dvcqgOrigin": "https://dichvucong.gov.vn/",
   "failClosed": true,
+  "errorHandling": {
+    "onConnectorFailureOrTimeout": {
+      "runAfter": [
+        "Failed",
+        "TimedOut"
+      ],
+      "action": "Teams.PostAdaptiveCardAndWaitForResponse",
+      "channel": "Legal & Compliance Review",
+      "status": "HOLD_FOR_LEGAL_REVIEW",
+      "message": "Fail-closed hold: a DOS Law connector action returned an error (4xx/5xx) or timed out. Manual legal counsel review is required before SharePoint approval."
+    }
+  },
   "disclaimer": {
     "en": "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
     "vi": "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định."
@@ -38,6 +50,7 @@
       "operationId": "verifyCitation",
       "method": "POST",
       "path": "/citations/verify",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
       "inputs": "@outputs('Compose_Verify_Citation_Payload')"
     },
     {
@@ -46,9 +59,19 @@
       "operationId": "checkEffectiveness",
       "method": "POST",
       "path": "/effectiveness",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
       "inputs": {
         "doc_uri_or_node_uri": "@{triggerOutputs()?['body/DocUri']}",
         "as_of_date": "@{coalesce(triggerOutputs()?['body/AsOfDate'], convertFromUtc(utcNow(), 'SE Asia Standard Time', 'yyyy-MM-dd'))}"
+      }
+    },
+    {
+      "id": "Filter_Non_Effective_Evidence",
+      "type": "Query",
+      "description": "Count Verify_Citation evidence items whose effectiveness_at_date is missing or not equal to 'effective'.",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@not(equals(coalesce(item()?['effectiveness_at_date'], ''), 'effective'))"
       }
     },
     {
@@ -66,9 +89,10 @@
       "operationId": "getRelatedLaws",
       "method": "POST",
       "path": "/related",
-      "runWhen": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
+      "runWhen": "@or(greater(length(body('Filter_Returned_VBHN_Evidence')), 0), contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'))",
       "inputs": {
-        "doc_uri": "@{triggerOutputs()?['body/DocUri']}",
+        "doc_uri": "@{if(greater(length(body('Filter_Returned_VBHN_Evidence')), 0), join(take(split(first(body('Filter_Returned_VBHN_Evidence'))?['node_uri'], '/'), 4), '/'), triggerOutputs()?['body/DocUri'])}",
         "relation_types": [
           "amends",
           "replaces",
@@ -81,10 +105,11 @@
     {
       "id": "Evaluate_VBHN_Primary_Source_Status",
       "type": "Compose",
-      "description": "Checks both SharePoint input columns and Verify_Citation evidence items so any VBHN consolidated text fails closed for primary-source human verification.",
+      "description": "Checks both SharePoint input columns and Verify_Citation evidence items so any VBHN consolidated text or non-effective evidence item fails closed for human verification.",
       "inputs": {
         "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
         "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0)))",
+        "allEvidenceEffective": "@and(greater(length(coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())), 0), equals(length(body('Filter_Non_Effective_Evidence')), 0))",
         "returnedVbhnCount": "@length(body('Filter_Returned_VBHN_Evidence'))",
         "relatedEdgesCount": "@length(coalesce(body('Trace_VBHN_Primary_Sources')?['edges'], createArray()))"
       }
@@ -95,6 +120,7 @@
       "operationId": "getProcedure",
       "method": "GET",
       "path": "/procedures/{codeOrSlug}",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
       "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))))",
       "inputs": {
         "codeOrSlug": "@{trim(coalesce(triggerOutputs()?['body/ProcedureCode'], ''))}",
@@ -114,20 +140,21 @@
       "operationId": "getHsCodeDetail",
       "method": "GET",
       "path": "/hs-codes/{code}",
+      "onFailureOrTimeout": "HOLD_FOR_LEGAL_REVIEW",
       "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
       "inputs": "@outputs('Compose_HS_Tariff_Query')"
     },
     {
       "id": "Fail_Closed_Compliance_Decision",
       "type": "Condition",
-      "description": "Fail closed (hold for legal review in Teams) unless citation verdict is supported + effective_on_date=true + non-empty grounded evidence, effectiveness_status is effective, VBHN primary-source check passes (or no VBHN was cited/returned), and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
+      "description": "Fail closed (hold for legal review in Teams) on any connector error/timeout, or unless citation verdict is supported + effective_on_date=true + confidence in [high, medium] + all evidence items effective, effectiveness_status is effective, VBHN primary-source check passes, and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
       "passCriteria": {
         "always": {
           "verifyCitation.verdict": "supported",
           "verifyCitation.citation_exists": true,
           "verifyCitation.effective_on_date": true,
-          "verifyCitation.evidence_pack.confidence_not_insufficient": true,
-          "verifyCitation.evidence_pack.evidence_non_empty": true,
+          "verifyCitation.evidence_pack.confidence_in_high_or_medium": true,
+          "Evaluate_VBHN_Primary_Source_Status.allEvidenceEffective": true,
           "checkEffectiveness.effectiveness_status": "effective",
           "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true
         },
@@ -141,7 +168,7 @@
         "action": "Teams.PostAdaptiveCardAndWaitForResponse",
         "channel": "Legal & Compliance Review",
         "status": "HOLD_FOR_LEGAL_REVIEW",
-        "message": "Fail-closed hold triggered: expired/drifted citation, insufficient evidence, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
+        "message": "Fail-closed hold triggered: connector failure/timeout, expired/drifted citation, insufficient evidence, non-effective evidence item, VBHN consolidated text requiring primary-source verification, or DVCQG legal-basis drift detected (for example, Decree 01/2021/NĐ-CP is expired and replaced by Decree 168/2025/NĐ-CP from 2025-07-01). Human legal counsel review required before SharePoint approval."
       },
       "onPass": {
         "action": "Approvals.StartAndWaitForApproval",
