@@ -471,6 +471,63 @@
       playbookCitationNormalizedUri: "Canonical URI",
       playbookCitationVerifyHeading: "Lệnh xác minh trích dẫn & hiệu lực (REST v1 / CLI)",
       playbookCitationNoteFallback: "Xác minh hiệu lực hiện hành tại ngày as_of_date qua DOS Legal API (/citations/verify & /effectiveness).",
+      btToolTitle: "Trực quan hóa Dòng thời gian Pháp lý Song thời điểm (Bitemporal Point-in-Time)",
+      btToolDesc:
+        "Khám phá đồ thị hiệu lực song thời điểm (Valid Time as_of_date + Ngày ban hành issued_date) hoàn toàn offline cho 3 chuỗi chuyển tiếp pháp luật Việt Nam cốt lõi: Đăng ký doanh nghiệp (01/2021/NĐ-CP → 168/2025/NĐ-CP), Bảo vệ dữ liệu cá nhân (13/2023/NĐ-CP → Luật 91/2025/QH15 + 356/2025/NĐ-CP) và Thuế GTGT / Hóa đơn điện tử (Luật 48/2024/QH15 & NĐ 70/2025/NĐ-CP sửa đổi 123/2020/NĐ-CP), kèm lệnh gọi thật REST (GET /v1/law/as-of, POST /v1/law/effectiveness) và CLI dos-law-check.",
+      btDisclaimerTitle: "Miễn trừ trách nhiệm:",
+      btDisclaimerBody:
+        "Lưu ý: Dòng thời gian hiệu lực song thời điểm (bitemporal) và các mốc chuyển tiếp văn bản chỉ mang tính minh họa kỹ thuật và tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn xác minh hiệu lực chính thức qua DOS Legal API (/v1/law/as-of, /v1/law/effectiveness), Công báo/Cổng văn bản Chính phủ và tham vấn luật sư hoặc chuyên gia thuế có thẩm quyền.",
+      btPresetsLabel: "Mốc chuyển tiếp nhanh:",
+      btPresetsAria: "Mốc ngày chuyển tiếp pháp lý nhanh",
+      btPresetPre2025: "2024-06-01 (Trước 2025)",
+      btPresetEinvoice2025: "2025-06-01 (NĐ 70/2025)",
+      btPresetPreJul2025: "2025-06-30 (Trước 01/07)",
+      btPresetJul2025: "2025-07-01 (NĐ 168 & GTGT 48)",
+      btPresetPre2026: "2025-12-31 (Trước PDPL)",
+      btPresetPdpl2026: "2026-01-01 (Luật 91 & NĐ 356)",
+      btPresetBaseline2026: "2026-12-24 (Hiện hành)",
+      btTrackLabel: "Chọn chuỗi chuyển tiếp pháp lý (3 lĩnh vực)",
+      btTrackAll: "Tất cả 3 chuỗi (9 văn bản)",
+      btTrackEnterprise: "Đăng ký doanh nghiệp (01/2021 → 168/2025)",
+      btTrackPdpa: "Bảo vệ dữ liệu cá nhân (13/2023 → 91/2025 + 356/2025)",
+      btTrackVat: "Thuế GTGT & Hóa đơn ĐT (48/2024 & 70/2025)",
+      btAsOfLabel: "Ngày kiểm tra hiệu lực (as_of_date, YYYY-MM-DD)",
+      btDocSelectLabel: "Văn bản mục tiêu cho lệnh API / CLI",
+      btSliderLabel: "Thanh trượt thời điểm hiệu lực (2021-01-01 → 2026-12-31)",
+      btTimelineHeading: "1. Trạng thái Hiệu lực & Đồ thị Chuyển tiếp theo Thời điểm",
+      btCommandsHeading: "2. Lệnh xác minh REST v1 & CLI (Shell-Escaped)",
+      btErrAsOf: "Ngày as_of_date không hợp lệ (cần định dạng ISO YYYY-MM-DD hợp lệ).",
+      btSummaryCounts: (effective, amended, expired, notYet, asOf) =>
+        `Tại ngày ${asOf}: ${effective} đang hiệu lực · ${amended} đã sửa đổi · ${expired} hết hiệu lực · ${notYet} chưa có hiệu lực`,
+      btStatusEffective: "Đang hiệu lực (effective)",
+      btStatusAmended: "Đã sửa đổi (amended)",
+      btStatusExpired: "Hết hiệu lực (expired)",
+      btStatusNotYetEffective: "Chưa có hiệu lực (not_yet_effective)",
+      btPhaseNotYetIssued: "Chưa ban hành (trước issued_date)",
+      btPhaseIssuedPending: "Đã ban hành · Chờ ngày hiệu lực",
+      btPhaseInForce: "Đang thi hành (theo mốc đã lập mô hình)",
+      btPhaseInForceAmended: "Đang thi hành (có sửa đổi, bổ sung)",
+      btPhaseSupersededExpired: "Đã bị thay thế / hết hiệu lực",
+      btFieldIssued: "Ngày ban hành (issued_date)",
+      btFieldValidRange: "Khoảng hiệu lực (valid_range)",
+      btFieldPhase: "Pha song thời điểm (Bitemporal)",
+      btFieldCanonicalUri: "Canonical ELI/AKN URI",
+      btFieldStatus: "Trạng thái hiệu lực",
+      btTransitionCutoff: (date) => `Mốc chuyển tiếp: ${date}`,
+      btRelationLabel: "Cạnh đồ thị:",
+      btInspectDocBtn: "Chọn xem lệnh API / CLI",
+      btTthcDriftAlert: (procCode, replacedBy) =>
+        `Cảnh báo độ trễ TTHC (#545): Thủ tục DVCQG ${procCode} còn dẫn chiếu văn bản này đã hết hiệu lực — đã bị thay thế bởi ${replacedBy}.`,
+      btCmdPanelSummary: (docNumber, statusLabel, asOf) =>
+        `${docNumber} tại ${asOf}: ${statusLabel}`,
+      btCmdCopyHeading: "Lệnh curl REST v1 (GET /v1/law/as-of & POST /v1/law/effectiveness) & CLI dos-law-check",
+      btCmdNote:
+        "Tất cả tham số đã được escape an toàn cho shell POSIX và mã hóa URI; truyền khóa thật qua biến môi trường $DOS_API_KEY.",
+      btOutsideSliderRange: (date, min, max) =>
+        `Ngày ${date} nằm ngoài phạm vi hiển thị thanh trượt (${min}..${max}); trạng thái hiệu lực vẫn được tính chính xác theo ${date}.`,
+      btPresent: "Hiện nay (∞)",
+      btBarAriaLabel: (docNumber, validFrom, validTo, statusLabel) =>
+        `${docNumber}, hiệu lực từ ${validFrom} đến ${validTo}, trạng thái: ${statusLabel}`,
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -1040,6 +1097,63 @@
       playbookCitationNormalizedUri: "Canonical URI",
       playbookCitationVerifyHeading: "Copyable Verification Commands (REST v1 / CLI)",
       playbookCitationNoteFallback: "Verify point-in-time validity as of as_of_date via DOS Legal API (/citations/verify & /effectiveness).",
+      btToolTitle: "Interactive Bitemporal Point-in-Time Legal Timeline Visualizer",
+      btToolDesc:
+        "Explore Luat.app's bitemporal legal graph (Valid Time as_of_date + Promulgation Time issued_date) 100% offline across 3 real Vietnamese statutory transition tracks: Enterprise Registration (01/2021/ND-CP → 168/2025/ND-CP), Personal Data Protection (13/2023/ND-CP → Law 91/2025/QH15 + Decree 356/2025/ND-CP), and VAT / E-Invoice milestones (Law 48/2024/QH15 & Decree 70/2025/ND-CP amending 123/2020/ND-CP), with shell-escaped REST (GET /v1/law/as-of, POST /v1/law/effectiveness) and dos-law-check CLI commands.",
+      btDisclaimerTitle: "Disclaimer:",
+      btDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. This offline bitemporal legal timeline and statutory transition visualizer is for general technical and informational illustration only — always verify live statutory validity via DOS Legal API (/v1/law/as-of, /v1/law/effectiveness) and official Vietnamese government portals, and consult a licensed lawyer or certified tax adviser.",
+      btPresetsLabel: "Transition presets:",
+      btPresetsAria: "Quick statutory transition date presets",
+      btPresetPre2025: "2024-06-01 (Pre-2025)",
+      btPresetEinvoice2025: "2025-06-01 (Decree 70/2025)",
+      btPresetPreJul2025: "2025-06-30 (Pre-Jul 1 Eve)",
+      btPresetJul2025: "2025-07-01 (168 & VAT 48)",
+      btPresetPre2026: "2025-12-31 (Pre-PDPL Eve)",
+      btPresetPdpl2026: "2026-01-01 (Law 91 & 356)",
+      btPresetBaseline2026: "2026-12-24 (Current)",
+      btTrackLabel: "Filter statutory transition track (3 domains)",
+      btTrackAll: "All 3 tracks (9 instruments)",
+      btTrackEnterprise: "Enterprise Registration (01/2021 → 168/2025)",
+      btTrackPdpa: "Personal Data Protection (13/2023 → 91/2025 + 356/2025)",
+      btTrackVat: "VAT & E-Invoice (48/2024 & 70/2025)",
+      btAsOfLabel: "Point-in-time query date (as_of_date, YYYY-MM-DD)",
+      btDocSelectLabel: "Target statute for API / CLI snippets",
+      btSliderLabel: "Interactive as_of_date timeline slider (2021-01-01 → 2026-12-31)",
+      btTimelineHeading: "1. Point-in-Time Effectiveness & Transition Graph",
+      btCommandsHeading: "2. Shell-Escaped REST v1 & CLI Verification Commands",
+      btErrAsOf: "as_of_date must be a valid ISO YYYY-MM-DD calendar date.",
+      btSummaryCounts: (effective, amended, expired, notYet, asOf) =>
+        `As of ${asOf}: ${effective} effective · ${amended} amended · ${expired} expired · ${notYet} not_yet_effective`,
+      btStatusEffective: "Effective (effective)",
+      btStatusAmended: "Amended (amended)",
+      btStatusExpired: "Expired (expired)",
+      btStatusNotYetEffective: "Not Yet Effective (not_yet_effective)",
+      btPhaseNotYetIssued: "Not yet promulgated (before issued_date)",
+      btPhaseIssuedPending: "Promulgated · Pending effective date",
+      btPhaseInForce: "In force (within modelled transitions)",
+      btPhaseInForceAmended: "In force (with active amendments)",
+      btPhaseSupersededExpired: "Superseded / repealed",
+      btFieldIssued: "Promulgated (issued_date)",
+      btFieldValidRange: "Valid Range (valid_range)",
+      btFieldPhase: "Bitemporal Phase",
+      btFieldCanonicalUri: "Canonical ELI/AKN URI",
+      btFieldStatus: "Effectiveness Status",
+      btTransitionCutoff: (date) => `Cutoff: ${date}`,
+      btRelationLabel: "Graph edge:",
+      btInspectDocBtn: "Inspect API / CLI",
+      btTthcDriftAlert: (procCode, replacedBy) =>
+        `TTHC Drift Alert (#545): DVCQG procedure ${procCode} citing this expired decree triggers drift_alert — replaced by ${replacedBy}.`,
+      btCmdPanelSummary: (docNumber, statusLabel, asOf) =>
+        `${docNumber} as of ${asOf}: ${statusLabel}`,
+      btCmdCopyHeading: "REST v1 curl (GET /v1/law/as-of & POST /v1/law/effectiveness) & dos-law-check CLI",
+      btCmdNote:
+        "All arguments are POSIX single-quote shell-escaped and URI-encoded; supply your real key via $DOS_API_KEY.",
+      btOutsideSliderRange: (date, min, max) =>
+        `Date ${date} is outside the slider viewport (${min}..${max}); statutory effectiveness is still evaluated accurately for ${date}.`,
+      btPresent: "Present (∞)",
+      btBarAriaLabel: (docNumber, validFrom, validTo, statusLabel) =>
+        `${docNumber}, valid from ${validFrom} to ${validTo}, status: ${statusLabel}`,
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -4450,6 +4564,870 @@
       el("h4", { className: "gpt-subheading" }, t("playbookCitationVerifyHeading")),
       makeCopyableCode("playbook-verify-snippet", verifySnippet, `${t("copyBtn")} ${t("playbookCitationVerifyHeading")}`)
     );
+  }
+
+  // --- Interactive Playground 1e: Bitemporal Point-in-Time Legal Timeline Visualizer ---
+  const BITEMPORAL_SLIDER_MIN_DATE = "2021-01-01";
+  const BITEMPORAL_SLIDER_MAX_DATE = "2026-12-31";
+  const BITEMPORAL_DEFAULT_DATE = "2026-12-24";
+
+  const BITEMPORAL_TIMELINE_PRESETS = Object.freeze([
+    Object.freeze({ date: "2024-06-01", key: "pre2025", labelKey: "btPresetPre2025" }),
+    Object.freeze({ date: "2025-06-01", key: "einvoice2025", labelKey: "btPresetEinvoice2025" }),
+    Object.freeze({ date: "2025-06-30", key: "preJul2025", labelKey: "btPresetPreJul2025" }),
+    Object.freeze({ date: "2025-07-01", key: "jul2025", labelKey: "btPresetJul2025" }),
+    Object.freeze({ date: "2025-12-31", key: "pre2026", labelKey: "btPresetPre2026" }),
+    Object.freeze({ date: "2026-01-01", key: "pdpl2026", labelKey: "btPresetPdpl2026" }),
+    Object.freeze({ date: "2026-12-24", key: "baseline2026", labelKey: "btPresetBaseline2026" }),
+  ]);
+
+  const BITEMPORAL_TIMELINE_TRACKS = Object.freeze([
+    Object.freeze({
+      id: "enterprise_registration",
+      transition_date: "2025-07-01",
+      title: Object.freeze({
+        vi: "Đăng ký doanh nghiệp (01/2021/NĐ-CP → 168/2025/NĐ-CP)",
+        en: "Enterprise Registration (01/2021/ND-CP → 168/2025/ND-CP)",
+      }),
+      summary: Object.freeze({
+        vi: "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP từ 01/07/2025 và kích hoạt cảnh báo độ trễ TTHC (#545) cho các thủ tục DVCQG (như 2.002043) còn dẫn chiếu 01/2021/NĐ-CP.",
+        en: "Decree 168/2025/ND-CP repeals and replaces Decree 01/2021/ND-CP in full from 2025-07-01, triggering TTHC legal-basis drift alerts (#545) for DVCQG procedures (e.g., 2.002043) still referencing 01/2021/ND-CP.",
+      }),
+      documents: Object.freeze([
+        Object.freeze({
+          id: "nd-01-2021",
+          doc_number: "01/2021/NĐ-CP",
+          doc_uri: "vn/nd/2021/01-2021-nd-cp",
+          issued_date: "2021-01-04",
+          valid_from: "2021-01-04",
+          amended_from: null,
+          valid_to: "2025-07-01",
+          tthc_drift_procedure: "2.002043",
+          replaced_by_label: "168/2025/NĐ-CP",
+          title: Object.freeze({
+            vi: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
+            en: "Decree 01/2021/ND-CP on Enterprise Registration",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "168/2025/NĐ-CP",
+              target_doc_uri: "vn/nd/2025/168-nd-cp",
+              effective_from: "2025-07-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Hiệu lực [2021-01-04, 2025-07-01). Ngày 2025-06-30 là ngày hiệu lực cuối cùng; từ 2025-07-01 chuyển sang expired và phát cảnh báo drift TTHC #545.",
+            en: "Valid window [2021-01-04, 2025-07-01). 2025-06-30 is the final day in force; from 2025-07-01 it transitions to expired and triggers TTHC #545 drift alerts.",
+          }),
+        }),
+        Object.freeze({
+          id: "nd-168-2025",
+          doc_number: "168/2025/NĐ-CP",
+          doc_uri: "vn/nd/2025/168-nd-cp",
+          issued_date: "2025-06-30",
+          valid_from: "2025-07-01",
+          amended_from: null,
+          valid_to: null,
+          tthc_drift_procedure: null,
+          replaced_by_label: null,
+          title: Object.freeze({
+            vi: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (thay thế 01/2021/NĐ-CP)",
+            en: "Decree 168/2025/ND-CP on Enterprise Registration (superseding 01/2021/ND-CP)",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "repeals",
+              target_doc_number: "01/2021/NĐ-CP",
+              target_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              effective_from: "2025-07-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Ban hành ngày 30/06/2025, hiệu lực từ 01/07/2025 — thay thế toàn bộ Nghị định 01/2021/NĐ-CP và bổ sung kê khai thông tin chủ sở hữu hưởng lợi.",
+            en: "Issued 2025-06-30, effective 2025-07-01 — replaces Decree 01/2021/ND-CP in full and introduces beneficial-ownership disclosure rules.",
+          }),
+        }),
+      ]),
+    }),
+    Object.freeze({
+      id: "personal_data_protection",
+      transition_date: "2026-01-01",
+      title: Object.freeze({
+        vi: "Bảo vệ dữ liệu cá nhân — PDPA (13/2023/NĐ-CP → Luật 91/2025/QH15 + NĐ 356/2025/NĐ-CP)",
+        en: "Personal Data Protection — PDPA (13/2023/ND-CP → Law 91/2025/QH15 + Decree 356/2025/ND-CP)",
+      }),
+      summary: Object.freeze({
+        vi: "Nâng cấp khung pháp lý bảo vệ dữ liệu cá nhân từ Nghị định 13/2023/NĐ-CP lên Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định hướng dẫn 356/2025/NĐ-CP từ 01/01/2026.",
+        en: "Elevation of Vietnam's personal data protection regime from Decree 13/2023/ND-CP to National Assembly Law 91/2025/QH15 and implementing Decree 356/2025/ND-CP starting 2026-01-01.",
+      }),
+      documents: Object.freeze([
+        Object.freeze({
+          id: "nd-13-2023",
+          doc_number: "13/2023/NĐ-CP",
+          doc_uri: "vn/nd/2023/13-nd-cp",
+          issued_date: "2023-04-17",
+          valid_from: "2023-07-01",
+          amended_from: null,
+          valid_to: "2026-01-01",
+          tthc_drift_procedure: null,
+          replaced_by_label: "91/2025/QH15 & 356/2025/NĐ-CP",
+          title: Object.freeze({
+            vi: "Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân",
+            en: "Decree 13/2023/ND-CP on Personal Data Protection",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "91/2025/QH15",
+              target_doc_uri: "vn/luat/2025/91-2025-qh15",
+              effective_from: "2026-01-01",
+            }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "356/2025/NĐ-CP",
+              target_doc_uri: "vn/nd/2025/356-nd-cp",
+              effective_from: "2026-01-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Hiệu lực [2023-07-01, 2026-01-01). Ngày 2025-12-31 là ngày cuối cùng còn hiệu lực; hết hiệu lực từ 2026-01-01.",
+            en: "Valid window [2023-07-01, 2026-01-01). Final day in force is 2025-12-31; superseded and expired from 2026-01-01.",
+          }),
+        }),
+        Object.freeze({
+          id: "luat-91-2025",
+          doc_number: "91/2025/QH15",
+          doc_uri: "vn/luat/2025/91-2025-qh15",
+          issued_date: "2025-06-26",
+          valid_from: "2026-01-01",
+          amended_from: null,
+          valid_to: null,
+          tthc_drift_procedure: null,
+          replaced_by_label: null,
+          title: Object.freeze({
+            vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (91/2025/QH15)",
+            en: "Personal Data Protection Law 2025 (91/2025/QH15)",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "repeals",
+              target_doc_number: "13/2023/NĐ-CP",
+              target_doc_uri: "vn/nd/2023/13-nd-cp",
+              effective_from: "2026-01-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Ban hành ngày 26/06/2025, hiệu lực từ 01/01/2026 — khoảng 6 tháng chờ hiệu lực minh họa rõ pha song thời điểm 'đã ban hành, chưa có hiệu lực'.",
+            en: "Enacted 2025-06-26, effective 2026-01-01 — the 6-month gap clearly demonstrates the bitemporal 'promulgated, pending effective date' phase.",
+          }),
+        }),
+        Object.freeze({
+          id: "nd-356-2025",
+          doc_number: "356/2025/NĐ-CP",
+          doc_uri: "vn/nd/2025/356-nd-cp",
+          issued_date: "2025-12-31",
+          valid_from: "2026-01-01",
+          amended_from: null,
+          valid_to: null,
+          tthc_drift_procedure: null,
+          replaced_by_label: null,
+          title: Object.freeze({
+            vi: "Nghị định 356/2025/NĐ-CP quy định chi tiết Luật Bảo vệ dữ liệu cá nhân",
+            en: "Decree 356/2025/ND-CP implementing Personal Data Protection Law",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "implements",
+              target_doc_number: "91/2025/QH15",
+              target_doc_uri: "vn/luat/2025/91-2025-qh15",
+              effective_from: "2026-01-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Hướng dẫn chi tiết hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài (TIA), thông báo sự cố 72 giờ và nhân sự bảo vệ dữ liệu từ 01/01/2026.",
+            en: "Specifies outbound Transfer Impact Assessment (TIA) filings, 72-hour breach notice rules, and data protection personnel from 2026-01-01.",
+          }),
+        }),
+      ]),
+    }),
+    Object.freeze({
+      id: "vat_einvoice",
+      transition_date: "2025-07-01",
+      title: Object.freeze({
+        vi: "Thuế GTGT & Hóa đơn điện tử (Luật 48/2024/QH15 & NĐ 70/2025/NĐ-CP sửa đổi 123/2020/NĐ-CP)",
+        en: "VAT & E-Invoice Milestones (Law 48/2024/QH15 & Decree 70/2025/ND-CP amending 123/2020/ND-CP)",
+      }),
+      summary: Object.freeze({
+        vi: "Chuỗi chuyển tiếp thuế GTGT & hóa đơn điện tử 2025–2026: Luật 13/2008/QH12 (đã sửa đổi từ 2014) bị thay thế bởi Luật 48/2024/QH15 từ 01/07/2025 (và sửa đổi tiếp bởi Luật 149/2025/QH15 từ 01/01/2026); NĐ 123/2020/NĐ-CP (sửa đổi bởi NĐ 41/2022 & NĐ 70/2025 từ 01/06/2025) hết hiệu lực từ 01/07/2026 theo NĐ 254/2026/NĐ-CP.",
+        en: "2025–2026 VAT & e-invoice transition chain: Law 13/2008/QH12 (amended from 2014) is replaced by Law 48/2024/QH15 from 2025-07-01 (subsequently amended by Law 149/2025/QH15 from 2026-01-01); Decree 123/2020/ND-CP (amended by Decrees 41/2022 & 70/2025 from 2025-06-01) expires 2026-07-01 under Decree 254/2026/ND-CP.",
+      }),
+      documents: Object.freeze([
+        Object.freeze({
+          id: "luat-13-2008",
+          doc_number: "13/2008/QH12",
+          doc_uri: "vn/luat/2008/13-2008-qh12",
+          issued_date: "2008-06-03",
+          valid_from: "2009-01-01",
+          amended_from: "2014-01-01",
+          valid_to: "2025-07-01",
+          tthc_drift_procedure: null,
+          replaced_by_label: "48/2024/QH15",
+          title: Object.freeze({
+            vi: "Luật Thuế giá trị gia tăng 2008 (13/2008/QH12)",
+            en: "Law on Value-Added Tax 2008 (13/2008/QH12)",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "31/2013/QH13",
+              target_doc_uri: "vn/luat/2013/31-2013-qh13",
+              effective_from: "2014-01-01",
+            }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "48/2024/QH15",
+              target_doc_uri: "vn/luat/2024/48-2024-qh15",
+              effective_from: "2025-07-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Hiệu lực [2009-01-01, 2025-07-01), đã sửa đổi bởi Luật 31/2013/QH13 (từ 2014-01-01), 71/2014/QH13 & 106/2016/QH13; áp dụng ngưỡng thanh toán không dùng tiền mặt 20 triệu VND trước 01/07/2025.",
+            en: "Valid [2009-01-01, 2025-07-01), amended by Laws 31/2013/QH13 (from 2014-01-01), 71/2014/QH13 & 106/2016/QH13; governed the 20,000,000 VND cashless-payment VAT threshold prior to 2025-07-01.",
+          }),
+        }),
+        Object.freeze({
+          id: "luat-48-2024",
+          doc_number: "48/2024/QH15",
+          doc_uri: "vn/luat/2024/48-2024-qh15",
+          issued_date: "2024-11-26",
+          valid_from: "2025-07-01",
+          amended_from: "2025-07-01",
+          valid_to: null,
+          tthc_drift_procedure: null,
+          replaced_by_label: null,
+          title: Object.freeze({
+            vi: "Luật Thuế giá trị gia tăng 2024 (48/2024/QH15)",
+            en: "Law on Value-Added Tax 2024 (48/2024/QH15)",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "repeals",
+              target_doc_number: "13/2008/QH12",
+              target_doc_uri: "vn/luat/2008/13-2008-qh12",
+              effective_from: "2025-07-01",
+            }),
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "90/2025/QH15",
+              target_doc_uri: "vn/luat/2025/90-2025-qh15",
+              effective_from: "2025-07-01",
+            }),
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "149/2025/QH15",
+              target_doc_uri: "vn/luat/2025/149-2025-qh15",
+              effective_from: "2026-01-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Ban hành ngày 26/11/2024, hiệu lực từ 01/07/2025 (thay thế Luật 13/2008/QH12, ngưỡng thanh toán không dùng tiền mặt 5 triệu VND); đồng thời được sửa đổi bởi Luật 90/2025/QH15 (01/07/2025) và Luật 149/2025/QH15 (01/01/2026).",
+            en: "Enacted 2024-11-26, effective 2025-07-01 (replaces Law 13/2008/QH12 with 5,000,000 VND cashless VAT threshold); amended by Law 90/2025/QH15 (2025-07-01) and Law 149/2025/QH15 (2026-01-01).",
+          }),
+        }),
+        Object.freeze({
+          id: "nd-123-2020",
+          doc_number: "123/2020/NĐ-CP",
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          issued_date: "2020-10-19",
+          valid_from: "2022-07-01",
+          amended_from: "2022-07-01",
+          valid_to: "2026-07-01",
+          tthc_drift_procedure: null,
+          replaced_by_label: "254/2026/NĐ-CP",
+          title: Object.freeze({
+            vi: "Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+            en: "Decree 123/2020/ND-CP on Invoices and Records",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "41/2022/NĐ-CP",
+              target_doc_uri: "vn/nd/2022/41-nd-cp",
+              effective_from: "2022-06-20",
+            }),
+            Object.freeze({
+              relation_type: "amended_by",
+              target_doc_number: "70/2025/NĐ-CP",
+              target_doc_uri: "vn/nd/2025/70-nd-cp",
+              effective_from: "2025-06-01",
+            }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "254/2026/NĐ-CP",
+              target_doc_uri: "vn/nd/2026/254-nd-cp",
+              effective_from: "2026-07-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Hiệu lực [2022-07-01, 2026-07-01), đã sửa đổi bởi NĐ 41/2022/NĐ-CP (2022-06-20) và NĐ 70/2025/NĐ-CP (2025-06-01); hết hiệu lực từ 01/07/2026 khi bị thay thế bởi NĐ 254/2026/NĐ-CP.",
+            en: "Valid [2022-07-01, 2026-07-01), amended by Decree 41/2022/ND-CP (2022-06-20) and Decree 70/2025/ND-CP (2025-06-01); expires 2026-07-01 when replaced by Decree 254/2026/ND-CP.",
+          }),
+        }),
+        Object.freeze({
+          id: "nd-70-2025",
+          doc_number: "70/2025/NĐ-CP",
+          doc_uri: "vn/nd/2025/70-nd-cp",
+          issued_date: "2025-03-20",
+          valid_from: "2025-06-01",
+          amended_from: null,
+          valid_to: "2026-07-01",
+          tthc_drift_procedure: null,
+          replaced_by_label: "254/2026/NĐ-CP",
+          title: Object.freeze({
+            vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP",
+            en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP",
+          }),
+          edges: Object.freeze([
+            Object.freeze({
+              relation_type: "amends",
+              target_doc_number: "123/2020/NĐ-CP",
+              target_doc_uri: "vn/nd/2020/123-nd-cp",
+              effective_from: "2025-06-01",
+            }),
+            Object.freeze({
+              relation_type: "repealed_by",
+              target_doc_number: "254/2026/NĐ-CP",
+              target_doc_uri: "vn/nd/2026/254-nd-cp",
+              effective_from: "2026-07-01",
+            }),
+          ]),
+          note: Object.freeze({
+            vi: "Ban hành ngày 20/03/2025, hiệu lực [2025-06-01, 2026-07-01) — sửa đổi quy định hóa đơn điện tử từ máy tính tiền & thương mại điện tử trước khi chuyển sang NĐ 254/2026/NĐ-CP từ 01/07/2026.",
+            en: "Issued 2025-03-20, valid [2025-06-01, 2026-07-01) — amends POS cash-register & e-commerce e-invoice rules prior to replacement by Decree 254/2026/ND-CP on 2026-07-01.",
+          }),
+        }),
+      ]),
+    }),
+  ]);
+
+  const BITEMPORAL_ALL_DOCS = Object.freeze(
+    BITEMPORAL_TIMELINE_TRACKS.flatMap((track) =>
+      track.documents.map((doc) => Object.freeze({ ...doc, track_id: track.id }))
+    )
+  );
+
+  function isoDateToUtcDayNumber(isoDate) {
+    const check = validateIsoDate(isoDate, true);
+    if (!check.valid) return null;
+    const [y, m, d] = String(isoDate).trim().split("-").map(Number);
+    return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  }
+
+  function utcDayNumberToIsoDate(dayNum) {
+    return new Date(Number(dayNum) * 86400000).toISOString().slice(0, 10);
+  }
+
+  const BITEMPORAL_MIN_DAY = Math.floor(Date.UTC(2021, 0, 1) / 86400000);
+  const BITEMPORAL_MAX_DAY = Math.floor(Date.UTC(2026, 11, 31) / 86400000);
+  const BITEMPORAL_SPAN_DAYS = BITEMPORAL_MAX_DAY - BITEMPORAL_MIN_DAY;
+
+  function sliderIndexToIsoDate(index) {
+    const num = Number(index);
+    const clamped = Number.isFinite(num)
+      ? Math.max(0, Math.min(BITEMPORAL_SPAN_DAYS, Math.round(num)))
+      : 0;
+    return utcDayNumberToIsoDate(BITEMPORAL_MIN_DAY + clamped);
+  }
+
+  function isoDateToSliderIndex(isoDate) {
+    const day = isoDateToUtcDayNumber(isoDate);
+    if (day === null) return isoDateToUtcDayNumber(BITEMPORAL_DEFAULT_DATE) - BITEMPORAL_MIN_DAY;
+    return Math.max(0, Math.min(BITEMPORAL_SPAN_DAYS, day - BITEMPORAL_MIN_DAY));
+  }
+
+  function setStylePropSafe(node, prop, val) {
+    if (!node || !node.style) return;
+    if (typeof node.style.setProperty === "function") {
+      node.style.setProperty(prop, String(val));
+    } else {
+      node.style[prop] = String(val);
+    }
+  }
+
+  function evaluateBitemporalDocument(doc, asOfDate) {
+    let effectivenessStatus;
+    if (asOfDate < doc.valid_from) {
+      effectivenessStatus = "not_yet_effective";
+    } else if (doc.valid_to && asOfDate >= doc.valid_to) {
+      effectivenessStatus = "expired";
+    } else if (doc.amended_from && asOfDate >= doc.amended_from) {
+      effectivenessStatus = "amended";
+    } else {
+      effectivenessStatus = "effective";
+    }
+
+    let bitemporalPhase;
+    if (asOfDate < doc.issued_date) {
+      bitemporalPhase = "not_yet_issued";
+    } else if (asOfDate < doc.valid_from) {
+      bitemporalPhase = "issued_pending";
+    } else if (doc.valid_to && asOfDate >= doc.valid_to) {
+      bitemporalPhase = "superseded_expired";
+    } else if (doc.amended_from && asOfDate >= doc.amended_from) {
+      bitemporalPhase = "in_force_amended";
+    } else {
+      bitemporalPhase = "in_force";
+    }
+
+    const uriCheck = parseAndValidateCanonicalUri(doc.doc_uri);
+    return {
+      ...doc,
+      effectiveness_status: effectivenessStatus,
+      bitemporal_phase: bitemporalPhase,
+      valid_range: [doc.valid_from, doc.valid_to],
+      uri_valid: Boolean(uriCheck.valid),
+      tthc_drift_active: Boolean(doc.tthc_drift_procedure && effectivenessStatus === "expired"),
+    };
+  }
+
+  function evaluateBitemporalTimeline(asOfDate, trackId = "all") {
+    const cleanDate = String(asOfDate ?? "").trim();
+    const dateCheck = validateIsoDate(cleanDate, true);
+    if (!dateCheck.valid) {
+      return {
+        valid: false,
+        reasonCode: "INVALID_DATE",
+        asOfDate: cleanDate,
+        outsideSliderRange: false,
+        tracks: [],
+        counts: { total: 0, effective: 0, amended: 0, expired: 0, not_yet_effective: 0 },
+      };
+    }
+
+    const selectedTracks =
+      trackId && trackId !== "all"
+        ? BITEMPORAL_TIMELINE_TRACKS.filter((tr) => tr.id === trackId)
+        : BITEMPORAL_TIMELINE_TRACKS;
+
+    const counts = { total: 0, effective: 0, amended: 0, expired: 0, not_yet_effective: 0 };
+    const tracks = selectedTracks.map((track) => {
+      const documents = track.documents.map((doc) => {
+        const evaluated = evaluateBitemporalDocument(doc, cleanDate);
+        counts.total += 1;
+        counts[evaluated.effectiveness_status] += 1;
+        return evaluated;
+      });
+      return {
+        ...track,
+        documents,
+      };
+    });
+
+    const outsideSliderRange =
+      cleanDate < BITEMPORAL_SLIDER_MIN_DATE || cleanDate > BITEMPORAL_SLIDER_MAX_DATE;
+
+    return {
+      valid: true,
+      reasonCode: null,
+      asOfDate: cleanDate,
+      outsideSliderRange,
+      tracks,
+      counts,
+    };
+  }
+
+  function escapeShellSingleQuote(str) {
+    return String(str).replace(/'/g, "'\\''");
+  }
+
+  function buildBitemporalCommands(docUri, asOfDate, lang = "vi") {
+    const cleanUri = String(docUri ?? "").trim();
+    const cleanDate = String(asOfDate ?? "").trim();
+    const safeLocale = lang === "en" ? "en" : "vi";
+    const uriCheck = parseAndValidateCanonicalUri(cleanUri);
+    const dateCheck = validateIsoDate(cleanDate, true);
+    if (!uriCheck.valid || !dateCheck.valid) {
+      return { valid: false, snippet: "" };
+    }
+
+    const asOfUrl =
+      `https://api.dos.ai/v1/law/as-of?doc_uri=${encodeURIComponent(cleanUri)}` +
+      `&as_of_date=${encodeURIComponent(cleanDate)}&locale=${encodeURIComponent(safeLocale)}`;
+    const effPayload = JSON.stringify({
+      doc_uri_or_node_uri: cleanUri,
+      as_of_date: cleanDate,
+    });
+
+    const lines = [
+      "# REST v1: GET /v1/law/as-of (Point-in-Time Consolidated Document)",
+      `curl -sS -X GET '${escapeShellSingleQuote(asOfUrl)}' \\`,
+      '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+      "",
+      "# REST v1: POST /v1/law/effectiveness (Deterministic Point-in-Time Effectiveness)",
+      "curl -sS -X POST 'https://api.dos.ai/v1/law/effectiveness' \\",
+      '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+      '  -H "Content-Type: application/json" \\',
+      `  -d '${escapeShellSingleQuote(effPayload)}'`,
+      "",
+      "# CLI: Validate Canonical ELI/AKN URI & run MCP check_effectiveness (dos-law-check)",
+      `npx --package @dos.ai/law dos-law-check uri-check '${escapeShellSingleQuote(cleanUri)}'`,
+      `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_effectiveness --args '${escapeShellSingleQuote(effPayload)}'`,
+    ];
+
+    const matchedDoc = BITEMPORAL_ALL_DOCS.find((d) => d.doc_uri === cleanUri);
+    if (matchedDoc?.tthc_drift_procedure) {
+      lines.push(
+        "",
+        `# CLI (#545): Inspect live DVCQG TTHC procedure ${matchedDoc.tthc_drift_procedure} legal-basis drift as of ${cleanDate}`,
+        `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check procedures detail '${escapeShellSingleQuote(matchedDoc.tthc_drift_procedure)}' --as-of '${escapeShellSingleQuote(cleanDate)}'`
+      );
+    }
+
+    return { valid: true, snippet: lines.join("\n") };
+  }
+
+  function populateBitemporalDocSelect(trackId) {
+    const docSelectEl = document.getElementById("bitemporal-doc-select");
+    if (!docSelectEl) return;
+    const prevValue = docSelectEl.value;
+    const visibleDocs =
+      trackId && trackId !== "all"
+        ? BITEMPORAL_ALL_DOCS.filter((d) => d.track_id === trackId)
+        : BITEMPORAL_ALL_DOCS;
+    docSelectEl.replaceChildren(
+      ...visibleDocs.map((doc) => {
+        const opt = el("option", { value: doc.doc_uri }, `${doc.doc_number} (${doc.doc_uri})`);
+        return opt;
+      })
+    );
+    if (prevValue && visibleDocs.some((d) => d.doc_uri === prevValue)) {
+      docSelectEl.value = prevValue;
+    } else if (visibleDocs.length > 0) {
+      docSelectEl.value = visibleDocs[0].doc_uri;
+    }
+  }
+
+  function getBitemporalStatusLabel(status) {
+    if (status === "effective") return t("btStatusEffective");
+    if (status === "amended") return t("btStatusAmended");
+    if (status === "expired") return t("btStatusExpired");
+    return t("btStatusNotYetEffective");
+  }
+
+  function getBitemporalPhaseLabel(phase) {
+    if (phase === "not_yet_issued") return t("btPhaseNotYetIssued");
+    if (phase === "issued_pending") return t("btPhaseIssuedPending");
+    if (phase === "in_force_amended") return t("btPhaseInForceAmended");
+    if (phase === "superseded_expired") return t("btPhaseSupersededExpired");
+    return t("btPhaseInForce");
+  }
+
+  function computeTimelinePercent(isoDate) {
+    const day = isoDateToUtcDayNumber(isoDate);
+    if (day === null) return 0;
+    const pct = ((day - BITEMPORAL_MIN_DAY) / BITEMPORAL_SPAN_DAYS) * 100;
+    return Math.max(0, Math.min(100, pct));
+  }
+
+  function syncBitemporalSliderVisuals(sliderEl, asOfDate) {
+    if (!sliderEl) return;
+    const idx = isoDateToSliderIndex(asOfDate);
+    sliderEl.value = String(idx);
+    sliderEl.setAttribute("aria-valuetext", asOfDate);
+    setStylePropSafe(sliderEl, "--attr-min", sliderEl.getAttribute("min") || "0");
+    setStylePropSafe(sliderEl, "--attr-max", sliderEl.getAttribute("max") || String(BITEMPORAL_SPAN_DAYS));
+    setStylePropSafe(sliderEl, "--control-value", String(idx));
+    const readoutEl = document.getElementById("bitemporal-slider-readout");
+    if (readoutEl) {
+      readoutEl.textContent = asOfDate;
+    }
+  }
+
+  function renderBitemporalTimelineInspector(options = {}) {
+    const trackSelectEl = document.getElementById("bitemporal-track-select");
+    const asOfInputEl = document.getElementById("bitemporal-as-of-input");
+    const sliderEl = document.getElementById("bitemporal-date-slider");
+    const docSelectEl = document.getElementById("bitemporal-doc-select");
+    const announcerEl = document.getElementById("bitemporal-status-announcer");
+    const timelineOutEl = document.getElementById("bitemporal-timeline-output");
+    const commandsOutEl = document.getElementById("bitemporal-commands-output");
+    if (!asOfInputEl || !timelineOutEl || !commandsOutEl) return;
+
+    const trackId = trackSelectEl ? trackSelectEl.value : "all";
+    populateBitemporalDocSelect(trackId);
+
+    timelineOutEl.replaceChildren();
+    commandsOutEl.replaceChildren();
+
+    const rawAsOf = asOfInputEl.value.trim();
+    const evaluation = evaluateBitemporalTimeline(rawAsOf, trackId);
+
+    asOfInputEl.setAttribute("aria-invalid", evaluation.valid ? "false" : "true");
+
+    for (const btn of document.querySelectorAll(".bitemporal-preset-btn")) {
+      btn.setAttribute("aria-pressed", String(evaluation.valid && btn.dataset.btDate === evaluation.asOfDate));
+    }
+
+    if (!evaluation.valid) {
+      const readoutEl = document.getElementById("bitemporal-slider-readout");
+      if (readoutEl) readoutEl.textContent = "INVALID_DATE";
+      if (announcerEl) announcerEl.textContent = t("btErrAsOf");
+      timelineOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("btErrAsOf")}`),
+          el("span", { className: "badge" }, "INVALID_DATE")
+        )
+      );
+      commandsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("btErrAsOf")}`)
+        )
+      );
+      return;
+    }
+
+    syncBitemporalSliderVisuals(sliderEl, evaluation.asOfDate);
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const summaryText = t(
+      "btSummaryCounts",
+      evaluation.counts.effective,
+      evaluation.counts.amended,
+      evaluation.counts.expired,
+      evaluation.counts.not_yet_effective,
+      evaluation.asOfDate
+    );
+    if (announcerEl) announcerEl.textContent = summaryText;
+    const summaryBannerClass = evaluation.counts.expired > 0 ? "status-banner status-warn" : "status-banner status-valid";
+    timelineOutEl.append(
+      el(
+        "div",
+        { className: summaryBannerClass },
+        el("span", { className: "status-banner-title" }, summaryText),
+        el("span", { className: "badge" }, `as_of: ${evaluation.asOfDate}`)
+      )
+    );
+
+    if (evaluation.outsideSliderRange) {
+      timelineOutEl.append(
+        el(
+          "div",
+          { className: "callout", role: "note" },
+          t("btOutsideSliderRange", evaluation.asOfDate, BITEMPORAL_SLIDER_MIN_DATE, BITEMPORAL_SLIDER_MAX_DATE)
+        )
+      );
+    }
+
+    const activeDocUri = docSelectEl ? docSelectEl.value : BITEMPORAL_ALL_DOCS[0].doc_uri;
+    const playheadPct = computeTimelinePercent(evaluation.asOfDate);
+    const trackListEl = el("div", { className: "bitemporal-track-list" });
+
+    for (const track of evaluation.tracks) {
+      const docListEl = el("div", { className: "bitemporal-doc-list" });
+      for (const doc of track.documents) {
+        const statusLabel = getBitemporalStatusLabel(doc.effectiveness_status);
+        const phaseLabel = getBitemporalPhaseLabel(doc.bitemporal_phase);
+        const validToDisplay = doc.valid_to || t("btPresent");
+
+        // Build visual timeline bar segments across 2021..2026
+        const barTrack = el("div", {
+          className: "bitemporal-bar-track",
+          role: "img",
+          "aria-label": t("btBarAriaLabel", doc.doc_number, doc.valid_from, validToDisplay, statusLabel),
+        });
+
+        // Issued -> valid_from pending segment
+        if (doc.issued_date < doc.valid_from) {
+          const pendStart = computeTimelinePercent(doc.issued_date);
+          const pendEnd = computeTimelinePercent(doc.valid_from);
+          if (pendEnd > pendStart) {
+            const pendSeg = el("span", { className: "bitemporal-bar-segment bitemporal-seg-pending" });
+            setStylePropSafe(pendSeg, "left", `${pendStart.toFixed(2)}%`);
+            setStylePropSafe(pendSeg, "width", `${Math.max(1.2, pendEnd - pendStart).toFixed(2)}%`);
+            barTrack.append(pendSeg);
+          }
+        }
+
+        // Base effective segment [valid_from, amended_from || valid_to || max]
+        const effStart = computeTimelinePercent(doc.valid_from);
+        const effEndDate = doc.amended_from || doc.valid_to || BITEMPORAL_SLIDER_MAX_DATE;
+        const effEnd = computeTimelinePercent(effEndDate);
+        if (effEnd > effStart) {
+          const effSeg = el("span", { className: "bitemporal-bar-segment bitemporal-seg-effective" });
+          setStylePropSafe(effSeg, "left", `${effStart.toFixed(2)}%`);
+          setStylePropSafe(effSeg, "width", `${Math.max(1.2, effEnd - effStart).toFixed(2)}%`);
+          barTrack.append(effSeg);
+        }
+
+        // Amended segment [amended_from, valid_to || max]
+        if (doc.amended_from) {
+          const amendStart = computeTimelinePercent(doc.amended_from);
+          const amendEnd = computeTimelinePercent(doc.valid_to || BITEMPORAL_SLIDER_MAX_DATE);
+          if (amendEnd > amendStart) {
+            const amendSeg = el("span", { className: "bitemporal-bar-segment bitemporal-seg-amended" });
+            setStylePropSafe(amendSeg, "left", `${amendStart.toFixed(2)}%`);
+            setStylePropSafe(amendSeg, "width", `${Math.max(1.2, amendEnd - amendStart).toFixed(2)}%`);
+            barTrack.append(amendSeg);
+          }
+        }
+
+        if (!evaluation.outsideSliderRange) {
+          const playhead = el("span", { className: "bitemporal-playhead", "aria-hidden": "true" });
+          setStylePropSafe(playhead, "left", `${playheadPct.toFixed(2)}%`);
+          barTrack.append(playhead);
+        }
+
+        const edgesWrap = el(
+          "div",
+          { className: "playbook-ref-list" },
+          el("span", { className: "kv-label" }, t("btRelationLabel"))
+        );
+        for (const edge of doc.edges || []) {
+          edgesWrap.append(
+            el(
+              "span",
+              { className: "playbook-ref-chip" },
+              el("strong", {}, `${edge.relation_type} → ${edge.target_doc_number}`),
+              el("code", {}, edge.effective_from)
+            )
+          );
+        }
+
+        const inspectBtn = el(
+          "button",
+          {
+            type: "button",
+            className: "pill-btn bitemporal-inspect-doc-btn",
+            "data-bt-doc-uri": doc.doc_uri,
+            "aria-pressed": String(doc.doc_uri === activeDocUri),
+            onClick: () => {
+              if (docSelectEl) {
+                docSelectEl.value = doc.doc_uri;
+                renderBitemporalTimelineInspector({ focusDocUri: doc.doc_uri });
+              }
+            },
+          },
+          t("btInspectDocBtn")
+        );
+
+        const docCard = el(
+          "div",
+          {
+            className: `bitemporal-doc-card${doc.doc_uri === activeDocUri ? " is-selected" : ""}`,
+            "data-doc-uri": doc.doc_uri,
+            "data-status": doc.effectiveness_status,
+          },
+          el(
+            "div",
+            { className: "bitemporal-doc-head" },
+            el(
+              "div",
+              { className: "bitemporal-doc-badges" },
+              el("strong", {}, doc.doc_number),
+              el("code", {}, doc.doc_uri),
+              el("span", { className: `badge eff-${doc.effectiveness_status}` }, statusLabel)
+            ),
+            inspectBtn
+          ),
+          el("p", { className: "playbook-finding-title" }, doc.title[langKey]),
+          barTrack,
+          el(
+            "div",
+            { className: "bitemporal-meta-row" },
+            el("span", {}, `${t("btFieldIssued")}: ${doc.issued_date}`),
+            el("span", {}, `${t("btFieldValidRange")}: [${doc.valid_from}, ${validToDisplay})`),
+            el("span", {}, `${t("btFieldPhase")}: ${phaseLabel}`)
+          ),
+          edgesWrap,
+          doc.tthc_drift_active
+            ? el(
+                "div",
+                { className: "bitemporal-drift-alert", role: "status" },
+                t("btTthcDriftAlert", doc.tthc_drift_procedure, doc.replaced_by_label)
+              )
+            : null,
+          el("p", { className: "playbook-risk-text" }, doc.note[langKey])
+        );
+        docListEl.append(docCard);
+      }
+
+      trackListEl.append(
+        el(
+          "section",
+          { className: "bitemporal-track-card", "data-track-id": track.id },
+          el(
+            "div",
+            { className: "bitemporal-track-head" },
+            el("h5", { className: "bitemporal-track-title" }, track.title[langKey]),
+            el("span", { className: "badge badge-accent" }, t("btTransitionCutoff", track.transition_date))
+          ),
+          el("p", { className: "playbook-risk-text" }, track.summary[langKey]),
+          docListEl
+        )
+      );
+    }
+
+    timelineOutEl.append(trackListEl);
+
+    // Render commands panel for activeDocUri
+    const targetDoc =
+      evaluation.tracks.flatMap((tr) => tr.documents).find((d) => d.doc_uri === activeDocUri) ||
+      evaluation.tracks[0]?.documents[0] ||
+      null;
+    if (!targetDoc) return;
+
+    const targetStatusLabel = getBitemporalStatusLabel(targetDoc.effectiveness_status);
+    const cmdResult = buildBitemporalCommands(targetDoc.doc_uri, evaluation.asOfDate, langKey);
+
+    commandsOutEl.append(
+      el(
+        "div",
+        {
+          className: `status-banner ${
+            targetDoc.effectiveness_status === "expired"
+              ? "status-invalid"
+              : targetDoc.effectiveness_status === "effective"
+                ? "status-valid"
+                : "status-warn"
+          }`,
+        },
+        el(
+          "span",
+          { className: "status-banner-title" },
+          t("btCmdPanelSummary", targetDoc.doc_number, targetStatusLabel, evaluation.asOfDate)
+        ),
+        el("span", { className: `badge eff-${targetDoc.effectiveness_status}` }, targetDoc.effectiveness_status)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("btFieldCanonicalUri")), el("code", {}, targetDoc.doc_uri)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("btFieldStatus")), el("code", {}, targetDoc.effectiveness_status)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("btFieldIssued")), el("code", {}, targetDoc.issued_date)),
+        el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("btFieldValidRange")), el("code", {}, `[${targetDoc.valid_from}, ${targetDoc.valid_to || "∞"})`))
+      ),
+      el("p", { className: "playbook-risk-text" }, t("btCmdNote")),
+      el("h4", { className: "gpt-subheading" }, t("btCmdCopyHeading")),
+      makeCopyableCode(
+        "bitemporal-api-snippet",
+        cmdResult.snippet,
+        `${t("copyBtn")} ${t("btCmdCopyHeading")}`
+      )
+    );
+
+    if (options && options.focusDocUri) {
+      const refocusBtn = timelineOutEl.querySelector(
+        `.bitemporal-inspect-doc-btn[data-bt-doc-uri="${options.focusDocUri}"]`
+      );
+      if (refocusBtn && typeof refocusBtn.focus === "function") {
+        refocusBtn.focus();
+      }
+    }
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -9760,6 +10738,7 @@
     renderHsFtaInspector();
     renderTthcInspector();
     renderContractPlaybookInspector();
+    renderBitemporalTimelineInspector();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -10049,6 +11028,45 @@
     });
   }
 
+  const btTrackSelectEl = document.getElementById("bitemporal-track-select");
+  const btAsOfInputEl = document.getElementById("bitemporal-as-of-input");
+  const btDateSliderEl = document.getElementById("bitemporal-date-slider");
+  const btDocSelectEl = document.getElementById("bitemporal-doc-select");
+  if (btAsOfInputEl && !btAsOfInputEl.value) {
+    btAsOfInputEl.value = BITEMPORAL_DEFAULT_DATE;
+  }
+  if (btTrackSelectEl) {
+    btTrackSelectEl.addEventListener("change", () => {
+      renderBitemporalTimelineInspector();
+    });
+  }
+  if (btDocSelectEl) {
+    btDocSelectEl.addEventListener("change", () => {
+      renderBitemporalTimelineInspector();
+    });
+  }
+  if (btAsOfInputEl) {
+    btAsOfInputEl.addEventListener("input", () => {
+      renderBitemporalTimelineInspector();
+    });
+  }
+  if (btDateSliderEl && btAsOfInputEl) {
+    btDateSliderEl.addEventListener("input", () => {
+      const iso = sliderIndexToIsoDate(btDateSliderEl.value);
+      btAsOfInputEl.value = iso;
+      renderBitemporalTimelineInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".bitemporal-preset-btn")) {
+    btn.addEventListener("click", () => {
+      const presetDate = btn.dataset.btDate;
+      if (btAsOfInputEl && presetDate) {
+        btAsOfInputEl.value = presetDate;
+        renderBitemporalTimelineInspector();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -10157,6 +11175,17 @@
     extractContractCitations,
     evaluateContractPlaybook,
     renderContractPlaybookInspector,
+    BITEMPORAL_SLIDER_MIN_DATE,
+    BITEMPORAL_SLIDER_MAX_DATE,
+    BITEMPORAL_DEFAULT_DATE,
+    BITEMPORAL_TIMELINE_PRESETS,
+    BITEMPORAL_TIMELINE_TRACKS,
+    sliderIndexToIsoDate,
+    isoDateToSliderIndex,
+    evaluateBitemporalDocument,
+    evaluateBitemporalTimeline,
+    buildBitemporalCommands,
+    renderBitemporalTimelineInspector,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

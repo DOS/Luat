@@ -1834,4 +1834,172 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive Bitemporal Point-in-Time Legal Timeline Visualizer (#bitemporal-timeline-inspector) with slider/presets, #545 decree-expiry accuracy, XSS safety, shell-escaped API/CLI commands & bilingual disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-bitemporal-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+
+      // Strict DOM safety invariants (zero unsafe HTML sinks)
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(/\bouterHTML\b/.test(appJs), false, "site/app.js must never use outerHTML");
+      assert.equal(/\bdocument\.write\b/.test(appJs), false, "site/app.js must never use document.write");
+      assert.equal(/\binsertAdjacentHTML\b/.test(appJs), false, "site/app.js must never use insertAdjacentHTML");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "bitemporal-timeline-inspector",
+        "bitemporal-disclaimer",
+        "bitemporal-track-select",
+        "bitemporal-as-of-input",
+        "bitemporal-date-slider",
+        "bitemporal-slider-readout",
+        "bitemporal-doc-select",
+        "bitemporal-timeline-output",
+        "bitemporal-commands-output",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing bitemporal element #${id}`);
+      }
+
+      // Verify all 3 tracks and 9 instruments have valid Canonical ELI/AKN URIs
+      assert.equal(portal.BITEMPORAL_TIMELINE_TRACKS.length, 3);
+      const baselineEval = portal.evaluateBitemporalTimeline("2026-12-24", "all");
+      assert.equal(baselineEval.valid, true);
+      assert.equal(baselineEval.counts.total, 9);
+      for (const tr of baselineEval.tracks) {
+        for (const doc of tr.documents) {
+          assert.equal(doc.uri_valid, true, `Invalid canonical URI on ${doc.doc_number}: ${doc.doc_uri}`);
+        }
+      }
+
+      // #545 Enterprise Registration boundary: 01/2021/NĐ-CP -> 168/2025/NĐ-CP on 2025-07-01
+      const entPre = portal.evaluateBitemporalTimeline("2025-06-30", "enterprise_registration");
+      const nd01Pre = entPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-2021-nd-cp");
+      const nd168Pre = entPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/168-nd-cp");
+      assert.equal(nd01Pre.effectiveness_status, "effective", "01/2021/NĐ-CP must still be effective on 2025-06-30");
+      assert.equal(nd01Pre.tthc_drift_active, false, "No TTHC drift alert before 2025-07-01");
+      assert.equal(nd168Pre.effectiveness_status, "not_yet_effective", "168/2025/NĐ-CP is not yet effective on 2025-06-30");
+      assert.equal(nd168Pre.bitemporal_phase, "issued_pending", "168/2025/NĐ-CP issued 2025-06-30 should be issued_pending");
+
+      const entCutoff = portal.evaluateBitemporalTimeline("2025-07-01", "enterprise_registration");
+      const nd01Cutoff = entCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2021/01-2021-nd-cp");
+      const nd168Cutoff = entCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/168-nd-cp");
+      assert.equal(nd01Cutoff.effectiveness_status, "expired", "01/2021/NĐ-CP must expire on 2025-07-01 (#545)");
+      assert.equal(nd01Cutoff.tthc_drift_active, true, "TTHC 2.002043 drift alert must activate on 2025-07-01 (#545)");
+      assert.equal(nd168Cutoff.effectiveness_status, "effective", "168/2025/NĐ-CP must take effect on 2025-07-01");
+
+      // Personal Data Protection boundary: 13/2023/NĐ-CP -> Law 91/2025/QH15 + Decree 356/2025/NĐ-CP on 2026-01-01
+      const pdpaPre = portal.evaluateBitemporalTimeline("2025-12-31", "personal_data_protection");
+      assert.equal(pdpaPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2023/13-nd-cp").effectiveness_status, "effective");
+      assert.equal(pdpaPre.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2025/91-2025-qh15").effectiveness_status, "not_yet_effective");
+      assert.equal(pdpaPre.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2025/91-2025-qh15").bitemporal_phase, "issued_pending");
+      assert.equal(pdpaPre.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/356-nd-cp").effectiveness_status, "not_yet_effective");
+
+      const pdpaCutoff = portal.evaluateBitemporalTimeline("2026-01-01", "personal_data_protection");
+      assert.equal(pdpaCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2023/13-nd-cp").effectiveness_status, "expired");
+      assert.equal(pdpaCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2025/91-2025-qh15").effectiveness_status, "effective");
+      assert.equal(pdpaCutoff.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/356-nd-cp").effectiveness_status, "effective");
+
+      // VAT & E-Invoice milestones:
+      // - 13/2008/QH12 amended from 2014-01-01 (31/2013/QH13), expires 2025-07-01 (48/2024/QH15)
+      // - 48/2024/QH15 effective 2025-07-01, amended from 2026-01-01 (149/2025/QH15)
+      // - 123/2020/NĐ-CP amended from 2022-07-01 (41/2022/NĐ-CP & 70/2025/NĐ-CP), expires 2026-07-01 (254/2026/NĐ-CP)
+      // - 70/2025/NĐ-CP effective 2025-06-01, expires 2026-07-01 (254/2026/NĐ-CP)
+      const vatMay = portal.evaluateBitemporalTimeline("2025-05-31", "vat_einvoice");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "not_yet_effective");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "amended");
+      assert.equal(vatMay.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "not_yet_effective");
+
+      const vatJun = portal.evaluateBitemporalTimeline("2025-06-01", "vat_einvoice");
+      assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
+      assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "effective");
+      assert.equal(vatJun.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "amended");
+
+      const vatJul = portal.evaluateBitemporalTimeline("2025-07-01", "vat_einvoice");
+      assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "expired");
+      assert.equal(vatJul.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
+
+      const vatJan2026 = portal.evaluateBitemporalTimeline("2026-01-01", "vat_einvoice");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
+      assert.equal(vatJan2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "effective");
+
+      const vatJul2026 = portal.evaluateBitemporalTimeline("2026-07-01", "vat_einvoice");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2020/123-nd-cp").effectiveness_status, "expired");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/nd/2025/70-nd-cp").effectiveness_status, "expired");
+      assert.equal(vatJul2026.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2024/48-2024-qh15").effectiveness_status, "amended");
+
+      // Focus preservation on "Inspect API / CLI" button activation & announcer update
+      const inspectBtn = document.querySelector('.bitemporal-inspect-doc-btn[data-bt-doc-uri="vn/nd/2025/168-nd-cp"]');
+      assert.ok(inspectBtn);
+      inspectBtn.click();
+      assert.equal(document.activeElement?.getAttribute("data-bt-doc-uri"), "vn/nd/2025/168-nd-cp");
+      assert.ok(document.getElementById("bitemporal-status-announcer").textContent.includes("2026-12-24"));
+      // Reset doc selection to 01/2021/NĐ-CP for preset assertions below
+      const docSelect = document.getElementById("bitemporal-doc-select");
+      docSelect.value = "vn/nd/2021/01-2021-nd-cp";
+      docSelect.dispatchEvent({ type: "change", target: docSelect });
+
+      // Out-of-slider-range valid date still evaluates accurately
+      const pre2009 = portal.evaluateBitemporalTimeline("2008-12-31", "vat_einvoice");
+      assert.equal(pre2009.valid, true);
+      assert.equal(pre2009.outsideSliderRange, true);
+      assert.equal(pre2009.tracks[0].documents.find((d) => d.doc_uri === "vn/luat/2008/13-2008-qh12").effectiveness_status, "not_yet_effective");
+
+      // Slider & preset button DOM interaction
+      const asOfInput = document.getElementById("bitemporal-as-of-input");
+      const sliderEl = document.getElementById("bitemporal-date-slider");
+      const timelineOut = document.getElementById("bitemporal-timeline-output");
+      const commandsOut = document.getElementById("bitemporal-commands-output");
+
+      const julPresetBtn = document.querySelector('.bitemporal-preset-btn[data-bt-date="2025-07-01"]');
+      assert.ok(julPresetBtn, "Expected 2025-07-01 preset button");
+      julPresetBtn.click();
+      assert.equal(asOfInput.value, "2025-07-01");
+      assert.equal(sliderEl.getAttribute("aria-valuetext"), "2025-07-01");
+      assert.equal(document.getElementById("bitemporal-slider-readout").textContent, "2025-07-01");
+      assert.ok(timelineOut.textContent.includes("2.002043"), "Expected #545 TTHC drift alert for 2.002043 on 2025-07-01");
+
+      // Verify shell-escaped REST v1 & CLI commands rendered for 01/2021/NĐ-CP (live procedures detail without --mock)
+      assert.ok(commandsOut.textContent.includes("GET 'https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2021%2F01-2021-nd-cp&as_of_date=2025-07-01"));
+      assert.ok(commandsOut.textContent.includes("POST 'https://api.dos.ai/v1/law/effectiveness'"));
+      assert.ok(commandsOut.textContent.includes("dos-law-check uri-check 'vn/nd/2021/01-2021-nd-cp'"));
+      assert.ok(commandsOut.textContent.includes("DOS_API_KEY=\"dos_sk_...\" npx --package @dos.ai/law dos-law-check procedures detail '2.002043' --as-of '2025-07-01'"));
+      assert.equal(commandsOut.textContent.includes("--mock"), false, "Must not emit --mock since mock fixture ignores --as-of date");
+
+      // Slider movement updates as_of_date and re-renders (also verify 2025-06-30 command uses live --as-of without --mock)
+      sliderEl.value = String(portal.isoDateToSliderIndex("2025-06-30"));
+      sliderEl.dispatchEvent({ type: "input", target: sliderEl });
+      assert.equal(asOfInput.value, "2025-06-30");
+      assert.equal(timelineOut.textContent.includes("Cảnh báo độ trễ TTHC (#545)"), false, "Drift alert must clear on 2025-06-30");
+      assert.ok(commandsOut.textContent.includes("dos-law-check procedures detail '2.002043' --as-of '2025-06-30'"));
+      assert.equal(commandsOut.textContent.includes("--mock"), false);
+
+      // XSS / command injection payload in as_of_date input is rejected fail-closed as INVALID_DATE
+      asOfInput.value = "<img src=x onerror=alert(1)>'; rm -rf /";
+      asOfInput.dispatchEvent({ type: "input", target: asOfInput });
+      assert.equal(asOfInput.getAttribute("aria-invalid"), "true");
+      assert.ok(timelineOut.textContent.includes("INVALID_DATE"));
+      assert.equal(commandsOut.textContent.includes("curl"), false, "Invalid date must not emit shell commands");
+
+      // Restore valid date and verify bilingual disclaimer + EN toggle parity
+      asOfInput.value = "2026-01-01";
+      asOfInput.dispatchEvent({ type: "input", target: asOfInput });
+      const disclaimerEl = document.getElementById("bitemporal-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
+      assert.ok(timelineOut.textContent.includes("As of 2026-01-01:"));
+      assert.ok(commandsOut.textContent.includes("locale=en"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
