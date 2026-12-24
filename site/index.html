@@ -1118,6 +1118,100 @@
               </div>
             </article>
 
+            <article id="api-usage-estimator" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="usageToolTitle">Trình lập kế hoạch Sử dụng 22 Công cụ MCP &amp; API (Miễn phí vs Trả phí)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="usageToolDesc">
+                Phân loại lưu lượng hàng tháng trên toàn bộ {{MCP_TOOLS_TOTAL}} công cụ MCP ({{MCP_TOOLS_FREE}} Miễn phí vs {{MCP_TOOLS_PAID}} Trả phí — đồng bộ trực tiếp từ <code>mcp/tools.json</code>) theo nhóm nghiệp vụ tra cứu luật, kiểm chứng trích dẫn, biểu thuế HS/FTA, thủ tục hành chính TTHC và rủi ro doanh nghiệp/hóa đơn MST, đồng thời sinh sẵn đoạn mã thiết lập SDK/MCP và lệnh kiểm tra quyền hạn.
+              </p>
+
+              <div id="usage-planner-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="usageDisclaimerTitle">Miễn trừ trách nhiệm:</strong>
+                <span data-i18n="usageDisclaimerBody">
+                  Lưu ý: Công cụ lập kế hoạch sử dụng API &amp; 22 công cụ MCP này chỉ phục vụ ước lượng kỹ thuật về khối lượng gọi và phân loại tầng Miễn phí / Trả phí — không phải báo giá thương mại, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Xem gói dịch vụ và biểu giá chính thức cập nhật trực tiếp tại https://luat.app và https://dos.ai.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="usagePresetsLabel">Hồ sơ quy trình mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Hồ sơ quy trình sử dụng API và MCP mẫu" data-i18n-aria="usagePresetsAria">
+                  <button type="button" class="pill-btn usage-preset-btn" data-usage-preset="solo_research" aria-pressed="true" data-i18n="usagePresetSolo">Tra cứu cá nhân (100% Miễn phí)</button>
+                  <button type="button" class="pill-btn usage-preset-btn" data-usage-preset="import_export" aria-pressed="false" data-i18n="usagePresetImportExport">XNK · HS/FTA &amp; TTHC (Miễn phí)</button>
+                  <button type="button" class="pill-btn usage-preset-btn" data-usage-preset="law_firm" aria-pressed="false" data-i18n="usagePresetLawFirm">Văn phòng Luật / Pháp chế (Trả phí)</button>
+                  <button type="button" class="pill-btn usage-preset-btn" data-usage-preset="accounting_erp" aria-pressed="false" data-i18n="usagePresetAccounting">Kế toán · Thuế · ERP MST (Trả phí)</button>
+                  <button type="button" class="pill-btn usage-preset-btn" data-usage-preset="ai_agent_saas" aria-pressed="false" data-i18n="usagePresetAiAgent">AI Agent / SaaS Full-Stack (22 công cụ)</button>
+                </div>
+              </div>
+
+              <div class="composer-grid usage-controls-grid">
+                <div class="playground-field">
+                  <label for="usage-planner-seats-input" data-i18n="usageSeatsLabel">Số nhân sự / AI Agent hoạt động (1–10.000)</label>
+                  <input
+                    id="usage-planner-seats-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="numeric"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="1"
+                    placeholder="1"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="usage-planner-env-select" data-i18n="usageEnvLabel">Môi trường máy chủ đích</label>
+                  <select id="usage-planner-env-select" class="search-input mono-input">
+                    <option value="prod" data-i18n="usageEnvProd">Production (api.dos.ai)</option>
+                    <option value="beta" data-i18n="usageEnvBeta">Beta (beta-api.dos.ai)</option>
+                  </select>
+                </div>
+                <div class="playground-field">
+                  <label for="usage-planner-client-select" data-i18n="usageClientLabel">Định dạng đoạn mã thiết lập</label>
+                  <select id="usage-planner-client-select" class="search-input mono-input">
+                    <option value="curl" data-i18n="usageClientCurl">curl (REST Entitlements + MCP JSON-RPC)</option>
+                    <option value="cli" data-i18n="usageClientCli">CLI (dos-law-check doctor &amp; mcp-test)</option>
+                    <option value="typescript" data-i18n="usageClientTs">TypeScript SDK (@dos.ai/law)</option>
+                    <option value="python" data-i18n="usageClientPy">Python SDK (dos-law)</option>
+                    <option value="mcp-json" data-i18n="usageClientMcpJson">Cấu hình Remote MCP (.mcp.json)</option>
+                  </select>
+                </div>
+                <div class="playground-field">
+                  <label for="usage-planner-tier-filter" data-i18n="usageTierFilterLabel">Lọc danh sách 22 công cụ MCP</label>
+                  <select id="usage-planner-tier-filter" class="search-input mono-input">
+                    <option value="all" data-i18n="usageFilterAll">Tất cả 22 công cụ (17 Miễn phí · 5 Trả phí)</option>
+                    <option value="free" data-i18n="usageFilterFree">Chỉ 17 công cụ Miễn phí (Free Tier)</option>
+                    <option value="paid" data-i18n="usageFilterPaid">Chỉ 5 công cụ Trả phí (Paid / Tenant)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="usage-toolbar">
+                <span class="preset-label" data-i18n="usageBulkLabel">Chọn nhanh công cụ:</span>
+                <div class="filter-pills" role="group" aria-label="Thao tác chọn nhanh công cụ MCP" data-i18n-aria="usageBulkAria">
+                  <button type="button" id="usage-planner-free-only-btn" class="pill-btn" data-i18n="usageBtnFreeOnly">Chỉ bật 17 công cụ Miễn phí</button>
+                  <button type="button" id="usage-planner-select-all-btn" class="pill-btn" data-i18n="usageBtnSelectAll">Bật toàn bộ 22 công cụ</button>
+                  <button type="button" id="usage-planner-clear-all-btn" class="pill-btn" data-i18n="usageBtnClearAll">Bỏ chọn tất cả</button>
+                </div>
+              </div>
+
+              <div id="usage-planner-tools-mount" class="usage-tools-grid"></div>
+
+              <p id="usage-planner-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="usageSummaryHeading">1. Phân loại Miễn phí vs Trả phí &amp; Ước lượng Khối lượng Tháng</h4>
+                  <div id="usage-planner-summary-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="usageSnippetsHeading">2. Đoạn mã Thiết lập SDK / MCP &amp; Kiểm tra Quyền (Shell-Escaped)</h4>
+                  <div id="usage-planner-snippets-output" class="playground-output"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

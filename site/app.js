@@ -528,6 +528,92 @@
       btPresent: "Hiện nay (∞)",
       btBarAriaLabel: (docNumber, validFrom, validTo, statusLabel) =>
         `${docNumber}, hiệu lực từ ${validFrom} đến ${validTo}, trạng thái: ${statusLabel}`,
+      usageToolTitle: "Trình lập kế hoạch Sử dụng 22 Công cụ MCP & API (Miễn phí vs Trả phí)",
+      usageToolDesc:
+        "Phân loại lưu lượng hàng tháng trên toàn bộ 22 công cụ MCP (17 Miễn phí vs 5 Trả phí — đồng bộ trực tiếp từ mcp/tools.json) theo nhóm nghiệp vụ tra cứu luật, kiểm chứng trích dẫn, biểu thuế HS/FTA, thủ tục hành chính TTHC và rủi ro doanh nghiệp/hóa đơn MST, đồng thời sinh sẵn đoạn mã thiết lập SDK/MCP và lệnh kiểm tra quyền hạn.",
+      usageDisclaimerTitle: "Miễn trừ trách nhiệm:",
+      usageDisclaimerBody:
+        "Lưu ý: Công cụ lập kế hoạch sử dụng API & 22 công cụ MCP này chỉ phục vụ ước lượng kỹ thuật về khối lượng gọi và phân loại tầng Miễn phí / Trả phí — không phải báo giá thương mại, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Xem gói dịch vụ và biểu giá chính thức cập nhật trực tiếp tại https://luat.app và https://dos.ai.",
+      usagePresetsLabel: "Hồ sơ quy trình mẫu:",
+      usagePresetsAria: "Hồ sơ quy trình sử dụng API và MCP mẫu",
+      usagePresetSolo: "Tra cứu cá nhân (100% Miễn phí)",
+      usagePresetImportExport: "XNK · HS/FTA & TTHC (Miễn phí)",
+      usagePresetLawFirm: "Văn phòng Luật / Pháp chế (Trả phí)",
+      usagePresetAccounting: "Kế toán · Thuế · ERP MST (Trả phí)",
+      usagePresetAiAgent: "AI Agent / SaaS Full-Stack (22 công cụ)",
+      usageSeatsLabel: "Số nhân sự / AI Agent hoạt động (1–10.000)",
+      usageEnvLabel: "Môi trường máy chủ đích",
+      usageEnvProd: "Production (api.dos.ai)",
+      usageEnvBeta: "Beta (beta-api.dos.ai)",
+      usageClientLabel: "Định dạng đoạn mã thiết lập",
+      usageClientCurl: "curl (REST Entitlements + MCP JSON-RPC)",
+      usageClientCli: "CLI (dos-law-check doctor & mcp-test)",
+      usageClientTs: "TypeScript SDK (@dos.ai/law)",
+      usageClientPy: "Python SDK (dos-law)",
+      usageClientMcpJson: "Cấu hình Remote MCP (.mcp.json)",
+      usageTierFilterLabel: "Lọc danh sách 22 công cụ MCP",
+      usageFilterAll: "Tất cả 22 công cụ (17 Miễn phí · 5 Trả phí)",
+      usageFilterFree: "Chỉ 17 công cụ Miễn phí (Free Tier)",
+      usageFilterPaid: "Chỉ 5 công cụ Trả phí (Paid / Tenant)",
+      usageBulkLabel: "Chọn nhanh công cụ:",
+      usageBulkAria: "Thao tác chọn nhanh công cụ MCP",
+      usageBtnFreeOnly: "Chỉ bật 17 công cụ Miễn phí",
+      usageBtnSelectAll: "Bật toàn bộ 22 công cụ",
+      usageBtnClearAll: "Bỏ chọn tất cả",
+      usageSummaryHeading: "1. Phân loại Miễn phí vs Trả phí & Ước lượng Khối lượng Tháng",
+      usageSnippetsHeading: "2. Đoạn mã Thiết lập SDK / MCP & Kiểm tra Quyền (Shell-Escaped)",
+      usageCallsPerSeatLabel: "Lượt/tháng/người",
+      usageCallsInputAria: (toolName) => `Số lượt gọi hàng tháng trên mỗi nhân sự cho công cụ ${toolName}`,
+      usageGroupSubtotal: (activeCount, totalCount, monthlyCalls) =>
+        `${activeCount}/${totalCount} bật · ${monthlyCalls} lượt/tháng`,
+      usageErrSeats: "Số nhân sự / AI Agent phải là số nguyên từ 1 đến 10.000.",
+      usageErrCalls: (toolName) =>
+        `Số lượt gọi hàng tháng cho công cụ ${toolName} phải là số nguyên từ 0 đến 10.000.000.`,
+      usageTierBannerNone:
+        "Chưa bật công cụ nào — hãy chọn ít nhất 1 công cụ MCP hoặc hồ sơ quy trình mẫu ở trên.",
+      usageTierBannerFree: (activeFree, totalFree, monthlyCalls) =>
+        `Đủ điều kiện Gói Miễn phí (Free Tier): đang dùng ${activeFree}/${totalFree} công cụ Miễn phí · ${monthlyCalls} lượt/tháng (0 lượt Trả phí).`,
+      usageTierBannerPaid: (activePaid, totalPaid, monthlyCalls) =>
+        `Cần Gói Trả phí / Tenant: đang dùng ${activePaid}/${totalPaid} công cụ Trả phí trong tổng số ${monthlyCalls} lượt/tháng.`,
+      usageBadgeTierNone: "Chưa chọn",
+      usageBadgeTierFree: "● Gói Miễn phí",
+      usageBadgeTierPaid: "◆ Gói Trả phí / Tenant",
+      usageWriteRoleAlert:
+        "Lưu ý phân quyền ghi: Quy trình có bật công cụ subscribe_changes (đăng ký webhook Legal Watch HTTPS ký HMAC-SHA256) — yêu cầu gói Trả phí/Tenant và vai trò thành viên tổ chức có quyền ghi (không phải viewer). tenant_org_id luôn được gắn phía server.",
+      usageKpiToolsLabel: "Công cụ MCP đang bật",
+      usageKpiToolsValue: (active, total, freeActive, freeTotal, paidActive, paidTotal) =>
+        `${active}/${total} (Miễn phí ${freeActive}/${freeTotal} · Trả phí ${paidActive}/${paidTotal})`,
+      usageKpiMonthlyLabel: "Tổng lưu lượng ước tính / tháng",
+      usageKpiMonthlyValue: (totalCalls, seats) => `${totalCalls} lượt (${seats} nhân sự/agent)`,
+      usageKpiSplitLabel: "Tỷ lệ lượt Miễn phí / Trả phí",
+      usageKpiSplitValue: (freeCalls, freePct, paidCalls, paidPct) =>
+        `${freeCalls} (${freePct}%) · ${paidCalls} (${paidPct}%)`,
+      usageKpiDailyLabel: "Trung bình ngày (~30 ngày)",
+      usageKpiDailyValue: (dailyAvg) => `${dailyAvg} lượt/ngày`,
+      usageBarAriaLabel: (freePct, paidPct, freeCalls, paidCalls) =>
+        `Tỷ lệ lưu lượng: ${freePct}% Miễn phí (${freeCalls} lượt), ${paidPct}% Trả phí (${paidCalls} lượt)`,
+      usageBarLegend: (freePct, paidPct) => `Miễn phí: ${freePct}% · Trả phí: ${paidPct}%`,
+      usageTableCaption: "Phân bổ lưu lượng hàng tháng theo 7 nhóm nghiệp vụ (22 công cụ MCP)",
+      usageColWorkflow: "Nhóm nghiệp vụ",
+      usageColTier: "Tầng",
+      usageColTools: "Công cụ bật",
+      usageColMonthly: "Lượt/tháng",
+      usageColShare: "Tỷ trọng",
+      usagePricingTitle: "Biểu giá & Hạn mức trực tiếp (Không hiển thị giá ước tính cứng):",
+      usagePricingBody:
+        "Cổng tài liệu này không ước lượng hoặc tự tính mức phí cố định theo tiền tệ. Để xem gói thương mại, hạn mức RPM/ngày và quyền MST Watchlist hiện hành, vui lòng tra cứu trực tiếp trên trang chính thức hoặc gọi GET /v1/law/entitlements (miễn phí).",
+      usageLinkLuatApp: "Xem gói dịch vụ trên Luat.app ↗",
+      usageLinkApiMcp: "Cổng API & MCP (luat.app/api-mcp) ↗",
+      usageLinkDosAi: "Nền tảng DOS.AI (dos.ai) ↗",
+      usageSnippetSummary: (clientLabel, envHost, activeCount) =>
+        `${clientLabel} · ${envHost} · ${activeCount} công cụ MCP đang bật`,
+      usageSnippetCopyHeading: "Đoạn mã thiết lập & kiểm tra quyền sẵn sàng sao chép",
+      usageSnippetNote:
+        "Tất cả tham số shell đã được escape bằng dấu nháy đơn POSIX; luôn truyền khóa qua biến môi trường $DOS_API_KEY và không bao giờ nhúng khóa thật vào mã nguồn.",
+      usageSnippetEmpty: "Chọn ít nhất 1 công cụ MCP để sinh đoạn mã thiết lập tương ứng.",
+      usageAnnounceUpdated: (activeTools, totalTools, totalMonthly, tierLabel) =>
+        `Đã cập nhật kế hoạch: ${activeTools}/${totalTools} công cụ MCP, ${totalMonthly} lượt/tháng, khuyến nghị: ${tierLabel}.`,
+      usageMutatingChip: "Ghi (Write)",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -1154,6 +1240,92 @@
       btPresent: "Present (∞)",
       btBarAriaLabel: (docNumber, validFrom, validTo, statusLabel) =>
         `${docNumber}, valid from ${validFrom} to ${validTo}, status: ${statusLabel}`,
+      usageToolTitle: "Interactive Free vs Paid 22-MCP Tool & API Usage Planner",
+      usageToolDesc:
+        "Classify monthly API and agent call volumes across all 22 MCP tools (17 Free vs 5 Paid — synced directly from mcp/tools.json) covering law search, citation verification, HS/FTA tariffs, TTHC procedures, and business/invoice vendor risk, and generate copy-ready SDK/MCP setup snippets.",
+      usageDisclaimerTitle: "Disclaimer:",
+      usageDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. This offline 22-MCP tool & API usage planner provides technical call-volume classification (Free vs Paid tier) only and is not a commercial price quote. Check live plan rates, quotas, and entitlements directly at https://luat.app and https://dos.ai.",
+      usagePresetsLabel: "Workflow presets:",
+      usagePresetsAria: "Quick API and MCP workflow usage presets",
+      usagePresetSolo: "Solo Researcher (100% Free)",
+      usagePresetImportExport: "Customs · HS/FTA & TTHC (Free)",
+      usagePresetLawFirm: "Law Firm / In-House Counsel (Paid)",
+      usagePresetAccounting: "Accounting · Tax · ERP MST (Paid)",
+      usagePresetAiAgent: "AI Agent / LegalTech SaaS (All 22)",
+      usageSeatsLabel: "Active seats / AI agents / workflows (1–10,000)",
+      usageEnvLabel: "Target server environment",
+      usageEnvProd: "Production (api.dos.ai)",
+      usageEnvBeta: "Beta (beta-api.dos.ai)",
+      usageClientLabel: "Setup snippet format",
+      usageClientCurl: "curl (REST Entitlements + MCP JSON-RPC)",
+      usageClientCli: "CLI (dos-law-check doctor & mcp-test)",
+      usageClientTs: "TypeScript SDK (@dos.ai/law)",
+      usageClientPy: "Python SDK (dos-law)",
+      usageClientMcpJson: "Remote MCP Config (.mcp.json)",
+      usageTierFilterLabel: "Filter 22 MCP tool matrix",
+      usageFilterAll: "All 22 tools (17 Free · 5 Paid)",
+      usageFilterFree: "17 Free tools only (Free Tier)",
+      usageFilterPaid: "5 Paid tools only (Paid / Tenant)",
+      usageBulkLabel: "Quick selection:",
+      usageBulkAria: "Quick MCP tool selection actions",
+      usageBtnFreeOnly: "Enable 17 Free tools only",
+      usageBtnSelectAll: "Enable all 22 tools",
+      usageBtnClearAll: "Clear all",
+      usageSummaryHeading: "1. Free vs Paid Classification & Monthly Volume Breakdown",
+      usageSnippetsHeading: "2. Copy-Ready SDK / MCP Setup & Entitlement Snippets (Shell-Escaped)",
+      usageCallsPerSeatLabel: "Calls/mo/seat",
+      usageCallsInputAria: (toolName) => `Monthly calls per seat for MCP tool ${toolName}`,
+      usageGroupSubtotal: (activeCount, totalCount, monthlyCalls) =>
+        `${activeCount}/${totalCount} on · ${monthlyCalls} calls/mo`,
+      usageErrSeats: "Active seats / AI agents must be an integer between 1 and 10,000.",
+      usageErrCalls: (toolName) =>
+        `Monthly calls per seat for ${toolName} must be an integer between 0 and 10,000,000.`,
+      usageTierBannerNone:
+        "No MCP tools selected — enable at least one tool or pick a workflow preset above.",
+      usageTierBannerFree: (activeFree, totalFree, monthlyCalls) =>
+        `Free Tier Eligible: using ${activeFree}/${totalFree} Free tools · ${monthlyCalls} calls/mo (0 Paid calls).`,
+      usageTierBannerPaid: (activePaid, totalPaid, monthlyCalls) =>
+        `Paid / Tenant Plan Required: using ${activePaid}/${totalPaid} Paid tools out of ${monthlyCalls} calls/mo.`,
+      usageBadgeTierNone: "None selected",
+      usageBadgeTierFree: "● Free Tier",
+      usageBadgeTierPaid: "◆ Paid / Tenant",
+      usageWriteRoleAlert:
+        "Write-role notice: Your workflow enables subscribe_changes (HMAC-SHA256 Legal Watch webhook registration), which requires a Paid/Tenant plan and a non-viewer organization role. tenant_org_id is strictly server-bound.",
+      usageKpiToolsLabel: "Enabled MCP Tools",
+      usageKpiToolsValue: (active, total, freeActive, freeTotal, paidActive, paidTotal) =>
+        `${active}/${total} (Free ${freeActive}/${freeTotal} · Paid ${paidActive}/${paidTotal})`,
+      usageKpiMonthlyLabel: "Estimated Monthly Volume",
+      usageKpiMonthlyValue: (totalCalls, seats) => `${totalCalls} calls (${seats} seats/agents)`,
+      usageKpiSplitLabel: "Free / Paid Call Split",
+      usageKpiSplitValue: (freeCalls, freePct, paidCalls, paidPct) =>
+        `${freeCalls} (${freePct}%) · ${paidCalls} (${paidPct}%)`,
+      usageKpiDailyLabel: "Daily Average (~30 days)",
+      usageKpiDailyValue: (dailyAvg) => `${dailyAvg} calls/day`,
+      usageBarAriaLabel: (freePct, paidPct, freeCalls, paidCalls) =>
+        `Call volume split: ${freePct}% Free (${freeCalls} calls), ${paidPct}% Paid (${paidCalls} calls)`,
+      usageBarLegend: (freePct, paidPct) => `Free: ${freePct}% · Paid: ${paidPct}%`,
+      usageTableCaption: "Monthly Call Breakdown Across 7 Workflow Groups (22 MCP Tools)",
+      usageColWorkflow: "Workflow Group",
+      usageColTier: "Tier",
+      usageColTools: "Active Tools",
+      usageColMonthly: "Monthly Calls",
+      usageColShare: "Share",
+      usagePricingTitle: "Live Plan Pricing & Quotas (No Static Price Estimates):",
+      usagePricingBody:
+        "This offline planner intentionally does not invent static currency rates. For live commercial plan pricing, daily/RPM quotas, and MST Watchlist entitlements, check the official portals below or call GET /v1/law/entitlements (Free tier).",
+      usageLinkLuatApp: "View Plans on Luat.app ↗",
+      usageLinkApiMcp: "API & MCP Portal (luat.app/api-mcp) ↗",
+      usageLinkDosAi: "DOS.AI Platform (dos.ai) ↗",
+      usageSnippetSummary: (clientLabel, envHost, activeCount) =>
+        `${clientLabel} · ${envHost} · ${activeCount} enabled MCP tools`,
+      usageSnippetCopyHeading: "Copy-Ready Setup & Entitlement Verification Snippet",
+      usageSnippetNote:
+        "All shell arguments are POSIX single-quote escaped; always supply your real key via $DOS_API_KEY and never commit credentials.",
+      usageSnippetEmpty: "Enable at least one MCP tool to generate a tailored setup snippet.",
+      usageAnnounceUpdated: (activeTools, totalTools, totalMonthly, tierLabel) =>
+        `Usage plan updated: ${activeTools}/${totalTools} MCP tools, ${totalMonthly} calls/month, recommended tier: ${tierLabel}.`,
+      usageMutatingChip: "Write",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -1309,6 +1481,13 @@
     walkthroughScenarioId: "legal-search-ts",
     walkthroughStepIndex: 0,
     walkthroughRuns: {},
+    usagePreset: "solo_research",
+    usageSeatsRaw: "1",
+    usageEnv: "prod",
+    usageClient: "curl",
+    usageTierFilter: "all",
+    usageEnabledByTool: {},
+    usageCallsByToolRaw: {},
   };
 
   function t(key, ...args) {
@@ -5428,6 +5607,1142 @@
         refocusBtn.focus();
       }
     }
+  }
+
+  // --- Interactive Playground 1g: Free vs Paid 22-MCP Tool & API Usage Planner (#api-usage-estimator) ---
+  const USAGE_PLANNER_WORKFLOW_GROUPS = Object.freeze([
+    Object.freeze({
+      id: "law_search",
+      tier: "free",
+      title: Object.freeze({
+        vi: "1. Tra cứu Luật, Hợp nhất & Diff (7 công cụ Miễn phí)",
+        en: "1. Law Search, Consolidation & Diffs (7 Free Tools)",
+      }),
+      tools: Object.freeze([
+        "search_laws",
+        "get_article",
+        "get_law_as_of",
+        "compare_versions",
+        "get_related_laws",
+        "get_recent_changes",
+        "get_wiki_topic",
+      ]),
+    }),
+    Object.freeze({
+      id: "citation_verification",
+      tier: "free",
+      title: Object.freeze({
+        vi: "2. Kiểm chứng Trích dẫn & Hiệu lực (2 công cụ Miễn phí)",
+        en: "2. Citation & Effectiveness Verification (2 Free Tools)",
+      }),
+      tools: Object.freeze(["verify_citation", "check_effectiveness"]),
+    }),
+    Object.freeze({
+      id: "precedents_templates",
+      tier: "free",
+      title: Object.freeze({
+        vi: "3. Án lệ TANDTC & Biểu mẫu pháp lý (4 công cụ Miễn phí)",
+        en: "3. Supreme Court Precedents & Templates (4 Free Tools)",
+      }),
+      tools: Object.freeze([
+        "search_precedents",
+        "get_precedent",
+        "search_templates",
+        "get_template",
+      ]),
+    }),
+    Object.freeze({
+      id: "hs_fta",
+      tier: "free",
+      title: Object.freeze({
+        vi: "4. Mã HS & Biểu thuế 21 chế độ FTA (2 công cụ Miễn phí)",
+        en: "4. HS Codes & 21-Regime FTA Tariffs (2 Free Tools)",
+      }),
+      tools: Object.freeze(["search_hs_codes", "get_hs_tariff"]),
+    }),
+    Object.freeze({
+      id: "tthc_procedures",
+      tier: "free",
+      title: Object.freeze({
+        vi: "5. Thủ tục Hành chính DVCQG — TTHC (2 công cụ Miễn phí)",
+        en: "5. DVCQG Administrative Procedures — TTHC (2 Free Tools)",
+      }),
+      tools: Object.freeze(["search_procedures", "get_procedure"]),
+    }),
+    Object.freeze({
+      id: "compliance_watch",
+      tier: "paid",
+      title: Object.freeze({
+        vi: "6. Nghĩa vụ Tuân thủ, Tác động & Legal Watch (3 công cụ Trả phí)",
+        en: "6. Compliance Obligations, Impact & Legal Watch (3 Paid Tools)",
+      }),
+      tools: Object.freeze([
+        "check_obligations",
+        "assess_regulatory_impact",
+        "subscribe_changes",
+      ]),
+    }),
+    Object.freeze({
+      id: "business_risk",
+      tier: "paid",
+      title: Object.freeze({
+        vi: "7. Rủi ro Doanh nghiệp MST & Hóa đơn ĐT (2 công cụ Trả phí)",
+        en: "7. Business Taxpayer & E-Invoice Vendor Risk (2 Paid Tools)",
+      }),
+      tools: Object.freeze(["check_business_risk", "check_invoice_vendor_risk"]),
+    }),
+  ]);
+
+  const USAGE_TOOL_DEFAULT_CALLS = Object.freeze({
+    search_laws: 120,
+    get_article: 80,
+    get_law_as_of: 30,
+    check_effectiveness: 60,
+    compare_versions: 25,
+    get_related_laws: 30,
+    get_recent_changes: 20,
+    get_wiki_topic: 25,
+    verify_citation: 90,
+    search_precedents: 30,
+    get_precedent: 20,
+    search_templates: 30,
+    get_template: 20,
+    search_hs_codes: 80,
+    get_hs_tariff: 60,
+    search_procedures: 60,
+    get_procedure: 40,
+    check_obligations: 40,
+    assess_regulatory_impact: 20,
+    subscribe_changes: 5,
+    check_business_risk: 150,
+    check_invoice_vendor_risk: 200,
+  });
+
+  const USAGE_PLANNER_PRESETS = Object.freeze({
+    solo_research: Object.freeze({
+      seats: 1,
+      toolCalls: Object.freeze({
+        search_laws: 120,
+        get_article: 80,
+        check_effectiveness: 60,
+        verify_citation: 90,
+        search_precedents: 20,
+        search_templates: 20,
+        search_procedures: 30,
+      }),
+    }),
+    import_export: Object.freeze({
+      seats: 3,
+      toolCalls: Object.freeze({
+        search_laws: 60,
+        check_effectiveness: 40,
+        search_hs_codes: 250,
+        get_hs_tariff: 200,
+        search_procedures: 120,
+        get_procedure: 80,
+      }),
+    }),
+    law_firm: Object.freeze({
+      seats: 10,
+      toolCalls: Object.freeze({
+        search_laws: 250,
+        get_article: 180,
+        get_law_as_of: 60,
+        check_effectiveness: 120,
+        compare_versions: 50,
+        get_related_laws: 60,
+        verify_citation: 200,
+        search_precedents: 80,
+        get_precedent: 50,
+        search_templates: 60,
+        get_template: 40,
+        assess_regulatory_impact: 30,
+        subscribe_changes: 4,
+      }),
+    }),
+    accounting_erp: Object.freeze({
+      seats: 5,
+      toolCalls: Object.freeze({
+        search_laws: 100,
+        check_effectiveness: 80,
+        verify_citation: 100,
+        search_procedures: 50,
+        get_procedure: 30,
+        check_obligations: 60,
+        subscribe_changes: 5,
+        check_business_risk: 300,
+        check_invoice_vendor_risk: 500,
+      }),
+    }),
+    ai_agent_saas: Object.freeze({
+      seats: 25,
+      toolCalls: Object.freeze({
+        search_laws: 300,
+        get_article: 200,
+        get_law_as_of: 50,
+        check_effectiveness: 150,
+        compare_versions: 40,
+        get_related_laws: 60,
+        get_recent_changes: 30,
+        get_wiki_topic: 50,
+        verify_citation: 250,
+        search_precedents: 40,
+        get_precedent: 25,
+        search_templates: 50,
+        get_template: 30,
+        search_hs_codes: 80,
+        get_hs_tariff: 60,
+        search_procedures: 80,
+        get_procedure: 50,
+        check_obligations: 60,
+        assess_regulatory_impact: 30,
+        subscribe_changes: 4,
+        check_business_risk: 120,
+        check_invoice_vendor_risk: 180,
+      }),
+    }),
+  });
+
+  function formatUsageInteger(num, langKey = state.lang) {
+    const rounded = Math.max(0, Math.round(Number(num) || 0));
+    const sep = langKey === "en" ? "," : ".";
+    return String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+  }
+
+  function parseStrictUsageInt(raw, min, max) {
+    const str = String(raw ?? "").trim();
+    if (!/^\d+$/.test(str)) {
+      return { valid: false, value: null };
+    }
+    const parsed = Number.parseInt(str, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+      return { valid: false, value: null };
+    }
+    return { valid: true, value: parsed };
+  }
+
+  function getUsagePlannerToolCatalog() {
+    const groupByTool = new Map();
+    for (const grp of USAGE_PLANNER_WORKFLOW_GROUPS) {
+      for (const toolName of grp.tools) {
+        groupByTool.set(toolName, grp.id);
+      }
+    }
+    return (DATA.tools || []).map((tool) => {
+      const tier = tool.tier === "paid" ? "paid" : "free";
+      const fallbackGroup = tier === "paid" ? "compliance_watch" : "law_search";
+      return {
+        index: tool.index,
+        name: tool.name,
+        tier,
+        mutating: Boolean(tool.mutating),
+        groupId: groupByTool.get(tool.name) || fallbackGroup,
+        viTitle: tool.viTitle || tool.name,
+        enTitle: tool.enTitle || tool.name,
+        sampleArgs: tool.sampleArgs || {},
+        defaultCalls: USAGE_TOOL_DEFAULT_CALLS[tool.name] || 20,
+      };
+    });
+  }
+
+  function applyUsagePlannerPreset(presetKey, shouldRender = true) {
+    const preset = USAGE_PLANNER_PRESETS[presetKey] || USAGE_PLANNER_PRESETS.solo_research;
+    const resolvedKey = Object.hasOwn(USAGE_PLANNER_PRESETS, presetKey)
+      ? presetKey
+      : "solo_research";
+    state.usagePreset = resolvedKey;
+    state.usageSeatsRaw = String(preset.seats);
+    const catalog = getUsagePlannerToolCatalog();
+    const nextEnabled = {};
+    const nextCalls = {};
+    for (const tool of catalog) {
+      const presetCalls = preset.toolCalls[tool.name];
+      if (presetCalls !== undefined && presetCalls > 0) {
+        nextEnabled[tool.name] = true;
+        nextCalls[tool.name] = String(presetCalls);
+      } else {
+        nextEnabled[tool.name] = false;
+        nextCalls[tool.name] = "0";
+      }
+    }
+    state.usageEnabledByTool = nextEnabled;
+    state.usageCallsByToolRaw = nextCalls;
+
+    const seatsInputEl = document.getElementById("usage-planner-seats-input");
+    if (seatsInputEl) {
+      seatsInputEl.value = state.usageSeatsRaw;
+    }
+    if (shouldRender) {
+      renderApiUsageEstimator();
+    }
+  }
+
+  function evaluateApiUsagePlan({ seats, enabledByTool, callsByTool } = {}) {
+    const catalog = getUsagePlannerToolCatalog();
+    const catalogFreeTotal = catalog.filter((item) => item.tier === "free").length;
+    const catalogPaidTotal = catalog.filter((item) => item.tier === "paid").length;
+
+    const seatsCheck = parseStrictUsageInt(seats, 1, 10000);
+    if (!seatsCheck.valid) {
+      return {
+        valid: false,
+        errorCode: "INVALID_SEATS",
+        errorTool: null,
+        seats: null,
+        catalogTotal: catalog.length,
+        catalogFreeTotal,
+        catalogPaidTotal,
+        selectedTools: [],
+        groupBreakdown: [],
+        counts: {
+          activeTools: 0,
+          activeFreeTools: 0,
+          activePaidTools: 0,
+          totalMonthlyCalls: 0,
+          freeMonthlyCalls: 0,
+          paidMonthlyCalls: 0,
+          dailyAvgCalls: 0,
+          freeCallSharePct: 0,
+          paidCallSharePct: 0,
+        },
+        recommendedTier: "none",
+        requiresWriteRole: false,
+      };
+    }
+
+    const validSeats = seatsCheck.value;
+    const enabledMap = enabledByTool || {};
+    const callsMap = callsByTool || {};
+    const selectedTools = [];
+
+    for (const tool of catalog) {
+      const isEnabled = Boolean(enabledMap[tool.name]);
+      if (!isEnabled) continue;
+      const callsCheck = parseStrictUsageInt(callsMap[tool.name], 0, 10000000);
+      if (!callsCheck.valid) {
+        return {
+          valid: false,
+          errorCode: "INVALID_CALL_VOLUME",
+          errorTool: tool.name,
+          seats: validSeats,
+          catalogTotal: catalog.length,
+          catalogFreeTotal,
+          catalogPaidTotal,
+          selectedTools: [],
+          groupBreakdown: [],
+          counts: {
+            activeTools: 0,
+            activeFreeTools: 0,
+            activePaidTools: 0,
+            totalMonthlyCalls: 0,
+            freeMonthlyCalls: 0,
+            paidMonthlyCalls: 0,
+            dailyAvgCalls: 0,
+            freeCallSharePct: 0,
+            paidCallSharePct: 0,
+          },
+          recommendedTier: "none",
+          requiresWriteRole: false,
+        };
+      }
+      const monthlyCalls = callsCheck.value * validSeats;
+      selectedTools.push({
+        ...tool,
+        callsPerSeat: callsCheck.value,
+        monthlyCalls,
+      });
+    }
+
+    let activeFreeTools = 0;
+    let activePaidTools = 0;
+    let freeMonthlyCalls = 0;
+    let paidMonthlyCalls = 0;
+    let requiresWriteRole = false;
+
+    for (const item of selectedTools) {
+      if (item.tier === "paid") {
+        activePaidTools += 1;
+        paidMonthlyCalls += item.monthlyCalls;
+      } else {
+        activeFreeTools += 1;
+        freeMonthlyCalls += item.monthlyCalls;
+      }
+      if (item.mutating) {
+        requiresWriteRole = true;
+      }
+    }
+
+    const totalMonthlyCalls = freeMonthlyCalls + paidMonthlyCalls;
+    const freeCallSharePct =
+      totalMonthlyCalls > 0 ? Math.round((freeMonthlyCalls / totalMonthlyCalls) * 100) : 0;
+    const paidCallSharePct = totalMonthlyCalls > 0 ? 100 - freeCallSharePct : 0;
+    const dailyAvgCalls = totalMonthlyCalls > 0 ? Math.ceil(totalMonthlyCalls / 30) : 0;
+
+    let recommendedTier = "none";
+    if (selectedTools.length > 0) {
+      recommendedTier = activePaidTools > 0 ? "paid" : "free";
+    }
+
+    const selectedByGroup = new Map();
+    for (const item of selectedTools) {
+      if (!selectedByGroup.has(item.groupId)) selectedByGroup.set(item.groupId, []);
+      selectedByGroup.get(item.groupId).push(item);
+    }
+
+    const groupBreakdown = USAGE_PLANNER_WORKFLOW_GROUPS.map((grp) => {
+      const grpTools = catalog.filter((tool) => tool.groupId === grp.id);
+      const activeItems = selectedByGroup.get(grp.id) || [];
+      const grpMonthlyCalls = activeItems.reduce((acc, item) => acc + item.monthlyCalls, 0);
+      const sharePct =
+        totalMonthlyCalls > 0 ? Math.round((grpMonthlyCalls / totalMonthlyCalls) * 100) : 0;
+      return {
+        id: grp.id,
+        tier: grp.tier,
+        title: grp.title,
+        totalTools: grpTools.length,
+        activeTools: activeItems.length,
+        monthlyCalls: grpMonthlyCalls,
+        sharePct,
+      };
+    });
+
+    return {
+      valid: true,
+      errorCode: null,
+      errorTool: null,
+      seats: validSeats,
+      catalogTotal: catalog.length,
+      catalogFreeTotal,
+      catalogPaidTotal,
+      selectedTools,
+      groupBreakdown,
+      counts: {
+        activeTools: selectedTools.length,
+        activeFreeTools,
+        activePaidTools,
+        totalMonthlyCalls,
+        freeMonthlyCalls,
+        paidMonthlyCalls,
+        dailyAvgCalls,
+        freeCallSharePct,
+        paidCallSharePct,
+      },
+      recommendedTier,
+      requiresWriteRole,
+    };
+  }
+
+  function buildUsagePlannerSnippets(plan, options = {}) {
+    const env = options.env === "beta" ? "beta" : "prod";
+    const client = ["curl", "cli", "typescript", "python", "mcp-json"].includes(options.client)
+      ? options.client
+      : "curl";
+    const restBase = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpEndpoint =
+      env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+
+    if (!plan || !plan.valid || plan.selectedTools.length === 0) {
+      return { valid: false, env, client, restBase, mcpEndpoint, snippet: "" };
+    }
+
+    const sortedByVolume = [...plan.selectedTools].sort(
+      (a, b) => b.monthlyCalls - a.monthlyCalls || a.index - b.index
+    );
+    const primaryFree = sortedByVolume.find((item) => item.tier === "free") || null;
+    const primaryPaid = sortedByVolume.find((item) => item.tier === "paid") || null;
+    const featuredTools = [primaryFree, primaryPaid].filter(Boolean);
+    if (featuredTools.length === 0 && sortedByVolume[0]) {
+      featuredTools.push(sortedByVolume[0]);
+    }
+    const enabledNames = plan.selectedTools.map((item) => item.name);
+
+    if (client === "curl") {
+      const lines = [
+        `# 1. Check active commercial tier & quotas (Free REST v1 route)`,
+        `curl -sS -X GET '${escapeShellSingleQuote(`${restBase}/entitlements`)}' \\`,
+        '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+        "",
+        `# 2. Initialize Streamable HTTP MCP 2025-03-26 session (${plan.counts.activeTools}/${plan.catalogTotal} planned tools)`,
+        `curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
+        '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Accept: application/json, text/event-stream" \\',
+        '  -H "MCP-Protocol-Version: 2025-03-26" \\',
+        `  -d '${escapeShellSingleQuote(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "dos-luat-usage-plan", version: "0.43.0" } } }))}'`,
+      ];
+
+      featuredTools.forEach((tool, idx) => {
+        const rpcPayload = JSON.stringify({
+          jsonrpc: "2.0",
+          id: idx + 2,
+          method: "tools/call",
+          params: {
+            name: tool.name,
+            arguments: tool.sampleArgs,
+          },
+        });
+        lines.push(
+          "",
+          `# ${idx + 3}. Sample ${tool.tier.toUpperCase()} MCP tool: ${tool.name} (${tool.monthlyCalls} calls/mo planned)`,
+          `curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
+          '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+          '  -H "Content-Type: application/json" \\',
+          '  -H "Accept: application/json, text/event-stream" \\',
+          '  -H "MCP-Protocol-Version: 2025-03-26" \\',
+          `  -d '${escapeShellSingleQuote(rpcPayload)}'`
+        );
+      });
+
+      return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
+    }
+
+    if (client === "cli") {
+      const lines = [
+        "# 1. Verify connectivity, key & MCP 2025-03-26 handshake (dos-law-check)",
+        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check doctor --base-url '${escapeShellSingleQuote(restBase)}' --mcp-endpoint '${escapeShellSingleQuote(mcpEndpoint)}'`,
+        "",
+        "# 2. Offline 22-tool contract smoke test (zero live quota consumed)",
+        "npx --package @dos.ai/law dos-law-check mcp-test --mock --all --json",
+      ];
+
+      for (const tool of featuredTools) {
+        const argsJson = JSON.stringify(tool.sampleArgs);
+        lines.push(
+          "",
+          `# 3. Live MCP verification for ${tool.name} (${tool.tier.toUpperCase()})`,
+          `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test --endpoint '${escapeShellSingleQuote(mcpEndpoint)}' --tool '${escapeShellSingleQuote(tool.name)}' --args '${escapeShellSingleQuote(argsJson)}'`
+        );
+      }
+
+      return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
+    }
+
+    if (client === "typescript") {
+      const lines = [
+        'import { DosLawClient, DosLawMcpClient } from "@dos.ai/law";',
+        "",
+        `// Planned tier: ${plan.recommendedTier.toUpperCase()} (${plan.counts.activeFreeTools} Free / ${plan.counts.activePaidTools} Paid MCP tools)`,
+        `// Check live pricing & plan quotas at https://luat.app and https://dos.ai`,
+        "const rest = new DosLawClient({",
+        "  apiKey: process.env.DOS_API_KEY!,",
+        `  baseUrl: ${JSON.stringify(restBase)},`,
+        "});",
+        "const mcp = new DosLawMcpClient({",
+        "  apiKey: process.env.DOS_API_KEY!,",
+        `  endpoint: ${JSON.stringify(mcpEndpoint)},`,
+        "});",
+        "",
+        "const entitlements = await rest.getEntitlements();",
+        'console.log("Active tier:", entitlements.tier);',
+        "await mcp.initialize();",
+      ];
+      for (const tool of featuredTools) {
+        lines.push(
+          "",
+          `// ${tool.tier.toUpperCase()} tool: ${tool.name}`,
+          `const res_${tool.name} = await mcp.callTool(${JSON.stringify(tool.name)}, ${JSON.stringify(tool.sampleArgs, null, 2)});`,
+          `console.log(${JSON.stringify(tool.name)}, res_${tool.name});`
+        );
+      }
+      return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
+    }
+
+    if (client === "python") {
+      const pyLiteral = (val) =>
+        JSON.stringify(val, null, 2)
+          .replace(/\btrue\b/g, "True")
+          .replace(/\bfalse\b/g, "False")
+          .replace(/\bnull\b/g, "None");
+      const lines = [
+        "import os",
+        "from dos_law import DosLawClient, DosLawMcpClient",
+        "",
+        `# Planned tier: ${plan.recommendedTier.toUpperCase()} (${plan.counts.activeFreeTools} Free / ${plan.counts.activePaidTools} Paid MCP tools)`,
+        "# Check live pricing & plan quotas at https://luat.app and https://dos.ai",
+        `rest = DosLawClient(api_key=os.environ["DOS_API_KEY"], base_url=${JSON.stringify(restBase)})`,
+        `mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"], endpoint=${JSON.stringify(mcpEndpoint)})`,
+        "",
+        "entitlements = rest.get_entitlements()",
+        'print("Active tier:", entitlements.get("tier"))',
+        "mcp.initialize()",
+      ];
+      for (const tool of featuredTools) {
+        lines.push(
+          "",
+          `# ${tool.tier.toUpperCase()} tool: ${tool.name}`,
+          `res_${tool.name} = mcp.call_tool(${JSON.stringify(tool.name)}, ${pyLiteral(tool.sampleArgs)})`,
+          `print(${JSON.stringify(tool.name)}, res_${tool.name})`
+        );
+      }
+      return { valid: true, env, client, restBase, mcpEndpoint, snippet: lines.join("\n") };
+    }
+
+    // mcp-json (.mcp.json)
+    const mcpConfig = {
+      mcpServers: {
+        "dos-law": {
+          type: "http",
+          url: mcpEndpoint,
+          headers: {
+            Authorization: "Bearer ${DOS_API_KEY}",
+            "MCP-Protocol-Version": "2025-03-26",
+          },
+          _usagePlanNote: {
+            recommendedTier: plan.recommendedTier,
+            freeToolsCount: plan.counts.activeFreeTools,
+            paidToolsCount: plan.counts.activePaidTools,
+            plannedTools: enabledNames,
+            livePricingUrl: "https://luat.app/api-mcp",
+          },
+        },
+      },
+    };
+    return {
+      valid: true,
+      env,
+      client,
+      restBase,
+      mcpEndpoint,
+      snippet: JSON.stringify(mcpConfig, null, 2),
+    };
+  }
+
+  function ensureUsagePlannerInitialized() {
+    if (Object.keys(state.usageEnabledByTool).length === 0) {
+      applyUsagePlannerPreset(state.usagePreset || "solo_research", false);
+    }
+  }
+
+  function updateUsagePlannerGroupSubtotals(plan) {
+    const mountEl = document.getElementById("usage-planner-tools-mount");
+    if (!mountEl || !plan || !plan.valid) return;
+    const langKey = state.lang === "en" ? "en" : "vi";
+    for (const grp of plan.groupBreakdown) {
+      const subEl = mountEl.querySelector(`[data-usage-group-subtotal="${grp.id}"]`);
+      if (subEl) {
+        subEl.textContent = t(
+          "usageGroupSubtotal",
+          grp.activeTools,
+          grp.totalTools,
+          formatUsageInteger(grp.monthlyCalls, langKey)
+        );
+      }
+    }
+  }
+
+  function renderUsagePlannerToolsMatrix() {
+    const mountEl = document.getElementById("usage-planner-tools-mount");
+    if (!mountEl) return;
+    ensureUsagePlannerInitialized();
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const filter = state.usageTierFilter || "all";
+    const catalog = getUsagePlannerToolCatalog();
+    const byGroup = new Map();
+    for (const tool of catalog) {
+      if (filter !== "all" && tool.tier !== filter) continue;
+      if (!byGroup.has(tool.groupId)) byGroup.set(tool.groupId, []);
+      byGroup.get(tool.groupId).push(tool);
+    }
+
+    mountEl.replaceChildren();
+
+    for (const grp of USAGE_PLANNER_WORKFLOW_GROUPS) {
+      const toolsInGroup = byGroup.get(grp.id);
+      if (!toolsInGroup || toolsInGroup.length === 0) continue;
+
+      const listEl = el("div", { className: "usage-tool-list" });
+      for (const tool of toolsInGroup) {
+        const isChecked = Boolean(state.usageEnabledByTool[tool.name]);
+        const rawCalls = state.usageCallsByToolRaw[tool.name] ?? "0";
+        const checkId = `usage-tool-chk-${tool.name}`;
+        const callsId = `usage-tool-calls-${tool.name}`;
+
+        const checkbox = el("input", {
+          id: checkId,
+          type: "checkbox",
+          className: "usage-tool-checkbox",
+          "data-usage-tool": tool.name,
+        });
+        checkbox.checked = isChecked;
+
+        const callsInput = el("input", {
+          id: callsId,
+          type: "text",
+          inputmode: "numeric",
+          spellcheck: "false",
+          autocomplete: "off",
+          className: "usage-calls-input",
+          "data-usage-calls-tool": tool.name,
+          "aria-label": t("usageCallsInputAria", tool.name),
+          "aria-invalid": "false",
+          value: rawCalls,
+        });
+        callsInput.value = rawCalls;
+
+        const rowEl = el(
+          "div",
+          {
+            className: `usage-tool-row${tool.tier === "paid" ? " is-paid" : ""}${isChecked ? " is-active" : ""}`,
+            "data-usage-row": tool.name,
+            "data-tool-tier": tool.tier,
+          },
+          el(
+            "div",
+            { className: "usage-tool-check-wrap" },
+            checkbox,
+            el(
+              "label",
+              { className: "usage-tool-label", for: checkId },
+              el(
+                "span",
+                { className: "usage-tool-name-line" },
+                el("code", {}, tool.name),
+                el(
+                  "span",
+                  { className: `badge ${tool.tier === "free" ? "badge-free" : "badge-paid"}` },
+                  tool.tier === "free" ? t("badgeFree") : t("badgePaid")
+                ),
+                tool.mutating
+                  ? el("span", { className: "badge badge-accent" }, t("usageMutatingChip"))
+                  : null
+              ),
+              el("span", { className: "usage-tool-title-sub" }, langKey === "en" ? tool.enTitle : tool.viTitle)
+            )
+          ),
+          el(
+            "div",
+            { className: "usage-calls-wrap" },
+            el("label", { className: "usage-calls-label", for: callsId }, t("usageCallsPerSeatLabel")),
+            callsInput
+          )
+        );
+
+        checkbox.addEventListener("change", () => {
+          state.usagePreset = "custom";
+          state.usageEnabledByTool[tool.name] = Boolean(checkbox.checked);
+          if (checkbox.checked) {
+            const curCheck = parseStrictUsageInt(state.usageCallsByToolRaw[tool.name], 0, 10000000);
+            if (!curCheck.valid || curCheck.value === 0) {
+              state.usageCallsByToolRaw[tool.name] = String(tool.defaultCalls);
+              callsInput.value = String(tool.defaultCalls);
+            }
+            rowEl.classList.add("is-active");
+          } else {
+            callsInput.setAttribute("aria-invalid", "false");
+            rowEl.classList.remove("is-active");
+          }
+          renderUsagePlannerResults();
+        });
+
+        callsInput.addEventListener("input", () => {
+          state.usagePreset = "custom";
+          state.usageCallsByToolRaw[tool.name] = callsInput.value;
+          const parsed = parseStrictUsageInt(callsInput.value, 0, 10000000);
+          if (parsed.valid && parsed.value > 0 && !checkbox.checked) {
+            checkbox.checked = true;
+            state.usageEnabledByTool[tool.name] = true;
+            rowEl.classList.add("is-active");
+          }
+          renderUsagePlannerResults();
+        });
+
+        listEl.append(rowEl);
+      }
+
+      const groupCard = el(
+        "section",
+        { className: "usage-group-card", "data-usage-group": grp.id },
+        el(
+          "div",
+          { className: "usage-group-head" },
+          el("h5", { className: "usage-group-title" }, grp.title[langKey]),
+          el(
+            "div",
+            { className: "usage-group-meta" },
+            el(
+              "span",
+              { className: `badge ${grp.tier === "free" ? "badge-free" : "badge-paid"}` },
+              grp.tier === "free" ? t("badgeFree") : t("badgePaid")
+            ),
+            el("span", { className: "badge", "data-usage-group-subtotal": grp.id }, "0")
+          )
+        ),
+        listEl
+      );
+      mountEl.append(groupCard);
+    }
+  }
+
+  function renderUsagePlannerResults() {
+    const seatsInputEl = document.getElementById("usage-planner-seats-input");
+    const envSelectEl = document.getElementById("usage-planner-env-select");
+    const clientSelectEl = document.getElementById("usage-planner-client-select");
+    const announcerEl = document.getElementById("usage-planner-status-announcer");
+    const summaryOutEl = document.getElementById("usage-planner-summary-output");
+    const snippetsOutEl = document.getElementById("usage-planner-snippets-output");
+    if (!summaryOutEl || !snippetsOutEl) return;
+
+    ensureUsagePlannerInitialized();
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const seatsRaw = seatsInputEl ? seatsInputEl.value : state.usageSeatsRaw;
+    state.usageSeatsRaw = seatsRaw;
+    const env = envSelectEl ? envSelectEl.value : state.usageEnv;
+    state.usageEnv = env === "beta" ? "beta" : "prod";
+    const client = clientSelectEl ? clientSelectEl.value : state.usageClient;
+    state.usageClient = client || "curl";
+
+    for (const btn of document.querySelectorAll(".usage-preset-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.usagePreset === state.usagePreset));
+    }
+
+    const plan = evaluateApiUsagePlan({
+      seats: seatsRaw,
+      enabledByTool: state.usageEnabledByTool,
+      callsByTool: state.usageCallsByToolRaw,
+    });
+
+    if (seatsInputEl) {
+      seatsInputEl.setAttribute("aria-invalid", plan.errorCode === "INVALID_SEATS" ? "true" : "false");
+    }
+    const mountEl = document.getElementById("usage-planner-tools-mount");
+    if (mountEl) {
+      for (const inp of mountEl.querySelectorAll(".usage-calls-input")) {
+        const toolName = inp.getAttribute("data-usage-calls-tool");
+        inp.setAttribute(
+          "aria-invalid",
+          plan.errorCode === "INVALID_CALL_VOLUME" && plan.errorTool === toolName ? "true" : "false"
+        );
+      }
+    }
+
+    summaryOutEl.replaceChildren();
+    snippetsOutEl.replaceChildren();
+
+    if (!plan.valid) {
+      const errMsg =
+        plan.errorCode === "INVALID_SEATS"
+          ? t("usageErrSeats")
+          : t("usageErrCalls", plan.errorTool || "");
+      if (announcerEl) announcerEl.textContent = errMsg;
+      summaryOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${errMsg}`),
+          el("span", { className: "badge" }, plan.errorCode)
+        )
+      );
+      snippetsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${errMsg}`),
+          el("span", { className: "badge" }, plan.errorCode)
+        )
+      );
+      return;
+    }
+
+    updateUsagePlannerGroupSubtotals(plan);
+
+    const fmtTotal = formatUsageInteger(plan.counts.totalMonthlyCalls, langKey);
+    const fmtFree = formatUsageInteger(plan.counts.freeMonthlyCalls, langKey);
+    const fmtPaid = formatUsageInteger(plan.counts.paidMonthlyCalls, langKey);
+    const fmtDaily = formatUsageInteger(plan.counts.dailyAvgCalls, langKey);
+    const fmtSeats = formatUsageInteger(plan.seats, langKey);
+
+    let tierBannerClass = "status-banner status-warn";
+    let tierBannerText = t("usageTierBannerNone");
+    let tierBadgeClass = "badge";
+    let tierBadgeText = t("usageBadgeTierNone");
+
+    if (plan.recommendedTier === "free") {
+      tierBannerClass = "status-banner status-valid";
+      tierBannerText = t(
+        "usageTierBannerFree",
+        plan.counts.activeFreeTools,
+        plan.catalogFreeTotal,
+        fmtTotal
+      );
+      tierBadgeClass = "badge badge-free";
+      tierBadgeText = t("usageBadgeTierFree");
+    } else if (plan.recommendedTier === "paid") {
+      tierBannerClass = "status-banner status-warn";
+      tierBannerText = t(
+        "usageTierBannerPaid",
+        plan.counts.activePaidTools,
+        plan.catalogPaidTotal,
+        fmtTotal
+      );
+      tierBadgeClass = "badge badge-paid";
+      tierBadgeText = t("usageBadgeTierPaid");
+    }
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "usageAnnounceUpdated",
+        plan.counts.activeTools,
+        plan.catalogTotal,
+        fmtTotal,
+        tierBadgeText
+      );
+    }
+
+    summaryOutEl.append(
+      el(
+        "div",
+        { className: tierBannerClass },
+        el("span", { className: "status-banner-title" }, tierBannerText),
+        el("span", { className: tierBadgeClass }, tierBadgeText)
+      )
+    );
+
+    if (plan.requiresWriteRole) {
+      summaryOutEl.append(
+        el("div", { className: "callout callout-warn", role: "note" }, t("usageWriteRoleAlert"))
+      );
+    }
+
+    summaryOutEl.append(
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("usageKpiToolsLabel")),
+          el(
+            "code",
+            {},
+            t(
+              "usageKpiToolsValue",
+              plan.counts.activeTools,
+              plan.catalogTotal,
+              plan.counts.activeFreeTools,
+              plan.catalogFreeTotal,
+              plan.counts.activePaidTools,
+              plan.catalogPaidTotal
+            )
+          )
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("usageKpiMonthlyLabel")),
+          el("code", {}, t("usageKpiMonthlyValue", fmtTotal, fmtSeats))
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("usageKpiSplitLabel")),
+          el(
+            "code",
+            {},
+            t(
+              "usageKpiSplitValue",
+              fmtFree,
+              plan.counts.freeCallSharePct,
+              fmtPaid,
+              plan.counts.paidCallSharePct
+            )
+          )
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("usageKpiDailyLabel")),
+          el("code", {}, t("usageKpiDailyValue", fmtDaily))
+        )
+      )
+    );
+
+    // Accessible Free vs Paid visual split bar
+    const barTrack = el("div", {
+      className: "usage-bar-track",
+      role: "img",
+      "aria-label": t(
+        "usageBarAriaLabel",
+        plan.counts.freeCallSharePct,
+        plan.counts.paidCallSharePct,
+        fmtFree,
+        fmtPaid
+      ),
+    });
+    if (plan.counts.freeCallSharePct > 0) {
+      const freeBar = el("span", { className: "usage-bar-free" });
+      setStylePropSafe(freeBar, "width", `${plan.counts.freeCallSharePct}%`);
+      barTrack.append(freeBar);
+    }
+    if (plan.counts.paidCallSharePct > 0) {
+      const paidBar = el("span", { className: "usage-bar-paid" });
+      setStylePropSafe(paidBar, "width", `${plan.counts.paidCallSharePct}%`);
+      barTrack.append(paidBar);
+    }
+    summaryOutEl.append(
+      barTrack,
+      el(
+        "p",
+        { className: "bitemporal-meta-row" },
+        el(
+          "span",
+          {},
+          t("usageBarLegend", plan.counts.freeCallSharePct, plan.counts.paidCallSharePct)
+        )
+      )
+    );
+
+    // Semantic breakdown table
+    const tbody = el("tbody");
+    for (const grp of plan.groupBreakdown) {
+      tbody.append(
+        el(
+          "tr",
+          {},
+          el("th", { scope: "row" }, grp.title[langKey]),
+          el(
+            "td",
+            {},
+            el(
+              "span",
+              { className: `badge ${grp.tier === "free" ? "badge-free" : "badge-paid"}` },
+              grp.tier === "free" ? t("badgeFree") : t("badgePaid")
+            )
+          ),
+          el("td", {}, `${grp.activeTools}/${grp.totalTools}`),
+          el("td", {}, formatUsageInteger(grp.monthlyCalls, langKey)),
+          el("td", {}, `${grp.sharePct}%`)
+        )
+      );
+    }
+
+    summaryOutEl.append(
+      el(
+        "div",
+        { className: "usage-table-wrap" },
+        el(
+          "table",
+          { className: "usage-table" },
+          el("caption", {}, t("usageTableCaption")),
+          el(
+            "thead",
+            {},
+            el(
+              "tr",
+              {},
+              el("th", { scope: "col" }, t("usageColWorkflow")),
+              el("th", { scope: "col" }, t("usageColTier")),
+              el("th", { scope: "col" }, t("usageColTools")),
+              el("th", { scope: "col" }, t("usageColMonthly")),
+              el("th", { scope: "col" }, t("usageColShare"))
+            )
+          ),
+          tbody
+        )
+      )
+    );
+
+    // Live pricing & quota reference links (explicitly zero invented currency amounts)
+    summaryOutEl.append(
+      el(
+        "div",
+        { className: "callout usage-pricing-callout", role: "note" },
+        el("strong", {}, t("usagePricingTitle")),
+        el("span", {}, t("usagePricingBody")),
+        el(
+          "div",
+          { className: "usage-pricing-links" },
+          el(
+            "a",
+            {
+              className: "btn btn-primary",
+              href: "https://luat.app",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            t("usageLinkLuatApp")
+          ),
+          el(
+            "a",
+            {
+              className: "btn btn-teal",
+              href: "https://luat.app/api-mcp",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            t("usageLinkApiMcp")
+          ),
+          el(
+            "a",
+            {
+              className: "btn",
+              href: "https://dos.ai",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            t("usageLinkDosAi")
+          )
+        )
+      )
+    );
+
+    // Snippets panel
+    const snippetRes = buildUsagePlannerSnippets(plan, {
+      env: state.usageEnv,
+      client: state.usageClient,
+      lang: langKey,
+    });
+    if (!snippetRes.valid) {
+      snippetsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-title" }, t("usageSnippetEmpty"))
+        )
+      );
+      return;
+    }
+
+    const clientLabelMap = {
+      curl: "curl",
+      cli: "dos-law-check CLI",
+      typescript: "TypeScript (@dos.ai/law)",
+      python: "Python (dos-law)",
+      "mcp-json": ".mcp.json",
+    };
+    const envHost = state.usageEnv === "beta" ? "beta-api.dos.ai" : "api.dos.ai";
+
+    snippetsOutEl.append(
+      el(
+        "div",
+        { className: tierBannerClass },
+        el(
+          "span",
+          { className: "status-banner-title" },
+          t(
+            "usageSnippetSummary",
+            clientLabelMap[snippetRes.client] || snippetRes.client,
+            envHost,
+            plan.counts.activeTools
+          )
+        ),
+        el("span", { className: tierBadgeClass }, tierBadgeText)
+      ),
+      el("p", { className: "playbook-risk-text" }, t("usageSnippetNote")),
+      el("h4", { className: "gpt-subheading" }, t("usageSnippetCopyHeading")),
+      makeCopyableCode(
+        "usage-planner-setup-snippet",
+        snippetRes.snippet,
+        `${t("copyBtn")} ${t("usageSnippetCopyHeading")}`
+      )
+    );
+  }
+
+  function renderApiUsageEstimator() {
+    ensureUsagePlannerInitialized();
+    renderUsagePlannerToolsMatrix();
+    renderUsagePlannerResults();
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -10739,6 +12054,7 @@
     renderTthcInspector();
     renderContractPlaybookInspector();
     renderBitemporalTimelineInspector();
+    renderApiUsageEstimator();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -11067,6 +12383,89 @@
     });
   }
 
+  const usageSeatsInputEl = document.getElementById("usage-planner-seats-input");
+  const usageEnvSelectEl = document.getElementById("usage-planner-env-select");
+  const usageClientSelectEl = document.getElementById("usage-planner-client-select");
+  const usageTierFilterEl = document.getElementById("usage-planner-tier-filter");
+  const usageFreeOnlyBtn = document.getElementById("usage-planner-free-only-btn");
+  const usageSelectAllBtn = document.getElementById("usage-planner-select-all-btn");
+  const usageClearAllBtn = document.getElementById("usage-planner-clear-all-btn");
+
+  if (usageSeatsInputEl) {
+    usageSeatsInputEl.addEventListener("input", () => {
+      state.usagePreset = "custom";
+      state.usageSeatsRaw = usageSeatsInputEl.value;
+      renderUsagePlannerResults();
+    });
+  }
+  if (usageEnvSelectEl) {
+    usageEnvSelectEl.addEventListener("change", () => {
+      state.usageEnv = usageEnvSelectEl.value === "beta" ? "beta" : "prod";
+      renderUsagePlannerResults();
+    });
+  }
+  if (usageClientSelectEl) {
+    usageClientSelectEl.addEventListener("change", () => {
+      state.usageClient = usageClientSelectEl.value || "curl";
+      renderUsagePlannerResults();
+    });
+  }
+  if (usageTierFilterEl) {
+    usageTierFilterEl.addEventListener("change", () => {
+      state.usageTierFilter = usageTierFilterEl.value || "all";
+      renderApiUsageEstimator();
+    });
+  }
+  for (const btn of document.querySelectorAll(".usage-preset-btn")) {
+    btn.addEventListener("click", () => {
+      const presetKey = btn.dataset.usagePreset;
+      if (presetKey && Object.hasOwn(USAGE_PLANNER_PRESETS, presetKey)) {
+        applyUsagePlannerPreset(presetKey, true);
+      }
+    });
+  }
+  if (usageFreeOnlyBtn) {
+    usageFreeOnlyBtn.addEventListener("click", () => {
+      state.usagePreset = "custom";
+      for (const tool of getUsagePlannerToolCatalog()) {
+        const isFree = tool.tier === "free";
+        state.usageEnabledByTool[tool.name] = isFree;
+        if (isFree) {
+          const parsed = parseStrictUsageInt(state.usageCallsByToolRaw[tool.name], 0, 10000000);
+          if (!parsed.valid || parsed.value === 0) {
+            state.usageCallsByToolRaw[tool.name] = String(tool.defaultCalls);
+          }
+        } else {
+          state.usageCallsByToolRaw[tool.name] = "0";
+        }
+      }
+      renderApiUsageEstimator();
+    });
+  }
+  if (usageSelectAllBtn) {
+    usageSelectAllBtn.addEventListener("click", () => {
+      state.usagePreset = "custom";
+      for (const tool of getUsagePlannerToolCatalog()) {
+        state.usageEnabledByTool[tool.name] = true;
+        const parsed = parseStrictUsageInt(state.usageCallsByToolRaw[tool.name], 0, 10000000);
+        if (!parsed.valid || parsed.value === 0) {
+          state.usageCallsByToolRaw[tool.name] = String(tool.defaultCalls);
+        }
+      }
+      renderApiUsageEstimator();
+    });
+  }
+  if (usageClearAllBtn) {
+    usageClearAllBtn.addEventListener("click", () => {
+      state.usagePreset = "custom";
+      for (const tool of getUsagePlannerToolCatalog()) {
+        state.usageEnabledByTool[tool.name] = false;
+        state.usageCallsByToolRaw[tool.name] = "0";
+      }
+      renderApiUsageEstimator();
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -11186,6 +12585,13 @@
     evaluateBitemporalTimeline,
     buildBitemporalCommands,
     renderBitemporalTimelineInspector,
+    USAGE_PLANNER_WORKFLOW_GROUPS,
+    USAGE_PLANNER_PRESETS,
+    getUsagePlannerToolCatalog,
+    evaluateApiUsagePlan,
+    buildUsagePlannerSnippets,
+    applyUsagePlannerPreset,
+    renderApiUsageEstimator,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
