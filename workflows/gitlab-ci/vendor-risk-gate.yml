@@ -1,0 +1,57 @@
+# DOS Legal Core — Reusable GitLab CI Template: Fail-Closed Vendor & E-Invoice Risk Gate
+#
+# Validates Vietnamese Tax IDs (MST/CCCD), e-invoice temporal risk via POST /v1/law/risk/invoice-check
+# and POST /v1/law/risk/lookup, plus optional HS/FTA tariff and DVCQG TTHC sub-license checks.
+# Fails closed (HOLD, non-zero exit) on invalid MST, HIGH/CRITICAL risk, or upstream API errors.
+#
+# Configure `DOS_API_KEY` as a MASKED and PROTECTED GitLab CI/CD variable.
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.44.0
+
+.dos_vendor_risk_gate:
+  stage: test
+  image: node:22-alpine
+  variables:
+    DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
+    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.44.0"
+    DOS_LEGAL_GATE_SCRIPT: "workflows/gitlab-ci/scripts/gitlab-legal-gate.mjs"
+    DOS_VENDOR_MANIFEST: "vendors/approved-vendors.csv"
+    DOS_FAIL_ON_LEVEL: "high"
+    DOS_FAIL_ON_ISSUES: "true"
+    DOS_REQUIRE_LIVE: "false"
+    DOS_AS_OF_DATE: ""
+    DOS_VENDOR_HS_CODES: ""
+    DOS_VENDOR_PROCEDURE_CODES: ""
+    DOS_VENDOR_CODEQUALITY_PATH: "gl-vendor-risk-codequality.json"
+    DOS_VENDOR_SUMMARY_PATH: "vendor-risk-summary.md"
+  script:
+    - 'set -eu'
+    - 'set -- --mode vendor-risk --manifest "${DOS_VENDOR_MANIFEST}" --fail-on-level "${DOS_FAIL_ON_LEVEL}" --base-url "${DOS_LAW_BASE_URL}" --output-codequality "${DOS_VENDOR_CODEQUALITY_PATH}" --output-summary "${DOS_VENDOR_SUMMARY_PATH}"'
+    - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+    - 'if [ -n "${DOS_VENDOR_HS_CODES:-}" ]; then set -- "$@" --hs-codes "${DOS_VENDOR_HS_CODES}"; fi'
+    - 'if [ -n "${DOS_VENDOR_PROCEDURE_CODES:-}" ]; then set -- "$@" --procedure-codes "${DOS_VENDOR_PROCEDURE_CODES}"; fi'
+    - 'if [ "${DOS_FAIL_ON_ISSUES}" = "true" ]; then set -- "$@" --fail-on-issues; else set -- "$@" --no-fail-on-issues; fi'
+    - 'if [ "${DOS_REQUIRE_LIVE}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+    - 'node "${DOS_LEGAL_GATE_SCRIPT}" "$@"'
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - $DOS_VENDOR_CODEQUALITY_PATH
+      - $DOS_VENDOR_SUMMARY_PATH
+    reports:
+      codequality: $DOS_VENDOR_CODEQUALITY_PATH
+
+dos_vendor_risk_gate:
+  extends: .dos_vendor_risk_gate
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "vendors/**/*.csv"
+        - "vendors/**/*.json"
+        - "invoices/**/*.csv"
+        - "invoices/**/*.json"
+        - "workflows/gitlab-ci/**/*"
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      exists:
+        - "vendors/approved-vendors.csv"
+    - if: '$CI_PIPELINE_SOURCE == "web"'

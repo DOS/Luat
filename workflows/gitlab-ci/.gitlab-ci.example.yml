@@ -1,0 +1,29 @@
+# Starter `.gitlab-ci.yml` — DOS Legal Core Compliance Gates for GitLab CI
+#
+# Copy this file to your repository root as `.gitlab-ci.yml` after copying
+# `workflows/gitlab-ci/` into your repository (or switch `local:` to `project:`/`file:`).
+#
+# Required GitLab CI/CD Variable (Settings -> CI/CD -> Variables):
+#   - Key: DOS_API_KEY
+#   - Flags: Masked = ON, Protected = ON (recommended for production/default branch)
+#   - Value: your unified `dos_sk_...` key from https://app.dos.ai
+#
+# Pinned runtime: node:22-alpine | DOS CLI reference: @dos.ai/law@0.44.0
+
+stages:
+  - test
+
+include:
+  - local: "workflows/gitlab-ci/legal-citation-audit.yml"
+  - local: "workflows/gitlab-ci/vendor-risk-gate.yml"
+  - local: "workflows/gitlab-ci/legal-watch-digest.yml"
+
+variables:
+  DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
+  DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.44.0"
+  # Customize paths/manifests to match your repository layout:
+  DOS_CITATION_PATHS: "workflows/gitlab-ci/samples/compliance-policy.md"
+  DOS_VENDOR_MANIFEST: "workflows/gitlab-ci/samples/vendors.csv"
+  DOS_FAIL_ON_LEVEL: "high"
+  # Set DOS_REQUIRE_LIVE="true" on private repositories where DOS_API_KEY is always present.
+  DOS_REQUIRE_LIVE: "false"
