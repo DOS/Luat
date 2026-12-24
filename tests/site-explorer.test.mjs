@@ -1560,7 +1560,43 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Compliant <=8% penalty clause must not trigger 8% cap risk flag"
       );
 
-      // Verify ELI/AKN citation extraction & superseded detection
+      // Verify sub-clause binding prevents VAT 10% from triggering penalty 5% & compliant 5% liquidated damages
+      const vatAndSmallPenalty = portal.evaluateContractPlaybook(
+        "Penalty is 5% of the breached value. VAT is 10%.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        vatAndSmallPenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Unrelated VAT 10% in another sub-clause must not trigger 8% penalty cap"
+      );
+      const smallLiquidated = portal.evaluateContractPlaybook(
+        "Liquidated damages shall be 5% of the breached obligation value.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        smallLiquidated.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Compliant 5% liquidated damages must not trigger 8% penalty cap"
+      );
+
+      // Verify NFD decomposed Vietnamese text is NFC-normalized before matching
+      const nfdClause = "Điều khoản tự động gia hạn hợp đồng.".normalize("NFD");
+      const nfdRes = portal.evaluateContractPlaybook(nfdClause, { asOfDate: "2026-12-24" });
+      assert.ok(
+        nfdRes.findings.some((f) => f.id === "saas-auto-renewal"),
+        "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
+      );
+
+      // Verify canonical URI normalization for decrees (no year in slug) & Labor Code (bl)
+      const normCits = portal.extractContractCitations(
+        "Applies Decree 123/2020/NĐ-CP and Labor Code 45/2019/QH14.",
+        "2026-12-24"
+      );
+      assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
+      assert.equal(normCits.find((c) => c.docNumber === "45/2019/QH14")?.canonicalUri, "vn/bl/2019/45-2019-qh14");
+
+      // Verify ELI/AKN citation extraction & superseded detection for both doc numbers and ELI URIs (doc & article)
       const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");
       const decree13 = pdpaCits2026.find((c) => c.docNumber === "13/2023/NĐ-CP");
       assert.ok(decree13, "Should extract 13/2023/NĐ-CP from PDPA sample");
@@ -1568,26 +1604,47 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(decree13.uriValid, true);
       assert.equal(decree13.superseded, true, "Decree 13/2023/NĐ-CP must be flagged superseded in 2026");
 
+      const eliSuperseded = portal.extractContractCitations(
+        "See vn/nd/2023/13-nd-cp and vn/nd/2023/13-nd-cp/art-25 for legacy transfer rules.",
+        "2026-12-24"
+      );
+      assert.equal(eliSuperseded.length, 2);
+      assert.equal(eliSuperseded[0].superseded, true, "Document ELI URI vn/nd/2023/13-nd-cp must be flagged superseded");
+      assert.equal(eliSuperseded[0].docNumber, "13/2023/NĐ-CP");
+      assert.equal(eliSuperseded[1].superseded, true, "Article ELI URI vn/nd/2023/13-nd-cp/art-25 must be flagged superseded");
+
       const pdpaCits2024 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2024-06-01");
       const decree13Pre2026 = pdpaCits2024.find((c) => c.docNumber === "13/2023/NĐ-CP");
       assert.equal(decree13Pre2026.superseded, false, "Decree 13/2023/NĐ-CP was not yet superseded in 2024");
 
-      // Verify DOM elements, default render, XSS safety & bilingual disclaimer toggle
+      // Verify invalid ELI URI is marked invalid and not used as primaryCit
+      const clauseInput = document.getElementById("playbook-clause-input");
+      const findingsOut = document.getElementById("playbook-findings-output");
+      const citationsOut = document.getElementById("playbook-citations-output");
+      clauseInput.value = "Refers to vn/foo/2020/abc only.";
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("URI ELI/AKN không hợp lệ"));
+      assert.equal(citationsOut.textContent.includes("POST /v1/law/citations/verify"), false);
+
+      // Verify single-quote shell escaping on SaaS preset and adversarial quote-breaking input
+      clauseInput.value = portal.CONTRACT_PLAYBOOK_SAMPLES.saas;
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("'\\''as-is'\\''"));
+      clauseInput.value = "x'; rm -rf /; ' liquidated damages 15% under 36/2005/QH11";
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("x'\\''"));
+
+      // Verify DOM elements, XSS safety & bilingual disclaimer toggle
       const widgetEl = document.getElementById("contract-playbook-inspector");
       assert.ok(widgetEl);
       const disclaimerEl = document.getElementById("playbook-disclaimer");
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
 
-      const findingsOut = document.getElementById("playbook-findings-output");
-      assert.ok(findingsOut.textContent.includes("vn/luat/2005/36-2005-qh11"));
-      const citationsOut = document.getElementById("playbook-citations-output");
-      assert.ok(citationsOut.textContent.includes("POST /v1/law/citations/verify"));
-
       // XSS payload pasted into textarea stays inert text
-      const clauseInput = document.getElementById("playbook-clause-input");
       clauseInput.value = '<img src=x onerror=alert(1)> liquidated damages 15% under 36/2005/QH11';
       portal.renderContractPlaybookInspector();
+      assert.ok(findingsOut.textContent.includes("vn/luat/2005/36-2005-qh11"));
       assert.ok(citationsOut.textContent.includes("36/2005/QH11"));
 
       // Switch to EN and verify bilingual disclaimer & labels

@@ -465,6 +465,7 @@
       playbookCitationsEmpty: "Chưa phát hiện số hiệu văn bản pháp luật Việt Nam hoặc Canonical ELI/AKN URI trong điều khoản.",
       playbookCitationsFound: (count) => `Phát hiện ${count} trích dẫn pháp lý / ELI/AKN URI`,
       playbookCitationSupersededBadge: "ĐÃ HẾT HIỆU LỰC / BỊ THAY THẾ",
+      playbookCitationInvalidUriBadge: "URI ELI/AKN không hợp lệ",
       playbookCitationValidUriBadge: "ELI/AKN hợp lệ",
       playbookCitationNormalizedUri: "Canonical URI",
       playbookCitationVerifyHeading: "Lệnh xác minh trích dẫn & hiệu lực (REST v1 / CLI)",
@@ -1032,6 +1033,7 @@
       playbookCitationsEmpty: "No Vietnamese statutory doc numbers or Canonical ELI/AKN URIs detected in the clause text.",
       playbookCitationsFound: (count) => `Detected ${count} statutory citation${count === 1 ? "" : "s"} / ELI/AKN URI${count === 1 ? "" : "s"}`,
       playbookCitationSupersededBadge: "SUPERSEDED / REPEALED",
+      playbookCitationInvalidUriBadge: "Invalid ELI/AKN URI",
       playbookCitationValidUriBadge: "Valid ELI/AKN",
       playbookCitationNormalizedUri: "Canonical URI",
       playbookCitationVerifyHeading: "Copyable Verification Commands (REST v1 / CLI)",
@@ -3577,6 +3579,10 @@
 
   const KNOWN_STATUTE_URIS = Object.freeze({
     "91/2015/QH13": { uri: "vn/bl/2015/91-2015-qh13", vi: "Bộ luật Dân sự 2015", en: "Civil Code 2015" },
+    "45/2019/QH14": { uri: "vn/bl/2019/45-2019-qh14", vi: "Bộ luật Lao động 2019", en: "Labor Code 2019" },
+    "92/2015/QH13": { uri: "vn/bl/2015/92-2015-qh13", vi: "Bộ luật Tố tụng dân sự 2015", en: "Civil Procedure Code 2015" },
+    "100/2015/QH13": { uri: "vn/bl/2015/100-2015-qh13", vi: "Bộ luật Hình sự 2015", en: "Criminal Code 2015" },
+    "95/2015/QH13": { uri: "vn/bl/2015/95-2015-qh13", vi: "Bộ luật Hàng hải Việt Nam 2015", en: "Maritime Code 2015" },
     "36/2005/QH11": { uri: "vn/luat/2005/36-2005-qh11", vi: "Luật Thương mại 2005", en: "Commercial Law 2005" },
     "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
     "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
@@ -3969,8 +3975,14 @@
     },
   ]);
 
+  const KNOWN_STATUTE_BY_URI = Object.freeze(
+    Object.fromEntries(
+      Object.entries(KNOWN_STATUTE_URIS).map(([docNumber, info]) => [info.uri, { docNumber, ...info }])
+    )
+  );
+
   function normalizeDocNumberToCanonicalUri(rawDocNumber) {
-    const clean = String(rawDocNumber || "").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
+    const clean = String(rawDocNumber || "").normalize("NFC").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
     if (KNOWN_STATUTE_URIS[clean]) {
       return { docNumber: clean, ...KNOWN_STATUTE_URIS[clean] };
     }
@@ -3985,7 +3997,9 @@
     else if (suffix.startsWith("TT")) docType = "tt";
     else if (suffix.startsWith("QĐ")) docType = "qd";
     else if (suffix.startsWith("NQ")) docType = "nq";
-    const normNum = normalizeDocNumber(`${num}-${year}-${suffix}`);
+    const normNum = docType === "nd"
+      ? normalizeDocNumber(`${num}-${suffix}`)
+      : normalizeDocNumber(`${num}-${year}-${suffix}`);
     return {
       docNumber: clean,
       uri: `vn/${docType}/${year}/${normNum}`,
@@ -3995,7 +4009,7 @@
   }
 
   function extractContractCitations(text, asOfDate = "2026-12-24") {
-    const raw = typeof text === "string" ? text : "";
+    const raw = typeof text === "string" ? text.normalize("NFC") : "";
     const results = [];
     const seen = new Set();
 
@@ -4009,6 +4023,7 @@
       results.push({
         source: "clause_text",
         docNumber: mapped.docNumber,
+        hasDocNumber: true,
         canonicalUri: mapped.uri,
         uriValid: Boolean(uriCheck.valid),
         superseded,
@@ -4024,37 +4039,49 @@
       if (seen.has(uri)) continue;
       seen.add(uri);
       const uriCheck = parseAndValidateCanonicalUri(uri);
+      const docUri = uriCheck.valid ? uriCheck.parsed?.docUri || null : null;
+      const known = docUri ? KNOWN_STATUTE_BY_URI[docUri] : null;
+      const superseded = Boolean(known?.supersededFrom && asOfDate && asOfDate >= known.supersededFrom);
       results.push({
         source: "eli_uri",
-        docNumber: uri,
+        docNumber: known ? known.docNumber : uri,
+        hasDocNumber: Boolean(known),
         canonicalUri: uri,
         uriValid: Boolean(uriCheck.valid),
-        superseded: false,
-        replacedBy: null,
-        noteVi: "",
-        noteEn: "",
+        superseded,
+        replacedBy: known?.replacedBy || null,
+        noteVi: known?.vi || "",
+        noteEn: known?.en || "",
       });
     }
 
     return results;
   }
 
-  function hasNumericPercentAbove(lowerText, cfg) {
-    if (!cfg || !Array.isArray(cfg.context_any_phrases)) return false;
-    const hasContext = cfg.context_any_phrases.some((p) => lowerText.includes(p.toLowerCase()));
-    if (!hasContext) return false;
+  function scanBoundPercentages(lowerText, cfg) {
+    const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
+    if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
+    const subClauses = lowerText.split(/[.;!?\n]+/);
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
-    for (const m of lowerText.matchAll(pctRe)) {
-      const val = Number(m[1].replace(",", "."));
-      if (Number.isFinite(val) && val > cfg.threshold) {
-        return true;
+    for (const sub of subClauses) {
+      const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
+      if (!subHasContext) continue;
+      out.hasContext = true;
+      for (const m of sub.matchAll(pctRe)) {
+        const val = Number(m[1].replace(",", "."));
+        if (!Number.isFinite(val)) continue;
+        if (val > cfg.threshold) {
+          out.hasAbove = true;
+        } else {
+          out.hasAtOrBelow = true;
+        }
       }
     }
-    return false;
+    return out;
   }
 
   function evaluateContractPlaybook(clauseText, { category = "all", asOfDate = "2026-12-24" } = {}) {
-    const raw = typeof clauseText === "string" ? clauseText : "";
+    const raw = typeof clauseText === "string" ? clauseText.normalize("NFC") : "";
     const trimmed = raw.trim();
     const citations = extractContractCitations(trimmed, asOfDate);
     if (!trimmed) {
@@ -4067,8 +4094,16 @@
       if (category && category !== "all" && rule.category !== category) continue;
       const m = rule.match || {};
       const phraseHit = Array.isArray(m.any_phrases) && m.any_phrases.some((p) => lower.includes(p.toLowerCase()));
-      const numericHit = m.numeric_percent_above ? hasNumericPercentAbove(lower, m.numeric_percent_above) : false;
-      if (!phraseHit && !numericHit) continue;
+      let numericHit = false;
+      let suppressedByBoundPercent = false;
+      if (m.numeric_percent_above) {
+        const scan = scanBoundPercentages(lower, m.numeric_percent_above);
+        numericHit = scan.hasAbove;
+        if (!scan.hasAbove && scan.hasAtOrBelow) {
+          suppressedByBoundPercent = true;
+        }
+      }
+      if ((!phraseHit || suppressedByBoundPercent) && !numericHit) continue;
       const suppressed = Array.isArray(m.unless_any_phrases) && m.unless_any_phrases.some((p) => lower.includes(p.toLowerCase()));
       if (suppressed) continue;
       findings.push(rule);
@@ -4210,6 +4245,7 @@
         combinedCitations.push({
           source: "playbook_ref",
           docNumber: ref.doc_number,
+          hasDocNumber: true,
           canonicalUri: ref.canonical_uri,
           uriValid: Boolean(uriCheck.valid),
           superseded: Boolean(mapped?.supersededFrom && activeAsOf >= mapped.supersededFrom),
@@ -4228,14 +4264,16 @@
     }
 
     const hasSuperseded = combinedCitations.some((c) => c.superseded);
+    const hasInvalidUri = combinedCitations.some((c) => !c.uriValid);
+    const hasCitationIssue = hasSuperseded || hasInvalidUri;
     citationsOutEl.append(
       el(
         "div",
-        { className: `status-banner ${hasSuperseded ? "status-invalid" : "status-valid"}` },
+        { className: `status-banner ${hasCitationIssue ? "status-invalid" : "status-valid"}` },
         el(
           "span",
           { className: "status-banner-title" },
-          `${hasSuperseded ? "⚠" : "✓"} ${t("playbookCitationsFound", combinedCitations.length)}`
+          `${hasCitationIssue ? "⚠" : "✓"} ${t("playbookCitationsFound", combinedCitations.length)}`
         ),
         el("span", { className: "badge" }, activeAsOf)
       )
@@ -4244,6 +4282,14 @@
     const citListEl = el("div", { className: "playbook-list" });
     for (const cit of combinedCitations) {
       const noteText = (langKey === "en" ? cit.noteEn : cit.noteVi) || t("playbookCitationNoteFallback");
+      let statusBadge;
+      if (!cit.uriValid) {
+        statusBadge = el("span", { className: "badge badge-sev-high" }, t("playbookCitationInvalidUriBadge"));
+      } else if (cit.superseded) {
+        statusBadge = el("span", { className: "badge badge-sev-high" }, t("playbookCitationSupersededBadge"));
+      } else {
+        statusBadge = el("span", { className: "badge badge-free" }, t("playbookCitationValidUriBadge"));
+      }
       citListEl.append(
         el(
           "div",
@@ -4252,9 +4298,7 @@
             "div",
             { className: "playbook-finding-header" },
             el("strong", {}, cit.docNumber),
-            cit.superseded
-              ? el("span", { className: "badge badge-sev-high" }, t("playbookCitationSupersededBadge"))
-              : el("span", { className: "badge badge-free" }, t("playbookCitationValidUriBadge"))
+            statusBadge
           ),
           el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("playbookCitationNormalizedUri")), el("code", {}, cit.canonicalUri)),
           el("p", { className: "playbook-risk-text" }, noteText)
@@ -4262,28 +4306,49 @@
       );
     }
 
-    const primaryCit = combinedCitations[0];
-    const verifyPayload = {
-      claim_text: inputEl.value.trim().slice(0, 280),
-      cited_doc_number: primaryCit.docNumber,
+    const escapeSingleQuotedShell = (str) => String(str).replace(/'/g, "'\\''");
+    const primaryCit =
+      combinedCitations.find((c) => c.uriValid && c.hasDocNumber) ||
+      combinedCitations.find((c) => c.uriValid) ||
+      null;
+
+    if (!primaryCit) {
+      citationsOutEl.append(citListEl);
+      return;
+    }
+
+    const snippetLines = [];
+    if (primaryCit.hasDocNumber) {
+      const verifyPayload = {
+        claim_text: inputEl.value.trim().slice(0, 280),
+        cited_doc_number: primaryCit.docNumber,
+        as_of_date: activeAsOf,
+      };
+      snippetLines.push(
+        "# REST v1: POST /v1/law/citations/verify (Anti-Hallucination Citation Check)",
+        'curl -sS -X POST "https://api.dos.ai/v1/law/citations/verify" \\',
+        '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+        '  -H "Content-Type: application/json" \\',
+        `  -d '${escapeSingleQuotedShell(JSON.stringify(verifyPayload))}'`,
+        ""
+      );
+    }
+
+    const effPayload = {
+      doc_uri_or_node_uri: primaryCit.canonicalUri,
       as_of_date: activeAsOf,
     };
-    const verifySnippet = [
-      "# REST v1: POST /v1/law/citations/verify (Anti-Hallucination Citation Check)",
-      'curl -sS -X POST "https://api.dos.ai/v1/law/citations/verify" \\',
-      '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
-      '  -H "Content-Type: application/json" \\',
-      `  -d '${JSON.stringify(verifyPayload)}'`,
-      "",
+    snippetLines.push(
       "# REST v1: POST /v1/law/effectiveness (Point-in-Time Effectiveness)",
       'curl -sS -X POST "https://api.dos.ai/v1/law/effectiveness" \\',
       '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
       '  -H "Content-Type: application/json" \\',
-      `  -d '${JSON.stringify({ doc_uri_or_node_uri: primaryCit.canonicalUri, as_of_date: activeAsOf })}'`,
+      `  -d '${escapeSingleQuotedShell(JSON.stringify(effPayload))}'`,
       "",
       "# CLI: Validate Canonical ELI/AKN URI offline",
-      `npx --package @dos.ai/law dos-law-check uri-check ${JSON.stringify(primaryCit.canonicalUri)}`,
-    ].join("\n");
+      `npx --package @dos.ai/law dos-law-check uri-check ${JSON.stringify(primaryCit.canonicalUri)}`
+    );
+    const verifySnippet = snippetLines.join("\n");
 
     citationsOutEl.append(
       citListEl,
