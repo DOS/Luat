@@ -2596,4 +2596,294 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive Vietnam HS/FTA Customs Duty & Tax Playground (#hs-fta-calculator) with 21 OpenAPI regimes, 5 presets, SCT/VAT compounding, Savings vs MFN, C/O badges, POSIX-escaped snippets, XSS safety & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-hs-fta-calc-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+      const openApiYaml = readFileSync(join(REPO_ROOT, "docs/openapi-v1.yaml"), "utf8");
+
+      // Zero innerHTML, zero network calls, zero external CDNs
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "hs-fta-calculator",
+        "hs-fta-calc-disclaimer",
+        "hs-fta-calc-code-input",
+        "hs-fta-calc-clear-btn",
+        "hs-fta-calc-regime-select",
+        "hs-fta-calc-cif-input",
+        "hs-fta-calc-currency-select",
+        "hs-fta-calc-fx-input",
+        "hs-fta-calc-qty-input",
+        "hs-fta-calc-as-of-input",
+        "hs-fta-calc-env-select",
+        "hs-fta-calc-import-rate-input",
+        "hs-fta-calc-sct-rate-input",
+        "hs-fta-calc-vat-rate-input",
+        "hs-fta-calc-reset-rates-btn",
+        "hs-fta-calc-status-announcer",
+        "hs-fta-calc-breakdown-output",
+        "hs-fta-calc-table-filter-group",
+        "hs-fta-calc-comparison-output",
+        "hs-fta-calc-snippet-tabs",
+        "hs-fta-calc-snippets-output",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing HS/FTA playground element #${id}`);
+      }
+
+      // Verify exact 1:1 alignment with all 21 OpenAPI v1 HsTariffRegime enum values
+      const regimeBlockMatch = openApiYaml.match(/HsTariffRegime:\s*\n\s*type:\s*string\s*\n\s*enum:\s*\n((?:\s*-\s*[A-Z_]+\s*\n)+)/);
+      assert.ok(regimeBlockMatch, "Failed to locate HsTariffRegime enum in docs/openapi-v1.yaml");
+      const openApiRegimes = [...regimeBlockMatch[1].matchAll(/-\s*([A-Z_]+)/g)].map((m) => m[1]);
+      assert.equal(openApiRegimes.length, 21);
+      assert.deepEqual(Array.from(portal.HS_TARIFF_REGIMES), openApiRegimes);
+      assert.deepEqual(Object.keys(portal.HS_FTA_REGIME_META), openApiRegimes);
+
+      const regimeSelect = document.getElementById("hs-fta-calc-regime-select");
+      assert.equal(regimeSelect.children.length, 21);
+
+      // Verify all 5 realistic Vietnam trade presets exist and have rates for all 21 regimes
+      const expectedPresets = ["09012110", "61091000", "87032351", "85171300", "84713020"];
+      assert.deepEqual(
+        Object.keys(portal.HS_FTA_CALCULATOR_PRESETS).sort(),
+        [...expectedPresets].sort()
+      );
+      for (const code of expectedPresets) {
+        const preset = portal.HS_FTA_CALCULATOR_PRESETS[code];
+        for (const regime of openApiRegimes) {
+          assert.equal(
+            typeof preset.rates[regime],
+            "number",
+            `Preset ${code} missing numeric rate for regime ${regime}`
+          );
+        }
+      }
+
+      // Verify mathematical accuracy: Roasted Coffee 0901.21.10 (EVFTA 0% vs MFN 15%, USD 10,000, FX 25,500, VAT 10%, qty 500)
+      const coffeeEval = portal.evaluateHsFtaCalculator({
+        hsCode: "0901.21.10",
+        regime: "EVFTA",
+        cifValue: "10000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "500",
+        asOf: "2026-12-24",
+      });
+      assert.equal(coffeeEval.valid, true);
+      assert.equal(coffeeEval.hsCode, "09012110");
+      assert.equal(coffeeEval.cifVnd, 255000000);
+      assert.equal(coffeeEval.importDutyVnd, 0);
+      assert.equal(coffeeEval.sctVnd, 0);
+      assert.equal(coffeeEval.vatVnd, 25500000);
+      assert.equal(coffeeEval.totalTaxVnd, 25500000);
+      assert.equal(coffeeEval.landedCostVnd, 280500000);
+      assert.equal(coffeeEval.perUnitLandedCostVnd, 561000);
+      assert.equal(coffeeEval.mfnImportDutyVnd, 38250000);
+      assert.equal(coffeeEval.mfnTotalTaxVnd, 67575000);
+      assert.equal(coffeeEval.savingsVsMfnVnd, 42075000);
+      assert.equal(coffeeEval.coForm, "EUR.1 / REX");
+      assert.equal(coffeeEval.comparisonRows.length, 21);
+
+      // Verify SCT & VAT cascading math: Passenger Car 8703.23.51 (ATIGA 0% vs MFN 64%, SCT 40%, VAT 10%, USD 30,000, FX 25,500)
+      const carAtiga = portal.evaluateHsFtaCalculator({
+        hsCode: "8703.23.51",
+        regime: "ATIGA",
+        cifValue: "30000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "1",
+        asOf: "2026-12-24",
+      });
+      assert.equal(carAtiga.valid, true);
+      assert.equal(carAtiga.cifVnd, 765000000);
+      assert.equal(carAtiga.importDutyVnd, 0);
+      assert.equal(carAtiga.sctVnd, 306000000);
+      assert.equal(carAtiga.vatVnd, 107100000);
+      assert.equal(carAtiga.totalTaxVnd, 413100000);
+      assert.equal(carAtiga.landedCostVnd, 1178100000);
+      assert.equal(carAtiga.mfnImportDutyVnd, 489600000);
+      assert.equal(carAtiga.mfnTotalTaxVnd, 1167084000);
+      assert.equal(carAtiga.savingsVsMfnVnd, 753984000);
+      assert.equal(carAtiga.coForm, "Form D / e-Form D");
+      assert.equal(carAtiga.bestFtaRegime, "ATIGA");
+
+      // Verify MFN baseline on car directly matches compounded SCT & VAT
+      const carMfn = portal.evaluateHsFtaCalculator({
+        hsCode: "8703.23.51",
+        regime: "MFN",
+        cifValue: "30000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "1",
+        asOf: "2026-12-24",
+      });
+      assert.equal(carMfn.importDutyVnd, 489600000);
+      assert.equal(carMfn.sctVnd, 501840000);
+      assert.equal(carMfn.vatVnd, 175644000);
+      assert.equal(carMfn.totalTaxVnd, 1167084000);
+      assert.equal(carMfn.savingsVsMfnVnd, 0);
+
+      // Verify VND mode omits exchange_rate_vnd and works cleanly
+      const vndEval = portal.evaluateHsFtaCalculator({
+        hsCode: "6109.10.00",
+        regime: "CPTPP",
+        cifValue: "200000000",
+        currency: "VND",
+        exchangeRateVnd: "",
+        quantity: "1000",
+        asOf: "2026-12-24",
+      });
+      assert.equal(vndEval.valid, true);
+      assert.equal(vndEval.cifVnd, 200000000);
+      assert.equal(vndEval.exchangeRateVnd, null);
+      assert.equal(vndEval.coForm, "Self-certification / CPTPP");
+      const vndSnippets = portal.buildHsFtaCalculatorSnippets(vndEval, { env: "prod" });
+      assert.equal(vndSnippets.snippets.curl.includes("exchange_rate_vnd"), false);
+      assert.equal(vndSnippets.snippets.cli.includes("--exchange-rate"), false);
+      assert.equal(vndSnippets.snippets.curl.includes("quantity"), false, "OpenAPI payload must not include extra key quantity");
+
+      // DOM interaction: preset switch to Passenger Car 8703.23.51 + comparison table filter & apply
+      const breakdownOut = document.getElementById("hs-fta-calc-breakdown-output");
+      const comparisonOut = document.getElementById("hs-fta-calc-comparison-output");
+      const snippetsOut = document.getElementById("hs-fta-calc-snippets-output");
+
+      document.querySelector('.hs-fta-calc-preset-btn[data-hs-calc-preset="87032351"]').click();
+      assert.equal(document.getElementById("hs-fta-calc-code-input").value, "8703.23.51");
+      assert.equal(document.getElementById("hs-fta-calc-sct-rate-input").value, "40");
+      assert.ok(breakdownOut.textContent.includes("Form D / e-Form D"));
+      assert.ok(breakdownOut.textContent.includes("753,984,000 VND"));
+
+      // Filter table: import (18 rows) -> fta (16 rows) -> all (21 rows)
+      assert.equal(comparisonOut.querySelectorAll("tr[data-hs-row-regime]").length, 18);
+      document.querySelector('.hs-fta-calc-filter-btn[data-hs-table-filter="fta"]').click();
+      assert.equal(comparisonOut.querySelectorAll("tr[data-hs-row-regime]").length, 16);
+      document.querySelector('.hs-fta-calc-filter-btn[data-hs-table-filter="all"]').click();
+      assert.equal(comparisonOut.querySelectorAll("tr[data-hs-row-regime]").length, 21);
+
+      // Verify C/O badges appear in comparison table (EUR.1, Form D, Form E, Form RCEP, CPTPP)
+      for (const coBadge of ["EUR.1 / REX", "Form D / e-Form D", "Form E", "Form RCEP", "Self-certification / CPTPP"]) {
+        assert.ok(comparisonOut.textContent.includes(coBadge), `Comparison table missing C/O badge ${coBadge}`);
+      }
+
+      // Click Apply on VN_EAEU row in table and verify Go snippet emits exact HSTariffRegimeVNEAEU constant
+      const applyVnEaeuBtn = comparisonOut.querySelector('button[data-hs-apply-regime="VN_EAEU"]');
+      assert.ok(applyVnEaeuBtn, "Missing Apply button for VN_EAEU");
+      applyVnEaeuBtn.click();
+      assert.equal(regimeSelect.value, "VN_EAEU");
+      assert.ok(breakdownOut.textContent.includes("Form EAV"));
+
+      // Verify all 5 snippet tabs (curl, cli, typescript, python, go) + Beta toggle
+      for (const [tabKey, expectedSub] of [
+        ["curl", "https://api.dos.ai/v1/law/hs-codes/calculate"],
+        ["cli", "dos-law-check hs calc '87032351'"],
+        ["typescript", "client.calculateHsTariff("],
+        ["python", "client.calculate_hs_tariff("],
+        ["go", "doslaw.HSTariffRegimeVNEAEU"],
+      ]) {
+        document.getElementById(`hs-fta-calc-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`hs-fta-calc-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(
+          snippetsOut.textContent.includes(expectedSub),
+          `Tab ${tabKey} missing expected substring: ${expectedSub}`
+        );
+        assert.equal(
+          /dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent),
+          false,
+          `Tab ${tabKey} must never leak a real dos_sk_ secret`
+        );
+      }
+
+      // Beta environment switch
+      const envSelect = document.getElementById("hs-fta-calc-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("hs-fta-calc-tab-curl").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/hs-codes/calculate"));
+      assert.ok(snippetsOut.textContent.includes("$DOS_API_KEY"));
+
+      // Custom HS code entry works
+      const codeInput = document.getElementById("hs-fta-calc-code-input");
+      codeInput.value = "3926.90.99";
+      codeInput.dispatchEvent({ type: "input", target: codeInput });
+      assert.equal(codeInput.getAttribute("aria-invalid"), "false");
+      assert.ok(snippetsOut.textContent.includes('"hs_code":"39269099"'));
+
+      // Adversarial XSS / shell-injection inputs fail closed without emitting commands
+      const cifInput = document.getElementById("hs-fta-calc-cif-input");
+      cifInput.value = "100'; rm -rf /; <img src=x onerror=alert(1)>";
+      cifInput.dispatchEvent({ type: "input", target: cifInput });
+      assert.equal(cifInput.getAttribute("aria-invalid"), "true");
+      assert.ok(breakdownOut.textContent.includes("INVALID_CIF"));
+      assert.equal(snippetsOut.textContent.includes("curl"), false);
+      assert.ok(
+        document.getElementById("hs-fta-calc-status-announcer").textContent.includes("INVALID_CIF")
+      );
+
+      // Restore valid preset & verify mandatory EN/VI non-legal / non-tax / non-customs-broker advice disclaimers
+      document.querySelector('.hs-fta-calc-preset-btn[data-hs-calc-preset="09012110"]').click();
+      // Tied Best-FTA tip must NOT suggest another 0% FTA when EVFTA already achieves maximum savings
+      assert.equal(breakdownOut.textContent.includes("VN_EAEU"), false);
+
+      // Regression checks: domestic regimes (EXPORT/VAT/SCT) show non-contradictory table rows & respect manual overrides;
+      // overriding positive-SCT preset (8703.23.51) to 0% still emits explicit sct_rate_pct: 0 across all snippets
+      const domesticEval = portal.evaluateHsFtaCalculator({
+        hsCode: "8703.23.51",
+        regime: "VAT",
+        cifValue: "30000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "1",
+        asOf: "2026-12-24",
+        importRatePct: "15",
+        sctRatePct: "0",
+        vatRatePct: "10",
+      });
+      assert.equal(domesticEval.valid, true);
+      assert.equal(domesticEval.importRatePct, 15);
+      assert.equal(domesticEval.importDutyVnd, Math.round((765000000 * 15) / 100));
+      const vatRow = domesticEval.comparisonRows.find((r) => r.regime === "VAT");
+      assert.equal(vatRow.ratePct, 10);
+      assert.equal(vatRow.importDutyVnd, null);
+      assert.equal(vatRow.totalTaxVnd, null);
+      const zeroSctSnippets = portal.buildHsFtaCalculatorSnippets(domesticEval, { env: "prod" });
+      assert.ok(zeroSctSnippets.snippets.curl.includes('"sct_rate_pct":0'));
+      assert.ok(zeroSctSnippets.snippets.cli.includes("--sct '0'"));
+      assert.ok(zeroSctSnippets.snippets.typescript.includes("sct_rate_pct: 0"));
+      assert.ok(zeroSctSnippets.snippets.python.includes("sct_rate_pct=0"));
+      assert.ok(zeroSctSnippets.snippets.go.includes("SCTRatePct: &sctRate"));
+
+      const disclaimerEl = document.getElementById("hs-fta-calc-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn khai báo hải quan"));
+      assert.ok(disclaimerEl.textContent.includes("customs.gov.vn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not customs brokerage advice"));
+      assert.ok(disclaimerEl.textContent.includes("customs.gov.vn"));
+      assert.ok(breakdownOut.textContent.includes("Deterministic Customs Duty & Landed Cost"));
+      assert.ok(breakdownOut.textContent.includes("(500 kg)"));
+      assert.ok(comparisonOut.textContent.includes("Savings vs MFN"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });

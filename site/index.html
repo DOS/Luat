@@ -1446,6 +1446,283 @@
               </div>
             </article>
 
+            <article id="hs-fta-calculator" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="hsCalcPgTitle">Sân chơi Tính Thuế Hải quan &amp; 21 Biểu thuế FTA Việt Nam (HS/FTA Playground)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="hsCalcPgDesc">
+                So sánh tức thì thuế suất MFN và 21 chế độ thuế XNK / FTA chuẩn theo <code>docs/openapi-v1.yaml</code> (MFN, NORMAL, EXPORT, VAT, SCT và 16 FTA như EVFTA, CPTPP, RCEP, ATIGA, ACFTA, UKVFTA…), tính thuế Nhập khẩu, Thuế Tiêu thụ đặc biệt (TTĐB lũy tiến trên CIF + Thuế NK), Thuế GTGT (lũy tiến trên CIF + Thuế NK + TTĐB), tổng chi phí nhập khẩu, mức tiết kiệm so với MFN, mẫu C/O bắt buộc và tạo lệnh gọi thật tới <code>POST https://api.dos.ai/v1/law/hs-codes/calculate</code>.
+              </p>
+
+              <div id="hs-fta-calc-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="hsCalcPgDisclaimerTitle">Miễn trừ trách nhiệm pháp lý, thuế &amp; hải quan:</strong>
+                <span data-i18n="hsCalcPgDisclaimerBody">
+                  Lưu ý: Các thuế suất minh họa offline dưới đây chỉ mang tính tham khảo kỹ thuật — không phải tư vấn pháp lý, không phải tư vấn thuế, không phải tư vấn khai báo hải quan và không thay thế tư vấn chuyên môn. Luôn xác minh biểu thuế hiệu lực trực tiếp qua api.dos.ai (POST /v1/law/hs-codes/calculate) và Biểu thuế xuất nhập khẩu chính thức của Tổng cục Hải quan Việt Nam (customs.gov.vn) trước khi khai báo hải quan.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="hsCalcPgPresetsLabel">5 mặt hàng XNK Việt Nam mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn mặt hàng HS mẫu" data-i18n-aria="hsCalcPgPresetsAria">
+                  <button type="button" class="pill-btn hs-fta-calc-preset-btn" data-hs-calc-preset="09012110" aria-pressed="true" data-i18n="hsCalcPgPresetCoffee">0901.21.10 · Cà phê rang (MFN 15%)</button>
+                  <button type="button" class="pill-btn hs-fta-calc-preset-btn" data-hs-calc-preset="61091000" aria-pressed="false" data-i18n="hsCalcPgPresetTshirt">6109.10.00 · Áo phông cotton (MFN 20%)</button>
+                  <button type="button" class="pill-btn hs-fta-calc-preset-btn" data-hs-calc-preset="87032351" aria-pressed="false" data-i18n="hsCalcPgPresetCar">8703.23.51 · Ô tô 1.5–2.0L (MFN 64% · TTĐB 40%)</button>
+                  <button type="button" class="pill-btn hs-fta-calc-preset-btn" data-hs-calc-preset="85171300" aria-pressed="false" data-i18n="hsCalcPgPresetPhone">8517.13.00 · Điện thoại thông minh (ITA 0%)</button>
+                  <button type="button" class="pill-btn hs-fta-calc-preset-btn" data-hs-calc-preset="84713020" aria-pressed="false" data-i18n="hsCalcPgPresetLaptop">8471.30.20 · Máy tính xách tay (ITA 0%)</button>
+                </div>
+              </div>
+
+              <div class="composer-grid hs-calc-controls-grid">
+                <div class="playground-field">
+                  <label for="hs-fta-calc-code-input" data-i18n="hsCalcPgCodeLabel">Mã HS (2/4/6/8 chữ số, hỗ trợ dấu chấm)</label>
+                  <div class="input-action-row">
+                    <input
+                      id="hs-fta-calc-code-input"
+                      class="search-input mono-input"
+                      type="text"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      value="0901.21.10"
+                      placeholder="0901.21.10"
+                      data-i18n-placeholder="hsCalcPgCodePlaceholder"
+                    />
+                    <button type="button" id="hs-fta-calc-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                  </div>
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-regime-select" data-i18n="hsCalcPgRegimeLabel">Chế độ thuế / FTA (21 biểu thuế chuẩn)</label>
+                  <select id="hs-fta-calc-regime-select" class="search-input mono-input"></select>
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-cif-input" data-i18n="hsCalcPgCifLabel">Tổng trị giá CIF lô hàng</label>
+                  <input
+                    id="hs-fta-calc-cif-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="10000"
+                    placeholder="10000"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-currency-select" data-i18n="hsCalcPgCurrencyLabel">Tiền tệ (currency)</label>
+                  <select id="hs-fta-calc-currency-select" class="search-input mono-input">
+                    <option value="USD">USD</option>
+                    <option value="VND">VND</option>
+                  </select>
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-fx-input" data-i18n="hsCalcPgFxLabel">Tỷ giá quy đổi VND/USD (khi USD)</label>
+                  <input
+                    id="hs-fta-calc-fx-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="25500"
+                    placeholder="25500"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-qty-input" data-i18n="hsCalcPgQtyLabel">Số lượng (tính giá vốn / đơn vị)</label>
+                  <input
+                    id="hs-fta-calc-qty-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="numeric"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="500"
+                    placeholder="1"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-as-of-input" data-i18n="hsCalcPgAsOfLabel">Ngày tính thuế (as_of, YYYY-MM-DD)</label>
+                  <input
+                    id="hs-fta-calc-as-of-input"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="2026-12-24"
+                    placeholder="2026-12-24"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-env-select" data-i18n="hsCalcPgEnvLabel">Môi trường Gateway cho đoạn mã</label>
+                  <select id="hs-fta-calc-env-select" class="search-input mono-input">
+                    <option value="prod" data-i18n="hsCalcPgEnvProd">Production (api.dos.ai)</option>
+                    <option value="beta" data-i18n="hsCalcPgEnvBeta">Beta (beta-api.dos.ai)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="composer-grid hs-calc-rates-grid">
+                <div class="playground-field">
+                  <label for="hs-fta-calc-import-rate-input" data-i18n="hsCalcPgImportRateLabel">Thuế NK chế độ đang chọn (%)</label>
+                  <input
+                    id="hs-fta-calc-import-rate-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="0"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-sct-rate-input" data-i18n="hsCalcPgSctRateLabel">Thuế TTĐB — SCT (%)</label>
+                  <input
+                    id="hs-fta-calc-sct-rate-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="0"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="hs-fta-calc-vat-rate-input" data-i18n="hsCalcPgVatRateLabel">Thuế GTGT — VAT (%)</label>
+                  <input
+                    id="hs-fta-calc-vat-rate-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="decimal"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="10"
+                  />
+                </div>
+                <div class="playground-field hs-calc-reset-wrap">
+                  <span class="preset-label" data-i18n="hsCalcPgRateActionsLabel">Thuế suất minh họa</span>
+                  <button type="button" id="hs-fta-calc-reset-rates-btn" class="btn" data-i18n="hsCalcPgResetRatesBtn">Khôi phục mức mẫu</button>
+                </div>
+              </div>
+
+              <p id="hs-fta-calc-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="hsCalcPgBreakdownHeading">1. Chi tiết Thuế nhập khẩu, TTĐB, GTGT, Tiết kiệm so với MFN &amp; Mẫu C/O</h4>
+                  <div id="hs-fta-calc-breakdown-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="hsCalcPgSnippetsHeading">2. Lệnh gọi API thật (POST /v1/law/hs-codes/calculate), CLI &amp; SDK</h4>
+                  <div
+                    id="hs-fta-calc-snippet-tabs"
+                    class="tabs-bar hs-calc-tabs-bar"
+                    role="tablist"
+                    aria-label="Chọn định dạng mã gọi API tính thuế HS/FTA"
+                    data-i18n-aria="hsCalcPgSnippetTabsAria"
+                  >
+                    <button
+                      type="button"
+                      id="hs-fta-calc-tab-curl"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="true"
+                      aria-controls="hs-fta-calc-snippets-output"
+                      tabindex="0"
+                      data-tab-key="curl"
+                      data-i18n="hsCalcPgTabCurl"
+                    >
+                      curl
+                    </button>
+                    <button
+                      type="button"
+                      id="hs-fta-calc-tab-cli"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="hs-fta-calc-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="cli"
+                      data-i18n="hsCalcPgTabCli"
+                    >
+                      CLI (dos-law-check)
+                    </button>
+                    <button
+                      type="button"
+                      id="hs-fta-calc-tab-typescript"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="hs-fta-calc-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="typescript"
+                      data-i18n="hsCalcPgTabTs"
+                    >
+                      TypeScript
+                    </button>
+                    <button
+                      type="button"
+                      id="hs-fta-calc-tab-python"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="hs-fta-calc-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="python"
+                      data-i18n="hsCalcPgTabPy"
+                    >
+                      Python
+                    </button>
+                    <button
+                      type="button"
+                      id="hs-fta-calc-tab-go"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="hs-fta-calc-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="go"
+                      data-i18n="hsCalcPgTabGo"
+                    >
+                      Go
+                    </button>
+                  </div>
+                  <div
+                    id="hs-fta-calc-snippets-output"
+                    class="playground-output"
+                    role="tabpanel"
+                    aria-labelledby="hs-fta-calc-tab-curl"
+                    tabindex="0"
+                  ></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel hs-calc-comparison-panel">
+                <div class="hs-calc-comparison-head">
+                  <h4 data-i18n="hsCalcPgComparisonHeading">3. Bảng So sánh Tương tác 21 Chế độ Thuế (MFN vs 16 FTA &amp; Biểu thuế chuẩn)</h4>
+                  <div
+                    id="hs-fta-calc-table-filter-group"
+                    class="filter-pills"
+                    role="group"
+                    aria-label="Lọc chế độ thuế trong bảng so sánh"
+                    data-i18n-aria="hsCalcPgTableFilterAria"
+                  >
+                    <button type="button" class="pill-btn hs-fta-calc-filter-btn" data-hs-table-filter="import" aria-pressed="true" data-i18n="hsCalcPgFilterImport">Biểu thuế NK (MFN + NORMAL + 16 FTA)</button>
+                    <button type="button" class="pill-btn hs-fta-calc-filter-btn" data-hs-table-filter="fta" aria-pressed="false" data-i18n="hsCalcPgFilterFta">Chỉ 16 FTA ưu đãi</button>
+                    <button type="button" class="pill-btn hs-fta-calc-filter-btn" data-hs-table-filter="all" aria-pressed="false" data-i18n="hsCalcPgFilterAll">Tất cả 21 chế độ chuẩn</button>
+                  </div>
+                </div>
+                <div id="hs-fta-calc-comparison-output" class="playground-output"></div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

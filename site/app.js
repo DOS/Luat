@@ -829,6 +829,106 @@
       snippetTabAria: "Chọn ngôn ngữ đoạn mã",
       subscribeSecurityNote:
         "Bảo mật: tenant_org_id gắn chặt phía server (tuyệt đối không truyền trong payload). webhook_url bắt buộc HTTPS công khai và chặn SSRF.",
+      hsCalcPgTitle: "Sân chơi Tính Thuế Hải quan & 21 Biểu thuế FTA Việt Nam (HS/FTA Playground)",
+      hsCalcPgDesc:
+        "So sánh tức thì thuế suất MFN và 21 chế độ thuế XNK / FTA chuẩn theo docs/openapi-v1.yaml (MFN, NORMAL, EXPORT, VAT, SCT và 16 FTA như EVFTA, CPTPP, RCEP, ATIGA, ACFTA, UKVFTA…), tính thuế Nhập khẩu, Thuế Tiêu thụ đặc biệt (TTĐB lũy tiến trên CIF + Thuế NK), Thuế GTGT (lũy tiến trên CIF + Thuế NK + TTĐB), tổng chi phí nhập khẩu, mức tiết kiệm so với MFN, mẫu C/O bắt buộc và tạo lệnh gọi thật tới POST https://api.dos.ai/v1/law/hs-codes/calculate.",
+      hsCalcPgDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý, thuế & hải quan:",
+      hsCalcPgDisclaimerBody:
+        "Lưu ý: Các thuế suất minh họa offline dưới đây chỉ mang tính tham khảo kỹ thuật — không phải tư vấn pháp lý, không phải tư vấn thuế, không phải tư vấn khai báo hải quan và không thay thế tư vấn chuyên môn. Luôn xác minh biểu thuế hiệu lực trực tiếp qua api.dos.ai (POST /v1/law/hs-codes/calculate) và Biểu thuế xuất nhập khẩu chính thức của Tổng cục Hải quan Việt Nam (customs.gov.vn) trước khi khai báo hải quan.",
+      hsCalcPgPresetsLabel: "5 mặt hàng XNK Việt Nam mẫu:",
+      hsCalcPgPresetsAria: "Chọn mặt hàng HS mẫu",
+      hsCalcPgPresetCoffee: "0901.21.10 · Cà phê rang (MFN 15%)",
+      hsCalcPgPresetTshirt: "6109.10.00 · Áo phông cotton (MFN 20%)",
+      hsCalcPgPresetCar: "8703.23.51 · Ô tô 1.5–2.0L (MFN 64% · TTĐB 40%)",
+      hsCalcPgPresetPhone: "8517.13.00 · Điện thoại thông minh (ITA 0%)",
+      hsCalcPgPresetLaptop: "8471.30.20 · Máy tính xách tay (ITA 0%)",
+      hsCalcPgCodeLabel: "Mã HS (2/4/6/8 chữ số, hỗ trợ dấu chấm)",
+      hsCalcPgCodePlaceholder: "0901.21.10",
+      hsCalcPgRegimeLabel: "Chế độ thuế / FTA (21 biểu thuế chuẩn)",
+      hsCalcPgCifLabel: "Tổng trị giá CIF lô hàng",
+      hsCalcPgCurrencyLabel: "Tiền tệ (currency)",
+      hsCalcPgFxLabel: "Tỷ giá quy đổi VND/USD (khi USD)",
+      hsCalcPgQtyLabel: "Số lượng (tính giá vốn / đơn vị)",
+      hsCalcPgAsOfLabel: "Ngày tính thuế (as_of, YYYY-MM-DD)",
+      hsCalcPgEnvLabel: "Môi trường Gateway cho đoạn mã",
+      hsCalcPgEnvProd: "Production (api.dos.ai)",
+      hsCalcPgEnvBeta: "Beta (beta-api.dos.ai)",
+      hsCalcPgImportRateLabel: "Thuế NK chế độ đang chọn (%)",
+      hsCalcPgSctRateLabel: "Thuế TTĐB — SCT (%)",
+      hsCalcPgVatRateLabel: "Thuế GTGT — VAT (%)",
+      hsCalcPgRateActionsLabel: "Thuế suất minh họa",
+      hsCalcPgResetRatesBtn: "Khôi phục mức mẫu",
+      hsCalcPgBreakdownHeading: "1. Chi tiết Thuế nhập khẩu, TTĐB, GTGT, Tiết kiệm so với MFN & Mẫu C/O",
+      hsCalcPgSnippetsHeading: "2. Lệnh gọi API thật (POST /v1/law/hs-codes/calculate), CLI & SDK",
+      hsCalcPgSnippetTabsAria: "Chọn định dạng mã gọi API tính thuế HS/FTA",
+      hsCalcPgTabCurl: "curl",
+      hsCalcPgTabCli: "CLI (dos-law-check)",
+      hsCalcPgTabTs: "TypeScript",
+      hsCalcPgTabPy: "Python",
+      hsCalcPgTabGo: "Go",
+      hsCalcPgComparisonHeading: "3. Bảng So sánh Tương tác 21 Chế độ Thuế (MFN vs 16 FTA & Biểu thuế chuẩn)",
+      hsCalcPgTableFilterAria: "Lọc chế độ thuế trong bảng so sánh",
+      hsCalcPgFilterImport: "Biểu thuế NK (MFN + NORMAL + 16 FTA)",
+      hsCalcPgFilterFta: "Chỉ 16 FTA ưu đãi",
+      hsCalcPgFilterAll: "Tất cả 21 chế độ chuẩn",
+      hsCalcPgValidTitle: "Đã tính thuế XNK tất định (VND)",
+      hsCalcPgInvalidTitle: "Tham số tính thuế HS/FTA chưa hợp lệ",
+      hsCalcPgPresetMatched: (desc) => `Mặt hàng mẫu offline: ${desc}`,
+      hsCalcPgCustomCodeNote:
+        "Mã HS tùy chỉnh (ngoài 5 mặt hàng mẫu): đang tính theo mức thuế NK / TTĐB / GTGT bạn nhập. Gọi POST /v1/law/hs-codes/calculate để lấy biểu thuế Nghị định chính thức.",
+      hsCalcPgCoLabel: "Mẫu C/O bắt buộc",
+      hsCalcPgPartnerLabel: "Khu vực / Hiệp định",
+      hsCalcPgSourceDecreeLabel: "Văn bản căn cứ (ELI/AKN)",
+      hsCalcPgBestFtaTag: "FTA tốt nhất",
+      hsCalcPgSelectedTag: "Đang chọn",
+      hsCalcPgDomesticTag: "Biểu thuế chuẩn",
+      hsCalcPgSavingsWin: (amount, pct) =>
+        `Tiết kiệm ${amount} (${pct}% tổng thuế MFN) so với MFN — đã tính cả hiệu ứng giảm lũy tiến TTĐB & GTGT.`,
+      hsCalcPgSavingsSame: "Tổng thuế bằng MFN (tiết kiệm 0 VND).",
+      hsCalcPgSavingsHigher: (amount) =>
+        `Cao hơn MFN ${amount} — kiểm tra lại chứng từ C/O hoặc áp dụng MFN nếu đủ điều kiện.`,
+      hsCalcPgSavingsNoCoTip:
+        "Mẹo hải quan: Thuế MFN đã là 0% (ví dụ nhóm CNTT ITA-1) nên không cần tốn chi phí xin C/O ưu đãi FTA trừ khi yêu cầu riêng của hợp đồng.",
+      hsCalcPgSavingsBestTip: (regime, coForm, amount) =>
+        `FTA ưu đãi nhất cho mã HS này: ${regime} (${coForm}) — tiết kiệm tới ${amount} so với MFN.`,
+      hsCalcPgFormulaHeading: "Công thức lũy tiến theo Luật Thuế XNK, TTĐB & GTGT Việt Nam",
+      hsCalcPgRowCif: "Trị giá tính thuế CIF (VND)",
+      hsCalcPgRowImportDuty: "Thuế Nhập khẩu",
+      hsCalcPgRowSct: "Thuế Tiêu thụ đặc biệt (TTĐB / SCT)",
+      hsCalcPgRowVat: "Thuế Giá trị gia tăng (GTGT / VAT)",
+      hsCalcPgRowTotalTax: "Tổng thuế phải nộp (NK + TTĐB + GTGT)",
+      hsCalcPgRowLandedCost: "Tổng giá vốn nhập khẩu (CIF + Tổng thuế)",
+      hsCalcPgRowPerUnit: (qty, unit) => `Giá vốn ước tính / 1 ${unit} (${qty.toLocaleString("en-US")} ${unit})`,
+      hsCalcPgRowMfnTotal: "Tổng thuế chuẩn MFN (để đối chiếu)",
+      hsCalcPgTableCaption: (formatted, count) =>
+        `So sánh thuế suất minh họa cho Mã HS ${formatted} (${count} chế độ đang hiển thị)`,
+      hsCalcPgColRegime: "Chế độ thuế",
+      hsCalcPgColPartner: "Đối tác / Phạm vi",
+      hsCalcPgColRate: "Thuế NK (%)",
+      hsCalcPgColCoForm: "Mẫu C/O",
+      hsCalcPgColImportDuty: "Thuế NK (VND)",
+      hsCalcPgColTotalTax: "Tổng thuế (VND)",
+      hsCalcPgColSavings: "Tiết kiệm vs MFN",
+      hsCalcPgColAction: "Chọn",
+      hsCalcPgApplyBtn: "Áp dụng",
+      hsCalcPgActiveBtn: "Đang chọn",
+      hsCalcPgNonImportNote: "Biểu thuế nội địa / xuất khẩu (không thay thế thuế suất nhập khẩu MFN).",
+      hsCalcPgSnippetNoteProd:
+        "Đích Production: https://api.dos.ai/v1/law/hs-codes/calculate · Tất cả tham số đã escape an toàn chuẩn POSIX và dùng $DOS_API_KEY.",
+      hsCalcPgSnippetNoteBeta:
+        "Đích Beta: https://beta-api.dos.ai/v1/law/hs-codes/calculate · Tất cả tham số đã escape an toàn chuẩn POSIX và dùng $DOS_API_KEY.",
+      hsCalcPgErrFixFirst: "Sửa tham số không hợp lệ ở bên trái để sinh bảng so sánh và lệnh gọi API an toàn.",
+      hsCalcPgErrHs: "Mã HS phải gồm đúng 2, 4, 6 hoặc 8 chữ số (chấp nhận dấu chấm hoặc khoảng trắng phân tách).",
+      hsCalcPgErrRegime: "Chế độ thuế phải thuộc 21 mã HsTariffRegime chuẩn trong OpenAPI v1.",
+      hsCalcPgErrCif: "Trị giá CIF phải là số dương hợp lệ (> 0 và ≤ 10^15).",
+      hsCalcPgErrCurrency: "Tiền tệ phải là USD hoặc VND.",
+      hsCalcPgErrFx: "Tỷ giá VND/USD phải là số dương hợp lệ (> 0 và ≤ 10^9) khi chọn USD.",
+      hsCalcPgErrQty: "Số lượng phải là số nguyên dương từ 1 đến 1.000.000.",
+      hsCalcPgErrAsOf: "Ngày tính thuế as_of phải đúng định dạng lịch ISO YYYY-MM-DD.",
+      hsCalcPgErrRate: "Thuế suất không hợp lệ (Thuế NK 0–150%, TTĐB 0–500%, GTGT 0–100%).",
+      hsCalcPgAnnounceResult: (formatted, regime, totalTax, landed) =>
+        `Đã tính thuế cho Mã HS ${formatted} theo chế độ ${regime}: tổng thuế ${totalTax}, tổng chi phí nhập khẩu ${landed}.`,
+      hsCalcPgAnnounceError: (codes) => `Tham số tính thuế HS/FTA không hợp lệ: ${codes}.`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -1631,6 +1731,109 @@
       snippetTabAria: "Select code snippet language",
       subscribeSecurityNote:
         "Security invariant: tenant_org_id is strictly server-bound (never caller-supplied). webhook_url enforces public HTTPS-only delivery and SSRF protection.",
+      hsCalcPgTitle: "Interactive Vietnam HS/FTA Customs Duty & Tax Playground (21 Tariff Regimes)",
+      hsCalcPgDesc:
+        "Compare MFN against all 21 canonical OpenAPI v1 tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTAs including EVFTA, CPTPP, RCEP, ATIGA, ACFTA, UKVFTA…) 100% client-side: compute deterministic Import Duty, Special Consumption Tax (SCT compounding on CIF + Import Duty), VAT (compounding on CIF + Import Duty + SCT), Total Landed Cost, Savings vs MFN, required C/O forms, and copy POSIX-escaped POST https://api.dos.ai/v1/law/hs-codes/calculate snippets.",
+      hsCalcPgDisclaimerTitle: "Legal, Tax & Customs Brokerage Disclaimer:",
+      hsCalcPgDisclaimerBody:
+        "Notice: Illustrative offline tariff rates shown below are for technical reference only — not legal advice, not tax advice, not customs brokerage advice, and not a substitute for professional advice. Always verify live point-in-time statutory schedules via api.dos.ai (POST /v1/law/hs-codes/calculate) and official General Department of Vietnam Customs schedules (customs.gov.vn) before customs filing.",
+      hsCalcPgPresetsLabel: "5 Vietnam trade HS presets:",
+      hsCalcPgPresetsAria: "Select sample Vietnam trade HS code",
+      hsCalcPgPresetCoffee: "0901.21.10 · Roasted Coffee (MFN 15%)",
+      hsCalcPgPresetTshirt: "6109.10.00 · Cotton T-Shirts (MFN 20%)",
+      hsCalcPgPresetCar: "8703.23.51 · Passenger Car 1.5–2.0L (MFN 64% · SCT 40%)",
+      hsCalcPgPresetPhone: "8517.13.00 · Smartphones (ITA 0%)",
+      hsCalcPgPresetLaptop: "8471.30.20 · Laptops (ITA 0%)",
+      hsCalcPgCodeLabel: "HS Code (2/4/6/8 digits, dots allowed)",
+      hsCalcPgCodePlaceholder: "0901.21.10",
+      hsCalcPgRegimeLabel: "Tariff / FTA Regime (21 canonical schedules)",
+      hsCalcPgCifLabel: "Total Shipment CIF Value",
+      hsCalcPgCurrencyLabel: "Currency",
+      hsCalcPgFxLabel: "FX Rate VND/USD (required for USD)",
+      hsCalcPgQtyLabel: "Quantity (for per-unit landed cost)",
+      hsCalcPgAsOfLabel: "Effective Date (as_of, YYYY-MM-DD)",
+      hsCalcPgEnvLabel: "Target Gateway for Code Snippets",
+      hsCalcPgEnvProd: "Production (api.dos.ai)",
+      hsCalcPgEnvBeta: "Beta (beta-api.dos.ai)",
+      hsCalcPgImportRateLabel: "Selected Regime Import Duty (%)",
+      hsCalcPgSctRateLabel: "Special Consumption Tax — SCT (%)",
+      hsCalcPgVatRateLabel: "Value-Added Tax — VAT (%)",
+      hsCalcPgRateActionsLabel: "Illustrative rates",
+      hsCalcPgResetRatesBtn: "Reset Preset Rates",
+      hsCalcPgBreakdownHeading: "1. Import Duty, SCT, VAT, Savings vs MFN & Required C/O Breakdown",
+      hsCalcPgSnippetsHeading: "2. Copyable API (POST /v1/law/hs-codes/calculate), CLI & SDK Snippets",
+      hsCalcPgSnippetTabsAria: "Select HS/FTA calculation code snippet format",
+      hsCalcPgTabCurl: "curl",
+      hsCalcPgTabCli: "CLI (dos-law-check)",
+      hsCalcPgTabTs: "TypeScript",
+      hsCalcPgTabPy: "Python",
+      hsCalcPgTabGo: "Go",
+      hsCalcPgComparisonHeading: "3. Interactive 21-Regime Comparison Table (MFN vs 16 FTAs & Statutory Schedules)",
+      hsCalcPgTableFilterAria: "Filter tariff regimes in comparison table",
+      hsCalcPgFilterImport: "Import Schedules (MFN + NORMAL + 16 FTAs)",
+      hsCalcPgFilterFta: "16 Preferential FTAs Only",
+      hsCalcPgFilterAll: "All 21 Canonical Regimes",
+      hsCalcPgValidTitle: "Deterministic Customs Duty & Landed Cost (VND)",
+      hsCalcPgInvalidTitle: "Invalid HS/FTA Calculation Parameters",
+      hsCalcPgPresetMatched: (desc) => `Offline trade preset: ${desc}`,
+      hsCalcPgCustomCodeNote:
+        "Custom HS code (outside the 5 offline presets): calculating with your entered Import Duty / SCT / VAT rates. Call POST /v1/law/hs-codes/calculate for authoritative Decree schedules.",
+      hsCalcPgCoLabel: "Required C/O Form",
+      hsCalcPgPartnerLabel: "Partner Bloc / Scope",
+      hsCalcPgSourceDecreeLabel: "Statutory Decree (ELI/AKN)",
+      hsCalcPgBestFtaTag: "Best FTA",
+      hsCalcPgSelectedTag: "Selected",
+      hsCalcPgDomesticTag: "Statutory Schedule",
+      hsCalcPgSavingsWin: (amount, pct) =>
+        `Saves ${amount} (${pct}% of MFN total tax) vs MFN — including cascading SCT & VAT reductions.`,
+      hsCalcPgSavingsSame: "Total tax equals MFN baseline (0 VND difference).",
+      hsCalcPgSavingsHigher: (amount) =>
+        `${amount} higher than MFN — verify C/O eligibility or apply MFN if the shipment qualifies.`,
+      hsCalcPgSavingsNoCoTip:
+        "Customs tip: MFN is already 0% (e.g., WTO ITA-1 electronics), so FTA C/O overhead is typically unnecessary unless contractually required.",
+      hsCalcPgSavingsBestTip: (regime, coForm, amount) =>
+        `Lowest preferential FTA for this preset: ${regime} (${coForm}) — saves up to ${amount} vs MFN.`,
+      hsCalcPgFormulaHeading: "Compounding Statutory Formula (Vietnam Import Duty → SCT → VAT)",
+      hsCalcPgRowCif: "Customs CIF Value (VND)",
+      hsCalcPgRowImportDuty: "Import Duty",
+      hsCalcPgRowSct: "Special Consumption Tax (SCT)",
+      hsCalcPgRowVat: "Value-Added Tax (VAT)",
+      hsCalcPgRowTotalTax: "Total Taxes (Import Duty + SCT + VAT)",
+      hsCalcPgRowLandedCost: "Total Landed Cost (CIF + Total Taxes)",
+      hsCalcPgRowPerUnit: (qty, unit) => {
+        const unitPlural = qty === 1 || unit === "kg" ? unit : `${unit}s`;
+        return `Estimated Landed Cost / 1 ${unit} (${qty.toLocaleString("en-US")} ${unitPlural})`;
+      },
+      hsCalcPgRowMfnTotal: "MFN Baseline Total Tax (for comparison)",
+      hsCalcPgTableCaption: (formatted, count) =>
+        `Illustrative tariff comparison for HS ${formatted} (${count} regimes shown)`,
+      hsCalcPgColRegime: "Regime",
+      hsCalcPgColPartner: "Partner Bloc / Scope",
+      hsCalcPgColRate: "Import Duty (%)",
+      hsCalcPgColCoForm: "Required C/O Form",
+      hsCalcPgColImportDuty: "Import Duty (VND)",
+      hsCalcPgColTotalTax: "Total Tax (VND)",
+      hsCalcPgColSavings: "Savings vs MFN",
+      hsCalcPgColAction: "Action",
+      hsCalcPgApplyBtn: "Apply",
+      hsCalcPgActiveBtn: "Selected",
+      hsCalcPgNonImportNote: "Domestic / export statutory schedule (does not replace MFN import duty).",
+      hsCalcPgSnippetNoteProd:
+        "Production target: https://api.dos.ai/v1/law/hs-codes/calculate · All parameters are POSIX shell-escaped and reference $DOS_API_KEY.",
+      hsCalcPgSnippetNoteBeta:
+        "Beta target: https://beta-api.dos.ai/v1/law/hs-codes/calculate · All parameters are POSIX shell-escaped and reference $DOS_API_KEY.",
+      hsCalcPgErrFixFirst: "Fix the invalid input fields above to render the comparison table and copyable API snippets.",
+      hsCalcPgErrHs: "HS code must be 2, 4, 6, or 8 digits (optional dot or space grouping).",
+      hsCalcPgErrRegime: "Regime must be one of the 21 canonical OpenAPI v1 HsTariffRegime codes.",
+      hsCalcPgErrCif: "CIF value must be a valid positive number (> 0 and ≤ 10^15).",
+      hsCalcPgErrCurrency: "Currency must be USD or VND.",
+      hsCalcPgErrFx: "VND/USD exchange rate must be a valid positive number (> 0 and ≤ 10^9) for USD.",
+      hsCalcPgErrQty: "Quantity must be a whole integer between 1 and 1,000,000.",
+      hsCalcPgErrAsOf: "Effective date as_of must be a valid ISO calendar date (YYYY-MM-DD).",
+      hsCalcPgErrRate: "Tax rate out of range (Import Duty 0–150%, SCT 0–500%, VAT 0–100%).",
+      hsCalcPgAnnounceResult: (formatted, regime, totalTax, landed) =>
+        `Calculated HS ${formatted} under ${regime}: total tax ${totalTax}, total landed cost ${landed}.`,
+      hsCalcPgAnnounceError: (codes) => `HS/FTA calculation validation failed: ${codes}.`,
     },
   };
 
@@ -1671,6 +1874,11 @@
     whsimPreset: "law.amended",
     whsimMode: "valid",
     whsimSnippetTab: "curl",
+    hsCalcPreset: "09012110",
+    hsCalcEnv: "prod",
+    hsCalcTableFilter: "import",
+    hsCalcSnippetTab: "curl",
+    hsCalcRateOverride: false,
   };
 
   function t(key, ...args) {
@@ -8084,6 +8292,1352 @@
     }
   }
 
+  // --- Interactive Playground 1i: Interactive Vietnam HS/FTA Customs Duty & Tax Playground (#hs-fta-calculator) ---
+  const HS_FTA_CALC_SNIPPET_TABS = Object.freeze(["curl", "cli", "typescript", "python", "go"]);
+  const HS_FTA_CALC_TABLE_FILTERS = Object.freeze(["import", "fta", "all"]);
+  const HS_FTA_CALC_DECIMAL_RE = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
+  const HS_FTA_CALC_INT_RE = /^[0-9]+$/;
+
+  const HS_FTA_REGIME_META = Object.freeze({
+    MFN: Object.freeze({
+      code: "MFN",
+      category: "general",
+      goConst: "HSTariffRegimeMFN",
+      coForm: "None (MFN general)",
+      partnerVi: "Các nước WTO (Ưu đãi tối huệ quốc)",
+      partnerEn: "WTO Members (Most-Favoured-Nation)",
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+    }),
+    NORMAL: Object.freeze({
+      code: "NORMAL",
+      category: "general",
+      goConst: "HSTariffRegimeNORMAL",
+      coForm: "None (Ordinary 150% MFN)",
+      partnerVi: "Biểu thuế thông thường (không MFN/FTA)",
+      partnerEn: "Ordinary schedule (non-MFN / non-FTA)",
+      sourceDocUri: "vn/qd/2017/45-2017-qd-ttg",
+    }),
+    EXPORT: Object.freeze({
+      code: "EXPORT",
+      category: "domestic",
+      goConst: "HSTariffRegimeEXPORT",
+      coForm: "None (Export schedule)",
+      partnerVi: "Biểu thuế xuất khẩu (NĐ 26/2023)",
+      partnerEn: "Export tariff schedule (Decree 26/2023)",
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+    }),
+    VAT: Object.freeze({
+      code: "VAT",
+      category: "domestic",
+      goConst: "HSTariffRegimeVAT",
+      coForm: "None (Domestic VAT)",
+      partnerVi: "Biểu thuế GTGT hàng nhập khẩu (Luật 48/2024)",
+      partnerEn: "Import VAT schedule (VAT Law 48/2024)",
+      sourceDocUri: "vn/luat/2024/48-2024-qh15",
+    }),
+    SCT: Object.freeze({
+      code: "SCT",
+      category: "domestic",
+      goConst: "HSTariffRegimeSCT",
+      coForm: "None (Domestic SCT)",
+      partnerVi: "Biểu thuế Tiêu thụ đặc biệt (TTĐB)",
+      partnerEn: "Special Consumption Tax schedule",
+      sourceDocUri: "vn/luat/2008/27-2008-qh12",
+    }),
+    ATIGA: Object.freeze({
+      code: "ATIGA",
+      category: "fta",
+      goConst: "HSTariffRegimeATIGA",
+      coForm: "Form D / e-Form D",
+      partnerVi: "ASEAN (10 nước Đông Nam Á)",
+      partnerEn: "ASEAN Trade in Goods Agreement",
+      sourceDocUri: "vn/nd/2022/126-2022-nd-cp",
+    }),
+    ACFTA: Object.freeze({
+      code: "ACFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeACFTA",
+      coForm: "Form E",
+      partnerVi: "ASEAN – Trung Quốc",
+      partnerEn: "ASEAN – China FTA",
+      sourceDocUri: "vn/nd/2022/118-2022-nd-cp",
+    }),
+    AJCEP: Object.freeze({
+      code: "AJCEP",
+      category: "fta",
+      goConst: "HSTariffRegimeAJCEP",
+      coForm: "Form AJ",
+      partnerVi: "ASEAN – Nhật Bản",
+      partnerEn: "ASEAN – Japan CEP",
+      sourceDocUri: "vn/nd/2022/120-2022-nd-cp",
+    }),
+    VJEPA: Object.freeze({
+      code: "VJEPA",
+      category: "fta",
+      goConst: "HSTariffRegimeVJEPA",
+      coForm: "Form VJ",
+      partnerVi: "Việt Nam – Nhật Bản",
+      partnerEn: "Vietnam – Japan EPA",
+      sourceDocUri: "vn/nd/2022/121-2022-nd-cp",
+    }),
+    AKFTA: Object.freeze({
+      code: "AKFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeAKFTA",
+      coForm: "Form AK",
+      partnerVi: "ASEAN – Hàn Quốc",
+      partnerEn: "ASEAN – Korea FTA",
+      sourceDocUri: "vn/nd/2022/119-2022-nd-cp",
+    }),
+    AANZFTA: Object.freeze({
+      code: "AANZFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeAANZFTA",
+      coForm: "Form AANZ",
+      partnerVi: "ASEAN – Úc – New Zealand",
+      partnerEn: "ASEAN – Australia – New Zealand FTA",
+      sourceDocUri: "vn/nd/2022/123-2022-nd-cp",
+    }),
+    AIFTA: Object.freeze({
+      code: "AIFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeAIFTA",
+      coForm: "Form AI",
+      partnerVi: "ASEAN – Ấn Độ",
+      partnerEn: "ASEAN – India FTA",
+      sourceDocUri: "vn/nd/2022/122-2022-nd-cp",
+    }),
+    VKFTA: Object.freeze({
+      code: "VKFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeVKFTA",
+      coForm: "Form VK",
+      partnerVi: "Việt Nam – Hàn Quốc",
+      partnerEn: "Vietnam – Korea FTA",
+      sourceDocUri: "vn/nd/2022/124-2022-nd-cp",
+    }),
+    VCFTA: Object.freeze({
+      code: "VCFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeVCFTA",
+      coForm: "Form VC",
+      partnerVi: "Việt Nam – Chi-lê",
+      partnerEn: "Vietnam – Chile FTA",
+      sourceDocUri: "vn/nd/2022/125-2022-nd-cp",
+    }),
+    VN_EAEU: Object.freeze({
+      code: "VN_EAEU",
+      category: "fta",
+      goConst: "HSTariffRegimeVNEAEU",
+      coForm: "Form EAV",
+      partnerVi: "Việt Nam – Liên minh Kinh tế Á-Âu",
+      partnerEn: "Vietnam – Eurasian Economic Union FTA",
+      sourceDocUri: "vn/nd/2022/127-2022-nd-cp",
+    }),
+    CPTPP: Object.freeze({
+      code: "CPTPP",
+      category: "fta",
+      goConst: "HSTariffRegimeCPTPP",
+      coForm: "Self-certification / CPTPP",
+      partnerVi: "CPTPP (11+ nước xuyên Thái Bình Dương)",
+      partnerEn: "CPTPP (Trans-Pacific Partnership)",
+      sourceDocUri: "vn/nd/2022/115-2022-nd-cp",
+    }),
+    EVFTA: Object.freeze({
+      code: "EVFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeEVFTA",
+      coForm: "EUR.1 / REX",
+      partnerVi: "Việt Nam – Liên minh châu Âu (EU 27)",
+      partnerEn: "EU – Vietnam FTA (EU 27)",
+      sourceDocUri: "vn/nd/2022/116-2022-nd-cp",
+    }),
+    UKVFTA: Object.freeze({
+      code: "UKVFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeUKVFTA",
+      coForm: "EUR.1 / Origin Declaration",
+      partnerVi: "Việt Nam – Vương quốc Anh (UK)",
+      partnerEn: "UK – Vietnam FTA",
+      sourceDocUri: "vn/nd/2022/117-2022-nd-cp",
+    }),
+    RCEP: Object.freeze({
+      code: "RCEP",
+      category: "fta",
+      goConst: "HSTariffRegimeRCEP",
+      coForm: "Form RCEP",
+      partnerVi: "RCEP (15 nước châu Á – Thái Bình Dương)",
+      partnerEn: "RCEP (15 Asia-Pacific Economies)",
+      sourceDocUri: "vn/nd/2022/129-2022-nd-cp",
+    }),
+    AHKFTA: Object.freeze({
+      code: "AHKFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeAHKFTA",
+      coForm: "Form AHK",
+      partnerVi: "ASEAN – Hồng Kông (Trung Quốc)",
+      partnerEn: "ASEAN – Hong Kong, China FTA",
+      sourceDocUri: "vn/nd/2022/128-2022-nd-cp",
+    }),
+    VIFTA: Object.freeze({
+      code: "VIFTA",
+      category: "fta",
+      goConst: "HSTariffRegimeVIFTA",
+      coForm: "Form VIFTA",
+      partnerVi: "Việt Nam – Israel",
+      partnerEn: "Vietnam – Israel FTA",
+      sourceDocUri: "vn/nd/2024/131-2024-nd-cp",
+    }),
+  });
+
+  const HS_FTA_CALCULATOR_PRESETS = Object.freeze({
+    "09012110": Object.freeze({
+      code: "09012110",
+      formatted: "0901.21.10",
+      descriptionVi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+      descriptionEn: "Coffee, roasted, not decaffeinated, unground",
+      unitVi: "kg",
+      unitEn: "kg",
+      defaultRegime: "EVFTA",
+      defaultCif: 10000,
+      defaultCurrency: "USD",
+      defaultFx: 25500,
+      defaultQty: 500,
+      sctRatePct: 0,
+      vatRatePct: 10,
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+      rates: Object.freeze({
+        MFN: 15,
+        NORMAL: 22.5,
+        EXPORT: 0,
+        VAT: 10,
+        SCT: 0,
+        ATIGA: 5,
+        ACFTA: 5,
+        AJCEP: 5,
+        VJEPA: 5,
+        AKFTA: 5,
+        AANZFTA: 5,
+        AIFTA: 5,
+        VKFTA: 5,
+        VCFTA: 5,
+        VN_EAEU: 0,
+        CPTPP: 0,
+        EVFTA: 0,
+        UKVFTA: 0,
+        RCEP: 5,
+        AHKFTA: 5,
+        VIFTA: 7.5,
+      }),
+    }),
+    "61091000": Object.freeze({
+      code: "61091000",
+      formatted: "6109.10.00",
+      descriptionVi: "Áo phông (T-shirt), áo may ô dệt kim bằng bông (cotton)",
+      descriptionEn: "T-shirts, singlets and other vests, knitted or crocheted, of cotton",
+      unitVi: "chiếc",
+      unitEn: "piece",
+      defaultRegime: "EVFTA",
+      defaultCif: 10000,
+      defaultCurrency: "USD",
+      defaultFx: 25500,
+      defaultQty: 1000,
+      sctRatePct: 0,
+      vatRatePct: 10,
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+      rates: Object.freeze({
+        MFN: 20,
+        NORMAL: 30,
+        EXPORT: 0,
+        VAT: 10,
+        SCT: 0,
+        ATIGA: 0,
+        ACFTA: 0,
+        AJCEP: 0,
+        VJEPA: 0,
+        AKFTA: 0,
+        AANZFTA: 0,
+        AIFTA: 5,
+        VKFTA: 0,
+        VCFTA: 5,
+        VN_EAEU: 0,
+        CPTPP: 0,
+        EVFTA: 0,
+        UKVFTA: 0,
+        RCEP: 5,
+        AHKFTA: 5,
+        VIFTA: 10,
+      }),
+    }),
+    "87032351": Object.freeze({
+      code: "87032351",
+      formatted: "8703.23.51",
+      descriptionVi: "Ô tô con chở người (1.500–2.000cc, động cơ đốt trong, nguyên chiếc CBU)",
+      descriptionEn: "Passenger motor cars (1,500cc–2,000cc, spark-ignition, CBU)",
+      unitVi: "xe",
+      unitEn: "vehicle",
+      defaultRegime: "ATIGA",
+      defaultCif: 30000,
+      defaultCurrency: "USD",
+      defaultFx: 25500,
+      defaultQty: 1,
+      sctRatePct: 40,
+      vatRatePct: 10,
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+      rates: Object.freeze({
+        MFN: 64,
+        NORMAL: 96,
+        EXPORT: 0,
+        VAT: 10,
+        SCT: 40,
+        ATIGA: 0,
+        ACFTA: 50,
+        AJCEP: 50,
+        VJEPA: 50,
+        AKFTA: 50,
+        AANZFTA: 50,
+        AIFTA: 64,
+        VKFTA: 50,
+        VCFTA: 50,
+        VN_EAEU: 45,
+        CPTPP: 32,
+        EVFTA: 31.2,
+        UKVFTA: 31.2,
+        RCEP: 50,
+        AHKFTA: 55,
+        VIFTA: 50,
+      }),
+    }),
+    "85171300": Object.freeze({
+      code: "85171300",
+      formatted: "8517.13.00",
+      descriptionVi: "Điện thoại thông minh (Smartphones — nhóm CNTT WTO ITA-1)",
+      descriptionEn: "Smartphones (WTO ITA-1 information technology schedule)",
+      unitVi: "chiếc",
+      unitEn: "unit",
+      defaultRegime: "MFN",
+      defaultCif: 25000,
+      defaultCurrency: "USD",
+      defaultFx: 25500,
+      defaultQty: 50,
+      sctRatePct: 0,
+      vatRatePct: 10,
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+      rates: Object.freeze({
+        MFN: 0,
+        NORMAL: 5,
+        EXPORT: 0,
+        VAT: 10,
+        SCT: 0,
+        ATIGA: 0,
+        ACFTA: 0,
+        AJCEP: 0,
+        VJEPA: 0,
+        AKFTA: 0,
+        AANZFTA: 0,
+        AIFTA: 0,
+        VKFTA: 0,
+        VCFTA: 0,
+        VN_EAEU: 0,
+        CPTPP: 0,
+        EVFTA: 0,
+        UKVFTA: 0,
+        RCEP: 0,
+        AHKFTA: 0,
+        VIFTA: 0,
+      }),
+    }),
+    "84713020": Object.freeze({
+      code: "84713020",
+      formatted: "8471.30.20",
+      descriptionVi: "Máy tính xách tay kể cả notebook và subnotebook (Laptop — ITA-1)",
+      descriptionEn: "Laptops including notebooks and subnotebooks (WTO ITA-1)",
+      unitVi: "chiếc",
+      unitEn: "unit",
+      defaultRegime: "MFN",
+      defaultCif: 15000,
+      defaultCurrency: "USD",
+      defaultFx: 25500,
+      defaultQty: 15,
+      sctRatePct: 0,
+      vatRatePct: 10,
+      sourceDocUri: "vn/nd/2023/26-2023-nd-cp",
+      rates: Object.freeze({
+        MFN: 0,
+        NORMAL: 5,
+        EXPORT: 0,
+        VAT: 10,
+        SCT: 0,
+        ATIGA: 0,
+        ACFTA: 0,
+        AJCEP: 0,
+        VJEPA: 0,
+        AKFTA: 0,
+        AANZFTA: 0,
+        AIFTA: 0,
+        VKFTA: 0,
+        VCFTA: 0,
+        VN_EAEU: 0,
+        CPTPP: 0,
+        EVFTA: 0,
+        UKVFTA: 0,
+        RCEP: 0,
+        AHKFTA: 0,
+        VIFTA: 0,
+      }),
+    }),
+  });
+
+  function parseStrictDecimalInput(raw, min, max, exclusiveMin = false) {
+    const str = String(raw ?? "").trim();
+    if (!HS_FTA_CALC_DECIMAL_RE.test(str)) {
+      return { valid: false, value: Number.NaN };
+    }
+    const num = Number(str);
+    if (!Number.isFinite(num)) return { valid: false, value: Number.NaN };
+    if (exclusiveMin ? num <= min : num < min) return { valid: false, value: Number.NaN };
+    if (num > max) return { valid: false, value: Number.NaN };
+    return { valid: true, value: num };
+  }
+
+  function parseStrictIntInput(raw, min, max) {
+    const str = String(raw ?? "").trim();
+    if (!HS_FTA_CALC_INT_RE.test(str)) {
+      return { valid: false, value: Number.NaN };
+    }
+    const num = Number.parseInt(str, 10);
+    if (!Number.isSafeInteger(num) || num < min || num > max) {
+      return { valid: false, value: Number.NaN };
+    }
+    return { valid: true, value: num };
+  }
+
+  function computeLandedTaxAmounts(cifVnd, importRatePct, sctRatePct, vatRatePct) {
+    const importDutyVnd = Math.round((cifVnd * importRatePct) / 100);
+    const sctBaseVnd = cifVnd + importDutyVnd;
+    const sctVnd = Math.round((sctBaseVnd * sctRatePct) / 100);
+    const vatBaseVnd = cifVnd + importDutyVnd + sctVnd;
+    const vatVnd = Math.round((vatBaseVnd * vatRatePct) / 100);
+    const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
+    const landedCostVnd = cifVnd + totalTaxVnd;
+    return {
+      importDutyVnd,
+      sctBaseVnd,
+      sctVnd,
+      vatBaseVnd,
+      vatVnd,
+      totalTaxVnd,
+      landedCostVnd,
+    };
+  }
+
+  function evaluateHsFtaCalculator(input) {
+    const hsRes = normalizeHsCode(String(input?.hsCode ?? ""));
+    const regime = String(input?.regime ?? "EVFTA").trim().toUpperCase();
+    const regimeValid = HS_TARIFF_REGIMES.includes(regime);
+    const currency = String(input?.currency ?? "USD").trim().toUpperCase();
+    const currencyValid = currency === "USD" || currency === "VND";
+    const cifCheck = parseStrictDecimalInput(input?.cifValue, 0, 1e15, true);
+    const fxCheck =
+      currency === "USD"
+        ? parseStrictDecimalInput(input?.exchangeRateVnd, 0, 1e9, true)
+        : { valid: true, value: null };
+    const qtyCheck = parseStrictIntInput(input?.quantity ?? "1", 1, 1000000);
+    const asOfRaw = String(input?.asOf ?? "").trim();
+    const asOfCheck = validateIsoDate(asOfRaw, true);
+
+    const preset = hsRes.valid ? HS_FTA_CALCULATOR_PRESETS[hsRes.normalized] || null : null;
+    const defaultImportRate = preset
+      ? HS_FTA_REGIME_META[regime]?.category === "domestic"
+        ? (preset.rates.MFN ?? 0)
+        : (preset.rates[regime] ?? preset.rates.MFN ?? 0)
+      : 0;
+    const defaultSctRate = preset ? preset.sctRatePct : 0;
+    const defaultVatRate = preset ? preset.vatRatePct : 10;
+
+    const importRateInput =
+      input?.importRatePct !== undefined && input?.importRatePct !== null && String(input.importRatePct).trim() !== ""
+        ? input.importRatePct
+        : String(defaultImportRate);
+    const sctRateInput =
+      input?.sctRatePct !== undefined && input?.sctRatePct !== null && String(input.sctRatePct).trim() !== ""
+        ? input.sctRatePct
+        : String(defaultSctRate);
+    const vatRateInput =
+      input?.vatRatePct !== undefined && input?.vatRatePct !== null && String(input.vatRatePct).trim() !== ""
+        ? input.vatRatePct
+        : String(defaultVatRate);
+
+    const importRateCheck = parseStrictDecimalInput(importRateInput, 0, 150, false);
+    const sctRateCheck = parseStrictDecimalInput(sctRateInput, 0, 500, false);
+    const vatRateCheck = parseStrictDecimalInput(vatRateInput, 0, 100, false);
+
+    const errors = [];
+    if (!hsRes.valid) errors.push("INVALID_HS");
+    if (!regimeValid) errors.push("INVALID_REGIME");
+    if (!cifCheck.valid) errors.push("INVALID_CIF");
+    if (!currencyValid) errors.push("INVALID_CURRENCY");
+    if (!fxCheck.valid) errors.push("INVALID_FX");
+    if (!qtyCheck.valid) errors.push("INVALID_QUANTITY");
+    if (!asOfCheck.valid) errors.push("INVALID_AS_OF");
+    if (!importRateCheck.valid || !sctRateCheck.valid || !vatRateCheck.valid) {
+      errors.push("INVALID_RATE");
+    }
+
+    const fieldValidity = {
+      hsCode: hsRes.valid,
+      regime: regimeValid,
+      cifValue: cifCheck.valid,
+      currency: currencyValid,
+      exchangeRateVnd: fxCheck.valid,
+      quantity: qtyCheck.valid,
+      asOf: asOfCheck.valid,
+      importRatePct: importRateCheck.valid,
+      sctRatePct: sctRateCheck.valid,
+      vatRatePct: vatRateCheck.valid,
+    };
+
+    if (errors.length > 0) {
+      return {
+        valid: false,
+        errors,
+        fieldValidity,
+      };
+    }
+
+    const cifVnd =
+      currency === "USD"
+        ? Math.round(cifCheck.value * fxCheck.value)
+        : Math.round(cifCheck.value);
+
+    const selectedMeta = HS_FTA_REGIME_META[regime];
+    const effectiveImportRate = importRateCheck.value;
+    const selectedAmounts = computeLandedTaxAmounts(
+      cifVnd,
+      effectiveImportRate,
+      sctRateCheck.value,
+      vatRateCheck.value
+    );
+
+    const mfnRatePct =
+      regime === "MFN"
+        ? importRateCheck.value
+        : preset
+          ? preset.rates.MFN
+          : importRateCheck.value;
+    const mfnAmounts = computeLandedTaxAmounts(
+      cifVnd,
+      mfnRatePct,
+      sctRateCheck.value,
+      vatRateCheck.value
+    );
+
+    const savingsVsMfnVnd = mfnAmounts.totalTaxVnd - selectedAmounts.totalTaxVnd;
+    const dutySavingsVsMfnVnd = mfnAmounts.importDutyVnd - selectedAmounts.importDutyVnd;
+    const savingsVsMfnPct =
+      mfnAmounts.totalTaxVnd > 0
+        ? Math.round((savingsVsMfnVnd / mfnAmounts.totalTaxVnd) * 1000) / 10
+        : 0;
+    const perUnitLandedCostVnd = Math.round(selectedAmounts.landedCostVnd / qtyCheck.value);
+    const perUnitTaxVnd = Math.round(selectedAmounts.totalTaxVnd / qtyCheck.value);
+
+    let bestFtaRegime = null;
+    let bestFtaTotalTaxVnd = Number.POSITIVE_INFINITY;
+    let bestFtaSavingsVnd = 0;
+
+    const comparisonRows = HS_TARIFF_REGIMES.map((code) => {
+      const meta = HS_FTA_REGIME_META[code];
+      const isDomestic = meta.category === "domestic";
+      if (isDomestic) {
+        const scheduleRate = preset
+          ? (preset.rates[code] ?? 0)
+          : code === "VAT"
+            ? vatRateCheck.value
+            : code === "SCT"
+              ? sctRateCheck.value
+              : 0;
+        return {
+          regime: code,
+          category: meta.category,
+          coForm: meta.coForm,
+          partnerVi: meta.partnerVi,
+          partnerEn: meta.partnerEn,
+          sourceDocUri: meta.sourceDocUri,
+          ratePct: scheduleRate,
+          importDutyVnd: null,
+          sctVnd: null,
+          vatVnd: null,
+          totalTaxVnd: null,
+          landedCostVnd: null,
+          savingsVsMfnVnd: null,
+          isSelected: code === regime,
+          isBestFta: false,
+        };
+      }
+      const baseRate =
+        code === regime
+          ? importRateCheck.value
+          : preset
+            ? (preset.rates[code] ?? 0)
+            : code === "NORMAL"
+              ? Math.min(150, Math.round(mfnRatePct * 1.5 * 10) / 10)
+              : mfnRatePct;
+      const amounts = computeLandedTaxAmounts(cifVnd, baseRate, sctRateCheck.value, vatRateCheck.value);
+      const rowSavings = mfnAmounts.totalTaxVnd - amounts.totalTaxVnd;
+      if (meta.category === "fta" && amounts.totalTaxVnd < bestFtaTotalTaxVnd) {
+        bestFtaTotalTaxVnd = amounts.totalTaxVnd;
+        bestFtaRegime = code;
+        bestFtaSavingsVnd = rowSavings;
+      }
+      return {
+        regime: code,
+        category: meta.category,
+        coForm: meta.coForm,
+        partnerVi: meta.partnerVi,
+        partnerEn: meta.partnerEn,
+        sourceDocUri: meta.sourceDocUri,
+        ratePct: baseRate,
+        importDutyVnd: amounts.importDutyVnd,
+        sctVnd: amounts.sctVnd,
+        vatVnd: amounts.vatVnd,
+        totalTaxVnd: amounts.totalTaxVnd,
+        landedCostVnd: amounts.landedCostVnd,
+        savingsVsMfnVnd: rowSavings,
+        isSelected: code === regime,
+        isBestFta: false,
+      };
+    });
+
+    for (const row of comparisonRows) {
+      if (row.category === "fta" && row.totalTaxVnd === bestFtaTotalTaxVnd && bestFtaSavingsVnd > 0) {
+        row.isBestFta = true;
+      }
+    }
+
+    return {
+      valid: true,
+      errors: [],
+      fieldValidity,
+      hsCode: hsRes.normalized,
+      codeFormatted: hsRes.formatted,
+      level: hsRes.level,
+      chapter: hsRes.chapter,
+      presetMatched: Boolean(preset),
+      descriptionVi: preset ? preset.descriptionVi : `Mã HS ${hsRes.formatted}`,
+      descriptionEn: preset ? preset.descriptionEn : `HS Code ${hsRes.formatted}`,
+      unitVi: preset ? preset.unitVi : "đơn vị",
+      unitEn: preset ? preset.unitEn : "unit",
+      regime,
+      regimeMeta: selectedMeta,
+      coForm: selectedMeta.coForm,
+      sourceDocUri: selectedMeta.sourceDocUri || (preset ? preset.sourceDocUri : "vn/nd/2023/26-2023-nd-cp"),
+      asOf: asOfRaw,
+      cifValue: cifCheck.value,
+      currency,
+      exchangeRateVnd: fxCheck.value,
+      cifVnd,
+      quantity: qtyCheck.value,
+      importRatePct: effectiveImportRate,
+      sctRatePct: sctRateCheck.value,
+      presetDefaultSctRatePct: defaultSctRate,
+      vatRatePct: vatRateCheck.value,
+      importDutyVnd: selectedAmounts.importDutyVnd,
+      sctBaseVnd: selectedAmounts.sctBaseVnd,
+      sctVnd: selectedAmounts.sctVnd,
+      vatBaseVnd: selectedAmounts.vatBaseVnd,
+      vatVnd: selectedAmounts.vatVnd,
+      totalTaxVnd: selectedAmounts.totalTaxVnd,
+      landedCostVnd: selectedAmounts.landedCostVnd,
+      perUnitLandedCostVnd,
+      perUnitTaxVnd,
+      mfnRatePct,
+      mfnImportDutyVnd: mfnAmounts.importDutyVnd,
+      mfnTotalTaxVnd: mfnAmounts.totalTaxVnd,
+      mfnLandedCostVnd: mfnAmounts.landedCostVnd,
+      dutySavingsVsMfnVnd,
+      savingsVsMfnVnd,
+      savingsVsMfnPct,
+      bestFtaRegime,
+      bestFtaCoForm: bestFtaRegime ? HS_FTA_REGIME_META[bestFtaRegime].coForm : null,
+      bestFtaSavingsVnd,
+      comparisonRows,
+    };
+  }
+
+  function buildHsFtaCalculatorSnippets(calcResult, opts = {}) {
+    if (!calcResult || !calcResult.valid) {
+      return {
+        valid: false,
+        baseUrl: "",
+        snippets: { curl: "", cli: "", typescript: "", python: "", go: "" },
+      };
+    }
+
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const calcEndpoint = `${baseUrl}/hs-codes/calculate`;
+    const detailEndpoint = `${baseUrl}/hs-codes/${calcResult.hsCode}?regime=${calcResult.regime}&as_of=${calcResult.asOf}`;
+
+    const emitSctRate =
+      calcResult.sctRatePct > 0 ||
+      (calcResult.presetMatched && (calcResult.presetDefaultSctRatePct ?? 0) > 0);
+
+    const payload = {
+      hs_code: calcResult.hsCode,
+      cif_value: calcResult.cifValue,
+      currency: calcResult.currency,
+      ...(calcResult.currency === "USD" ? { exchange_rate_vnd: calcResult.exchangeRateVnd } : {}),
+      regime: calcResult.regime,
+      as_of: calcResult.asOf,
+      ...(emitSctRate ? { sct_rate_pct: calcResult.sctRatePct } : {}),
+      vat_rate_pct: calcResult.vatRatePct,
+    };
+
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+    const jsonPayload = JSON.stringify(payload);
+
+    const curlSnippet = [
+      `# REST v1: POST ${calcEndpoint}`,
+      `curl -sS -X POST ${q(calcEndpoint)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  --data-raw ${q(jsonPayload)}`,
+      "",
+      `# Point-in-time schedule lookup: GET ${detailEndpoint}`,
+      `curl -sS ${q(detailEndpoint)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY"`,
+    ].join("\n");
+
+    const cliLines = [
+      `# CLI for POST ${calcEndpoint} (works across all 7 official dos-law-check CLIs)`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check hs calc ${q(calcResult.hsCode)} \\`,
+      `  --cif ${q(calcResult.cifValue)} \\`,
+      `  --currency ${q(calcResult.currency)} \\`,
+    ];
+    if (calcResult.currency === "USD") {
+      cliLines.push(`  --exchange-rate ${q(calcResult.exchangeRateVnd)} \\`);
+    }
+    cliLines.push(`  --regime ${q(calcResult.regime)} \\`);
+    if (emitSctRate) {
+      cliLines.push(`  --sct ${q(calcResult.sctRatePct)} \\`);
+    }
+    cliLines.push(
+      `  --vat ${q(calcResult.vatRatePct)} \\`,
+      `  --as-of ${q(calcResult.asOf)} \\`,
+      `  --base-url ${q(baseUrl)}`,
+      "",
+      `# Offline smoke test (no API key needed): append --mock --json`
+    );
+    const cliSnippet = cliLines.join("\n");
+
+    const tsLines = [
+      'import { DosLawClient } from "@dos.ai/law";',
+      "",
+      "const client = new DosLawClient({",
+      "  apiKey: process.env.DOS_API_KEY!,",
+      `  baseUrl: ${JSON.stringify(baseUrl)},`,
+      "});",
+      "",
+      "const result = await client.calculateHsTariff({",
+      `  hs_code: ${JSON.stringify(calcResult.hsCode)},`,
+      `  cif_value: ${calcResult.cifValue},`,
+      `  currency: ${JSON.stringify(calcResult.currency)},`,
+    ];
+    if (calcResult.currency === "USD") {
+      tsLines.push(`  exchange_rate_vnd: ${calcResult.exchangeRateVnd},`);
+    }
+    tsLines.push(
+      `  regime: ${JSON.stringify(calcResult.regime)},`,
+      `  as_of: ${JSON.stringify(calcResult.asOf)},`
+    );
+    if (emitSctRate) {
+      tsLines.push(`  sct_rate_pct: ${calcResult.sctRatePct},`);
+    }
+    tsLines.push(
+      `  vat_rate_pct: ${calcResult.vatRatePct},`,
+      "});",
+      "",
+      "console.log(result.total_tax_vnd, result.landed_cost_vnd, result.co_form);"
+    );
+    const tsSnippet = tsLines.join("\n");
+
+    const pyLines = [
+      "import os",
+      "from dos_law import DosLawClient",
+      "",
+      "client = DosLawClient(",
+      '    api_key=os.environ["DOS_API_KEY"],',
+      `    base_url=${JSON.stringify(baseUrl)},`,
+      ")",
+      "",
+      "result = client.calculate_hs_tariff(",
+      `    hs_code=${JSON.stringify(calcResult.hsCode)},`,
+      `    cif_value=${calcResult.cifValue},`,
+      `    currency=${JSON.stringify(calcResult.currency)},`,
+    ];
+    if (calcResult.currency === "USD") {
+      pyLines.push(`    exchange_rate_vnd=${calcResult.exchangeRateVnd},`);
+    }
+    pyLines.push(
+      `    regime=${JSON.stringify(calcResult.regime)},`,
+      `    as_of=${JSON.stringify(calcResult.asOf)},`
+    );
+    if (emitSctRate) {
+      pyLines.push(`    sct_rate_pct=${calcResult.sctRatePct},`);
+    }
+    pyLines.push(
+      `    vat_rate_pct=${calcResult.vatRatePct},`,
+      ")",
+      'print(result["total_tax_vnd"], result["landed_cost_vnd"], result["co_form"])'
+    );
+    const pySnippet = pyLines.join("\n");
+
+    const goRegimeConst = calcResult.regimeMeta?.goConst || "HSTariffRegimeMFN";
+    const goCurrencyConst =
+      calcResult.currency === "USD" ? "HSTariffCurrencyUSD" : "HSTariffCurrencyVND";
+    const goLines = [
+      "package main",
+      "",
+      "import (",
+      '\t"context"',
+      '\t"fmt"',
+      '\t"os"',
+      '\tdoslaw "github.com/DOS/Luat/sdks/go"',
+      ")",
+      "",
+      "func main() {",
+      `\tclient, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"), doslaw.WithBaseURL(${JSON.stringify(baseUrl)}))`,
+      "\tif err != nil { panic(err) }",
+    ];
+    if (calcResult.currency === "USD") {
+      goLines.push(`\texRate := float64(${calcResult.exchangeRateVnd})`);
+    }
+    if (emitSctRate) {
+      goLines.push(`\tsctRate := float64(${calcResult.sctRatePct})`);
+    }
+    goLines.push(
+      `\tvatRate := float64(${calcResult.vatRatePct})`,
+      "\tres, err := client.CalculateHsTariff(context.Background(), &doslaw.HsTariffCalculateRequest{",
+      `\t\tHsCode:   ${JSON.stringify(calcResult.hsCode)},`,
+      `\t\tCifValue: ${calcResult.cifValue},`,
+      `\t\tCurrency: doslaw.${goCurrencyConst},`
+    );
+    if (calcResult.currency === "USD") {
+      goLines.push("\t\tExchangeRateVND: &exRate,");
+    }
+    goLines.push(
+      `\t\tRegime:     doslaw.${goRegimeConst},`,
+      `\t\tAsOf:       ${JSON.stringify(calcResult.asOf)},`
+    );
+    if (emitSctRate) {
+      goLines.push("\t\tSCTRatePct: &sctRate,");
+    }
+    goLines.push(
+      "\t\tVATRatePct: &vatRate,",
+      "\t})",
+      "\tif err != nil { panic(err) }",
+      '\tfmt.Printf("Total Tax: %.0f VND | Landed Cost: %.0f VND\\n", res.TotalTaxVND, res.LandedCostVND)',
+      "}"
+    );
+    const goSnippet = goLines.join("\n");
+
+    return {
+      valid: true,
+      baseUrl,
+      snippets: {
+        curl: curlSnippet,
+        cli: cliSnippet,
+        typescript: tsSnippet,
+        python: pySnippet,
+        go: goSnippet,
+      },
+    };
+  }
+
+  function populateHsFtaCalcRegimeSelect() {
+    const selectEl = document.getElementById("hs-fta-calc-regime-select");
+    if (!selectEl || selectEl.children.length > 0) return;
+    for (const code of HS_TARIFF_REGIMES) {
+      const meta = HS_FTA_REGIME_META[code];
+      selectEl.append(el("option", { value: code }, `${code} — ${meta.coForm}`));
+    }
+    selectEl.value = "EVFTA";
+  }
+
+  function syncHsFtaCalcRatesFromPreset(codeNormalized, regime, importRateOnly = false) {
+    const preset = HS_FTA_CALCULATOR_PRESETS[codeNormalized];
+    if (!preset) return;
+    const importRateEl = document.getElementById("hs-fta-calc-import-rate-input");
+    const sctRateEl = document.getElementById("hs-fta-calc-sct-rate-input");
+    const vatRateEl = document.getElementById("hs-fta-calc-vat-rate-input");
+    const meta = HS_FTA_REGIME_META[regime];
+    const nextImport =
+      meta && meta.category === "domestic"
+        ? preset.rates.MFN
+        : (preset.rates[regime] ?? preset.rates.MFN ?? 0);
+    if (importRateEl) importRateEl.value = String(nextImport);
+    if (!importRateOnly) {
+      if (sctRateEl) sctRateEl.value = String(preset.sctRatePct);
+      if (vatRateEl) vatRateEl.value = String(preset.vatRatePct);
+      state.hsCalcRateOverride = false;
+    }
+  }
+
+  function applyHsFtaCalculatorPreset(presetKey, shouldRender = true) {
+    const preset = HS_FTA_CALCULATOR_PRESETS[presetKey] || HS_FTA_CALCULATOR_PRESETS["09012110"];
+    state.hsCalcPreset = preset.code;
+    state.hsCalcRateOverride = false;
+    populateHsFtaCalcRegimeSelect();
+
+    const codeEl = document.getElementById("hs-fta-calc-code-input");
+    const regimeEl = document.getElementById("hs-fta-calc-regime-select");
+    const cifEl = document.getElementById("hs-fta-calc-cif-input");
+    const currencyEl = document.getElementById("hs-fta-calc-currency-select");
+    const fxEl = document.getElementById("hs-fta-calc-fx-input");
+    const qtyEl = document.getElementById("hs-fta-calc-qty-input");
+
+    if (codeEl) codeEl.value = preset.formatted;
+    if (regimeEl) regimeEl.value = preset.defaultRegime;
+    if (cifEl) cifEl.value = String(preset.defaultCif);
+    if (currencyEl) currencyEl.value = preset.defaultCurrency;
+    if (fxEl) fxEl.value = String(preset.defaultFx);
+    if (qtyEl) qtyEl.value = String(preset.defaultQty);
+
+    syncHsFtaCalcRatesFromPreset(preset.code, preset.defaultRegime);
+
+    if (shouldRender) {
+      renderHsFtaCalculator();
+    }
+  }
+
+  function renderHsFtaCalculator() {
+    populateHsFtaCalcRegimeSelect();
+
+    const codeEl = document.getElementById("hs-fta-calc-code-input");
+    const regimeEl = document.getElementById("hs-fta-calc-regime-select");
+    const cifEl = document.getElementById("hs-fta-calc-cif-input");
+    const currencyEl = document.getElementById("hs-fta-calc-currency-select");
+    const fxEl = document.getElementById("hs-fta-calc-fx-input");
+    const qtyEl = document.getElementById("hs-fta-calc-qty-input");
+    const asOfEl = document.getElementById("hs-fta-calc-as-of-input");
+    const envEl = document.getElementById("hs-fta-calc-env-select");
+    const importRateEl = document.getElementById("hs-fta-calc-import-rate-input");
+    const sctRateEl = document.getElementById("hs-fta-calc-sct-rate-input");
+    const vatRateEl = document.getElementById("hs-fta-calc-vat-rate-input");
+    const breakdownOut = document.getElementById("hs-fta-calc-breakdown-output");
+    const comparisonOut = document.getElementById("hs-fta-calc-comparison-output");
+    const snippetsOut = document.getElementById("hs-fta-calc-snippets-output");
+    const tabsBarEl = document.getElementById("hs-fta-calc-snippet-tabs");
+    const announcerEl = document.getElementById("hs-fta-calc-status-announcer");
+
+    if (
+      !codeEl ||
+      !regimeEl ||
+      !cifEl ||
+      !currencyEl ||
+      !fxEl ||
+      !qtyEl ||
+      !asOfEl ||
+      !breakdownOut ||
+      !comparisonOut ||
+      !snippetsOut
+    ) {
+      return;
+    }
+
+    const activeFilter = HS_FTA_CALC_TABLE_FILTERS.includes(state.hsCalcTableFilter)
+      ? state.hsCalcTableFilter
+      : "import";
+    state.hsCalcTableFilter = activeFilter;
+    for (const btn of document.querySelectorAll(".hs-fta-calc-filter-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.hsTableFilter === activeFilter));
+    }
+
+    const activeTab = HS_FTA_CALC_SNIPPET_TABS.includes(state.hsCalcSnippetTab)
+      ? state.hsCalcSnippetTab
+      : "curl";
+    state.hsCalcSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `hs-fta-calc-tab-${activeTab}`);
+    }
+
+    const currentNormalized = normalizeHsCode(codeEl.value);
+    const matchedPresetCode = currentNormalized.valid && HS_FTA_CALCULATOR_PRESETS[currentNormalized.normalized]
+      ? currentNormalized.normalized
+      : "";
+    state.hsCalcPreset = matchedPresetCode;
+    for (const btn of document.querySelectorAll(".hs-fta-calc-preset-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.hsCalcPreset === matchedPresetCode));
+    }
+
+    const res = evaluateHsFtaCalculator({
+      hsCode: codeEl.value,
+      regime: regimeEl.value,
+      cifValue: cifEl.value,
+      currency: currencyEl.value,
+      exchangeRateVnd: fxEl.value,
+      quantity: qtyEl.value,
+      asOf: asOfEl.value,
+      importRatePct: importRateEl ? importRateEl.value : undefined,
+      sctRatePct: sctRateEl ? sctRateEl.value : undefined,
+      vatRatePct: vatRateEl ? vatRateEl.value : undefined,
+    });
+
+    const fv = res.fieldValidity || {};
+    codeEl.setAttribute("aria-invalid", fv.hsCode === false ? "true" : "false");
+    regimeEl.setAttribute("aria-invalid", fv.regime === false ? "true" : "false");
+    currencyEl.setAttribute("aria-invalid", fv.currency === false ? "true" : "false");
+    cifEl.setAttribute("aria-invalid", fv.cifValue === false ? "true" : "false");
+    fxEl.setAttribute("aria-invalid", fv.exchangeRateVnd === false ? "true" : "false");
+    qtyEl.setAttribute("aria-invalid", fv.quantity === false ? "true" : "false");
+    asOfEl.setAttribute("aria-invalid", fv.asOf === false ? "true" : "false");
+    if (importRateEl) importRateEl.setAttribute("aria-invalid", fv.importRatePct === false ? "true" : "false");
+    if (sctRateEl) sctRateEl.setAttribute("aria-invalid", fv.sctRatePct === false ? "true" : "false");
+    if (vatRateEl) vatRateEl.setAttribute("aria-invalid", fv.vatRatePct === false ? "true" : "false");
+
+    breakdownOut.replaceChildren();
+    comparisonOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    const errMap = {
+      INVALID_HS: "hsCalcPgErrHs",
+      INVALID_REGIME: "hsCalcPgErrRegime",
+      INVALID_CIF: "hsCalcPgErrCif",
+      INVALID_CURRENCY: "hsCalcPgErrCurrency",
+      INVALID_FX: "hsCalcPgErrFx",
+      INVALID_QUANTITY: "hsCalcPgErrQty",
+      INVALID_AS_OF: "hsCalcPgErrAsOf",
+      INVALID_RATE: "hsCalcPgErrRate",
+    };
+
+    if (!res.valid) {
+      const errItems = res.errors.map((code) =>
+        el("li", {}, `${code}: ${t(errMap[code] || "hsCalcPgErrRate")}`)
+      );
+      breakdownOut.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("hsCalcPgInvalidTitle")}`),
+          el("span", { className: "badge" }, res.errors.join(", ")),
+          el("ul", { className: "status-banner-detail" }, errItems)
+        )
+      );
+      comparisonOut.append(el("p", { className: "snippet-note" }, t("hsCalcPgErrFixFirst")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("hsCalcPgErrFixFirst")));
+      if (announcerEl) {
+        announcerEl.textContent = t("hsCalcPgAnnounceError", res.errors.join(", "));
+      }
+      return;
+    }
+
+    const descText = state.lang === "en" ? res.descriptionEn : res.descriptionVi;
+    const partnerText = state.lang === "en" ? res.regimeMeta.partnerEn : res.regimeMeta.partnerVi;
+    const unitText = state.lang === "en" ? res.unitEn : res.unitVi;
+
+    const savingsClass =
+      res.savingsVsMfnVnd > 0
+        ? "is-savings"
+        : res.savingsVsMfnVnd < 0
+          ? "is-higher"
+          : "is-neutral";
+    const savingsText =
+      res.savingsVsMfnVnd > 0
+        ? t("hsCalcPgSavingsWin", formatVnd(res.savingsVsMfnVnd), res.savingsVsMfnPct)
+        : res.savingsVsMfnVnd < 0
+          ? t("hsCalcPgSavingsHigher", formatVnd(Math.abs(res.savingsVsMfnVnd)))
+          : t("hsCalcPgSavingsSame");
+
+    let tipEl = null;
+    if (res.presetMatched && res.mfnRatePct === 0) {
+      tipEl = el("div", { className: "status-banner-detail" }, t("hsCalcPgSavingsNoCoTip"));
+    } else if (
+      res.presetMatched &&
+      res.bestFtaRegime &&
+      res.bestFtaSavingsVnd > res.savingsVsMfnVnd &&
+      res.bestFtaRegime !== res.regime
+    ) {
+      tipEl = el(
+        "div",
+        { className: "status-banner-detail" },
+        t("hsCalcPgSavingsBestTip", res.bestFtaRegime, res.bestFtaCoForm, formatVnd(res.bestFtaSavingsVnd))
+      );
+    }
+
+    breakdownOut.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("hsCalcPgValidTitle")}`),
+        el("span", { className: "badge badge-free" }, `${res.regime} · ${res.codeFormatted}`),
+        el(
+          "div",
+          { className: "status-banner-detail" },
+          res.presetMatched ? t("hsCalcPgPresetMatched", descText) : t("hsCalcPgCustomCodeNote")
+        )
+      ),
+      el(
+        "div",
+        { className: "hs-calc-co-banner" },
+        el(
+          "div",
+          {},
+          el("span", { className: "kv-label" }, t("hsCalcPgCoLabel")),
+          el("div", {}, el("strong", {}, res.coForm))
+        ),
+        el(
+          "div",
+          {},
+          el("span", { className: "kv-label" }, t("hsCalcPgPartnerLabel")),
+          el("div", {}, partnerText)
+        ),
+        el(
+          "div",
+          {},
+          el("span", { className: "kv-label" }, t("hsCalcPgSourceDecreeLabel")),
+          el("div", {}, el("code", {}, res.sourceDocUri))
+        )
+      ),
+      el(
+        "div",
+        { className: `hs-calc-savings-banner ${savingsClass}` },
+        el("strong", {}, savingsText),
+        tipEl
+      ),
+      el("h4", { className: "gpt-subheading" }, t("hsCalcPgFormulaHeading")),
+      el(
+        "div",
+        { className: "hs-calc-formula-list" },
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el(
+            "div",
+            {},
+            el("span", {}, t("hsCalcPgRowCif")),
+            res.currency === "USD"
+              ? el("div", { className: "hs-calc-formula-expr" }, `${res.cifValue.toLocaleString("en-US")} USD × ${res.exchangeRateVnd.toLocaleString("en-US")} VND`)
+              : null
+          ),
+          el("code", {}, formatVnd(res.cifVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el(
+            "div",
+            {},
+            el("span", {}, `${t("hsCalcPgRowImportDuty")} (${res.importRatePct}%)`),
+            el("div", { className: "hs-calc-formula-expr" }, `CIF × ${res.importRatePct}%`)
+          ),
+          el("code", {}, formatVnd(res.importDutyVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el(
+            "div",
+            {},
+            el("span", {}, `${t("hsCalcPgRowSct")} (${res.sctRatePct}%)`),
+            el("div", { className: "hs-calc-formula-expr" }, `(CIF + ImportDuty) × ${res.sctRatePct}%`)
+          ),
+          el("code", {}, formatVnd(res.sctVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el(
+            "div",
+            {},
+            el("span", {}, `${t("hsCalcPgRowVat")} (${res.vatRatePct}%)`),
+            el("div", { className: "hs-calc-formula-expr" }, `(CIF + ImportDuty + SCT) × ${res.vatRatePct}%`)
+          ),
+          el("code", {}, formatVnd(res.vatVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row is-total" },
+          el("span", {}, t("hsCalcPgRowTotalTax")),
+          el("code", {}, formatVnd(res.totalTaxVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row is-total" },
+          el("span", {}, t("hsCalcPgRowLandedCost")),
+          el("strong", {}, formatVnd(res.landedCostVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el("span", {}, t("hsCalcPgRowPerUnit", res.quantity, unitText)),
+          el("code", {}, formatVnd(res.perUnitLandedCostVnd))
+        ),
+        el(
+          "div",
+          { className: "hs-calc-formula-row" },
+          el("span", {}, `${t("hsCalcPgRowMfnTotal")} (MFN ${res.mfnRatePct}%)`),
+          el("code", {}, formatVnd(res.mfnTotalTaxVnd))
+        )
+      )
+    );
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.hsCalcEnv = env;
+    const snippetBundle = buildHsFtaCalculatorSnippets(res, { env });
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+
+    snippetsOut.append(
+      el(
+        "p",
+        { className: "snippet-note" },
+        env === "beta" ? t("hsCalcPgSnippetNoteBeta") : t("hsCalcPgSnippetNoteProd")
+      ),
+      makeCopyableCode(
+        `hs-fta-calc-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    const filteredRows = res.comparisonRows.filter((row) => {
+      if (activeFilter === "fta") return row.category === "fta";
+      if (activeFilter === "import") return row.category !== "domestic";
+      return true;
+    });
+
+    const colLabels = {
+      partner: t("hsCalcPgColPartner"),
+      rate: t("hsCalcPgColRate"),
+      coForm: t("hsCalcPgColCoForm"),
+      importDuty: t("hsCalcPgColImportDuty"),
+      totalTax: t("hsCalcPgColTotalTax"),
+      savings: t("hsCalcPgColSavings"),
+      action: t("hsCalcPgColAction"),
+    };
+
+    const tbody = el("tbody", {});
+    for (const row of filteredRows) {
+      const trClasses = [];
+      if (row.isSelected) trClasses.push("is-selected");
+      if (row.isBestFta) trClasses.push("is-best-fta");
+
+      const rowPartner = state.lang === "en" ? row.partnerEn : row.partnerVi;
+      const isDomestic = row.category === "domestic";
+      const savingsDisplay = isDomestic
+        ? "—"
+        : row.savingsVsMfnVnd > 0
+          ? `+${formatVnd(row.savingsVsMfnVnd)}`
+          : row.savingsVsMfnVnd < 0
+            ? `-${formatVnd(Math.abs(row.savingsVsMfnVnd))}`
+            : formatVnd(0);
+      const savingsCellClass = isDomestic
+        ? "hs-calc-num-cell"
+        : row.savingsVsMfnVnd > 0
+          ? "hs-calc-num-cell hs-calc-savings-pos"
+          : row.savingsVsMfnVnd < 0
+            ? "hs-calc-num-cell hs-calc-savings-neg"
+            : "hs-calc-num-cell";
+
+      const applyBtn = el(
+        "button",
+        {
+          type: "button",
+          className: row.isSelected ? "btn btn-primary hs-calc-apply-btn" : "btn hs-calc-apply-btn",
+          "data-hs-apply-regime": row.regime,
+          "aria-pressed": String(row.isSelected),
+        },
+        row.isSelected ? t("hsCalcPgActiveBtn") : t("hsCalcPgApplyBtn")
+      );
+      applyBtn.addEventListener("click", () => {
+        regimeEl.value = row.regime;
+        if (res.presetMatched) {
+          syncHsFtaCalcRatesFromPreset(res.hsCode, row.regime, true);
+        }
+        renderHsFtaCalculator();
+      });
+
+      const regimeBadges = [el("code", {}, row.regime)];
+      if (row.isSelected) {
+        regimeBadges.push(el("span", { className: "badge badge-accent" }, t("hsCalcPgSelectedTag")));
+      }
+      if (row.isBestFta) {
+        regimeBadges.push(el("span", { className: "badge badge-free" }, t("hsCalcPgBestFtaTag")));
+      }
+      if (isDomestic) {
+        regimeBadges.push(el("span", { className: "badge" }, t("hsCalcPgDomesticTag")));
+      }
+
+      tbody.append(
+        el(
+          "tr",
+          { className: trClasses.join(" "), "data-hs-row-regime": row.regime },
+          el("th", { scope: "row" }, el("div", { className: "hs-calc-regime-cell" }, regimeBadges)),
+          el(
+            "td",
+            { "data-col-label": colLabels.partner },
+            isDomestic ? `${rowPartner} — ${t("hsCalcPgNonImportNote")}` : rowPartner
+          ),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.rate }, isDomestic ? `${row.regime} ${row.ratePct}%` : `${row.ratePct}%`),
+          el("td", { "data-col-label": colLabels.coForm }, el("span", { className: "badge" }, row.coForm)),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.importDuty }, isDomestic ? "—" : formatVnd(row.importDutyVnd)),
+          el("td", { className: "hs-calc-num-cell", "data-col-label": colLabels.totalTax }, isDomestic ? "—" : formatVnd(row.totalTaxVnd)),
+          el("td", { className: savingsCellClass, "data-col-label": colLabels.savings }, savingsDisplay),
+          el("td", { "data-col-label": colLabels.action }, applyBtn)
+        )
+      );
+    }
+
+    const tableCaptionId = "hs-fta-calc-table-caption";
+    comparisonOut.append(
+      el(
+        "div",
+        {
+          className: "hs-calc-table-wrap",
+          tabindex: "0",
+          role: "region",
+          "aria-labelledby": tableCaptionId,
+        },
+        el(
+          "table",
+          { className: "hs-calc-table" },
+          el("caption", { id: tableCaptionId }, t("hsCalcPgTableCaption", res.codeFormatted, filteredRows.length)),
+          el(
+            "thead",
+            {},
+            el(
+              "tr",
+              {},
+              el("th", { scope: "col" }, t("hsCalcPgColRegime")),
+              el("th", { scope: "col" }, colLabels.partner),
+              el("th", { scope: "col" }, colLabels.rate),
+              el("th", { scope: "col" }, colLabels.coForm),
+              el("th", { scope: "col" }, colLabels.importDuty),
+              el("th", { scope: "col" }, colLabels.totalTax),
+              el("th", { scope: "col" }, colLabels.savings),
+              el("th", { scope: "col" }, colLabels.action)
+            )
+          ),
+          tbody
+        )
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "hsCalcPgAnnounceResult",
+        res.codeFormatted,
+        res.regime,
+        formatVnd(res.totalTaxVnd),
+        formatVnd(res.landedCostVnd)
+      );
+    }
+  }
+
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
   const WEBHOOK_PRESETS = {
     amended: {
@@ -13395,6 +14949,7 @@
     renderBitemporalTimelineInspector();
     renderApiUsageEstimator();
     renderWebhookSimulator();
+    renderHsFtaCalculator();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -13895,6 +15450,122 @@
     });
   }
 
+  const hsCalcCodeEl = document.getElementById("hs-fta-calc-code-input");
+  const hsCalcClearBtn = document.getElementById("hs-fta-calc-clear-btn");
+  const hsCalcRegimeEl = document.getElementById("hs-fta-calc-regime-select");
+  const hsCalcCifEl = document.getElementById("hs-fta-calc-cif-input");
+  const hsCalcCurrencyEl = document.getElementById("hs-fta-calc-currency-select");
+  const hsCalcFxEl = document.getElementById("hs-fta-calc-fx-input");
+  const hsCalcQtyEl = document.getElementById("hs-fta-calc-qty-input");
+  const hsCalcAsOfEl = document.getElementById("hs-fta-calc-as-of-input");
+  const hsCalcEnvEl = document.getElementById("hs-fta-calc-env-select");
+  const hsCalcImportRateEl = document.getElementById("hs-fta-calc-import-rate-input");
+  const hsCalcSctRateEl = document.getElementById("hs-fta-calc-sct-rate-input");
+  const hsCalcVatRateEl = document.getElementById("hs-fta-calc-vat-rate-input");
+  const hsCalcResetRatesBtn = document.getElementById("hs-fta-calc-reset-rates-btn");
+  const hsCalcTabsBar = document.getElementById("hs-fta-calc-snippet-tabs");
+
+  populateHsFtaCalcRegimeSelect();
+  if (hsCalcCodeEl && hsCalcRegimeEl && !state.hsCalcRateOverride) {
+    const initNorm = normalizeHsCode(hsCalcCodeEl.value);
+    if (initNorm.valid && HS_FTA_CALCULATOR_PRESETS[initNorm.normalized]) {
+      syncHsFtaCalcRatesFromPreset(initNorm.normalized, hsCalcRegimeEl.value || "EVFTA");
+    }
+  }
+
+  if (hsCalcCodeEl) {
+    hsCalcCodeEl.addEventListener("input", () => {
+      const norm = normalizeHsCode(hsCalcCodeEl.value);
+      if (norm.valid && HS_FTA_CALCULATOR_PRESETS[norm.normalized]) {
+        syncHsFtaCalcRatesFromPreset(norm.normalized, hsCalcRegimeEl?.value || "EVFTA");
+      }
+      renderHsFtaCalculator();
+    });
+  }
+  if (hsCalcClearBtn && hsCalcCodeEl) {
+    hsCalcClearBtn.addEventListener("click", () => {
+      hsCalcCodeEl.value = "";
+      hsCalcCodeEl.focus();
+      renderHsFtaCalculator();
+    });
+  }
+  if (hsCalcRegimeEl) {
+    hsCalcRegimeEl.addEventListener("change", () => {
+      const norm = normalizeHsCode(hsCalcCodeEl?.value || "");
+      if (norm.valid && HS_FTA_CALCULATOR_PRESETS[norm.normalized]) {
+        syncHsFtaCalcRatesFromPreset(norm.normalized, hsCalcRegimeEl.value, true);
+      }
+      renderHsFtaCalculator();
+    });
+  }
+  for (const fieldEl of [hsCalcCifEl, hsCalcFxEl, hsCalcQtyEl, hsCalcAsOfEl]) {
+    if (fieldEl) {
+      fieldEl.addEventListener("input", () => {
+        renderHsFtaCalculator();
+      });
+    }
+  }
+  for (const selEl of [hsCalcCurrencyEl, hsCalcEnvEl]) {
+    if (selEl) {
+      selEl.addEventListener("change", () => {
+        renderHsFtaCalculator();
+      });
+    }
+  }
+  for (const rateEl of [hsCalcImportRateEl, hsCalcSctRateEl, hsCalcVatRateEl]) {
+    if (rateEl) {
+      rateEl.addEventListener("input", () => {
+        state.hsCalcRateOverride = true;
+        renderHsFtaCalculator();
+      });
+    }
+  }
+  if (hsCalcResetRatesBtn) {
+    hsCalcResetRatesBtn.addEventListener("click", () => {
+      const norm = normalizeHsCode(hsCalcCodeEl?.value || "");
+      if (norm.valid && HS_FTA_CALCULATOR_PRESETS[norm.normalized]) {
+        syncHsFtaCalcRatesFromPreset(norm.normalized, hsCalcRegimeEl?.value || "EVFTA");
+      } else {
+        if (hsCalcImportRateEl) hsCalcImportRateEl.value = "0";
+        if (hsCalcSctRateEl) hsCalcSctRateEl.value = "0";
+        if (hsCalcVatRateEl) hsCalcVatRateEl.value = "10";
+        state.hsCalcRateOverride = false;
+      }
+      renderHsFtaCalculator();
+    });
+  }
+  for (const btn of document.querySelectorAll(".hs-fta-calc-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.hsCalcPreset) {
+        applyHsFtaCalculatorPreset(btn.dataset.hsCalcPreset, true);
+      }
+    });
+  }
+  for (const btn of document.querySelectorAll(".hs-fta-calc-filter-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.hsTableFilter) {
+        state.hsCalcTableFilter = btn.dataset.hsTableFilter;
+        renderHsFtaCalculator();
+      }
+    });
+  }
+  if (hsCalcTabsBar) {
+    for (const tabBtn of hsCalcTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.hsCalcSnippetTab = tabBtn.dataset.tabKey;
+          renderHsFtaCalculator();
+        }
+      });
+    }
+    wireTablistKeyboard(hsCalcTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.hsCalcSnippetTab = tabKey;
+        renderHsFtaCalculator();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -14030,6 +15701,13 @@
     applyWebhookSimulatorPreset,
     applyWebhookSimulatorMode,
     renderWebhookSimulator,
+    HS_FTA_REGIME_META,
+    HS_FTA_CALCULATOR_PRESETS,
+    HS_FTA_CALC_SNIPPET_TABS,
+    evaluateHsFtaCalculator,
+    buildHsFtaCalculatorSnippets,
+    applyHsFtaCalculatorPreset,
+    renderHsFtaCalculator,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
