@@ -476,6 +476,8 @@ export function validateIsoDate(rawDate, fieldName = "as_of_date") {
 export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/Basic\s+[A-Za-z0-9+/=_-]+/gi, "Basic [REDACTED]")
+    .replace(/(https?:\/\/)([^\s/@"'`]+):([^\s/@"'`]+)@/gi, "$1[REDACTED]:[REDACTED]@")
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
     .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]")
     .replace(/gl(?:pat|rt|cbt|imt)-[A-Za-z0-9_.-]+/g, "gl_[REDACTED]")
@@ -507,19 +509,23 @@ export function deepRedactSecrets(value, extraSecrets = [], seen = new WeakSet()
     return "[Circular]";
   }
   seen.add(value);
-  if (Array.isArray(value)) {
-    return value.map((item) => deepRedactSecrets(item, extraSecrets, seen));
-  }
-  const out = {};
-  for (const [key, val] of Object.entries(value)) {
-    const safeKey = redactSecrets(key, extraSecrets);
-    if (SENSITIVE_KEY_RE.test(key) && typeof val === "string" && val.trim().length > 0) {
-      out[safeKey] = "[REDACTED]";
-    } else {
-      out[safeKey] = deepRedactSecrets(val, extraSecrets, seen);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => deepRedactSecrets(item, extraSecrets, seen));
     }
+    const out = {};
+    for (const [key, val] of Object.entries(value)) {
+      const safeKey = redactSecrets(key, extraSecrets);
+      if (SENSITIVE_KEY_RE.test(key) && typeof val === "string" && val.trim().length > 0) {
+        out[safeKey] = "[REDACTED]";
+      } else {
+        out[safeKey] = deepRedactSecrets(val, extraSecrets, seen);
+      }
+    }
+    return out;
+  } finally {
+    seen.delete(value);
   }
-  return out;
 }
 
 function isPrivateIpv4Octets(a, b) {
@@ -1050,11 +1056,63 @@ function globToRegExp(globPattern) {
   return new RegExp(rx);
 }
 
-function walkWorkspaceRegularFiles(workspaceRoot, dir, out, seenDirs) {
+function resolveSafeWorkspaceEntry(workspaceDir, rawPath, { allowMissing = false } = {}) {
+  const { realWorkspaceRoot, candidateAbs, trimmed } = resolveCandidateInsideWorkspace(
+    workspaceDir,
+    rawPath
+  );
+  const relFromRoot = relative(realWorkspaceRoot, candidateAbs).replace(/\\/g, "/");
+  const segments = relFromRoot.split("/").filter(Boolean);
+
+  let cursor = realWorkspaceRoot;
+  for (const segment of segments) {
+    cursor = join(cursor, segment);
+    const lst = lstatOrNull(cursor);
+    if (!lst) {
+      if (allowMissing) {
+        return { exists: false, workspaceRoot: realWorkspaceRoot, absPath: null, relPath: null };
+      }
+      throw new Error(`Target path not found: "${trimmed}"`);
+    }
+    if (lst.isSymbolicLink()) {
+      let realTarget;
+      try {
+        realTarget = realpathSync(cursor);
+      } catch {
+        throw new Error(`Dangling symlink escape blocked for "${trimmed}"`);
+      }
+      if (!isWithinWorkspaceRoot(realWorkspaceRoot, realTarget) || realTarget === realWorkspaceRoot) {
+        throw new Error(`Symlink escape blocked for "${trimmed}": resolves outside workspace root`);
+      }
+      cursor = realTarget;
+    }
+  }
+
+  const finalReal = realpathSync(cursor);
+  if (!isWithinWorkspaceRoot(realWorkspaceRoot, finalReal) || finalReal === realWorkspaceRoot) {
+    throw new Error(`Symlink escape blocked for "${trimmed}": resolves outside workspace root`);
+  }
+  return {
+    exists: true,
+    workspaceRoot: realWorkspaceRoot,
+    absPath: finalReal,
+    relPath: relative(realWorkspaceRoot, finalReal).replace(/\\/g, "/"),
+    stat: statSync(finalReal),
+  };
+}
+
+function walkWorkspaceRegularFiles(workspaceRoot, dir, out, seenDirs, matcher = null) {
   if (out.length >= MAX_AUDIT_FILES) return;
   const realDir = realpathSync(dir);
   if (!isWithinWorkspaceRoot(workspaceRoot, realDir) || seenDirs.has(realDir)) return;
   seenDirs.add(realDir);
+
+  const maybePush = (absPath, st) => {
+    if (!st.isFile() || st.size > MAX_FILE_BYTES) return;
+    const relPath = relative(workspaceRoot, absPath).replace(/\\/g, "/");
+    if (matcher && !matcher.test(relPath)) return;
+    out.push({ absPath, relPath });
+  };
 
   for (const entry of readdirSync(realDir, { withFileTypes: true })) {
     if (out.length >= MAX_AUDIT_FILES) break;
@@ -1072,22 +1130,16 @@ function walkWorkspaceRegularFiles(workspaceRoot, dir, out, seenDirs) {
       if (!isWithinWorkspaceRoot(workspaceRoot, realTarget)) continue;
       const st = statSync(realTarget);
       if (st.isDirectory()) {
-        walkWorkspaceRegularFiles(workspaceRoot, realTarget, out, seenDirs);
-      } else if (st.isFile() && st.size <= MAX_FILE_BYTES) {
-        out.push({
-          absPath: realTarget,
-          relPath: relative(workspaceRoot, realTarget).replace(/\\/g, "/"),
-        });
+        walkWorkspaceRegularFiles(workspaceRoot, realTarget, out, seenDirs, matcher);
+      } else {
+        maybePush(realTarget, st);
       }
       continue;
     }
     if (lst.isDirectory()) {
-      walkWorkspaceRegularFiles(workspaceRoot, full, out, seenDirs);
-    } else if (lst.isFile() && lst.size <= MAX_FILE_BYTES) {
-      out.push({
-        absPath: full,
-        relPath: relative(workspaceRoot, full).replace(/\\/g, "/"),
-      });
+      walkWorkspaceRegularFiles(workspaceRoot, full, out, seenDirs, matcher);
+    } else {
+      maybePush(full, lst);
     }
   }
 }
@@ -1104,13 +1156,12 @@ export function expandWorkspacePaths(workspaceDir, rawPathSpecs) {
   }
 
   const resolvedMap = new Map();
-  let walkedAll = null;
 
   for (const spec of specs) {
     if (spec.includes("\0") || ASCII_CONTROL_RE.test(spec)) {
       throw new Error(`Invalid path specification "${spec.slice(0, 64)}"`);
     }
-    const posixSpec = spec.replace(/\\/g, "/");
+    const posixSpec = spec.replace(/\\/g, "/").replace(/^\.\//, "");
     if (posixSpec.split("/").includes("..")) {
       throw new Error(`Path traversal blocked for "${spec}": '..' segments are disallowed`);
     }
@@ -1119,32 +1170,50 @@ export function expandWorkspacePaths(workspaceDir, rawPathSpecs) {
       if (isAbsolute(spec) || posixSpec.startsWith("/") || /^[A-Za-z]:/.test(spec)) {
         throw new Error(`Absolute glob pattern blocked: "${spec}"`);
       }
-      if (!walkedAll) {
-        walkedAll = [];
-        walkWorkspaceRegularFiles(realWorkspaceRoot, realWorkspaceRoot, walkedAll, new Set());
+      const parts = posixSpec.split("/");
+      const staticParts = [];
+      for (const part of parts) {
+        if (/[*?]/.test(part)) break;
+        if (part) staticParts.push(part);
       }
-      const matcher = globToRegExp(posixSpec);
-      for (const item of walkedAll) {
-        if (matcher.test(item.relPath)) {
-          resolvedMap.set(item.relPath, item);
+      let walkRoot = realWorkspaceRoot;
+      if (staticParts.length > 0) {
+        const prefixEntry = resolveSafeWorkspaceEntry(realWorkspaceRoot, staticParts.join("/"), {
+          allowMissing: true,
+        });
+        if (!prefixEntry.exists || !prefixEntry.stat.isDirectory()) {
+          continue;
         }
+        walkRoot = prefixEntry.absPath;
+      }
+      const matched = [];
+      const matcher = globToRegExp(posixSpec);
+      walkWorkspaceRegularFiles(realWorkspaceRoot, walkRoot, matched, new Set(), matcher);
+      for (const item of matched) {
+        resolvedMap.set(item.relPath, item);
       }
       continue;
     }
 
-    const { candidateAbs } = resolveCandidateInsideWorkspace(realWorkspaceRoot, spec);
-    const lst = lstatOrNull(candidateAbs);
-    if (lst && lst.isDirectory()) {
+    const entry = resolveSafeWorkspaceEntry(realWorkspaceRoot, spec);
+    if (entry.stat.isDirectory()) {
       const dirFiles = [];
-      walkWorkspaceRegularFiles(realWorkspaceRoot, candidateAbs, dirFiles, new Set());
+      walkWorkspaceRegularFiles(realWorkspaceRoot, entry.absPath, dirFiles, new Set(), null);
       for (const item of dirFiles) {
         resolvedMap.set(item.relPath, item);
       }
       continue;
     }
 
-    const safeFile = resolveSafeWorkspaceFile(realWorkspaceRoot, spec);
-    resolvedMap.set(safeFile.relPath, { absPath: safeFile.absPath, relPath: safeFile.relPath });
+    if (!entry.stat.isFile()) {
+      throw new Error(`Target path is not a regular file: "${spec}"`);
+    }
+    if (entry.stat.size > MAX_FILE_BYTES) {
+      throw new Error(
+        `Target file exceeds maximum allowed size (${entry.stat.size} > ${MAX_FILE_BYTES} bytes): "${entry.relPath}"`
+      );
+    }
+    resolvedMap.set(entry.relPath, { absPath: entry.absPath, relPath: entry.relPath });
   }
 
   return Array.from(resolvedMap.values()).sort((a, b) => a.relPath.localeCompare(b.relPath));
@@ -2165,13 +2234,31 @@ export function classifyInvoiceRisk(payload) {
     }
     if (noticeType) details.push(noticeType);
   }
+  let officialName;
+  if (payload.business_risk_summary && typeof payload.business_risk_summary === "object") {
+    const profile = payload.business_risk_summary.entity_profile;
+    if (profile && typeof profile.official_name === "string") {
+      officialName = profile.official_name;
+    }
+    const preservePointInTime =
+      verdict === "issued_before_notice" || verdict === "no_notice_recorded_verify_directly";
+    if (!preservePointInTime) {
+      const biz = classifyBusinessRisk(payload.business_risk_summary);
+      level = higherRiskLevel(level, biz.riskLevel);
+      if (biz.detail) details.push(biz.detail);
+    }
+  }
+
+  const warnings = Array.isArray(payload.warnings) ? payload.warnings.filter(Boolean) : [];
+  if (warnings.length > 0) {
+    level = higherRiskLevel(level, "medium");
+    details.push(warnings.map(String).join("; "));
+  }
+
   return {
     riskLevel: level,
     status: verdict || "unknown",
-    officialName:
-      typeof payload.business_risk_summary?.entity_profile?.official_name === "string"
-        ? payload.business_risk_summary.entity_profile.official_name
-        : undefined,
+    officialName,
     detail: details.length > 0 ? details.join("; ") : verdict || "verified",
   };
 }
@@ -2266,7 +2353,10 @@ class DosLawApiClient {
       if (!isValidTthcProcedureCode(item.procedureCode)) {
         return { ...item, mode: "live", asOfDate: validDate, hasIssue: true, invalid: true };
       }
-      const res = await this.#req("GET", `/procedures/${encodeURIComponent(item.procedureCode)}`);
+      const res = await this.#req(
+        "GET",
+        `/procedures/${encodeURIComponent(item.procedureCode)}?as_of_date=${encodeURIComponent(validDate)}`
+      );
       if (res.status === 404) {
         return {
           ...item,
@@ -2308,7 +2398,10 @@ class DosLawApiClient {
       if (!digits) {
         return { ...item, mode: "live", asOfDate: validDate, hasIssue: true, invalid: true };
       }
-      const res = await this.#req("GET", `/hs-codes/${encodeURIComponent(digits)}`);
+      const res = await this.#req(
+        "GET",
+        `/hs-codes/${encodeURIComponent(digits)}?as_of_date=${encodeURIComponent(validDate)}`
+      );
       if (res.status === 404) {
         return {
           ...item,
@@ -2325,6 +2418,13 @@ class DosLawApiClient {
       if (!res.ok || !res.data || typeof res.data !== "object") {
         throw new Error(`HS lookup failed for ${digits} (HTTP ${res.status})`);
       }
+      const rawBasisUri =
+        typeof res.data.source_doc_uri === "string" ? res.data.source_doc_uri.trim() : "";
+      const resolvedUrl = rawBasisUri
+        ? validateCanonicalUriSyntax(rawBasisUri) === null
+          ? buildLuatAppUriUrl(rawBasisUri)
+          : sanitizeLuatAppUrl(rawBasisUri)
+        : null;
       return {
         ...item,
         mode: "live",
@@ -2333,7 +2433,7 @@ class DosLawApiClient {
         status: "VALID",
         hasIssue: false,
         verified: true,
-        resolvedUrl: res.data.source_doc_uri ? buildLuatAppUriUrl(res.data.source_doc_uri) : null,
+        resolvedUrl,
         warnings: [],
       };
     }
@@ -2641,7 +2741,29 @@ export async function runVendorRiskGate({
       continue;
     }
 
-    if (rec.isInvoice && rec.invoiceDate) {
+    if (rec.isInvoice) {
+      if (!rec.invoiceDate) {
+        const entry = {
+          ...rec,
+          riskLevel: "critical",
+          decision: "HOLD",
+          blockPayment: true,
+          status: "missing_invoice_date",
+          detail: "Missing required invoice_date (YYYY-MM-DD) for e-invoice temporal risk check.",
+        };
+        evaluations.push(entry);
+        annotations.push(
+          buildAnnotation({
+            annotationType: "VULNERABILITY",
+            severity: "CRITICAL",
+            summary: `HOLD payment for MST ${rec.taxCode} — ${entry.detail}`,
+            filePath: rec.source,
+            line: rec.line,
+            identifier: rec.taxCode,
+          })
+        );
+        continue;
+      }
       try {
         validateIsoDate(rec.invoiceDate, "invoice_date");
       } catch (err) {
@@ -2701,7 +2823,11 @@ export async function runVendorRiskGate({
     }
 
     const isHold = RISK_RANK[outcome.riskLevel] >= RISK_RANK[normalizedFailLevel];
-    const decision = isHold ? "HOLD" : outcome.riskLevel === "medium" ? "WARN" : "PASS";
+    const decision = isHold
+      ? "HOLD"
+      : RISK_RANK[outcome.riskLevel] >= RISK_RANK.medium
+        ? "WARN"
+        : "PASS";
     evaluations.push({ ...rec, ...outcome, decision, blockPayment: isHold });
 
     if (decision === "HOLD") {
@@ -2987,9 +3113,13 @@ export async function runLegalWatchDigest({
  * (`report` + `annotations`).
  */
 export function buildBitbucketCodeInsightsPayload(report, extraSecrets = []) {
+  const severityRank = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+  const sortedRaw = [...(report.annotations || [])].sort(
+    (a, b) => (severityRank[b?.severity] ?? 0) - (severityRank[a?.severity] ?? 0)
+  );
   const seenIds = new Set();
   const annotations = [];
-  for (const raw of (report.annotations || []).slice(0, MAX_BITBUCKET_ANNOTATIONS)) {
+  for (const raw of sortedRaw.slice(0, MAX_BITBUCKET_ANNOTATIONS)) {
     let extId = String(raw.external_id || makeExternalId([raw.path, String(raw.line), raw.summary]));
     let suffix = 1;
     while (seenIds.has(extId)) {
@@ -3250,7 +3380,7 @@ export function parseCliArgs(argv, env = process.env) {
         opts.workspaceDir = consumeVal();
         break;
       case "--allow-loopback":
-        opts.allowLoopback = true;
+        opts.allowLoopback = inlineVal === undefined ? true : inlineVal.toLowerCase() === "true";
         break;
       default:
         throw new Error(`Unknown CLI argument: "${flag}"`);

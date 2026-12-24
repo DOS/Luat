@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -489,8 +490,13 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
     try {
       const outsideFile = join(outsideTmp, "secret.md");
       writeFileSync(outsideFile, "vn/nd/2021/01-nd-cp\n", "utf8");
+      const outsideSub = join(outsideTmp, "sub");
+      mkdirSync(outsideSub, { recursive: true });
+      writeFileSync(join(outsideSub, "nested.md"), "vn/nd/2021/01-nd-cp\n", "utf8");
       const escapeLink = join(tmp, "escape.md");
       symlinkSync(outsideFile, escapeLink);
+      const escapeDirLink = join(tmp, "escape-dir");
+      symlinkSync(outsideTmp, escapeDirLink);
 
       for (const [label, mod] of [
         ["gitlab", gitlabGate],
@@ -533,29 +539,38 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
         assert.equal(mod.sanitizeLuatAppUrl("https://luat.app/law/vn/nd/2025/168-nd-cp"), "https://luat.app/law/vn/nd/2025/168-nd-cp");
         assert.equal(mod.sanitizeLuatAppUrl("https://evil.example.com/law"), null);
 
-        // Path traversal & escaping symlink guards (both input and output)
+        // Path traversal & escaping symlink guards (both input, symlinked directories, and output)
         assert.throws(() => mod.resolveSafeWorkspaceFile(tmp, "../secret.md"));
         assert.throws(() => mod.resolveSafeWorkspaceFile(tmp, outsideFile));
         assert.throws(() => mod.resolveSafeWorkspaceFile(tmp, "escape.md"));
+        assert.throws(() => mod.expandWorkspacePaths(tmp, ["escape-dir/sub"]), /Symlink escape/i);
+        assert.throws(() => mod.expandWorkspacePaths(tmp, ["escape-dir/**/*.md"]), /Symlink escape/i);
         assert.throws(() => mod.resolveSafeWorkspaceOutputPath(tmp, "../escape-out.json"));
         assert.throws(() => mod.resolveSafeWorkspaceOutputPath(tmp, join(outsideTmp, "out.json")));
         assert.throws(() => mod.resolveSafeWorkspaceOutputPath(tmp, "escape.md"));
 
-        // Deep secret redaction
+        // Deep secret redaction (including Basic auth, URL creds, and shared DAG non-circular refs)
+        const sharedObj = { label: "shared-disclaimer" };
         const secret = "dos_sk_mock_super_secret_token_987654321";
         const redacted = mod.deepRedactSecrets(
           {
-            msg: `Auth failed with Bearer ${secret} and glpat-abc123456789 and ATBBxyz987654321`,
+            msg: `Auth failed with Bearer ${secret}, Basic dXNlcjpwYXNz, https://alice:s3cr3t@api.dos.ai/v1/law, glpat-abc123456789, ATBBxyz987654321`,
             nested: [{ api_key: "custom_secret_value", detail: `whsec_test_9999 ${secret}` }],
+            a: sharedObj,
+            b: sharedObj,
           },
           [secret, "custom_secret_value"]
         );
         const serialized = JSON.stringify(redacted);
         assert.ok(!serialized.includes(secret), `${label} leaked dos_sk secret`);
+        assert.ok(!serialized.includes("dXNlcjpwYXNz"), `${label} leaked Basic auth`);
+        assert.ok(!serialized.includes("alice:s3cr3t"), `${label} leaked URL credentials`);
         assert.ok(!serialized.includes("glpat-abc123456789"), `${label} leaked GitLab PAT`);
         assert.ok(!serialized.includes("ATBBxyz987654321"), `${label} leaked Bitbucket token`);
         assert.ok(!serialized.includes("whsec_test_9999"), `${label} leaked webhook secret`);
         assert.ok(!serialized.includes("custom_secret_value"), `${label} leaked literal secret`);
+        assert.equal(redacted.a.label, "shared-disclaimer");
+        assert.equal(redacted.b.label, "shared-disclaimer");
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -594,24 +609,28 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
       assert.equal(reqLiveBitbucket.status, 1);
       assert.match(reqLiveBitbucket.stderr, /require-live/i);
 
+      const seenQueryParams = new Map();
       await withMockLawServer(
         (req, res) => {
-          if (req.url === "/v1/law/redirect-test") {
+          const parsedReqUrl = new URL(req.url, "http://127.0.0.1");
+          const reqPath = parsedReqUrl.pathname;
+          if (reqPath === "/v1/law/redirect-test") {
             res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" });
             res.end();
             return;
           }
-          if (req.url === "/v1/law/oversize-test") {
+          if (reqPath === "/v1/law/oversize-test") {
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ data: "x".repeat(4096) }));
             return;
           }
-          if (req.method === "POST" && req.url === "/v1/law/effectiveness") {
+          if (req.method === "POST" && reqPath === "/v1/law/effectiveness") {
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ effectiveness_status: "expired", warnings: [] }));
             return;
           }
-          if (req.method === "GET" && req.url === "/v1/law/procedures/1.001193") {
+          if (req.method === "GET" && reqPath === "/v1/law/procedures/1.001193") {
+            seenQueryParams.set("procedures", parsedReqUrl.searchParams.get("as_of_date"));
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
@@ -624,19 +643,19 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
             );
             return;
           }
-          if (req.method === "GET" && req.url === "/v1/law/hs-codes/84713020") {
+          if (req.method === "GET" && reqPath === "/v1/law/hs-codes/84713020") {
+            seenQueryParams.set("hs", parsedReqUrl.searchParams.get("as_of_date"));
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
                 code: "84713020",
                 description_vi: "Laptop",
-                source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+                source_doc_uri: "non-canonical-external-ref",
               })
             );
             return;
           }
-          if (req.method === "POST" && req.url === "/v1/law/risk/invoice-check") {
-            // Simulate redirect attack on vendor-risk endpoint when requested via header
+          if (req.method === "POST" && reqPath === "/v1/law/risk/invoice-check") {
             if (req.headers["authorization"] === "Bearer dos_sk_mock_redirect") {
               res.writeHead(302, { Location: "https://evil.example.com/" });
               res.end();
@@ -679,7 +698,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
             );
           }
 
-          // Live citation audit via loopback mock server (GitLab)
+          // Live citation audit via loopback mock server (GitLab) — verifies as_of_date query & safe non-canonical source_doc_uri
           const glLive = await gitlabGate.runCitationAudit({
             workspaceDir: tmp,
             paths: ["doc.md"],
@@ -693,6 +712,9 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
           assert.equal(glLive.executionMode, "live");
           assert.equal(glLive.counts.issues, 1);
           assert.equal(glLive.counts.superseded, 1);
+          assert.equal(seenQueryParams.get("procedures"), "2026-07-01");
+          assert.equal(seenQueryParams.get("hs"), "2026-07-01");
+          assert.ok(glLive.results.some((r) => r.kind === "hs_code" && r.status === "VALID" && r.resolvedUrl === null));
 
           // Live vendor-risk happy path (Bitbucket)
           const bbLivePass = await bitbucketGate.runVendorRiskGate({
@@ -726,6 +748,102 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
           assert.ok(!JSON.stringify(bbLiveRedirect).includes("dos_sk_mock_redirect"));
         }
       );
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("handles large-repo glob matching, fail-on-level critical WARN preservation, missing invoice_date HOLD, business_risk_summary escalation, and Bitbucket severity sorting", async () => {
+    // 1. Glob expansion from full REPO_ROOT (>500 files) must find workflows/gitlab-ci/samples/*.md
+    const glRepoGlob = await gitlabGate.runCitationAudit({
+      workspaceDir: REPO_ROOT,
+      paths: ["workflows/gitlab-ci/samples/*.md"],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(glRepoGlob.filesScanned, 1);
+    assert.ok(glRepoGlob.counts.issues >= 2);
+    assert.equal(glRepoGlob.passed, false);
+
+    const bbRepoGlob = await bitbucketGate.runCitationAudit({
+      workspaceDir: REPO_ROOT,
+      paths: ["workflows/bitbucket-pipelines/samples/*.md"],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(bbRepoGlob.filesScanned, 1);
+    assert.ok(bbRepoGlob.counts.issues >= 2);
+
+    const tmp = mkdtempSync(join(tmpdir(), "dos-edge-"));
+    try {
+      // 2. HIGH vendor under --fail-on-level critical must be WARN (not PASS) + missing invoice_date must HOLD
+      writeFileSync(
+        join(tmp, "edge-vendors.csv"),
+        [
+          "tax_code,vendor_name,invoice_date,invoice_number",
+          "0108888888,High Risk Vendor,,",
+          "0100109106,Missing Date Invoice,,INV-001",
+        ].join("\n") + "\n",
+        "utf8"
+      );
+
+      for (const mod of [gitlabGate, bitbucketGate]) {
+        const res = await mod.runVendorRiskGate({
+          workspaceDir: tmp,
+          manifestPath: "edge-vendors.csv",
+          failOnLevel: "critical",
+          offline: true,
+        });
+        assert.equal(res.results[0].decision, "WARN", "HIGH vendor below critical threshold must WARN, not PASS");
+        assert.equal(res.results[1].decision, "HOLD", "Invoice missing invoice_date must fail closed to HOLD");
+        assert.equal(res.results[1].status, "missing_invoice_date");
+        assert.equal(res.passed, false);
+
+        // 3. classifyInvoiceRisk must escalate CRITICAL from business_risk_summary & medium from warnings
+        const escalated = mod.classifyInvoiceRisk({
+          temporal_verdict: "seller_status_abnormal_date_unknown",
+          triggering_notices: [],
+          business_risk_summary: {
+            overall_status: "tax_status_abnormal",
+            entity_profile: { tax_status_code: "06", official_name: "Test Co" },
+          },
+          warnings: ["verify directly"],
+        });
+        assert.equal(escalated.riskLevel, "critical");
+        assert.equal(escalated.officialName, "Test Co");
+      }
+
+      // 4. Bitbucket Code Insights sorts CRITICAL/HIGH ahead of LOW before capping at 100
+      const manyAnnotations = [];
+      for (let i = 0; i < 105; i += 1) {
+        manyAnnotations.push({
+          external_id: `dos-law-low-${i}`,
+          annotation_type: "CODE_SMELL",
+          severity: "LOW",
+          path: "policy.md",
+          line: i + 1,
+          summary: `Low notice ${i}`,
+        });
+      }
+      manyAnnotations.push({
+        external_id: "dos-law-crit-final",
+        annotation_type: "VULNERABILITY",
+        severity: "CRITICAL",
+        path: "vendors.csv",
+        line: 4,
+        summary: "Critical HOLD",
+      });
+      const insights = bitbucketGate.buildBitbucketCodeInsightsPayload({
+        mode: "vendor-risk",
+        executionMode: "offline_dry_run",
+        asOfDate: "2026-07-01",
+        counts: { total: 106, issues: 1, hold: 1, warn: 105 },
+        passed: false,
+        annotations: manyAnnotations,
+      });
+      assert.equal(insights.annotations.length, 100);
+      assert.equal(insights.annotations[0].severity, "CRITICAL");
+      assert.equal(insights.annotations[0].external_id, "dos-law-crit-final");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

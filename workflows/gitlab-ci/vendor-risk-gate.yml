@@ -36,10 +36,10 @@
     when: always
     expire_in: 14 days
     paths:
-      - gl-vendor-risk-codequality.json
-      - vendor-risk-summary.md
+      - $DOS_VENDOR_CODEQUALITY_PATH
+      - $DOS_VENDOR_SUMMARY_PATH
     reports:
-      codequality: gl-vendor-risk-codequality.json
+      codequality: $DOS_VENDOR_CODEQUALITY_PATH
 
 dos_vendor_risk_gate:
   extends: .dos_vendor_risk_gate

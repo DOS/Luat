@@ -34,11 +34,11 @@
     when: always
     expire_in: 30 days
     paths:
-      - gl-legal-watch-codequality.json
-      - legal-watch-digest.md
-      - legal-watch-digest.json
+      - $DOS_DIGEST_CODEQUALITY_PATH
+      - $DOS_DIGEST_SUMMARY_PATH
+      - $DOS_DIGEST_JSON_PATH
     reports:
-      codequality: gl-legal-watch-codequality.json
+      codequality: $DOS_DIGEST_CODEQUALITY_PATH
 
 dos_legal_watch_digest:
   extends: .dos_legal_watch_digest
