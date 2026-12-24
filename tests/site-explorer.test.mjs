@@ -1610,12 +1610,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Penalty shall not exceed 8% of the breached value, and late-payment interest is 10% per year.",
         "Phạt vi phạm 8% giá trị nghĩa vụ và lãi chậm trả 10%/năm.",
         "Penalty shall not exceed 8% of the breached value, and Customer shall pay a 30% deposit.",
+        "Phạt vi phạm không quá 8% giá trị nghĩa vụ và bồi thường 100% thiệt hại thực tế.",
+        "Penalty shall not exceed 8%, and the breaching party shall compensate 100% of actual damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
         assert.equal(
           res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
           false,
-          `Same-sentence interest/deposit rate must not trigger 8% cap: ${safeRateClause}`
+          `Same-sentence interest/deposit/damages rate must not trigger 8% cap: ${safeRateClause}`
         );
       }
       for (const splitOverCapClause of [
@@ -1625,6 +1627,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Phạt vi phạm 0,05%/ngày, tối đa 12% giá trị hợp đồng.",
         "The penalty, exclusive of VAT, is 12% of the contract value.",
         "Phạt vi phạm, chưa bao gồm thuế GTGT, là 12% giá trị hợp đồng.",
+        "Bên vi phạm chịu phạt vi phạm và phải thanh toán 15% giá trị hợp đồng.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1633,17 +1636,18 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         );
       }
 
-      // Verify one-sided unlimited liability (two-sentence & single-sentence) is NOT masked by other party's cap,
-      // protective indirect-damage exclusion is NOT flagged, and explicit non-auto-renewal is NOT flagged
+      // Verify one-sided unlimited liability & affirmative indirect-and-consequential damages trigger HIGH,
+      // while protective exclusions and explicit non-auto-renewal do NOT trigger
       for (const oneSidedClause of [
         "Customer's liability shall be unlimited. Provider's aggregate liability shall not exceed the fees paid.",
         "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
         "Customer's liability shall be unlimited and Provider's total liability shall not exceed the fees paid.",
+        "Customer shall be liable for all indirect and consequential damages.",
       ]) {
         const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
         assert.ok(
           res.findings.some((f) => f.id === "saas-unlimited-liability"),
-          `One-sided unlimited liability must not be hidden by another party's cap: ${oneSidedClause}`
+          `Unlimited/consequential liability must trigger HIGH: ${oneSidedClause}`
         );
       }
       const noAutoRenew = portal.evaluateContractPlaybook(

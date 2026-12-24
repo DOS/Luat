@@ -3662,7 +3662,7 @@
         en: "SaaS: Unlimited liability or uncapped consequential/indirect damages exposure",
       },
       match: {
-        any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "bồi thường toàn bộ thiệt hại gián tiếp", "chịu trách nhiệm đối với thiệt hại gián tiếp"],
+        any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect/consequential damages", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "bồi thường toàn bộ thiệt hại gián tiếp", "chịu trách nhiệm đối với thiệt hại gián tiếp"],
         unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "not be liable for indirect", "not be liable for all indirect", "not be liable for any indirect", "no liability for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "loại trừ thiệt hại gián tiếp"],
       },
       risk_summary: {
@@ -4018,7 +4018,7 @@
     const seen = new Set();
 
     const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
-    const instrumentKwRe = /(bộ\s+luật|nghị\s+quyết|(?<![\p{L}\p{N}])(?:luật|law|code|resolution)(?![\p{L}\p{N}]))/giu;
+    const instrumentKwRe = /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|luật|law|code|resolution)(?![\p{L}\p{N}])/giu;
     for (const match of raw.matchAll(docNumRe)) {
       const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
       let lastKw = null;
@@ -4074,14 +4074,14 @@
     return results;
   }
 
-  const NON_PENALTY_RATE_RE = /(?<![\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|lãi|thuế|gtgt|chiết khấu|hoa hồng|đặt cọc|tạm ứng|thanh toán)(?![\p{L}\p{N}])/iu;
+  const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|bồi\s+thường|thiệt\s+hại)(?![\p{L}\p{N}])/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
     const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
     const sentences = cleaned.split(/[;!?]+|\.(?!\d)/);
-    const subSplitRe = /,(?!\d)|(?<![\p{L}\p{N}])(?:and|or|while|whereas|và|hoặc|còn)(?![\p{L}\p{N}])/u;
+    const subSplitRe = /(?:,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|or|while|whereas|và|hoặc|còn)(?![\p{L}\p{N}]))/u;
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
 
     for (const sentence of sentences) {
@@ -4123,7 +4123,10 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
-    const scopedClauses = lower.split(/[;!?]+|\.(?!\d)|,(?!\d)|(?<![\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}])/u);
+    const protectedLower = lower.replace(/indirect\s+and\s+consequential/g, "indirect/consequential");
+    const scopedClauses = protectedLower.split(
+      /(?:[;!?]+|\.(?!\d)|,(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}]))/u
+    );
     const findings = [];
 
     for (const rule of CONTRACT_PLAYBOOK_RULES) {
