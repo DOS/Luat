@@ -1,0 +1,39 @@
+{
+  "name": "dos-law-jetbrains-mcp-kit",
+  "version": "0.43.0",
+  "private": true,
+  "description": "Zero-dependency JetBrains IDEs (IntelliJ IDEA / WebStorm / PyCharm / GoLand) starter with JetBrains AI Assistant MCP JSON config (https://api.dos.ai/mcp/law, all 22 MCP tools), External Tool XML + Node.js citation/HS/TTHC file auditor CLI, and Live Templates XML for Vietnamese legal ELI/AKN URIs (vn/...).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "dos-law-jetbrains-audit": "./src/audit-file.mjs"
+  },
+  "scripts": {
+    "start": "node src/audit-file.mjs --help",
+    "audit:offline": "node src/audit-file.mjs --offline --file samples/compliance-notes.md",
+    "audit:json": "node src/audit-file.mjs --offline --file samples/compliance-notes.md --json",
+    "check:config": "node src/audit-file.mjs --check-config",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "jetbrains",
+    "intellij",
+    "webstorm",
+    "pycharm",
+    "goland",
+    "mcp",
+    "model-context-protocol",
+    "citation-auditor",
+    "eli",
+    "akn",
+    "tthc",
+    "dvcqg",
+    "hs-code",
+    "dos-ai"
+  ]
+}
