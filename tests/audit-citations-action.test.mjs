@@ -1233,6 +1233,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Mã HS: 2006, 2007, 2008",
         "hs_code: '84713020'",
         "Mã HS: 8471.30.20, 847, 8517.13.00 máy điện thoại...",
+        "Mã HS: 84713020, 85171300 máy điện thoại; Mã HS: 8471, 8473 bộ phận máy tính.",
         "`hs_code`: `0901.21.10`...",
         "|HS 8703.23.91|",
         "**Mã HS:** 847",

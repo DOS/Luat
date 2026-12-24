@@ -574,6 +574,10 @@ export function findProcedureCitations(text) {
     const maThuTuc = parsedUrl.searchParams.get("ma_thu_tuc");
     if (maThuTuc !== null) {
       const trimmedCode = maThuTuc.trim();
+      const nextChar = text[end];
+      if (trimmedCode === "" && (nextChar === "{" || nextChar === "<")) {
+        continue;
+      }
       if (isValidTthcProcedureCode(trimmedCode)) {
         const key = `tthc:${trimmedCode}`;
         upsertFoundItem(
@@ -894,7 +898,7 @@ function splitMarkdownTableRow(line) {
 
 const DIGIT_COUNT_CANDIDATE_RE = /^(?:\d{1,2}|[2468](?:[/-][2468])+)$/;
 const QUANTITY_UNIT_SUFFIX_RE =
-  /^(?:[^\S\r\n]*[%$]|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|tháng|năm|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|đồng|đ|triệu|tỷ|ngàn|nghìn|usd|vnd|vnđ|eur|pcs|units?|sản[^\S\r\n]+phẩm)(?![\p{L}\p{N}_]))/iu;
+  /^(?:[^\S\r\n]*[%$]|[^\S\r\n]+(?:chiếc|cái|bộ(?![^\S\r\n]+(?:phận|nhớ|xử|nguồn))|con|lô|ngày|tháng|năm|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|container|cont|kiện|pallet|đồng(?![^\S\r\n]+(?:thau|đỏ|hồ|bộ))|đ|triệu|tỷ|ngàn|nghìn|usd|vnd|vnđ|eur|pcs|units?|sản[^\S\r\n]+phẩm)(?![\p{L}\p{N}_]))/iu;
 const UNAMBIGUOUS_HS_CODE_RE = /^(?:\d{4}\.\d{2}(?:\.\d{2})?|\d{4}[ ]+\d{2}[ ]+\d{2})$/;
 const THOUSANDS_GROUPED_RE = /^\d{1,3}(?:\.\d{3})+$/;
 
@@ -1090,7 +1094,8 @@ export function findHsCodeCitations(text) {
           (isBare1or2Digit && !allowedBareChapter) ||
           isBare3or4BeforeWord)
       ) {
-        break;
+        cursor += cont[0].length;
+        continue;
       }
       if (unambiguous || isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
         recordHsToken(found, nextRaw, line);
