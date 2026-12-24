@@ -1098,7 +1098,43 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
       });
       assert.equal(res.counts.notesUpdated, 0);
       assert.equal(res.counts.errors, 2);
+      assert.equal(res.counts.driftAlerts, 0); // API errors must NOT be miscounted as legal drift
       assert.equal(readFileSync(noteAPath, "utf8"), origA);
+
+      // Plugin live 401/500 error must NOT modify note and must notify with error count & "note not updated"
+      const outageNotices = [];
+      let outageModified = false;
+      const outagePlugin = new DosLawCitationAuditorPlugin(
+        {
+          workspace: { getActiveFile: () => ({ path: "Outage.md", extension: "md" }) },
+          vault: {
+            read: async () => origA,
+            modify: async () => {
+              outageModified = true;
+            },
+            process: async () => {
+              outageModified = true;
+            },
+          },
+        },
+        { id: "test" },
+        { notify: (m) => outageNotices.push(m) }
+      );
+      await outagePlugin.onload();
+      outagePlugin.settings.offlineMode = false;
+      outagePlugin.settings.dosApiKey = "dos_sk_mock_fail";
+      outagePlugin.settings.dosBaseUrl = `${failingMock.origin}/v1/law`;
+      const pluginOutageRes = await outagePlugin.auditActiveNote({ allowLoopback: true });
+      assert.equal(pluginOutageRes.errors.length, 2);
+      assert.equal(pluginOutageRes.summary.driftAlerts, 0);
+      assert.equal(outageModified, false);
+      assert.ok(outageNotices.some((m) => /2 error\(s\) — note not updated/i.test(m)));
+
+      // Explicit --path to excluded directory or non-.md file must throw instead of silently scanning 0 notes
+      writeFileSync(join(tmpVault, "notes.txt"), "not markdown\n", "utf8");
+      assert.throws(() => scanVault(tmpVault, { includePaths: ["notes.txt"] }), /must be a directory or a \.md/i);
+      mkdirSync(join(tmpVault, ".trash"), { recursive: true });
+      assert.throws(() => scanVault(tmpVault, { includePaths: [".trash"] }), /excluded vault directory/i);
     } finally {
       await failingMock.close();
       rmSync(tmpVault, { recursive: true, force: true });

@@ -184,13 +184,19 @@ export function scanVault(
     for (const rawPath of includePaths) {
       const resolved = resolveSafeVaultPath(vaultRoot, rawPath, { mustExist: true });
       if (hasExcludedSegment(vaultRoot, resolved.absPath, excludeDirs)) {
-        continue;
+        throw new Error(
+          `Explicit --path "${rawPath}" lies inside an excluded vault directory`
+        );
       }
       const st = statSync(resolved.absPath);
       if (st.isDirectory()) {
         walkDir(resolved.absPath, resolved.relPath, new Set());
       } else if (st.isFile() && extname(resolved.relPath).toLowerCase() === ".md") {
         readMarkdownFile(resolved.absPath, resolved.relPath);
+      } else {
+        throw new Error(
+          `Explicit --path "${rawPath}" must be a directory or a .md Markdown note`
+        );
       }
     }
   } else {

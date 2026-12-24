@@ -250,9 +250,15 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
           }
         }
 
-        this._notify(
-          `DOS Law Auditor (${result.status}): ${result.summary.total} citations, ${result.summary.superseded} superseded, ${result.summary.driftAlerts} drift alerts.`
-        );
+        if (result.errors.length > 0) {
+          this._notify(
+            `DOS Law Auditor (${result.status}): ${result.errors.length} error(s) — note not updated (${result.errors[0].message}).`
+          );
+        } else {
+          this._notify(
+            `DOS Law Auditor (${result.status}): ${result.summary.total} citations, ${result.summary.superseded} superseded, ${result.summary.driftAlerts} drift alerts.`
+          );
+        }
         return result;
       } catch (err) {
         const safe = redactSecrets(err?.message || String(err), secrets);
@@ -355,8 +361,9 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
           await this.app.vault.create(reportPath, reportMarkdown);
         }
 
+        const errSuffix = counts.errors > 0 ? `, ${counts.errors} error(s)` : "";
         this._notify(
-          `DOS Law Vault Audit complete: ${counts.notesScanned} notes, ${counts.totalCitations} citations, ${counts.superseded} superseded, ${counts.driftAlerts} drift alerts.`
+          `DOS Law Vault Audit complete: ${counts.notesScanned} notes, ${counts.totalCitations} citations, ${counts.superseded} superseded, ${counts.driftAlerts} drift alerts${errSuffix}.`
         );
         return { ...vaultReport, reportMarkdown, reportPath };
       } catch (err) {

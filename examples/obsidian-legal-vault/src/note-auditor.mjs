@@ -125,7 +125,7 @@ export async function auditMarkdownNote({
         status: "ERROR",
         invalid: false,
         verified: false,
-        hasDriftAlert: true,
+        hasDriftAlert: false,
         superseded: false,
         error: safeMsg,
       });
@@ -134,7 +134,7 @@ export async function auditMarkdownNote({
 
   const summary = summarizeCitations(auditedCitations, errors.length);
   const status = computeNoteAuditStatus(summary);
-  const mode = offline ? "offline_dry_run" : "live";
+  const mode = offline ? "offline" : "live";
 
   const noteAudit = {
     relPath,
