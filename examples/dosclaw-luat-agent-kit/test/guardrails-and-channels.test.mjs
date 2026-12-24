@@ -160,13 +160,13 @@ describe("Security allowlists, validators & secret redaction", () => {
     assert.equal(validateSessionId(SAMPLE_SESSION), SAMPLE_SESSION);
     assert.throws(() => validateSessionId("session_123"));
 
-    assert.equal(validateIdempotencyKey("dos-luat-release-v0.43.0"), "dos-luat-release-v0.43.0");
+    assert.equal(validateIdempotencyKey("dos-luat-release-v0.44.0"), "dos-luat-release-v0.44.0");
     assert.throws(() => validateIdempotencyKey("bad key with space"));
 
-    assert.deepEqual(validateReleaseTag("0.43.0"), {
-      tag: "v0.43.0",
-      version: "0.43.0",
-      idempotencyKey: "dos-luat-release-v0.43.0",
+    assert.deepEqual(validateReleaseTag("0.44.0"), {
+      tag: "v0.44.0",
+      version: "0.44.0",
+      idempotencyKey: "dos-luat-release-v0.44.0",
     });
     assert.throws(() => validateReleaseTag("latest"));
 
@@ -445,13 +445,13 @@ describe("Channel templates & multi-channel release/legal formatting", () => {
 
     const bundle = formatMultiChannelBroadcast({
       channels: SUPPORTED_CHANNELS,
-      tag: "v0.43.0",
+      tag: "v0.44.0",
       releaseDate: "2026-12-24",
       changelogBody: hugeChangelog,
       mode: "draft",
     });
 
-    assert.equal(bundle.tag, "v0.43.0");
+    assert.equal(bundle.tag, "v0.44.0");
     assert.equal(bundle.mode, "draft");
     for (const channel of SUPPORTED_CHANNELS) {
       const msg = bundle.messages[channel];
@@ -469,13 +469,13 @@ describe("Channel templates & multi-channel release/legal formatting", () => {
 
     const autoDiscord = formatReleaseForChannel({
       channel: "discord",
-      tag: "v0.43.0",
+      tag: "v0.44.0",
       releaseDate: "2026-12-24",
       changelogBody: "- Added DOS Claw blueprint kit.",
       mode: "auto",
     });
     assert.equal(autoDiscord.publishable, true);
-    assert.ok(autoDiscord.text.includes("[GitHub Release (v0.43.0)]("));
+    assert.ok(autoDiscord.text.includes("[GitHub Release (v0.44.0)]("));
 
     // Prose-only changelog fallback strips raw Markdown syntax while preserving full URLs on Zalo & Facebook
     const proseChangelog =
@@ -483,7 +483,7 @@ describe("Channel templates & multi-channel release/legal formatting", () => {
     for (const plainChannel of ["zalo", "facebook"]) {
       const rendered = formatReleaseForChannel({
         channel: plainChannel,
-        tag: "v0.43.0",
+        tag: "v0.44.0",
         releaseDate: "2026-12-24",
         changelogBody: proseChangelog,
         mode: "draft",

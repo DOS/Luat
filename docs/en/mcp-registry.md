@@ -125,18 +125,18 @@ If you prefer **zero DNS records and zero long-lived secrets**, publish under th
 
 Because `server.json` references npm package `@dos.ai/law`, the Official MCP Registry validates two live facts on `https://registry.npmjs.org` during `mcp-publisher publish`:
 
-1. **`@dos.ai/law` is already published** at the exact version declared in `server.json` (`0.43.0`).
+1. **`@dos.ai/law` is already published** at the exact version declared in `server.json` (`0.44.0`).
 2. **Its `package.json` declares `"mcpName"`** matching `server.json`'s `"name"`:
 
    ```json
    {
      "name": "@dos.ai/law",
-     "version": "0.43.0",
+     "version": "0.44.0",
      "mcpName": "ai.dos/law"
    }
    ```
 
-> **Note:** [`sdks/typescript/package.json`](../sdks/typescript/package.json) declares `"mcpName": "ai.dos/law"` (enforced in CI via `--require-mcp-name`). Ensure `@dos.ai/law@0.43.0` (with `"mcpName"`) is published on npm before running live publish so `.github/workflows/mcp-registry-publish.yml` does not block early before consuming an OIDC/registry token.
+> **Note:** [`sdks/typescript/package.json`](../sdks/typescript/package.json) declares `"mcpName": "ai.dos/law"` (enforced in CI via `--require-mcp-name`). Ensure `@dos.ai/law@0.44.0` (with `"mcpName"`) is published on npm before running live publish so `.github/workflows/mcp-registry-publish.yml` does not block early before consuming an OIDC/registry token.
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "name": "dos-law-sandbox-mcp-agent-inspector",
   "private": true,
-  "version": "0.43.0",
+  "version": "0.44.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Instant-launch sandbox for DOS Law MCP 2025-03-26 Streamable HTTP inspector (initialize, 22-tool tools/list, 10 safe read-only tools/call).",
@@ -13,6 +13,6 @@
     "start:live": "node index.mjs"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.43.0"
+    "@dos.ai/law": "^0.44.0"
   }
 }

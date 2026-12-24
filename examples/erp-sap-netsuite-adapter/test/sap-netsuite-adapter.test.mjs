@@ -1728,7 +1728,7 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
     const healthRes = await fetch(`${erpOrigin}/healthz`);
     assert.equal(healthRes.status, 200);
     const healthJson = await healthRes.json();
-    assert.equal(healthJson.version, "0.43.0");
+    assert.equal(healthJson.version, "0.44.0");
 
     assert.equal(extractProcedureDriftAlerts(tthcJson).length, 1);
     assert.equal(

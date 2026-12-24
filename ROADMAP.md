@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.43.0`)
+## Shipped Milestones (`v0.1.0` – `v0.44.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -489,6 +489,18 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Docs Portal Interactive Bitemporal Point-in-Time Legal Timeline Visualizer (`#bitemporal-timeline-inspector`)** | [`#554`](https://github.com/DOS/Luat/issues/554) (PR `#557`) | **Shipped:** Embedded 100% client-side, zero-network `#bitemporal-timeline-inspector` into `site/` visualizing Enterprise Registration, PDPA, and VAT/E-Invoice amendment timelines with live `as_of_date` scrubber, point-in-time CLI/REST snippets, zero `innerHTML`, and bilingual disclaimers. |
 | **Hardened Enterprise MCP Gateway Docker / Compose / Kubernetes Starter (`examples/mcp-proxy-docker/`)** | [`#555`](https://github.com/DOS/Luat/issues/555) (PR `#559`) | **Shipped:** Zero-dependency Node.js 22+ Streamable HTTP `MCP 2025-03-26` (22 tools) reverse-proxy gateway (`node:22-alpine` UID `10001`, Docker Compose, K8s `Deployment`/`Service`/`NetworkPolicy`) with W3C `traceparent` + OTLP/HTTP JSON observability, `/healthz` + `/readyz` probes, and offline tests wired into CI. |
 | **Wave `v0.43.0` Starter CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.43.0` Prep** | [`#556`](https://github.com/DOS/Luat/issues/556) | **Shipped:** Wired all 4 new starter test suites into `.github/workflows/ci.yml`, updated bilingual README/Roadmap/Examples/Ecosystem docs, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.43.0`. |
+
+### `v0.44.0` (2026-12-24) — DOS Claw Release Auto-Announcer, Lark Base Legal Sync, SAP/NetSuite ERP Adapter, DOS Claw Agent Kit, JetBrains MCP Kit & Docs Portal Usage Planner
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **DOS Claw Release Auto-Announcer (`scripts/announce-dosclaw-release.mjs` & Workflows)** | [`#563`](https://github.com/DOS/Luat/issues/563) (PR `#564`) | **Shipped:** Strictly opt-in (`ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`, `continue-on-error: true`) release broadcaster calling DOS Claw Direct Agent Chat API with deterministic `Idempotency-Key`, `auto`/`draft` modes, manual `workflow_dispatch` (`dry_run: true` default), secret redaction, and `tests/announce-dosclaw-release.test.mjs` wired into CI. |
+| **Zero-Dependency Lark Base (Bitable) Legal Register Sync Starter (`examples/lark-base-legal-sync/`)** | [`#565`](https://github.com/DOS/Luat/issues/565) (PR `#571`) | **Shipped:** Zero-dependency Node.js 20+ CLI syncing Vietnamese laws, DVCQG TTHC procedures, and HS/FTA tariff lines into Lark Base / Feishu Bitable with `tenant_access_token` auth, canonical-key deduplication, legal-basis drift alerts, SSRF/secret guards, and offline tests wired into CI. |
+| **Zero-Dependency SAP Business One & Oracle NetSuite ERP Compliance & HMAC Webhook Adapter (`examples/erp-sap-netsuite-adapter/`)** | [`#566`](https://github.com/DOS/Luat/issues/566) (PR `#575`) | **Shipped:** Zero-dependency Node.js 22+ HTTP & batch compliance adapter bridging SAP Business One and Oracle NetSuite with fail-closed e-invoice vendor risk pre-posting gates, VND FX validation, HS/FTA & TTHC drift lookups, HMAC-SHA256 Legal Watch replay/in-flight guards, and offline tests wired into CI. |
+| **DOS Claw / OpenClaw Legal Assistant & Multi-Channel Release Broadcaster Blueprint (`examples/dosclaw-luat-agent-kit/`)** | [`#567`](https://github.com/DOS/Luat/issues/567) (PR `#573`) | **Shipped:** Zero-dependency Node.js 20+ agent blueprint (`SOUL.md`, `AGENTS.md`, `mcp-tool-guardrails.json`, Telegram/Zalo/Facebook/Discord templates, CLI & Direct Agent Chat harness) with 22-tool MCP fail-closed guardrails, scoped idempotency keys, deep JSON redaction, and offline tests wired into CI. |
+| **JetBrains IDEs MCP & External Citation Auditor Kit (`examples/jetbrains-mcp-kit/`)** | [`#568`](https://github.com/DOS/Luat/issues/568) (PR `#574`) | **Shipped:** Zero-dependency Node.js 20+ JetBrains kit (`jetbrains/mcp.json`, `DOS_Law_Tools.xml`, `DOS_Law_Vietnamese_ELI.xml`, `src/audit-file.mjs`) auditing TS/JS/Kotlin/Java/Python/Go/PHP/Rust & Markdown for Canonical Legal URIs (`vn/...`), superseded decrees, DVCQG TTHC codes, and HS/FTA codes with offline tests wired into CI. |
+| **Docs Portal Interactive Free vs Paid 22-MCP Tool & API Usage Planner (`#api-usage-estimator`)** | [`#569`](https://github.com/DOS/Luat/issues/569) (PR `#572`) | **Shipped:** Embedded 100% client-side, zero-network `#api-usage-estimator` into `site/` with exact 17 Free / 5 Paid `mcp/tools.json` parity, seat/env/client configurator, zero invented prices, shell-escaped REST/MCP snippets, zero `innerHTML`, and bilingual disclaimers. |
+| **Wave `v0.44.0` Starter CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.44.0` Prep** | [`#570`](https://github.com/DOS/Luat/issues/570) | **Shipped:** Wired all 4 new starter test suites alongside `announce-dosclaw-release` into `.github/workflows/ci.yml`, updated bilingual README/Roadmap/Publishing/Examples/Ecosystem docs, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.44.0`. |
 
 ---
 

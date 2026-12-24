@@ -107,16 +107,16 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
 Go module nằm trong thư mục con của monorepo cần tag SemVer có tiền tố đường dẫn `sdks/go/v<ver>` song song với tag gốc `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.43.0 -m "Release Go SDK v0.43.0"
-git push origin sdks/go/v0.43.0
+git tag -a sdks/go/v0.44.0 -m "Release Go SDK v0.44.0"
+git push origin sdks/go/v0.44.0
 ```
 
 Kích hoạt Go Module Proxy (`proxy.golang.org`) và `pkg.go.dev` lập chỉ mục ngay sau khi đẩy tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.43.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.44.0
 # Hoặc gọi trực tiếp qua HTTP (lưu ý quy tắc mã hóa chữ hoa của Go proxy: chữ hoa thành !<chữ thường>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.43.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.44.0.info"
 ```
 
 ---
@@ -240,7 +240,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Quy trình đẩy subtree-split an toàn (không nhúng token vào URL và không ghi đè tag đã tồn tại):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # ví dụ: v0.43.0
+TAG="${GITHUB_REF_NAME}" # ví dụ: v0.44.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Phương án A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY lưu vào tệp tạm quyền 0600)
@@ -290,6 +290,29 @@ fi
 
 ---
 
+### 3.9 Tự động Công bố Phát hành qua DOS Claw (Opt-In)
+
+- **Script & Workflow:** [`scripts/announce-dosclaw-release.mjs`](../../scripts/announce-dosclaw-release.mjs), job `announce-dosclaw` trong [`.github/workflows/release.yml`](../../.github/workflows/release.yml) (`continue-on-error: true`, chạy sau khi `github-release` và `publish-npm`/`publish-pypi` thành công hoặc bỏ qua), và workflow chạy tay [`.github/workflows/announce-dosclaw-release.yml`](../../.github/workflows/announce-dosclaw-release.yml) (`dry_run: true` mặc định).
+- **Bộ Blueprint đi kèm:** [`examples/dosclaw-luat-agent-kit/`](../../examples/dosclaw-luat-agent-kit/README.vi.md) (mẫu bài đăng Telegram, Zalo, Facebook, Discord & rào chắn trợ lý pháp lý 22 công cụ MCP).
+- **Biến cấu hình & Xác thực:**
+  - Biến repository `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true` (tắt theo mặc định — strictly opt-in).
+  - Biến hoặc secret `DOSCLAW_LUAT_AGENT_ID` (UUID của DOS Claw agent nhận bản tin).
+  - Secret `DOSCLAW_LUAT_API_KEY` (khóa Bearer `dos_ag_*` riêng cho từng agent — hệ thống từ chối khóa `dos_sk_*` — dùng cho API Direct Agent Chat 2 bước: `POST https://api.dos.ai/v1/agent/{agentId}/sessions`, sau đó `POST https://api.dos.ai/v1/agent/{agentId}/sessions/{sessionId}/messages`).
+  - Biến tùy chọn `DOSCLAW_ANNOUNCE_MODE` (`auto` mặc định hoặc `draft` để chủ sở hữu duyệt 1 chạm).
+- **Đảm bảo an toàn:** Chỉ trích đúng mục `## [<ver>]` từ `CHANGELOG.md`, đính kèm `Idempotency-Key: dos-luat-release-v<ver>` xác định để chống trùng lặp khi thử lại, tự động ẩn toàn bộ bí mật/token trong log và không bao giờ làm hỏng bản phát hành GitHub nếu DOS Claw gặp sự cố (`continue-on-error: true`).
+
+**Chạy thử không gọi mạng và kích hoạt thủ công:**
+
+```bash
+# Chạy thử dry-run cục bộ (0 gọi mạng)
+node scripts/announce-dosclaw-release.mjs --tag v0.44.0 --dry-run
+
+# Kích hoạt thủ công trên GitHub Actions (dry_run mặc định là true)
+gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.44.0 -f mode=draft -f dry_run=true
+```
+
+---
+
 ## 4. Danh mục kiểm tra phát hành đầu-cuối (Release Checklist)
 
 1. **Đồng bộ phiên bản:** Tăng phiên bản đồng nhất trên toàn bộ 7 SDK (`sdks/typescript/package.json`, `sdks/python/pyproject.toml`, `sdks/go/types.go`, `sdks/dotnet/src/Dos.Law/Dos.Law.csproj`, `sdks/rust/Cargo.toml`, `sdks/java/pom.xml`, `sdks/php/src/Version.php`) và `server.json` trong cùng một PR rồi merge vào `main`.
@@ -305,12 +328,12 @@ fi
 3. **Gắn tag và đẩy lên origin:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.43.0 -m "Release v0.43.0"
-   git tag -a sdks/go/v0.43.0 -m "Release Go SDK v0.43.0"
-   git push origin v0.43.0
-   git push origin sdks/go/v0.43.0
+   git tag -a v0.44.0 -m "Release v0.44.0"
+   git tag -a sdks/go/v0.44.0 -m "Release Go SDK v0.44.0"
+   git push origin v0.44.0
+   git push origin sdks/go/v0.44.0
    ```
-4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release` và mọi job publish đã nối bật opt-in đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
+4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
 5. **Kích hoạt Official MCP Registry:** Sau khi `@dos.ai/law@<ver>` đã lên npm, chạy `mcp-registry-publish.yml` trên nhánh `main` với `dry_run=false`.
 6. **Kiểm chứng sau phát hành (Smoke checks):**
    - npm: `npm view @dos.ai/law version mcpName`

@@ -16,6 +16,7 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 | **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Xây dựng Chatbot Pháp chế nội bộ (37 REST / 22 MCP) với định tuyến tiền kiểm HS/FTA & TTHC DVCQG, cảnh báo `drift_alert` fail-closed, kiểm chứng trích dẫn chống bịa đặt và tra cứu Án lệ TANDTC |
 | **Microsoft Power Automate & M365 Copilot** | [`examples/power-automate-copilot/`](https://github.com/DOS/Luat/tree/main/examples/power-automate-copilot) | Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`), luồng duyệt hợp đồng SharePoint fail-closed và M365 Copilot Declarative Agent (10 thao tác chỉ đọc khớp schema `docs/openapi-v1.yaml`) |
 | **Airtable Legal Register** | [`examples/airtable-legal-register/`](https://github.com/DOS/Luat/tree/main/examples/airtable-legal-register) | CLI Node.js 20+ & Airtable Scripting Extension đồng bộ văn bản, TTHC DVCQG và mã HS/FTA vào Airtable kèm chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
+| **Lark Base / Feishu Bitable Legal Register** | [`examples/lark-base-legal-sync/`](https://github.com/DOS/Luat/tree/main/examples/lark-base-legal-sync) | CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA vào Lark Base / Feishu Bitable với xác thực `tenant_access_token`, chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
 
 ---
 
@@ -58,14 +59,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.43.0
+      - uses: DOS/Luat/actions/audit-citations@v0.44.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}
           require-live: "true"
 ```
 
-> **Kiểm tra sớm ngay trên máy trước khi push:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`.
+> **Kiểm tra sớm ngay trên máy trước khi push:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`. Để tự động phát tin phát hành đa kênh qua DOS Claw sau mỗi bản release, xem `scripts/announce-dosclaw-release.mjs` (`ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) tại [Hướng dẫn Phát hành Đa Registry §3.9](../PUBLISHING.md#39-tự-động-công-bố-phát-hành-qua-dos-claw-opt-in).
 
 ---
 

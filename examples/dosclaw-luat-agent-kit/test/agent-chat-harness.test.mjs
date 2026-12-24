@@ -395,13 +395,13 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       "## [Unreleased]",
       "- Pending item",
       "",
-      "## [0.43.0] - 2026-12-24",
+      "## [0.44.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## [0.42.0] - 2026-12-01",
       "- Older bracketed item",
     ].join("\n");
-    const extractedKeep = extractChangelogSectionIfStructured(keepAChangelog, "v0.43.0");
+    const extractedKeep = extractChangelogSectionIfStructured(keepAChangelog, "v0.44.0");
     assert.equal(extractedKeep.releaseDate, "2026-12-24");
     assert.ok(extractedKeep.body.includes("Added DOS Claw kit"));
     assert.ok(!extractedKeep.body.includes("Older bracketed item"));
@@ -410,13 +410,13 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     const datedBracketedOnly = [
       "# Changelog",
       "",
-      "## [0.43.0] - 2026-12-24",
+      "## [0.44.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## [0.42.0] - 2026-12-01",
       "- Older bracketed item",
     ].join("\n");
-    const extractedDatedOnly = extractChangelogSectionIfStructured(datedBracketedOnly, "v0.43.0");
+    const extractedDatedOnly = extractChangelogSectionIfStructured(datedBracketedOnly, "v0.44.0");
     assert.ok(extractedDatedOnly.body.includes("Added DOS Claw kit"));
     assert.ok(!extractedDatedOnly.body.includes("Older bracketed item"));
     assert.throws(
@@ -427,7 +427,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     const unbracketed = [
       "# Changelog",
       "",
-      "## v0.43.0 - 2026-12-24",
+      "## v0.44.0 - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## v0.42.0 - 2026-12-01",

@@ -2,12 +2,12 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-**Gói mở rộng chính thức cho Gemini CLI** và **mẫu cấu hình công cụ cho Vertex AI Agent Builder / Gemini** (`Apache-2.0`, phiên bản `0.43.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), Biểu thuế HS & ưu đãi FTA (21 chế độ), Thủ tục hành chính DVCQG (`https://dichvucong.gov.vn/`), Án lệ TANDTC, Biểu mẫu pháp lý, đánh giá tác động pháp lý và kiểm tra rủi ro doanh nghiệp** qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, chuẩn `MCP 2025-03-26`, **22 công cụ chuẩn: 17 Miễn phí / 5 Trả phí, 21 Chỉ đọc / 1 Ghi**) và OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
+**Gói mở rộng chính thức cho Gemini CLI** và **mẫu cấu hình công cụ cho Vertex AI Agent Builder / Gemini** (`Apache-2.0`, phiên bản `0.44.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), Biểu thuế HS & ưu đãi FTA (21 chế độ), Thủ tục hành chính DVCQG (`https://dichvucong.gov.vn/`), Án lệ TANDTC, Biểu mẫu pháp lý, đánh giá tác động pháp lý và kiểm tra rủi ro doanh nghiệp** qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, chuẩn `MCP 2025-03-26`, **22 công cụ chuẩn: 17 Miễn phí / 5 Trả phí, 21 Chỉ đọc / 1 Ghi**) và OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
 
 > **Tuyên bố miễn trừ trách nhiệm:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 
 Thành phần đi kèm:
-- [`gemini-extension.json`](./gemini-extension.json) — Manifest của Gemini CLI Extension (`name: "dos-law"`, `version: "0.43.0"`, `contextFileName: "GEMINI.md"`, kết nối Streamable HTTP MCP tới `https://api.dos.ai/mcp/law`)
+- [`gemini-extension.json`](./gemini-extension.json) — Manifest của Gemini CLI Extension (`name: "dos-law"`, `version: "0.44.0"`, `contextFileName: "GEMINI.md"`, kết nối Streamable HTTP MCP tới `https://api.dos.ai/mcp/law`)
 - [`GEMINI.md`](./GEMINI.md) — Bộ quy tắc ngữ cảnh kiểm soát chặt (fail-closed) cho pháp luật Việt Nam: bắt buộc Canonical ELI/AKN URI + `version_id` bất biến, `as_of_date`, `impact_basis`, đối chiếu nguồn gốc văn bản chính khi gặp VBHN (`consolidated_source_doc_*` tách biệt khỏi `operative_amending_acts`), nguồn DVCQG `https://dichvucong.gov.vn/` kèm cảnh báo lệch căn cứ pháp lý fail-closed (`has_drift_alert` / `drift_alert`), và cổng chặn tự động `EXECUTION_GATE_BLOCKED`
 - [`vertex-ai-tool.json`](./vertex-ai-tool.json) — Cấu hình công cụ cho Vertex AI Agent Builder / Gemini Function Calling trỏ tới `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law` và đầy đủ 22 công cụ chuẩn từ [`mcp/tools.json`](../../mcp/tools.json)
 

@@ -720,7 +720,7 @@ export async function startMockMcpServer(): Promise<MockMcpServerHandle> {
             capabilities: { tools: {} },
             serverInfo: {
               name: "dos-law-mcp-mock",
-              version: "0.43.0",
+              version: "0.44.0",
             },
           },
         },

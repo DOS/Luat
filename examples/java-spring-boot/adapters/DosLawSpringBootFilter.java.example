@@ -4,7 +4,7 @@
 // three classes compile cleanly in a single file, or split them into separate files).
 //
 // Maven coordinates (zero-dependency core SDK):
-//   ai.dos:dos-law:0.43.0
+//   ai.dos:dos-law:0.44.0
 
 package com.example.compliance.doslaw;
 

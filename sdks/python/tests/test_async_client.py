@@ -1160,7 +1160,7 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(init["protocolVersion"], MCP_PROTOCOL_VERSION)
             self.assertEqual(
                 requests[0]["body"]["params"]["clientInfo"],
-                {"name": "dos-law", "version": "0.43.0"},
+                {"name": "dos-law", "version": "0.44.0"},
             )
             pong, listed = await asyncio.gather(mcp.ping(), mcp.list_tools())
             self.assertEqual(pong, {})
