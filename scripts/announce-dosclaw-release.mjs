@@ -154,7 +154,32 @@ export function validateApiKey(rawKey) {
   return trimmed;
 }
 
-export function validateReleaseTag(rawTag) {
+export function validateIdempotencyKey(rawKey) {
+  if (typeof rawKey !== "string" || rawKey.trim().length === 0) {
+    throw new CliUsageError(
+      "Idempotency-Key must be a non-empty string containing only [A-Za-z0-9._-]"
+    );
+  }
+  const trimmed = rawKey.trim();
+  if (trimmed.length > 128 || !STRICT_IDEMPOTENCY_KEY_RE.test(trimmed)) {
+    throw new CliUsageError(
+      `Invalid Idempotency-Key "${redactSecrets(trimmed)}": expected 1-128 chars matching ^[A-Za-z0-9._-]+$`
+    );
+  }
+  return trimmed;
+}
+
+export function buildDefaultIdempotencyKey(rawTag, rawMode = DEFAULT_MODE) {
+  const { tag } = validateReleaseTag(rawTag);
+  const mode = validateMode(rawMode);
+  const candidate =
+    mode === "draft"
+      ? `dos-luat-release-${tag}-draft`
+      : `dos-luat-release-${tag}`;
+  return validateIdempotencyKey(candidate);
+}
+
+export function validateReleaseTag(rawTag, rawMode = DEFAULT_MODE) {
   if (typeof rawTag !== "string" || rawTag.trim().length === 0) {
     throw new CliUsageError(
       "Release tag is required (pass --tag <vX.Y.Z> or set RELEASE_TAG)"
@@ -169,7 +194,11 @@ export function validateReleaseTag(rawTag) {
   }
   const version = match[1];
   const tag = `v${version}`;
-  const idempotencyKey = `dos-luat-release-${tag}`;
+  const mode = validateMode(rawMode);
+  const idempotencyKey =
+    mode === "draft"
+      ? `dos-luat-release-${tag}-draft`
+      : `dos-luat-release-${tag}`;
   if (!STRICT_IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
     throw new CliUsageError(
       `Invalid release tag for Idempotency-Key: "${redactSecrets(trimmed)}"`
@@ -502,6 +531,7 @@ export async function announceRelease(options) {
     tag: rawTag,
     changelogPath = DEFAULT_CHANGELOG_PATH,
     mode: rawMode = DEFAULT_MODE,
+    idempotencyKey: rawIdempotencyKey,
     dryRun = false,
     ifConfigured = false,
     baseUrl: rawBaseUrl = DEFAULT_BASE_URL,
@@ -513,8 +543,13 @@ export async function announceRelease(options) {
     fetchImpl = globalThis.fetch,
   } = options ?? {};
 
-  const { tag, version, idempotencyKey } = validateReleaseTag(rawTag);
   const mode = validateMode(rawMode);
+  const { tag, version, idempotencyKey: defaultIdempotencyKey } =
+    validateReleaseTag(rawTag, mode);
+  const idempotencyKey =
+    rawIdempotencyKey !== undefined && rawIdempotencyKey !== null
+      ? validateIdempotencyKey(rawIdempotencyKey)
+      : defaultIdempotencyKey;
   const baseUrl = validateBaseUrl(rawBaseUrl, { allowLoopbackForTest });
   const timeoutMs = validateTimeoutMs(rawTimeoutMs);
 
@@ -579,6 +614,7 @@ export async function announceRelease(options) {
       releaseDate: section.releaseDate,
       mode,
       baseUrl,
+      idempotencyKey,
       credentialsConfigured: hasAgentId && hasApiKey,
       changelogTruncated: section.truncated,
       requests: {
@@ -745,10 +781,17 @@ export async function announceRelease(options) {
 }
 
 export function parseArgs(argv, env = process.env) {
+  const envIdempotencyKey =
+    typeof env.DOSCLAW_IDEMPOTENCY_KEY === "string" &&
+    env.DOSCLAW_IDEMPOTENCY_KEY.trim().length > 0
+      ? env.DOSCLAW_IDEMPOTENCY_KEY.trim()
+      : undefined;
+
   const args = {
     tag: env.RELEASE_TAG ?? "",
     changelogPath: DEFAULT_CHANGELOG_PATH,
     mode: env.DOSCLAW_ANNOUNCE_MODE || DEFAULT_MODE,
+    idempotencyKey: envIdempotencyKey,
     dryRun: false,
     ifConfigured: false,
     baseUrl: DEFAULT_BASE_URL,
@@ -781,6 +824,10 @@ export function parseArgs(argv, env = process.env) {
       args.mode = nextValue();
     } else if (arg.startsWith("--mode=")) {
       args.mode = arg.slice("--mode=".length);
+    } else if (arg === "--idempotency-key") {
+      args.idempotencyKey = nextValue();
+    } else if (arg.startsWith("--idempotency-key=")) {
+      args.idempotencyKey = arg.slice("--idempotency-key=".length);
     } else if (arg === "--base-url") {
       args.baseUrl = nextValue();
     } else if (arg.startsWith("--base-url=")) {
@@ -813,6 +860,7 @@ export function getUsageText() {
     "  --tag <vX.Y.Z>              Release tag (defaults to RELEASE_TAG env)",
     "  --changelog <path>          Path to CHANGELOG.md (default: CHANGELOG.md)",
     "  --mode <auto|draft>         Announcement mode (default: DOSCLAW_ANNOUNCE_MODE or auto)",
+    "  --idempotency-key <key>     Override Idempotency-Key header (default: dos-luat-release-<tag> or -draft)",
     "  --dry-run                   Print redacted request payload; make zero HTTP calls",
     "  --if-configured             Exit 0 with notice if DOSCLAW_LUAT_* credentials are unset",
     "  --base-url <url>            API base URL (default: https://api.dos.ai)",
@@ -824,6 +872,7 @@ export function getUsageText() {
     "  DOSCLAW_LUAT_AGENT_ID       Strict 36-char lowercase UUID of the Luat agent",
     "  DOSCLAW_LUAT_API_KEY        Per-agent Bearer API key starting with dos_ag_",
     "  DOSCLAW_ANNOUNCE_MODE       Default mode (auto or draft)",
+    "  DOSCLAW_IDEMPOTENCY_KEY     Optional override for Idempotency-Key header",
     "  RELEASE_TAG                 Default release tag (e.g. v0.44.0)",
   ].join("\n");
 }
@@ -850,6 +899,7 @@ export async function runCli(
       tag: parsed.tag,
       changelogPath: parsed.changelogPath,
       mode: parsed.mode,
+      idempotencyKey: parsed.idempotencyKey,
       dryRun: parsed.dryRun,
       ifConfigured: parsed.ifConfigured,
       baseUrl: parsed.baseUrl,

@@ -1212,6 +1212,240 @@
               </div>
             </article>
 
+            <article id="webhook-simulator" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="whsimTitle">Trình mô phỏng Webhook Legal Watch &amp; Kiểm thử Payload HMAC-SHA256</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="whsimDesc">
+                Mô phỏng 100% trên trình duyệt (0 kết nối mạng) toàn bộ 4 biến thể sự kiện chuẩn trong <code>specs/webhook-events.schema.json</code> — gồm sửa đổi văn bản (<code>legal.document.amended</code>), bãi bỏ/thay thế văn bản (<code>legal.document.repealed</code> · #545 Nghị định <code>01/2021/NĐ-CP</code> → <code>168/2025/NĐ-CP</code>), cảnh báo rủi ro hóa đơn MST (<code>business.risk.detected</code> → <code>HOLD</code>) và khôi phục trạng thái thuế (<code>business.status.changed</code> → <code>REVIEW_VENDOR</code>) — kèm ký &amp; kiểm chứng Web Crypto <code>HMAC-SHA256</code>, mô phỏng 4 kịch bản lỗi/chống phát lại và mã receiver sẵn sàng sao chép.
+              </p>
+
+              <div id="webhook-sim-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="whsimDisclaimerTitle">Miễn trừ trách nhiệm &amp; Cảnh báo bảo mật:</strong>
+                <span data-i18n="whsimDisclaimerBody">
+                  Chỉ dùng để kiểm thử kỹ thuật cục bộ trên trình duyệt — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Tuyệt đối không dán webhook secret thật hoặc API key thật; khóa mặc định whsec_demo_local_only_not_for_prod chỉ phục vụ mô phỏng cục bộ (0 kết nối mạng).
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="whsimEventPresetsLabel">4 biến thể sự kiện chuẩn:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn biến thể sự kiện Webhook Legal Watch" data-i18n-aria="whsimEventPresetsAria">
+                  <button type="button" class="pill-btn whsim-preset-btn" data-whsim-preset="law.amended" aria-pressed="true" data-i18n="whsimPresetAmended">
+                    1. legal.document.amended (Thuế GTGT / HĐĐT)
+                  </button>
+                  <button type="button" class="pill-btn whsim-preset-btn" data-whsim-preset="law.repealed" aria-pressed="false" data-i18n="whsimPresetRepealed">
+                    2. legal.document.repealed (#545: 01/2021 → 168/2025)
+                  </button>
+                  <button type="button" class="pill-btn whsim-preset-btn" data-whsim-preset="business.risk.detected" aria-pressed="false" data-i18n="whsimPresetRisk">
+                    3. business.risk.detected (Fail-Closed HOLD)
+                  </button>
+                  <button type="button" class="pill-btn whsim-preset-btn" data-whsim-preset="business.status.changed" aria-pressed="false" data-i18n="whsimPresetStatus">
+                    4. business.status.changed (Khôi phục → REVIEW_VENDOR)
+                  </button>
+                </div>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="whsimModePresetsLabel">Kịch bản kiểm chứng receiver:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn kịch bản kiểm thử thành công hoặc lỗi webhook" data-i18n-aria="whsimModePresetsAria">
+                  <button type="button" class="pill-btn whsim-mode-btn" data-whsim-mode="valid" aria-pressed="true" data-i18n="whsimModeValid">
+                    Hợp lệ (200 OK)
+                  </button>
+                  <button type="button" class="pill-btn whsim-mode-btn" data-whsim-mode="replay" aria-pressed="false" data-i18n="whsimModeReplay">
+                    Lệch đồng hồ &gt;300s (401 Replay Rejected)
+                  </button>
+                  <button type="button" class="pill-btn whsim-mode-btn" data-whsim-mode="tampered" aria-pressed="false" data-i18n="whsimModeTampered">
+                    Sửa đổi Body (401 Signature Mismatch)
+                  </button>
+                  <button type="button" class="pill-btn whsim-mode-btn" data-whsim-mode="duplicate" aria-pressed="false" data-i18n="whsimModeDuplicate">
+                    Trùng delivery_id (200 Idempotent Deduplicated)
+                  </button>
+                </div>
+              </div>
+
+              <div class="composer-grid whsim-controls-grid">
+                <div class="playground-field">
+                  <label for="webhook-sim-secret" data-i18n="whsimSecretLabel">Demo Signing Secret (chỉ dùng cục bộ, ≥16 ký tự)</label>
+                  <input
+                    id="webhook-sim-secret"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="whsec_demo_local_only_not_for_prod"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="webhook-sim-timestamp" data-i18n="whsimTimestampLabel">X-DOS-Legal-Timestamp gốc (Unix seconds)</label>
+                  <div class="input-action-row">
+                    <input
+                      id="webhook-sim-timestamp"
+                      class="search-input mono-input"
+                      type="text"
+                      inputmode="numeric"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                    />
+                    <button type="button" id="webhook-sim-now-btn" class="btn" data-i18n="whsimNowBtn">Hiện tại</button>
+                  </div>
+                </div>
+                <div class="playground-field">
+                  <label for="webhook-sim-skew-input" data-i18n="whsimSkewLabel">Độ lệch đồng hồ mô phỏng (giây, cửa sổ ±300s)</label>
+                  <input
+                    id="webhook-sim-skew-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="numeric"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="0"
+                    placeholder="0"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="webhook-sim-delivery-id" data-i18n="whsimDeliveryIdLabel">X-DOS-Legal-Delivery-Id (UUID chống xử lý trùng)</label>
+                  <div class="input-action-row">
+                    <input
+                      id="webhook-sim-delivery-id"
+                      class="search-input mono-input"
+                      type="text"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                    />
+                    <button type="button" id="webhook-sim-uuid-btn" class="btn" data-i18n="whsimNewUuidBtn">UUID mới</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer-grid whsim-payload-grid">
+                <div class="playground-field">
+                  <label for="webhook-sim-url" data-i18n="whsimUrlLabel">URL Receiver cục bộ cho lệnh curl</label>
+                  <input
+                    id="webhook-sim-url"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="http://127.0.0.1:8787/webhooks/dos-law"
+                  />
+                </div>
+                <div class="playground-field whsim-body-field">
+                  <label for="webhook-sim-body" data-i18n="whsimBodyLabel">Raw UTF-8 JSON Body (ký trên đúng chuỗi byte gốc trước khi parse)</label>
+                  <textarea
+                    id="webhook-sim-body"
+                    class="search-input mono-input code-textarea"
+                    rows="8"
+                    spellcheck="false"
+                  ></textarea>
+                </div>
+              </div>
+
+              <p id="webhook-sim-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="whsimVerificationHeading">1. Ký Web Crypto HMAC-SHA256 &amp; Kiểm chứng Receiver 4 bước</h4>
+                  <div id="webhook-sim-verification-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="whsimSnippetsHeading">2. Lệnh curl (Shell-Escaped) &amp; Mẫu Receiver Sẵn sàng Tích hợp</h4>
+                  <div
+                    id="webhook-sim-snippet-tabs"
+                    class="tabs-bar whsim-tabs-bar"
+                    role="tablist"
+                    aria-label="Chọn định dạng mã receiver webhook"
+                    data-i18n-aria="whsimSnippetTabsAria"
+                  >
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-curl"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="true"
+                      tabindex="0"
+                      data-tab-key="curl"
+                      data-i18n="whsimTabCurl"
+                    >
+                      curl
+                    </button>
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-node"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      tabindex="-1"
+                      data-tab-key="node"
+                      data-i18n="whsimTabNode"
+                    >
+                      Node / TS
+                    </button>
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-python"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      tabindex="-1"
+                      data-tab-key="python"
+                      data-i18n="whsimTabPython"
+                    >
+                      Python
+                    </button>
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-go"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      tabindex="-1"
+                      data-tab-key="go"
+                      data-i18n="whsimTabGo"
+                    >
+                      Go
+                    </button>
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-erp"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      tabindex="-1"
+                      data-tab-key="erp"
+                      data-i18n="whsimTabErp"
+                    >
+                      ERP Gate
+                    </button>
+                    <button
+                      type="button"
+                      id="webhook-sim-tab-jira-linear"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      tabindex="-1"
+                      data-tab-key="jira-linear"
+                      data-i18n="whsimTabJiraLinear"
+                    >
+                      Jira / Linear
+                    </button>
+                  </div>
+                  <div
+                    id="webhook-sim-snippets-output"
+                    class="playground-output"
+                    role="tabpanel"
+                    aria-labelledby="webhook-sim-tab-curl"
+                    tabindex="0"
+                  ></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

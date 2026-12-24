@@ -2276,4 +2276,287 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive Legal Watch Webhook Simulator (#webhook-simulator) with all 4 schema-valid WebhookEvent variants, Web Crypto HMAC-SHA256, 4 failure-mode simulators, shell-escaped curl & receiver starters, XSS safety & bilingual disclaimer", async () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-webhook-sim-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const webhookSchema = JSON.parse(
+        readFileSync(join(REPO_ROOT, "specs/webhook-events.schema.json"), "utf8")
+      );
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "webhook-simulator",
+        "webhook-sim-disclaimer",
+        "webhook-sim-secret",
+        "webhook-sim-timestamp",
+        "webhook-sim-now-btn",
+        "webhook-sim-skew-input",
+        "webhook-sim-delivery-id",
+        "webhook-sim-uuid-btn",
+        "webhook-sim-url",
+        "webhook-sim-body",
+        "webhook-sim-status-announcer",
+        "webhook-sim-verification-output",
+        "webhook-sim-snippet-tabs",
+        "webhook-sim-snippets-output",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing webhook simulator element #${id}`);
+      }
+
+      // Default demo secret clearly labeled for local use only
+      assert.equal(portal.WEBHOOK_SIMULATOR_DEMO_SECRET, "whsec_demo_local_only_not_for_prod");
+      assert.equal(
+        document.getElementById("webhook-sim-secret").value,
+        "whsec_demo_local_only_not_for_prod"
+      );
+
+      // Validate all 4 canonical presets strictly against specs/webhook-events.schema.json
+      const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+      const isoDateTimeRe = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const docUriRe = new RegExp(webhookSchema.$defs.CanonicalDocUri.pattern);
+      const nodeUriRe = new RegExp(webhookSchema.$defs.CanonicalNodeUri.pattern);
+      const taxCodeRe = new RegExp(webhookSchema.$defs.TaxCode.pattern);
+      const taxStatusSet = new Set(webhookSchema.$defs.TaxStatusCode.enum);
+      const noticeTypeSet = new Set(webhookSchema.$defs.BusinessRiskNoticeType.enum);
+      const adverseNoticeSet = new Set(webhookSchema.$defs.AdverseBusinessRiskNoticeType.enum);
+      const matchConfSet = new Set(webhookSchema.$defs.BusinessRiskMatchConfidence.enum);
+      const exactMatchConfSet = new Set(webhookSchema.$defs.ExactEntityMatchConfidence.enum);
+
+      const branchForEventType = (eventType) => {
+        if (eventType === "legal.obligation.impacted") return webhookSchema.$defs.ObligationImpactedWebhookEvent;
+        if (eventType === "business.risk.detected") return webhookSchema.$defs.BusinessRiskDetectedWebhookEvent;
+        if (eventType === "business.status.changed") return webhookSchema.$defs.BusinessStatusChangedWebhookEvent;
+        return webhookSchema.$defs.StandardLegalWebhookEvent;
+      };
+
+      const expectedPresetKeys = [
+        "law.amended",
+        "law.repealed",
+        "business.risk.detected",
+        "business.status.changed",
+      ];
+      assert.deepEqual(Object.keys(portal.WEBHOOK_SIMULATOR_PRESETS), expectedPresetKeys);
+
+      for (const key of expectedPresetKeys) {
+        const preset = portal.WEBHOOK_SIMULATOR_PRESETS[key];
+        const ev = preset.payload;
+        const branch = branchForEventType(ev.event_type);
+        const allowedKeys = new Set(Object.keys(branch.properties));
+
+        for (const reqKey of branch.required) {
+          assert.ok(reqKey in ev, `Preset ${key} missing required schema key ${reqKey}`);
+        }
+        for (const actualKey of Object.keys(ev)) {
+          assert.ok(allowedKeys.has(actualKey), `Preset ${key} has disallowed key ${actualKey}`);
+        }
+        assert.match(ev.delivery_id, uuidRe, `Preset ${key} invalid UUID delivery_id`);
+        assert.match(ev.occurred_at, isoDateTimeRe, `Preset ${key} invalid occurred_at`);
+        if (ev.doc_uri) assert.match(ev.doc_uri, docUriRe, `Preset ${key} invalid doc_uri`);
+        if (ev.node_uri) assert.match(ev.node_uri, nodeUriRe, `Preset ${key} invalid node_uri`);
+        if (ev.effective_from) assert.match(ev.effective_from, isoDateRe, `Preset ${key} invalid effective_from`);
+        if (ev.tax_code) assert.match(ev.tax_code, taxCodeRe, `Preset ${key} invalid tax_code`);
+        if (ev.tax_status_code) assert.ok(taxStatusSet.has(ev.tax_status_code), `Preset ${key} invalid tax_status_code`);
+
+        if (ev.provenance) {
+          const provSchema =
+            ev.event_type === "business.risk.detected"
+              ? webhookSchema.$defs.ConfirmedRiskEvidenceSignal
+              : webhookSchema.$defs.RiskEvidenceSignal;
+          const allowedProvKeys = new Set(Object.keys(provSchema.properties));
+          for (const rk of provSchema.required) {
+            assert.ok(rk in ev.provenance, `Preset ${key} provenance missing ${rk}`);
+          }
+          for (const ak of Object.keys(ev.provenance)) {
+            assert.ok(allowedProvKeys.has(ak), `Preset ${key} provenance has extra key ${ak}`);
+          }
+          assert.match(ev.provenance.record_id, uuidRe);
+          assert.match(ev.provenance.notice_date, isoDateRe);
+          assert.match(ev.provenance.synced_at, isoDateTimeRe);
+          assert.match(ev.provenance.source_url, /^https?:\/\//);
+          if (ev.event_type === "business.risk.detected") {
+            assert.ok(adverseNoticeSet.has(ev.provenance.notice_type));
+            assert.ok(exactMatchConfSet.has(ev.provenance.match_confidence));
+            assert.equal(ev.provenance.is_active, true);
+          } else {
+            assert.ok(noticeTypeSet.has(ev.provenance.notice_type));
+            assert.ok(matchConfSet.has(ev.provenance.match_confidence));
+          }
+        }
+      }
+
+      // Specific #545 repealed preset accuracy (01/2021/NĐ-CP -> 168/2025/NĐ-CP effective 2025-07-01)
+      const repealedPreset = portal.WEBHOOK_SIMULATOR_PRESETS["law.repealed"].payload;
+      assert.equal(repealedPreset.event_type, "legal.document.repealed");
+      assert.equal(repealedPreset.doc_uri, "vn/nd/2021/01-2021-nd-cp");
+      assert.equal(repealedPreset.effective_from, "2025-07-01");
+      assert.ok(repealedPreset.summary.includes("168/2025/NĐ-CP"));
+
+      // Verify all 4 failure modes mathematically with deterministic nowSeconds
+      const fixedNow = 1770000000;
+      const riskBody = JSON.stringify(
+        portal.WEBHOOK_SIMULATOR_PRESETS["business.risk.detected"].payload,
+        null,
+        2
+      );
+      const validSim = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "0",
+        deliveryId: "01960000-0000-7000-8000-000000000583",
+        rawBody: riskBody,
+        url: "http://127.0.0.1:8787/webhooks/dos-law",
+        mode: "valid",
+        presetKey: "business.risk.detected",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(validSim.valid, true);
+      assert.equal(validSim.httpStatus, 200);
+      assert.equal(validSim.outcomeCode, "PROCESSED");
+      assert.equal(validSim.recommendedAction, "HOLD");
+      assert.equal(validSim.withinReplayWindow, true);
+      assert.equal(validSim.signatureMatches, true);
+      assert.match(validSim.wireSignature, /^v1=[0-9a-f]{64}$/);
+
+      // Exact ±300s boundary check: -300 passes, -301 fails with 401 WEBHOOK_REPLAY_EXPIRED
+      const boundaryPass = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "-300",
+        deliveryId: "01960000-0000-7000-8000-000000000583",
+        rawBody: riskBody,
+        mode: "valid",
+        presetKey: "business.risk.detected",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(boundaryPass.httpStatus, 200);
+      assert.equal(boundaryPass.withinReplayWindow, true);
+
+      const replayFail = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "-301",
+        deliveryId: "01960000-0000-7000-8000-000000000583",
+        rawBody: riskBody,
+        mode: "replay",
+        presetKey: "business.risk.detected",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(replayFail.httpStatus, 401);
+      assert.equal(replayFail.outcomeCode, "WEBHOOK_REPLAY_EXPIRED");
+      assert.equal(replayFail.withinReplayWindow, false);
+      assert.equal(replayFail.signatureMatches, true);
+
+      // Tampered body mode: signature signed on original body, wire body mutated -> 401 WEBHOOK_SIGNATURE_INVALID
+      const tamperedFail = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "0",
+        deliveryId: "01960000-0000-7000-8000-000000000583",
+        rawBody: riskBody,
+        mode: "tampered",
+        presetKey: "business.risk.detected",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(tamperedFail.httpStatus, 401);
+      assert.equal(tamperedFail.outcomeCode, "WEBHOOK_SIGNATURE_INVALID");
+      assert.equal(tamperedFail.signatureMatches, false);
+      assert.notEqual(tamperedFail.wireSignature, tamperedFail.expectedWireSignature);
+      assert.ok(tamperedFail.tamperDescription.includes("06"));
+
+      // Duplicate delivery_id mode: valid signature + replay window -> 200 IDEMPOTENT_DUPLICATE
+      const dupSim = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "0",
+        deliveryId: "01960000-0000-7000-8000-000000000584",
+        rawBody: JSON.stringify(
+          portal.WEBHOOK_SIMULATOR_PRESETS["business.status.changed"].payload,
+          null,
+          2
+        ),
+        mode: "duplicate",
+        presetKey: "business.status.changed",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(dupSim.httpStatus, 200);
+      assert.equal(dupSim.outcomeCode, "IDEMPOTENT_DUPLICATE");
+      assert.equal(dupSim.recommendedAction, "REVIEW_VENDOR");
+      assert.equal(dupSim.receiverResponse.idempotent_deduplicated, true);
+
+      // Verify all 6 receiver snippets & shell-escaped duplicate curl command
+      const dupSnippets = portal.buildWebhookSimulatorSnippets(dupSim);
+      assert.equal(dupSnippets.valid, true);
+      assert.equal(dupSnippets.snippets.curl.split("curl -i -sS -X POST").length - 1, 2);
+      assert.ok(dupSnippets.snippets.node.includes("assertValidWebhookSignature"));
+      assert.ok(dupSnippets.snippets.python.includes("assert_valid_webhook_signature"));
+      assert.ok(dupSnippets.snippets.go.includes("doslaw.VerifyWebhookSignature"));
+      assert.ok(dupSnippets.snippets.erp.includes("REVIEW_VENDOR"));
+      assert.ok(dupSnippets.snippets["jira-linear"].includes("dos-law:${deliveryId}"));
+
+      // DOM interaction: preset switch + failure-mode switch + snippet tab switch
+      const verifyOut = document.getElementById("webhook-sim-verification-output");
+      const snippetsOut = document.getElementById("webhook-sim-snippets-output");
+
+      document.querySelector('.whsim-preset-btn[data-whsim-preset="law.repealed"]').click();
+      await portal.renderWebhookSimulator();
+      assert.ok(verifyOut.textContent.includes("legal.document.repealed"));
+      assert.ok(verifyOut.textContent.includes("vn/nd/2021/01-2021-nd-cp"));
+
+      document.querySelector('.whsim-mode-btn[data-whsim-mode="replay"]').click();
+      await portal.renderWebhookSimulator();
+      assert.equal(document.getElementById("webhook-sim-skew-input").value, "-420");
+      assert.ok(verifyOut.textContent.includes("WEBHOOK_REPLAY_EXPIRED"));
+
+      document.getElementById("webhook-sim-tab-go").click();
+      await portal.renderWebhookSimulator();
+      assert.equal(document.getElementById("webhook-sim-tab-go").getAttribute("aria-selected"), "true");
+      assert.ok(snippetsOut.textContent.includes("doslaw.VerifyWebhookSignature"));
+
+      // All starter links use rel="noopener noreferrer"
+      const starterLinks = snippetsOut.querySelectorAll("a[href]");
+      assert.ok(starterLinks.length >= 6);
+      for (const link of starterLinks) {
+        assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+      }
+
+      // Shell escaping & fail-closed validation on adversarial XSS / injection input
+      const bodyInput = document.getElementById("webhook-sim-body");
+      const urlInput = document.getElementById("webhook-sim-url");
+      document.querySelector('.whsim-mode-btn[data-whsim-mode="valid"]').click();
+      document.getElementById("webhook-sim-tab-curl").click();
+      bodyInput.value = `{"event_type":"legal.document.amended","summary":"x'; rm -rf /; <img src=x onerror=alert(1)>"}`;
+      await portal.renderWebhookSimulator();
+      assert.ok(snippetsOut.textContent.includes("x'\\''"));
+
+      urlInput.value = "javascript:alert(1)";
+      await portal.renderWebhookSimulator();
+      assert.equal(urlInput.getAttribute("aria-invalid"), "true");
+      assert.ok(verifyOut.textContent.includes("INVALID_URL"));
+      assert.equal(snippetsOut.textContent.includes("curl -i"), false);
+
+      // Restore valid URL and verify bilingual VI/EN disclaimer & toggle
+      urlInput.value = "http://127.0.0.1:8787/webhooks/dos-law";
+      await portal.renderWebhookSimulator();
+      const disclaimerEl = document.getElementById("webhook-sim-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("whsec_demo_local_only_not_for_prod"));
+
+      portal.setLanguage("en", false);
+      await portal.renderWebhookSimulator();
+      assert.ok(
+        disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice")
+      );
+      assert.ok(verifyOut.textContent.includes("HMAC-SHA256 Verified"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
