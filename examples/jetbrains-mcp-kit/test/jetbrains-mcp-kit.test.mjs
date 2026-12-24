@@ -416,12 +416,18 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       ["1.001193", "1.004602", "2.002043"]
     );
 
-    // 8. Interpolated portal URLs & bare URI templates in source files are skipped (off-origin templates still fail),
-    // while HTML tags (`</td>`, `<br>`, `</li>`) immediately after portal URLs preserve real citations!
+    // 8. Interpolated, printf, and concatenated portal URLs & bare URI templates in source files are skipped
+    // (off-origin templates still fail), while HTML tags (`</td>`, `<br>`, `</li>`) preserve real citations!
     const templateCode = [
       "const dvcqg = `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${code}`;",
+      'const dvcqgConcat = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=" + code;',
+      'const dvcqgPrintf = "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=%s";',
       "const luat = `https://luat.app/law/vn/nd/${year}/${slug}`;",
+      'const luatConcat = "https://luat.app/law/vn/nd/" + slug;',
+      'const luatPrintf = "https://luat.app/law/vn/nd/%s/%s";',
       "const bareUri = `vn/nd/2020/123-nd-cp/art-${article}`;",
+      'const bareConcat = "vn/nd/2020/123-nd-cp/art-" + n;',
+      'const barePrintf = "vn/nd/2020/123-nd-cp/art-%d";',
       "const badOrigin = `http://luat.app.evil.example/law/${slug}`;",
     ].join("\n");
     const templateParsed = parseFileCitations(templateCode, { filePath: "client.ts" });
@@ -466,12 +472,26 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       pyTypedParsed.citations.map((c) => c.hsCode),
       ["09012110"]
     );
-    const goParsed = parseFileCitations('hsCode := "85171300"\nprocedureCode := "1.004602"', {
-      filePath: "tariff.go",
-    });
+    const goParsed = parseFileCitations(
+      'hsCode := "85171300"\nprocedureCode := "1.004602"\nvar hsCode2 string = "84713020"\nconst procedureCode string = "2.002043"',
+      { filePath: "tariff.go" }
+    );
     assert.deepEqual(
       goParsed.citations.map((c) => c.hsCode || c.procedureCode).sort(),
-      ["1.004602", "85171300"]
+      ["1.004602", "2.002043", "85171300"]
+    );
+    const goTypedHs = parseFileCitations('var hsCode string = "84713020"', { filePath: "hs.go" });
+    assert.deepEqual(
+      goTypedHs.citations.map((c) => c.hsCode),
+      ["84713020"]
+    );
+    const rustParsed = parseFileCitations(
+      'let hs_code: &str = "84713020";\nlet procedure_code: &\'static str = "1.001193";',
+      { filePath: "tariff.rs" }
+    );
+    assert.deepEqual(
+      rustParsed.citations.map((c) => c.hsCode || c.procedureCode).sort(),
+      ["1.001193", "84713020"]
     );
     const phpParsed = parseFileCitations("['hs_code' => '84713020', 'procedure_code' => '1.001193']", {
       filePath: "customs.php",
@@ -479,6 +499,15 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.deepEqual(
       phpParsed.citations.map((c) => c.hsCode || c.procedureCode).sort(),
       ["1.001193", "84713020"]
+    );
+
+    // Compact slash-separated TTHC list splits into individual procedure citations
+    const slashProcParsed = parseFileCitations("Mã TTHC: 1.001193/2.002043", {
+      filePath: "checklist.md",
+    });
+    assert.deepEqual(
+      slashProcParsed.citations.map((c) => c.procedureCode).sort(),
+      ["1.001193", "2.002043"]
     );
 
     // 10. Schemeless luat.app links are audited, while unrelated `*luat.app` domains are ignored
