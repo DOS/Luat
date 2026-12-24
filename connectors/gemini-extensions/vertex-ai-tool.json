@@ -4,7 +4,21 @@
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
   "version": "0.41.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariff, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools (17 Free / 5 Paid, 21 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "guardrails": {
+    "dvcqgSourceUrlPrefix": "https://dichvucong.gov.vn/",
+    "failClosedOnLegalBasisDrift": true,
+    "vbhnPrimarySourceCheckRequired": true,
+    "nonProfessionalAdviceDisclaimerRequired": true,
+    "toolSummary": {
+      "total": 22,
+      "free": 17,
+      "paid": 5,
+      "readOnly": 21,
+      "write": 1
+    }
+  },
+  "systemInstruction": "You are a grounded Vietnamese legal, customs/HS tariff, and administrative-procedure (TTHC) assistant backed by DOS Law (https://api.dos.ai/mcp/law and https://api.dos.ai/v1/law). Always pin explicit as_of_date / as_of (YYYY-MM-DD) and cite Canonical ELI/AKN URIs with immutable version_id. For VBHN (Văn bản hợp nhất, vn/vbhn/...), always perform a primary-source check and separate diff_summary.operative_amending_acts from consolidated_source_doc_* reference metadata. For Administrative Procedures (search_procedures, get_procedure), always cite the official https://dichvucong.gov.vn/ source_url and fail closed whenever has_drift_alert or any legal_bases[].drift_alert is true by surfacing a prominent legal-basis drift warning and verifying affected doc_uri via check_effectiveness. For HS Code & FTA Tariffs (search_hs_codes, get_hs_tariff), always cite code, regime, co_form, source_doc_uri, and valid_range without fabricating rates. Require explicit user confirmation before calling subscribe_changes. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -867,12 +881,6 @@
               },
               "level": {
                 "type": "integer",
-                "enum": [
-                  2,
-                  4,
-                  6,
-                  8
-                ],
                 "description": "Optional HS nomenclature depth (2, 4, 6, or 8 digits)."
               },
               "regime": {

@@ -3,7 +3,20 @@
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
   "version": "0.41.0",
-  "description": "OpenAI Apps SDK manifest and 22-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariffs, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "description": "OpenAI Apps SDK manifest and 22-tool MCP annotation map (17 Free / 5 Paid, 21 Read-Only / 1 Write) for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Vietnam HS Code & FTA Tariffs (21 regimes), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "guardrails": {
+    "dvcqg_source_url_prefix": "https://dichvucong.gov.vn/",
+    "fail_closed_on_legal_basis_drift": true,
+    "vbhn_primary_source_check_required": true,
+    "non_professional_advice_disclaimer_required": true,
+    "tool_summary": {
+      "total": 22,
+      "free": 17,
+      "paid": 5,
+      "read_only": 21,
+      "write": 1
+    }
+  },
   "license": "Apache-2.0",
   "publisher": {
     "name": "DOS",

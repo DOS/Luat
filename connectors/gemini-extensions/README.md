@@ -2,11 +2,13 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Official **Gemini CLI Extension pack** and **Vertex AI Agent Builder / Gemini tool template** (`Apache-2.0`, version `0.41.0`) for **Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 22 canonical tools) and OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
+Official **Gemini CLI Extension pack** and **Vertex AI Agent Builder / Gemini tool template** (`Apache-2.0`, version `0.41.0`) for **Vietnamese bitemporal legal intelligence, Vietnam HS Code & FTA Tariffs (21 regimes), Administrative Procedures (TTHC via `https://dichvucong.gov.vn/`), Supreme Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms, Regulatory Impact Assessment, and Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, **22 canonical tools: 17 Free / 5 Paid, 21 Read-Only / 1 Write**) and OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
+
+> **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 
 Includes:
 - [`gemini-extension.json`](./gemini-extension.json) — Gemini CLI Extension manifest (`name: "dos-law"`, `version: "0.41.0"`, `contextFileName: "GEMINI.md"`, Streamable HTTP MCP server `https://api.dos.ai/mcp/law`)
-- [`GEMINI.md`](./GEMINI.md) — Drop-in Vietnamese legal fail-closed context guardrails (Canonical ELI/AKN URIs + immutable `version_id`, `as_of_date`, `impact_basis`, VBHN `consolidated_source_doc_*` vs `operative_amending_acts` separation, and `EXECUTION_GATE_BLOCKED` fail-closed compliance & vendor risk gates)
+- [`GEMINI.md`](./GEMINI.md) — Drop-in Vietnamese legal fail-closed context guardrails (Canonical ELI/AKN URIs + immutable `version_id`, `as_of_date`, `impact_basis`, VBHN primary-source check separating `consolidated_source_doc_*` vs `operative_amending_acts`, `https://dichvucong.gov.vn/` TTHC provenance + fail-closed `has_drift_alert` / `drift_alert` legal-basis drift warnings, HS/FTA grounding, and `EXECUTION_GATE_BLOCKED` compliance & vendor risk gates)
 - [`vertex-ai-tool.json`](./vertex-ai-tool.json) — Vertex AI Agent Builder / Gemini function-calling template referencing `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, and all 22 canonical tools from [`mcp/tools.json`](../../mcp/tools.json)
 
 ---
@@ -81,8 +83,8 @@ If your Gemini CLI build or sandboxed environment only supports `stdio` MCP tran
 
 1. In **Google Cloud Console → Vertex AI Agent Builder**, open your Agent and select **Tools → Create**.
 2. Choose **MCP** (pointing to `https://api.dos.ai/mcp/law` with `Authorization: Bearer ${DOS_API_KEY}` and `MCP-Protocol-Version: 2025-03-26`) **or** **OpenAPI** using [`../../docs/openapi-v1.yaml`](../../docs/openapi-v1.yaml) targeting `https://api.dos.ai/v1/law` with Secret Manager-backed Bearer auth.
-3. Paste the fail-closed rules from [`GEMINI.md`](./GEMINI.md) into your Agent's **System Instructions** so Vertex AI enforces Canonical ELI/AKN URIs, `as_of_date`, `impact_basis`, VBHN vs `operative_amending_acts` separation, and `EXECUTION_GATE_BLOCKED` vendor risk gates.
-4. Use [`vertex-ai-tool.json`](./vertex-ai-tool.json) as the canonical Gemini-compatible `functionDeclarations` manifest (pre-sanitized without `additionalProperties`) and `restOperationMap` for custom webhook/Cloud Run tool executors.
+3. Paste the fail-closed rules from [`GEMINI.md`](./GEMINI.md) into your Agent's **System Instructions** so Vertex AI enforces Canonical ELI/AKN URIs, `as_of_date`, `impact_basis`, VBHN primary-source separation, `https://dichvucong.gov.vn/` TTHC provenance with fail-closed `has_drift_alert` / `drift_alert` warnings, and `EXECUTION_GATE_BLOCKED` vendor risk gates.
+4. Use [`vertex-ai-tool.json`](./vertex-ai-tool.json) as the canonical Gemini-compatible `functionDeclarations` manifest (pre-sanitized without `additionalProperties` or non-string `enum`s) and `restOperationMap` for custom webhook/Cloud Run tool executors.
 
 ### Option B — Programmatic Google GenAI / Vertex AI SDKs (`@dos.ai/law` & `dos-law`)
 
@@ -94,12 +96,13 @@ import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law"
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const tools = toGeminiTools({ includePaid: true }); // All 22 canonical tools
+const tools = toGeminiTools({ includePaid: true }); // All 22 canonical tools (17 Free + 5 Paid)
 const executeTool = createLawToolExecutor(law, { includePaid: true });
 
 const response = await ai.models.generateContent({
   model: "gemini-2.5-pro",
-  contents: "Kiểm tra hiệu lực Điều 10 Khoản 2 Nghị định 123/2020/NĐ-CP vào ngày 2025-12-31.",
+  contents:
+    "Look up Vietnam HS code 09012110 EVFTA tariff rate as of 2026-01-01, and search DVCQG TTHC procedures for enterprise registration while checking has_drift_alert.",
   config: { tools },
 });
 
@@ -113,7 +116,7 @@ import os
 from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
-tools = to_gemini_tools(include_paid=True)  # All 22 canonical tools
+tools = to_gemini_tools(include_paid=True)  # All 22 canonical tools (17 Free + 5 Paid)
 
 # When Gemini returns a function_call(name, args):
 result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)
@@ -121,24 +124,43 @@ result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)
 
 ---
 
-## 5. Exposed MCP & Vertex AI Tools (16 Canonical Tools Aligned with `mcp/tools.json`)
+## 5. Exposed MCP & Vertex AI Tools (22 Canonical Tools: 17 Free / 5 Paid, 21 Read-Only / 1 Write)
 
-| # | Tool | Tier / Mode | REST Route (`https://api.dos.ai/v1/law`) | Purpose |
-|---:|---|---|---|---|
-| 1 | `search_laws` | Free (Knowledge) | `POST /search` | Hybrid bitemporal search (`as_of_date`, `scope`/`province`, `doc_type`, `status`, `issuer`, `year`, `search_in`) |
-| 2 | `get_article` | Free (Knowledge) | `GET /article` | Exact article/clause text by `node_uri` with breadcrumbs and active amendments |
-| 3 | `get_law_as_of` | Free (Knowledge) | `GET /as-of` | Point-in-time consolidated text (`synthesized` vs `official_consolidated`) |
-| 4 | `check_effectiveness` | Free (Knowledge) | `POST /effectiveness` | Deterministic temporal validity check at `as_of_date` |
-| 5 | `compare_versions` | Free (Knowledge) | `POST /compare` | Structured clause-level diff between `date_a` and `date_b` |
-| 6 | `get_related_laws` | Free (Knowledge) | `POST /related` | Temporal knowledge graph traversal (`amends`, `guides`, `repeals`, `exception_to`, ...) |
-| 7 | `get_recent_changes` | Free (Knowledge) | `POST /recent-changes` | Newly published, amended, repealed, or upcoming provisions since `since_date` |
-| 8 | `get_wiki_topic` | Free (Knowledge) | `POST /wiki/topics` | Derived Legal Wiki synthesis grounded to `source_version_ids` (discovery only) |
-| 9 | `verify_citation` | Free (Knowledge) | `POST /citations/verify` | Anti-hallucination verifier checking existence, effectiveness, and claim support |
-| 10 | `check_obligations` | Paid (Execution) | `POST /compliance/obligations` | Deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids` |
-| 11 | `subscribe_changes` | Paid (Watch) | `POST /watch/subscriptions` | Register in-app or HTTPS Legal Watch webhooks (`subscription_scope`, `delivery_mode`; SSRF-protected) |
-| 12 | `assess_regulatory_impact` | Paid (Impact) | `POST /compliance/impact` | Before-vs-after regulatory impact assessment correlating clause diffs with `human_approved` obligation deltas (`impact_basis`, `human_review_required: true`) |
-| 13 | `check_business_risk` | Paid (Risk) | `POST /risk/lookup` | Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
-| 14 | `check_invoice_vendor_risk` | Paid (Risk) | `POST /risk/invoice-check` | Point-in-time e-invoice vendor legal risk check against historical tax notice windows & Gate 4 cashless thresholds |
+Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) and [`vertex-ai-tool.json`](./vertex-ai-tool.json):
+
+| # | Tool | Tier | Mode | REST Route (`https://api.dos.ai/v1/law`) | Purpose |
+|---:|---|---|---|---|---|
+| 1 | `search_laws` | Free | Read-Only | `POST /search` | Hybrid bitemporal search (`as_of_date`, `scope`/`province`, `doc_type`, `status`, `issuer`, `year`, `search_in`) |
+| 2 | `get_article` | Free | Read-Only | `GET /article` | Exact article/clause text by `node_uri` with breadcrumbs and active amendments |
+| 3 | `get_law_as_of` | Free | Read-Only | `GET /as-of` | Point-in-time consolidated text (`synthesized` vs `official_consolidated`) |
+| 4 | `check_effectiveness` | Free | Read-Only | `POST /effectiveness` | Deterministic temporal validity check at `as_of_date` |
+| 5 | `compare_versions` | Free | Read-Only | `POST /compare` | Structured clause-level diff between `date_a` and `date_b` |
+| 6 | `get_related_laws` | Free | Read-Only | `POST /related` | Temporal knowledge graph traversal (`amends`, `guides`, `repeals`, `exception_to`, ...) |
+| 7 | `get_recent_changes` | Free | Read-Only | `POST /recent-changes` | Newly published, amended, repealed, or upcoming provisions since `since_date` |
+| 8 | `get_wiki_topic` | Free | Read-Only | `POST /wiki/topics` | Derived Legal Wiki synthesis grounded to `source_version_ids` (discovery only) |
+| 9 | `verify_citation` | Free | Read-Only | `POST /citations/verify` | Anti-hallucination verifier checking existence, effectiveness, and claim support |
+| 10 | `check_obligations` | Paid | Read-Only | `POST /compliance/obligations` | Deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids` |
+| 11 | `subscribe_changes` | Paid | **Write** | `POST /watch/subscriptions` | Register in-app or HTTPS Legal Watch webhooks (`subscription_scope`, `delivery_mode`; SSRF-protected) |
+| 12 | `assess_regulatory_impact` | Paid | Read-Only | `POST /compliance/impact` | Before-vs-after regulatory impact assessment correlating clause diffs with `human_approved` obligation deltas (`impact_basis`, `human_review_required: true`) |
+| 13 | `search_precedents` | Free | Read-Only | `GET /case-law` | Search official Supreme People's Court Precedents (*Án lệ TANDTC*) by keyword, domain, status, year, or `doc_uri` |
+| 14 | `get_precedent` | Free | Read-Only | `GET /case-law/{slug}` | Full Supreme People's Court Precedent text with `https://anle.toaan.gov.vn/` `source_url` and linked `legal_bases` |
+| 15 | `search_templates` | Free | Read-Only | `GET /templates` | Search official Vietnamese Legal Templates, Forms & Curated Contracts (*Biểu mẫu pháp lý*) |
+| 16 | `get_template` | Free | Read-Only | `GET /templates/{id}` | Fetch full template metadata, placeholders, clauses, `.docx` path/URL, and statutory `doc_uri` legal bases |
+| 17 | `check_business_risk` | Paid | Read-Only | `POST /risk/lookup` | Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
+| 18 | `check_invoice_vendor_risk` | Paid | Read-Only | `POST /risk/invoice-check` | Point-in-time e-invoice vendor legal risk check against historical tax notice windows & Gate 4 cashless thresholds |
+| 19 | `search_hs_codes` | Free | Read-Only | `GET /hs-codes` | Search Vietnam 2/4/6/8-digit HS nomenclature with point-in-time MFN and best preferential FTA tariff highlights across 21 regimes |
+| 20 | `get_hs_tariff` | Free | Read-Only | `GET /hs-codes/{code}` | Full HS code hierarchy and point-in-time MFN/NORMAL/EXPORT/VAT/SCT + preferential FTA rates with `co_form` and Decree provenance |
+| 21 | `search_procedures` | Free | Read-Only | `GET /procedures` | Search Vietnamese Administrative Procedures (TTHC) from DVCQG (`https://dichvucong.gov.vn/`) by keyword, `level`, `agency_code`, `category`, or `full_process` |
+| 22 | `get_procedure` | Free | Read-Only | `GET /procedures/{codeOrSlug}` | Full TTHC detail by DVCQG code or slug with steps, fees, attachments, `https://dichvucong.gov.vn/` `source_url`, and deterministic legal-basis drift alerts (`has_drift_alert`) |
+
+---
+
+## 6. Fail-Closed Legal Guardrails
+
+- **DVCQG Provenance & Fail-Closed Legal-Basis Drift:** Every TTHC answer from `search_procedures` / `get_procedure` must cite the official `https://dichvucong.gov.vn/` `source_url` and `procedure_code`. Whenever `has_drift_alert === true` or any `legal_bases[].drift_alert === true`, fail closed with a clear legal-basis drift warning and verify affected `doc_uri` via `check_effectiveness` before advising any filing.
+- **VBHN Primary-Source Check:** Never cite a Vietnamese consolidated document (*Văn bản hợp nhất*, `VBHN`, `vn/vbhn/...`, `consolidated_source_doc_*`) as an operative amending act; always verify primary statutory sources and cite `operative_amending_acts`.
+- **HS Code & FTA Tariff Grounding:** Always pin `as_of` (`YYYY-MM-DD`) and cite `code`, `regime`, `co_form`, `source_doc_uri`, and `valid_range` without fabricating tariff rates.
+- **Execution Gate (`EXECUTION_GATE_BLOCKED`):** Never derive binding tax rates, thresholds, penalties, or deadlines from `get_wiki_topic`, `get_recent_changes`, or `silver`-tier prose; require `check_obligations` (`status: "human_approved"` + Gold `source_version_ids`).
 
 ---
 
