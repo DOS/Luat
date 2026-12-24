@@ -297,7 +297,7 @@ fi
 - **Biến cấu hình & Xác thực:**
   - Biến repository `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true` (tắt theo mặc định — strictly opt-in).
   - Biến hoặc secret `DOSCLAW_LUAT_AGENT_ID` (UUID của DOS Claw agent nhận bản tin).
-  - Secret `DOSCLAW_LUAT_API_KEY` (Bearer token cho `https://api.dos.ai/v1/claw/agents/{agentId}/chat`).
+  - Secret `DOSCLAW_LUAT_API_KEY` (khóa Bearer `dos_ag_*` riêng cho từng agent — hệ thống từ chối khóa `dos_sk_*` — dùng cho API Direct Agent Chat 2 bước: `POST https://api.dos.ai/v1/agent/{agentId}/sessions`, sau đó `POST https://api.dos.ai/v1/agent/{agentId}/sessions/{sessionId}/messages`).
   - Biến tùy chọn `DOSCLAW_ANNOUNCE_MODE` (`auto` mặc định hoặc `draft` để chủ sở hữu duyệt 1 chạm).
 - **Đảm bảo an toàn:** Chỉ trích đúng mục `## [<ver>]` từ `CHANGELOG.md`, đính kèm `Idempotency-Key: dos-luat-release-v<ver>` xác định để chống trùng lặp khi thử lại, tự động ẩn toàn bộ bí mật/token trong log và không bao giờ làm hỏng bản phát hành GitHub nếu DOS Claw gặp sự cố (`continue-on-error: true`).
 

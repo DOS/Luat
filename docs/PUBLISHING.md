@@ -297,7 +297,7 @@ fi
 - **Auth & Opt-In Variables:**
   - Repository variable `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true` (strictly opt-in; disabled by default).
   - Repository variable or secret `DOSCLAW_LUAT_AGENT_ID` (target DOS Claw agent UUID).
-  - Repository secret `DOSCLAW_LUAT_API_KEY` (Bearer token for `https://api.dos.ai/v1/claw/agents/{agentId}/chat`).
+  - Repository secret `DOSCLAW_LUAT_API_KEY` (per-agent `dos_ag_*` Bearer key — `dos_sk_*` keys are rejected — used for the 2-step Direct Agent Chat API: `POST https://api.dos.ai/v1/agent/{agentId}/sessions`, then `POST https://api.dos.ai/v1/agent/{agentId}/sessions/{sessionId}/messages`).
   - Optional repository variable `DOSCLAW_ANNOUNCE_MODE` (`auto` default or `draft` for 1-tap owner approval).
 - **Safety Guarantees:** Extracts only the exact `## [<ver>]` section from `CHANGELOG.md`, attaches a deterministic `Idempotency-Key: dos-luat-release-v<ver>` to prevent duplicate posts on retries, redacts all secrets/tokens before logging, and never blocks a GitHub release if DOS Claw is unreachable (`continue-on-error: true`).
 
