@@ -1604,6 +1604,41 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "7.5% penalty must not trigger 8% cap"
       );
 
+      // Verify same-sentence interest 10% does not false-positive when penalty <= 8%
+      const penaltyPlusInterest = portal.evaluateContractPlaybook(
+        "Penalty shall not exceed 8% of the breached value, and late-payment interest is 10% per year.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        penaltyPlusInterest.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Same-sentence interest rate 10% must not trigger 8% penalty cap"
+      );
+
+      // Verify hard line wraps (PDF/Word copy-paste) still match phrases and bound percentages
+      const wrappedPenalty = portal.evaluateContractPlaybook(
+        "The breaching party shall pay a penalty equal to\n15% of the contract value and fees are net of all\ntaxes.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.ok(wrappedPenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"));
+      assert.ok(wrappedPenalty.findings.some((f) => f.id === "fct-gross-up-net-of-tax"));
+
+      // Verify NO rule's own VI or EN suggested redline re-triggers that same rule
+      for (const rule of portal.CONTRACT_PLAYBOOK_RULES) {
+        const viRedlineRes = portal.evaluateContractPlaybook(rule.redline_suggestion.vi, { asOfDate: "2026-12-24" });
+        assert.equal(
+          viRedlineRes.findings.some((f) => f.id === rule.id),
+          false,
+          `Rule "${rule.id}" VI redline must not re-trigger itself`
+        );
+        const enRedlineRes = portal.evaluateContractPlaybook(rule.redline_suggestion.en, { asOfDate: "2026-12-24" });
+        assert.equal(
+          enRedlineRes.findings.some((f) => f.id === rule.id),
+          false,
+          `Rule "${rule.id}" EN redline must not re-trigger itself`
+        );
+      }
+
       // Verify NFD decomposed Vietnamese text is NFC-normalized before matching
       const nfdClause = "Điều khoản tự động gia hạn hợp đồng.".normalize("NFD");
       const nfdRes = portal.evaluateContractPlaybook(nfdClause, { asOfDate: "2026-12-24" });
@@ -1612,14 +1647,15 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
       );
 
-      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), and Nghị quyết (nq)
+      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), Nghị quyết (nq), and QĐ-TTg casing
       const normCits = portal.extractContractCitations(
-        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, and Nghị quyết 43/2022/QH15.",
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Nghị quyết 43/2022/QH15, and Decision 19/2020/QĐ-TTg.",
         "2026-12-24"
       );
       assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
       assert.equal(normCits.find((c) => c.docNumber === "45/2019/QH14")?.canonicalUri, "vn/bl/2019/45-2019-qh14");
       assert.equal(normCits.find((c) => c.docNumber === "43/2022/QH15")?.canonicalUri, "vn/nq/2022/43-2022-qh15");
+      assert.equal(normCits.find((c) => c.docNumber === "19/2020/QĐ-TTg")?.canonicalUri, "vn/qd/2020/19-2020-qd-ttg");
 
       // Verify ELI/AKN citation extraction & superseded detection for both doc numbers and ELI URIs (doc & article)
       const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");

@@ -3662,7 +3662,7 @@
       },
       match: {
         any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "thiệt hại gián tiếp"],
-        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "tổng trách nhiệm bồi thường không vượt quá", "giới hạn trách nhiệm tối đa bằng"],
+        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng"],
       },
       risk_summary: {
         vi: "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS.",
@@ -3816,7 +3816,7 @@
       },
       match: {
         any_phrases: ["foreign contractor", "withholding tax", "royalty fee", "royalty fees", "cross-border payment", "cross-border payments", "thuế nhà thầu", "nhà thầu nước ngoài", "thanh toán ra nước ngoài"],
-        unless_any_phrases: ["tax receipt", "tax receipts", "withholding tax certificate", "double taxation", "dta forms", "chứng từ nộp thuế", "hiệp định tránh đánh thuế hai lần"],
+        unless_any_phrases: ["tax receipt", "tax receipts", "tax remittance receipts", "withholding tax certificate", "double taxation", "dta forms", "dta relief", "chứng từ nộp thuế", "chứng từ nộp ngân sách", "hiệp định tránh đánh thuế hai lần"],
       },
       risk_summary: {
         vi: "Điều khoản thanh toán xuyên biên giới chưa quy định tách giá trị phần mềm/dịch vụ, bàn giao chứng từ nộp thuế và phối hợp hồ sơ DTA, dễ gây tranh chấp khi quyết toán thuế.",
@@ -3863,7 +3863,7 @@
       },
       match: {
         any_phrases: ["personal data", "data processing", "data processor", "dữ liệu cá nhân", "xử lý dữ liệu cá nhân", "bảo vệ dữ liệu cá nhân"],
-        unless_any_phrases: ["within 24 hours", "within 48 hours", "within 72 hours", "72-hour", "trong 24 giờ", "trong 48 giờ", "trong 72 giờ", "trong thời hạn 72 giờ"],
+        unless_any_phrases: ["within 24 hours", "within 48 hours", "within 72 hours", "twenty-four (24) hours", "seventy-two (72) hours", "72-hour", "trong 24 giờ", "trong 48 giờ", "trong 72 giờ", "không quá 24 giờ", "không quá 48 giờ", "không quá 72 giờ", "trong thời hạn 72 giờ"],
       },
       risk_summary: {
         vi: "Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP yêu cầu thông báo vi phạm bảo vệ dữ liệu cá nhân trong 72 giờ; nếu hợp đồng không buộc Bên Xử lý thông báo trong 24–48 giờ thì Bên Kiểm soát sẽ quá hạn luật định.",
@@ -3982,11 +3982,11 @@
   );
 
   function normalizeDocNumberToCanonicalUri(rawDocNumber, hintDocType = null) {
-    const clean = String(rawDocNumber || "").normalize("NFC").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
-    if (KNOWN_STATUTE_URIS[clean]) {
-      return { docNumber: clean, ...KNOWN_STATUTE_URIS[clean] };
+    const cleanUpper = String(rawDocNumber || "").normalize("NFC").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
+    if (KNOWN_STATUTE_URIS[cleanUpper]) {
+      return { docNumber: cleanUpper, ...KNOWN_STATUTE_URIS[cleanUpper] };
     }
-    const m = clean.match(/^(\d{1,4})\/(19\d{2}|20\d{2})\/([A-ZĐÀ-Ỹ0-9-]+)$/);
+    const m = cleanUpper.match(/^(\d{1,4})\/(19\d{2}|20\d{2})\/([A-ZĐÀ-Ỹ0-9-]+)$/);
     if (!m) return null;
     const [, num, year, suffix] = m;
     let docType = "khac";
@@ -4002,8 +4002,9 @@
     const normNum = docType === "nd"
       ? normalizeDocNumber(`${num}-${suffix}`)
       : normalizeDocNumber(`${num}-${year}-${suffix}`);
+    const displayDocNumber = cleanUpper.replace(/QĐ-TTG\b/g, "QĐ-TTg");
     return {
-      docNumber: clean,
+      docNumber: displayDocNumber,
       uri: `vn/${docType}/${year}/${normNum}`,
       vi: "",
       en: "",
@@ -4071,7 +4072,7 @@
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
     if (!cfg || !Array.isArray(cfg.context_any_phrases)) return out;
     const cleaned = lowerText.replace(/\b(art|no|sec|cl|pt)\.\s*/gi, "$1 ");
-    const subClauses = cleaned.split(/[;!?\n]+|\.(?!\d)/);
+    const subClauses = cleaned.split(/[;!?]+|\.(?!\d)|,(?!\d)|\b(?:and|or|while|whereas|và|hoặc|còn)\b/);
     const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
     for (const sub of subClauses) {
       const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
@@ -4097,7 +4098,7 @@
     if (!trimmed) {
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
-    const lower = trimmed.toLowerCase();
+    const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
     const findings = [];
 
     for (const rule of CONTRACT_PLAYBOOK_RULES) {
