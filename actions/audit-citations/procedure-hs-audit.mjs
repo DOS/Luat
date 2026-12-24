@@ -449,7 +449,7 @@ function stripTrailingPunctuation(raw) {
       out.endsWith("_") ||
       out.endsWith("~") ||
       out.endsWith("|") ||
-      (out.endsWith(".") && !out.endsWith("..")))
+      out.endsWith("."))
   ) {
     out = out.slice(0, -1);
   }
@@ -1089,7 +1089,7 @@ export function findHsCodeCitations(text) {
   const isHsTableHeader = (cell) =>
     stripParentheticalsLinear(cell)
       .split("/")
-      .some((part) => hsHeaderPartRe.test(part.trim()));
+      .some((part) => hsHeaderPartRe.test(trimCellDecorationsLinear(part)));
   const separatorCellRe = /^:?-+:?$/;
   const cellLeadingCodeRe =
     /^(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/;

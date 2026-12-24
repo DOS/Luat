@@ -1212,13 +1212,14 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "Mã TTHC: 1.004912? Xem thêm https://example.vn/?ma_thu_tuc=1.007410&tab=1",
         "**https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410**",
         "“https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004912”?",
+        "Mã TTHC: 1.004912... và https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007410...",
         "| 2.002043 | Row 1 |",
         "| 2.002043 | Row 2 |",
       ].join("\n")
     );
     assert.equal(mdProc.every((i) => !i.invalid), true);
     const repeated2002043 = mdProc.find((i) => i.procedureCode === "2.002043");
-    assert.deepEqual(repeated2002043?.lines, [3, 7, 8]);
+    assert.deepEqual(repeated2002043?.lines, [3, 8, 9]);
 
     const mdHs = findHsCodeCitations(
       [
@@ -1229,11 +1230,11 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "HS 8471 và 8473 thuộc Chương 84; Mã HS: 8471, 8473 theo Nghị định.",
         "Mã HS: 2006, 2007, 2008",
         "hs_code: '84713020'",
-        "Mã HS: 8471.30.20, 847, 8517.13.00 máy điện thoại",
-        "`hs_code`: `0901.21.10`",
+        "Mã HS: 8471.30.20, 847, 8517.13.00 máy điện thoại...",
+        "`hs_code`: `0901.21.10`...",
         "|HS 8703.23.91|",
         "**Mã HS:** 847",
-        "Sản phẩm | Mã HS (8 số) / HS Codes",
+        "Sản phẩm | **Mã HS (8 số)** / HS Codes",
         ":- | :-",
         "Mứt | [2007](https://luat.app/hs/2007)",
         "Laptop \\| PC | 8471.30.20/8517.13.00 (laptop, 10 kg)<br>0901.21.10 / 8473.30.90 bộ phận máy tính",
