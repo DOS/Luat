@@ -1,0 +1,45 @@
+services:
+  mcp-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dos-law-mcp-gateway:0.42.0
+    container_name: dos-law-mcp-gateway
+    restart: unless-stopped
+    stop_grace_period: 45s
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: "0.50"
+    ports:
+      # Bind exclusively to host loopback by default; place behind an internal TLS reverse proxy for LAN/VPC access
+      - "127.0.0.1:8080:8080"
+    environment:
+      DOS_API_KEY: "${DOS_API_KEY:?Set DOS_API_KEY in your environment or switch to DOS_API_KEY_FILE with Docker Secrets}"
+      # Alternatively, use Docker Secrets instead of DOS_API_KEY env var:
+      # DOS_API_KEY_FILE: "/run/secrets/dos_api_key"
+      DOS_MCP_UPSTREAM_URL: "https://api.dos.ai/mcp/law"
+      MCP_GATEWAY_HOST: "0.0.0.0"
+      MCP_GATEWAY_PORT: "8080"
+      MCP_PROTOCOL_VERSION: "2025-03-26"
+      MCP_GATEWAY_AUTH_TOKEN: "${MCP_GATEWAY_AUTH_TOKEN:-}"
+      MCP_ALLOWED_ORIGINS: "${MCP_ALLOWED_ORIGINS:-}"
+      MCP_UPSTREAM_TIMEOUT_MS: "${MCP_UPSTREAM_TIMEOUT_MS:-30000}"
+      MCP_MAX_BODY_BYTES: "${MCP_MAX_BODY_BYTES:-1048576}"
+      MCP_MAX_RESPONSE_BYTES: "${MCP_MAX_RESPONSE_BYTES:-4194304}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_ALLOW_INSECURE_CLUSTER_HTTP: "${OTEL_ALLOW_INSECURE_CLUSTER_HTTP:-false}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-dos-law-mcp-gateway}"
+    healthcheck:
+      test: ["CMD", "node", "/app/src/healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

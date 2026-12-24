@@ -1,0 +1,71 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dos-law-mcp-gateway-policy
+  namespace: dos-law-gateway
+  labels:
+    app.kubernetes.io/name: dos-law-mcp-gateway
+    app.kubernetes.io/component: mcp-gateway
+    app.kubernetes.io/part-of: dos-law-enterprise-mcp-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dos-law-mcp-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow MCP traffic on port 8080 strictly from approved internal client pods
+    # in approved client namespaces (label namespaces with dos.ai/mcp-client-namespace=allowed)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              dos.ai/mcp-client-namespace: "allowed"
+          podSelector:
+            matchLabels:
+              dos.ai/mcp-client: "allowed"
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # 1. Allow DNS resolution strictly to cluster CoreDNS/kube-dns
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # 2. Allow HTTPS (TCP 443) outbound ONLY to public internet (api.dos.ai) while blocking
+    #    RFC1918 private subnets, CGNAT, loopback, and cloud metadata (169.254.169.254).
+    #    Application-layer pinning in src/gateway.mjs enforces exact host api.dos.ai + path /mcp/law.
+    #    For CNI-level FQDN enforcement (Cilium / Calico Enterprise), pair with toFQDNs: api.dos.ai.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443
+    # 3. Optional internal OpenTelemetry collector (OTLP/HTTP port 4318) in observability namespace
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector
+      ports:
+        - protocol: TCP
+          port: 4318
