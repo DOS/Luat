@@ -11,6 +11,7 @@
  * @license Apache-2.0
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,17 +23,28 @@ import {
   sendDirectAgentMessage,
   validateBlueprintKit,
 } from "./agent-chat-harness.mjs";
-import { SUPPORTED_CHANNELS, formatMultiChannelBroadcast } from "./channels.mjs";
+import {
+  SUPPORTED_CHANNELS,
+  formatMultiChannelBroadcast,
+  validateChannelName,
+} from "./channels.mjs";
 import {
   DEFAULT_AGENT_API_ORIGIN,
-  DEFAULT_MODE,
   DEFAULT_SESSION_USER,
   DEFAULT_TIMEOUT_MS,
   KIT_VERSION,
   KitValidationError,
   redactSecrets,
+  validateIsoDate,
   validateReleaseTag,
 } from "./security.mjs";
+
+const CLI_DEFAULT_MODE = "draft";
+
+export function derivePromptIdempotencyKey(prompt) {
+  const hash = createHash("sha256").update(String(prompt ?? ""), "utf8").digest("hex").slice(0, 16);
+  return `dos-luat-prompt-${hash}`;
+}
 
 export function getUsageText() {
   return [
@@ -46,10 +58,11 @@ export function getUsageText() {
     "",
     "Common Options:",
     `  --tag <vX.Y.Z>                Release tag (default: v${KIT_VERSION})`,
-    "  --mode <auto|draft>           Broadcast mode (default: DOSCLAW_ANNOUNCE_MODE or auto)",
+    "  --release-date <YYYY-MM-DD>   Optional ISO release date (omitted on live send unless set)",
+    `  --mode <auto|draft>           Broadcast mode (default: DOSCLAW_ANNOUNCE_MODE or ${CLI_DEFAULT_MODE})`,
     "  --channels <csv>              Comma-separated channels (telegram,discord,zalo,facebook)",
-    "  --changelog-file <path>       Optional markdown file containing release highlights",
-    "  --prompt <text>               Explicit prompt for 'send' command",
+    "  --changelog-file <path>       Markdown file containing release highlights (required for live release send)",
+    "  --prompt <text>               Explicit ad-hoc prompt for 'send' (derives hash Idempotency-Key unless set)",
     "  --idempotency-key <key>       Explicit Idempotency-Key for 'send' command",
     `  --user <id>                   Session user identifier (default: ${DEFAULT_SESSION_USER})`,
     "  --dry-run                     Print redacted request payloads; make zero HTTP calls",
@@ -64,7 +77,8 @@ export function parseCliArgs(argv, env = process.env) {
   const args = {
     command: "",
     tag: env.RELEASE_TAG || `v${KIT_VERSION}`,
-    mode: env.DOSCLAW_ANNOUNCE_MODE || DEFAULT_MODE,
+    releaseDate: null,
+    mode: env.DOSCLAW_ANNOUNCE_MODE || CLI_DEFAULT_MODE,
     channels: [...SUPPORTED_CHANNELS],
     changelogFile: null,
     prompt: null,
@@ -94,6 +108,10 @@ export function parseCliArgs(argv, env = process.env) {
       args.tag = nextValue();
     } else if (arg.startsWith("--tag=")) {
       args.tag = arg.slice("--tag=".length);
+    } else if (arg === "--release-date") {
+      args.releaseDate = nextValue();
+    } else if (arg.startsWith("--release-date=")) {
+      args.releaseDate = arg.slice("--release-date=".length);
     } else if (arg === "--mode") {
       args.mode = nextValue();
     } else if (arg.startsWith("--mode=")) {
@@ -182,13 +200,20 @@ export async function runCli(
     }
 
     if (parsed.command === "render-broadcast") {
+      const validatedChannels = parsed.channels.map((ch) => validateChannelName(ch));
+      if (validatedChannels.length === 0) {
+        throw new KitValidationError("--channels must specify at least one supported channel");
+      }
+      const releaseDate = parsed.releaseDate
+        ? validateIsoDate(parsed.releaseDate, "releaseDate")
+        : null;
       const changelogBody = parsed.changelogFile
         ? readFileSync(resolve(cwd, parsed.changelogFile), "utf8")
         : SAMPLE_RELEASE_CHANGELOG;
       result = formatMultiChannelBroadcast({
-        channels: parsed.channels,
+        channels: validatedChannels,
         tag: parsed.tag,
-        releaseDate: "2026-12-24",
+        releaseDate,
         changelogBody,
         mode: parsed.mode,
         extraSecrets: activeSecrets,
@@ -199,21 +224,44 @@ export async function runCli(
     }
 
     if (parsed.command === "send") {
-      const { tag, idempotencyKey: defaultKey } = validateReleaseTag(parsed.tag);
-      const changelogBody = parsed.changelogFile
-        ? readFileSync(resolve(cwd, parsed.changelogFile), "utf8")
-        : SAMPLE_RELEASE_CHANGELOG;
-      const prompt =
-        parsed.prompt ??
-        buildReleaseAnnouncementPrompt({
+      if (!parsed.dryRun && !parsed.prompt && !parsed.changelogFile) {
+        throw new KitValidationError(
+          "Live 'send' requires explicit --changelog-file <path> or --prompt <text> (refusing to broadcast sample changelog; pass --dry-run to inspect sample payloads)"
+        );
+      }
+
+      const validatedChannels = parsed.channels.map((ch) => validateChannelName(ch));
+      if (validatedChannels.length === 0) {
+        throw new KitValidationError("--channels must specify at least one supported channel");
+      }
+
+      let prompt;
+      let resolvedIdempotencyKey;
+      if (parsed.prompt !== null) {
+        prompt = parsed.prompt;
+        resolvedIdempotencyKey =
+          parsed.idempotencyKey || derivePromptIdempotencyKey(parsed.prompt);
+      } else {
+        const { tag, idempotencyKey: releaseKey } = validateReleaseTag(parsed.tag);
+        const releaseDate = parsed.releaseDate
+          ? validateIsoDate(parsed.releaseDate, "releaseDate")
+          : null;
+        const changelogBody = parsed.changelogFile
+          ? readFileSync(resolve(cwd, parsed.changelogFile), "utf8")
+          : SAMPLE_RELEASE_CHANGELOG;
+        prompt = buildReleaseAnnouncementPrompt({
           tag,
-          releaseDate: "2026-12-24",
+          releaseDate,
           changelogBody,
           mode: parsed.mode,
+          channels: validatedChannels,
         });
+        resolvedIdempotencyKey = parsed.idempotencyKey || releaseKey;
+      }
+
       result = await sendDirectAgentMessage({
         prompt,
-        idempotencyKey: parsed.idempotencyKey || defaultKey,
+        idempotencyKey: resolvedIdempotencyKey,
         user: parsed.user,
         dryRun: parsed.dryRun,
         baseUrl: parsed.baseUrl,

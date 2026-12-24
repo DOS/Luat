@@ -388,20 +388,30 @@ export function sanitizePrecedentUrl(rawUrl) {
 }
 
 function isPrivateOrBlockedIpHost(hostname) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (
+    !host ||
     host === "localhost" ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "::1" ||
-    host === "::" ||
-    host.startsWith("fc") ||
-    host.startsWith("fd") ||
-    host.startsWith("fe80:") ||
-    host.startsWith("::ffff:")
+    host.endsWith(".internal")
   ) {
     return true;
+  }
+
+  if (host.includes(":")) {
+    if (
+      host === "::1" ||
+      host === "::" ||
+      /^f[cd][0-9a-f]{0,2}:/.test(host) ||
+      /^fe[89ab][0-9a-f]:/.test(host) ||
+      host.startsWith("::ffff:")
+    ) {
+      return true;
+    }
   }
 
   const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);

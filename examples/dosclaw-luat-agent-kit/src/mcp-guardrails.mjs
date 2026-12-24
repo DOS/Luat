@@ -441,31 +441,48 @@ export function evaluateProcedureDriftGate(procedure) {
     reasons.push(`Procedure source_url failed strict ${DVCQG_ORIGIN_PREFIX} allowlist`);
   }
 
-  const basisCount = Number(procedure.legal_basis_count ?? 0);
-  const linkedCount = Number(procedure.linked_legal_basis_count ?? 0);
-  if (!Number.isInteger(basisCount) || basisCount <= 0 || linkedCount < basisCount) {
+  const basisCount = procedure.legal_basis_count;
+  const linkedCount = procedure.linked_legal_basis_count;
+  if (
+    !Number.isInteger(basisCount) ||
+    basisCount <= 0 ||
+    !Number.isInteger(linkedCount) ||
+    linkedCount < basisCount
+  ) {
     reasons.push(
-      `Unverified legal bases (${linkedCount}/${basisCount} linked); manual check on ${DVCQG_ORIGIN_PREFIX} required`
+      `Unverified legal bases (${String(linkedCount)}/${String(basisCount)} linked); manual check on ${DVCQG_ORIGIN_PREFIX} required`
     );
   }
 
-  if (procedure.has_drift_alert === true) {
-    reasons.push("Procedure flagged has_drift_alert=true");
+  if (procedure.has_drift_alert !== false) {
+    reasons.push(
+      procedure.has_drift_alert === true
+        ? "Procedure flagged has_drift_alert=true"
+        : "Procedure missing explicit has_drift_alert=false verification"
+    );
   }
 
-  const bases = Array.isArray(procedure.legal_bases) ? procedure.legal_bases : [];
-  for (const basis of bases) {
-    if (!basis || typeof basis !== "object") {
-      reasons.push("Malformed legal_bases entry");
-      continue;
-    }
-    if (
-      basis.drift_alert === true ||
-      basis.effectiveness_status === "expired" ||
-      basis.is_partially_repealed === true
-    ) {
-      const detail = basis.drift_message || `status=${basis.effectiveness_status || "unknown"}`;
-      reasons.push(`[${basis.drift_severity || basis.effectiveness_status || "drift"}] ${basis.doc_number || "unknown"}: ${detail}`);
+  const bases = Array.isArray(procedure.legal_bases) ? procedure.legal_bases : null;
+  if (!bases || bases.length === 0 || (Number.isInteger(basisCount) && bases.length !== basisCount)) {
+    reasons.push(
+      `Malformed or incomplete legal_bases array (expected ${String(basisCount)}, received ${bases ? bases.length : "non-array"})`
+    );
+  } else {
+    for (const basis of bases) {
+      if (!basis || typeof basis !== "object") {
+        reasons.push("Malformed legal_bases entry");
+        continue;
+      }
+      if (
+        basis.drift_alert === true ||
+        basis.effectiveness_status === "expired" ||
+        basis.is_partially_repealed === true
+      ) {
+        const detail = basis.drift_message || `status=${basis.effectiveness_status || "unknown"}`;
+        reasons.push(
+          `[${basis.drift_severity || basis.effectiveness_status || "drift"}] ${basis.doc_number || "unknown"}: ${detail}`
+        );
+      }
     }
   }
 
@@ -492,16 +509,16 @@ export function evaluateCitationGate(verifyResult) {
     };
   }
 
-  const blockedVerdicts = new Set(["not_found", "expired", "contradicted"]);
+  const allowedVerdicts = new Set(["supported", "partially_supported"]);
   if (
-    blockedVerdicts.has(verifyResult.verdict) ||
+    !allowedVerdicts.has(verifyResult.verdict) ||
     verifyResult.citation_exists !== true ||
-    verifyResult.effective_on_date === false
+    verifyResult.effective_on_date !== true
   ) {
     return {
       approved: false,
       decision: "BLOCK_UNVERIFIED_CITATION",
-      reason: `Citation verification failed closed (verdict=${verifyResult.verdict}, citation_exists=${verifyResult.citation_exists}, effective_on_date=${verifyResult.effective_on_date})`,
+      reason: `Citation verification failed closed (verdict=${String(verifyResult.verdict)}, citation_exists=${String(verifyResult.citation_exists)}, effective_on_date=${String(verifyResult.effective_on_date)})`,
       disclaimer: BILINGUAL_DISCLAIMER,
     };
   }

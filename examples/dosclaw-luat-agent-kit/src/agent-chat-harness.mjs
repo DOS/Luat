@@ -18,6 +18,7 @@ import {
   SUPPORTED_CHANNELS,
   formatLegalBriefForChannel,
   formatMultiChannelBroadcast,
+  validateChannelName,
 } from "./channels.mjs";
 import {
   CANONICAL_22_MCP_TOOLS,
@@ -78,12 +79,21 @@ export const SAMPLE_RELEASE_CHANGELOG = [
 
 export function buildReleaseAnnouncementPrompt({
   tag: rawTag,
-  releaseDate = "2026-12-24",
+  releaseDate = null,
   changelogBody = SAMPLE_RELEASE_CHANGELOG,
   mode = DEFAULT_MODE,
+  channels = SUPPORTED_CHANNELS,
 }) {
   const { tag, version } = validateReleaseTag(rawTag);
   const validatedMode = validateMode(mode);
+  const normalizedChannels = Array.from(
+    new Set(
+      (Array.isArray(channels) && channels.length > 0 ? channels : SUPPORTED_CHANNELS).map((ch) =>
+        validateChannelName(ch)
+      )
+    )
+  );
+  const channelCsv = normalizedChannels.join(", ");
   const releaseUrl = `${OFFICIAL_RELEASE_LINKS.githubReleaseBase}/${tag}`;
   const dateLine = releaseDate ? ` (${releaseDate})` : "";
 
@@ -91,15 +101,17 @@ export function buildReleaseAnnouncementPrompt({
     validatedMode === "auto"
       ? [
           "CHẾ ĐỘ THỰC THI: AUTO-PUBLISH (ĐĂNG TRỰC TIẾP)",
+          `KÊNH MỤC TIÊU: ${channelCsv}`,
           "- Hãy soạn thông báo phát hành hoàn chỉnh bằng tiếng Việt dễ hiểu, hấp dẫn, phù hợp cho cả lập trình viên lẫn người dùng pháp lý/doanh nghiệp Việt Nam.",
-          "- Sau khi soạn xong, hãy ĐĂNG TRỰC TIẾP thông báo này tới TẤT CẢ các kênh truyền thông đã được tích hợp trên Luat agent này trên DOS Claw (Telegram, Discord, Zalo, Facebook).",
+          `- Sau khi soạn xong, hãy ĐĂNG TRỰC TIẾP thông báo này CHỈ tới các kênh được chỉ định sau: ${channelCsv}. Không đăng lên kênh ngoài danh sách này.`,
           "- Trả về tóm tắt ngắn gọn các kênh đã đăng thành công (hoặc lỗi nếu có).",
         ].join("\n")
       : [
           "CHẾ ĐỘ THỰC THI: DRAFT (GỬI BẢN NHÁP DUYỆT 1 CHẠM)",
+          `KÊNH MỤC TIÊU: ${channelCsv}`,
           "- Hãy soạn bản nháp thông báo phát hành bằng tiếng Việt dễ hiểu, hấp dẫn, phù hợp cho cả lập trình viên lẫn người dùng pháp lý/doanh nghiệp Việt Nam.",
           "- KHÔNG đăng công khai ra các kênh truyền thông ngay lúc này.",
-          "- Chỉ gửi bản nháp cho chủ sở hữu (owner) để duyệt 1 chạm (1-tap approval) trước khi đăng công khai.",
+          `- Chỉ gửi bản nháp cho các kênh (${channelCsv}) tới chủ sở hữu (owner) để duyệt 1 chạm (1-tap approval) trước khi đăng công khai.`,
         ].join("\n");
 
   return [
@@ -361,11 +373,28 @@ export async function sendDirectAgentMessage(options) {
     throw new Error(`DOS Claw send-message response read failed: ${reason}`);
   }
 
+function redactValueDeep(value, extraSecrets = []) {
+  if (typeof value === "string") {
+    return redactSecrets(value, extraSecrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValueDeep(item, extraSecrets));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[redactSecrets(k, extraSecrets)] = redactValueDeep(v, extraSecrets);
+    }
+    return out;
+  }
+  return value;
+}
+
   let parsedPayload = null;
   let responseType = null;
   try {
-    const sanitizedText = redactSecrets(messageRawText, activeSecrets);
-    parsedPayload = JSON.parse(sanitizedText);
+    const rawParsed = JSON.parse(messageRawText);
+    parsedPayload = redactValueDeep(rawParsed, activeSecrets);
     if (typeof parsedPayload?.type === "string") {
       responseType = parsedPayload.type;
     }
@@ -545,6 +574,17 @@ export async function createMockDirectAgentChatServer(options = {}) {
         body,
       });
 
+      if (faultMode === "message_200_escaped_secret") {
+        writeJson(res, 200, {
+          id: `msg_mock_${String(messageSeq++).padStart(4, "0")}`,
+          type: "assistant.message",
+          workflow: "delivery_report",
+          note: `Header was "Bearer ${expectedApiKey}" on session "${sessionId}"`,
+          idempotent_replay: false,
+        });
+        return;
+      }
+
       if (idempotencyCache.has(idempotencyKey)) {
         const cached = idempotencyCache.get(idempotencyKey);
         writeJson(res, 200, { ...cached, idempotent_replay: true });
@@ -559,10 +599,19 @@ export async function createMockDirectAgentChatServer(options = {}) {
         const mode = /AUTO-PUBLISH/i.test(promptText) ? "auto" : "draft";
         const tagMatch = promptText.match(/DOS\/Luat:\s*(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
         const tag = tagMatch ? tagMatch[1] : `v${KIT_VERSION}`;
+        const channelsMatch = promptText.match(/KÊNH MỤC TIÊU:\s*([a-z,\s]+)/i);
+        const targetChannels = channelsMatch
+          ? channelsMatch[1]
+              .split(",")
+              .map((c) => c.trim().toLowerCase())
+              .filter((c) => SUPPORTED_CHANNELS.includes(c))
+          : [...SUPPORTED_CHANNELS];
+        const resolvedChannels =
+          targetChannels.length > 0 ? Array.from(new Set(targetChannels)) : [...SUPPORTED_CHANNELS];
         const changelogSplit = promptText.split(/=== CHANGELOG[^\n]*===\n?/);
         const changelogBody = changelogSplit[1] || SAMPLE_RELEASE_CHANGELOG;
         const bundle = formatMultiChannelBroadcast({
-          channels: SUPPORTED_CHANNELS,
+          channels: resolvedChannels,
           tag,
           releaseDate: "2026-12-24",
           changelogBody,
@@ -574,8 +623,8 @@ export async function createMockDirectAgentChatServer(options = {}) {
           workflow: "release_broadcast",
           mode,
           tag: bundle.tag,
-          published_channels: mode === "auto" ? [...SUPPORTED_CHANNELS] : [],
-          draft_channels: mode === "draft" ? [...SUPPORTED_CHANNELS] : [],
+          published_channels: mode === "auto" ? [...resolvedChannels] : [],
+          draft_channels: mode === "draft" ? [...resolvedChannels] : [],
           channels: bundle.messages,
           idempotent_replay: false,
         };

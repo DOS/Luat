@@ -117,16 +117,25 @@ describe("Security allowlists, validators & secret redaction", () => {
       validateWebhookUrl("https://hooks.company.example/dos-law-watch"),
       "https://hooks.company.example/dos-law-watch"
     );
+    // Legitimate DNS hosts starting with fc/fd must NOT be blocked by IPv6 ULA rules
+    assert.equal(
+      validateWebhookUrl("https://fcm.googleapis.com/fcm/send"),
+      "https://fcm.googleapis.com/fcm/send"
+    );
     for (const ssrf of [
       "http://hooks.company.example/watch",
       "https://127.0.0.1/hook",
       "https://localhost/hook",
+      "https://localhost./hook",
       "https://10.0.0.5/hook",
       "https://172.16.0.1/hook",
       "https://192.168.1.10/hook",
       "https://169.254.169.254/latest/meta-data/",
       "https://[::1]/hook",
+      "https://[fd00::1]/hook",
+      "https://[fe80::1]/hook",
       "https://metadata.internal/hook",
+      "https://metadata.google.internal./hook",
       "https://user:pass@hooks.company.example/hook",
     ]) {
       assert.throws(() => validateWebhookUrl(ssrf), `Expected SSRF URL ${ssrf} to be rejected`);
@@ -271,16 +280,38 @@ describe("22-MCP tool guardrails & fail-closed legal gates (#545 parity)", () =>
     });
     assert.equal(spoofed.approved, false);
     assert.equal(spoofed.decision, "HOLD_FOR_LEGAL_REVIEW");
+
+    // Malformed numeric counts, missing has_drift_alert, or empty/mismatched legal_bases fail closed
+    for (const malformed of [
+      { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, linked_legal_basis_count: "bad" },
+      { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, has_drift_alert: undefined },
+      { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, legal_bases: [] },
+      { ...OFFLINE_LEGAL_FIXTURES.procedureBirthRegistration, legal_bases: null },
+    ]) {
+      const gated = evaluateProcedureDriftGate(malformed);
+      assert.equal(gated.approved, false);
+      assert.equal(gated.decision, "HOLD_FOR_LEGAL_REVIEW");
+    }
   });
 
   it("enforces citation, VBHN consolidation, precedent, and regulatory-impact gates", () => {
-    assert.equal(
-      evaluateCitationGate({ verdict: "expired", citation_exists: true, effective_on_date: false }).approved,
-      false
-    );
+    for (const failCase of [
+      { verdict: "expired", citation_exists: true, effective_on_date: false },
+      { verdict: "supported", citation_exists: true, effective_on_date: null },
+      { citation_exists: true, effective_on_date: true },
+      { verdict: "unknown_status", citation_exists: true, effective_on_date: true },
+      { verdict: "supported", citation_exists: false, effective_on_date: true },
+    ]) {
+      assert.equal(evaluateCitationGate(failCase).approved, false);
+      assert.equal(evaluateCitationGate(failCase).decision, "BLOCK_UNVERIFIED_CITATION");
+    }
     assert.equal(
       evaluateCitationGate({ verdict: "supported", citation_exists: true, effective_on_date: true }).approved,
       true
+    );
+    assert.equal(
+      evaluateCitationGate({ verdict: "partially_supported", citation_exists: true, effective_on_date: true }).decision,
+      "PASS_WITH_CAVEATS"
     );
 
     const vbhn = evaluateConsolidatedViewGate({

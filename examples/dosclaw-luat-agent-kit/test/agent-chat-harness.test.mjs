@@ -178,6 +178,127 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     } finally {
       await errMock.close();
     }
+
+    // 5. HTTP 200 containing escaped quotes around a Bearer token preserves valid parsed JSON after redaction
+    const escapedMock = await createMockDirectAgentChatServer({
+      expectedAgentId: VALID_UUID,
+      expectedApiKey: VALID_API_KEY,
+      faultMode: "message_200_escaped_secret",
+    });
+    try {
+      const res = await sendDirectAgentMessage({
+        prompt: "delivery check",
+        idempotencyKey: "escaped-secret-test",
+        baseUrl: escapedMock.baseUrl,
+        allowLoopbackForTest: true,
+        agentId: VALID_UUID,
+        apiKey: VALID_API_KEY,
+      });
+      assert.equal(res.status, "sent");
+      assert.equal(res.responseType, "assistant.message");
+      assert.ok(res.assistantResponse && typeof res.assistantResponse === "object");
+      assert.ok(!JSON.stringify(res.assistantResponse).includes(VALID_API_KEY));
+      assert.ok(!JSON.stringify(res.assistantResponse).includes("ses_mock_"));
+      assert.ok(res.assistantResponse.note.includes("[REDACTED]"));
+    } finally {
+      await escapedMock.close();
+    }
+  });
+
+  it("enforces CLI live-send safety, default draft mode, distinct prompt Idempotency-Keys, and --channels scoping", async () => {
+    // Live send without --changelog-file or --prompt must exit 2
+    const errOut = createMemoryStream();
+    const liveMissingCode = await runCli(["send", "--tag", "v0.44.0"], {
+      env: {
+        DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+        DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+      },
+      stdout: createMemoryStream(),
+      stderr: errOut,
+    });
+    assert.equal(liveMissingCode, 2);
+    assert.match(errOut.toString(), /requires explicit --changelog-file/);
+
+    // Dry-run defaults to draft mode and scopes prompt to requested --channels
+    const scopedOut = createMemoryStream();
+    const scopedCode = await runCli(
+      ["send", "--tag", "v0.44.0", "--channels", "telegram", "--dry-run"],
+      {
+        env: {
+          DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+          DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+        },
+        stdout: scopedOut,
+        stderr: createMemoryStream(),
+      }
+    );
+    assert.equal(scopedCode, 0);
+    const scopedParsed = JSON.parse(scopedOut.toString());
+    const scopedPromptText = scopedParsed.requests.sendMessage.body.content[0].text;
+    assert.match(scopedPromptText, /CHẾ ĐỘ THỰC THI: DRAFT/);
+    assert.match(scopedPromptText, /KÊNH MỤC TIÊU: telegram/);
+    assert.doesNotMatch(scopedPromptText, /2026-12-24/);
+
+    // Two distinct --prompt invocations derive distinct Idempotency-Keys and never collide with release key
+    const p1Out = createMemoryStream();
+    const p2Out = createMemoryStream();
+    assert.equal(
+      await runCli(["send", "--prompt", "Kiểm tra Nghị định 168/2025/NĐ-CP", "--dry-run"], {
+        env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+        stdout: p1Out,
+        stderr: createMemoryStream(),
+      }),
+      0
+    );
+    assert.equal(
+      await runCli(["send", "--prompt", "Tra cứu TTHC 1.001193", "--dry-run"], {
+        env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+        stdout: p2Out,
+        stderr: createMemoryStream(),
+      }),
+      0
+    );
+    const key1 = JSON.parse(p1Out.toString()).idempotencyKey;
+    const key2 = JSON.parse(p2Out.toString()).idempotencyKey;
+    assert.match(key1, /^dos-luat-prompt-[0-9a-f]{16}$/);
+    assert.match(key2, /^dos-luat-prompt-[0-9a-f]{16}$/);
+    assert.notEqual(key1, key2);
+
+    // Loopback live send with --channels telegram --mode auto publishes ONLY to telegram
+    const mock = await createMockDirectAgentChatServer({
+      expectedAgentId: VALID_UUID,
+      expectedApiKey: VALID_API_KEY,
+    });
+    try {
+      const chOut = createMemoryStream();
+      const chCode = await runCli(
+        [
+          "send",
+          "--tag",
+          `v${KIT_VERSION}`,
+          "--mode",
+          "auto",
+          "--channels",
+          "telegram",
+          "--changelog-file",
+          "README.md",
+          "--base-url",
+          mock.baseUrl,
+          "--allow-loopback-for-test",
+        ],
+        {
+          env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
+          cwd: new URL("..", import.meta.url).pathname,
+          stdout: chOut,
+          stderr: createMemoryStream(),
+        }
+      );
+      assert.equal(chCode, 0);
+      const chResult = JSON.parse(chOut.toString());
+      assert.deepEqual(chResult.assistantResponse.published_channels, ["telegram"]);
+    } finally {
+      await mock.close();
+    }
   });
 
   it("runs CLI commands (validate, harness, render-broadcast, send --dry-run) cleanly offline", async () => {

@@ -131,7 +131,7 @@ export function getOfficialReleaseLinksForTag(rawTag) {
 export function formatReleaseForChannel({
   channel,
   tag: rawTag,
-  releaseDate = "2026-12-24",
+  releaseDate = null,
   headline = "Cập nhật mới cho lập trình viên, đội pháp chế và doanh nghiệp Việt Nam.",
   changelogBody = "",
   mode = "draft",
@@ -141,7 +141,9 @@ export function formatReleaseForChannel({
   const spec = CHANNEL_SPECS[channelId];
   const validatedMode = validateMode(mode);
   const links = getOfficialReleaseLinksForTag(rawTag);
-  const safeDate = releaseDate ? validateIsoDate(releaseDate, "releaseDate") : "unreleased";
+  const dateSuffix = releaseDate
+    ? ` (${validateIsoDate(releaseDate, "releaseDate")})`
+    : "";
   const highlights = extractHighlightsFromChangelog(changelogBody);
 
   const modeFooter =
@@ -156,7 +158,7 @@ export function formatReleaseForChannel({
 
     if (channelId === "telegram") {
       return [
-        `🚀 DOS/Luat ${links.tag} đã phát hành! (${safeDate})`,
+        `🚀 DOS/Luat ${links.tag} đã phát hành!${dateSuffix}`,
         "",
         headline,
         "",
@@ -176,7 +178,7 @@ export function formatReleaseForChannel({
 
     if (channelId === "discord") {
       return [
-        `## 🚀 DOS/Luat ${links.tag} Released (${safeDate})`,
+        `## 🚀 DOS/Luat ${links.tag} Released${dateSuffix}`,
         "",
         headline,
         "",
@@ -196,7 +198,7 @@ export function formatReleaseForChannel({
 
     if (channelId === "zalo") {
       return [
-        `[THÔNG BÁO PHÁT HÀNH] DOS/Luat ${links.tag} (${safeDate})`,
+        `[THÔNG BÁO PHÁT HÀNH] DOS/Luat ${links.tag}${dateSuffix}`,
         "",
         headline,
         "",
@@ -216,7 +218,7 @@ export function formatReleaseForChannel({
 
     // facebook
     return [
-      `🚀 DOS/Luat chính thức phát hành phiên bản ${links.tag} (${safeDate})!`,
+      `🚀 DOS/Luat chính thức phát hành phiên bản ${links.tag}${dateSuffix}!`,
       "",
       headline,
       "",
