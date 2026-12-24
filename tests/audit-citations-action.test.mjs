@@ -1226,6 +1226,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "“mã HS 8471.30.20” và Mã HS 8517.13.00? https://example.vn/?hs_code=09012110&lang=vi — HS 8703.23.91–mới",
         "HS codes: 0901.21.10",
         "HS 8471.30.20/8517.13.00 và HS 8471-8473 và HS 84-85 và HS 8471.30.20- Laptop",
+        "HS 8471 và 8473 thuộc Chương 84; Mã HS: 8471, 8473 theo Nghị định.",
         "Mã HS: 2006, 2007, 2008",
         "hs_code: '84713020'",
         "Mã HS: 8471.30.20, 847, 8517.13.00",

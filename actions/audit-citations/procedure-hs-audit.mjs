@@ -883,7 +883,7 @@ function splitMarkdownTableRow(line) {
 
 const DIGIT_COUNT_CANDIDATE_RE = /^(?:\d{1,2}|[2468](?:[/-][2468])+)$/;
 const QUANTITY_UNIT_SUFFIX_RE =
-  /^(?:[^\S\r\n]*%|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|usd|vnd|eur|pcs|units?)(?![\p{L}\p{N}_]))/iu;
+  /^(?:[^\S\r\n]*[%$]|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|đồng|triệu|tỷ|ngàn|nghìn|usd|vnd|eur|pcs|units?)(?![\p{L}\p{N}_]))/iu;
 
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = "") {
   // Skip digit-count prose ONLY when the candidate itself is a digit length (2/4/6/8),
@@ -903,7 +903,7 @@ function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = 
     // Skip WCO HS edition years (and ranges like 2017/2022 or 2017-2022) that are not valid chapter 20 headings.
     const isEditionYear = (y) =>
       HS_EDITION_YEARS_NON_HEADING.has(y) ||
-      /^20[2-9]\d$/.test(y) ||
+      /^20[1-9]\d$/.test(y) ||
       (HS_AMBIGUOUS_EDITION_YEARS.has(y) && EDITION_CONTEXT_RE.test(beforeText));
     if (
       isEditionYear(rawCandidate) ||
@@ -968,16 +968,18 @@ const CANONICAL_HS_CONTINUATION_RE =
   /^(?:\d{4}\.\d{2}(?:\.\d{2})?|\d{4}[ ]+\d{2}(?:[ ]+\d{2})?|\d{6}|\d{8})$/;
 
 function isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter) {
+  if (QUANTITY_UNIT_SUFFIX_RE.test(nextAfter)) {
+    return false;
+  }
   if (CANONICAL_HS_CONTINUATION_RE.test(nextRaw)) {
     return true;
   }
   // Allow bare 2- or 4-digit continuation ONLY when the leading code had the exact same length
-  // and no unit/currency/noun follows immediately (e.g. excludes "500 chiếc", "10 chiếc", "1.500 USD").
+  // and no quantity unit follows (e.g. allows "HS 8471 và 8473 thuộc Chương 84", excludes "10 chiếc").
   if (
     (firstNormalizedLen === 2 || firstNormalizedLen === 4) &&
     /^(?:\d{2}|\d{4})$/.test(nextRaw) &&
-    nextRaw.length === firstNormalizedLen &&
-    !/^[^\S\r\n]+[\p{L}%$]/u.test(nextAfter)
+    nextRaw.length === firstNormalizedLen
   ) {
     return true;
   }
@@ -1050,10 +1052,13 @@ export function findHsCodeCitations(text) {
         cursor += cont[0].length;
         continue;
       }
-      const followedByUnit = /^[^\S\r\n]+[\p{L}%$]/u.test(nextAfter);
+      const followedByUnit = QUANTITY_UNIT_SUFFIX_RE.test(nextAfter);
+      if (followedByUnit) {
+        break;
+      }
       if (isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
         recordHsToken(found, nextRaw, line);
-      } else if (hasExplicitSep && !followedByUnit && isCodeShapedHsToken(nextRaw)) {
+      } else if (hasExplicitSep && isCodeShapedHsToken(nextRaw)) {
         recordHsToken(found, nextRaw, line);
       } else {
         break;
@@ -1113,8 +1118,7 @@ export function findHsCodeCitations(text) {
           // like "5 chỗ", "500 chiếc", "10kg", "10%", "01/01/2026", while still auditing bare malformed codes (e.g. "/ 847").
           if (
             cellCodeCount > 0 &&
-            ((/^[^\S\r\n]+[\p{L}%$]/u.test(afterToken) && !CANONICAL_HS_CONTINUATION_RE.test(cleaned)) ||
-              !isCodeShapedHsToken(cleaned))
+            (QUANTITY_UNIT_SUFFIX_RE.test(afterToken) || !isCodeShapedHsToken(cleaned))
           ) {
             continue;
           }
