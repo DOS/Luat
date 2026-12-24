@@ -16,13 +16,20 @@
     "mcp",
     "citations",
     "compliance",
+    "hs-tariff",
+    "tthc",
+    "contract-review",
     "dos-law",
     "luat"
   ],
   "commands": [
     "./commands/luat-search.md",
     "./commands/luat-verify.md",
-    "./commands/luat-audit.md"
+    "./commands/luat-audit.md",
+    "./commands/luat-check.md",
+    "./commands/luat-hs.md",
+    "./commands/luat-thutuc.md",
+    "./commands/luat-contract.md"
   ],
   "mcpServers": "./.mcp.json"
 }

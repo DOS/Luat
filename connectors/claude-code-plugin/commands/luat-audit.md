@@ -13,7 +13,7 @@ Audit the files or diff specified in `$ARGUMENTS` for citation integrity, tempor
 2. **Endpoint Hygiene:** Confirm all DOS Legal Core URLs use `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law` (or `https://beta-api.dos.ai/...` for Beta), and `https://luat.app/api-mcp` — reject any legacy/retired subdomain references.
 3. **Offline CLI Cross-Check (when available in repo):** Suggest or run `npx --package @dos.ai/law dos-law-check uri-check <uri>` or `node scripts/precommit-audit-citations.mjs --strict --as-of <YYYY-MM-DD> <files>` for deterministic local verification.
 
-## Audit Workflow (All 18 `mcp/tools.json` Tools Mapped)
+## Audit Workflow (All 22 `mcp/tools.json` Tools Mapped)
 
 1. **Extract Targets & Pin `as_of_date` (`YYYY-MM-DD`):**
    - Collect every Vietnamese document reference (`doc_number`, e.g., `123/2020/NĐ-CP`), article/clause mention (`Điều`/`Khoản`/`Điểm`), and Canonical URI (`vn/...`).

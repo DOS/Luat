@@ -2,16 +2,20 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-**Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), đánh giá tác động pháp lý & kiểm tra rủi ro doanh nghiệp** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 công cụ chuẩn) và REST API v1 (`https://api.dos.ai/v1/law`).
+**Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), Biểu thuế HS/FTA, Thủ tục hành chính (TTHC), Rà soát Hợp đồng & Rủi ro Doanh nghiệp** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, **22 công cụ chuẩn** — `17 Free / 5 Paid`, `21 Read-Only / 1 Write`) và REST API v1 (`https://api.dos.ai/v1/law`).
 
 > **Tuyên bố miễn trừ trách nhiệm:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 
 Thành phần đi kèm:
 - Cấu hình **Streamable HTTP MCP server** sẵn sàng (`.mcp.json`) trỏ tới `https://api.dos.ai/mcp/law` dùng biến môi trường `${DOS_API_KEY}`
-- **3 lệnh slash command kiểm soát chặt (fail-closed):**
+- **7 lệnh slash command song ngữ kiểm soát chặt (fail-closed):**
   - `/dos-law:luat-search` — Tra cứu pháp luật theo ngày hiệu lực `as_of_date`, Canonical ELI/AKN URI và kiểm chứng trước khi trả lời
   - `/dos-law:luat-verify` — Kiểm chứng trích dẫn chống bịa đặt (`check_effectiveness` + `verify_citation`)
   - `/dos-law:luat-audit` — Kiểm toán tài liệu, PR diff và cấu hình tuân thủ về tính hợp lệ của trích dẫn, ranh giới Knowledge/Execution và vệ sinh bảo mật
+  - `/dos-law:luat-check` — Kiểm tra pháp lý & tuân thủ Việt Nam chỉ với 1 lệnh (trích dẫn, đối chiếu nguồn gốc VBHN, nghĩa vụ tuân thủ, án lệ, biểu mẫu, rủi ro MST/hóa đơn và đánh giá tác động)
+  - `/dos-law:luat-hs` — Tra cứu mã HS 2/4/6/8 chữ số & 21 biểu thuế MFN/FTA kèm lưu ý mẫu C/O (`co_form`), xác minh nguồn Nghị định và ước tính thuế nhập khẩu
+  - `/dos-law:luat-thutuc` — Tra cứu 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG (`https://dichvucong.gov.vn/`), thành phần hồ sơ, lệ phí, trình tự, biểu mẫu và cảnh báo độ trễ căn cứ pháp lý (fail-closed)
+  - `/dos-law:luat-contract` — Rà soát hợp đồng & đề xuất redline song ngữ theo 7 nhóm rủi ro Corporate Legal Playbook (`examples/word-addin/playbooks/vn-corporate-tech-game.json`) kết hợp kiểm chứng văn bản gốc & VBHN
 
 ---
 
@@ -64,10 +68,14 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | `/dos-law:luat-search` | Tra cứu pháp luật Việt Nam theo thời điểm | Bắt buộc có `as_of_date`, Canonical URI (`vn/...`), `version_id` và chạy `verify_citation` trước khi trả lời |
 | `/dos-law:luat-verify` | Kiểm chứng một trích dẫn hoặc nhận định cụ thể | Chạy song song `check_effectiveness` + `verify_citation`; từ chối ngay khi gặp `not_found`, `expired`, `contradicted` hoặc `insufficient_evidence` |
 | `/dos-law:luat-audit` | Kiểm toán file Markdown, hợp đồng hoặc code diff | Kiểm tra ngữ pháp Canonical URI, hiệu lực điều khoản, ranh giới `check_obligations` (`human_approved`) và quét lộ key bí mật |
+| `/dos-law:luat-check` | Kiểm tra pháp lý & tuân thủ song ngữ 1 lệnh | Neo ngày `as_of_date`, kiểm tra nguồn gốc VBHN, chạy `check_effectiveness` + `verify_citation` và giữ chặt ranh giới `human_approved` / `tenant_org_id` |
+| `/dos-law:luat-hs` | Tra cứu mã HS & 21 biểu thuế MFN/FTA | Kiểm tra định dạng mã HS 2/4/6/8 số, nêu rõ `co_form` + thuế `MFN` dự phòng, xác minh `source_doc_uri` Nghị định và không bịa thuế suất/tỷ giá |
+| `/dos-law:luat-thutuc` | Tra cứu Thủ tục hành chính (TTHC) DVCQG | Bắt buộc nguồn `https://dichvucong.gov.vn/`, kiểm tra `code_or_slug`, hiển thị cảnh báo độ trễ `has_drift_alert` / `drift_alert` (fail-closed) và đối chiếu văn bản gốc VBHN |
+| `/dos-law:luat-contract` | Rà soát & redline hợp đồng theo Corporate Legal Playbook | Quét 7 nhóm rủi ro (NDA, SaaS, Cấp phép/Game, FCT, PDPA, SHTT, Luật áp dụng/Trọng tài), neo ngày ký & ngày rà soát `as_of_date`, từ chối trích dẫn chưa xác thực |
 
 ---
 
-## Danh sách 20 công cụ MCP (đồng bộ với `mcp/tools.json`)
+## Danh sách 22 công cụ MCP (đồng bộ với `mcp/tools.json` — `17 Free / 5 Paid`, `21 Read-Only / 1 Write`)
 
 | # | Công cụ | Gói / Chế độ | Chức năng chính |
 |---:|---|---|---|
