@@ -850,11 +850,15 @@ function splitMarkdownTableRow(line) {
   return cells;
 }
 
+const DIGIT_COUNT_CANDIDATE_RE = /^[2468](?:[/-][2468])*$/;
+const QUANTITY_UNIT_SUFFIX_RE =
+  /^[^\S\r\n]+(?:chiếc|cái|bộ|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|usd|vnd|eur|pcs|units?|%)(?![\p{L}\p{N}_])/iu;
+
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = "") {
-  // Skip digit-count prose such as "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit",
-  // "mã HS 6 hoặc 8 số", "HS 2, 4, 6, 8 số".
+  // Skip digit-count prose ONLY when the candidate itself is a digit length (2/4/6/8),
+  // e.g. "mã HS 8 số", "Mã HS 2/4/6/8 số", "HS 8-digit", "mã HS 6 hoặc 8 số".
   if (
-    DIGIT_COUNT_SUFFIX_RE.test(afterText) ||
+    (DIGIT_COUNT_CANDIDATE_RE.test(rawCandidate) && DIGIT_COUNT_SUFFIX_RE.test(afterText)) ||
     DIGIT_COUNT_TOKEN_RE.test(rawCandidate) ||
     (/^[2468]$/.test(rawCandidate) && DIGIT_COUNT_LIST_SUFFIX_RE.test(afterText))
   ) {
@@ -946,6 +950,14 @@ function isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter) {
   return false;
 }
 
+function isCodeShapedHsToken(raw) {
+  if (/^[0-9.]+$/.test(raw)) return true;
+  if (/^[0-9.]+(?:[/-][0-9.]+)+$/.test(raw)) {
+    return raw.split(/[/-]/).every((p) => CANONICAL_468_HS_RE.test(p));
+  }
+  return false;
+}
+
 /**
  * Extracts labeled HS tariff codes (`HS 8471.30.20`, `**Mã HS:** 0901 21 10`, `` `hs_code`: `85171300` ``,
  * comma/and-separated lists, and Markdown table columns headed `Mã HS` / `HS Code`) and flags malformed
@@ -958,9 +970,9 @@ export function findHsCodeCitations(text) {
 
   // 1. Same-line labeled HS codes (horizontal whitespace only; bounded decoration runs prevent ReDoS).
   const labeledHsRe =
-    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
+    /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}(?:(?:hs_codes?|hs-codes?)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?HS|HS(?:[^\S\r\n]+codes?)?))[*_`"']{0,4}([^\S\r\n]*[:=#][*_`"']{0,4}[^\S\r\n]*\[?[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/giu;
   const hsContinuationRe =
-    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
+    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})(\d{4}(?:[ ]+\d{2}){1,2}(?![0-9A-Za-z/_-]|\.[0-9A-Za-z.])|[0-9][^\s"'`<>()[\]{},;!*|~?&“”‘’«»…–—]*)/iu;
 
   let match;
   while ((match = labeledHsRe.exec(text)) !== null) {
@@ -973,13 +985,9 @@ export function findHsCodeCitations(text) {
     let afterText = text.slice(tokenEnd, tokenEnd + 32);
     const beforeText = text.slice(Math.max(0, match.index - 40), match.index);
 
-    // If a space-separated 4+2 match like "HS 8471 10 chiếc" is followed by a unit/noun
-    // (not a conjunction like "và"/"and"), fall back to the 4-digit heading ("8471").
-    if (
-      /^\d{4}[ ]+\d{2}$/.test(rawCandidate) &&
-      /^[^\S\r\n]+[\p{L}%$]/u.test(afterText) &&
-      !/^[^\S\r\n]+(?:và|and)(?![\p{L}\p{N}_])/iu.test(afterText)
-    ) {
+    // If a space-separated 4+2 match like "HS 8471 10 chiếc" is followed by an explicit unit,
+    // fall back to the 4-digit heading ("8471").
+    if (/^\d{4}[ ]+\d{2}$/.test(rawCandidate) && QUANTITY_UNIT_SUFFIX_RE.test(afterText)) {
       rawCandidate = rawCandidate.slice(0, 4);
       tokenEnd = tokenOffset + 4;
       afterText = text.slice(tokenEnd, tokenEnd + 32);
@@ -994,7 +1002,7 @@ export function findHsCodeCitations(text) {
     const firstNormalized = normalizeHsCodeInput(rawCandidate);
     const firstNormalizedLen = firstNormalized ? firstNormalized.length : 0;
 
-    // Continue consuming comma/semicolon/"và"/"and"-separated HS codes on the same line.
+    // Continue consuming comma/semicolon/slash/"và"/"hoặc"/"and"/"or"-separated HS codes on the same line.
     let cursor = tokenEnd;
     while (cursor < text.length) {
       const rest = text.slice(cursor);
@@ -1011,7 +1019,7 @@ export function findHsCodeCitations(text) {
       const followedByUnit = /^[^\S\r\n]+[\p{L}%$]/u.test(nextAfter);
       if (isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
         recordHsToken(found, nextRaw, line);
-      } else if (hasExplicitSep && !followedByUnit) {
+      } else if (hasExplicitSep && !followedByUnit && isCodeShapedHsToken(nextRaw)) {
         recordHsToken(found, nextRaw, line);
       } else {
         break;
@@ -1067,12 +1075,12 @@ export function findHsCodeCitations(text) {
           if (!cleaned) continue;
           const afterToken = trimmedSeg.slice(leading[1].length);
           if (isProseHsNonCode(cleaned, afterToken, true)) continue;
-          // In subsequent segments of a multi-part cell, skip quantity/unit phrases like "5 chỗ", "500 chiếc", "10 kg",
-          // while still auditing bare malformed codes (e.g. "/ 847") and canonical HS codes.
+          // In subsequent segments of a multi-part cell, skip quantity/unit/date/percentage phrases
+          // like "5 chỗ", "500 chiếc", "10kg", "10%", "01/01/2026", while still auditing bare malformed codes (e.g. "/ 847").
           if (
             cellCodeCount > 0 &&
-            /^[^\S\r\n]+[\p{L}%$]/u.test(afterToken) &&
-            !CANONICAL_HS_CONTINUATION_RE.test(cleaned)
+            ((/^[^\S\r\n]+[\p{L}%$]/u.test(afterToken) && !CANONICAL_HS_CONTINUATION_RE.test(cleaned)) ||
+              !isCodeShapedHsToken(cleaned))
           ) {
             continue;
           }
