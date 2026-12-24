@@ -1021,6 +1021,101 @@
               </div>
             </article>
 
+            <article id="bitemporal-timeline-inspector" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="btToolTitle">Trực quan hóa Dòng thời gian Pháp lý Song thời điểm (Bitemporal Point-in-Time)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="btToolDesc">
+                Khám phá đồ thị hiệu lực song thời điểm (Valid Time <code>as_of_date</code> + Ngày ban hành <code>issued_date</code>) hoàn toàn offline cho 3 chuỗi chuyển tiếp pháp luật Việt Nam cốt lõi: Đăng ký doanh nghiệp (<code>01/2021/NĐ-CP</code> → <code>168/2025/NĐ-CP</code>), Bảo vệ dữ liệu cá nhân (<code>13/2023/NĐ-CP</code> → Luật <code>91/2025/QH15</code> + <code>356/2025/NĐ-CP</code>) và Thuế GTGT / Hóa đơn điện tử (Luật <code>48/2024/QH15</code> &amp; NĐ <code>70/2025/NĐ-CP</code> sửa đổi <code>123/2020/NĐ-CP</code>), kèm lệnh gọi thật REST (<code>GET /v1/law/as-of</code>, <code>POST /v1/law/effectiveness</code>) và CLI <code>dos-law-check</code>.
+              </p>
+
+              <div id="bitemporal-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="btDisclaimerTitle">Miễn trừ trách nhiệm:</strong>
+                <span data-i18n="btDisclaimerBody">
+                  Lưu ý: Dòng thời gian hiệu lực song thời điểm (bitemporal) và các mốc chuyển tiếp văn bản chỉ mang tính minh họa kỹ thuật và tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn xác minh hiệu lực chính thức qua DOS Legal API (/v1/law/as-of, /v1/law/effectiveness), Công báo/Cổng văn bản Chính phủ và tham vấn luật sư hoặc chuyên gia thuế có thẩm quyền.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="btPresetsLabel">Mốc chuyển tiếp nhanh:</span>
+                <div class="filter-pills" role="group" aria-label="Mốc ngày chuyển tiếp pháp lý nhanh" data-i18n-aria="btPresetsAria">
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2024-06-01" aria-pressed="false" data-i18n="btPresetPre2025">2024-06-01 (Trước 2025)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2025-06-01" aria-pressed="false" data-i18n="btPresetEinvoice2025">2025-06-01 (NĐ 70/2025)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2025-06-30" aria-pressed="false" data-i18n="btPresetPreJul2025">2025-06-30 (Trước 01/07)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2025-07-01" aria-pressed="false" data-i18n="btPresetJul2025">2025-07-01 (NĐ 168 &amp; GTGT 48)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2025-12-31" aria-pressed="false" data-i18n="btPresetPre2026">2025-12-31 (Trước PDPL)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2026-01-01" aria-pressed="false" data-i18n="btPresetPdpl2026">2026-01-01 (Luật 91 &amp; NĐ 356)</button>
+                  <button type="button" class="pill-btn bitemporal-preset-btn" data-bt-date="2026-12-24" aria-pressed="true" data-i18n="btPresetBaseline2026">2026-12-24 (Hiện hành)</button>
+                </div>
+              </div>
+
+              <div class="composer-grid">
+                <div class="playground-field">
+                  <label for="bitemporal-track-select" data-i18n="btTrackLabel">Chọn chuỗi chuyển tiếp pháp lý (3 lĩnh vực)</label>
+                  <select id="bitemporal-track-select" class="search-input mono-input">
+                    <option value="all" data-i18n="btTrackAll">Tất cả 3 chuỗi (9 văn bản)</option>
+                    <option value="enterprise_registration" data-i18n="btTrackEnterprise">Đăng ký doanh nghiệp (01/2021 → 168/2025)</option>
+                    <option value="personal_data_protection" data-i18n="btTrackPdpa">Bảo vệ dữ liệu cá nhân (13/2023 → 91/2025 + 356/2025)</option>
+                    <option value="vat_einvoice" data-i18n="btTrackVat">Thuế GTGT &amp; Hóa đơn ĐT (48/2024 &amp; 70/2025)</option>
+                  </select>
+                </div>
+                <div class="playground-field">
+                  <label for="bitemporal-as-of-input" data-i18n="btAsOfLabel">Ngày kiểm tra hiệu lực (as_of_date, YYYY-MM-DD)</label>
+                  <input
+                    id="bitemporal-as-of-input"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="2026-12-24"
+                    placeholder="2026-12-24"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="bitemporal-doc-select" data-i18n="btDocSelectLabel">Văn bản mục tiêu cho lệnh API / CLI</label>
+                  <select id="bitemporal-doc-select" class="search-input mono-input"></select>
+                </div>
+              </div>
+
+              <div class="bitemporal-slider-box">
+                <div class="bitemporal-slider-head">
+                  <label for="bitemporal-date-slider" data-i18n="btSliderLabel">Thanh trượt thời điểm hiệu lực (2021-01-01 → 2026-12-31)</label>
+                  <output id="bitemporal-slider-readout" class="badge badge-accent" for="bitemporal-date-slider">2026-12-24</output>
+                </div>
+                <input
+                  id="bitemporal-date-slider"
+                  class="bitemporal-range"
+                  type="range"
+                  min="0"
+                  max="2190"
+                  step="1"
+                  value="2183"
+                  aria-valuetext="2026-12-24"
+                />
+                <div class="bitemporal-axis-ticks" aria-hidden="true">
+                  <span>2021</span>
+                  <span>2022</span>
+                  <span>2023</span>
+                  <span>2024</span>
+                  <span>2025</span>
+                  <span>2026</span>
+                </div>
+              </div>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="btTimelineHeading">1. Trạng thái Hiệu lực &amp; Đồ thị Chuyển tiếp theo Thời điểm</h4>
+                  <div id="bitemporal-timeline-output" class="playground-output" aria-live="polite"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="btCommandsHeading">2. Lệnh xác minh REST v1 &amp; CLI (Shell-Escaped)</h4>
+                  <div id="bitemporal-commands-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

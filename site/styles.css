@@ -1903,6 +1903,245 @@
     font-size: 0.78rem;
   }
 
+  /* Bitemporal Point-in-Time Legal Timeline Visualizer */
+  .bitemporal-slider-box {
+    margin-block: 0.9rem 1rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .bitemporal-slider-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .bitemporal-slider-head label {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .bitemporal-range {
+    --slider-track-size: 0.5rem;
+    --slider-thumb-size: 1.25rem;
+    --slider-track-radius: 999px;
+    --slider-thumb-radius: 50%;
+    --slider-track-color: var(--border-strong);
+    --slider-fill-color: var(--brand-green);
+    --slider-thumb-color: var(--brand-green);
+    --slider-direction: to right;
+    --attr-min: 0;
+    --attr-max: 2190;
+    --control-value: 2183;
+    --slider-progress: calc(
+      progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+    );
+
+    appearance: none;
+    inline-size: 100%;
+    block-size: 2.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+    accent-color: var(--brand-green);
+  }
+
+  @supports not (opacity: progress(1, 0, 100)) {
+    .bitemporal-range {
+      --slider-progress: calc(
+        (var(--control-value) - var(--attr-min)) /
+        (var(--attr-max) - var(--attr-min)) * 100%
+      );
+    }
+  }
+
+  .bitemporal-range::-webkit-slider-runnable-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: linear-gradient(
+      var(--slider-direction),
+      var(--slider-fill-color) var(--slider-progress),
+      var(--slider-track-color) var(--slider-progress)
+    );
+  }
+
+  .bitemporal-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    margin-block-start: calc(
+      (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+    );
+    border: 2px solid var(--bg-surface);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+  }
+
+  .bitemporal-range::-moz-range-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-track-color);
+  }
+
+  .bitemporal-range::-moz-range-progress {
+    block-size: var(--slider-track-size);
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-fill-color);
+  }
+
+  .bitemporal-range::-moz-range-thumb {
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    border: 2px solid var(--bg-surface);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+  }
+
+  .bitemporal-range:focus-visible {
+    outline: 2px solid var(--brand-green);
+    outline-offset: 4px;
+  }
+
+  .bitemporal-axis-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    padding-inline: 0.1rem;
+  }
+
+  .bitemporal-track-list {
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .bitemporal-track-card {
+    padding: 0.9rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-surface);
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .bitemporal-track-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem 0.75rem;
+  }
+
+  .bitemporal-track-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 750;
+    color: var(--text-primary);
+  }
+
+  .bitemporal-doc-list {
+    display: grid;
+    gap: 0.7rem;
+  }
+
+  .bitemporal-doc-card {
+    padding: 0.8rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .bitemporal-doc-card.is-selected {
+    border-color: var(--brand-green);
+  }
+
+  .bitemporal-doc-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.65rem;
+  }
+
+  .bitemporal-doc-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .bitemporal-bar-track {
+    position: relative;
+    block-size: 0.65rem;
+    border-radius: 999px;
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+  }
+
+  .bitemporal-bar-segment {
+    position: absolute;
+    inset-block: 0;
+    border-radius: 999px;
+  }
+
+  .bitemporal-seg-pending {
+    background-color: var(--indigo);
+    opacity: 0.45;
+  }
+
+  .bitemporal-seg-effective {
+    background-color: var(--brand-green);
+  }
+
+  .bitemporal-seg-amended {
+    background-color: var(--gold);
+  }
+
+  .bitemporal-playhead {
+    position: absolute;
+    inset-block: -2px;
+    inline-size: 3px;
+    background-color: var(--text-primary);
+    transform: translateX(-50%);
+    z-index: 2;
+  }
+
+  .bitemporal-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+    font-size: 0.81rem;
+    color: var(--text-muted);
+  }
+
+  .bitemporal-drift-alert {
+    padding: 0.55rem 0.7rem;
+    border-radius: var(--radius-sm);
+    border-inline-start: 3px solid var(--danger);
+    background-color: var(--danger-soft);
+    color: var(--text-primary);
+    font-size: 0.83rem;
+    line-height: 1.45;
+  }
+
   @media (forced-colors: active) {
     .track-card,
     .stat-card,
@@ -1922,6 +2161,10 @@
     .diff-hunk,
     .playbook-finding-card,
     .playbook-citation-card,
+    .bitemporal-slider-box,
+    .bitemporal-track-card,
+    .bitemporal-doc-card,
+    .bitemporal-bar-track,
     .badge,
     .btn,
     .pill-btn,
