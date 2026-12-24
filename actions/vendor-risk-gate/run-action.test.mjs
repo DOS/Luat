@@ -164,6 +164,43 @@ describe("actions/vendor-risk-gate HS/FTA & TTHC validators and security guards"
       () => classifyHsCodeDetail({ code: "09012110", valid_range: null }, "84713020"),
       /Malformed or mismatched HsCodeDetail/
     );
+    assert.throws(
+      () => classifyHsCodeDetail({ code: "84713020" }, "84713020"),
+      /Malformed or missing valid_range/
+    );
+    const nullRangeHs = classifyHsCodeDetail(
+      { code: "84713020", valid_range: null },
+      "84713020"
+    );
+    assert.equal(nullRangeHs.status, "VALID");
+    assert.ok(nullRangeHs.detail.includes("valid_range unspecified"));
+
+    assert.throws(
+      () =>
+        classifyProcedureDetail(
+          {
+            source_url: "https://dichvucong.gov.vn/p/home",
+            state: "active",
+            has_drift_alert: false,
+            legal_bases: [],
+          },
+          "1.004912"
+        ),
+      /Missing or empty procedure_code/
+    );
+    assert.throws(
+      () =>
+        classifyProcedureDetail(
+          {
+            procedure_code: "1.004912",
+            source_url: "https://dichvucong.gov.vn/p/home",
+            has_drift_alert: false,
+            legal_bases: [],
+          },
+          "1.004912"
+        ),
+      /Missing or empty procedure state/
+    );
 
     const driftedProc = classifyProcedureDetail(
       {
@@ -263,6 +300,29 @@ describe("actions/vendor-risk-gate HS/FTA & TTHC validators and security guards"
     assert.ok(md.includes("HS/FTA Tariff Compliance Checks"));
     assert.ok(md.includes("DVCQG TTHC Sub-License Compliance Checks"));
     assert.ok(md.includes("https://dichvucong.gov.vn/"));
+
+    // Markdown link escaping prevents link/table injection from DVCQG URLs with ) or |
+    const injectedMd = renderStepSummary({
+      mode: "live",
+      failOnLevel: "high",
+      results: [],
+      hsResults: [],
+      procedureResults: [
+        {
+          procedureCode: "1.004912",
+          name: "Test",
+          sourceUrl: "https://dichvucong.gov.vn/x)[y](https://evil.example/|z",
+          riskLevel: "low",
+          status: "VALID",
+          detail: "ok",
+        },
+      ],
+      proceduresChecked: 1,
+      passed: true,
+    });
+    assert.equal(injectedMd.includes(")[y]("), false);
+    assert.ok(injectedMd.includes("%29%5By%5D%28"));
+    assert.ok(injectedMd.includes("%7Cz"));
 
     const redacted = redactSecrets("Bearer dos_sk_secret_999 leaked whsec_abc123", ["custom_tok_42"]);
     assert.equal(redacted.includes("dos_sk_secret_999"), false);

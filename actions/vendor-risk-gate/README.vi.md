@@ -131,7 +131,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | `as-of-date` | Không | `""` | Tùy chọn ngày ISO-8601 (`YYYY-MM-DD`) để kiểm tra hiệu lực biểu thuế HS (`?as_of=`) và cảnh báo lệch căn cứ pháp lý TTHC (`?as_of_date=`) tại thời điểm xác định. |
 | `fail-on-level` | Không | `"high"` | Ngưỡng mức độ rủi ro tối thiểu làm fail bước CI: `"medium"`, `"high"` hoặc `"critical"`. |
 | `api-key` | Không | `""` | API key thống nhất của DOS.AI (`dos_sk_...` tại [app.dos.ai](https://app.dos.ai); xem [luat.app/api-mcp](https://luat.app/api-mcp)). Bỏ trống để kiểm tra cú pháp ngoại tuyến & dữ liệu mẫu dry-run. |
-| `base-url` | Không | `https://api.dos.ai/v1/law` | URL gốc REST API v1 của DOS Legal Core (chỉ chấp nhận `https://` hoặc loopback cục bộ). |
+| `base-url` | Không | `https://api.dos.ai/v1/law` | URL gốc REST API v1 của DOS Legal Core (chỉ chấp nhận `https://` công khai hoặc loopback cục bộ `http://127.0.0.1` / `http://localhost` / `http://[::1]`; chặn IP nội bộ/metadata). |
 | `summary` | Không | `"true"` | Ghi bảng tổng hợp tuân thủ Markdown (kèm khuyến cáo song ngữ) vào `$GITHUB_STEP_SUMMARY`. |
 | `require-live` | Không | `"false"` | Bắt buộc fail closed nếu thiếu `api-key` thay vì hạ xuống chế độ ngoại tuyến. |
 
@@ -159,7 +159,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 ## Bảo mật & Đảm bảo kỹ thuật
 
 - **Không phụ thuộc thư viện bên thứ ba:** Chỉ sử dụng các module có sẵn của Node 22+ (`node:fs`, `node:path`, `node:url`, `fetch` toàn cục).
-- **Chống SSRF nghiêm ngặt:** `base-url` bắt buộc dùng `https://` hoặc loopback cục bộ (`http://127.0.0.1`, `http://localhost`, `http://[::1]`), không cho phép thông tin đăng nhập trong URL và chặn chuyển hướng HTTP (`redirect: "error"`).
+- **Chống SSRF nghiêm ngặt:** `base-url` bắt buộc dùng `https://` công khai (chặn IP nội bộ, link-local và cloud metadata) hoặc loopback cục bộ (`http://127.0.0.1`, `http://localhost`, `http://[::1]`), không cho phép thông tin đăng nhập/query/fragment trong URL và chặn chuyển hướng HTTP (`redirect: "error"`).
 - **Giới hạn truy cập tệp trong workspace:** Chặn path traversal `..`, đường dẫn tuyệt đối ngoài workspace, symlink trỏ ra ngoài `GITHUB_WORKSPACE` và tệp vượt quá 2 MiB.
 - **Kiểm tra regex trước HTTP & danh sách cho phép DVCQG:** Xác thực MST, mã HS (2/4/6/8 chữ số) và mã/slug TTHC trước khi gọi mạng; bắt buộc `source_url` của TTHC thuộc đúng `https://dichvucong.gov.vn/` (fail closed nếu phát hiện URL giả mạo).
 - **POST JSON cho MST, GET mã hóa đường dẫn cho HS/TTHC:** Mã số thuế luôn được gửi trong body JSON của yêu cầu POST (không bao giờ nằm trên URL query string); mã HS và mã/slug TTHC được kiểm tra và mã hóa URI cho `GET /hs-codes/{code}` và `GET /procedures/{codeOrSlug}`.

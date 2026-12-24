@@ -971,6 +971,29 @@ describe("actions/vendor-risk-gate subprocess integration", () => {
         assert.equal(redirectBlocked.outputs.passed, "false");
         assert.equal(redirectBlocked.stdout.includes(apiKey), false);
         assert.equal(redirectBlocked.stderr.includes(apiKey), false);
+
+        // 4e. 404 UNRESOLVED on HS & TTHC fails closed even at fail-on-level: critical
+        const critical404Hs = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_HS_CODES: "99999999",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "critical",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(critical404Hs.status, 1);
+        assert.equal(critical404Hs.outputs["hs-flagged"], "1");
+        assert.equal(critical404Hs.outputs.passed, "false");
+
+        const critical404Proc = await runActionSubprocess(VENDOR_RISK_ACTION, {
+          INPUT_PROCEDURE_CODES: "8.888888",
+          INPUT_API_KEY: apiKey,
+          INPUT_BASE_URL: baseUrl,
+          INPUT_FAIL_ON_LEVEL: "critical",
+          INPUT_SUMMARY: "false",
+        });
+        assert.equal(critical404Proc.status, 1);
+        assert.equal(critical404Proc.outputs["procedure-drifts"], "1");
+        assert.equal(critical404Proc.outputs.passed, "false");
       }
     );
   });

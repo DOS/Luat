@@ -265,6 +265,17 @@ function escapeMarkdownCell(value) {
     .trim();
 }
 
+function formatSafeMarkdownUrl(rawUrl) {
+  return new URL(rawUrl).href
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/\[/g, "%5B")
+    .replace(/\]/g, "%5D")
+    .replace(/\|/g, "%7C")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E");
+}
+
 export function isValidMst(raw) {
   return typeof raw === "string" && MST_REGEX.test(raw.trim());
 }
@@ -1360,25 +1371,28 @@ export function classifyHsCodeDetail(payload, normalizedCode, asOfDate = undefin
   }
 
   let hasValidRange = false;
-  if (payload.valid_range !== undefined && payload.valid_range !== null) {
-    if (
-      !Array.isArray(payload.valid_range) ||
-      payload.valid_range.length !== 2 ||
-      typeof payload.valid_range[0] !== "string" ||
-      !isValidIsoDate(payload.valid_range[0]) ||
-      (payload.valid_range[1] !== null &&
-        (typeof payload.valid_range[1] !== "string" || !isValidIsoDate(payload.valid_range[1])))
-    ) {
-      throw new Error(`Malformed valid_range in HsCodeDetail payload from /hs-codes/${normalizedCode}.`);
-    }
+  if (payload.valid_range === null) {
+    hasValidRange = false;
+  } else if (
+    Array.isArray(payload.valid_range) &&
+    payload.valid_range.length === 2 &&
+    typeof payload.valid_range[0] === "string" &&
+    isValidIsoDate(payload.valid_range[0]) &&
+    (payload.valid_range[1] === null ||
+      (typeof payload.valid_range[1] === "string" && isValidIsoDate(payload.valid_range[1])))
+  ) {
     hasValidRange = true;
+  } else {
+    throw new Error(`Malformed or missing valid_range in HsCodeDetail payload from /hs-codes/${normalizedCode}.`);
   }
 
   const details = [];
   let status = "VALID";
   let riskLevel = "low";
 
-  if (hasValidRange) {
+  if (!hasValidRange) {
+    details.push("effective valid_range unspecified; verify with Vietnam Customs");
+  } else {
     const evalDate = asOfDate || getTodayUtcPlus7();
     const [rangeStart, rangeEnd] = payload.valid_range;
     if (evalDate < rangeStart) {
@@ -1478,10 +1492,18 @@ export function classifyProcedureDetail(payload, requestedCodeOrSlug) {
       `Invalid procedure legal_bases for "${requestedCodeOrSlug}": expected array.`
     );
   }
+  if (typeof payload.procedure_code !== "string" || payload.procedure_code.trim().length === 0) {
+    throw new Error(
+      `Missing or empty procedure_code for "${requestedCodeOrSlug}".`
+    );
+  }
+  if (typeof payload.state !== "string" || payload.state.trim().length === 0) {
+    throw new Error(
+      `Missing or empty procedure state for "${requestedCodeOrSlug}".`
+    );
+  }
   if (
     TTHC_PROCEDURE_CODE_RE.test(requestedCodeOrSlug) &&
-    typeof payload.procedure_code === "string" &&
-    payload.procedure_code.trim() &&
     payload.procedure_code.trim() !== requestedCodeOrSlug
   ) {
     throw new Error(
@@ -1600,7 +1622,7 @@ async function callHsCodeApi({ baseUrl, apiKey, code, asOfDate, fetchImpl }) {
       code,
       codeFormatted: formatHsCodeDigits(code),
       description: undefined,
-      riskLevel: "high",
+      riskLevel: "critical",
       status: "UNRESOLVED",
       detail: "HS tariff code not found in Vietnam tariff schedule.",
     };
@@ -1660,7 +1682,7 @@ async function callProcedureApi({ baseUrl, apiKey, codeOrSlug, asOfDate, fetchIm
       name: undefined,
       sourceUrl: undefined,
       hasDriftAlert: true,
-      riskLevel: "high",
+      riskLevel: "critical",
       status: "UNRESOLVED",
       detail: "Procedure code not found in DVCQG registry.",
     };
@@ -1783,7 +1805,7 @@ export function renderStepSummary({
     for (const item of displayedProcs) {
       const sourceCell =
         item.sourceUrl && isValidDvcqgSourceUrl(item.sourceUrl)
-          ? `[DVCQG](${item.sourceUrl})`
+          ? `[DVCQG](${formatSafeMarkdownUrl(item.sourceUrl)})`
           : "—";
       lines.push(
         `| \`${escapeMarkdownCell(item.procedureCode)}\` | ${escapeMarkdownCell(item.name || "—")} | **${escapeMarkdownCell(item.riskLevel.toUpperCase())}** | ${escapeMarkdownCell(item.status)} | ${sourceCell} | ${escapeMarkdownCell(item.detail)} |`

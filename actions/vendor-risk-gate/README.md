@@ -131,7 +131,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | `as-of-date` | No | `""` | Optional ISO-8601 date (`YYYY-MM-DD`) for point-in-time HS tariff validity (`?as_of=`) and TTHC legal-basis drift (`?as_of_date=`) checks. |
 | `fail-on-level` | No | `"high"` | Minimum risk severity that fails the gate: `"medium"`, `"high"`, or `"critical"`. |
 | `api-key` | No | `""` | Unified DOS.AI API key (`dos_sk_...` from [app.dos.ai](https://app.dos.ai); see [luat.app/api-mcp](https://luat.app/api-mcp)). Runs offline syntax validation & dry-run fixtures when omitted. |
-| `base-url` | No | `https://api.dos.ai/v1/law` | DOS Legal Core REST API v1 base URL (`https://` or local loopback only). |
+| `base-url` | No | `https://api.dos.ai/v1/law` | DOS Legal Core REST API v1 base URL (public `https://` or local loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]` only; private/metadata IP literals blocked). |
 | `summary` | No | `"true"` | Append a Markdown compliance risk summary table (with bilingual disclaimers) to `$GITHUB_STEP_SUMMARY`. |
 | `require-live` | No | `"false"` | Fail closed if `api-key` is omitted instead of falling back to offline mode. |
 
@@ -159,7 +159,7 @@ Outputs are always written (including on failure) so `if: always()` steps receiv
 ## Security & Implementation Guarantees
 
 - **Zero third-party dependencies:** Uses Node 22+ built-ins (`node:fs`, `node:path`, `node:url`, global `fetch`) exclusively.
-- **Strict SSRF guard:** `base-url` must use `https://` or local loopback (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) with no embedded credentials, and HTTP redirects are rejected (`redirect: "error"`).
+- **Strict SSRF guard:** `base-url` must use public `https://` (private, link-local, and cloud-metadata IP literals blocked) or local loopback (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) with no embedded credentials, query strings, or fragments, and HTTP redirects are rejected (`redirect: "error"`).
 - **Workspace-bounded manifest access:** Rejects `..` traversal, out-of-workspace absolute paths, symlinks escaping `GITHUB_WORKSPACE`, and files larger than 2 MiB.
 - **Strict pre-HTTP regex & DVCQG allowlist:** Validates MST, HS (2/4/6/8 digits), and TTHC procedure codes/slugs before any HTTP request; enforces exact `https://dichvucong.gov.vn/` origin allowlist on TTHC `source_url` responses (failing closed on spoofed URLs).
 - **POST JSON for MST, path-encoded GET for HS/TTHC:** Tax codes are sent exclusively in POST JSON request bodies (never URL query strings); HS codes and TTHC codes/slugs are pre-validated and URI-encoded for `GET /hs-codes/{code}` and `GET /procedures/{codeOrSlug}`.
