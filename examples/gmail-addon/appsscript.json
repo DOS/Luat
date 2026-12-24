@@ -1,0 +1,43 @@
+{
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "dependencies": {},
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/script.external_request"
+  ],
+  "urlFetchWhitelist": [
+    "https://api.dos.ai/v1/law/"
+  ],
+  "addOns": {
+    "common": {
+      "name": "DOS.AI Pháp luật VN",
+      "logoUrl": "https://luat.app/favicon.ico",
+      "useLocaleFromApp": true,
+      "homepageTrigger": {
+        "runFunction": "onGmailHomepage",
+        "enabled": true
+      },
+      "universalActions": [
+        {
+          "label": "DOS.AI API & MCP Docs",
+          "openLink": "https://luat.app/api-mcp"
+        },
+        {
+          "label": "Cổng DVCQG (dichvucong.gov.vn)",
+          "openLink": "https://dichvucong.gov.vn/"
+        }
+      ]
+    },
+    "gmail": {
+      "contextualTriggers": [
+        {
+          "unconditional": {},
+          "onTriggerFunction": "onGmailMessageOpen"
+        }
+      ]
+    }
+  }
+}
