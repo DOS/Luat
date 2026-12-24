@@ -56,6 +56,12 @@ export const HS_TARIFF_REGIMES = Object.freeze([
 
 const HS_TARIFF_REGIME_SET = new Set(HS_TARIFF_REGIMES);
 
+export const IMPORT_DUTY_REGIMES = Object.freeze(
+  HS_TARIFF_REGIMES.filter((r) => r !== "EXPORT" && r !== "VAT" && r !== "SCT")
+);
+
+const IMPORT_DUTY_REGIME_SET = new Set(IMPORT_DUTY_REGIMES);
+
 export const INVOICE_TYPES = Object.freeze([
   "vat_einvoice",
   "sales_einvoice",
@@ -100,7 +106,7 @@ const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 const TAX_CODE_RE = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
 const DOS_API_KEY_DETECT_RE = /dos_sk_/i;
 const SECRET_FIELD_NAME_RE =
-  /^(?:dos_api_key|dosapikey|zalo_app_secret|zaloappsecret|app_secret|appsecret|api_key|apikey|api_token|apitoken|access_token|accesstoken|session_token|sessiontoken|refresh_token|refreshtoken|x-api-key|xapikey|authorization|password|secret)$/i;
+  /^(?:dos_api_key|dosapikey|zalo_app_secret|zaloappsecret|app_secret|appsecret|api_key|apikey|api_token|apitoken|access_token|accesstoken|session_token|sessiontoken|refresh_token|refreshtoken|x-api-key|x_api_key|xapikey|authorization|password|secret)$/i;
 
 /**
  * Formats a Date into a Vietnam statutory ISO date (`YYYY-MM-DD`) in `Asia/Ho_Chi_Minh`.
@@ -139,15 +145,37 @@ export function buildSecurityHeaders({ noStore = true, contentType = null } = {}
   return headers;
 }
 
+function matchesDosKeyRawOrDecoded(raw) {
+  if (typeof raw !== "string" || !raw) return false;
+  if (DOS_API_KEY_DETECT_RE.test(raw)) return true;
+  let current = raw;
+  for (let i = 0; i < 3; i += 1) {
+    if (!current.includes("%")) break;
+    try {
+      const decoded = decodeURIComponent(current);
+      if (decoded === current) break;
+      if (DOS_API_KEY_DETECT_RE.test(decoded)) return true;
+      current = decoded;
+    } catch {
+      break;
+    }
+  }
+  return false;
+}
+
 /**
- * Returns true if any nested string or property contains a `dos_sk_` API key prefix.
+ * Returns true if any nested string, URL, Headers/Map/Set/URLSearchParams entry,
+ * or property contains a raw or percent-encoded `dos_sk_` API key prefix.
  */
 export function containsDosApiKey(value, seen = new WeakSet()) {
   if (typeof value === "string") {
-    return DOS_API_KEY_DETECT_RE.test(value);
+    return matchesDosKeyRawOrDecoded(value);
   }
   if (!value || typeof value !== "object") {
     return false;
+  }
+  if (value instanceof URL) {
+    return matchesDosKeyRawOrDecoded(value.href);
   }
   if (seen.has(value)) {
     return false;
@@ -156,8 +184,32 @@ export function containsDosApiKey(value, seen = new WeakSet()) {
   if (Array.isArray(value)) {
     return value.some((item) => containsDosApiKey(item, seen));
   }
+  if (typeof Headers !== "undefined" && value instanceof Headers) {
+    for (const [k, v] of value.entries()) {
+      if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+    }
+    return false;
+  }
+  if (value instanceof URLSearchParams) {
+    for (const [k, v] of value.entries()) {
+      if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+    }
+    return false;
+  }
+  if (value instanceof Map) {
+    for (const [k, v] of value.entries()) {
+      if (containsDosApiKey(k, seen) || containsDosApiKey(v, seen)) return true;
+    }
+    return false;
+  }
+  if (value instanceof Set) {
+    for (const item of value.values()) {
+      if (containsDosApiKey(item, seen)) return true;
+    }
+    return false;
+  }
   for (const [k, v] of Object.entries(value)) {
-    if (DOS_API_KEY_DETECT_RE.test(k) || containsDosApiKey(v, seen)) {
+    if (matchesDosKeyRawOrDecoded(k) || containsDosApiKey(v, seen)) {
       return true;
     }
   }
@@ -188,11 +240,11 @@ export function redactSecretsInString(text, extraSecrets = []) {
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
     .replace(/dos_sk_[A-Za-z0-9_.-]*/gi, "dos_sk_[REDACTED]")
     .replace(
-      /"(dos_api_key|zalo_app_secret|app_secret|api_key|api_token|access_token|session_token|refresh_token|token|password|secret|authorization|x-api-key)"\s*:\s*"[^"]*"/gi,
+      /"(dos_api_key|dosApiKey|zalo_app_secret|zaloAppSecret|app_secret|appSecret|api_key|apiKey|api_token|apiToken|access_token|accessToken|session_token|sessionToken|refresh_token|refreshToken|token|password|secret|authorization|x-api-key|x_api_key)"\s*:\s*"(?:[^"\\]|\\.)*"/gi,
       '"$1":"[REDACTED]"'
     )
     .replace(
-      /\b(dos_api_key|zalo_app_secret|app_secret|api_key|api_token|access_token|session_token|refresh_token|token|password|secret|authorization)\s*=\s*[^\s&"',;]+/gi,
+      /\b(dos_api_key|dosApiKey|zalo_app_secret|zaloAppSecret|app_secret|appSecret|api_key|apiKey|api_token|apiToken|access_token|accessToken|session_token|sessionToken|refresh_token|refreshToken|token|password|secret|authorization)\s*=\s*[^\s&"',;]+/gi,
       "$1=[REDACTED]"
     )
     .replace(/\b(?:zalo_secret|secret)_[A-Za-z0-9_.-]{8,}/gi, "secret_[REDACTED]");
@@ -529,6 +581,26 @@ export function validateHsRegime(rawRegime) {
 }
 
 /**
+ * Validates an optional import duty regime for `POST /hs-codes/calculate` (MFN, NORMAL, or 16 FTAs;
+ * rejects non-import-duty schedules VAT, SCT, EXPORT to prevent double-taxation or zero-duty bugs).
+ */
+export function validateImportDutyRegime(rawRegime) {
+  if (rawRegime === undefined || rawRegime === "") {
+    return "MFN";
+  }
+  if (typeof rawRegime !== "string") {
+    throw new Error("HS import duty regime must be a string");
+  }
+  const upper = rawRegime.trim().toUpperCase();
+  if (!IMPORT_DUTY_REGIME_SET.has(upper)) {
+    throw new Error(
+      `Unsupported import duty regime "${upper}" for calculation (use MFN, NORMAL, or one of the 16 FTA regimes; VAT/SCT/EXPORT are not import duty regimes)`
+    );
+  }
+  return upper;
+}
+
+/**
  * Validates a Vietnamese taxpayer MST (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).
  */
 export function validateTaxCode(rawTaxCode) {
@@ -572,10 +644,14 @@ export function validatePositiveNumber(value, fieldName, { max = 1e15 } = {}) {
 
 /**
  * Validates an optional non-negative finite number within bounds.
+ * Explicitly rejects `null` so malformed JSON numeric values (`NaN` -> `null`) fail closed.
  */
 export function validateOptionalNonNegativeNumber(value, fieldName, { max = 1e15 } = {}) {
-  if (value === undefined || value === null || value === "") {
+  if (value === undefined || value === "") {
     return undefined;
+  }
+  if (value === null) {
+    throw new Error(`${fieldName} must be a finite non-negative number (received null)`);
   }
   const num = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   if (typeof num !== "number" || !Number.isFinite(num) || num < 0 || num > max) {
@@ -585,15 +661,19 @@ export function validateOptionalNonNegativeNumber(value, fieldName, { max = 1e15
 }
 
 /**
- * Validates an optional percentage (0..1000).
+ * Validates an optional percentage within `0..max`.
+ * Explicitly rejects `null` so malformed JSON numeric values fail closed.
  */
-export function validateOptionalPct(value, fieldName) {
-  if (value === undefined || value === null || value === "") {
+export function validateOptionalPct(value, fieldName, { max = 100 } = {}) {
+  if (value === undefined || value === "") {
     return undefined;
   }
+  if (value === null) {
+    throw new Error(`${fieldName} must be a finite percentage between 0 and ${max} (received null)`);
+  }
   const num = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-  if (typeof num !== "number" || !Number.isFinite(num) || num < 0 || num > 1000) {
-    throw new Error(`${fieldName} must be a finite percentage between 0 and 1000`);
+  if (typeof num !== "number" || !Number.isFinite(num) || num < 0 || num > max) {
+    throw new Error(`${fieldName} must be a finite percentage between 0 and ${max}`);
   }
   return num;
 }
@@ -602,10 +682,15 @@ export function validateOptionalPct(value, fieldName) {
  * Reads a Fetch Response body up to `maxBytes`, aborting early if exceeded.
  */
 export async function readBoundedText(response, maxBytes) {
+  const makeSizeError = () => {
+    const err = new Error(`Response exceeded maximum allowed size of ${maxBytes} bytes`);
+    err.code = "RESPONSE_TOO_LARGE";
+    return err;
+  };
   if (!response.body) {
     const text = await response.text();
     if (Buffer.byteLength(text, "utf8") > maxBytes) {
-      throw new Error(`Response exceeded maximum allowed size of ${maxBytes} bytes`);
+      throw makeSizeError();
     }
     return text;
   }
@@ -620,7 +705,7 @@ export async function readBoundedText(response, maxBytes) {
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw new Error(`Response exceeded maximum allowed size of ${maxBytes} bytes`);
+        throw makeSizeError();
       }
       chunks.push(value);
     }
@@ -688,7 +773,7 @@ export async function fetchJsonStrict(
     throw wrapped;
   }
 
-  if (response.status >= 300 && response.status < 400) {
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
     await response.body?.cancel?.().catch(() => {});
     const wrapped = new Error(
       redactSecretsInString(
@@ -708,7 +793,10 @@ export async function fetchJsonStrict(
     const wrapped = new Error(
       redactSecretsInString(err?.message || String(err), secretsToRedact)
     );
-    wrapped.code = "UPSTREAM_RESPONSE_TOO_LARGE";
+    wrapped.code =
+      err?.code === "RESPONSE_TOO_LARGE"
+        ? "UPSTREAM_RESPONSE_TOO_LARGE"
+        : "UPSTREAM_NETWORK_ERROR";
     throw wrapped;
   }
 
@@ -721,15 +809,20 @@ export async function fetchJsonStrict(
       )
     );
     error.status = response.status;
-    error.code = response.status === 402 ? "EXECUTION_GATE_BLOCKED" : "UPSTREAM_HTTP_ERROR";
+    let parsedErr = null;
     try {
-      const parsedErr = rawText.trim() ? JSON.parse(rawText) : null;
+      parsedErr = rawText.trim() ? JSON.parse(rawText) : null;
       if (parsedErr && typeof parsedErr === "object") {
         error.upstreamError = redactSecrets(parsedErr, secretsToRedact);
       }
     } catch {
       // Ignore non-JSON error body
     }
+    const upstreamCode = parsedErr?.code || parsedErr?.error?.code;
+    error.code =
+      response.status === 402 || upstreamCode === "EXECUTION_GATE_BLOCKED"
+        ? "EXECUTION_GATE_BLOCKED"
+        : "UPSTREAM_HTTP_ERROR";
     throw error;
   }
 

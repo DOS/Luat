@@ -54,6 +54,7 @@ import {
   validateDosLawBaseUrl,
   validateHsCode8,
   validateHsRegime,
+  validateImportDutyRegime,
   validateInvoiceType,
   validateIsoDate,
   validateOptionalNonNegativeNumber,
@@ -155,17 +156,36 @@ async function readJsonBodyBounded(req, maxBytes) {
   }
 }
 
-function drainExcessRequestBody(req, maxBytes) {
-  if (req.destroyed) return;
-  let drained = 0;
-  const drainCap = Math.max(maxBytes * 2, 256 * 1024);
-  req.on("data", (chunk) => {
-    drained += chunk.byteLength;
-    if (drained > drainCap) {
+function closeExcessRequestBodyAfterResponse(req, res) {
+  req.on("error", () => {});
+  res.once("finish", () => {
+    if (!req.destroyed) {
       req.destroy();
     }
   });
-  req.resume();
+}
+
+function sanitizeRiskSignals(signals) {
+  if (!Array.isArray(signals)) return [];
+  return signals.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    return {
+      ...item,
+      ...(Object.hasOwn(item, "source_url")
+        ? { source_url: sanitizeOfficialLegalUrl(item.source_url) }
+        : {}),
+    };
+  });
+}
+
+function sanitizeBusinessRiskPayload(raw, safeDeepLinks) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  return {
+    ...raw,
+    confirmed_signals: sanitizeRiskSignals(raw.confirmed_signals),
+    upcoming_notices: sanitizeRiskSignals(raw.upcoming_notices),
+    official_deep_links: safeDeepLinks,
+  };
 }
 
 /**
@@ -207,6 +227,7 @@ export function classifyBusinessRiskDecision(data) {
   }
   return {
     decision: "HOLD",
+    degraded: true,
     reason_en: "Unknown supplier risk status — fail closed.",
     reason_vi: "Trạng thái rủi ro không xác định — tạm giữ (HOLD).",
   };
@@ -215,7 +236,10 @@ export function classifyBusinessRiskDecision(data) {
 /**
  * Classifies point-in-time invoice risk + Law 48/2024/QH15 5,000,000 VND cashless payment gate.
  */
-export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd, sameDayTotalVnd }) {
+export function evaluateSellerInvoiceGate(
+  data,
+  { invoiceDate, invoiceAmountVnd, sameDayTotalVnd, businessSummaryDegraded = false }
+) {
   const warnings = Array.isArray(data?.warnings) ? [...data.warnings] : [];
   const verdict = data?.temporal_verdict || "seller_status_unverified";
   const regime = data?.applicable_regime ?? null;
@@ -223,6 +247,11 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
   const outOfModernWindow =
     invoiceDate < MODERN_EINVOICE_START_DATE ||
     warnings.some((w) => String(w).includes("OUT_OF_MODERN_EINVOICE_WINDOW"));
+
+  const executionGateBlocked =
+    warnings.some((w) => String(w).includes("EXECUTION_GATE_BLOCKED")) ||
+    verdict === "verification_required_unapproved_rule" ||
+    (regime !== null && regime.gate4_approved !== true);
 
   const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
   const statutoryThresholdVnd = isLaw48Effective
@@ -235,7 +264,7 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
   );
 
   let cashlessProofRequired = regime?.cashless_proof_required ?? null;
-  if (!cashlessProofRequired && !outOfModernWindow && regime?.gate4_approved !== false) {
+  if (!cashlessProofRequired && !outOfModernWindow && !executionGateBlocked) {
     if (effectiveAmountVnd >= statutoryThresholdVnd) {
       cashlessProofRequired = "mandatory";
     } else if (effectiveAmountVnd >= 0) {
@@ -247,7 +276,7 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
   }
 
   let decision = "HOLD";
-  let degraded = false;
+  let degraded = Boolean(businessSummaryDegraded);
   let automatedTaxAdviceBlocked = false;
   let reasonEn = "Escalate to licensed tax adviser before VAT/CIT deduction.";
   let reasonVi = "Chuyển kế toán trưởng hoặc chuyên gia thuế kiểm tra trước khi khấu trừ thuế.";
@@ -260,10 +289,7 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
       "OUT_OF_MODERN_EINVOICE_WINDOW: invoice_date is before 2022-07-01 (Decree 123/2020/NĐ-CP mandatory cutover). Perform manual legacy invoice verification.";
     reasonVi =
       "OUT_OF_MODERN_EINVOICE_WINDOW: Ngày hóa đơn trước 01/07/2022 (thời điểm bắt buộc hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP). Cần kiểm tra thủ công.";
-  } else if (
-    verdict === "verification_required_unapproved_rule" ||
-    regime?.gate4_approved === false
-  ) {
+  } else if (executionGateBlocked) {
     decision = "HOLD";
     degraded = true;
     automatedTaxAdviceBlocked = true;
@@ -276,14 +302,19 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
     reasonEn = "Seller MST was not found — refuse invoice until verified on GDT portals.";
     reasonVi = "Không tìm thấy MST người bán — từ chối hóa đơn (REFUSE) cho đến khi xác minh trên cổng Tổng cục Thuế.";
   } else if (
+    businessSummaryDegraded ||
     verdict === "issued_during_adverse_notice_window" ||
     verdict === "seller_status_abnormal_date_unknown" ||
     verdict === "seller_status_unverified"
   ) {
     decision = "HOLD";
-    degraded = verdict === "seller_status_unverified";
-    reasonEn = `High invoice risk (${verdict}) — hold payment and compile explanatory dossier checklist.`;
-    reasonVi = `Rủi ro hóa đơn cao (${verdict}) — tạm giữ thanh toán (HOLD) và lập bộ hồ sơ giải trình đầy đủ.`;
+    degraded = degraded || verdict === "seller_status_unverified";
+    reasonEn = businessSummaryDegraded
+      ? "Supplier risk profile is degraded/unverified — hold payment fail-closed and verify directly on GDT portals."
+      : `High invoice risk (${verdict}) — hold payment and compile explanatory dossier checklist.`;
+    reasonVi = businessSummaryDegraded
+      ? "Hồ sơ rủi ro nhà cung cấp đang suy giảm/chưa xác minh — tạm giữ thanh toán (HOLD) và đối chiếu trực tiếp trên cổng Tổng cục Thuế."
+      : `Rủi ro hóa đơn cao (${verdict}) — tạm giữ thanh toán (HOLD) và lập bộ hồ sơ giải trình đầy đủ.`;
   } else if (verdict === "issued_before_notice") {
     decision = "HOLD";
     reasonEn =
@@ -293,8 +324,10 @@ export function evaluateSellerInvoiceGate(data, { invoiceDate, invoiceAmountVnd,
   } else if (verdict === "no_notice_recorded_verify_directly") {
     if (cashlessProofRequired === "mandatory") {
       decision = "VERIFY_CASHLESS_AND_GDT";
-      reasonEn = `No adverse notice indexed, but Law 48/2024/QH15 cashless payment proof is MANDATORY (>= ${statutoryThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
-      reasonVi = `Chưa ghi nhận thông báo rủi ro, nhưng BẮT BUỘC có chứng từ thanh toán không dùng tiền mặt theo Luật 48/2024/QH15 (>= ${statutoryThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trực tiếp trên cổng Tổng cục Thuế.`;
+      const lawNameEn = isLaw48Effective ? "Law 48/2024/QH15" : "prior VAT Law (< 2025-07-01)";
+      const lawNameVi = isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025";
+      reasonEn = `No adverse notice indexed, but ${lawNameEn} cashless payment proof is MANDATORY (>= ${statutoryThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
+      reasonVi = `Chưa ghi nhận thông báo rủi ro, nhưng BẮT BUỘC có chứng từ thanh toán không dùng tiền mặt theo ${lawNameVi} (>= ${statutoryThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trực tiếp trên cổng Tổng cục Thuế.`;
     } else {
       decision = "PROCEED_VERIFY_DIRECTLY";
       reasonEn =
@@ -561,9 +594,13 @@ export function createBffRequestHandler({
   }
 
   function rejectClientDosKeyIfPresent(req, res, corsHeaders) {
-    const authHeader = String(req.headers.authorization || "");
-    const xApiKey = String(req.headers["x-api-key"] || "");
-    if (containsDosApiKey(authHeader) || containsDosApiKey(xApiKey) || containsDosApiKey(req.url || "")) {
+    const hasKeyInHeaders = Object.entries(req.headers || {}).some(
+      ([k, v]) =>
+        k.toLowerCase() === "x-api-key" ||
+        containsDosApiKey(k) ||
+        containsDosApiKey(v)
+    );
+    if (hasKeyInHeaders || containsDosApiKey(req.url || "")) {
       sendJson(
         res,
         400,
@@ -586,7 +623,8 @@ export function createBffRequestHandler({
   function verifyOptionalSession(req, res, corsHeaders) {
     if (!cleanSessionToken) return true;
     const authHeader = String(req.headers.authorization || "").trim();
-    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = match ? match[1].trim() : "";
     if (!token || !timingSafeEqualUtf8(token, cleanSessionToken)) {
       sendJson(
         res,
@@ -595,7 +633,7 @@ export function createBffRequestHandler({
           ok: false,
           degraded: true,
           code: "UNAUTHORIZED_SESSION",
-          message: "Valid BFF session token is required.",
+          message: "Valid BFF Bearer session token is required.",
           disclaimer: BILINGUAL_DISCLAIMER,
         },
         corsHeaders,
@@ -637,12 +675,28 @@ export function createBffRequestHandler({
     );
   }
 
-  return async function handleRequest(req, res) {
-    const corsHeaders = buildCorsHeaders(req);
+  async function routeRequest(req, res, corsHeaders) {
+    const rawReqUrl = typeof req.url === "string" ? req.url : "/";
+    if (!rawReqUrl.startsWith("/") || rawReqUrl.startsWith("//")) {
+      sendJson(
+        res,
+        400,
+        {
+          ok: false,
+          degraded: true,
+          code: "INVALID_REQUEST_URL",
+          message: "Request URL must be an origin-form path.",
+          disclaimer: BILINGUAL_DISCLAIMER,
+        },
+        corsHeaders,
+        allSecretsToRedact
+      );
+      return;
+    }
 
     let url;
     try {
-      url = new URL(req.url || "/", "http://127.0.0.1");
+      url = new URL(rawReqUrl, "http://127.0.0.1");
     } catch {
       sendJson(
         res,
@@ -820,6 +874,9 @@ export function createBffRequestHandler({
         const qs = new URLSearchParams({ as_of: asOf });
         if (regime) qs.set("regime", regime);
         const raw = await callDosLaw("GET", `/hs-codes/${encodeURIComponent(hsCode)}?${qs.toString()}`);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Array.isArray(raw.rates)) {
+          throw new Error(`Invalid HsCodeDetail payload for ${hsCode}`);
+        }
         sendJson(
           res,
           200,
@@ -853,14 +910,15 @@ export function createBffRequestHandler({
 
       const bodyResult = await readJsonBodyBounded(req, maxBodyBytes);
       if (!bodyResult.ok) {
+        const extra = bodyResult.status === 413 ? { Connection: "close", ...corsHeaders } : corsHeaders;
         if (bodyResult.status === 413) {
-          drainExcessRequestBody(req, maxBodyBytes);
+          closeExcessRequestBodyAfterResponse(req, res);
         }
         sendJson(
           res,
           bodyResult.status,
           { ok: false, degraded: true, code: bodyResult.code, message: bodyResult.message, disclaimer: BILINGUAL_DISCLAIMER },
-          corsHeaders,
+          extra,
           allSecretsToRedact
         );
         return;
@@ -900,9 +958,9 @@ export function createBffRequestHandler({
             'exchange_rate_vnd is required when currency is "USD" (never fabricate FX rates).'
           );
         }
-        const regime = validateHsRegime(b.regime) || "MFN";
-        const vatRatePct = validateOptionalPct(b.vat_rate_pct, "vat_rate_pct");
-        const sctRatePct = validateOptionalPct(b.sct_rate_pct, "sct_rate_pct");
+        const regime = validateImportDutyRegime(b.regime);
+        const vatRatePct = validateOptionalPct(b.vat_rate_pct, "vat_rate_pct", { max: 100 });
+        const sctRatePct = validateOptionalPct(b.sct_rate_pct, "sct_rate_pct", { max: 500 });
         const asOf = b.as_of ? validateIsoDate(b.as_of, "as_of") : defaultAsOfDate;
 
         calcPayload = {
@@ -964,6 +1022,17 @@ export function createBffRequestHandler({
 
       try {
         const raw = await callDosLaw("POST", "/hs-codes/calculate", calcPayload);
+        if (
+          !raw ||
+          typeof raw !== "object" ||
+          Array.isArray(raw) ||
+          typeof raw.cif_value_vnd !== "number" ||
+          !Number.isFinite(raw.cif_value_vnd) ||
+          typeof raw.landed_cost_vnd !== "number" ||
+          !Number.isFinite(raw.landed_cost_vnd)
+        ) {
+          throw new Error(`Invalid HsTariffCalculateResponse payload for ${calcPayload.hs_code}`);
+        }
         sendJson(
           res,
           200,
@@ -972,9 +1041,9 @@ export function createBffRequestHandler({
             mode: "live",
             data: {
               ...raw,
-              source_url: sanitizeOfficialLegalUrl(raw?.source_url),
+              source_url: sanitizeOfficialLegalUrl(raw.source_url),
               luat_url:
-                typeof raw?.source_doc_uri === "string"
+                typeof raw.source_doc_uri === "string"
                   ? (() => {
                       try {
                         return buildLuatAppUriUrl(raw.source_doc_uri);
@@ -1105,14 +1174,15 @@ export function createBffRequestHandler({
 
       const bodyResult = await readJsonBodyBounded(req, maxBodyBytes);
       if (!bodyResult.ok) {
+        const extra = bodyResult.status === 413 ? { Connection: "close", ...corsHeaders } : corsHeaders;
         if (bodyResult.status === 413) {
-          drainExcessRequestBody(req, maxBodyBytes);
+          closeExcessRequestBodyAfterResponse(req, res);
         }
         sendJson(
           res,
           bodyResult.status,
           { ok: false, degraded: true, code: bodyResult.code, message: bodyResult.message, disclaimer: BILINGUAL_DISCLAIMER },
-          corsHeaders,
+          extra,
           allSecretsToRedact
         );
         return;
@@ -1162,21 +1232,25 @@ export function createBffRequestHandler({
         const raw = offline
           ? getOfflineBusinessRisk(lookupPayload.tax_code)
           : await callDosLaw("POST", "/risk/lookup", lookupPayload);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.overall_status !== "string") {
+          throw new Error(`Invalid BusinessRiskLookup payload for ${lookupPayload.tax_code}`);
+        }
         const gate = classifyBusinessRiskDecision(raw);
+        const safeDeepLinks = sanitizeOfficialDeepLinks(raw.official_deep_links);
         sendJson(
           res,
           200,
           {
             ok: true,
             mode: offline ? "offline" : "live",
-            degraded: Boolean(raw?.entity_profile?.degraded),
+            degraded:
+              Boolean(gate.degraded) ||
+              Boolean(raw.entity_profile?.degraded) ||
+              raw.overall_status === "status_unverified",
             decision: gate.decision,
             reason_en: gate.reason_en,
             reason_vi: gate.reason_vi,
-            data: {
-              ...raw,
-              official_deep_links: sanitizeOfficialDeepLinks(raw?.official_deep_links),
-            },
+            data: sanitizeBusinessRiskPayload(raw, safeDeepLinks),
             disclaimer: BILINGUAL_DISCLAIMER,
           },
           corsHeaders,
@@ -1207,14 +1281,15 @@ export function createBffRequestHandler({
 
       const bodyResult = await readJsonBodyBounded(req, maxBodyBytes);
       if (!bodyResult.ok) {
+        const extra = bodyResult.status === 413 ? { Connection: "close", ...corsHeaders } : corsHeaders;
         if (bodyResult.status === 413) {
-          drainExcessRequestBody(req, maxBodyBytes);
+          closeExcessRequestBodyAfterResponse(req, res);
         }
         sendJson(
           res,
           bodyResult.status,
           { ok: false, degraded: true, code: bodyResult.code, message: bodyResult.message, disclaimer: BILINGUAL_DISCLAIMER },
-          corsHeaders,
+          extra,
           allSecretsToRedact
         );
         return;
@@ -1276,25 +1351,34 @@ export function createBffRequestHandler({
         const raw = offline
           ? getOfflineInvoiceRisk(invoicePayload)
           : await callDosLaw("POST", "/risk/invoice-check", invoicePayload);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.temporal_verdict !== "string") {
+          throw new Error(`Invalid InvoiceVendorRisk payload for ${invoicePayload.tax_code}`);
+        }
 
-        let businessSummary = raw?.business_risk_summary ?? null;
+        let businessSummary = raw.business_risk_summary ?? null;
         if (!businessSummary && !offline && bodyResult.body.include_business_lookup === true) {
           businessSummary = await callDosLaw("POST", "/risk/lookup", {
             tax_code: invoicePayload.tax_code,
           });
         }
 
+        const businessSummaryDegraded = Boolean(
+          businessSummary?.entity_profile?.degraded ||
+            businessSummary?.overall_status === "status_unverified"
+        );
+
         const gate = evaluateSellerInvoiceGate(raw, {
           invoiceDate: invoicePayload.invoice_date,
           invoiceAmountVnd: invoicePayload.invoice_amount_vnd,
           sameDayTotalVnd: invoicePayload.same_day_total_vnd,
+          businessSummaryDegraded,
         });
 
         const safeDeepLinks = sanitizeOfficialDeepLinks(
-          businessSummary?.official_deep_links || raw?.official_deep_links
+          businessSummary?.official_deep_links || raw.official_deep_links
         );
 
-        const safeCitations = Array.isArray(raw?.statutory_citations)
+        const safeCitations = Array.isArray(raw.statutory_citations)
           ? raw.statutory_citations.map((c) => ({
               ...c,
               luat_url:
@@ -1310,7 +1394,7 @@ export function createBffRequestHandler({
             }))
           : [];
 
-        const safeNotices = Array.isArray(raw?.triggering_notices)
+        const safeNotices = Array.isArray(raw.triggering_notices)
           ? raw.triggering_notices.map((n) => ({
               ...n,
               source_url: sanitizeOfficialLegalUrl(n?.source_url),
@@ -1323,7 +1407,7 @@ export function createBffRequestHandler({
           {
             ok: true,
             mode: offline ? "offline" : "live",
-            degraded: gate.degraded || Boolean(businessSummary?.entity_profile?.degraded),
+            degraded: gate.degraded || businessSummaryDegraded,
             decision: gate.decision,
             automated_tax_advice_blocked: gate.automated_tax_advice_blocked,
             reason_en: gate.reason_en,
@@ -1333,12 +1417,7 @@ export function createBffRequestHandler({
               ...raw,
               triggering_notices: safeNotices,
               statutory_citations: safeCitations,
-              business_risk_summary: businessSummary
-                ? {
-                    ...businessSummary,
-                    official_deep_links: safeDeepLinks,
-                  }
-                : null,
+              business_risk_summary: sanitizeBusinessRiskPayload(businessSummary, safeDeepLinks),
               official_deep_links: safeDeepLinks,
             },
             disclaimer: BILINGUAL_DISCLAIMER,
@@ -1365,6 +1444,28 @@ export function createBffRequestHandler({
       corsHeaders,
       allSecretsToRedact
     );
+  }
+
+  return async function handleRequest(req, res) {
+    const corsHeaders = buildCorsHeaders(req);
+    try {
+      await routeRequest(req, res, corsHeaders);
+    } catch (err) {
+      sendJson(
+        res,
+        500,
+        {
+          ok: false,
+          degraded: true,
+          decision: "HOLD",
+          code: "INTERNAL_BFF_ERROR",
+          message: err instanceof Error ? err.message : String(err),
+          disclaimer: BILINGUAL_DISCLAIMER,
+        },
+        corsHeaders,
+        allSecretsToRedact
+      );
+    }
   };
 }
 

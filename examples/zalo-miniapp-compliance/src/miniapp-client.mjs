@@ -8,8 +8,9 @@
  *   or `ZALO_APP_SECRET`. All paid/keyed DOS Legal Core calls route through your
  *   Node.js BFF server (`src/bff-server.mjs`).
  * - Pre-HTTP `dos_sk_` rejection guard runs synchronously BEFORE any `fetch()` call:
- *   rejects `dos_sk_` in constructor options, `baseUrl`, `defaultHeaders`, request
- *   payloads, or values returned by `getSessionToken()`.
+ *   rejects raw or percent-encoded `dos_sk_` in constructor options, `baseUrl`,
+ *   `defaultHeaders` (plain object, `Headers`, or entries array), request payloads
+ *   (including serialized `toJSON()` output), and values returned by `getSessionToken()`.
  *
  * @license Apache-2.0
  */
@@ -53,6 +54,24 @@ export class MiniAppApiError extends Error {
   }
 }
 
+function matchesDosKeyRawOrDecoded(raw) {
+  if (typeof raw !== "string" || !raw) return false;
+  if (DOS_KEY_DETECT_RE.test(raw)) return true;
+  let current = raw;
+  for (let i = 0; i < 3; i += 1) {
+    if (!current.includes("%")) break;
+    try {
+      const decoded = decodeURIComponent(current);
+      if (decoded === current) break;
+      if (DOS_KEY_DETECT_RE.test(decoded)) return true;
+      current = decoded;
+    } catch {
+      break;
+    }
+  }
+  return false;
+}
+
 /**
  * Redacts `dos_sk_...`, `Bearer ...`, `Basic ...`, and explicit session tokens in strings.
  */
@@ -75,17 +94,22 @@ export function redactClientSecrets(text, extraSecrets = []) {
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
     .replace(/dos_sk_[A-Za-z0-9_.-]*/gi, "dos_sk_[REDACTED]")
     .replace(
-      /"(dos_api_key|zalo_app_secret|api_key|access_token|session_token|token|secret|authorization)"\s*:\s*"[^"]*"/gi,
+      /"(dos_api_key|dosApiKey|zalo_app_secret|zaloAppSecret|api_key|apiKey|access_token|session_token|token|secret|authorization)"\s*:\s*"(?:[^"\\]|\\.)*"/gi,
       '"$1":"[REDACTED]"'
     );
 }
 
 /**
- * Scans strings, arrays, and nested objects for forbidden `dos_sk_` keys before any HTTP call.
+ * Scans strings, URLs, Headers/Map/Set/URLSearchParams, arrays, and nested objects for
+ * forbidden raw or percent-encoded `dos_sk_` keys before any HTTP call.
  */
-export function assertNoClientDosApiKey(value, context = "client configuration", seen = new WeakSet()) {
+export function assertNoClientDosApiKey(
+  value,
+  context = "client configuration",
+  seen = new WeakSet()
+) {
   if (typeof value === "string") {
-    if (DOS_KEY_DETECT_RE.test(value)) {
+    if (matchesDosKeyRawOrDecoded(value)) {
       throw new MiniAppSecurityError(
         `Refused forbidden dos_sk_ API key in ${context}. Never embed DOS_API_KEY in Zalo Mini App client code; route all keyed requests through the Node.js BFF server.`
       );
@@ -93,6 +117,10 @@ export function assertNoClientDosApiKey(value, context = "client configuration",
     return;
   }
   if (!value || typeof value !== "object") {
+    return;
+  }
+  if (value instanceof URL) {
+    assertNoClientDosApiKey(value.href, context, seen);
     return;
   }
   if (seen.has(value)) {
@@ -105,20 +133,90 @@ export function assertNoClientDosApiKey(value, context = "client configuration",
     }
     return;
   }
+  if (typeof Headers !== "undefined" && value instanceof Headers) {
+    for (const [k, v] of value.entries()) {
+      if (k.toLowerCase() === "x-api-key" || matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) {
+        throw new MiniAppSecurityError(
+          `Refused forbidden header "${k}" in ${context}. Never attach DOS API keys from client bundles.`
+        );
+      }
+    }
+    return;
+  }
+  if (value instanceof URLSearchParams) {
+    for (const [k, v] of value.entries()) {
+      assertNoClientDosApiKey(k, `${context}.param`, seen);
+      assertNoClientDosApiKey(v, `${context}.${k}`, seen);
+    }
+    return;
+  }
+  if (value instanceof Map) {
+    for (const [k, v] of value.entries()) {
+      assertNoClientDosApiKey(k, `${context}.key`, seen);
+      assertNoClientDosApiKey(v, `${context}.value`, seen);
+    }
+    return;
+  }
+  if (value instanceof Set) {
+    for (const item of value.values()) {
+      assertNoClientDosApiKey(item, context, seen);
+    }
+    return;
+  }
   for (const [key, val] of Object.entries(value)) {
     const normalizedKey = key.toLowerCase();
-    if (FORBIDDEN_OPTION_KEYS.has(normalizedKey) && val !== undefined && val !== null && val !== "") {
+    if (
+      FORBIDDEN_OPTION_KEYS.has(normalizedKey) &&
+      val !== undefined &&
+      val !== null &&
+      val !== ""
+    ) {
       throw new MiniAppSecurityError(
         `Refused forbidden secret option "${key}" in ${context}. Keep DOS_API_KEY and ZALO_APP_SECRET strictly on the BFF server.`
       );
     }
-    if (DOS_KEY_DETECT_RE.test(key)) {
-      throw new MiniAppSecurityError(
-        `Refused forbidden dos_sk_ key name in ${context}.`
-      );
+    if (matchesDosKeyRawOrDecoded(key)) {
+      throw new MiniAppSecurityError(`Refused forbidden dos_sk_ key name in ${context}.`);
     }
     assertNoClientDosApiKey(val, `${context}.${key}`, seen);
   }
+}
+
+function normalizeClientHeaders(rawHeaders) {
+  const out = {};
+  if (!rawHeaders) return out;
+
+  let entries;
+  if (typeof Headers !== "undefined" && rawHeaders instanceof Headers) {
+    entries = Array.from(rawHeaders.entries());
+  } else if (Array.isArray(rawHeaders)) {
+    entries = rawHeaders;
+  } else if (typeof rawHeaders === "object") {
+    entries = Object.entries(rawHeaders);
+  } else {
+    throw new MiniAppSecurityError("defaultHeaders must be an object, Headers, or entries array.", "INVALID_OPTIONS");
+  }
+
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const [rawName, rawVal] = entry;
+    if (typeof rawName !== "string" || typeof rawVal !== "string") continue;
+    const lower = rawName.toLowerCase();
+    if (
+      lower === "x-api-key" ||
+      matchesDosKeyRawOrDecoded(rawName) ||
+      matchesDosKeyRawOrDecoded(rawVal)
+    ) {
+      throw new MiniAppSecurityError(
+        `Refused forbidden header "${rawName}" in Zalo Mini App client. Never attach DOS API keys from client bundles.`
+      );
+    }
+    if (CONTROL_CHAR_RE.test(rawName) || CONTROL_CHAR_RE.test(rawVal)) {
+      throw new MiniAppSecurityError(`Header "${rawName}" contains control characters.`);
+    }
+    out[rawName] = rawVal;
+  }
+  return out;
 }
 
 /**
@@ -227,6 +325,13 @@ async function readBoundedResponseText(response, maxBytes) {
 }
 
 export class ZaloComplianceClient {
+  #baseUrl;
+  #defaultHeaders;
+  #getSessionToken;
+  #timeoutMs;
+  #maxResponseBytes;
+  #fetchImpl;
+
   constructor(options = {}) {
     if (!options || typeof options !== "object" || Array.isArray(options)) {
       throw new MiniAppSecurityError("Client options must be an object.", "INVALID_OPTIONS");
@@ -245,36 +350,24 @@ export class ZaloComplianceClient {
       fetchImpl = globalThis.fetch?.bind(globalThis),
     } = options;
 
-    this.baseUrl = validateBffBaseUrl(baseUrl, { allowLoopback });
-    this.defaultHeaders = {};
-
-    if (defaultHeaders && typeof defaultHeaders === "object") {
-      for (const [name, val] of Object.entries(defaultHeaders)) {
-        if (typeof val !== "string") continue;
-        const lower = name.toLowerCase();
-        if (lower === "x-api-key" || DOS_KEY_DETECT_RE.test(val) || DOS_KEY_DETECT_RE.test(name)) {
-          throw new MiniAppSecurityError(
-            `Refused forbidden header "${name}" in Zalo Mini App client. Never attach DOS API keys from client bundles.`
-          );
-        }
-        if (CONTROL_CHAR_RE.test(name) || CONTROL_CHAR_RE.test(val)) {
-          throw new MiniAppSecurityError(`Header "${name}" contains control characters.`);
-        }
-        this.defaultHeaders[name] = val;
-      }
-    }
+    this.#baseUrl = validateBffBaseUrl(baseUrl, { allowLoopback });
+    this.#defaultHeaders = Object.freeze(normalizeClientHeaders(defaultHeaders));
 
     if (getSessionToken !== null && typeof getSessionToken !== "function") {
       throw new MiniAppSecurityError("getSessionToken must be a function.", "INVALID_OPTIONS");
     }
-    this.getSessionToken = getSessionToken;
-    this.timeoutMs = timeoutMs;
-    this.maxResponseBytes = maxResponseBytes;
-    this.fetchImpl = fetchImpl;
+    this.#getSessionToken = getSessionToken;
+    this.#timeoutMs = timeoutMs;
+    this.#maxResponseBytes = maxResponseBytes;
+    this.#fetchImpl = fetchImpl;
+  }
+
+  get baseUrl() {
+    return this.#baseUrl;
   }
 
   async #request(method, pathWithQuery, body = undefined) {
-    // Pre-HTTP scan of path and payload
+    // Pre-HTTP scan of path and payload object
     assertNoClientDosApiKey(pathWithQuery, "request path");
     if (body !== undefined) {
       assertNoClientDosApiKey(body, "request body");
@@ -283,11 +376,11 @@ export class ZaloComplianceClient {
     const activeSecrets = [];
     const headers = {
       Accept: "application/json",
-      ...this.defaultHeaders,
+      ...this.#defaultHeaders,
     };
 
-    if (this.getSessionToken) {
-      const rawToken = await this.getSessionToken();
+    if (this.#getSessionToken) {
+      const rawToken = await this.#getSessionToken();
       if (rawToken !== undefined && rawToken !== null && rawToken !== "") {
         if (typeof rawToken !== "string" || CONTROL_CHAR_RE.test(rawToken)) {
           throw new MiniAppSecurityError(
@@ -297,7 +390,11 @@ export class ZaloComplianceClient {
         }
         const trimmed = rawToken.trim();
         const stripped = trimmed.replace(/^Bearer\s+/i, "").trim();
-        if (DOS_KEY_DETECT_RE.test(trimmed) || stripped.toLowerCase().startsWith("dos_sk_")) {
+        if (
+          matchesDosKeyRawOrDecoded(trimmed) ||
+          matchesDosKeyRawOrDecoded(stripped) ||
+          stripped.toLowerCase().startsWith("dos_sk_")
+        ) {
           throw new MiniAppSecurityError(
             "getSessionToken() returned a dos_sk_ DOS API key. Zalo Mini App clients must only use short-lived BFF session tokens, never DOS_API_KEY."
           );
@@ -309,22 +406,38 @@ export class ZaloComplianceClient {
       }
     }
 
-    // Final pre-HTTP header verification
+    const url = `${this.#baseUrl}${pathWithQuery}`;
+    let serializedBody = undefined;
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json; charset=utf-8";
+      serializedBody = JSON.stringify(body);
+    }
+
+    // Final pre-HTTP boundary check on serialized URL, headers, and JSON body (prevents toJSON() bypass)
+    assertNoClientDosApiKey(url, "final request URL");
     for (const [k, v] of Object.entries(headers)) {
-      if (k.toLowerCase() === "x-api-key" || DOS_KEY_DETECT_RE.test(String(v))) {
+      if (
+        k.toLowerCase() === "x-api-key" ||
+        matchesDosKeyRawOrDecoded(k) ||
+        matchesDosKeyRawOrDecoded(String(v))
+      ) {
         throw new MiniAppSecurityError(
           `Blocked outgoing request header "${k}" containing forbidden API key.`
         );
       }
     }
+    if (serializedBody !== undefined && matchesDosKeyRawOrDecoded(serializedBody)) {
+      throw new MiniAppSecurityError(
+        "Blocked outgoing serialized request body containing forbidden dos_sk_ API key."
+      );
+    }
 
-    if (typeof this.fetchImpl !== "function") {
+    if (typeof this.#fetchImpl !== "function") {
       throw new MiniAppApiError("fetch API is unavailable in this runtime.", {
         code: "FETCH_UNAVAILABLE",
       });
     }
 
-    const url = `${this.baseUrl}${pathWithQuery}`;
     const init = {
       method,
       headers,
@@ -332,17 +445,16 @@ export class ZaloComplianceClient {
     };
 
     if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-      init.signal = AbortSignal.timeout(this.timeoutMs);
+      init.signal = AbortSignal.timeout(this.#timeoutMs);
     }
 
-    if (body !== undefined) {
-      headers["Content-Type"] = "application/json; charset=utf-8";
-      init.body = JSON.stringify(body);
+    if (serializedBody !== undefined) {
+      init.body = serializedBody;
     }
 
     let response;
     try {
-      response = await this.fetchImpl(url, init);
+      response = await this.#fetchImpl(url, init);
     } catch (err) {
       throw new MiniAppApiError(
         redactClientSecrets(`BFF request failed: ${err?.message || String(err)}`, activeSecrets),
@@ -350,7 +462,7 @@ export class ZaloComplianceClient {
       );
     }
 
-    if (response.status >= 300 && response.status < 400) {
+    if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
       await response.body?.cancel?.().catch(() => {});
       throw new MiniAppApiError(
         `Unexpected redirect (${response.status}) blocked by Mini App client.`,
@@ -358,7 +470,7 @@ export class ZaloComplianceClient {
       );
     }
 
-    const rawText = await readBoundedResponseText(response, this.maxResponseBytes);
+    const rawText = await readBoundedResponseText(response, this.#maxResponseBytes);
     let parsed = null;
     if (rawText.trim()) {
       try {

@@ -35,6 +35,18 @@ import {
   validateIsoDate,
 } from "./security.mjs";
 
+function parsePortStrict(rawPort, label) {
+  const str = String(rawPort ?? "").trim();
+  if (!/^\d+$/.test(str)) {
+    throw new Error(`${label} must be an integer between 0 and 65535`);
+  }
+  const port = Number(str);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`${label} must be an integer between 0 and 65535`);
+  }
+  return port;
+}
+
 export function parseCliArgs(argv = process.argv.slice(2)) {
   const args = {
     serve: false,
@@ -43,7 +55,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     help: false,
     asOfDate: null,
     host: process.env.BFF_HOST || "127.0.0.1",
-    port: Number(process.env.BFF_PORT || 8787),
+    port: process.env.BFF_PORT ? parsePortStrict(process.env.BFF_PORT, "BFF_PORT") : 8787,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -63,11 +75,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
       args.host = String(argv[i + 1] || "").trim() || "127.0.0.1";
       i += 1;
     } else if (token === "--port") {
-      const port = Number(argv[i + 1]);
-      if (!Number.isInteger(port) || port < 0 || port > 65535) {
-        throw new Error("--port must be an integer between 0 and 65535");
-      }
-      args.port = port;
+      args.port = parsePortStrict(argv[i + 1], "--port");
       i += 1;
     } else {
       throw new Error(`Unknown CLI argument: ${token}`);
@@ -258,8 +266,9 @@ export async function main(argv = process.argv.slice(2)) {
     });
 
     const address = server.address();
+    const formattedHost = args.host.includes(":") && !args.host.startsWith("[") ? `[${args.host}]` : args.host;
     process.stdout.write(
-      `Zalo Mini App Compliance BFF listening on http://${args.host}:${address.port} (mode=${offlineMode ? "offline" : "live"})\n`
+      `Zalo Mini App Compliance BFF listening on http://${formattedHost}:${address.port} (mode=${offlineMode ? "offline" : "live"})\n`
     );
 
     const shutdown = () => {

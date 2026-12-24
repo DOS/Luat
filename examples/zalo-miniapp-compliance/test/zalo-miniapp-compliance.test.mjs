@@ -87,6 +87,18 @@ async function startMockDosLegalCoreServer() {
         return;
       }
 
+      if (mode === "malformed_json_shape") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ unexpected: true }));
+        return;
+      }
+
+      if (mode === "gate4_402") {
+        res.writeHead(402, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ code: "EXECUTION_GATE_BLOCKED", message: "Paid plan or Gate 4 required" }));
+        return;
+      }
+
       if (mode === "leak_error") {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(
@@ -193,7 +205,13 @@ async function startMockDosLegalCoreServer() {
             tax_code: "0312345678",
             overall_status: "adverse_bulletin_recorded",
             entity_profile: { taxpayer_status: "ceased", tax_status_code: "03", degraded: false },
-            confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+            confirmed_signals: [
+              {
+                notice_type: "tax_abandoned_address",
+                is_active: true,
+                source_url: "https://evil.example.com/fake-notice",
+              },
+            ],
             official_deep_links: {
               gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
               evil_link: "https://evil.example.com/phish",
@@ -244,6 +262,28 @@ async function startMockDosLegalCoreServer() {
               official_deep_links: {
                 gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
               },
+            },
+          });
+        }
+        if (parsedBody.tax_code === "0107777777") {
+          return sendJson(200, {
+            tax_code: "0107777777",
+            invoice_date: parsedBody.invoice_date,
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              regime_label: "Law 48/2024/QH15",
+              gate4_approved: true,
+              cashless_threshold_vnd: 5_000_000,
+              cashless_proof_required: "conditional_on_same_day_total",
+            },
+            triggering_notices: [],
+            statutory_citations: [],
+            warnings: [],
+            business_risk_summary: {
+              tax_code: "0107777777",
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: true },
+              official_deep_links: {},
             },
           });
         }
@@ -368,6 +408,43 @@ describe("1. Pre-HTTP dos_sk_ Rejection Guard in ZaloComplianceClient", () => {
       MiniAppSecurityError
     );
 
+    // P1-1 regressions: toJSON() bypass, Headers instance, percent-encoded dos%5Fsk%5F
+    assert.throws(
+      () =>
+        new ZaloComplianceClient({
+          baseUrl: "https://bff.example.com",
+          defaultHeaders: new Headers({ Authorization: "Bearer dos_sk_in_headers_instance" }),
+        }),
+      MiniAppSecurityError
+    );
+    assert.throws(
+      () => new ZaloComplianceClient({ baseUrl: "https://bff.example.com/dos%5Fsk%5Fencoded" }),
+      MiniAppSecurityError
+    );
+    await assert.rejects(
+      () =>
+        cleanClient.checkInvoiceRisk({
+          toJSON() {
+            return { tax_code: "0101234567", hidden: "dos_sk_via_tojson" };
+          },
+        }),
+      MiniAppSecurityError
+    );
+    const opaqueRedirectClient = new ZaloComplianceClient({
+      baseUrl: "https://bff.example.com",
+      fetchImpl: async () => ({
+        type: "opaqueredirect",
+        status: 0,
+        ok: false,
+        body: null,
+        text: async () => "",
+      }),
+    });
+    await assert.rejects(
+      () => opaqueRedirectClient.health(),
+      (err) => err instanceof MiniAppApiError && err.code === "REDIRECT_BLOCKED"
+    );
+
     assert.equal(fetchCalls, 0, "Pre-HTTP guard must trigger zero network calls");
   });
 });
@@ -447,6 +524,7 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       zaloAppSecret: "zalo_secret_top_888",
       dosLawBaseUrl: mockDos.baseUrl,
       bffSessionToken: "zalo_bff_session_token_abc",
+      allowedOrigins: ["https://h5.zdn.vn"],
       allowLoopback: true,
       maxBodyBytes: 1024,
       now: () => new Date("2026-12-23T20:00:00Z"), // 2026-12-24 in Asia/Ho_Chi_Minh
@@ -479,7 +557,7 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       assert.equal(method405.headers.get("allow"), "POST");
       assert.equal(method405.headers.get("cache-control"), "no-store");
 
-      // HTTP 413 Payload Too Large check
+      // HTTP 413 Payload Too Large check (declared Content-Length + Connection: close)
       const large413 = await fetch(`${bff.baseUrl}/api/seller/invoice-check`, {
         method: "POST",
         headers: {
@@ -490,8 +568,56 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       });
       assert.equal(large413.status, 413);
       assert.equal(large413.headers.get("cache-control"), "no-store");
+      assert.equal(large413.headers.get("connection"), "close");
 
-      // Client mistakenly sending dos_sk_ directly to BFF is rejected with 400 + no-store
+      // Chunked HTTP 413 (no Content-Length) returns 413 + Connection: close
+      const chunked413 = await new Promise((resolveReq, rejectReq) => {
+        const req = http.request(
+          `${bff.baseUrl}/api/seller/invoice-check`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Transfer-Encoding": "chunked",
+              Authorization: "Bearer zalo_bff_session_token_abc",
+            },
+          },
+          (res) => {
+            let body = "";
+            res.on("data", (d) => {
+              body += d;
+            });
+            res.on("end", () => resolveReq({ status: res.statusCode, headers: res.headers, body }));
+          }
+        );
+        req.on("error", rejectReq);
+        req.write('{"tax_code":"0101234567","pad":"');
+        req.write("b".repeat(1500));
+        req.end('"}');
+      });
+      assert.equal(chunked413.status, 413);
+      assert.equal(chunked413.headers["cache-control"], "no-store");
+      assert.equal(chunked413.headers.connection, "close");
+
+      // Unauthorized session (401) and CORS OPTIONS allowlist check
+      const unauthRes = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`);
+      assert.equal(unauthRes.status, 401);
+      assert.equal(unauthRes.headers.get("cache-control"), "no-store");
+
+      const corsAllowed = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://h5.zdn.vn" },
+      });
+      assert.equal(corsAllowed.status, 204);
+      assert.equal(corsAllowed.headers.get("access-control-allow-origin"), "https://h5.zdn.vn");
+
+      const corsBlocked = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://evil.example.com" },
+      });
+      assert.equal(corsBlocked.headers.get("access-control-allow-origin"), null);
+
+      // Client mistakenly sending dos_sk_ (or percent-encoded dos%5Fsk%5F in custom header) is rejected with 400 + no-store
       const clientKeyRes = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`, {
         headers: { Authorization: "Bearer dos_sk_mistaken_client_key" },
       });
@@ -500,6 +626,15 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       const clientKeyBody = await clientKeyRes.json();
       assert.equal(clientKeyBody.code, "CLIENT_API_KEY_FORBIDDEN");
       assert.equal(JSON.stringify(clientKeyBody).includes("dos_sk_mistaken_client_key"), false);
+
+      const encodedHeaderKeyRes = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`, {
+        headers: {
+          Authorization: "Bearer zalo_bff_session_token_abc",
+          "X-Custom-Key": "dos%5Fsk%5Fencoded_leak",
+        },
+      });
+      assert.equal(encodedHeaderKeyRes.status, 400);
+      assert.equal((await encodedHeaderKeyRes.json()).code, "CLIENT_API_KEY_FORBIDDEN");
 
       // Authenticated Mini App client targeting BFF
       const client = new ZaloComplianceClient({
@@ -518,6 +653,18 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       assert.equal(hsDetail.data.code, "09012110");
       assert.equal(hsDetail.data.best_fta.regime, "EVFTA");
       assert.equal(hsDetail.data.co_reminder.co_form, "EUR.1 / REX");
+
+      // Non-import-duty schedules (VAT / SCT / EXPORT) rejected on hs-calculate (prevents double-taxation)
+      await assert.rejects(
+        () =>
+          client.calculateHsTariff({
+            hs_code: "09012110",
+            cif_value: 50_000_000,
+            currency: "VND",
+            regime: "VAT",
+          }),
+        (err) => err instanceof MiniAppApiError && err.status === 400
+      );
 
       // USD without explicit exchange_rate_vnd fails closed (HTTP 400)
       await assert.rejects(
@@ -586,7 +733,27 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
       assert.equal(invGate4.degraded, true);
       assert.equal(invGate4.automated_tax_advice_blocked, true);
 
-      // Risk lookup strips non-official evil deep links
+      // Explicit null invoice_amount_vnd (from NaN JSON serialization) rejected fail-closed with 400
+      await assert.rejects(
+        () =>
+          client.checkInvoiceRisk({
+            tax_code: "0101234567",
+            invoice_date: "2026-12-24",
+            invoice_amount_vnd: null,
+          }),
+        (err) => err instanceof MiniAppApiError && err.status === 400
+      );
+
+      // Degraded business_risk_summary forces fail-closed HOLD
+      const invDegraded = await client.checkInvoiceRisk({
+        tax_code: "0107777777",
+        invoice_date: "2026-12-24",
+        invoice_amount_vnd: 2_000_000,
+      });
+      assert.equal(invDegraded.decision, "HOLD");
+      assert.equal(invDegraded.degraded, true);
+
+      // Risk lookup strips non-official evil deep links AND evil signal source_url
       const riskLookup = await client.lookupSupplierRisk({ tax_code: "0312345678" });
       assert.equal(riskLookup.decision, "HOLD");
       assert.equal(
@@ -594,6 +761,34 @@ describe("3. Hardened BFF Server + Mock DOS Legal Core End-to-End Tests", () => 
         "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp"
       );
       assert.equal(riskLookup.data.official_deep_links.evil_link, undefined);
+      assert.equal(riskLookup.data.confirmed_signals[0].source_url, null);
+
+      // Malformed upstream JSON shape fails closed with 502 degraded HOLD
+      mockDos.setMode("malformed_json_shape");
+      const malformedRes = await fetch(`${bff.baseUrl}/api/seller/hs-codes/09012110`, {
+        headers: { Authorization: "Bearer zalo_bff_session_token_abc" },
+      });
+      assert.equal(malformedRes.status, 502);
+      assert.equal(malformedRes.headers.get("cache-control"), "no-store");
+      const malformedBody = await malformedRes.json();
+      assert.equal(malformedBody.degraded, true);
+      assert.equal(malformedBody.decision, "HOLD");
+
+      // Upstream 402 EXECUTION_GATE_BLOCKED halts automated tax advice
+      mockDos.setMode("gate4_402");
+      const gate402Res = await fetch(`${bff.baseUrl}/api/seller/invoice-check`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer zalo_bff_session_token_abc",
+        },
+        body: JSON.stringify({ tax_code: "0101234567", invoice_date: "2026-12-24" }),
+      });
+      assert.equal(gate402Res.status, 402);
+      assert.equal(gate402Res.headers.get("cache-control"), "no-store");
+      const gate402Body = await gate402Res.json();
+      assert.equal(gate402Body.automated_tax_advice_blocked, true);
+      assert.equal(gate402Body.decision, "HOLD");
 
       // Degraded upstream error redacts all server secrets and sets Cache-Control: no-store
       mockDos.setMode("leak_error");
@@ -644,6 +839,26 @@ describe("4. Offline BFF Mode & CLI Preview (--offline / --json)", () => {
         invoice_amount_vnd: 6_000_000,
       });
       assert.equal(unknownSupplier.decision, "REFUSE");
+
+      // Pre-2025-07-01 invoice uses 20,000,000 VND threshold and cites prior VAT law (not Law 48/2024/QH15)
+      const pre2025Invoice = await client.checkInvoiceRisk({
+        tax_code: "0101234567",
+        invoice_date: "2025-06-15",
+        invoice_amount_vnd: 25_000_000,
+      });
+      assert.equal(pre2025Invoice.decision, "VERIFY_CASHLESS_AND_GDT");
+      assert.equal(pre2025Invoice.cashless_gate.threshold_vnd, 20_000_000);
+      assert.equal(pre2025Invoice.reason_en.includes("Law 48/2024/QH15"), false);
+
+      // same_day_total_vnd >= 5,000,000 triggers mandatory cashless proof even when single invoice < 5M
+      const sameDaySplit = await client.checkInvoiceRisk({
+        tax_code: "0101234567",
+        invoice_date: "2026-12-24",
+        invoice_amount_vnd: 3_000_000,
+        same_day_total_vnd: 5_500_000,
+      });
+      assert.equal(sameDaySplit.decision, "VERIFY_CASHLESS_AND_GDT");
+      assert.equal(sameDaySplit.cashless_gate.cashless_proof_required, "mandatory");
     } finally {
       await bff.close();
     }

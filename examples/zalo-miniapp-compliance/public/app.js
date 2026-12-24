@@ -128,6 +128,28 @@ export function formatVnd(amount, lang = "vi") {
 }
 
 /**
+ * Strictly parses a numeric text input field so formatted/malformed strings never
+ * silently become `NaN` -> `null` or `Number("") === 0`.
+ */
+export function parseStrictNumericInput(raw, fieldLabel, { required = false, positive = false } = {}) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) {
+    if (required) {
+      throw new Error(`${fieldLabel} is required.`);
+    }
+    return undefined;
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    throw new Error(`${fieldLabel} must be a plain number without commas or letters (got "${trimmed}").`);
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || (positive ? num <= 0 : num < 0)) {
+    throw new Error(`${fieldLabel} must be a valid ${positive ? "positive" : "non-negative"} number.`);
+  }
+  return num;
+}
+
+/**
  * Strictly validates external links rendered by the Mini App UI (HTTPS official hosts only).
  */
 export function sanitizeUiExternalHref(rawUrl) {
@@ -148,8 +170,10 @@ export function sanitizeUiExternalHref(rawUrl) {
     host === "luat.app" ||
     host === "dichvucong.gov.vn" ||
     host === "vbpl.vn" ||
+    host.endsWith(".vbpl.vn") ||
     host === "quochoi.vn" ||
-    host.endsWith(".gov.vn");
+    host.endsWith(".quochoi.vn") ||
+    (host.endsWith(".gov.vn") && host.length > ".gov.vn".length);
   return allowed ? parsed.href : null;
 }
 
@@ -510,15 +534,23 @@ function initMiniAppUi() {
     try {
       const fd = new FormData(hsForm);
       const currency = String(fd.get("currency") || "VND");
+      const cifValue = parseStrictNumericInput(fd.get("cif_value"), "CIF value", {
+        required: true,
+        positive: true,
+      });
       const payload = {
         hs_code: String(fd.get("hs_code") || "").trim(),
-        cif_value: Number(fd.get("cif_value")),
+        cif_value: cifValue,
         currency,
         regime: String(fd.get("regime") || "MFN"),
         as_of: String(fd.get("as_of") || "").trim() || undefined,
       };
       if (currency === "USD") {
-        payload.exchange_rate_vnd = Number(fd.get("exchange_rate_vnd"));
+        payload.exchange_rate_vnd = parseStrictNumericInput(
+          fd.get("exchange_rate_vnd"),
+          "Customs FX rate (VND/USD)",
+          { required: true, positive: true }
+        );
       }
       const resp = await client.calculateHsTariff(payload);
       renderHsCalcResult(resp);
@@ -571,15 +603,19 @@ function initMiniAppUi() {
     submitBtn.disabled = true;
     try {
       const fd = new FormData(invoiceForm);
+      const invoiceAmountVnd = parseStrictNumericInput(
+        fd.get("invoice_amount_vnd"),
+        "Invoice amount (VND)"
+      );
+      const sameDayTotalVnd = parseStrictNumericInput(
+        fd.get("same_day_total_vnd"),
+        "Same-day total (VND)"
+      );
       const payload = {
         tax_code: String(fd.get("tax_code") || "").trim(),
         invoice_date: String(fd.get("invoice_date") || "").trim() || undefined,
-        invoice_amount_vnd: String(fd.get("invoice_amount_vnd") || "").trim()
-          ? Number(fd.get("invoice_amount_vnd"))
-          : undefined,
-        same_day_total_vnd: String(fd.get("same_day_total_vnd") || "").trim()
-          ? Number(fd.get("same_day_total_vnd"))
-          : undefined,
+        ...(invoiceAmountVnd !== undefined ? { invoice_amount_vnd: invoiceAmountVnd } : {}),
+        ...(sameDayTotalVnd !== undefined ? { same_day_total_vnd: sameDayTotalVnd } : {}),
         invoice_type: String(fd.get("invoice_type") || "vat_einvoice"),
       };
       const resp = await client.checkInvoiceRisk(payload);

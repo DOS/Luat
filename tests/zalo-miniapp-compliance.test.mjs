@@ -35,6 +35,7 @@ import {
 import {
   classifyUiRiskTone,
   DISCLAIMERS,
+  parseStrictNumericInput,
   sanitizeUiExternalHref,
 } from "../examples/zalo-miniapp-compliance/public/app.js";
 
@@ -140,8 +141,13 @@ describe("examples/zalo-miniapp-compliance repo-level contract (Issue #590)", ()
     assert.equal(classifyUiRiskTone("VERIFY_CASHLESS_AND_GDT"), "tone-warn");
     assert.equal(sanitizeUiExternalHref("https://dichvucong.gov.vn/p/home"), "https://dichvucong.gov.vn/p/home");
     assert.equal(sanitizeUiExternalHref("https://luat.app/law/vn/nd/2025/168-nd-cp"), "https://luat.app/law/vn/nd/2025/168-nd-cp");
+    assert.equal(sanitizeUiExternalHref("https://www.vbpl.vn/TW/Pages/vbpq-toanvan.aspx"), "https://www.vbpl.vn/TW/Pages/vbpq-toanvan.aspx");
     assert.equal(sanitizeUiExternalHref("https://evil.example.com/"), null);
     assert.equal(sanitizeUiExternalHref("javascript:alert(1)"), null);
+    assert.equal(parseStrictNumericInput("6500000", "Amount"), 6500000);
+    assert.throws(() => parseStrictNumericInput("6,500,000", "Amount"));
+    assert.throws(() => parseStrictNumericInput("abc", "Amount"));
+    assert.throws(() => parseStrictNumericInput("", "CIF", { required: true, positive: true }));
   });
 
   it("includes canonical bilingual EN & VI non-legal/non-tax disclaimers and required legal anchors", () => {

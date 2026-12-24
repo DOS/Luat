@@ -276,8 +276,17 @@ export function calculateOfflineHsTariff(request, defaultAsOfDate) {
   }
 
   const regime = request.regime || "MFN";
+  if (regime === "VAT" || regime === "SCT" || regime === "EXPORT") {
+    throw new Error(
+      `Regime "${regime}" is not an import duty schedule; choose MFN, NORMAL, or a preferential FTA.`
+    );
+  }
+  const importDutyRates = entry.rates.filter(
+    (r) => r.regime !== "VAT" && r.regime !== "SCT" && r.regime !== "EXPORT"
+  );
   const dutyRateEntry =
-    entry.rates.find((r) => r.regime === regime) || entry.rates.find((r) => r.regime === "MFN");
+    importDutyRates.find((r) => r.regime === regime) ||
+    importDutyRates.find((r) => r.regime === "MFN");
   const vatRateEntry = entry.rates.find((r) => r.regime === "VAT");
   const sctRateEntry = entry.rates.find((r) => r.regime === "SCT");
 
