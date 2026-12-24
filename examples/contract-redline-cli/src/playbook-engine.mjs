@@ -9,7 +9,7 @@
  * @license Apache-2.0
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   BILINGUAL_DISCLAIMER,
@@ -33,15 +33,17 @@ export const SEVERITY_RANK = Object.freeze({
 
 const VALID_SEVERITIES = new Set(["critical", "high", "medium", "low"]);
 const VALID_MODES = new Set(["risk_pattern", "missing_safeguard"]);
+const MAX_PLAYBOOK_BYTES = 2 * 1024 * 1024; // 2 MiB
 
-const STATUTORY_DOC_RE =
-  /(?:(?:[ĐđDd]i[eề]u\s+\d+[a-z]?(?:\s*(?:,|và|hoặc)\s*(?:[ĐđDd]i[eề]u\s+)?\d+[a-z]?)*)\s*(?:,|c[uủ]a)?\s*)?(?:(?:[Bb][oộ]\s+[Ll]u[aậ]t|[Ll]u[aậ]t|[Nn]gh[iị]\s+[đd][iị]nh|[Nn]gh[iị]\s+quy[eế]t|[Tt]h[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|[Qq]uy[eế]t\s+[đd][iị]nh|[Vv][aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)[^.;:\n()/]{0,90}?(?:s[oố]\s*:?\s*)?)?(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
+// Linear-time prefix-free Vietnamese statutory document number matcher (zero ReDoS backtracking)
+const STATUTORY_NUMBER_RE =
+  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 
-const ARTICLE_EXTRACT_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)/iu;
+const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const CANONICAL_URI_RE =
   /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
-const PERCENT_TOKEN_RE = /(\d{1,3}(?:[.,]\d{1,2})?)\s*%/g;
+const PERCENT_TOKEN_RE = /(?<!\d)(\d{1,5}(?:[.,]\d{1,2})?)\s*%/g;
 
 function isWordChar(ch) {
   return ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
@@ -162,6 +164,15 @@ export function loadPlaybook({ customPlaybookPath = null, workspaceRoot = null }
       mustExist: true,
     });
     absPath = resolved.absPath;
+  }
+  const st = statSync(absPath);
+  if (!st.isFile()) {
+    throw new Error(`Playbook path is not a regular file: "${absPath}"`);
+  }
+  if (st.size > MAX_PLAYBOOK_BYTES) {
+    throw new Error(
+      `Playbook file size (${st.size} bytes) exceeds maximum allowed (${MAX_PLAYBOOK_BYTES} bytes)`
+    );
   }
   const parsed = JSON.parse(readFileSync(absPath, "utf8"));
   const validation = validatePlaybook(parsed);
@@ -287,6 +298,7 @@ export function evaluatePlaybook(input, playbook, { categories = null } = {}) {
     let triggerLine = -1;
     let triggerEvidence = null;
     let triggerExcerpt = "";
+    let inlineSafeguarded = false;
 
     for (let i = 0; i < normalizedLines.length; i += 1) {
       const normLine = normalizedLines[i];
@@ -294,8 +306,8 @@ export function evaluatePlaybook(input, playbook, { categories = null } = {}) {
 
       const numericHit = checkNumericPercentAbove(normLine, m.numeric_percent_above);
       if (numericHit) {
-        // Check if this exact line has a direct cap safeguard (e.g., "not exceed 8%")
         if (hasAnyPhraseInText(normLine, m.unless_any_phrases)) {
+          inlineSafeguarded = true;
           continue;
         }
         triggerLine = i + 1;
@@ -307,6 +319,7 @@ export function evaluatePlaybook(input, playbook, { categories = null } = {}) {
       const phraseHit = hasAnyPhraseInText(normLine, m.any_phrases);
       if (phraseHit) {
         if (rule.mode === "risk_pattern" && hasAnyPhraseInText(normLine, m.unless_any_phrases)) {
+          inlineSafeguarded = true;
           continue;
         }
         triggerLine = i + 1;
@@ -318,6 +331,7 @@ export function evaluatePlaybook(input, playbook, { categories = null } = {}) {
       const groupHit = matchClauseAllGroups(normLine, m.trigger_clause_all_groups);
       if (groupHit) {
         if (rule.mode === "risk_pattern" && hasAnyPhraseInText(normLine, m.unless_any_phrases)) {
+          inlineSafeguarded = true;
           continue;
         }
         triggerLine = i + 1;
@@ -328,19 +342,24 @@ export function evaluatePlaybook(input, playbook, { categories = null } = {}) {
     }
 
     if (triggerLine === -1) {
+      if (inlineSafeguarded) {
+        passedRuleIds.push(rule.id);
+      }
       continue;
     }
 
-    // Check document-wide safeguard suppression
-    const docSafeguardPhrase = hasAnyPhraseInText(fullNormalized, m.unless_any_phrases);
-    const docSafeguardGroups = hasClauseSafeguardInLines(
-      normalizedLines,
-      m.unless_clause_all_groups
-    );
-
-    if (docSafeguardPhrase || docSafeguardGroups) {
-      passedRuleIds.push(rule.id);
-      continue;
+    // Document-wide safeguard suppression applies ONLY to missing_safeguard rules.
+    // risk_pattern rules are evaluated clause/line-locally so an unrelated clause never masks an active trap.
+    if (rule.mode === "missing_safeguard") {
+      const docSafeguardPhrase = hasAnyPhraseInText(fullNormalized, m.unless_any_phrases);
+      const docSafeguardGroups = hasClauseSafeguardInLines(
+        normalizedLines,
+        m.unless_clause_all_groups
+      );
+      if (docSafeguardPhrase || docSafeguardGroups) {
+        passedRuleIds.push(rule.id);
+        continue;
+      }
     }
 
     findings.push({
@@ -429,25 +448,33 @@ export function extractLegalCitations(input) {
       });
     }
 
-    // 2. Statutory document numbers (e.g. 01/2021/NĐ-CP, 36/2005/QH11, 11/VBHN-VPQH)
-    STATUTORY_DOC_RE.lastIndex = 0;
+    // 2. Statutory document numbers (linear-time scan + bounded 120-char lookbehind for Điều X)
+    STATUTORY_NUMBER_RE.lastIndex = 0;
     let docMatch;
-    while ((docMatch = STATUTORY_DOC_RE.exec(rawLine)) !== null) {
+    while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const citedDocNumber = docMatch[1]
         .trim()
         .toUpperCase()
         .replace(/\/ND-CP$/, "/NĐ-CP")
         .replace(/\/QD-/, "/QĐ-");
-      const prefix = docMatch[0].slice(0, docMatch[0].length - docMatch[1].length);
-      const artMatch = ARTICLE_EXTRACT_RE.exec(prefix);
-      const citedArticle = artMatch ? artMatch[1].trim() : null;
+      const lookbehindStart = Math.max(0, docMatch.index - 120);
+      const rawLookbehind = rawLine.slice(lookbehindStart, docMatch.index);
+      // Bound lookbehind to the current sentence/clause so an article from a prior clause does not bleed over
+      const clauseBoundaryIdx = Math.max(
+        rawLookbehind.lastIndexOf(";"),
+        rawLookbehind.lastIndexOf(". ")
+      );
+      const prefix =
+        clauseBoundaryIdx >= 0 ? rawLookbehind.slice(clauseBoundaryIdx + 1) : rawLookbehind;
+      const articleMatches = Array.from(prefix.matchAll(PRECEDING_ARTICLE_RE));
+      const citedArticle = articleMatches.length > 0 ? articleMatches.at(-1)[1].trim() : null;
       const dedupeKey = `doc:${citedDocNumber}:${citedArticle || ""}:${lineNum}`;
       if (seenKeys.has(dedupeKey)) continue;
       seenKeys.add(dedupeKey);
-      const isVbhn = isConsolidatedVbhn(citedDocNumber) || isConsolidatedVbhn(docMatch[0]);
+      const isVbhn = isConsolidatedVbhn(citedDocNumber) || isConsolidatedVbhn(prefix);
       citations.push({
         kind: "statute_number",
-        raw: docMatch[0].trim(),
+        raw: citedArticle ? `${citedArticle} ${citedDocNumber}` : citedDocNumber,
         canonicalUri: null,
         citedDocNumber,
         citedArticle,

@@ -14,6 +14,7 @@
  * @license Apache-2.0
  */
 
+import { createHash } from "node:crypto";
 import {
   buildLuatAppUriUrl,
   DEFAULT_DOS_LAW_BASE_URL,
@@ -29,6 +30,13 @@ import {
   validateIsoDate,
   VBHN_WARNING,
 } from "./security.mjs";
+
+const VALID_VERIFY_VERDICTS = Object.freeze(
+  new Set(["supported", "partially_supported", "contradicted", "not_found", "expired"])
+);
+const VALID_EFFECTIVENESS_STATUSES = Object.freeze(
+  new Set(["effective", "amended", "expired", "not_yet_effective"])
+);
 
 export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "01/2021/NĐ-CP": Object.freeze({
@@ -517,7 +525,8 @@ export class DosLawClient {
     const docNumber = String(citation.citedDocNumber || "").trim();
     const article = citation.citedArticle ? String(citation.citedArticle).trim() : undefined;
     const claimText = String(citation.claimText || citation.raw || docNumber).trim().slice(0, 4000);
-    const cacheKey = `verify:${docNumber}:${article || ""}:${validDate}`;
+    const claimHash = createHash("sha256").update(claimText).digest("hex").slice(0, 16);
+    const cacheKey = `verify:${docNumber}:${article || ""}:${validDate}:${claimHash}`;
 
     let apiData = this.cache.get(cacheKey);
     if (!apiData) {
@@ -542,8 +551,18 @@ export class DosLawClient {
           )
         );
       }
-      if (!res.data || typeof res.data !== "object" || typeof res.data.verdict !== "string") {
-        throw new Error(`Malformed /citations/verify response for ${docNumber}`);
+      if (
+        !res.data ||
+        typeof res.data !== "object" ||
+        typeof res.data.verdict !== "string" ||
+        !VALID_VERIFY_VERDICTS.has(res.data.verdict)
+      ) {
+        throw new Error(
+          redactSecrets(
+            `Malformed /citations/verify response for ${docNumber}: invalid verdict "${String(res.data?.verdict ?? "")}"`,
+            [this.apiKey]
+          )
+        );
       }
       apiData = res.data;
       this.cache.set(cacheKey, apiData);
@@ -562,9 +581,10 @@ export class DosLawClient {
     const apiWarnings = Array.isArray(apiData.evidence_pack?.warnings)
       ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), [this.apiKey]))
       : [];
-    const firstOperativeUri = partitioned.operative[0]?.doc_uri || partitioned.operative[0]?.node_uri;
+    const firstOp = partitioned.operative[0];
+    const firstOperativeUri = firstOp?.doc_uri || firstOp?.node_uri;
     const resolvedUrl =
-      sanitizeOfficialLegalUrl(partitioned.operative[0]?.source_url) ||
+      sanitizeOfficialLegalUrl(firstOp?.official_url || firstOp?.source_url) ||
       (firstOperativeUri && !validateCanonicalUriSyntaxSafe(firstOperativeUri)
         ? buildLuatAppUriUrl(firstOperativeUri)
         : null);
@@ -690,11 +710,10 @@ export class DosLawClient {
    */
   async verifyCanonicalUri(citation, asOfDate) {
     if (citation.invalidSyntax) {
-      return verifyCitationOffline(citation, asOfDate);
+      return { ...verifyCitationOffline(citation, asOfDate), mode: "live" };
     }
     const uri = validateCanonicalUri(citation.canonicalUri);
     const validDate = validateIsoDate(asOfDate, "as_of_date");
-    const isVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(uri));
     const cacheKey = `eff:${uri}:${validDate}`;
 
     let apiData = this.cache.get(cacheKey);
@@ -718,14 +737,29 @@ export class DosLawClient {
           )
         );
       } else {
+        if (
+          !res.data ||
+          typeof res.data !== "object" ||
+          typeof res.data.effectiveness_status !== "string" ||
+          !VALID_EFFECTIVENESS_STATUSES.has(res.data.effectiveness_status)
+        ) {
+          throw new Error(
+            redactSecrets(
+              `Malformed /effectiveness response for ${uri}: invalid effectiveness_status "${String(res.data?.effectiveness_status ?? "")}"`,
+              [this.apiKey]
+            )
+          );
+        }
         apiData = res.data;
       }
       this.cache.set(cacheKey, apiData);
     }
 
-    const eff = apiData?.effectiveness_status;
+    const eff = apiData.effectiveness_status;
+    const isVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(uri) || isConsolidatedVbhn(apiData));
     const resolvedUrl =
-      sanitizeOfficialLegalUrl(apiData?.source_url) || buildLuatAppUriUrl(uri);
+      sanitizeOfficialLegalUrl(apiData?.official_url || apiData?.source_url) ||
+      buildLuatAppUriUrl(uri);
     const warnings = Array.isArray(apiData?.warnings)
       ? apiData.warnings.map((w) => redactSecrets(String(w), [this.apiKey]))
       : [];

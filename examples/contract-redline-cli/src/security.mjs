@@ -13,7 +13,7 @@
  */
 
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const LUAT_APP_ORIGIN_PREFIX = "https://luat.app/";
@@ -143,9 +143,9 @@ export function validateIsoDate(rawDate, fieldName = "as_of_date") {
  */
 export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
-    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer(?:\s+|%20|\+)[^\s"',;&}]+/gi, "Bearer [REDACTED]")
     .replace(
-      /((?:authorization|x-api-key|api[_-]?key)\s*[:=]\s*)(?!Bearer\b)[^\s"',;&]+/gi,
+      /(["']?(?:authorization|x-api-key|api[_-]?key)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
       "$1[REDACTED]"
     )
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
@@ -174,6 +174,9 @@ export function redactSecrets(text, extraSecrets = []) {
   return out;
 }
 
+const SENSITIVE_OBJECT_KEY_RE =
+  /^(?:authorization|x-api-key|api[_-]?key|apikey|secret|token|access[_-]?token|refresh[_-]?token)$/i;
+
 /**
  * Recursively redacts secrets from every string inside nested objects and arrays.
  *
@@ -200,7 +203,11 @@ export function redactObjectDeep(value, extraSecrets = [], seen = new WeakSet())
     }
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = redactObjectDeep(v, extraSecrets, seen);
+      if (typeof v === "string" && SENSITIVE_OBJECT_KEY_RE.test(k) && v.trim().length > 0) {
+        out[k] = "[REDACTED]";
+      } else {
+        out[k] = redactObjectDeep(v, extraSecrets, seen);
+      }
     }
     return /** @type {any} */ (out);
   } finally {
@@ -535,27 +542,17 @@ export function isConsolidatedVbhn(doc) {
     return true;
   }
   const uri =
-    typeof doc.doc_uri === "string"
-      ? doc.doc_uri
-      : typeof doc.node_uri === "string"
-        ? doc.node_uri
-        : typeof doc.canonicalUri === "string"
-          ? doc.canonicalUri
-          : typeof doc.uri === "string"
-            ? doc.uri
-            : "";
+    [doc.doc_uri, doc.node_uri, doc.canonicalUri, doc.uri].find(
+      (candidate) => typeof candidate === "string" && candidate.trim().length > 0
+    ) ?? "";
   const lowerUri = uri.trim().toLowerCase();
   if (lowerUri.startsWith("vn/vbhn/") || lowerUri.includes("/vbhn-")) {
     return true;
   }
   const docNumber =
-    typeof doc.doc_number === "string"
-      ? doc.doc_number.trim()
-      : typeof doc.citedDocNumber === "string"
-        ? doc.citedDocNumber.trim()
-        : typeof doc.cited_doc_number === "string"
-          ? doc.cited_doc_number.trim()
-          : "";
+    [doc.doc_number, doc.citedDocNumber, doc.cited_doc_number].find(
+      (candidate) => typeof candidate === "string" && candidate.trim().length > 0
+    )?.trim() ?? "";
   if (/\bVBHN\b/i.test(docNumber) || /\/VBHN-/i.test(docNumber)) {
     return true;
   }
@@ -596,7 +593,7 @@ function lstatOrNull(targetPath) {
 
 export function isWithinRoot(rootDir, targetPath) {
   const rel = relative(rootDir, targetPath);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**

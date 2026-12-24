@@ -716,3 +716,170 @@ describe("4. CLI subprocess execution (.md, generated .docx, SARIF/JSON, --fail-
     });
   });
 });
+
+describe("5. Pre-PR security & correctness regressions (OOXML, ReDoS, clause scoping, live API fail-closed, redaction)", () => {
+  it("handles self-closing OOXML <w:p/> / <w:t/>, nested textbox <w:p>, and runs in linear O(N) time on adversarial XML & citations", () => {
+    const complexXml =
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+      `<w:body>` +
+      `<w:p w14:paraId="1"/>` +
+      `<w:p><w:r><w:t xml:space="preserve"/></w:r><w:r><w:t>Penalty 15%</w:t></w:r></w:p>` +
+      `<w:p><w:r><w:t>Before </w:t></w:r><w:txbxContent><w:p><w:r><w:t>Textbox Note</w:t></w:r></w:p></w:txbxContent><w:r><w:t>penalty of 15%</w:t></w:r></w:p>` +
+      `</w:body></w:document>`;
+    const buf = buildZipBuffer([{ name: "word/document.xml", data: complexXml, method: 8 }]);
+    const parsed = parseDocxBuffer(buf);
+
+    assert.equal(parsed.paragraphs[0], "");
+    assert.equal(parsed.paragraphs[1], "Penalty 15%");
+    assert.ok(parsed.paragraphs.includes("Textbox Note"));
+    assert.ok(
+      parsed.paragraphs.some((p) => p.includes("Before ") && p.includes("penalty of 15%")),
+      `Outer paragraph text after nested textbox must not be dropped; got ${JSON.stringify(parsed.paragraphs)}`
+    );
+
+    // Linear-time ReDoS regression: 15,000 unclosed <w:p > tags & 5,000 "Điều 1, " tokens must complete fast
+    const startXml = Date.now();
+    const evilXml = `<w:document><w:body>${"<w:p >".repeat(15_000)}</w:body></w:document>`;
+    const evilDocx = buildZipBuffer([{ name: "word/document.xml", data: evilXml, method: 0 }]);
+    parseDocxBuffer(evilDocx);
+    assert.ok(Date.now() - startXml < 1000, "OOXML scanner must stay linear O(N)");
+
+    const startCite = Date.now();
+    const evilLine = `${"Điều 1, ".repeat(5000)}Luật abc`;
+    const cited = extractLegalCitations(evilLine);
+    assert.equal(cited.all.length, 0);
+    assert.ok(Date.now() - startCite < 500, "Citation extractor must stay linear O(N)");
+  });
+
+  it("does NOT allow an unrelated clause to silence risk_pattern rules and detects 1000% penalty", () => {
+    const playbook = loadPlaybook();
+    const mixedContract = [
+      "Section 1: Breach penalty shall be 15% of contract value.",
+      "Section 9: SLA service credits shall not exceed 8% of monthly fees.",
+      "Section 10: Engineers have a probation period of 90 days.",
+      "Section 11: The CEO is an enterprise manager.",
+    ].join("\n");
+
+    const res = evaluatePlaybook(mixedContract, playbook);
+    const ids = new Set(res.findings.map((f) => f.ruleId));
+    assert.ok(ids.has("commercial-penalty-cap-8-percent"), "Unrelated 'not exceed 8%' must not mask 15% penalty");
+    assert.ok(ids.has("labor-probation-exceeds-statutory-cap"), "Unrelated 'enterprise manager' must not mask 90-day probation");
+
+    const extreme = evaluatePlaybook("Breach penalty is 1000% of total fees.", playbook);
+    assert.ok(extreme.findings.some((f) => f.ruleId === "commercial-penalty-cap-8-percent"));
+  });
+
+  it("fails closed on malformed live API responses, separates cache by claim_text, reads official_url, and supports macOS absolute workspace paths", async () => {
+    let verifyCalls = 0;
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        if (req.url === "/v1/law/effectiveness" && body.doc_uri_or_node_uri === "vn/nd/2021/99-nd-cp") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ unexpected: true }));
+          return;
+        }
+        if (req.url === "/v1/law/citations/verify" && body.cited_doc_number === "77/2025/NĐ-CP") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ verdict: "unknown_future_status", citation_exists: true }));
+          return;
+        }
+        if (req.url === "/v1/law/citations/verify" && body.cited_doc_number === "36/2005/QH11") {
+          verifyCalls += 1;
+          const isBadClaim = body.claim_text.includes("50%");
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              verdict: isBadClaim ? "contradicted" : "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              evidence_pack: {
+                evidence: [
+                  {
+                    doc_uri: "vn/luat/2005/36-2005-qh11",
+                    official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=18140",
+                  },
+                ],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "not found" } }));
+      });
+    });
+
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const baseUrl = `http://127.0.0.1:${server.address().port}/v1/law`;
+    const client = new DosLawClient({
+      apiKey: "dos_sk_regression_key_123456",
+      baseUrl,
+      allowLoopback: true,
+    });
+
+    try {
+      await assert.rejects(
+        () => client.verifyCanonicalUri({ canonicalUri: "vn/nd/2021/99-nd-cp", line: 1 }, "2026-07-01"),
+        /Malformed \/effectiveness response/i
+      );
+      await assert.rejects(
+        () =>
+          client.verifyStatuteCitation(
+            { citedDocNumber: "77/2025/NĐ-CP", claimText: "test", line: 1 },
+            "2026-07-01"
+          ),
+        /Malformed \/citations\/verify response/i
+      );
+
+      const okClaim = await client.verifyStatuteCitation(
+        { citedDocNumber: "36/2005/QH11", claimText: "Penalty capped at 8% under 36/2005/QH11", line: 1 },
+        "2026-07-01"
+      );
+      const badClaim = await client.verifyStatuteCitation(
+        { citedDocNumber: "36/2005/QH11", claimText: "Penalty is 50% under 36/2005/QH11", line: 2 },
+        "2026-07-01"
+      );
+      assert.equal(verifyCalls, 2, "Different claim_text must not share cached verdict");
+      assert.equal(okClaim.verdict, "supported");
+      assert.equal(okClaim.resolvedUrl, "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=18140");
+      assert.equal(badClaim.verdict, "contradicted");
+
+      // macOS /tmp or /var/folders symlinked-ancestor absolute file path inside workspaceRoot
+      await withTempDirAsync(async (dir) => {
+        const absFile = join(dir, "Draft Agreement #2.md");
+        writeFileSync(absFile, "Penalty is 15% under 01/2021/NĐ-CP.\n", "utf8");
+        const report = await auditContract({
+          filePath: absFile,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: true,
+        });
+        const sarif = buildSarifReport(report);
+        assert.equal(
+          sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+          "Draft%20Agreement%20%232.md"
+        );
+      });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  it("redacts JSON-quoted headers, URL-encoded Bearer tokens, and sensitive object keys", () => {
+    const jsonStr = redactSecrets('{"x-api-key": "my_raw_key_999", "authorization": "raw_hdr_888"}');
+    assert.ok(!jsonStr.includes("my_raw_key_999"));
+    assert.ok(!jsonStr.includes("raw_hdr_888"));
+
+    const urlStr = redactSecrets("https://api.dos.ai/?authorization=Bearer%20my_raw_token_999");
+    assert.ok(!urlStr.includes("my_raw_token_999"));
+
+    const obj = redactObjectDeep({ "x-api-key": "raw_secret_val", nested: { token: "tok_val_123" } });
+    assert.equal(obj["x-api-key"], "[REDACTED]");
+    assert.equal(obj.nested.token, "[REDACTED]");
+  });
+});

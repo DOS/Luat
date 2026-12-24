@@ -196,7 +196,10 @@ export function decodeXmlEntities(raw) {
 }
 
 /**
- * Extracts paragraphs from OOXML `word/document.xml`, blocking XXE/DTD declarations.
+ * Extracts paragraphs from OOXML `word/document.xml` in strictly linear O(N) time,
+ * blocking XXE/DTD declarations, properly handling self-closing `<w:p .../>` / `<w:t .../>`,
+ * preserving outer paragraph text around nested `<w:p>` (e.g., textboxes/shapes),
+ * and supporting `<w:tab/>`, `<w:br/>`/`<w:br></w:br>`, and `<w:cr/>`.
  *
  * @param {string} xml
  * @returns {string[]}
@@ -213,32 +216,63 @@ export function extractParagraphsFromDocumentXml(xml) {
   }
 
   const paragraphs = [];
-  const paragraphRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g;
-  const tokenRe =
-    /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)(?:\s[^>]*)?\/>/g;
+  const pStack = [];
+  let inText = false;
+  let textStart = -1;
 
-  let pMatch;
-  while ((pMatch = paragraphRe.exec(xml)) !== null) {
-    const inner = pMatch[1];
-    tokenRe.lastIndex = 0;
-    const parts = [];
-    let tMatch;
-    while ((tMatch = tokenRe.exec(inner)) !== null) {
-      if (tMatch[1] !== undefined) {
-        parts.push(decodeXmlEntities(tMatch[1]));
-      } else if (tMatch[2] === "tab") {
-        parts.push("\t");
-      } else if (tMatch[2] === "br" || tMatch[2] === "cr") {
-        parts.push("\n");
-      }
-    }
-    const text = parts.join("");
-    if (text.includes("\n")) {
-      for (const sub of text.split("\n")) {
-        paragraphs.push(sub.replace(/\r/g, ""));
+  const pushParagraphText = (rawText) => {
+    const cleaned = rawText.replace(/\r/g, "");
+    if (cleaned.includes("\n")) {
+      for (const sub of cleaned.split("\n")) {
+        paragraphs.push(sub);
       }
     } else {
-      paragraphs.push(text.replace(/\r/g, ""));
+      paragraphs.push(cleaned);
+    }
+  };
+
+  // Single linear-time tag scanner (zero backtracking / zero O(N^2) ReDoS)
+  const tagRe = /<(\/?)w:(p|t|tab|br|cr)(?=[\s/>])([^>]*)>/g;
+  let m;
+  while ((m = tagRe.exec(xml)) !== null) {
+    const isClosing = m[1] === "/";
+    const tagName = m[2];
+    const rawAttrs = m[3] || "";
+    const isSelfClosing = !isClosing && rawAttrs.trimEnd().endsWith("/");
+
+    if (inText) {
+      if (isClosing && tagName === "t") {
+        if (pStack.length > 0 && textStart >= 0) {
+          pStack[pStack.length - 1].push(decodeXmlEntities(xml.slice(textStart, m.index)));
+        }
+        inText = false;
+        textStart = -1;
+      }
+      continue;
+    }
+
+    if (tagName === "p") {
+      if (isSelfClosing) {
+        paragraphs.push("");
+      } else if (!isClosing) {
+        pStack.push([]);
+      } else if (pStack.length > 0) {
+        const buf = pStack.pop();
+        pushParagraphText(buf.join(""));
+      }
+    } else if (tagName === "t") {
+      if (!isClosing && !isSelfClosing && pStack.length > 0) {
+        inText = true;
+        textStart = tagRe.lastIndex;
+      }
+    } else if (tagName === "tab") {
+      if (!isClosing && pStack.length > 0) {
+        pStack[pStack.length - 1].push("\t");
+      }
+    } else if (tagName === "br" || tagName === "cr") {
+      if (!isClosing && pStack.length > 0) {
+        pStack[pStack.length - 1].push("\n");
+      }
     }
   }
 
@@ -395,12 +429,42 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   if ((localFlags & 0x0001) !== 0) {
     throw new DocxSecurityError("Encrypted Local File Header entry rejected", "ENCRYPTED_ZIP_ENTRY");
   }
+  const localMethod = buffer.readUInt16LE(lfh + 8);
+  const localCrc = buffer.readUInt32LE(lfh + 14);
+  const localCompressedSize = buffer.readUInt32LE(lfh + 18);
+  const localUncompressedSize = buffer.readUInt32LE(lfh + 22);
   const localNameLen = buffer.readUInt16LE(lfh + 26);
   const localExtraLen = buffer.readUInt16LE(lfh + 28);
   const dataStart = lfh + 30 + localNameLen + localExtraLen;
   const dataEnd = dataStart + documentEntry.compressedSize;
-  if (dataEnd > cdOffset) {
+  if (dataStart > cdOffset || dataEnd > cdOffset) {
     throw new DocxSecurityError("Compressed payload extends beyond Central Directory", "CORRUPT_ZIP");
+  }
+  const localName = validateZipEntryName(
+    buffer.subarray(lfh + 30, lfh + 30 + localNameLen).toString("utf8")
+  );
+  if (localName !== documentEntry.name) {
+    throw new DocxSecurityError(
+      `ZIP Local File Header filename mismatch ("${localName}" vs "${documentEntry.name}")`,
+      "CORRUPT_ZIP"
+    );
+  }
+  if (localMethod !== documentEntry.method) {
+    throw new DocxSecurityError(
+      `ZIP Local File Header compression method mismatch (${localMethod} vs ${documentEntry.method})`,
+      "CORRUPT_ZIP"
+    );
+  }
+  if (
+    (localFlags & 0x0008) === 0 &&
+    (localCrc !== documentEntry.crc32 ||
+      localCompressedSize !== documentEntry.compressedSize ||
+      localUncompressedSize !== documentEntry.uncompressedSize)
+  ) {
+    throw new DocxSecurityError(
+      "ZIP Local File Header metadata does not match Central Directory",
+      "CORRUPT_ZIP"
+    );
   }
 
   const compressedPayload = buffer.subarray(dataStart, dataEnd);

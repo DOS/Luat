@@ -15,7 +15,7 @@
  * @license Apache-2.0
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readContractFile } from "./docx-reader.mjs";
@@ -98,15 +98,15 @@ export async function auditContract({
   timeoutMs = undefined,
   nowImpl = () => new Date(),
 }) {
-  const realWorkspace = assertSafeWorkspaceRoot(workspaceRoot);
+  assertSafeWorkspaceRoot(workspaceRoot);
   const effectiveAsOf = asOfDate
     ? validateIsoDate(asOfDate, "as_of_date")
     : formatVietnamIsoDate(nowImpl());
 
-  const contract = readContractFile(realWorkspace, filePath);
+  const contract = readContractFile(workspaceRoot, filePath);
   const playbook = loadPlaybook({
     customPlaybookPath: playbookPath,
-    workspaceRoot: realWorkspace,
+    workspaceRoot,
   });
 
   const playbookResult = evaluatePlaybook(contract.lines, playbook, { categories });
@@ -165,7 +165,7 @@ export async function auditContract({
  *
  * @param {string[]} argv
  */
-export function parseCliArgs(argv) {
+export function parseCliArgs(argv, env = process.env) {
   const opts = {
     filePath: null,
     workspaceRoot: process.cwd(),
@@ -174,7 +174,7 @@ export function parseCliArgs(argv) {
     lang: "bilingual",
     asOfDate: null,
     offline: false,
-    baseUrl: process.env.DOS_LAW_BASE_URL || DEFAULT_DOS_LAW_BASE_URL,
+    baseUrl: env.DOS_LAW_BASE_URL || DEFAULT_DOS_LAW_BASE_URL,
     allowLoopback: false,
     failOnSeverity: "none",
     categories: null,
@@ -189,6 +189,12 @@ export function parseCliArgs(argv) {
     }
     return argv[idx + 1];
   };
+  const requireNonEmpty = (val, flag) => {
+    if (typeof val !== "string" || val.trim().length === 0) {
+      throw new Error(`Empty value not allowed for ${flag}`);
+    }
+    return val;
+  };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -201,50 +207,57 @@ export function parseCliArgs(argv) {
     } else if (arg === "--allow-loopback") {
       opts.allowLoopback = true;
     } else if (arg === "--format") {
-      opts.format = nextValue(i, arg).toLowerCase();
+      opts.format = requireNonEmpty(nextValue(i, arg), arg).toLowerCase();
       i += 1;
     } else if (arg.startsWith("--format=")) {
-      opts.format = arg.slice("--format=".length).toLowerCase();
+      opts.format = requireNonEmpty(arg.slice("--format=".length), "--format").toLowerCase();
     } else if (arg === "--lang") {
-      opts.lang = nextValue(i, arg).toLowerCase();
+      opts.lang = requireNonEmpty(nextValue(i, arg), arg).toLowerCase();
       i += 1;
     } else if (arg.startsWith("--lang=")) {
-      opts.lang = arg.slice("--lang=".length).toLowerCase();
+      opts.lang = requireNonEmpty(arg.slice("--lang=".length), "--lang").toLowerCase();
     } else if (arg === "--as-of") {
-      opts.asOfDate = nextValue(i, arg);
+      opts.asOfDate = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--as-of=")) {
-      opts.asOfDate = arg.slice("--as-of=".length);
+      opts.asOfDate = requireNonEmpty(arg.slice("--as-of=".length), "--as-of");
     } else if (arg === "--fail-on-severity") {
-      opts.failOnSeverity = nextValue(i, arg).toLowerCase();
+      opts.failOnSeverity = requireNonEmpty(nextValue(i, arg), arg).toLowerCase();
       i += 1;
     } else if (arg.startsWith("--fail-on-severity=")) {
-      opts.failOnSeverity = arg.slice("--fail-on-severity=".length).toLowerCase();
+      opts.failOnSeverity = requireNonEmpty(
+        arg.slice("--fail-on-severity=".length),
+        "--fail-on-severity"
+      ).toLowerCase();
     } else if (arg === "--workspace") {
-      opts.workspaceRoot = nextValue(i, arg);
+      opts.workspaceRoot = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--workspace=")) {
-      opts.workspaceRoot = arg.slice("--workspace=".length);
+      opts.workspaceRoot = requireNonEmpty(arg.slice("--workspace=".length), "--workspace");
     } else if (arg === "--playbook") {
-      opts.playbookPath = nextValue(i, arg);
+      opts.playbookPath = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--playbook=")) {
-      opts.playbookPath = arg.slice("--playbook=".length);
+      opts.playbookPath = requireNonEmpty(arg.slice("--playbook=".length), "--playbook");
     } else if (arg === "--categories") {
-      opts.categories = nextValue(i, arg).split(",").map((s) => s.trim()).filter(Boolean);
+      const rawCats = requireNonEmpty(nextValue(i, arg), arg);
+      opts.categories = rawCats.split(",").map((s) => s.trim()).filter(Boolean);
+      if (opts.categories.length === 0) throw new Error("Empty value not allowed for --categories");
       i += 1;
     } else if (arg.startsWith("--categories=")) {
-      opts.categories = arg.slice("--categories=".length).split(",").map((s) => s.trim()).filter(Boolean);
+      const rawCats = requireNonEmpty(arg.slice("--categories=".length), "--categories");
+      opts.categories = rawCats.split(",").map((s) => s.trim()).filter(Boolean);
+      if (opts.categories.length === 0) throw new Error("Empty value not allowed for --categories");
     } else if (arg === "--base-url") {
-      opts.baseUrl = nextValue(i, arg);
+      opts.baseUrl = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--base-url=")) {
-      opts.baseUrl = arg.slice("--base-url=".length);
+      opts.baseUrl = requireNonEmpty(arg.slice("--base-url=".length), "--base-url");
     } else if (arg === "--out") {
-      opts.outPath = nextValue(i, arg);
+      opts.outPath = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--out=")) {
-      opts.outPath = arg.slice("--out=".length);
+      opts.outPath = requireNonEmpty(arg.slice("--out=".length), "--out");
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown CLI option: ${arg}`);
     } else if (!opts.filePath) {
@@ -307,7 +320,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
   const secrets = apiKey ? [apiKey] : [];
 
   try {
-    const opts = parseCliArgs(argv);
+    const opts = parseCliArgs(argv, env);
     if (opts.help) {
       return { exitCode: 0, stdout: `${getHelpText()}\n`, stderr: "" };
     }
@@ -375,6 +388,15 @@ async function main() {
   process.exit(result.exitCode);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+function isDirectMainExecution() {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href;
+  } catch {
+    return import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  }
+}
+
+if (isDirectMainExecution()) {
   main();
 }

@@ -44,6 +44,52 @@ function pickLocalizedText(bilingual, lang = "bilingual") {
   return bilingual.en || bilingual.vi || "";
 }
 
+const GENERIC_CITATION_RULE_METADATA = Object.freeze({
+  "citation-expired-superseded": {
+    short: "Expired or superseded Vietnamese statute cited",
+    full: "Contract cites a Vietnamese legal instrument that is expired or superseded as of the configured audit date.",
+    help: "Replace expired or superseded citations with the currently effective replacement statute verified via DOS Legal API.",
+  },
+  "citation-vbhn-non-operative": {
+    short: "Consolidated text (VBHN) cited instead of operative primary statute",
+    full: "Consolidated texts (Văn bản hợp nhất) are non-operative editorial references and do not replace primary statutes.",
+    help: "Cite the operative primary Law/Decree/Circular and amending statutes directly.",
+  },
+  "citation-not-found": {
+    short: "Vietnamese statutory citation not found in DOS Legal registry",
+    full: "Extracted legal citation could not be matched to an official primary statute (possible typo or hallucination).",
+    help: "Verify exact statutory document number and article on https://luat.app/.",
+  },
+  "citation-not-yet-effective": {
+    short: "Vietnamese statute not yet effective as of audit date",
+    full: "Contract cites a statute whose effective start date is later than the configured as-of date.",
+    help: "Align contract effective dates or cite the statute operative on the audit date.",
+  },
+  "citation-invalid-uri": {
+    short: "Invalid canonical ELI/AKN legal URI syntax",
+    full: "Canonical URI does not conform to vn/{doc_type}/{year}/{slug} structural hierarchy.",
+    help: "Fix canonical URI formatting and verify on https://luat.app/.",
+  },
+  "citation-contradicted": {
+    short: "Contract legal claim contradicted by primary statutory text",
+    full: "DOS Legal API determined that the contract clause contradicts the cited primary statute.",
+    help: "Align contract clause wording with the official primary statutory text.",
+  },
+  "citation-partially-supported": {
+    short: "Contract legal claim only partially supported by cited statute",
+    full: "Contract clause referencing a Vietnamese statute requires manual counsel review against primary text.",
+    help: "Verify clause wording against official primary text on https://luat.app/.",
+  },
+});
+
+function encodeSarifArtifactUri(relPath) {
+  return String(relPath || "contract")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
 /**
  * Formats an audit report as a valid SARIF 2.1.0 object (compatible with GitHub Code Scanning).
  *
@@ -56,7 +102,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
   const rulesById = new Map();
   const results = [];
 
-  const artifactUri = String(safeReport.contract?.relPath || "contract").replace(/\\/g, "/");
+  const artifactUri = encodeSarifArtifactUri(safeReport.contract?.relPath || "contract");
 
   for (const finding of safeReport.allFindings || []) {
     const ruleId = String(finding.ruleId || "unknown-rule");
@@ -66,6 +112,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
     const redlineText = pickLocalizedText(finding.redlineSuggestion, lang);
 
     if (!rulesById.has(ruleId)) {
+      const genericMeta = GENERIC_CITATION_RULE_METADATA[ruleId];
       rulesById.set(ruleId, {
         id: ruleId,
         name: ruleId
@@ -74,14 +121,17 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
           .map((w) => w[0].toUpperCase() + w.slice(1))
           .join(""),
         shortDescription: {
-          text: redactSecrets(titleText, secretsToRedact),
+          text: redactSecrets(genericMeta ? genericMeta.short : titleText, secretsToRedact),
         },
         fullDescription: {
-          text: redactSecrets(riskText || titleText, secretsToRedact),
+          text: redactSecrets(
+            genericMeta ? genericMeta.full : riskText || titleText,
+            secretsToRedact
+          ),
         },
         help: {
           text: redactSecrets(
-            `${redlineText}\n\n${BILINGUAL_DISCLAIMER.en}`,
+            `${genericMeta ? genericMeta.help : redlineText}\n\n${BILINGUAL_DISCLAIMER.en}`,
             secretsToRedact
           ),
         },
@@ -247,10 +297,11 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push("| Line | Citation | Status | Verdict | Notes / Replacement |");
     lines.push("| ---: | --- | --- | --- | --- |");
     for (const c of safe.citations.operative) {
-      const label = c.docNumber || c.canonicalUri || c.raw;
-      const note =
+      const label = String(c.docNumber || c.canonicalUri || c.raw).replace(/[\r\n]+/g, " ");
+      const note = (
         (c.warnings || []).join(" ") ||
-        (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—");
+        (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—")
+      ).replace(/[\r\n]+/g, " ");
       lines.push(
         `| ${c.line} | \`${label.replace(/\|/g, "\\|")}\` | \`${c.status}\` | \`${c.verdict}\` | ${note.replace(/\|/g, "\\|")} |`
       );
