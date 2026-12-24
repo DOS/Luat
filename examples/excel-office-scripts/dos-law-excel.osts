@@ -70,6 +70,24 @@ const HS_TARIFF_REGIMES: string[] = [
 ];
 
 const HS_TARIFF_CURRENCIES: string[] = ["VND", "USD"];
+const HS_PREFERENTIAL_FTA_REGIMES: string[] = [
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+];
 
 const PROCEDURE_LEVELS: string[] = ["ministry", "province", "ward"];
 const PROCEDURE_CODE_OR_SLUG_RE = /^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
@@ -84,6 +102,10 @@ const PROCEDURE_DRIFT_SEVERITY_VI: Record<string, string> = {
 
 const NON_ADVICE_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice.";
+const NON_ADVICE_DISCLAIMER_VI =
+  "Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.";
+const DEGRADED_RESPONSE_WARNING =
+  "Cảnh báo: Phản hồi API đang ở trạng thái suy giảm (degraded / Cache-Control: no-store); không nên lưu cache kết quả tạm thời.";
 
 const HS_CODE_DIGITS_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 const HS_CODE_GROUPED_RE = /^(?:[0-9]{2}|[0-9]{4}(?:[.\s]?[0-9]{2}){0,2})$/;
@@ -145,6 +167,7 @@ interface ApiCallResult {
   ok: boolean;
   status: number;
   data?: Record<string, unknown>;
+  degraded?: boolean;
   message?: string;
 }
 
@@ -893,6 +916,17 @@ function writePreFetchedTableResults(
   }
 
   const cols = resolveBatchColumns_(ctx);
+  const preFetchedNonOutputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (cols.outputColIndices.indexOf(i) === -1) {
+      preFetchedNonOutputPool.push(i);
+    }
+  }
+  const preFetchedRegimeCol = findColumnIndexFromPool_(ctx.headers, preFetchedNonOutputPool, [
+    "regime",
+    "bieu thue",
+    "fta",
+  ]);
   const colBuffers: string[][] = cols.outputColIndices.map(() => []);
   let processedRows = 0;
   let succeededRows = 0;
@@ -913,7 +947,16 @@ function writePreFetchedTableResults(
       hasHttpStatus && rawRec.body && typeof rawRec.body === "object" && !Array.isArray(rawRec.body)
         ? (rawRec.body as Record<string, unknown>)
         : null;
+    const rawHeaders =
+      rawRec.headers && typeof rawRec.headers === "object" && !Array.isArray(rawRec.headers)
+        ? (rawRec.headers as Record<string, unknown>)
+        : null;
     const item = wrappedBody || rawRec;
+    const rowDegraded = isDegradedOrNoStoreResponse_(item, rawHeaders);
+    const rowTableRegime =
+      preFetchedRegimeCol >= 0 ? String((ctx.rows[r] || [])[preFetchedRegimeCol] ?? "").trim() : "";
+    const requestedRegime =
+      String(rawRec.requestedRegime ?? rawRec.requested_regime ?? "").trim() || rowTableRegime;
 
     processedRows += 1;
     let formatted: LawRowResult;
@@ -964,6 +1007,51 @@ function writePreFetchedTableResults(
           summary: "",
         };
       }
+    } else if ("hs_code" in item && typeof item.landed_cost_vnd === "number") {
+      const regimeOut = String(item.regime ?? "MFN");
+      const coFormOut = String(item.co_form ?? "");
+      const totalTax = Number(item.total_tax_vnd ?? 0);
+      const landed = Number(item.landed_cost_vnd);
+      formatted = {
+        ok: true,
+        canonicalUri: String(item.source_doc_uri ?? item.hs_code ?? ""),
+        statusVi: `${regimeOut} | Tổng thuế: ${totalTax} VND`,
+        validRangeText: String(item.as_of ?? ""),
+        officialUrl: "",
+        notes:
+          `Landed Cost: ${landed} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}` +
+          (item.notes ? ` | ${String(item.notes)}` : ""),
+        summary: "",
+      };
+    } else if ("code" in item && Array.isArray(item.rates)) {
+      const hsSummary = summarizeHsTariffRegime_(item, requestedRegime);
+      formatted = {
+        ok: true,
+        canonicalUri: String(item.source_doc_uri ?? item.code ?? ""),
+        statusVi: hsSummary.comparison,
+        validRangeText: formatValidRange_(item.valid_range),
+        officialUrl: sanitizeOfficialGovDownloadUrl_(String(item.source_url ?? "")) || "",
+        notes:
+          `${String(item.description_vi ?? "")} | ${(item.rates as unknown[]).length} biểu thuế` +
+          (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : ""),
+        summary: "",
+      };
+    } else if ("procedure_code" in item) {
+      const driftAudit = auditProcedureLegalBasisDrift_(item);
+      const statusVi = driftAudit.hasDriftAlert
+        ? `CẢNH BÁO BIẾN ĐỘNG (${driftAudit.driftCount} căn cứ)`
+        : "Ổn định (Không có drift)";
+      formatted = {
+        ok: true,
+        canonicalUri: String(item.procedure_code ?? ""),
+        statusVi,
+        validRangeText: String(item.as_of_date ?? ""),
+        officialUrl: driftAudit.verifiedSourceUrl,
+        notes: driftAudit.hasDriftAlert
+          ? `${String(item.name ?? "")} | Drift: ${driftAudit.driftDetails}`
+          : String(item.name ?? ""),
+        summary: "",
+      };
     } else if ("effectiveness_status" in item) {
       formatted = formatEffectivenessData_(
         item,
@@ -986,6 +1074,15 @@ function writePreFetchedTableResults(
         officialUrl: String(item.officialUrl ?? item.official_url ?? ""),
         notes: String(item.notes ?? item.message ?? ""),
         summary: "",
+      };
+    }
+
+    if (formatted.ok && rowDegraded && formatted.notes.indexOf(DEGRADED_RESPONSE_WARNING) === -1) {
+      formatted = {
+        ...formatted,
+        notes: formatted.notes
+          ? `${formatted.notes} | ${DEGRADED_RESPONSE_WARNING}`
+          : DEGRADED_RESPONSE_WARNING,
       };
     }
 
@@ -1575,6 +1672,7 @@ async function traCuuMaHs(
     `${topCode} — ${topDesc}` +
     (mfnText ? ` | MFN: ${mfnText}` : "") +
     (bestFta ? ` | Best FTA: ${bestFta}` : "") +
+    (res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
     ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
@@ -1585,7 +1683,9 @@ async function traCuuMaHs(
     validRangeText: escapeSpreadsheetFormula_(dateCheck.value || ""),
     officialUrl: "",
     notes: escapeSpreadsheetFormula_(
-      `${topCode}: ${topDesc}${mfnText ? ` | MFN ${mfnText}` : ""}${bestFta ? ` | ${bestFta}` : ""}`
+      `${topCode}: ${topDesc}${mfnText ? ` | MFN ${mfnText}` : ""}${bestFta ? ` | ${bestFta}` : ""}${
+        res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""
+      }`
     ),
     summary: escapeSpreadsheetFormula_(summary),
   };
@@ -1628,7 +1728,7 @@ async function chiTietMaHs(
     };
   }
 
-  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  const dateCheck = validateAsOfDate_(asOfDate, { defaultToToday: true });
   if (!dateCheck.ok) {
     return {
       ok: false,
@@ -1680,36 +1780,27 @@ async function chiTietMaHs(
     };
   }
   const rates = detail.rates;
-  const mfnText = String(
-    detail.mfn_rate_text ??
-      (detail.mfn_rate_pct !== null && detail.mfn_rate_pct !== undefined
-        ? `${detail.mfn_rate_pct}%`
-        : "N/A")
-  );
-  const bestFta = detail.best_fta_regime
-    ? `${String(detail.best_fta_regime)}: ${String(
-        detail.best_fta_rate_text ??
-          (detail.best_fta_rate_pct !== null && detail.best_fta_rate_pct !== undefined
-            ? `${detail.best_fta_rate_pct}%`
-            : "N/A")
-      )}${detail.best_fta_co_form ? ` (C/O ${String(detail.best_fta_co_form)})` : ""}`
-    : "Không có FTA";
+  const hsSummary = summarizeHsTariffRegime_(detail, cleanRegime);
   const summary =
     `${String(detail.code_formatted ?? detail.code ?? hsCheck.value)} — ${String(
       detail.description_vi ?? ""
-    )} | MFN: ${mfnText} | Best FTA: ${bestFta} | ${rates.length} biểu thuế | ${NON_ADVICE_DISCLAIMER}`;
+    )} | ${hsSummary.comparison} | ${rates.length} biểu thuế` +
+    (res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
     ok: true,
     status: res.status,
     canonicalUri: escapeSpreadsheetFormula_(String(detail.source_doc_uri ?? "")),
-    statusVi: escapeSpreadsheetFormula_(`MFN ${mfnText} | ${bestFta}`),
+    statusVi: escapeSpreadsheetFormula_(hsSummary.comparison),
     validRangeText: escapeSpreadsheetFormula_(formatValidRange_(detail.valid_range)),
     officialUrl: escapeSpreadsheetFormula_(
       sanitizeOfficialGovDownloadUrl_(String(detail.source_url ?? "")) || ""
     ),
     notes: escapeSpreadsheetFormula_(
-      `${String(detail.description_vi ?? "")} | ${rates.length} biểu thuế`
+      `${String(detail.description_vi ?? "")} | ${rates.length} biểu thuế` +
+        (hsSummary.selectedCoForm ? ` | C/O: ${hsSummary.selectedCoForm}` : "") +
+        (res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "")
     ),
     summary: escapeSpreadsheetFormula_(summary),
   };
@@ -1797,7 +1888,9 @@ async function tinhThueNhapKhauHs(
     `| Thuế NK: ${Number(calc.import_duty_vnd ?? 0)} VND (${String(calc.import_duty_rate_text ?? "")}) ` +
     `| TTĐB: ${Number(calc.sct_vnd ?? 0)} VND | VAT: ${Number(calc.vat_vnd ?? 0)} VND (${String(
       calc.vat_rate_text ?? ""
-    )}) | Tổng thuế: ${totalTaxVnd} VND | Landed Cost: ${landedCostVnd} VND | ${NON_ADVICE_DISCLAIMER}`;
+    )}) | Tổng thuế: ${totalTaxVnd} VND | Landed Cost: ${landedCostVnd} VND` +
+    (res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
+    ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
     ok: true,
@@ -1809,7 +1902,7 @@ async function tinhThueNhapKhauHs(
     notes: escapeSpreadsheetFormula_(
       `Landed Cost: ${landedCostVnd} VND${coFormOut ? ` | C/O: ${coFormOut}` : ""}${
         calc.notes ? ` | ${String(calc.notes)}` : ""
-      }`
+      }${res.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""}`
     ),
     summary: escapeSpreadsheetFormula_(summary),
   };
@@ -2301,6 +2394,9 @@ async function traCuuThuTucHanhChinh(
       `[${idx + 1}] ${String(it.procedure_code ?? "")} — ${String(it.name ?? "")}` +
       ` | ${it.has_drift_alert ? "CẢNH BÁO DRIFT" : "Ổn định"}`
   );
+  if (apiRes.degraded) {
+    summaryLines.push(DEGRADED_RESPONSE_WARNING);
+  }
   summaryLines.push(`Lưu ý: ${NON_ADVICE_DISCLAIMER}`);
 
   return {
@@ -2312,7 +2408,8 @@ async function traCuuThuTucHanhChinh(
     officialUrl: escapeSpreadsheetFormula_(topUrl),
     notes: escapeSpreadsheetFormula_(
       sanitizeSecrets_(
-        driftedCodes ? `${topName} | Drift: ${driftedCodes}` : topName,
+        (driftedCodes ? `${topName} | Drift: ${driftedCodes}` : topName) +
+          (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : ""),
         apiKey
       )
     ),
@@ -2343,7 +2440,7 @@ async function chiTietThuTucHanhChinh(
     };
   }
 
-  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  const dateCheck = validateAsOfDate_(asOfDate, { defaultToToday: true });
   if (!dateCheck.ok) {
     return {
       ok: false,
@@ -2393,31 +2490,26 @@ async function chiTietThuTucHanhChinh(
     };
   }
 
-  const verifiedUrl = sanitizeDvcqgSourceUrl_(String(d.source_url ?? ""));
   const legalBases = Array.isArray(d.legal_bases) ? (d.legal_bases as Record<string, unknown>[]) : [];
-  const drifted = legalBases.filter((lb) => lb && lb.drift_alert === true);
-  const hasDrift = Boolean(d.has_drift_alert) || drifted.length > 0;
-  const driftDetails = drifted
-    .slice(0, 5)
-    .map((lb) => {
-      const sev =
-        PROCEDURE_DRIFT_SEVERITY_VI[String(lb.drift_severity ?? "")] ||
-        String(lb.drift_severity || "cần kiểm tra");
-      return `${String(lb.doc_number || lb.raw_code || "")} [${sev}]${
-        lb.doc_uri ? ` (${String(lb.doc_uri)})` : ""
-      }`;
-    })
-    .join("; ");
+  const driftAudit = auditProcedureLegalBasisDrift_(d);
+  const verifiedUrl = driftAudit.verifiedSourceUrl;
+  const hasDrift = driftAudit.hasDriftAlert;
+  const driftDetails = driftAudit.driftDetails;
 
   const statusVi = hasDrift
-    ? `CẢNH BÁO BIẾN ĐỘNG (${drifted.length} căn cứ)`
+    ? `CẢNH BÁO BIẾN ĐỘNG (${driftAudit.driftCount} căn cứ)`
     : "Ổn định (Không có drift)";
-  const notesText = hasDrift
-    ? `${String(d.name || "")} | Drift: ${driftDetails}`
-    : `${String(d.name || "")} | ${String(d.linked_legal_basis_count ?? 0)}/${String(d.legal_basis_count ?? legalBases.length)} VBQPPL`;
+  const notesText =
+    (hasDrift
+      ? `${String(d.name || "")} | Drift: ${driftDetails}`
+      : `${String(d.name || "")} | ${String(d.linked_legal_basis_count ?? 0)}/${String(
+          d.legal_basis_count ?? legalBases.length
+        )} VBQPPL`) + (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "");
   const summaryText =
     `${String(d.procedure_code)} — ${String(d.name || "")} | ${statusVi}` +
+    (hasDrift && driftDetails ? ` | Căn cứ biến động: ${driftDetails}` : "") +
     (verifiedUrl ? ` | Nguồn: ${verifiedUrl}` : "") +
+    (apiRes.degraded ? ` | ${DEGRADED_RESPONSE_WARNING}` : "") +
     ` | ${NON_ADVICE_DISCLAIMER}`;
 
   return {
@@ -3199,6 +3291,182 @@ function formatVerifyResponse_(
   };
 }
 
+function readResponseHeader_(headers: unknown, name: string): string {
+  if (!headers || typeof headers !== "object") {
+    return "";
+  }
+  const target = name.toLowerCase();
+  const hAny = headers as { get?: (k: string) => string | null | undefined };
+  if (typeof hAny.get === "function") {
+    const direct = hAny.get(name) ?? hAny.get(target);
+    if (direct !== null && direct !== undefined) {
+      return String(direct);
+    }
+  }
+  const rec = headers as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (key.toLowerCase() === target) {
+      const v = rec[key];
+      return v !== null && v !== undefined ? String(v) : "";
+    }
+  }
+  return "";
+}
+
+function isDegradedOrNoStoreResponse_(
+  data: Record<string, unknown> | null,
+  headers: unknown
+): boolean {
+  const cc = readResponseHeader_(headers, "cache-control").toLowerCase();
+  if (cc.indexOf("no-store") !== -1) {
+    return true;
+  }
+  if (data && typeof data === "object") {
+    const evPack = data.evidence_pack as Record<string, unknown> | undefined;
+    if (
+      data.degraded === true ||
+      data.status === "degraded" ||
+      data.confidence === "degraded" ||
+      (evPack && evPack.degraded === true)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function summarizeHsTariffRegime_(
+  detail: Record<string, unknown>,
+  requestedRegime: string = ""
+): {
+  mfnRatePct: number | null;
+  mfnRateText: string;
+  selectedRegime: string;
+  selectedRatePct: number | null;
+  selectedRateText: string;
+  selectedCoForm: string;
+  mfnVsFtaDeltaPct: number | null;
+  targetSummary: string;
+  comparison: string;
+} {
+  const rates = Array.isArray(detail.rates) ? (detail.rates as Record<string, unknown>[]) : [];
+  const cleanReq = String(requestedRegime ?? "").trim().toUpperCase();
+  const mfnEntry = rates.find((r) => String(r?.regime ?? "").toUpperCase() === "MFN");
+  const mfnRatePct =
+    typeof detail.mfn_rate_pct === "number" && Number.isFinite(detail.mfn_rate_pct)
+      ? detail.mfn_rate_pct
+      : typeof mfnEntry?.rate_pct === "number" && Number.isFinite(mfnEntry.rate_pct)
+      ? (mfnEntry.rate_pct as number)
+      : null;
+  const mfnRateText = String(
+    detail.mfn_rate_text ??
+      (mfnRatePct !== null ? `${mfnRatePct}%` : mfnEntry?.rate_text ?? "N/A")
+  );
+  const selectedEntry = cleanReq
+    ? rates.find((r) => String(r?.regime ?? "").toUpperCase() === cleanReq)
+    : rates.find(
+        (r) =>
+          String(r?.regime ?? "").toUpperCase() === String(detail.best_fta_regime ?? "").toUpperCase()
+      );
+  const selectedRegime = cleanReq || String(detail.best_fta_regime ?? selectedEntry?.regime ?? "");
+  const selectedRatePct =
+    typeof selectedEntry?.rate_pct === "number" && Number.isFinite(selectedEntry.rate_pct)
+      ? (selectedEntry.rate_pct as number)
+      : !cleanReq &&
+        typeof detail.best_fta_rate_pct === "number" &&
+        Number.isFinite(detail.best_fta_rate_pct)
+      ? (detail.best_fta_rate_pct as number)
+      : null;
+  const selectedRateText = String(
+    selectedEntry?.rate_text ??
+      (selectedRatePct !== null
+        ? `${selectedRatePct}%`
+        : !cleanReq
+        ? detail.best_fta_rate_text ?? "N/A"
+        : "N/A")
+  );
+  const selectedCoForm = String(
+    selectedEntry?.co_form ?? (!cleanReq ? detail.best_fta_co_form ?? "" : "")
+  );
+  const isPreferentialFta =
+    selectedRegime !== "" && HS_PREFERENTIAL_FTA_REGIMES.indexOf(selectedRegime) !== -1;
+  const mfnVsFtaDeltaPct =
+    mfnRatePct !== null && selectedRatePct !== null && isPreferentialFta
+      ? Number((mfnRatePct - selectedRatePct).toFixed(2))
+      : null;
+  const targetSummary = selectedRegime
+    ? `${selectedRegime}: ${selectedRateText}${selectedCoForm ? ` (C/O ${selectedCoForm})` : ""}`
+    : "Không có FTA";
+  const savingsSuffix =
+    mfnVsFtaDeltaPct !== null && mfnVsFtaDeltaPct > 0
+      ? ` (tiết kiệm ${mfnVsFtaDeltaPct}%)`
+      : "";
+  const comparison = `MFN ${mfnRateText} | ${targetSummary}${savingsSuffix}`;
+  return {
+    mfnRatePct,
+    mfnRateText,
+    selectedRegime,
+    selectedRatePct,
+    selectedRateText,
+    selectedCoForm,
+    mfnVsFtaDeltaPct,
+    targetSummary,
+    comparison,
+  };
+}
+
+function auditProcedureLegalBasisDrift_(procedureDetail: Record<string, unknown>): {
+  hasDriftAlert: boolean;
+  driftCount: number;
+  expiredCount: number;
+  amendedCount: number;
+  driftedDocNumbers: string[];
+  driftDetails: string;
+  verifiedSourceUrl: string;
+} {
+  const legalBases = Array.isArray(procedureDetail.legal_bases)
+    ? (procedureDetail.legal_bases as Record<string, unknown>[])
+    : [];
+  const drifted = legalBases.filter(
+    (lb) =>
+      lb &&
+      (lb.drift_alert === true ||
+        lb.effectiveness_status === "expired" ||
+        lb.effectiveness_status === "partially_repealed" ||
+        lb.is_partially_repealed === true)
+  );
+  const hasDriftAlert = Boolean(procedureDetail.has_drift_alert) || drifted.length > 0;
+  const expiredCount = drifted.filter(
+    (lb) => lb.drift_severity === "expired" || lb.effectiveness_status === "expired"
+  ).length;
+  const amendedCount = drifted.filter(
+    (lb) => lb.drift_severity === "amended" || lb.effectiveness_status === "amended"
+  ).length;
+  const driftedDocNumbers = drifted
+    .map((lb) => String(lb.doc_number || lb.raw_code || "").trim())
+    .filter(Boolean);
+  const driftDetails = drifted
+    .slice(0, 5)
+    .map((lb) => {
+      const rawSev = String(lb.drift_severity || lb.effectiveness_status || "cần kiểm tra");
+      const sev = PROCEDURE_DRIFT_SEVERITY_VI[rawSev] || rawSev;
+      const docLabel = String(lb.doc_number || lb.raw_code || "");
+      const uriPart = lb.doc_uri ? ` (${String(lb.doc_uri)})` : "";
+      const msgPart = lb.drift_message ? `: ${String(lb.drift_message)}` : "";
+      return `${docLabel} [${sev}]${uriPart}${msgPart}`;
+    })
+    .join("; ");
+  return {
+    hasDriftAlert,
+    driftCount: drifted.length,
+    expiredCount,
+    amendedCount,
+    driftedDocNumbers,
+    driftDetails,
+    verifiedSourceUrl: sanitizeDvcqgSourceUrl_(String(procedureDetail.source_url ?? "")),
+  };
+}
+
 async function callDosLawApi_(
   apiKey: string,
   method: string,
@@ -3258,7 +3526,13 @@ async function callDosLawApi_(
   }
 
   if (response.status >= 200 && response.status < 300) {
-    return { ok: true, status: response.status, data: parsed || {} };
+    const data = parsed || {};
+    return {
+      ok: true,
+      status: response.status,
+      data,
+      degraded: isDegradedOrNoStoreResponse_(data, response.headers),
+    };
   }
 
   const errObj = (parsed?.error as Record<string, unknown>) || {};
@@ -3637,7 +3911,8 @@ function escapeSpreadsheetFormula_(value: string): string {
 function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
   let out = String(text ?? "")
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
-    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]");
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
   if (extraSecret && extraSecret.length >= 6) {
     out = out.split(extraSecret).join("[REDACTED]");
   }
