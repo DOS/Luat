@@ -18,7 +18,7 @@ Search and verify Vietnam's **7,145 official Administrative Procedures** (*Thủ
    - `code_or_slug` MUST match `^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$` (reject `..`, slashes, or whitespace).
    - `level` (when provided) MUST be in `{"ministry", "province", "ward"}`.
 3. **Strict `https://dichvucong.gov.vn/` Provenance:**
-   - Every procedure returned by `search_procedures` or `get_procedure` MUST carry an official `source_url` strictly prefixed with `https://dichvucong.gov.vn/`, together with `procedure_code` (e.g., `2.002043.H26`), `dvcqg_id`, `decision_number`, and `promulgating_agency_name`.
+   - Every procedure returned by `search_procedures` or `get_procedure` MUST carry an official `source_url` strictly prefixed with `https://dichvucong.gov.vn/`, together with `procedure_code` (e.g., `2.002043.H26`) and `dvcqg_id`. Display `decision_number` and `promulgating_agency_name` when present, or report them as `"not published"` when `null`.
    - **Never** fabricate procedure codes, dossier requirements, processing times, statutory fees, or DVCQG URLs.
 4. **Fail-Closed TTHC Legal-Basis Drift Warnings (`has_drift_alert`, `legal_bases[].drift_alert`):**
    - Always inspect `has_drift_alert` and every item in `legal_bases[]`.

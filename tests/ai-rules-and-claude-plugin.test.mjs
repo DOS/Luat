@@ -515,7 +515,7 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
         assert.ok(docText.includes(toolName), `Plugin README missing MCP tool: ${toolName}`);
       }
       assert.equal(
-        /\b(?:13|14|18|20)\s+(?:structured tools|Tools|công cụ)\b/i.test(docText),
+        /\b(?:13|14|18|20)\s+(?:structured tools|Tools|công cụ)(?![\p{L}\p{N}_])/iu.test(docText),
         false,
         "Plugin README must not retain stale 13/14/18/20 tool counts"
       );

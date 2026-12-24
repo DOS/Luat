@@ -28,18 +28,18 @@ Review the contract file or clauses in `$ARGUMENTS` using the **7-domain Corpora
 
 ## Step 1 — Corporate Legal Playbook Redline Checklist (7 Risk Domains)
 
-Screen the contract against all 7 corporate risk domains from `examples/word-addin/playbooks/vn-corporate-tech-game.json`:
+Screen the contract against all 7 corporate risk domains aligned with `examples/word-addin/playbooks/vn-corporate-tech-game.json` (the inline checklist below is self-contained when this plugin runs outside a `DOS/Luat` checkout):
 
 1. **NDA / Confidentiality (`nda`):**
    - Check return or secure destruction within 15 days + written certification upon termination; separate general confidentiality survival (2–5 years) from statutory trade-secret protection; verify 4 standard exclusions (public domain, prior knowledge, independent development, lawful third-party receipt) & compelled legal disclosure carve-out (verify Civil Code `91/2015/QH13` Điều 387).
 2. **SaaS / Cloud (`saas`):**
-   - Flag unlimited liability or uncapped indirect/consequential damages; unilateral pricing/terms modification without prior notice & termination right; silent auto-renewal; missing post-termination data export window & SLA remedies.
+   - Flag unlimited liability or uncapped indirect/consequential damages (verify Commercial Law `36/2005/QH11` Điều 302); unilateral pricing/terms modification without prior notice & termination right (verify Civil Code `91/2015/QH13` Điều 421, Điều 513); silent auto-renewal; missing post-termination data export window & SLA remedies.
 3. **Cross-Border Licensing & Game Publishing (`cross_border_licensing`):**
    - Verify Vietnam G1/G2/G3/G4 licensing, local publisher sponsorship, and content approval obligations (verify Decree `147/2024/NĐ-CP`), territory restrictions, and sublicensing controls.
 4. **Foreign Contractor Withholding Tax (`fct_tax`):**
    - Flag `net-of-tax` / gross-up shifts (verify Circular `103/2014/TT-BTC`), require clear itemization of software license vs technical service fees, withholding tax receipts, and Double Taxation Agreement (DTA) relief documentation.
 5. **Personal Data Protection (`pdpa`):**
-   - Check cross-border Transfer Impact Assessment (TIA / DPIA), data-subject consent, and 72-hour breach notification safeguards under Vietnam's Personal Data Protection Law (`91/2025/QH15`) and Decree `356/2025/NĐ-CP` (effective `2026-01-01`, superseding legacy Decree `13/2023/NĐ-CP` — flag any contract still citing Decree `13/2023/NĐ-CP` as outdated!).
+   - Check cross-border Transfer Impact Assessment (TIA / DPIA), data-subject consent, and 72-hour breach notification safeguards under Vietnam's Personal Data Protection Law (`91/2025/QH15`) and Decree `356/2025/NĐ-CP` (effective `2026-01-01`, superseding legacy Decree `13/2023/NĐ-CP`). When the review `as_of_date >= 2026-01-01`, flag any contract still citing Decree `13/2023/NĐ-CP` as outdated; for earlier dates (`as_of_date < 2026-01-01`), treat Decree `13/2023/NĐ-CP` as the regime then in force and note the upcoming `2026-01-01` replacement.
 6. **IP Ownership (`ip_ownership`):**
    - Check moral rights non-transferability under Vietnam IP Law (`50/2005/QH11`, amended `07/2022/QH15`), explicit separation of Background IP vs Foreground IP, and work-for-hire/assignment scope.
 7. **Governing Law & Arbitration (`governing_law_arbitration`):**
