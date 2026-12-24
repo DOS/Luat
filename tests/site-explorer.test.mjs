@@ -2227,9 +2227,28 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const curlMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "curl" });
       assert.ok(curlMutSnippet.snippet.includes("notifications/initialized"));
-      assert.ok(curlMutSnippet.snippet.includes("Mcp-Session-Id"));
+      assert.ok(curlMutSnippet.snippet.includes('tolower($1)=="mcp-session-id:"'));
+      assert.ok(
+        curlMutSnippet.snippet.includes(
+          '${MCP_SESSION_ID:+-H} ${MCP_SESSION_ID:+"Mcp-Session-Id: $MCP_SESSION_ID"}'
+        )
+      );
       assert.ok(curlMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));
       assert.ok(curlMutSnippet.snippet.includes("# curl -sS -X POST"));
+
+      // High-volume Free-tool-only plan must warn about RPM/daily caps & GET /v1/law/entitlements
+      document.getElementById("usage-planner-free-only-btn").click();
+      seatsInput.value = "10000";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
+      assert.ok(summaryOut.textContent.includes("GET /v1/law/entitlements"));
+      assert.ok(summaryOut.textContent.includes("RPM"));
+      portal.setLanguage("en", false);
+      assert.ok(summaryOut.textContent.includes("subject to Free-tier RPM & daily caps"));
+      assert.ok(summaryOut.textContent.includes("GET /v1/law/entitlements"));
+      portal.setLanguage("vi", false);
+      document.getElementById("usage-planner-select-all-btn").click();
+      seatsInput.value = "2";
+      seatsInput.dispatchEvent({ type: "input", target: seatsInput });
 
       const cliMutSnippet = portal.buildUsagePlannerSnippets(smallPaidPlan, { env: "prod", client: "cli" });
       assert.ok(cliMutSnippet.snippet.includes("# WARNING: subscribe_changes is a mutating WRITE tool"));

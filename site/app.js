@@ -530,7 +530,7 @@
         `${docNumber}, hiệu lực từ ${validFrom} đến ${validTo}, trạng thái: ${statusLabel}`,
       usageToolTitle: "Trình lập kế hoạch Sử dụng 22 Công cụ MCP & API (Miễn phí vs Trả phí)",
       usageToolDesc:
-        "Phân loại lưu lượng hàng tháng trên toàn bộ 22 công cụ MCP (17 Miễn phí vs 5 Trả phí — đồng bộ trực tiếp từ mcp/tools.json) theo nhóm nghiệp vụ tra cứu luật, kiểm chứng trích dẫn, biểu thuế HS/FTA, thủ tục hành chính TTHC và rủi ro doanh nghiệp/hóa đơn MST, đồng thời sinh sẵn đoạn mã thiết lập SDK/MCP và lệnh kiểm tra quyền hạn.",
+        "Phân loại lưu lượng hàng tháng trên toàn bộ 22 công cụ MCP (danh mục công cụ đồng bộ từ mcp/tools.json; phân tầng 17 Miễn phí vs 5 Trả phí theo chính sách cổng) theo nhóm nghiệp vụ tra cứu luật, kiểm chứng trích dẫn, biểu thuế HS/FTA, thủ tục hành chính TTHC và rủi ro doanh nghiệp/hóa đơn MST, đồng thời sinh sẵn đoạn mã thiết lập SDK/MCP và lệnh kiểm tra quyền hạn.",
       usageDisclaimerTitle: "Miễn trừ trách nhiệm:",
       usageDisclaimerBody:
         "Lưu ý: Công cụ lập kế hoạch sử dụng API & 22 công cụ MCP này chỉ phục vụ ước lượng kỹ thuật về khối lượng gọi và phân loại tầng Miễn phí / Trả phí — không phải báo giá thương mại, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Xem gói dịch vụ và biểu giá chính thức cập nhật trực tiếp tại https://luat.app và https://dos.ai.",
@@ -572,7 +572,7 @@
       usageTierBannerNone:
         "Chưa bật công cụ nào — hãy chọn ít nhất 1 công cụ MCP hoặc hồ sơ quy trình mẫu ở trên.",
       usageTierBannerFree: (activeFree, totalFree, monthlyCalls) =>
-        `Đủ điều kiện Gói Miễn phí (Free Tier): đang dùng ${activeFree}/${totalFree} công cụ Miễn phí · ${monthlyCalls} lượt/tháng (0 lượt Trả phí).`,
+        `Toàn bộ ${activeFree}/${totalFree} công cụ đã chọn thuộc tầng Miễn phí (${monthlyCalls} lượt/tháng, 0 lượt Trả phí) — lưu lượng chịu giới hạn RPM/ngày của gói Miễn phí, kiểm tra hạn mức thực tế qua GET /v1/law/entitlements.`,
       usageTierBannerPaid: (activePaid, totalPaid, monthlyCalls) =>
         `Cần Gói Trả phí / Tenant: đang dùng ${activePaid}/${totalPaid} công cụ Trả phí trong tổng số ${monthlyCalls} lượt/tháng.`,
       usageBadgeTierNone: "Chưa chọn",
@@ -1242,7 +1242,7 @@
         `${docNumber}, valid from ${validFrom} to ${validTo}, status: ${statusLabel}`,
       usageToolTitle: "Interactive Free vs Paid 22-MCP Tool & API Usage Planner",
       usageToolDesc:
-        "Classify monthly API and agent call volumes across all 22 MCP tools (17 Free vs 5 Paid — synced directly from mcp/tools.json) covering law search, citation verification, HS/FTA tariffs, TTHC procedures, and business/invoice vendor risk, and generate copy-ready SDK/MCP setup snippets.",
+        "Classify monthly API and agent call volumes across all 22 MCP tools (tool catalog synced from mcp/tools.json; classified into 17 Free vs 5 Paid tools) covering law search, citation verification, HS/FTA tariffs, TTHC procedures, and business/invoice vendor risk, and generate copy-ready SDK/MCP setup snippets.",
       usageDisclaimerTitle: "Disclaimer:",
       usageDisclaimerBody:
         "Not legal advice, not tax advice, and not professional advice. This offline 22-MCP tool & API usage planner provides technical call-volume classification (Free vs Paid tier) only and is not a commercial price quote. Check live plan rates, quotas, and entitlements directly at https://luat.app and https://dos.ai.",
@@ -1284,7 +1284,7 @@
       usageTierBannerNone:
         "No MCP tools selected — enable at least one tool or pick a workflow preset above.",
       usageTierBannerFree: (activeFree, totalFree, monthlyCalls) =>
-        `Free Tier Eligible: using ${activeFree}/${totalFree} Free tools · ${monthlyCalls} calls/mo (0 Paid calls).`,
+        `All ${activeFree}/${totalFree} selected tools are in the Free tier (${monthlyCalls} calls/mo, 0 Paid calls) — volume is subject to Free-tier RPM & daily caps; verify live quotas via GET /v1/law/entitlements.`,
       usageTierBannerPaid: (activePaid, totalPaid, monthlyCalls) =>
         `Paid / Tenant Plan Required: using ${activePaid}/${totalPaid} Paid tools out of ${monthlyCalls} calls/mo.`,
       usageBadgeTierNone: "None selected",
@@ -6085,7 +6085,7 @@
         '  -H "Content-Type: application/json" \\',
         '  -H "Accept: application/json, text/event-stream" \\',
         '  -H "MCP-Protocol-Version: 2025-03-26" \\',
-        `  -d '${escapeShellSingleQuote(initPayload)}' | awk 'BEGIN{IGNORECASE=1} /^mcp-session-id:/ {gsub(/\\r/, "", $2); print $2; exit}')`,
+        `  -d '${escapeShellSingleQuote(initPayload)}' | awk 'tolower($1)=="mcp-session-id:" {gsub(/\\r/, "", $2); print $2; exit}')`,
         "",
         "# 3. Send notifications/initialized (forward Mcp-Session-Id when issued)",
         `curl -sS -X POST '${escapeShellSingleQuote(mcpEndpoint)}' \\`,
@@ -6093,7 +6093,7 @@
         '  -H "Content-Type: application/json" \\',
         '  -H "Accept: application/json, text/event-stream" \\',
         '  -H "MCP-Protocol-Version: 2025-03-26" \\',
-        '  ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
+        '  ${MCP_SESSION_ID:+-H} ${MCP_SESSION_ID:+"Mcp-Session-Id: $MCP_SESSION_ID"} \\',
         `  -d '${escapeShellSingleQuote(initializedPayload)}'`,
       ];
 
@@ -6115,7 +6115,7 @@
           '  -H "Content-Type: application/json" \\',
           '  -H "Accept: application/json, text/event-stream" \\',
           '  -H "MCP-Protocol-Version: 2025-03-26" \\',
-          '  ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
+          '  ${MCP_SESSION_ID:+-H} ${MCP_SESSION_ID:+"Mcp-Session-Id: $MCP_SESSION_ID"} \\',
           `  -d '${escapeShellSingleQuote(rpcPayload)}'`
         );
       });
@@ -6138,7 +6138,7 @@
           '#   -H "Content-Type: application/json" \\',
           '#   -H "Accept: application/json, text/event-stream" \\',
           '#   -H "MCP-Protocol-Version: 2025-03-26" \\',
-          '#   ${MCP_SESSION_ID:+-H "Mcp-Session-Id: ${MCP_SESSION_ID}"} \\',
+          '#   ${MCP_SESSION_ID:+-H} ${MCP_SESSION_ID:+"Mcp-Session-Id: $MCP_SESSION_ID"} \\',
           `#   -d '${escapeShellSingleQuote(rpcPayload)}'`
         );
       }
@@ -6692,7 +6692,11 @@
           ),
           el("td", {}, `${grp.activeTools}/${grp.totalTools}`),
           el("td", {}, formatUsageInteger(grp.monthlyCalls, langKey)),
-          el("td", {}, `${grp.sharePct}%`)
+          el(
+            "td",
+            {},
+            grp.monthlyCalls > 0 && grp.sharePct === 0 ? "<1%" : `${grp.sharePct}%`
+          )
         )
       );
     }
