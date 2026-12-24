@@ -195,15 +195,11 @@ export function validateReleaseTag(rawTag, rawMode = DEFAULT_MODE) {
   const version = match[1];
   const tag = `v${version}`;
   const mode = validateMode(rawMode);
-  const idempotencyKey =
+  const candidateKey =
     mode === "draft"
       ? `dos-luat-release-${tag}-draft`
       : `dos-luat-release-${tag}`;
-  if (!STRICT_IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
-    throw new CliUsageError(
-      `Invalid release tag for Idempotency-Key: "${redactSecrets(trimmed)}"`
-    );
-  }
+  const idempotencyKey = validateIdempotencyKey(candidateKey);
   return { tag, version, idempotencyKey };
 }
 

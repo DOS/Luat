@@ -2540,10 +2540,47 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(urlInput.getAttribute("aria-invalid"), "true");
       assert.ok(verifyOut.textContent.includes("INVALID_URL"));
       assert.equal(snippetsOut.textContent.includes("curl -i"), false);
+      assert.ok(
+        document.getElementById("webhook-sim-status-announcer").textContent.includes("INVALID_URL"),
+        "Live announcer must update on fail-closed validation errors"
+      );
 
-      // Restore valid URL and verify bilingual VI/EN disclaimer & toggle
+      // Clearing timestamp or pasting microsecond epoch (>8.64e12s) fails closed without snapping back or throwing RangeError
       urlInput.value = "http://127.0.0.1:8787/webhooks/dos-law";
+      const tsInput = document.getElementById("webhook-sim-timestamp");
+      const deliveryInput = document.getElementById("webhook-sim-delivery-id");
+      const savedTs = tsInput.value;
+      const savedDelivery = deliveryInput.value;
+
+      tsInput.value = "";
       await portal.renderWebhookSimulator();
+      assert.equal(tsInput.value, "", "Clearing timestamp must not violently snap back");
+      assert.equal(tsInput.getAttribute("aria-invalid"), "true");
+      assert.ok(verifyOut.textContent.includes("INVALID_TIMESTAMP"));
+
+      tsInput.value = "1770000000000000"; // microsecond epoch exceeding Date max (±8.64e15 ms)
+      await portal.renderWebhookSimulator();
+      assert.equal(tsInput.getAttribute("aria-invalid"), "true");
+      assert.ok(verifyOut.textContent.includes("INVALID_TIMESTAMP"));
+
+      tsInput.value = savedTs;
+      deliveryInput.value = "";
+      await portal.renderWebhookSimulator();
+      assert.equal(deliveryInput.value, "", "Clearing delivery_id must not snap back");
+      assert.equal(deliveryInput.getAttribute("aria-invalid"), "true");
+      assert.ok(verifyOut.textContent.includes("INVALID_DELIVERY_ID"));
+
+      // Restore valid values and verify Go snippet compiles with string(verErr.Code) + Step 4 skipped on 401
+      deliveryInput.value = savedDelivery;
+      document.querySelector('.whsim-mode-btn[data-whsim-mode="replay"]').click();
+      await portal.renderWebhookSimulator();
+      assert.ok(verifyOut.textContent.includes("SKIPPED"), "Step 4 must be skipped on 401 replay rejection");
+      document.querySelector('.whsim-mode-btn[data-whsim-mode="valid"]').click();
+      await portal.renderWebhookSimulator();
+      const goSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.go;
+      assert.ok(goSnip.includes("string(verErr.Code)"));
+
+      // Verify bilingual VI/EN disclaimer & toggle
       const disclaimerEl = document.getElementById("webhook-sim-disclaimer");
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));

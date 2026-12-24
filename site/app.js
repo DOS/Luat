@@ -666,7 +666,6 @@
       whsimOutcomeReplayTitle: "401 Unauthorized — Từ chối phát lại (WEBHOOK_REPLAY_EXPIRED)",
       whsimOutcomeTamperedTitle: "401 Unauthorized — Sai chữ ký do sửa đổi Body (WEBHOOK_SIGNATURE_INVALID)",
       whsimOutcomeDuplicateTitle: "200 OK — Đã chống trùng lũy đẳng (Idempotent Deduplicated)",
-      whsimActionLabel: (action) => `Hành động khuyến nghị: ${action}`,
       whsimStep1Title: "Bước 1 · Định dạng Secret & Header",
       whsimStep2Title: "Bước 2 · Cửa sổ chống phát lại (±300s)",
       whsimStep3Title: "Bước 3 · Đối chiếu HMAC-SHA256 Constant-Time",
@@ -679,6 +678,8 @@
       whsimStep3Fail: "Từ chối (401 WEBHOOK_SIGNATURE_INVALID): raw body trên đường truyền đã bị thay đổi sau khi ký.",
       whsimStep4Fresh: (id) => `Mới: delivery_id ${id} chưa tồn tại trong bộ nhớ đệm — thực thi nghiệp vụ rồi mới đánh dấu đã xử lý.`,
       whsimStep4Duplicate: (id) => `Trùng lặp (200 OK): delivery_id ${id} đã được xử lý trước đó — bỏ qua tác vụ phụ để tránh tạo trùng cảnh báo/phiếu.`,
+      whsimStep4Skipped:
+        "Đã dừng (fail-closed): yêu cầu chưa vượt qua xác thực chống phát lại / HMAC-SHA256 (HTTP 401) nên không đọc hoặc ghi vào bộ nhớ đệm idempotency.",
       whsimTamperNote: (desc) => `Biến đổi mô phỏng trên đường truyền: ${desc}`,
       whsimSignedSigLabel: "Header gửi đi (ký trên body gốc):",
       whsimWireSigLabel: "Receiver tính lại (trên body đã sửa):",
@@ -1467,7 +1468,6 @@
       whsimOutcomeReplayTitle: "401 Unauthorized — Replay Window Rejected (WEBHOOK_REPLAY_EXPIRED)",
       whsimOutcomeTamperedTitle: "401 Unauthorized — Tampered Body Signature Mismatch (WEBHOOK_SIGNATURE_INVALID)",
       whsimOutcomeDuplicateTitle: "200 OK — Idempotent Duplicate Delivery Skipped",
-      whsimActionLabel: (action) => `Recommended downstream action: ${action}`,
       whsimStep1Title: "Step 1 · Secret & Header Format",
       whsimStep2Title: "Step 2 · Replay Guard (±300s Window)",
       whsimStep3Title: "Step 3 · Constant-Time HMAC-SHA256",
@@ -1480,6 +1480,8 @@
       whsimStep3Fail: "Rejected (401 WEBHOOK_SIGNATURE_INVALID): wire payload bytes were mutated after signing.",
       whsimStep4Fresh: (id) => `Fresh delivery: ${id} not in idempotency store — process business logic, then persist delivery_id.`,
       whsimStep4Duplicate: (id) => `Duplicate redelivery (200 OK): ${id} already processed — skip side effects to prevent duplicate holds/tickets.`,
+      whsimStep4Skipped:
+        "Skipped (fail-closed): request failed replay or HMAC-SHA256 authentication (HTTP 401), so idempotency storage is never queried or mutated.",
       whsimTamperNote: (desc) => `Simulated in-transit mutation: ${desc}`,
       whsimSignedSigLabel: "Wire header (signed over original body):",
       whsimWireSigLabel: "Receiver recomputed (over tampered body):",
@@ -7170,6 +7172,7 @@
 
   const WHSIM_SIGNED_INT_RE = /^[+-]?[0-9]+$/;
   const WHSIM_CTRL_RE = /[\u0000-\u001f\u007f]/;
+  const WHSIM_MAX_UNIX_SECONDS = 8640000000000;
   let whsimRenderSeq = 0;
 
   function generateWebhookSimUuid() {
@@ -7274,10 +7277,12 @@
     const bodyText = String(rawBody ?? "");
     const urlCheck = validateWebhookSimUrl(url);
 
+    const parsedBaseTs = WH_INT_RE.test(tsRaw) ? Number.parseInt(tsRaw, 10) : NaN;
     const tsValid =
       WH_INT_RE.test(tsRaw) &&
-      Number.isSafeInteger(Number.parseInt(tsRaw, 10)) &&
-      Number.parseInt(tsRaw, 10) > 0;
+      Number.isSafeInteger(parsedBaseTs) &&
+      parsedBaseTs > 0 &&
+      parsedBaseTs <= WHSIM_MAX_UNIX_SECONDS;
     const skewValid =
       WHSIM_SIGNED_INT_RE.test(skewRaw) &&
       Number.isSafeInteger(Number.parseInt(skewRaw, 10)) &&
@@ -7331,7 +7336,13 @@
     const baseTs = Number.parseInt(tsRaw, 10);
     const skewInt = Number.parseInt(skewRaw, 10);
     const effectiveTimestamp = baseTs + skewInt;
-    if (!Number.isSafeInteger(effectiveTimestamp) || effectiveTimestamp <= 0) {
+    const effectiveDate = new Date(effectiveTimestamp * 1000);
+    if (
+      !Number.isSafeInteger(effectiveTimestamp) ||
+      effectiveTimestamp <= 0 ||
+      effectiveTimestamp > WHSIM_MAX_UNIX_SECONDS ||
+      Number.isNaN(effectiveDate.getTime())
+    ) {
       return {
         valid: false,
         subtleAvailable: true,
@@ -7454,7 +7465,7 @@
       baseTimestamp: baseTs,
       skewSeconds: skewInt,
       effectiveTimestamp,
-      effectiveTimestampIso: new Date(effectiveTimestamp * 1000).toISOString(),
+      effectiveTimestampIso: effectiveDate.toISOString(),
       observedSkew,
       absSkew,
       withinReplayWindow,
@@ -7534,23 +7545,32 @@
       "  const chunks: Buffer[] = [];",
       "  for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));",
       "  const rawBody = Buffer.concat(chunks);",
+      "  let deliveryId: string;",
       "  try {",
-      "    const { deliveryId } = assertValidWebhookSignature({ secret, rawBody, headers: req.headers });",
-      "    if (seenDeliveryIds.has(deliveryId)) {",
-      '      res.writeHead(200, { "content-type": "application/json" });',
-      '      res.end(JSON.stringify({ status: "duplicate", delivery_id: deliveryId }));',
-      "      return;",
-      "    }",
-      '    const event = JSON.parse(rawBody.toString("utf8"));',
-      "    // Route event.event_type: legal.document.amended | legal.document.repealed | business.risk.detected | business.status.changed",
-      "    seenDeliveryIds.add(deliveryId);",
-      '    res.writeHead(200, { "content-type": "application/json" });',
-      '    res.end(JSON.stringify({ status: "processed", delivery_id: deliveryId, event_type: event.event_type }));',
+      "    ({ deliveryId } = assertValidWebhookSignature({ secret, rawBody, headers: req.headers }));",
       "  } catch (err) {",
       '    const code = err instanceof WebhookVerificationError ? err.code : "WEBHOOK_SIGNATURE_INVALID";',
       '    res.writeHead(401, { "content-type": "application/json" });',
       "    res.end(JSON.stringify({ error: code }));",
+      "    return;",
       "  }",
+      "  if (seenDeliveryIds.has(deliveryId)) {",
+      '    res.writeHead(200, { "content-type": "application/json" });',
+      '    res.end(JSON.stringify({ status: "duplicate", delivery_id: deliveryId }));',
+      "    return;",
+      "  }",
+      "  let event: { event_type?: string };",
+      "  try {",
+      '    event = JSON.parse(rawBody.toString("utf8"));',
+      "  } catch {",
+      '    res.writeHead(400, { "content-type": "application/json" });',
+      '    res.end(JSON.stringify({ error: "invalid_json" }));',
+      "    return;",
+      "  }",
+      "  // Route event.event_type: legal.document.amended | legal.document.repealed | business.risk.detected | business.status.changed",
+      "  seenDeliveryIds.add(deliveryId);",
+      '  res.writeHead(200, { "content-type": "application/json" });',
+      '  res.end(JSON.stringify({ status: "processed", delivery_id: deliveryId, event_type: event.event_type }));',
       '}).listen(8787, "127.0.0.1");',
     ].join("\n");
 
@@ -7600,8 +7620,8 @@
       '\tverified, err := doslaw.VerifyWebhookSignature(os.Getenv("DOS_LEGAL_WEBHOOK_SECRET"), rawBody, r.Header)',
       "\tif err != nil {",
       "\t\tvar verErr *doslaw.WebhookVerificationError",
-      '\t\tcode := "WEBHOOK_SIGNATURE_INVALID"',
-      "\t\tif errors.As(err, &verErr) { code = verErr.Code }",
+      "\t\tcode := string(doslaw.ErrCodeWebhookSignatureInvalid)",
+      "\t\tif errors.As(err, &verErr) { code = string(verErr.Code) }",
       '\t\tw.WriteHeader(http.StatusUnauthorized)',
       '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": code})',
       "\t\treturn",
@@ -7751,18 +7771,6 @@
       return;
     }
 
-    if (!bodyEl.value) {
-      applyWebhookSimulatorPreset(state.whsimPreset, false);
-    }
-    if (!tsEl.value) {
-      tsEl.value = String(Math.floor(Date.now() / 1000));
-    }
-    if (!deliveryEl.value) {
-      const activePreset =
-        WEBHOOK_SIMULATOR_PRESETS[state.whsimPreset] || WEBHOOK_SIMULATOR_PRESETS["law.amended"];
-      deliveryEl.value = activePreset.payload.delivery_id;
-    }
-
     for (const btn of document.querySelectorAll(".whsim-preset-btn")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.whsimPreset === state.whsimPreset));
     }
@@ -7815,6 +7823,9 @@
         )
       );
       snippetsOutEl.append(el("p", { className: "playbook-risk-text" }, t("whsimSnippetBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("whsimSubtleUnavailableTitle");
+      }
       return;
     }
 
@@ -7842,6 +7853,9 @@
           el("span", { className: "status-banner-detail" }, t("whsimSnippetBlocked"))
         )
       );
+      if (announcerEl) {
+        announcerEl.textContent = `${t("whsimBlockedTitle")}: ${detail}`;
+      }
       return;
     }
 
@@ -7942,12 +7956,22 @@
           sim.signatureMatches ? t("whsimStep3Pass") : t("whsimStep3Fail")
         ),
         makeStepCard(
-          sim.isDuplicate ? "warn" : "pass",
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? "fail"
+            : sim.isDuplicate
+              ? "warn"
+              : "pass",
           t("whsimStep4Title"),
-          sim.isDuplicate ? "200 DEDUP" : "FRESH",
-          sim.isDuplicate
-            ? t("whsimStep4Duplicate", sim.deliveryId)
-            : t("whsimStep4Fresh", sim.deliveryId)
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? "SKIPPED"
+            : sim.isDuplicate
+              ? "200 DEDUP"
+              : "FRESH",
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? t("whsimStep4Skipped")
+            : sim.isDuplicate
+              ? t("whsimStep4Duplicate", sim.deliveryId)
+              : t("whsimStep4Fresh", sim.deliveryId)
         )
       )
     );
