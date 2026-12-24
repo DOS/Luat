@@ -691,6 +691,12 @@ export class DosLawClient {
         }
         const eff = data.effectiveness_status;
         const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
+        const activeEdges = edges.filter(
+          (e) => !e?.effective_from || String(e.effective_from) <= validDate
+        );
+        const futureEdges = edges.filter(
+          (e) => e?.effective_from && String(e.effective_from) > validDate
+        );
         const apiWarnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
         const supersededMatch = matchSupersededDecreeByUri(uri);
         const isExpired = eff === "expired";
@@ -699,7 +705,9 @@ export class DosLawClient {
         const isReplaced = Boolean(
           isExpired &&
             (supersededMatch ||
-              edges.some((e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"))
+              activeEdges.some(
+                (e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"
+              ))
         );
 
         const warnings = [...apiWarnings];
@@ -710,11 +718,19 @@ export class DosLawClient {
         }
         if (isReplaced && supersededMatch && validDate >= supersededMatch.supersededEffectiveDate) {
           warnings.unshift(supersededMatch.messageEn);
-        } else if (edges.length > 0) {
+        } else if (activeEdges.length > 0) {
           warnings.push(
-            `Modifying edges: ${edges
+            `Modifying edges: ${activeEdges
               .slice(0, 5)
               .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from || "N/A"})`)
+              .join("; ")}`
+          );
+        }
+        if (futureEdges.length > 0) {
+          warnings.push(
+            `Upcoming modifying edges (after ${validDate}): ${futureEdges
+              .slice(0, 5)
+              .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from})`)
               .join("; ")}`
           );
         }
@@ -733,7 +749,7 @@ export class DosLawClient {
           effectivenessStatusVi: EFFECTIVENESS_LABELS_VI[eff] || eff,
           validRange: formatValidRange(data.valid_range),
           isConsolidatedVbhn: isVbhn,
-          hasDriftAlert: eff !== "effective" || edges.length > 0,
+          hasDriftAlert: eff !== "effective" || activeEdges.length > 0,
           superseded: isReplaced,
           replacementDocNumber:
             isReplaced && supersededMatch ? supersededMatch.replacementDocNumber : undefined,

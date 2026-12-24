@@ -132,8 +132,13 @@ const HTML_VOID_OR_BLOCK_TAG_RE = /^<(?:br|hr|p|div|span|td|th|tr|li|ul|ol|a|img
 const PRINTF_PLACEHOLDER_RE = /%(?:\([A-Za-z0-9_]+\))?[-+#0 ]*\d*(?:\.\d+)?[sdfvqxX]/;
 const STRING_CONCAT_TAIL_RE = /^["'`]\s*(?:\+|\.(?!\d))/;
 
+function hasPrintfPlaceholder(rawText) {
+  // Strip valid RFC 3986 percent-encoding (`%20`, `%2F`, `%3D`, ...) before checking printf placeholders.
+  return PRINTF_PLACEHOLDER_RE.test(rawText.replace(/%[0-9A-Fa-f]{2}/g, ""));
+}
+
 function isInterpolatedUrlTemplate(rawUrl, text, end) {
-  if (rawUrl.endsWith("$") || rawUrl.includes("$") || PRINTF_PLACEHOLDER_RE.test(rawUrl)) {
+  if (rawUrl.endsWith("$") || rawUrl.includes("$") || hasPrintfPlaceholder(rawUrl)) {
     return true;
   }
   const nextChar = text[end];
@@ -696,7 +701,7 @@ export function findProcedureCitations(text, { allowStandalone = true } = {}) {
   const labeledProcRe =
     /(?:^|[^\p{L}\p{N}_*`"'])[*_`"']{0,4}((?:procedure_code|procedure-code|procedureCode|ma_thu_tuc)|(?:mã[^\S\r\n]+(?:số[^\S\r\n]+)?(?:TTHC|thủ[^\S\r\n]+tục(?:[^\S\r\n]+hành[^\S\r\n]+chính)?)|procedure[^\S\r\n]+code)|TTHC)[*_`"']{0,4}((?:(?:[^\S\r\n]*:[^\S\r\n]*(?:&(?:'[A-Za-z_]\w*[^\S\r\n]+)?)?[A-Za-z_][\w.<>?\[\]|]*|[^\S\r\n]+[A-Za-z_][\w.<>?\[\]]*)[^\S\r\n]*(?==))?[^\S\r\n]*(?::=|=>|={1,3}|[:#])[*_`"']{0,4}[^\S\r\n]*[*_`"']{0,4}|[^\S\r\n]+[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/giu;
   const procContinuationRe =
-    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+(?:và|and)[^\S\r\n]+)[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
+    /^(?:[*_`"']{0,4}(?:[^\S\r\n]*[,;][^\S\r\n]*|[^\S\r\n]+\/[^\S\r\n]+|[^\S\r\n]+(?:và|hoặc|and|or)[^\S\r\n]+)[*_`"']{0,4})([0-9][^\s"'`<>()[\]{},;!*|~\\?&“”‘’«»…–—]*)/iu;
 
   while ((match = labeledProcRe.exec(text)) !== null) {
     const labelText = (match[1] ?? "").trim().toLowerCase();
@@ -857,8 +862,13 @@ function recordHsToken(found, rawCandidate, pos) {
   if (/^[0-9.]+(?:[/-][0-9.]+)+$/.test(rawCandidate)) {
     const parts = rawCandidate.split(/[/-]/);
     if (isSplitableHsList(parts)) {
+      let colOffset = 0;
       for (const part of parts) {
-        recordHsCandidate(found, part, pos);
+        recordHsCandidate(found, part, {
+          line: pos.line,
+          column: (pos.column ?? 1) + colOffset,
+        });
+        colOffset += part.length + 1;
       }
       return;
     }

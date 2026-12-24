@@ -501,7 +501,18 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       ["1.001193", "84713020"]
     );
 
-    // Compact slash-separated TTHC list splits into individual procedure citations
+    // Percent-encoded portal query strings (`%20doanh`) are NOT printf templates and remain audited
+    const encodedUrls = [
+      "https://luat.app/law/vn/nd/2021/01-nd-cp?q=thanh%20doanh",
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043&ten=thanh%20doanh",
+    ].join("\n");
+    const encodedParsed = parseFileCitations(encodedUrls, { filePath: "links.md" });
+    assert.deepEqual(
+      encodedParsed.citations.map((c) => c.key).sort(),
+      ["tthc:2.002043", "uri:vn/nd/2021/01-nd-cp"]
+    );
+
+    // Compact slash-separated TTHC list & spaced slash / or / hoặc continuations in source files
     const slashProcParsed = parseFileCitations("Mã TTHC: 1.001193/2.002043", {
       filePath: "checklist.md",
     });
@@ -509,6 +520,21 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
       slashProcParsed.citations.map((c) => c.procedureCode).sort(),
       ["1.001193", "2.002043"]
     );
+    const tsProcCont = parseFileCitations("// Mã TTHC: 1.001193 / 2.002043 or 1.004602", {
+      filePath: "service.ts",
+    });
+    assert.deepEqual(
+      tsProcCont.citations.map((c) => c.procedureCode).sort(),
+      ["1.001193", "1.004602", "2.002043"]
+    );
+
+    // Compact HS list advances each part's 1-based column accurately
+    const hsListLine = "Mã HS: 8471.30.20/8517.13.00";
+    const hsListParsed = parseFileCitations(hsListLine, { filePath: "tariff.md" });
+    const hsFirst = hsListParsed.citations.find((c) => c.hsCode === "84713020");
+    const hsSecond = hsListParsed.citations.find((c) => c.hsCode === "85171300");
+    assert.equal(hsFirst?.column, hsListLine.indexOf("8471.30.20") + 1);
+    assert.equal(hsSecond?.column, hsListLine.indexOf("8517.13.00") + 1);
 
     // 10. Schemeless luat.app links are audited, while unrelated `*luat.app` domains are ignored
     const schemelessParsed = parseFileCitations(
@@ -574,7 +600,13 @@ describe("JetBrains MCP Kit — Live Loopback HTTP & Redirect/Redaction Guards",
               JSON.stringify({
                 effectiveness_status: "effective",
                 valid_range: ["2025-07-01", null],
-                modifying_edges: [],
+                modifying_edges: [
+                  {
+                    relation_type: "amends",
+                    source_node_uri: "vn/nd/2027/01-nd-cp",
+                    effective_from: "2027-01-01",
+                  },
+                ],
               })
             );
             return;
@@ -659,6 +691,16 @@ describe("JetBrains MCP Kit — Live Loopback HTTP & Redirect/Redaction Guards",
         const byKey = new Map(report.citations.map((c) => [c.key, c]));
         assert.equal(byKey.get("uri:vn/nd/2021/01-nd-cp").status, "SUPERSEDED");
         assert.equal(byKey.get("uri:vn/nd/2025/168-nd-cp").status, "VALID");
+        assert.equal(
+          byKey.get("uri:vn/nd/2025/168-nd-cp").hasDriftAlert,
+          false,
+          "Future-dated modifying_edges after as_of_date must not raise hasDriftAlert"
+        );
+        assert.ok(
+          byKey
+            .get("uri:vn/nd/2025/168-nd-cp")
+            .warnings.some((w) => /Upcoming modifying edges/.test(w))
+        );
         assert.equal(byKey.get("tthc:1.001193").status, "VALID");
         assert.equal(byKey.get("tthc:1.004602").status, "INVALID_DVCQG_URL");
         assert.equal(byKey.get("tthc:1.004602").invalid, true);
