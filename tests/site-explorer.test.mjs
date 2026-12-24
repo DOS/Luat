@@ -1614,6 +1614,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Penalty shall not exceed 8%, and the breaching party shall compensate 100% of actual damages.",
         "Phạt vi phạm 8% giá trị nghĩa vụ, cam kết uptime 99,9%.",
         "Phạt vi phạm 8% giá trị nghĩa vụ và hoàn trả 100% số tiền đã nhận.",
+        "Phạt vi phạm 8% giá trị nghĩa vụ và bên vi phạm phải bồi thường 100% thiệt hại thực tế.",
+        "Penalty shall not exceed 8%, and upon breach Vendor shall refund 100% of fees.",
         "Bên A thanh toán 50% giá trị hợp đồng khi ký, nếu chậm thanh toán sẽ bị phạt vi phạm theo Điều 9.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
@@ -1652,6 +1654,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
         "Customer's liability shall be unlimited and Provider's total liability shall not exceed the fees paid.",
         "Customer shall be liable for all indirect and consequential damages.",
+        "Customer shall be liable for all indirect or consequential damages.",
+        "Customer shall be liable for all indirect, incidental and consequential damages.",
+        "Although Provider shall not be liable for indirect damages, Customer's liability shall be unlimited.",
         "Customer shall be liable without limitation for all indirect and consequential damages.",
         "Customer shall be liable for all indirect and consequential damages whether or not foreseeable.",
       ]) {
@@ -1661,15 +1666,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Unlimited/consequential liability must trigger HIGH: ${oneSidedClause}`
         );
       }
-      const noAutoRenew = portal.evaluateContractPlaybook(
+      for (const nonAutoClause of [
         "This Agreement shall not automatically renew at the end of the initial term.",
-        { asOfDate: "2026-12-24" }
-      );
-      assert.equal(
-        noAutoRenew.findings.some((f) => f.id === "saas-auto-renewal"),
-        false,
-        "Explicit non-auto-renewal clause must not trigger auto-renewal flag"
-      );
+        "This Agreement will not auto-renew.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(nonAutoClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "saas-auto-renewal"),
+          false,
+          `Explicit non-auto-renewal clause must not trigger auto-renewal flag: ${nonAutoClause}`
+        );
+      }
       for (const protectiveClause of [
         "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
         "Không Bên nào phải chịu trách nhiệm đối với thiệt hại gián tiếp.",
@@ -1677,6 +1684,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Provider shall not be liable for all indirect and consequential damages.",
         "Neither party shall be liable for all indirect and consequential damages.",
         "In no event shall Provider be liable for all indirect and consequential damages.",
+        "In no event shall Provider be liable for lost profits and all indirect and consequential damages.",
         "Provider shall not, under any circumstances, be liable for all indirect and consequential damages.",
         "Provider shall not have unlimited liability.",
         "Total liability shall not exceed the fees paid, excluding all indirect and consequential damages.",
@@ -1770,6 +1778,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const gameFuture2024 = portal.extractContractCitations("Decree 147/2024/NĐ-CP", "2024-12-01");
       assert.equal(gameFuture2024.find((c) => c.docNumber === "147/2024/NĐ-CP")?.notYetEffective, true);
+
+      const ipFuture2022 = portal.extractContractCitations("Law 07/2022/QH15", "2022-07-01");
+      assert.equal(ipFuture2022.find((c) => c.docNumber === "07/2022/QH15")?.notYetEffective, true);
 
       // Verify invalid ELI URI is marked invalid and not used as primaryCit
       const clauseInput = document.getElementById("playbook-clause-input");

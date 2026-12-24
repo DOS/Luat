@@ -3581,13 +3581,13 @@
 
   const KNOWN_STATUTE_URIS = Object.freeze({
     "91/2015/QH13": { uri: "vn/bl/2015/91-2015-qh13", vi: "Bộ luật Dân sự 2015", en: "Civil Code 2015" },
-    "45/2019/QH14": { uri: "vn/bl/2019/45-2019-qh14", vi: "Bộ luật Lao động 2019", en: "Labor Code 2019" },
+    "45/2019/QH14": { uri: "vn/bl/2019/45-2019-qh14", effectiveFrom: "2021-01-01", vi: "Bộ luật Lao động 2019", en: "Labor Code 2019" },
     "92/2015/QH13": { uri: "vn/bl/2015/92-2015-qh13", vi: "Bộ luật Tố tụng dân sự 2015", en: "Civil Procedure Code 2015" },
     "100/2015/QH13": { uri: "vn/bl/2015/100-2015-qh13", vi: "Bộ luật Hình sự 2015", en: "Criminal Code 2015" },
     "95/2015/QH13": { uri: "vn/bl/2015/95-2015-qh13", vi: "Bộ luật Hàng hải Việt Nam 2015", en: "Maritime Code 2015" },
     "36/2005/QH11": { uri: "vn/luat/2005/36-2005-qh11", vi: "Luật Thương mại 2005", en: "Commercial Law 2005" },
     "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
-    "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
+    "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", effectiveFrom: "2023-01-01", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
     "54/2010/QH12": { uri: "vn/luat/2010/54-2010-qh12", vi: "Luật Trọng tài thương mại 2010", en: "Law on Commercial Arbitration 2010" },
     "91/2025/QH15": { uri: "vn/luat/2025/91-2025-qh15", effectiveFrom: "2026-01-01", vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026)", en: "Personal Data Protection Law 2025 (effective 2026-01-01)" },
     "356/2025/NĐ-CP": { uri: "vn/nd/2025/356-nd-cp", effectiveFrom: "2026-01-01", vi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật BVDLCN (hiệu lực 01/01/2026)", en: "Decree 356/2025/ND-CP guiding PDPA (effective 2026-01-01)" },
@@ -3709,7 +3709,7 @@
       },
       match: {
         any_phrases: ["automatically renew", "automatically renews", "auto-renew", "auto-renewal", "tự động gia hạn", "gia hạn tự động"],
-        unless_any_phrases: ["shall not auto-renew", "not automatically renew", "not be automatically renewed", "không tự động gia hạn", "opt-out", "opt out", "non-renewal", "từ chối gia hạn"],
+        unless_any_phrases: ["not auto-renew", "not automatically renew", "not be automatically renewed", "không tự động gia hạn", "opt-out", "opt out", "non-renewal", "từ chối gia hạn"],
       },
       risk_summary: {
         vi: "Điều khoản tự động gia hạn không có thời hạn thông báo từ chối gia hạn rõ ràng (tối thiểu 30–60 ngày), gây rủi ro khóa chặt nhà cung cấp.",
@@ -4081,9 +4081,8 @@
   }
 
   const NON_PENALTY_RATE_RE = /(?:^|[^\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|compensate|compensation|indemnify|actual\s+damages|refund|reimburse|lãi|thuế|gtgt|chiết\s+khấu|hoa\s+hồng|đặt\s+cọc|tạm\s+ứng|thanh\s+toán\s+trước|thanh\s+toán\s+đợt|thanh\s+toán\s+phần\s+còn\s+lại|bồi\s+thường|thiệt\s+hại|hoàn\s+trả|hoàn\s+lại)(?![\p{L}\p{N}])|(?:uptime|sla|availability)\s*(?:of|là|đạt)?\s*\d/iu;
-  const BREACH_CONTEXT_RE = /(?:^|[^\p{L}\p{N}])(?:breach|failure|default|vi\s+phạm)(?![\p{L}\p{N}])/iu;
   const BACKWARD_PENALTY_CONTINUATION_RE = /^\s*(?:as\s+a\s+penalty|as\s+penalties|as\s+liquidated\s+damages|như\s+một\s+khoản\s+phạt|làm\s+tiền\s+phạt)/iu;
-  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never|neither|no\s+event|no\s+circumstances?)[^;.!?]{0,60}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
+  const LIABILITY_NEGATED_RE = /(?:(?:^|[^\p{L}\p{N}])(?:not|never|neither|no\s+event|no\s+circumstances?)[^;.!?]{0,80}(?:be\s+liable|have\s+(?:unlimited|uncapped)\s+liability)|(?:^|[^\p{L}\p{N}])no\s+liability\s+for|(?:^|[^\p{L}\p{N}])exclud(?:e|es|ing)\s+(?:all\s+|any\s+)?indirect|(?:^|[^\p{L}\p{N}])không(?:\s+bên\s+nào)?\s+(?:phải\s+)?chịu\s+trách\s+nhiệm|(?:^|[^\p{L}\p{N}])loại\s+trừ\s+(?:toàn\s+bộ\s+)?thiệt\s+hại\s+gián\s+tiếp)/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
@@ -4113,8 +4112,7 @@
       for (const sub of subClauses) {
         const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
         const subPctMatches = [...sub.matchAll(pctRe)];
-        const subIsBreach = BREACH_CONTEXT_RE.test(sub);
-        const subHasNonPenaltyRate = !subHasContext && !subIsBreach && subPctMatches.length > 0 && NON_PENALTY_RATE_RE.test(sub);
+        const subHasNonPenaltyRate = !subHasContext && subPctMatches.length > 0 && NON_PENALTY_RATE_RE.test(sub);
         if (subHasNonPenaltyRate) {
           carryContext = false;
         }
@@ -4135,7 +4133,7 @@
             carryContext = true;
           }
         }
-        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || (!subIsBreach && NON_PENALTY_RATE_RE.test(sub)) };
+        prevSub = { matches: subPctMatches, nonPenalty: subHasNonPenaltyRate || NON_PENALTY_RATE_RE.test(sub) };
       }
     }
     return out;
@@ -4149,9 +4147,9 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
-    const protectedLower = lower.replace(/indirect\s+and\s+consequential/g, "indirect/consequential");
+    const protectedLower = lower.replace(/indirect(?:,\s*[a-z]+)*\s+(?:and\/or|and|or)\s+consequential/g, "indirect/consequential");
     const scopedClauses = protectedLower.split(
-      /(?:[;!?]+|\.(?!\d)|(?:^|[^\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}]))/u
+      /(?:[;!?]+|\.(?!\d)|(?:^|[^\p{L}\p{N}])(?:while|whereas|but|còn|nhưng)(?![\p{L}\p{N}])|,(?=\s*[^;.!?]{0,40}(?:liability|trách\s+nhiệm))|(?:^|[^\p{L}\p{N}])(?:and|và)(?=\s+[^;.!?]{0,40}(?:liability|trách\s+nhiệm)))/u
     );
     const findings = [];
 
