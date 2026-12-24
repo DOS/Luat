@@ -1620,6 +1620,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       for (const splitOverCapClause of [
         "The penalty for late delivery and non-performance is 15% of the contract value.",
         "Breaching party shall pay a penalty, equal to 15% of the contract value.",
+        "Penalty of 0.05% per day, up to a maximum of 12% of the contract value.",
+        "Phạt vi phạm 0,05%/ngày, tối đa 12% giá trị hợp đồng.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1628,14 +1630,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         );
       }
 
-      // Verify one-sided unlimited liability is NOT masked by other party's cap, and protective indirect-damage exclusion is NOT flagged
-      const oneSidedCap = portal.evaluateContractPlaybook(
+      // Verify one-sided unlimited liability (two-sentence & single-sentence) is NOT masked by other party's cap,
+      // protective indirect-damage exclusion is NOT flagged, and explicit non-auto-renewal is NOT flagged
+      for (const oneSidedClause of [
         "Customer's liability shall be unlimited. Provider's aggregate liability shall not exceed the fees paid.",
+        "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
+        assert.ok(
+          res.findings.some((f) => f.id === "saas-unlimited-liability"),
+          `One-sided unlimited liability must not be hidden by another party's cap: ${oneSidedClause}`
+        );
+      }
+      const noAutoRenew = portal.evaluateContractPlaybook(
+        "This Agreement shall not automatically renew at the end of the initial term.",
         { asOfDate: "2026-12-24" }
       );
-      assert.ok(
-        oneSidedCap.findings.some((f) => f.id === "saas-unlimited-liability"),
-        "One-sided unlimited liability must not be hidden by another sentence's liability cap"
+      assert.equal(
+        noAutoRenew.findings.some((f) => f.id === "saas-auto-renewal"),
+        false,
+        "Explicit non-auto-renewal clause must not trigger auto-renewal flag"
       );
       const protectiveExclusion = portal.evaluateContractPlaybook(
         "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
@@ -1679,9 +1693,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decomposed NFD Vietnamese clause must normalize to NFC and trigger matching rule"
       );
 
-      // Verify canonical URI normalization for decrees (no year in slug), Labor Code (bl), unlisted Bộ luật, Nghị quyết (nq), and QĐ-TTg casing
+      // Verify canonical URI normalization for decrees, codes, nearest instrument keyword (Law after resolution/Code), Nghị quyết & QĐ-TTg
       const normCits = portal.extractContractCitations(
-        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, and Decision 19/2020/QĐ-TTg.",
+        "Applies Decree 123/2020/NĐ-CP, Labor Code 45/2019/QH14, Bộ luật Lao động số 10/2012/QH13, Nghị quyết 43/2022/QH15, Decision 19/2020/QĐ-TTg, dispute resolution under Investment Law 61/2020/QH14, and Civil Code and Enterprise Law 59/2020/QH14.",
         "2026-12-24"
       );
       assert.equal(normCits.find((c) => c.docNumber === "123/2020/NĐ-CP")?.canonicalUri, "vn/nd/2020/123-nd-cp");
@@ -1689,6 +1703,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(normCits.find((c) => c.docNumber === "10/2012/QH13")?.canonicalUri, "vn/bl/2012/10-2012-qh13");
       assert.equal(normCits.find((c) => c.docNumber === "43/2022/QH15")?.canonicalUri, "vn/nq/2022/43-2022-qh15");
       assert.equal(normCits.find((c) => c.docNumber === "19/2020/QĐ-TTg")?.canonicalUri, "vn/qd/2020/19-2020-qd-ttg");
+      assert.equal(normCits.find((c) => c.docNumber === "61/2020/QH14")?.canonicalUri, "vn/luat/2020/61-2020-qh14");
+      assert.equal(normCits.find((c) => c.docNumber === "59/2020/QH14")?.canonicalUri, "vn/luat/2020/59-2020-qh14");
 
       // Verify ELI/AKN citation extraction & superseded detection for both doc numbers and ELI URIs (doc & article)
       const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");

@@ -3707,7 +3707,7 @@
       },
       match: {
         any_phrases: ["automatically renew", "automatically renews", "auto-renew", "auto-renewal", "tự động gia hạn", "gia hạn tự động"],
-        unless_any_phrases: ["shall not auto-renew", "không tự động gia hạn", "opt-out", "opt out", "non-renewal", "từ chối gia hạn"],
+        unless_any_phrases: ["shall not auto-renew", "not automatically renew", "not be automatically renewed", "không tự động gia hạn", "opt-out", "opt out", "non-renewal", "từ chối gia hạn"],
       },
       risk_summary: {
         vi: "Điều khoản tự động gia hạn không có thời hạn thông báo từ chối gia hạn rõ ràng (tối thiểu 30–60 ngày), gây rủi ro khóa chặt nhà cung cấp.",
@@ -4018,12 +4018,17 @@
     const seen = new Set();
 
     const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
+    const instrumentKwRe = /(bộ\s+luật|nghị\s+quyết|(?<![\p{L}\p{N}])(?:luật|law|code|resolution)(?![\p{L}\p{N}]))/giu;
     for (const match of raw.matchAll(docNumRe)) {
       const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
+      let lastKw = null;
+      for (const kwMatch of prefixWindow.matchAll(instrumentKwRe)) {
+        lastKw = kwMatch[1].replace(/\s+/g, " ");
+      }
       let hintDocType = null;
-      if (/(?:nghị\s+quyết|resolution)(?:\s+[\p{L}\p{N}-]+){0,5}\s*(?:số\s*|no\.?\s*)?$/iu.test(prefixWindow)) {
+      if (lastKw === "nghị quyết" || lastKw === "resolution") {
         hintDocType = "nq";
-      } else if (/(?:bộ\s+luật|(?<![\p{L}\p{N}])code)(?:\s+[\p{L}\p{N}-]+){0,5}\s*(?:số\s*|no\.?\s*)?$/iu.test(prefixWindow)) {
+      } else if (lastKw === "bộ luật" || lastKw === "code") {
         hintDocType = "bl";
       }
       const mapped = normalizeDocNumberToCanonicalUri(match[1], hintDocType);
@@ -4103,10 +4108,8 @@
             out.hasAtOrBelow = true;
           }
         }
-        if (subHasContext && !foundPctInSub) {
+        if (subHasContext) {
           carryContext = true;
-        } else if (foundPctInSub) {
-          carryContext = false;
         }
       }
     }
@@ -4121,14 +4124,14 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
-    const sentences = lower.split(/[;!?]+|\.(?!\d)/);
+    const scopedClauses = lower.split(/[;!?]+|\.(?!\d)|(?<![\p{L}\p{N}])(?:while|whereas|but|còn|nhưng)(?![\p{L}\p{N}])/u);
     const findings = [];
 
     for (const rule of CONTRACT_PLAYBOOK_RULES) {
       if (category && category !== "all" && rule.category !== category) continue;
       const m = rule.match || {};
       if (rule.sentence_scoped) {
-        const triggeredInAnySentence = sentences.some((sent) => {
+        const triggeredInAnySentence = scopedClauses.some((sent) => {
           const sentHit = Array.isArray(m.any_phrases) && m.any_phrases.some((p) => sent.includes(p.toLowerCase()));
           if (!sentHit) return false;
           const sentSuppressed =
@@ -4371,7 +4374,7 @@
     const snippetLines = [];
     if (primaryCit.hasDocNumber) {
       const verifyPayload = {
-        claim_text: inputEl.value.trim().slice(0, 280),
+        claim_text: inputEl.value.trim().slice(0, 4000),
         cited_doc_number: primaryCit.docNumber,
         as_of_date: activeAsOf,
       };
