@@ -31,6 +31,8 @@ import {
 
 const FALLBACK_DRY_RUN_DB_ID = "00000000-0000-0000-0000-000000000000";
 
+const ALLOWED_WATCHLIST_KEYS = new Set(["as_of_date", "laws", "procedures", "hs_codes"]);
+
 /**
  * Validates and normalizes a watchlist configuration object.
  */
@@ -39,13 +41,25 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
     throw new Error("Watchlist must be a JSON object");
   }
 
+  for (const key of Object.keys(watchlist)) {
+    if (!ALLOWED_WATCHLIST_KEYS.has(key)) {
+      throw new Error(`Unknown watchlist key "${key}" (allowed: as_of_date, laws, procedures, hs_codes)`);
+    }
+  }
+
+  for (const section of ["laws", "procedures", "hs_codes"]) {
+    if (watchlist[section] !== undefined && !Array.isArray(watchlist[section])) {
+      throw new Error(`watchlist.${section} must be an array when present`);
+    }
+  }
+
   const todayIso = new Date().toISOString().slice(0, 10);
   const asOfDate = validateIsoDate(
     overrideAsOfDate || watchlist.as_of_date || todayIso,
     "as_of_date"
   );
 
-  const laws = (Array.isArray(watchlist.laws) ? watchlist.laws : []).map((entry, idx) => {
+  const laws = (watchlist.laws || []).map((entry, idx) => {
     if (!entry || typeof entry !== "object") {
       throw new Error(`watchlist.laws[${idx}] must be an object`);
     }
@@ -57,7 +71,7 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
     };
   });
 
-  const procedures = (Array.isArray(watchlist.procedures) ? watchlist.procedures : []).map(
+  const procedures = (watchlist.procedures || []).map(
     (entry, idx) => {
       if (!entry || typeof entry !== "object") {
         throw new Error(`watchlist.procedures[${idx}] must be an object`);
@@ -71,7 +85,7 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
     }
   );
 
-  const hsCodes = (Array.isArray(watchlist.hs_codes) ? watchlist.hs_codes : []).map(
+  const hsCodes = (watchlist.hs_codes || []).map(
     (entry, idx) => {
       if (!entry || typeof entry !== "object") {
         throw new Error(`watchlist.hs_codes[${idx}] must be an object`);
@@ -90,6 +104,10 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
       };
     }
   );
+
+  if (laws.length + procedures.length + hsCodes.length === 0) {
+    throw new Error("Watchlist must contain at least one item in laws, procedures, or hs_codes");
+  }
 
   return { asOfDate, laws, procedures, hsCodes };
 }

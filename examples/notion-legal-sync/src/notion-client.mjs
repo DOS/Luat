@@ -149,34 +149,22 @@ export function buildNotionPageProperties(record, syncHash = computeSyncHash(rec
 }
 
 /**
- * Builds Notion page body blocks (callout with drift alert + bilingual EN/VI disclaimer).
+ * Builds static Notion page body blocks (bilingual EN/VI disclaimer callout).
+ * Mutable drift status lives exclusively in database properties (`Drift Alert`,
+ * `Compliance Status`, `Drift Summary`) so PATCH updates never leave stale body callouts.
  */
-export function buildNotionPageChildren(record) {
-  const blocks = [];
-
-  if (record.hasDriftAlert && record.driftSummary) {
-    blocks.push({
+export function buildNotionPageChildren() {
+  return [
+    {
       object: "block",
       type: "callout",
       callout: {
-        icon: { type: "emoji", emoji: "⚠️" },
-        color: "red_background",
-        rich_text: toNotionRichText(`Legal-Basis / Compliance Drift Alert:\n${record.driftSummary}`),
+        icon: { type: "emoji", emoji: "ℹ️" },
+        color: "gray_background",
+        rich_text: toNotionRichText(`EN: ${BILINGUAL_DISCLAIMER.en}\n\nVI: ${BILINGUAL_DISCLAIMER.vi}`),
       },
-    });
-  }
-
-  blocks.push({
-    object: "block",
-    type: "callout",
-    callout: {
-      icon: { type: "emoji", emoji: "ℹ️" },
-      color: "gray_background",
-      rich_text: toNotionRichText(`EN: ${BILINGUAL_DISCLAIMER.en}\n\nVI: ${BILINGUAL_DISCLAIMER.vi}`),
     },
-  });
-
-  return blocks;
+  ];
 }
 
 /**

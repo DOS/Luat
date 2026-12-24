@@ -228,7 +228,8 @@ describe("Notion idempotent upsert payload builder", () => {
 
     const payload = buildNotionUpsertPayload(TEST_DB_ID, record);
     assert.equal(payload.createPayload.parent.database_id, TEST_DB_ID);
-    assert.equal(payload.createPayload.children.length, 2); // drift callout + disclaimer callout
+    // Static bilingual disclaimer callout only — mutable drift lives in properties so PATCH never leaves stale body callouts
+    assert.equal(payload.createPayload.children.length, 1);
   });
 });
 
@@ -312,7 +313,7 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
             description_vi: "Cà phê đã rang, chưa khử chất cafein",
             description_en: "Roasted coffee, not decaffeinated",
             source_doc_uri: "vn/nd/2023/26-nd-cp",
-            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=26",
             valid_range: ["2026-01-01", "2026-12-31"],
             mfn_rate_pct: 15,
             mfn_rate_text: "15%",
@@ -321,8 +322,24 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
             best_fta_rate_text: "0%",
             best_fta_co_form: "EUR.1",
             rates: [
-              { regime: "EVFTA", rate_pct: 0, rate_text: "0%", co_form: "EUR.1" },
-              { regime: "MFN", rate_pct: 15, rate_text: "15%", co_form: null },
+              {
+                regime: "EVFTA",
+                rate_pct: 0,
+                rate_text: "0%",
+                co_form: "EUR.1",
+                source_doc_uri: "vn/nd/2022/116-nd-cp",
+                source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=116",
+                valid_range: ["2026-01-01", "2027-12-31"],
+              },
+              {
+                regime: "MFN",
+                rate_pct: 15,
+                rate_text: "15%",
+                co_form: null,
+                source_doc_uri: "vn/nd/2023/26-nd-cp",
+                source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=26",
+                valid_range: ["2026-01-01", "2026-12-31"],
+              },
             ],
           })
         );
@@ -398,6 +415,21 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
       assert.equal(run1.counts.driftAlerts, 1); // TTHC drift alert
       assert.equal(run1.counts.errors, 0);
 
+      // Verify HS EVFTA row uses per-regime EVFTA decree (116-nd-cp), URL, and valid_range (not top-level MFN 26-nd-cp)
+      const storedHs = notionPages.get("hs:09012110:EVFTA");
+      assert.ok(storedHs, "Expected HS EVFTA page to be created");
+      assert.ok(
+        storedHs.properties["Tariff Summary"].rich_text[0].text.content.includes("vn/nd/2022/116-nd-cp")
+      );
+      assert.equal(
+        storedHs.properties["Valid Range"].rich_text[0].text.content,
+        "2026-01-01 -> 2027-12-31"
+      );
+      assert.equal(
+        storedHs.properties["Source URL"].url,
+        "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=116"
+      );
+
       // Pass 2: identical state -> 0 PATCH writes, all 3 unchanged
       const run2 = await syncWatchlistToNotion({
         watchlist,
@@ -431,6 +463,32 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
       assert.equal(notionOps.length, 4);
       assert.equal(notionOps[3].op, "update");
       assert.equal(notionOps[3].key, "law:vn/nd/2020/123-nd-cp/art-10");
+      assert.equal(
+        notionPages.get("law:vn/nd/2020/123-nd-cp/art-10").properties["Drift Alert"].checkbox,
+        true
+      );
+
+      // Pass 3b: law drift clears (amended -> effective) -> updates page back with Drift Alert = false
+      lawStatus = "effective";
+      const run3b = await syncWatchlistToNotion({
+        watchlist,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionToken: "ntn_loopback_test_token",
+        notionDatabaseId: TEST_DB_ID,
+        notionBaseUrl: `${notionMock.origin}/v1`,
+        allowLoopback: true,
+      });
+      assert.equal(run3b.counts.updated, 1);
+      assert.equal(run3b.counts.driftAlerts, 1);
+      assert.equal(
+        notionPages.get("law:vn/nd/2020/123-nd-cp/art-10").properties["Drift Alert"].checkbox,
+        false
+      );
+      assert.equal(
+        notionPages.get("law:vn/nd/2020/123-nd-cp/art-10").properties["Compliance Status"].select.name,
+        "Effective"
+      );
 
       // Pass 4: live dry-run makes zero Notion calls
       const runDry = await syncWatchlistToNotion({
@@ -443,7 +501,7 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
       });
       assert.equal(runDry.mode, "dry_run");
       assert.equal(runDry.counts.dryRun, 3);
-      assert.equal(notionOps.length, 4);
+      assert.equal(notionOps.length, 5);
     } finally {
       await dosMock.close();
       await notionMock.close();
@@ -477,5 +535,34 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
       parsed.counts.total,
       exampleWatchlist.laws.length + exampleWatchlist.procedures.length + exampleWatchlist.hs_codes.length
     );
+  });
+
+  it("rejects malformed/empty watchlists and missing NOTION_DATABASE_ID in live CLI mode", async () => {
+    await assert.rejects(
+      () => syncWatchlistToNotion({ watchlist: { unknown_key: [] }, offline: true }),
+      /Unknown watchlist key/i
+    );
+    await assert.rejects(
+      () => syncWatchlistToNotion({ watchlist: { laws: "not-an-array" }, offline: true }),
+      /must be an array/i
+    );
+    await assert.rejects(
+      () => syncWatchlistToNotion({ watchlist: { laws: [] }, offline: true }),
+      /at least one item/i
+    );
+
+    const cliPath = resolve(EXAMPLE_ROOT, "src/cli.mjs");
+    const watchlistPath = resolve(EXAMPLE_ROOT, "watchlist.example.json");
+    const res = spawnSync(process.execPath, [cliPath, "--watchlist", watchlistPath], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DOS_API_KEY: "dos_sk_dummy",
+        NOTION_TOKEN: "ntn_dummy",
+        NOTION_DATABASE_ID: "",
+      },
+    });
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /NOTION_DATABASE_ID/i);
   });
 });

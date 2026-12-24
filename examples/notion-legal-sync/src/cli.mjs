@@ -10,7 +10,7 @@
  * @license Apache-2.0
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -102,6 +102,11 @@ async function main() {
     const raw = readFileSync(fullPath, "utf8");
     const watchlist = JSON.parse(raw);
 
+    const envDbId = (process.env.NOTION_DATABASE_ID || "").trim();
+    if (!args.dryRun && !args.offline && !envDbId) {
+      throw new Error("NOTION_DATABASE_ID environment variable is required for live sync");
+    }
+
     const report = await syncWatchlistToNotion({
       watchlist,
       asOfDate: args.asOfDate,
@@ -110,7 +115,7 @@ async function main() {
       dosApiKey,
       dosBaseUrl: process.env.DOS_LAW_BASE_URL || DEFAULT_DOS_LAW_BASE_URL,
       notionToken,
-      notionDatabaseId: process.env.NOTION_DATABASE_ID || "00000000-0000-0000-0000-000000000000",
+      notionDatabaseId: envDbId || "00000000-0000-0000-0000-000000000000",
       notionBaseUrl: process.env.NOTION_API_BASE_URL || DEFAULT_NOTION_API_BASE_URL,
       allowLoopback: false,
     });
@@ -144,6 +149,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main();
 }

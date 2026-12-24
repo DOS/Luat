@@ -184,6 +184,23 @@ export class DosLawClient {
     const hasDriftAlert = Boolean(data.has_drift_alert) || driftAlerts.length > 0;
     const safeSourceUrl = sanitizeDvcqgUrl(data.source_url);
     const canonicalCode = String(data.procedure_code || validCode);
+    const totalBases = Number(data.legal_basis_count ?? 0);
+    const linkedBases = Number(data.linked_legal_basis_count ?? 0);
+    const hasUnverifiedBases = totalBases > 0 && linkedBases < totalBases;
+
+    let effectivenessStatus = "effective";
+    let driftSummary = `All ${linkedBases}/${totalBases} linked legal bases effective.`;
+    if (hasDriftAlert) {
+      effectivenessStatus = "drift_alert";
+      driftSummary =
+        driftAlerts
+          .slice(0, 8)
+          .map((a) => `[${a.drift_severity}] ${a.doc_number}: ${a.drift_message}`)
+          .join("\n") || "Legal-basis drift flagged by DOS Legal Core.";
+    } else if (hasUnverifiedBases) {
+      effectivenessStatus = "action_required";
+      driftSummary = `Unverified legal bases: only ${linkedBases}/${totalBases} linked legal bases could be verified on ${data.as_of_date || validDate}.`;
+    }
 
     return {
       itemType: "TTHC Procedure",
@@ -192,16 +209,11 @@ export class DosLawClient {
       title: String(data.name || canonicalCode),
       agency: String(data.promulgating_agency_name || data.executing_agencies || ""),
       asOfDate: data.as_of_date || validDate,
-      effectivenessStatus: hasDriftAlert ? "drift_alert" : "effective",
+      effectivenessStatus,
       validRange: data.decision_date ? `${data.decision_date} -> present` : "N/A",
       hasDriftAlert,
       driftAlerts,
-      driftSummary: hasDriftAlert
-        ? driftAlerts
-            .slice(0, 8)
-            .map((a) => `[${a.drift_severity}] ${a.doc_number}: ${a.drift_message}`)
-            .join("\n") || "Legal-basis drift flagged by DOS Legal Core."
-        : `All ${data.linked_legal_basis_count ?? 0}/${data.legal_basis_count ?? 0} linked legal bases effective.`,
+      driftSummary,
       tariffSummary: "",
       sourceUrl: safeSourceUrl,
       disclaimer: BILINGUAL_DISCLAIMER,
@@ -251,15 +263,44 @@ export class DosLawClient {
         : `${validRegime}: no active rate on ${validDate}`
       : null;
 
+    // Prefer per-regime statutory provenance (`source_doc_uri`, `source_url`, `valid_range`)
+    // when a specific regime rate matched; fall back to top-level HS record only when omitted.
+    const effectiveSourceDocUri =
+      matchedRegimeRate?.source_doc_uri || data.source_doc_uri || null;
+    const usedTopLevelDocFallback = Boolean(
+      matchedRegimeRate && !matchedRegimeRate.source_doc_uri && data.source_doc_uri
+    );
+    const effectiveSourceUrlRaw =
+      matchedRegimeRate?.source_url || data.source_url || null;
+    const effectiveValidRange =
+      Array.isArray(matchedRegimeRate?.valid_range) && matchedRegimeRate.valid_range.length >= 2
+        ? matchedRegimeRate.valid_range
+        : data.valid_range;
+
     const tariffParts = [`MFN: ${mfnText}`, `Best FTA: ${bestFta}`];
     if (requestedSummary) {
       tariffParts.unshift(`Requested ${requestedSummary}`);
     }
-    if (data.source_doc_uri) {
-      tariffParts.push(`Basis: ${data.source_doc_uri}`);
+    if (effectiveSourceDocUri) {
+      tariffParts.push(
+        usedTopLevelDocFallback
+          ? `Basis (fallback HS decree): ${effectiveSourceDocUri}`
+          : `Basis: ${effectiveSourceDocUri}`
+      );
     }
 
     const missingRequestedRegime = Boolean(validRegime && !matchedRegimeRate);
+    const noActiveRates = rates.length === 0;
+    const needsAction = missingRequestedRegime || noActiveRates;
+
+    let driftSummary;
+    if (missingRequestedRegime) {
+      driftSummary = `Requested regime ${validRegime} has no active tariff schedule for HS ${formattedCode} on ${validDate}.`;
+    } else if (noActiveRates) {
+      driftSummary = `No active tariff rate entries returned for HS ${formattedCode} on ${validDate}.`;
+    } else {
+      driftSummary = `Active Vietnam tariff schedule (${rates.length} rate entries) on ${validDate}.`;
+    }
 
     return {
       itemType: "HS / FTA Tariff",
@@ -267,14 +308,12 @@ export class DosLawClient {
       reference: formattedCode,
       title: String(data.description_vi || data.description_en || formattedCode),
       asOfDate: validDate,
-      effectivenessStatus: missingRequestedRegime ? "action_required" : "tariff_active",
-      validRange: formatValidRange(data.valid_range),
-      hasDriftAlert: missingRequestedRegime,
-      driftSummary: missingRequestedRegime
-        ? `Requested regime ${validRegime} has no active tariff schedule for HS ${formattedCode} on ${validDate}.`
-        : `Active Vietnam tariff schedule (${rates.length} rate entries) on ${validDate}.`,
+      effectivenessStatus: needsAction ? "action_required" : "tariff_active",
+      validRange: formatValidRange(effectiveValidRange),
+      hasDriftAlert: needsAction,
+      driftSummary,
       tariffSummary: tariffParts.join(" | "),
-      sourceUrl: sanitizeOfficialLegalUrl(data.source_url) || null,
+      sourceUrl: sanitizeOfficialLegalUrl(effectiveSourceUrlRaw) || null,
       disclaimer: BILINGUAL_DISCLAIMER,
       raw: data,
     };
