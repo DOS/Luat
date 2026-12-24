@@ -1,0 +1,32 @@
+{
+  "name": "dos-law-notion-legal-sync",
+  "version": "0.41.0",
+  "private": true,
+  "description": "Zero-dependency Node.js ESM starter that syncs Vietnamese laws, DVCQG TTHC administrative procedures, and HS/FTA tariff lines from https://api.dos.ai/v1/law into a Notion Legal Register database with legal-basis drift alerts.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "notion-legal-sync": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "dry-run": "node src/cli.mjs --dry-run",
+    "dry-run:offline": "node src/cli.mjs --offline --watchlist watchlist.example.json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "notion",
+    "legal-register",
+    "compliance",
+    "tthc",
+    "dvcqg",
+    "hs-code",
+    "fta",
+    "dos-ai"
+  ]
+}
