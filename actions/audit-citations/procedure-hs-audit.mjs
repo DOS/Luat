@@ -883,7 +883,9 @@ function splitMarkdownTableRow(line) {
 
 const DIGIT_COUNT_CANDIDATE_RE = /^(?:\d{1,2}|[2468](?:[/-][2468])+)$/;
 const QUANTITY_UNIT_SUFFIX_RE =
-  /^(?:[^\S\r\n]*[%$]|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|đồng|triệu|tỷ|ngàn|nghìn|usd|vnd|eur|pcs|units?)(?![\p{L}\p{N}_]))/iu;
+  /^(?:[^\S\r\n]*[%$]|[^\S\r\n]+(?:chiếc|cái|bộ|máy|con|lô|ngày|tháng|năm|kg|g|tấn|lít|mét|thùng|hộp|gói|chỗ|đồng|đ|triệu|tỷ|ngàn|nghìn|usd|vnd|vnđ|eur|pcs|units?|sản[^\S\r\n]+phẩm)(?![\p{L}\p{N}_]))/iu;
+const UNAMBIGUOUS_HS_CODE_RE = /^(?:\d{4}\.\d{2}(?:\.\d{2})?|\d{4}[ ]+\d{2}[ ]+\d{2})$/;
+const THOUSANDS_GROUPED_RE = /^\d{1,3}(?:\.\d{3})+$/;
 
 function isProseHsNonCode(rawCandidate, afterText, hasExplicitSep, beforeText = "") {
   // Skip digit-count prose ONLY when the candidate itself is a digit length (2/4/6/8),
@@ -968,7 +970,10 @@ const CANONICAL_HS_CONTINUATION_RE =
   /^(?:\d{4}\.\d{2}(?:\.\d{2})?|\d{4}[ ]+\d{2}(?:[ ]+\d{2})?|\d{6}|\d{8})$/;
 
 function isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter) {
-  if (QUANTITY_UNIT_SUFFIX_RE.test(nextAfter)) {
+  if (UNAMBIGUOUS_HS_CODE_RE.test(nextRaw)) {
+    return true;
+  }
+  if (THOUSANDS_GROUPED_RE.test(nextRaw) || QUANTITY_UNIT_SUFFIX_RE.test(nextAfter)) {
     return false;
   }
   if (CANONICAL_HS_CONTINUATION_RE.test(nextRaw)) {
@@ -1052,11 +1057,11 @@ export function findHsCodeCitations(text) {
         cursor += cont[0].length;
         continue;
       }
-      const followedByUnit = QUANTITY_UNIT_SUFFIX_RE.test(nextAfter);
-      if (followedByUnit) {
+      const unambiguous = UNAMBIGUOUS_HS_CODE_RE.test(nextRaw);
+      if (!unambiguous && (THOUSANDS_GROUPED_RE.test(nextRaw) || QUANTITY_UNIT_SUFFIX_RE.test(nextAfter))) {
         break;
       }
-      if (isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
+      if (unambiguous || isCanonicalHsContinuation(nextRaw, firstNormalizedLen, nextAfter)) {
         recordHsToken(found, nextRaw, line);
       } else if (hasExplicitSep && isCodeShapedHsToken(nextRaw)) {
         recordHsToken(found, nextRaw, line);
@@ -1115,10 +1120,14 @@ export function findHsCodeCitations(text) {
           const afterToken = trimmedSeg.slice(leading[1].length);
           if (isProseHsNonCode(cleaned, afterToken, true)) continue;
           // In subsequent segments of a multi-part cell, skip quantity/unit/date/percentage phrases
-          // like "5 chỗ", "500 chiếc", "10kg", "10%", "01/01/2026", while still auditing bare malformed codes (e.g. "/ 847").
+          // like "5 chỗ", "500 chiếc", "10kg", "10%", "01/01/2026", while always auditing unambiguous
+          // dotted/spaced HS codes (e.g. "8473.30.90 bộ phận máy tính") and bare malformed codes ("/ 847").
           if (
             cellCodeCount > 0 &&
-            (QUANTITY_UNIT_SUFFIX_RE.test(afterToken) || !isCodeShapedHsToken(cleaned))
+            !UNAMBIGUOUS_HS_CODE_RE.test(cleaned) &&
+            (THOUSANDS_GROUPED_RE.test(cleaned) ||
+              QUANTITY_UNIT_SUFFIX_RE.test(afterToken) ||
+              !isCodeShapedHsToken(cleaned))
           ) {
             continue;
           }

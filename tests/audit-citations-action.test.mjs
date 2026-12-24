@@ -1229,14 +1229,14 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         "HS 8471 và 8473 thuộc Chương 84; Mã HS: 8471, 8473 theo Nghị định.",
         "Mã HS: 2006, 2007, 2008",
         "hs_code: '84713020'",
-        "Mã HS: 8471.30.20, 847, 8517.13.00",
+        "Mã HS: 8471.30.20, 847, 8517.13.00 máy điện thoại",
         "`hs_code`: `0901.21.10`",
         "|HS 8703.23.91|",
         "**Mã HS:** 847",
         "Sản phẩm | Mã HS (8 số) / HS Codes",
         ":- | :-",
         "Mứt | [2007](https://luat.app/hs/2007)",
-        "Laptop \\| PC | 8471.30.20/8517.13.00 (laptop, 10 kg)<br>0901.21.10",
+        "Laptop \\| PC | 8471.30.20/8517.13.00 (laptop, 10 kg)<br>0901.21.10 / 8473.30.90 bộ phận máy tính",
         "Xe | 8703.23.91 - Ô tô, 5 chỗ",
         "Máy | 8517.13.00, 500 chiếc",
         "Thiết bị | 8471.30.20 - Laptop, 10 kg / 847",
@@ -1257,6 +1257,7 @@ describe("actions/audit-citations opt-in TTHC procedure-code & HS-code audit mod
         ["2007", "EXTRACTED", false],
         ["2008", "EXTRACTED", false],
         ["847", "INVALID_HS_CODE", true],
+        ["84733090", "EXTRACTED", false],
       ]
     );
 
