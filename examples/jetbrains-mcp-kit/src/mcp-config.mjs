@@ -7,7 +7,12 @@
  * @license Apache-2.0
  */
 
-import { DEFAULT_DOS_MCP_URL, MCP_PROTOCOL_VERSION, validateDosMcpUrl } from "./security.mjs";
+import {
+  DEFAULT_DOS_MCP_URL,
+  MCP_PROTOCOL_VERSION,
+  validateCanonicalUriSyntax,
+  validateDosMcpUrl,
+} from "./security.mjs";
 
 const HARDCODED_SECRET_RE = /\bdos_sk_(?!REPLACE_ME\b)[A-Za-z0-9_-]{16,}\b/;
 const NON_CANONICAL_DOS_HOST_RE = /https?:\/\/(?!api\.dos\.ai(?:\/|$)|beta-api\.dos\.ai(?:\/|$))[a-z0-9.-]+\.dos\.ai\b/i;
@@ -173,17 +178,88 @@ export function validateJetBrainsExternalToolsXml(xmlText) {
   return { valid: errors.length === 0, errors };
 }
 
+function decodeXmlEntities(str) {
+  return String(str ?? "")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&#10;", "\n");
+}
+
 /**
- * Validates JetBrains Live Templates XML (`DOS_Law_Vietnamese_ELI.xml`).
+ * Parses JetBrains `<template name="..." value="...">` entries and expands each template's
+ * `<variable name="..." defaultValue="..." />` defaults for canonical URI verification.
+ */
+export function expandLiveTemplateDefaults(xmlText) {
+  const expanded = {};
+  const templateRe = /<template\s+name="([^"]+)"\s+value="([^"]+)"[^>]*>([\s\S]*?)<\/template>/g;
+  const varRe = /<variable\s+name="([^"]+)"[^>]*defaultValue="([^"]*)"[^>]*\/>/g;
+  let match;
+  while ((match = templateRe.exec(xmlText)) !== null) {
+    const name = match[1];
+    let value = decodeXmlEntities(match[2]).replaceAll("$END$", "");
+    const body = match[3];
+    const vars = new Map();
+    let vMatch;
+    varRe.lastIndex = 0;
+    while ((vMatch = varRe.exec(body)) !== null) {
+      const rawDefault = decodeXmlEntities(vMatch[2]).replace(/^"|"$/g, "");
+      vars.set(vMatch[1], rawDefault);
+    }
+    for (const [varName, defaultVal] of vars.entries()) {
+      value = value.replaceAll(`$${varName}$`, defaultVal);
+    }
+    expanded[name] = value;
+  }
+  return expanded;
+}
+
+/**
+ * Validates JetBrains Live Templates XML (`DOS_Law_Vietnamese_ELI.xml`),
+ * including verifying that all ELI/AKN URI templates expand to valid Canonical URIs by default.
  */
 export function validateJetBrainsLiveTemplatesXml(xmlText) {
   const errors = checkCommonXmlHygiene(xmlText, "Live Templates XML");
   if (!/<templateSet\s+group="[^"]+">/.test(xmlText) || !xmlText.includes("</templateSet>")) {
     errors.push('Live Templates XML must define a balanced <templateSet group="..."> root element');
   }
-  for (const requiredAbbr of ["vnlaw", "vnnd", "vnndart", "vntt", "vnvbhn", "vntthc", "vnhs", "vndisclaimer"]) {
+  for (const requiredAbbr of [
+    "vnlaw",
+    "vnbl",
+    "vnnd",
+    "vnndart",
+    "vnndcl",
+    "vntt",
+    "vnqd",
+    "vnnq",
+    "vnvbhn",
+    "vntthc",
+    "vnhs",
+    "vndisclaimer",
+  ]) {
     if (!xmlText.includes(`name="${requiredAbbr}"`)) {
       errors.push(`Live Templates XML missing required template "${requiredAbbr}"`);
+    }
+  }
+  const expanded = expandLiveTemplateDefaults(xmlText);
+  for (const uriAbbr of [
+    "vnlaw",
+    "vnbl",
+    "vnnd",
+    "vnndart",
+    "vnndcl",
+    "vntt",
+    "vnqd",
+    "vnnq",
+    "vnvbhn",
+  ]) {
+    if (uriAbbr in expanded) {
+      const err = validateCanonicalUriSyntax(expanded[uriAbbr]);
+      if (err) {
+        errors.push(`Live template "${uriAbbr}" default expansion "${expanded[uriAbbr]}" is invalid: ${err}`);
+      }
     }
   }
   if (!xmlText.includes("https://dichvucong.gov.vn/")) {

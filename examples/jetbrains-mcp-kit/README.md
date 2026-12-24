@@ -103,15 +103,15 @@ Copy [`jetbrains/live-templates/DOS_Law_Vietnamese_ELI.xml`](./jetbrains/live-te
 
 | Abbreviation | Expansion Template | Purpose |
 | --- | --- | --- |
-| `vnlaw` | `vn/luat/$YEAR$/$NUMBER$-qh$TERM$` | National Assembly Law (Luật Quốc hội) |
-| `vnbl` | `vn/bl/$YEAR$/$NUMBER$-qh$TERM$/art-$ARTICLE$` | Code Article (Điều khoản Bộ luật) |
-| `vnnd` | `vn/nd/$YEAR$/$NUMBER$-nd-cp` | Government Decree (Nghị định, default `168/2025/NĐ-CP`) |
+| `vnlaw` | `vn/luat/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$` | National Assembly Law (Luật Quốc hội, e.g. `vn/luat/2020/59-2020-qh14`) |
+| `vnbl` | `vn/bl/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$/art-$ARTICLE$` | Code Article (Điều khoản Bộ luật, e.g. `vn/bl/2019/45-2019-qh14/art-20`) |
+| `vnnd` | `vn/nd/$YEAR$/$NUMBER$-nd-cp` | Government Decree (Nghị định, default `vn/nd/2025/168-nd-cp`) |
 | `vnndart` | `vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$` | Government Decree Article |
 | `vnndcl` | `vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$/cl-$CLAUSE$` | Government Decree Clause |
-| `vntt` | `vn/tt/$YEAR$/$NUMBER$-tt-$ISSUER$` | Ministerial Circular (Thông tư) |
-| `vnqd` | `vn/qd/$YEAR$/$NUMBER$-qd-$ISSUER$` | Decision (Quyết định) |
-| `vnnq` | `vn/nq/$YEAR$/$NUMBER$-nq-$ISSUER$` | Resolution (Nghị quyết) |
-| `vnvbhn` | `vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$` | Consolidated Text (Văn bản hợp nhất — reference only) |
+| `vntt` | `vn/tt/$YEAR$/$NUMBER$-$YEAR$-tt-$ISSUER$` | Ministerial Circular (Thông tư, e.g. `vn/tt/2021/78-2021-tt-btc`) |
+| `vnqd` | `vn/qd/$YEAR$/$NUMBER$-$YEAR$-qd-$ISSUER$` | Decision (Quyết định, e.g. `vn/qd/2025/15-2025-qd-ubnd`) |
+| `vnnq` | `vn/nq/$YEAR$/$NUMBER$-$YEAR$-$ISSUER$` | Resolution (Nghị quyết, e.g. `vn/nq/2025/198-2025-qh15` or `nq-hdnd`) |
+| `vnvbhn` | `vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$` | Consolidated Text (Văn bản hợp nhất — reference only, e.g. `vn/vbhn/2026/03-vbhn-btc`) |
 | `vnluaturl` | `https://luat.app/law/vn/$DOC_TYPE$/$YEAR$/$SLUG$` | Official Luat.app reference URL |
 | `vntthc` | `Mã TTHC: $CODE$ (https://dichvucong.gov.vn/...?ma_thu_tuc=$CODE$)` | DVCQG TTHC citation (default `1.001193`) |
 | `vnhs` | `HS Code: $HS_CODE$ ($REGIME$)` | Vietnam 8-digit HS tariff citation (default `8471.30.20`) |

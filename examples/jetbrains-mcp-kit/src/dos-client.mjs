@@ -434,10 +434,12 @@ export function evaluateCitationOffline(item, asOfDate) {
         warnings.push(`Statute is not yet effective until ${start}.`);
       }
 
-      const isSubProvisionUnverified = !isExactFixture && !isExpired && !isNotYet && !isAmended;
+      const isSubProvisionUnverified = !isExactFixture && !isExpired && !isNotYet;
       if (isSubProvisionUnverified) {
         warnings.push(
-          "Offline syntax check only: parent statute is effective, but this specific sub-article is not in offline fixtures — run live mode to verify."
+          isAmended
+            ? "Offline syntax check only: parent statute is amended, but this specific sub-article is not in offline fixtures — run live mode to verify."
+            : "Offline syntax check only: parent statute is effective, but this specific sub-article is not in offline fixtures — run live mode to verify."
         );
       }
 
@@ -452,10 +454,10 @@ export function evaluateCitationOffline(item, asOfDate) {
           ? "EXPIRED"
           : isNotYet
             ? "NOT_YET_EFFECTIVE"
-            : isAmended
-              ? "AMENDED"
-              : isSubProvisionUnverified
-                ? "OFFLINE_SYNTAX_OK"
+            : isSubProvisionUnverified
+              ? "OFFLINE_SYNTAX_OK"
+              : isAmended
+                ? "AMENDED"
                 : "VALID",
         effectivenessStatus: isSubProvisionUnverified ? null : status,
         effectivenessStatusVi: isSubProvisionUnverified

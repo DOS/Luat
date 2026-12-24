@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templateSet group="DOS.AI Vietnamese Law (ELI/AKN)">
-  <template name="vnlaw" value="vn/luat/$YEAR$/$NUMBER$-qh$TERM$$END$" description="Canonical ELI/AKN URI for a Vietnamese Law (Luật Quốc hội)" toReformat="false" toShortenFQNames="false">
+  <template name="vnlaw" value="vn/luat/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$$END$" description="Canonical ELI/AKN URI for a Vietnamese Law (Luật Quốc hội)" toReformat="false" toShortenFQNames="false">
     <variable name="YEAR" expression="" defaultValue="&quot;2020&quot;" alwaysStopAt="true" />
-    <variable name="NUMBER" expression="" defaultValue="&quot;59-2020&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;59&quot;" alwaysStopAt="true" />
     <variable name="TERM" expression="" defaultValue="&quot;14&quot;" alwaysStopAt="true" />
     <context>
       <option name="OTHER" value="true" />
     </context>
   </template>
-  <template name="vnbl" value="vn/bl/$YEAR$/$NUMBER$-qh$TERM$/art-$ARTICLE$$END$" description="Canonical ELI/AKN URI for a Vietnamese Code Article (Điều khoản Bộ luật)" toReformat="false" toShortenFQNames="false">
+  <template name="vnbl" value="vn/bl/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$/art-$ARTICLE$$END$" description="Canonical ELI/AKN URI for a Vietnamese Code Article (Điều khoản Bộ luật)" toReformat="false" toShortenFQNames="false">
     <variable name="YEAR" expression="" defaultValue="&quot;2019&quot;" alwaysStopAt="true" />
-    <variable name="NUMBER" expression="" defaultValue="&quot;45-2019&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;45&quot;" alwaysStopAt="true" />
     <variable name="TERM" expression="" defaultValue="&quot;14&quot;" alwaysStopAt="true" />
     <variable name="ARTICLE" expression="" defaultValue="&quot;20&quot;" alwaysStopAt="true" />
     <context>
@@ -41,7 +41,7 @@
       <option name="OTHER" value="true" />
     </context>
   </template>
-  <template name="vntt" value="vn/tt/$YEAR$/$NUMBER$-tt-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Ministerial Circular (Thông tư)" toReformat="false" toShortenFQNames="false">
+  <template name="vntt" value="vn/tt/$YEAR$/$NUMBER$-$YEAR$-tt-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Ministerial Circular (Thông tư, e.g. vn/tt/2021/78-2021-tt-btc)" toReformat="false" toShortenFQNames="false">
     <variable name="YEAR" expression="" defaultValue="&quot;2021&quot;" alwaysStopAt="true" />
     <variable name="NUMBER" expression="" defaultValue="&quot;78&quot;" alwaysStopAt="true" />
     <variable name="ISSUER" expression="" defaultValue="&quot;btc&quot;" alwaysStopAt="true" />
@@ -49,15 +49,15 @@
       <option name="OTHER" value="true" />
     </context>
   </template>
-  <template name="vnqd" value="vn/qd/$YEAR$/$NUMBER$-qd-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Decision (Quyết định)" toReformat="false" toShortenFQNames="false">
-    <variable name="YEAR" expression="" defaultValue="&quot;2024&quot;" alwaysStopAt="true" />
-    <variable name="NUMBER" expression="" defaultValue="&quot;01&quot;" alwaysStopAt="true" />
-    <variable name="ISSUER" expression="" defaultValue="&quot;ttg&quot;" alwaysStopAt="true" />
+  <template name="vnqd" value="vn/qd/$YEAR$/$NUMBER$-$YEAR$-qd-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Decision (Quyết định, e.g. vn/qd/2025/15-2025-qd-ubnd)" toReformat="false" toShortenFQNames="false">
+    <variable name="YEAR" expression="" defaultValue="&quot;2025&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;15&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;ubnd&quot;" alwaysStopAt="true" />
     <context>
       <option name="OTHER" value="true" />
     </context>
   </template>
-  <template name="vnnq" value="vn/nq/$YEAR$/$NUMBER$-nq-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Resolution (Nghị quyết)" toReformat="false" toShortenFQNames="false">
+  <template name="vnnq" value="vn/nq/$YEAR$/$NUMBER$-$YEAR$-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Resolution (Nghị quyết, e.g. vn/nq/2025/198-2025-qh15 or nq-hdnd)" toReformat="false" toShortenFQNames="false">
     <variable name="YEAR" expression="" defaultValue="&quot;2025&quot;" alwaysStopAt="true" />
     <variable name="NUMBER" expression="" defaultValue="&quot;198&quot;" alwaysStopAt="true" />
     <variable name="ISSUER" expression="" defaultValue="&quot;qh15&quot;" alwaysStopAt="true" />
@@ -66,9 +66,9 @@
     </context>
   </template>
   <template name="vnvbhn" value="vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$$END$" description="Canonical ELI/AKN URI for a Consolidated Text (Văn bản hợp nhất — non-operative reference only; cite operative acts alongside)" toReformat="false" toShortenFQNames="false">
-    <variable name="YEAR" expression="" defaultValue="&quot;2024&quot;" alwaysStopAt="true" />
-    <variable name="NUMBER" expression="" defaultValue="&quot;01&quot;" alwaysStopAt="true" />
-    <variable name="ISSUER" expression="" defaultValue="&quot;vpqh&quot;" alwaysStopAt="true" />
+    <variable name="YEAR" expression="" defaultValue="&quot;2026&quot;" alwaysStopAt="true" />
+    <variable name="NUMBER" expression="" defaultValue="&quot;03&quot;" alwaysStopAt="true" />
+    <variable name="ISSUER" expression="" defaultValue="&quot;btc&quot;" alwaysStopAt="true" />
     <context>
       <option name="OTHER" value="true" />
     </context>

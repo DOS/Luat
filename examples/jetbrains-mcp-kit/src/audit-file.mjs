@@ -176,7 +176,7 @@ export async function auditText({
     throw new Error("Live mode requires a configured DosLawClient (set DOS_API_KEY or pass --offline)");
   }
 
-  const parsed = parseFileCitations(content);
+  const parsed = parseFileCitations(content, { filePath: relPath || filePath });
   const audited = [];
   const errors = [];
 

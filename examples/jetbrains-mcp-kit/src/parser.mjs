@@ -431,11 +431,29 @@ export function findLegalCitations(text) {
   return Array.from(found.values());
 }
 
+const PROSE_FILE_EXT_RE = /\.(?:md|markdown|mdx|txt|rst|adoc)$/i;
+const NUMERIC_LITERAL_CONTEXT_RE = /(?:[=+\-*/<>!&|,(\[]|\b(?:return|const|let|var|final|val|float|double|decimal|rate|factor|ratio|version|pi))\s*$/i;
+
+function isProseFilePath(filePath) {
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    return true;
+  }
+  const base = filePath.trim().split(/[\\/]/).pop() || "";
+  if (!base.includes(".")) {
+    return true;
+  }
+  return PROSE_FILE_EXT_RE.test(base);
+}
+
 /**
  * Extracts DVCQG TTHC procedure codes (`1.001193`, `1.004602`, `2.002043.H26`),
  * malformed labeled codes, and non-allowlisted `dichvucong.gov.vn` URLs.
+ *
+ * Unlabeled standalone `[1-9].0xxxxx` matches are restricted to Markdown/plaintext files
+ * (and skipped when preceded by numeric assignment/expression operators like `const RATE = 1.012345;`)
+ * so ordinary decimal literals in source code never false-positive as TTHC procedure codes.
  */
-export function findProcedureCitations(text) {
+export function findProcedureCitations(text, { allowStandalone = true } = {}) {
   if (!text) return [];
   const lineStarts = buildLineStarts(text);
   const found = new Map();
@@ -643,38 +661,52 @@ export function findProcedureCitations(text) {
     }
   }
 
-  // 3. Standalone valid DVCQG TTHC codes (`[1-9].0xxxxx`).
-  const standaloneProcRe = /[1-9]\.0\d{5}(?:\.[A-Za-z0-9]{1,12}){0,5}/g;
-  while ((match = standaloneProcRe.exec(text)) !== null) {
-    const start = match.index;
-    const raw = match[0];
-    const end = start + raw.length;
-    if (isInsideConsumed(start)) continue;
-    if (isLeadingCodeBoundaryChar(text[start - 1]) || isTrailingCodeBoundaryChar(text, end)) {
-      continue;
-    }
-    if (!isValidTthcProcedureCode(raw)) continue;
-    const pos = getLineCol(lineStarts, start);
-    const key = `tthc:${raw}`;
-    upsertFoundItem(
-      found,
-      key,
-      () => ({
+  // 3. Standalone valid DVCQG TTHC codes (`[1-9].0xxxxx`), restricted to prose files
+  // and skipping bare numeric expression/assignment literals (e.g. `const RATE = 1.012345;`).
+  if (allowStandalone) {
+    const standaloneProcRe = /[1-9]\.0\d{5}(?:\.[A-Za-z0-9]{1,12}){0,5}/g;
+    while ((match = standaloneProcRe.exec(text)) !== null) {
+      const start = match.index;
+      const raw = match[0];
+      const end = start + raw.length;
+      if (isInsideConsumed(start)) continue;
+      if (isLeadingCodeBoundaryChar(text[start - 1]) || isTrailingCodeBoundaryChar(text, end)) {
+        continue;
+      }
+      const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+      const beforeOnLine = text.slice(lineStart, start);
+      const isMarkdownListBullet = /^\s*[-*+]\s+$/.test(beforeOnLine);
+      const isQuotedOrBackticked = /["'`]$/.test(beforeOnLine);
+      if (
+        !isMarkdownListBullet &&
+        !isQuotedOrBackticked &&
+        NUMERIC_LITERAL_CONTEXT_RE.test(beforeOnLine)
+      ) {
+        continue;
+      }
+      if (!isValidTthcProcedureCode(raw)) continue;
+      const pos = getLineCol(lineStarts, start);
+      const key = `tthc:${raw}`;
+      upsertFoundItem(
+        found,
         key,
-        kind: "procedure_code",
-        matchedText: raw,
-        procedureCode: raw,
-        line: pos.line,
-        column: pos.column,
-        lines: [pos.line],
-        occurrences: [{ matchedText: raw, line: pos.line, column: pos.column }],
-        status: "EXTRACTED",
-        invalid: false,
-        warnings: [],
-      }),
-      raw,
-      pos
-    );
+        () => ({
+          key,
+          kind: "procedure_code",
+          matchedText: raw,
+          procedureCode: raw,
+          line: pos.line,
+          column: pos.column,
+          lines: [pos.line],
+          occurrences: [{ matchedText: raw, line: pos.line, column: pos.column }],
+          status: "EXTRACTED",
+          invalid: false,
+          warnings: [],
+        }),
+        raw,
+        pos
+      );
+    }
   }
 
   return Array.from(found.values());
@@ -1067,11 +1099,13 @@ export function findHsCodeCitations(text) {
  * Extracts all legal citations (`vn/...`, superseded decrees, TTHC codes, HS codes,
  * and `luat.app` / `dichvucong.gov.vn` link checks) from any source/Markdown text.
  */
-export function parseFileCitations(content) {
+export function parseFileCitations(content, { filePath = "" } = {}) {
   const raw = String(content ?? "");
   const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   const legal = findLegalCitations(text);
-  const procedures = findProcedureCitations(text);
+  const procedures = findProcedureCitations(text, {
+    allowStandalone: isProseFilePath(filePath),
+  });
   const hsCodes = findHsCodeCitations(text);
 
   const citations = [...legal, ...procedures, ...hsCodes].sort(

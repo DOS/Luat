@@ -103,15 +103,15 @@ Sao chép [`jetbrains/live-templates/DOS_Law_Vietnamese_ELI.xml`](./jetbrains/li
 
 | Viết tắt | Mẫu mở rộng | Mục đích |
 | --- | --- | --- |
-| `vnlaw` | `vn/luat/$YEAR$/$NUMBER$-qh$TERM$` | Luật Quốc hội |
-| `vnbl` | `vn/bl/$YEAR$/$NUMBER$-qh$TERM$/art-$ARTICLE$` | Điều khoản Bộ luật |
-| `vnnd` | `vn/nd/$YEAR$/$NUMBER$-nd-cp` | Nghị định Chính phủ (mặc định `168/2025/NĐ-CP`) |
+| `vnlaw` | `vn/luat/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$` | Luật Quốc hội (ví dụ `vn/luat/2020/59-2020-qh14`) |
+| `vnbl` | `vn/bl/$YEAR$/$NUMBER$-$YEAR$-qh$TERM$/art-$ARTICLE$` | Điều khoản Bộ luật (ví dụ `vn/bl/2019/45-2019-qh14/art-20`) |
+| `vnnd` | `vn/nd/$YEAR$/$NUMBER$-nd-cp` | Nghị định Chính phủ (mặc định `vn/nd/2025/168-nd-cp`) |
 | `vnndart` | `vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$` | Điều khoản Nghị định |
 | `vnndcl` | `vn/nd/$YEAR$/$NUMBER$-nd-cp/art-$ARTICLE$/cl-$CLAUSE$` | Khoản trong Điều Nghị định |
-| `vntt` | `vn/tt/$YEAR$/$NUMBER$-tt-$ISSUER$` | Thông tư |
-| `vnqd` | `vn/qd/$YEAR$/$NUMBER$-qd-$ISSUER$` | Quyết định |
-| `vnnq` | `vn/nq/$YEAR$/$NUMBER$-nq-$ISSUER$` | Nghị quyết |
-| `vnvbhn` | `vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$` | Văn bản hợp nhất (chỉ mang tính tham khảo hợp nhất) |
+| `vntt` | `vn/tt/$YEAR$/$NUMBER$-$YEAR$-tt-$ISSUER$` | Thông tư (ví dụ `vn/tt/2021/78-2021-tt-btc`) |
+| `vnqd` | `vn/qd/$YEAR$/$NUMBER$-$YEAR$-qd-$ISSUER$` | Quyết định (ví dụ `vn/qd/2025/15-2025-qd-ubnd`) |
+| `vnnq` | `vn/nq/$YEAR$/$NUMBER$-$YEAR$-$ISSUER$` | Nghị quyết (ví dụ `vn/nq/2025/198-2025-qh15` hoặc `nq-hdnd`) |
+| `vnvbhn` | `vn/vbhn/$YEAR$/$NUMBER$-vbhn-$ISSUER$` | Văn bản hợp nhất (chỉ mang tính tham khảo hợp nhất, ví dụ `vn/vbhn/2026/03-vbhn-btc`) |
 | `vnluaturl` | `https://luat.app/law/vn/$DOC_TYPE$/$YEAR$/$SLUG$` | Liên kết tra cứu chính thức trên Luat.app |
 | `vntthc` | `Mã TTHC: $CODE$ (https://dichvucong.gov.vn/...?ma_thu_tuc=$CODE$)` | Trích dẫn mã TTHC DVCQG (mặc định `1.001193`) |
 | `vnhs` | `HS Code: $HS_CODE$ ($REGIME$)` | Trích dẫn mã HS 8 chữ số Việt Nam (mặc định `8471.30.20`) |

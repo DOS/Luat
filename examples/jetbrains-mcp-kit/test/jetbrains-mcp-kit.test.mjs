@@ -23,6 +23,7 @@ import {
 } from "../src/dos-client.mjs";
 import {
   CANONICAL_MCP_TOOLS,
+  expandLiveTemplateDefaults,
   MCP_TOOL_GROUPS,
   validateJetBrainsExternalToolsXml,
   validateJetBrainsLiveTemplatesXml,
@@ -359,6 +360,43 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     // 5. Blank --as-of "" (empty JetBrains $Prompt$) defaults cleanly to today in Asia/Ho_Chi_Minh
     const blankAsOfArgs = parseCliArgs(["--file", "doc.md", "--as-of", "", "--offline"]);
     assert.equal(blankAsOfArgs.asOfDate, null);
+
+    // 6. Unknown sub-article of an amended decree stays unverified offline (never verified: true)
+    const unknownAmendedSub = evaluateCitationOffline(
+      {
+        key: "uri:vn/nd/2020/123-nd-cp/art-999",
+        kind: "canonical_uri",
+        canonicalUri: "vn/nd/2020/123-nd-cp/art-999",
+        invalid: false,
+        warnings: [],
+      },
+      "2026-07-01"
+    );
+    assert.equal(unknownAmendedSub.status, "OFFLINE_SYNTAX_OK");
+    assert.equal(unknownAmendedSub.verified, false);
+    assert.equal(unknownAmendedSub.unverified, true);
+    assert.equal(unknownAmendedSub.hasDriftAlert, true);
+    assert.ok(unknownAmendedSub.warnings.some((w) => /amended/i.test(w)));
+    assert.ok(unknownAmendedSub.warnings.some((w) => /not in offline fixtures/i.test(w)));
+
+    // 7. Numeric decimal literals in source code or prose expressions never false-positive as TTHC codes
+    const tsCode = [
+      "const RATE = 1.012345;",
+      "const FACTOR = 2.000123;",
+      'const proc = { procedureCode: "1.001193" };',
+    ].join("\n");
+    const tsParsed = parseFileCitations(tsCode, { filePath: "pricing.ts" });
+    assert.deepEqual(
+      tsParsed.citations.map((c) => c.procedureCode),
+      ["1.001193"]
+    );
+    const mdNumericParsed = parseFileCitations("```ts\nconst RATE = 1.012345;\n```\n- 1.001193\n", {
+      filePath: "notes.md",
+    });
+    assert.deepEqual(
+      mdNumericParsed.citations.map((c) => c.procedureCode),
+      ["1.001193"]
+    );
   });
 });
 
@@ -562,6 +600,23 @@ describe("JetBrains MCP Kit — Bundled Configs, XML & CLI Subprocess", () => {
     const assetsCheck = validateBundledJetBrainsAssets(KIT_ROOT);
     assert.equal(assetsCheck.valid, true, assetsCheck.errors.join("; "));
     assert.equal(assetsCheck.mcpToolCount, 22);
+
+    // Expand every Live Template default and assert canonical URI parity with specs/canonical-uri.md
+    const templatesXml = readFileSync(
+      join(KIT_ROOT, "jetbrains", "live-templates", "DOS_Law_Vietnamese_ELI.xml"),
+      "utf8"
+    );
+    const expanded = expandLiveTemplateDefaults(templatesXml);
+    assert.equal(expanded.vnlaw, "vn/luat/2020/59-2020-qh14");
+    assert.equal(expanded.vnbl, "vn/bl/2019/45-2019-qh14/art-20");
+    assert.equal(expanded.vnnd, "vn/nd/2025/168-nd-cp");
+    assert.equal(expanded.vnndart, "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(expanded.vnndcl, "vn/nd/2020/123-nd-cp/art-10/cl-1");
+    assert.equal(expanded.vntt, "vn/tt/2021/78-2021-tt-btc");
+    assert.equal(expanded.vnqd, "vn/qd/2025/15-2025-qd-ubnd");
+    assert.equal(expanded.vnnq, "vn/nq/2025/198-2025-qh15");
+    assert.equal(expanded.vnvbhn, "vn/vbhn/2026/03-vbhn-btc");
+    assert.equal(expanded.vnluaturl, "https://luat.app/law/vn/nd/2025/168-nd-cp");
 
     // Negative validator checks
     const badMcp = validateJetBrainsMcpConfig({
