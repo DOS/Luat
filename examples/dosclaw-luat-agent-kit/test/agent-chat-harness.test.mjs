@@ -386,27 +386,55 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       JSON.parse(orderBOut.toString()).idempotencyKey
     );
 
-    // Structured CHANGELOG extraction supports bracketed and unbracketed v-prefixed headings and fails on missing version
-    const structured = [
+    // Structured CHANGELOG extraction supports dated bracketed headings, [Unreleased], and unbracketed v-prefixed headings
+    const keepAChangelog = [
+      "# Changelog",
+      "",
+      "## [Unreleased]",
+      "- Pending item",
+      "",
+      "## [0.43.0] - 2026-12-24",
+      "- Added DOS Claw kit",
+      "",
+      "## [0.42.0] - 2026-12-01",
+      "- Older bracketed item",
+    ].join("\n");
+    const extractedKeep = extractChangelogSectionIfStructured(keepAChangelog, "v0.43.0");
+    assert.equal(extractedKeep.releaseDate, "2026-12-24");
+    assert.ok(extractedKeep.body.includes("Added DOS Claw kit"));
+    assert.ok(!extractedKeep.body.includes("Older bracketed item"));
+    assert.ok(!extractedKeep.body.includes("Pending item"));
+
+    const datedBracketedOnly = [
       "# Changelog",
       "",
       "## [0.43.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
-      "## v0.42.0 - 2026-12-01",
-      "- Older item",
+      "## [0.42.0] - 2026-12-01",
+      "- Older bracketed item",
     ].join("\n");
-    const extracted = extractChangelogSectionIfStructured(structured, "v0.43.0");
-    assert.equal(extracted.releaseDate, "2026-12-24");
-    assert.ok(extracted.body.includes("Added DOS Claw kit"));
-    assert.ok(!extracted.body.includes("Older item"));
-    const extractedUnbracketed = extractChangelogSectionIfStructured(structured, "v0.42.0");
-    assert.equal(extractedUnbracketed.releaseDate, "2026-12-01");
-    assert.ok(extractedUnbracketed.body.includes("Older item"));
+    const extractedDatedOnly = extractChangelogSectionIfStructured(datedBracketedOnly, "v0.43.0");
+    assert.ok(extractedDatedOnly.body.includes("Added DOS Claw kit"));
+    assert.ok(!extractedDatedOnly.body.includes("Older bracketed item"));
     assert.throws(
-      () => extractChangelogSectionIfStructured(structured, "v0.99.0"),
+      () => extractChangelogSectionIfStructured(datedBracketedOnly, "v0.99.0"),
       /Could not find section/
     );
+
+    const unbracketed = [
+      "# Changelog",
+      "",
+      "## v0.43.0 - 2026-12-24",
+      "- Added DOS Claw kit",
+      "",
+      "## v0.42.0 - 2026-12-01",
+      "- Older unbracketed item",
+    ].join("\n");
+    const extractedUnbracketed = extractChangelogSectionIfStructured(unbracketed, "v0.42.0");
+    assert.equal(extractedUnbracketed.releaseDate, "2026-12-01");
+    assert.ok(extractedUnbracketed.body.includes("Older unbracketed item"));
+    assert.ok(!extractedUnbracketed.body.includes("Added DOS Claw kit"));
 
     // Deep JSON redaction preserves valid JSON when prompt contains Authorization: "Basic ..."
     const quotedAuthOut = createMemoryStream();

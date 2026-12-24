@@ -80,14 +80,22 @@ const REQUIRED_FILES = [
   "test/agent-chat-harness.test.mjs",
 ];
 
+const IGNORED_SCAN_DIRS = new Set(["node_modules", ".git"]);
+
 function collectFiles(dir) {
   const results = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectFiles(full));
+      if (IGNORED_SCAN_DIRS.has(entry.name)) continue;
+      results.push(...collectFiles(join(dir, entry.name)));
     } else {
-      results.push(full);
+      if (
+        (entry.name === ".env" || entry.name.startsWith(".env.")) &&
+        entry.name !== ".env.example"
+      ) {
+        continue;
+      }
+      results.push(join(dir, entry.name));
     }
   }
   return results;

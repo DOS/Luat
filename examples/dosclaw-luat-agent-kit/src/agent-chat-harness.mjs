@@ -84,7 +84,7 @@ function escapeRegExp(text) {
 }
 
 const STRUCTURED_HEADING_RE =
-  /^##\s+(?:\[[^\]]+\]|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\s+-\s+\d{4}-\d{2}-\d{2})?)\s*$/;
+  /^##\s+(?:\[[^\]]+\]|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$/;
 
 /**
  * If `changelogText` contains structured version headings (`## [x.y.z]`, `## x.y.z`, `## vX.Y.Z`),

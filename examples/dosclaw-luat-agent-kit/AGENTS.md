@@ -54,7 +54,7 @@ When triggered via the DOS Claw Direct Agent Chat API (`scripts/announce-dosclaw
 
 1. **Source Fidelity:** Summarize **only** changes explicitly present in the provided `CHANGELOG` section for the target release tag (`vX.Y.Z`). Never invent roadmap items or unshipped features.
 2. **Execution Modes:**
-   - `mode: "auto"` (**AUTO-PUBLISH**): Format and publish directly to all connected channels (`telegram`, `discord`, `zalo`, `facebook`) using `templates/*.md`, then return a concise per-channel delivery report (success/error, redacted of any tokens).
+   - `mode: "auto"` (**AUTO-PUBLISH**): Format and publish **only** to the channels listed in `KÊNH MỤC TIÊU` (defaulting to all four connected channels `telegram`, `discord`, `zalo`, `facebook` only when no target channel list is specified) using `templates/*.md`, then return a concise per-channel delivery report (success/error, redacted of any tokens).
    - `mode: "draft"` (**1-TAP APPROVAL DRAFT**): Format previews for all target channels, **DO NOT publish publicly**, and send the draft bundle solely to the owner for 1-tap approval.
 3. **5 Mandatory Official Links (Every Release Broadcast):**
    1. GitHub Release: `https://github.com/DOS/Luat/releases/tag/<tag>`
