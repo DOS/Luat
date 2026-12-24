@@ -1,0 +1,136 @@
+{
+  "as_of_date": "2026-07-01",
+  "sap_b1_records": [
+    {
+      "ObjectType": "PurchaseInvoices",
+      "DocEntry": 41001,
+      "DocNum": 20260701,
+      "CardCode": "V-VN-0100109106",
+      "CardName": "Cong ty TNHH Cung ung Linh kien FDI Bac Ninh",
+      "FederalTaxID": "0100109106",
+      "DocDate": "2026-07-01",
+      "NumAtCard": "00001234",
+      "U_DOS_InvoiceSeries": "1C26TAA",
+      "U_DOS_InvoiceType": "vat_einvoice",
+      "DocCurrency": "VND",
+      "DocTotal": 485000000
+    },
+    {
+      "ObjectType": "PurchaseInvoices",
+      "DocEntry": 41002,
+      "DocNum": 20260702,
+      "CardCode": "V-VN-0312345678",
+      "CardName": "Cong ty TNHH Logistics Truoc Thong Bao",
+      "FederalTaxID": "0312345678",
+      "DocDate": "2025-11-15",
+      "NumAtCard": "00008899",
+      "U_DOS_InvoiceSeries": "1C25TBB",
+      "U_DOS_InvoiceType": "vat_einvoice",
+      "DocCurrency": "USD",
+      "DocTotalFc": 12000,
+      "DocRate": 25400,
+      "DocTotal": 304800000
+    },
+    {
+      "ObjectType": "BusinessPartners",
+      "CardCode": "V-VN-0309999999",
+      "CardName": "Cong ty TNHH Rui Ro Bo Dia Chi",
+      "FederalTaxID": "0309999999"
+    }
+  ],
+  "netsuite_records": [
+    {
+      "recordType": "vendorBill",
+      "tranId": "VB-2026-0912",
+      "entityId": "VEND-VN-0100109106",
+      "companyName": "Cong ty Co phan Bao bi Xuat khau Hai Phong",
+      "taxRegNum": "0100109106-001",
+      "tranDate": "2026-07-01",
+      "custbody_vn_invoice_no": "00004567",
+      "custbody_vn_invoice_series": "1C26THP",
+      "custbody_vn_invoice_type": "vat_einvoice",
+      "currency": "USD",
+      "total": 18500,
+      "exchangeRate": 25450
+    },
+    {
+      "recordType": "vendor",
+      "entityId": "VEND-VN-0309999999",
+      "companyName": "High Risk Domestic Supplier Co., Ltd",
+      "vatRegNumber": "0309999999"
+    }
+  ],
+  "hs_shipments": [
+    {
+      "erp": "sap_b1",
+      "reference": "PO-FDI-2026-001",
+      "U_DOS_HSCode": "0901.21.10",
+      "CIFValue": 25000,
+      "DocCurrency": "USD",
+      "DocRate": 25400,
+      "U_DOS_FTARegime": "EVFTA",
+      "DocDate": "2026-07-01"
+    },
+    {
+      "erp": "netsuite",
+      "reference": "IR-2026-0442",
+      "custcol_hs_code": "8517.13.00",
+      "custcol_cif_value": 1200000000,
+      "currency": "VND",
+      "custbody_fta_regime": "ACFTA",
+      "tranDate": "2026-07-01"
+    }
+  ],
+  "tthc_procedures": [
+    {
+      "code": "1.001193",
+      "label": "Đăng ký khai sinh (Official DVCQG baseline)"
+    },
+    {
+      "code": "1.004602",
+      "label": "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế (Official DVCQG sub-license)"
+    },
+    {
+      "code": "2.002043",
+      "label": "Đăng ký thành lập công ty cổ phần (Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP drift)"
+    }
+  ],
+  "sample_legal_watch_events": [
+    {
+      "event_type": "legal.obligation.impacted",
+      "delivery_id": "01950000-0000-7000-8000-000000000566",
+      "occurred_at": "2026-07-01T02:00:00Z",
+      "doc_uri": "vn/nd/2025/168-nd-cp",
+      "doc_number": "168/2025/NĐ-CP",
+      "domains": ["enterprise", "tax", "customs"],
+      "effective_from": "2025-07-01",
+      "affected_entity_profiles": ["fdi", "sme"],
+      "gold_verified": true
+    },
+    {
+      "event_type": "business.risk.detected",
+      "delivery_id": "01950000-0000-7000-8000-000000000567",
+      "occurred_at": "2026-07-01T02:05:00Z",
+      "tax_code": "0309999999",
+      "tax_status_code": "06",
+      "effective_from": "2026-06-28",
+      "summary": "Taxpayer abandoned registered business address — suspend AP posting.",
+      "provenance": {
+        "record_id": "01950000-0000-7000-8000-000000009901",
+        "notice_type": "tax_abandoned_address",
+        "source_name": "GDT Taxpayer Risk Bulletin",
+        "notice_number": "TB-2026/CCT-Q1-099",
+        "issuing_authority": "Chi cuc Thue Quan 1",
+        "notice_date": "2026-06-28",
+        "effective_from": "2026-06-28",
+        "effective_to": null,
+        "status_summary_verbatim": "NNT khong hoat dong tai dia chi da dang ky",
+        "amount_vnd": null,
+        "source_url": "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+        "synced_at": "2026-07-01T01:55:00Z",
+        "match_confidence": "exact_mst",
+        "is_active": true
+      }
+    }
+  ]
+}
