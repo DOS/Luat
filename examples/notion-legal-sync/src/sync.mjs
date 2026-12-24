@@ -30,13 +30,31 @@ import {
 } from "./security.mjs";
 
 const FALLBACK_DRY_RUN_DB_ID = "00000000-0000-0000-0000-000000000000";
+const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
 
 const ALLOWED_WATCHLIST_KEYS = new Set(["as_of_date", "laws", "procedures", "hs_codes"]);
 
 /**
+ * Formats a Date as YYYY-MM-DD in Vietnam time (Asia/Ho_Chi_Minh, UTC+7)
+ * so runs before 07:00 Vietnam time evaluate today's Vietnam calendar date.
+ */
+export function formatVietnamIsoDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: VIETNAM_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Validates and normalizes a watchlist configuration object.
  */
-export function validateWatchlist(watchlist, overrideAsOfDate = null) {
+export function validateWatchlist(watchlist, overrideAsOfDate = null, now = new Date()) {
   if (!watchlist || typeof watchlist !== "object" || Array.isArray(watchlist)) {
     throw new Error("Watchlist must be a JSON object");
   }
@@ -53,7 +71,7 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null) {
     }
   }
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = formatVietnamIsoDate(now);
   const asOfDate = validateIsoDate(
     overrideAsOfDate || watchlist.as_of_date || todayIso,
     "as_of_date"
@@ -148,7 +166,7 @@ function buildOfflineProcedureRecord(item, asOfDate) {
     validRange: "2024-01-01 -> present",
     hasDriftAlert: true,
     driftSummary:
-      "[amended] 01/2021/NĐ-CP: Offline dry-run sample drift alert — linked decree amended; verify on DVCQG.",
+      "[expired] 01/2021/NĐ-CP: Offline dry-run sample drift alert — linked decree expired (replaced by 168/2025/NĐ-CP from 2025-07-01); verify on DVCQG.",
     tariffSummary: "",
     sourceUrl: sanitizeDvcqgUrl(
       `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(item.code)}`
@@ -169,7 +187,7 @@ function buildOfflineHsRecord(item, asOfDate) {
     effectivenessStatus: "tariff_active",
     validRange: formatValidRange(["2026-01-01", "2026-12-31"]),
     hasDriftAlert: false,
-    driftSummary: `Offline dry-run sample: Active Vietnam tariff schedule on ${asOfDate}.`,
+    driftSummary: "Offline dry-run sample: Active Vietnam tariff schedule.",
     tariffSummary: `Requested ${regimeLabel}: 0% (C/O EUR.1) | MFN: 15% | Best FTA: ${regimeLabel}: 0%`,
     sourceUrl: sanitizeOfficialLegalUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
     disclaimer: BILINGUAL_DISCLAIMER,

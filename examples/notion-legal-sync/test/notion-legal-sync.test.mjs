@@ -29,7 +29,7 @@ import {
   NOTION_API_VERSION,
   toNotionRichText,
 } from "../src/notion-client.mjs";
-import { syncWatchlistToNotion } from "../src/sync.mjs";
+import { formatVietnamIsoDate, syncWatchlistToNotion, validateWatchlist } from "../src/sync.mjs";
 
 const EXAMPLE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEST_DB_ID = "12345678-1234-1234-1234-1234567890ab";
@@ -227,10 +227,34 @@ describe("Notion idempotent upsert payload builder", () => {
     const hash2 = computeSyncHash({ ...record });
     assert.equal(hash1, hash2);
 
+    // Changing only asOfDate must NOT alter the Sync Hash
+    const hashNextDay = computeSyncHash({ ...record, asOfDate: "2026-07-02" });
+    assert.equal(hash1, hashNextDay);
+
+    // Changing real legal state MUST alter the Sync Hash
+    assert.notEqual(hash1, computeSyncHash({ ...record, effectivenessStatus: "effective", hasDriftAlert: false }));
+    assert.notEqual(hash1, computeSyncHash({ ...record, driftSummary: "[amended] 01/2021/NĐ-CP" }));
+    assert.notEqual(hash1, computeSyncHash({ ...record, tariffSummary: "Requested EVFTA: 5%" }));
+
     const payload = buildNotionUpsertPayload(TEST_DB_ID, record);
     assert.equal(payload.createPayload.parent.database_id, TEST_DB_ID);
     // Static bilingual disclaimer callout only — mutable drift lives in properties so PATCH never leaves stale body callouts
     assert.equal(payload.createPayload.children.length, 1);
+  });
+
+  it("defaults asOfDate in Asia/Ho_Chi_Minh (UTC+7) rather than UTC", () => {
+    // 2026-12-22T20:00:00Z is 2026-12-23T03:00:00+07:00 in Vietnam (before 07:00 VN time)
+    const beforeSevenVn = new Date("2026-12-22T20:00:00Z");
+    assert.equal(formatVietnamIsoDate(beforeSevenVn), "2026-12-23");
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T16:59:59Z")), "2026-12-22");
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T17:00:00Z")), "2026-12-23");
+
+    const normalized = validateWatchlist(
+      { laws: [{ uri: "vn/nd/2020/123-nd-cp/art-10" }] },
+      null,
+      beforeSevenVn
+    );
+    assert.equal(normalized.asOfDate, "2026-12-23");
   });
 });
 
@@ -509,6 +533,194 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
     }
   });
 
+  it("skips PATCH on consecutive dates (2026-12-22, 2026-12-23, 2026-12-24) when legal state is unchanged, and updates on real changes", async () => {
+    let lawStatus = "effective";
+    let procHasDrift = true;
+    let procSeverity = "expired";
+    let procMessage = "Linked decree 01/2021/NĐ-CP expired (replaced by 168/2025/NĐ-CP from 2025-07-01).";
+    let evftaRatePct = 0;
+    let evftaRateText = "0%";
+
+    const notionPages = new Map();
+    const notionOps = [];
+
+    const dosMock = await startLoopbackServer(async (req, res) => {
+      const reqUrl = new URL(req.url, "http://127.0.0.1");
+
+      if (req.method === "POST" && reqUrl.pathname === "/v1/law/effectiveness") {
+        const body = JSON.parse(await readRequestBody(req));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            uri: body.doc_uri_or_node_uri,
+            as_of_date: body.as_of_date,
+            effectiveness_status: lawStatus,
+            valid_range: ["2022-07-01", null],
+            modifying_edges: [],
+            warnings: [],
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/v1/law/procedures/1.000123") {
+        const asOf = reqUrl.searchParams.get("as_of_date");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "00000000-0000-4000-8000-000000000002",
+            dvcqg_id: "1000123",
+            procedure_code: "1.000123",
+            name: "Đăng ký thành lập doanh nghiệp",
+            decision_date: "2024-02-01",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma=1.000123",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            has_drift_alert: procHasDrift,
+            as_of_date: asOf,
+            legal_bases: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                effectiveness_status: procHasDrift ? procSeverity : "effective",
+                is_partially_repealed: false,
+                drift_alert: procHasDrift,
+                drift_severity: procHasDrift ? procSeverity : null,
+                drift_message: procHasDrift ? procMessage : null,
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/v1/law/hs-codes/09012110") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein",
+            source_doc_uri: "vn/nd/2023/26-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=26",
+            valid_range: ["2026-01-01", "2026-12-31"],
+            mfn_rate_pct: 15,
+            mfn_rate_text: "15%",
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: evftaRatePct,
+            best_fta_rate_text: evftaRateText,
+            best_fta_co_form: "EUR.1",
+            rates: [
+              {
+                regime: "EVFTA",
+                rate_pct: evftaRatePct,
+                rate_text: evftaRateText,
+                co_form: "EUR.1",
+                source_doc_uri: "vn/nd/2022/116-nd-cp",
+                source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=116",
+                valid_range: ["2026-01-01", "2027-12-31"],
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "not_found" }));
+    });
+
+    const notionMock = await startLoopbackServer(async (req, res) => {
+      if (req.method === "POST" && req.url === `/v1/databases/${TEST_DB_ID}/query`) {
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.filter?.rich_text?.equals;
+        const found = notionPages.get(key);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ results: found ? [found] : [] }));
+        return;
+      }
+
+      if (req.method === "POST" && req.url === "/v1/pages") {
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.properties["External Key"].rich_text[0].text.content;
+        const pageId = `page-${notionPages.size + 1}`;
+        const stored = { id: pageId, properties: body.properties };
+        notionPages.set(key, stored);
+        notionOps.push({ op: "create", key, pageId });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(stored));
+        return;
+      }
+
+      if (req.method === "PATCH" && req.url?.startsWith("/v1/pages/")) {
+        const pageId = req.url.slice("/v1/pages/".length);
+        const body = JSON.parse(await readRequestBody(req));
+        const key = body.properties["External Key"].rich_text[0].text.content;
+        const stored = { id: pageId, properties: body.properties };
+        notionPages.set(key, stored);
+        notionOps.push({ op: "update", key, pageId });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(stored));
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "not_found" }));
+    });
+
+    const watchlist = {
+      laws: [{ uri: "vn/nd/2020/123-nd-cp/art-10", label: "NĐ 123/2020 Điều 10", owner: "Tax" }],
+      procedures: [{ code: "1.000123", label: "Đăng ký doanh nghiệp", owner: "CorpSec" }],
+      hs_codes: [{ code: "0901.21.10", regime: "EVFTA", label: "Cà phê rang", owner: "Customs" }],
+    };
+
+    const runOn = (asOfDate) =>
+      syncWatchlistToNotion({
+        watchlist,
+        asOfDate,
+        dosApiKey: "dos_sk_loopback_test_key",
+        dosBaseUrl: `${dosMock.origin}/v1/law`,
+        notionToken: "ntn_loopback_test_token",
+        notionDatabaseId: TEST_DB_ID,
+        notionBaseUrl: `${notionMock.origin}/v1`,
+        allowLoopback: true,
+      });
+
+    try {
+      // Day 1 (2026-12-22): creates all 3 rows
+      const day1 = await runOn("2026-12-22");
+      assert.equal(day1.counts.created, 3);
+      assert.equal(day1.counts.updated, 0);
+      assert.equal(day1.counts.unchanged, 0);
+      assert.equal(notionOps.filter((o) => o.op === "update").length, 0);
+
+      // Day 2 (2026-12-23): identical legal state -> all 3 unchanged, 0 PATCH calls
+      const day2 = await runOn("2026-12-23");
+      assert.equal(day2.counts.unchanged, 3);
+      assert.equal(day2.counts.updated, 0);
+      assert.equal(notionOps.filter((o) => o.op === "update").length, 0);
+
+      // Day 3 (2026-12-24): identical legal state -> all 3 unchanged, 0 PATCH calls
+      const day3 = await runOn("2026-12-24");
+      assert.equal(day3.counts.unchanged, 3);
+      assert.equal(day3.counts.updated, 0);
+      assert.equal(notionOps.filter((o) => o.op === "update").length, 0);
+
+      // Real changes to all 3 item types -> all 3 compute new hashes and PATCH
+      lawStatus = "amended";
+      procHasDrift = false;
+      evftaRatePct = 5;
+      evftaRateText = "5%";
+
+      const day3Changed = await runOn("2026-12-24");
+      assert.equal(day3Changed.counts.updated, 3);
+      assert.equal(day3Changed.counts.unchanged, 0);
+      assert.equal(notionOps.filter((o) => o.op === "update").length, 3);
+    } finally {
+      await dosMock.close();
+      await notionMock.close();
+    }
+  });
+
   it("runs CLI --offline --json with zero network calls and bilingual disclaimers", () => {
     const cliPath = resolve(EXAMPLE_ROOT, "src/cli.mjs");
     const watchlistPath = resolve(EXAMPLE_ROOT, "watchlist.example.json");
@@ -535,6 +747,27 @@ describe("End-to-end loopback sync lifecycle (create -> unchanged -> update + dr
     assert.equal(
       parsed.counts.total,
       exampleWatchlist.laws.length + exampleWatchlist.procedures.length + exampleWatchlist.hs_codes.length
+    );
+
+    // Offline procedure fixture marks 01/2021/NĐ-CP as expired (replaced by 168/2025/NĐ-CP from 2025-07-01)
+    const procResult = parsed.results.find((r) => r.itemType === "TTHC Procedure");
+    assert.ok(procResult, "Expected TTHC Procedure result in offline dry-run");
+    const procDriftText = procResult.payload.properties["Drift Summary"].rich_text
+      .map((c) => c.text.content)
+      .join("");
+    assert.ok(procDriftText.includes("[expired] 01/2021/NĐ-CP"));
+    assert.ok(procDriftText.includes("168/2025/NĐ-CP"));
+    assert.ok(procDriftText.includes("2025-07-01"));
+  });
+
+  it("computes identical offline dry-run sync hashes across consecutive dates", async () => {
+    const watchlistPath = resolve(EXAMPLE_ROOT, "watchlist.example.json");
+    const watchlist = JSON.parse(readFileSync(watchlistPath, "utf8"));
+    const runA = await syncWatchlistToNotion({ watchlist, asOfDate: "2026-12-22", offline: true });
+    const runB = await syncWatchlistToNotion({ watchlist, asOfDate: "2026-12-23", offline: true });
+    assert.deepEqual(
+      runA.results.map((r) => [r.externalKey, r.syncHash]),
+      runB.results.map((r) => [r.externalKey, r.syncHash])
     );
   });
 

@@ -220,8 +220,8 @@ export class DosLawClient {
       effectivenessStatus = "action_required";
       driftSummary =
         totalBases === 0
-          ? `Unverified legal bases: procedure reports 0 legal bases on ${data.as_of_date || validDate}; manual DVCQG review required.`
-          : `Unverified legal bases: ${linkedBases}/${totalBases} linked bases (or null effectiveness status) on ${data.as_of_date || validDate}.`;
+          ? "Unverified legal bases: procedure reports 0 legal bases; manual DVCQG review required."
+          : `Unverified legal bases: ${linkedBases}/${totalBases} linked bases (or null effectiveness status).`;
     }
 
     return {
@@ -282,7 +282,7 @@ export class DosLawClient {
             matchedRegimeRate.rate_text ||
             (typeof matchedRegimeRate.rate_pct === "number" ? `${matchedRegimeRate.rate_pct}%` : "N/A")
           }${matchedRegimeRate.co_form ? ` (C/O ${matchedRegimeRate.co_form})` : ""}`
-        : `${validRegime}: no active rate on ${validDate}`
+        : `${validRegime}: no active rate`
       : null;
 
     // Prefer per-regime statutory provenance (`source_doc_uri`, `source_url`, `valid_range`)
@@ -321,11 +321,11 @@ export class DosLawClient {
 
     let driftSummary;
     if (missingRequestedRegime) {
-      driftSummary = `Requested regime ${validRegime} has no active tariff schedule for HS ${formattedCode} on ${validDate}.`;
+      driftSummary = `Requested regime ${validRegime} has no active tariff schedule for HS ${formattedCode}.`;
     } else if (noActiveRates) {
-      driftSummary = `No active tariff rate entries returned for HS ${formattedCode} on ${validDate}.`;
+      driftSummary = `No active tariff rate entries returned for HS ${formattedCode}.`;
     } else {
-      driftSummary = `Active Vietnam tariff schedule (${rates.length} rate entries) on ${validDate}.`;
+      driftSummary = `Active Vietnam tariff schedule (${rates.length} rate entries).`;
     }
 
     return {
