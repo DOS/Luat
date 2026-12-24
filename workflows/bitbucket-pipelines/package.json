@@ -1,0 +1,36 @@
+{
+  "name": "dos-law-bitbucket-pipelines",
+  "version": "0.44.0",
+  "private": true,
+  "description": "Zero-dependency Bitbucket Pipelines compliance templates & Node.js 20+ ESM runner emitting Bitbucket Code Insights JSON (report + annotations) for Vietnamese Legal Citation Audits, DVCQG TTHC legal-basis drift, HS/FTA tariff codes, Vendor/E-Invoice Risk Gates, and Legal Watch Digests via DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "bin": {
+    "dos-bitbucket-legal-gate": "./scripts/bitbucket-legal-gate.mjs"
+  },
+  "scripts": {
+    "start": "node scripts/bitbucket-legal-gate.mjs --help",
+    "audit:offline": "node scripts/bitbucket-legal-gate.mjs --mode citation --offline --paths samples/compliance-policy.md --output-insights bb-code-insights-citation.json --output-summary legal-citation-summary.md",
+    "vendor-risk:offline": "node scripts/bitbucket-legal-gate.mjs --mode vendor-risk --offline --manifest samples/vendors.csv --output-insights bb-code-insights-vendor.json --output-summary vendor-risk-summary.md --no-fail-on-issues",
+    "digest:offline": "node scripts/bitbucket-legal-gate.mjs --mode digest --offline --output-insights bb-code-insights-digest.json --output-summary legal-watch-digest.md"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "bitbucket-pipelines",
+    "code-insights",
+    "compliance-gate",
+    "citation-audit",
+    "eli",
+    "akn",
+    "tthc",
+    "dvcqg",
+    "hs-code",
+    "vendor-risk",
+    "dos-ai"
+  ]
+}

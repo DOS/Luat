@@ -1,0 +1,47 @@
+# DOS Legal Core — Reusable GitLab CI Template: Scheduled Legal Watch Digest
+#
+# Monitors Vietnamese Canonical ELI/AKN URIs and DVCQG TTHC administrative procedure codes
+# for effectiveness changes, superseded decrees (e.g., 01/2021/NĐ-CP -> 168/2025/NĐ-CP),
+# and legal-basis drift alerts. Configure a weekly GitLab Pipeline Schedule
+# (e.g., `0 1 * * 1` UTC = Monday 08:00 Asia/Ho_Chi_Minh).
+#
+# Configure `DOS_API_KEY` as a MASKED and PROTECTED GitLab CI/CD variable.
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.44.0
+
+.dos_legal_watch_digest:
+  stage: test
+  image: node:22-alpine
+  variables:
+    DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
+    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.44.0"
+    DOS_LEGAL_GATE_SCRIPT: "workflows/gitlab-ci/scripts/gitlab-legal-gate.mjs"
+    DOS_WATCH_DOC_URIS: "vn/luat/2019/38-2019-qh14,vn/nd/2020/123-nd-cp,vn/nd/2021/01-nd-cp,vn/nd/2025/168-nd-cp,vn/bl/2019/45-2019-qh14"
+    DOS_WATCH_PROCEDURE_CODES: "1.001193,1.004602,2.002043"
+    DOS_AS_OF_DATE: ""
+    DOS_FAIL_ON_ISSUES: "false"
+    DOS_REQUIRE_LIVE: "false"
+    DOS_DIGEST_CODEQUALITY_PATH: "gl-legal-watch-codequality.json"
+    DOS_DIGEST_SUMMARY_PATH: "legal-watch-digest.md"
+    DOS_DIGEST_JSON_PATH: "legal-watch-digest.json"
+  script:
+    - 'set -eu'
+    - 'set -- --mode digest --doc-uris "${DOS_WATCH_DOC_URIS}" --procedure-codes "${DOS_WATCH_PROCEDURE_CODES}" --base-url "${DOS_LAW_BASE_URL}" --output-codequality "${DOS_DIGEST_CODEQUALITY_PATH}" --output-summary "${DOS_DIGEST_SUMMARY_PATH}" --output-json "${DOS_DIGEST_JSON_PATH}"'
+    - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+    - 'if [ "${DOS_FAIL_ON_ISSUES}" = "true" ]; then set -- "$@" --fail-on-issues; fi'
+    - 'if [ "${DOS_REQUIRE_LIVE}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+    - 'node "${DOS_LEGAL_GATE_SCRIPT}" "$@"'
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - gl-legal-watch-codequality.json
+      - legal-watch-digest.md
+      - legal-watch-digest.json
+    reports:
+      codequality: gl-legal-watch-codequality.json
+
+dos_legal_watch_digest:
+  extends: .dos_legal_watch_digest
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'

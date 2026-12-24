@@ -1,0 +1,115 @@
+# DOS Legal Core — Bitbucket Pipelines Legal Citation, TTHC/HS & Vendor Risk Gate
+#
+# Configure `DOS_API_KEY` as a SECURED Repository or Deployment Variable in Bitbucket
+# (Repository settings -> Pipelines -> Repository variables -> Secured = ON).
+# Never print or expose `$DOS_API_KEY` in pipeline scripts.
+#
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.44.0
+
+image: node:22-alpine
+
+pipelines:
+  pull-requests:
+    "**":
+      - parallel:
+          - step:
+              name: DOS Legal Citation, TTHC & HS Audit
+              script:
+                - 'set -eu'
+                - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+                - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+                - 'PATHS="${DOS_CITATION_PATHS:-workflows/bitbucket-pipelines/samples/compliance-policy.md}"'
+                - 'set -- --mode citation --paths "${PATHS}" --base-url "${BASE_URL}" --output-insights bb-code-insights-citation.json --output-summary legal-citation-summary.md --fail-on-issues'
+                - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+                - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+                - 'node "${GATE_SCRIPT}" "$@"'
+              artifacts:
+                - bb-code-insights-citation.json
+                - legal-citation-summary.md
+          - step:
+              name: DOS Fail-Closed Vendor & E-Invoice Risk Gate
+              script:
+                - 'set -eu'
+                - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+                - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+                - 'MANIFEST="${DOS_VENDOR_MANIFEST:-workflows/bitbucket-pipelines/samples/vendors.csv}"'
+                - 'FAIL_LEVEL="${DOS_FAIL_ON_LEVEL:-high}"'
+                - 'set -- --mode vendor-risk --manifest "${MANIFEST}" --fail-on-level "${FAIL_LEVEL}" --base-url "${BASE_URL}" --output-insights bb-code-insights-vendor.json --output-summary vendor-risk-summary.md --fail-on-issues'
+                - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+                - 'if [ -n "${DOS_VENDOR_HS_CODES:-}" ]; then set -- "$@" --hs-codes "${DOS_VENDOR_HS_CODES}"; fi'
+                - 'if [ -n "${DOS_VENDOR_PROCEDURE_CODES:-}" ]; then set -- "$@" --procedure-codes "${DOS_VENDOR_PROCEDURE_CODES}"; fi'
+                - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+                - 'node "${GATE_SCRIPT}" "$@"'
+              artifacts:
+                - bb-code-insights-vendor.json
+                - vendor-risk-summary.md
+
+  branches:
+    main:
+      - step:
+          name: DOS Legal Citation Audit (main)
+          script:
+            - 'set -eu'
+            - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+            - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+            - 'PATHS="${DOS_CITATION_PATHS:-workflows/bitbucket-pipelines/samples/compliance-policy.md}"'
+            - 'set -- --mode citation --paths "${PATHS}" --base-url "${BASE_URL}" --output-insights bb-code-insights-citation.json --output-summary legal-citation-summary.md --fail-on-issues'
+            - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+            - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+            - 'node "${GATE_SCRIPT}" "$@"'
+          artifacts:
+            - bb-code-insights-citation.json
+            - legal-citation-summary.md
+
+  custom:
+    legal-citation-audit:
+      - step:
+          name: Manual DOS Legal Citation Audit
+          script:
+            - 'set -eu'
+            - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+            - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+            - 'PATHS="${DOS_CITATION_PATHS:-workflows/bitbucket-pipelines/samples/compliance-policy.md}"'
+            - 'set -- --mode citation --paths "${PATHS}" --base-url "${BASE_URL}" --output-insights bb-code-insights-citation.json --output-summary legal-citation-summary.md --fail-on-issues'
+            - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+            - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+            - 'node "${GATE_SCRIPT}" "$@"'
+          artifacts:
+            - bb-code-insights-citation.json
+            - legal-citation-summary.md
+
+    vendor-risk-gate:
+      - step:
+          name: Manual DOS Vendor & E-Invoice Risk Gate
+          script:
+            - 'set -eu'
+            - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+            - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+            - 'MANIFEST="${DOS_VENDOR_MANIFEST:-workflows/bitbucket-pipelines/samples/vendors.csv}"'
+            - 'FAIL_LEVEL="${DOS_FAIL_ON_LEVEL:-high}"'
+            - 'set -- --mode vendor-risk --manifest "${MANIFEST}" --fail-on-level "${FAIL_LEVEL}" --base-url "${BASE_URL}" --output-insights bb-code-insights-vendor.json --output-summary vendor-risk-summary.md --fail-on-issues'
+            - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+            - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+            - 'node "${GATE_SCRIPT}" "$@"'
+          artifacts:
+            - bb-code-insights-vendor.json
+            - vendor-risk-summary.md
+
+    # Attach a weekly Bitbucket Pipeline Schedule (e.g., Monday 01:00 UTC = 08:00 Asia/Ho_Chi_Minh)
+    legal-watch-digest:
+      - step:
+          name: DOS Scheduled Legal Watch Digest
+          script:
+            - 'set -eu'
+            - 'BASE_URL="${DOS_LAW_BASE_URL:-https://api.dos.ai/v1/law}"'
+            - 'GATE_SCRIPT="${DOS_LEGAL_GATE_SCRIPT:-workflows/bitbucket-pipelines/scripts/bitbucket-legal-gate.mjs}"'
+            - 'WATCH_URIS="${DOS_WATCH_DOC_URIS:-vn/luat/2019/38-2019-qh14,vn/nd/2020/123-nd-cp,vn/nd/2021/01-nd-cp,vn/nd/2025/168-nd-cp,vn/bl/2019/45-2019-qh14}"'
+            - 'WATCH_PROCS="${DOS_WATCH_PROCEDURE_CODES:-1.001193,1.004602,2.002043}"'
+            - 'set -- --mode digest --doc-uris "${WATCH_URIS}" --procedure-codes "${WATCH_PROCS}" --base-url "${BASE_URL}" --output-insights bb-code-insights-digest.json --output-summary legal-watch-digest.md --output-json legal-watch-digest.json'
+            - 'if [ -n "${DOS_AS_OF_DATE:-}" ]; then set -- "$@" --as-of "${DOS_AS_OF_DATE}"; fi'
+            - 'if [ "${DOS_REQUIRE_LIVE:-false}" = "true" ]; then set -- "$@" --require-live; elif [ -z "${DOS_API_KEY:-}" ]; then set -- "$@" --offline; fi'
+            - 'node "${GATE_SCRIPT}" "$@"'
+          artifacts:
+            - bb-code-insights-digest.json
+            - legal-watch-digest.md
+            - legal-watch-digest.json
