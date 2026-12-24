@@ -110,11 +110,36 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
     async loadSettings() {
       const saved = typeof this.loadData === "function" ? await this.loadData() : null;
       const merged = { ...DEFAULT_PLUGIN_SETTINGS, ...(saved || {}) };
-      merged.dosBaseUrl = validateDosLawBaseUrl(merged.dosBaseUrl || DEFAULT_DOS_LAW_BASE_URL);
-      merged.reportPath = sanitizePluginReportPath(merged.reportPath);
-      if (merged.asOfDate) {
-        merged.asOfDate = validateIsoDate(merged.asOfDate, "asOfDate");
+
+      try {
+        merged.dosBaseUrl = validateDosLawBaseUrl(merged.dosBaseUrl || DEFAULT_DOS_LAW_BASE_URL);
+      } catch (err) {
+        merged.dosBaseUrl = DEFAULT_DOS_LAW_BASE_URL;
+        this._notify(
+          `DOS Law Auditor: Reset invalid dosBaseUrl in data.json to default (${err.message}).`
+        );
       }
+
+      try {
+        merged.reportPath = sanitizePluginReportPath(merged.reportPath);
+      } catch (err) {
+        merged.reportPath = DEFAULT_PLUGIN_SETTINGS.reportPath;
+        this._notify(
+          `DOS Law Auditor: Reset invalid reportPath in data.json to default (${err.message}).`
+        );
+      }
+
+      if (merged.asOfDate) {
+        try {
+          merged.asOfDate = validateIsoDate(merged.asOfDate, "asOfDate");
+        } catch (err) {
+          merged.asOfDate = "";
+          this._notify(
+            `DOS Law Auditor: Reset invalid asOfDate in data.json to default (${err.message}).`
+          );
+        }
+      }
+
       this.settings = merged;
       return this.settings;
     }
@@ -244,11 +269,11 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
         const notes = [];
         const errors = [];
         for (const file of files) {
-          const content = await this.app.vault.read(file);
-          if (content.includes(VAULT_REPORT_MARKER)) {
-            continue;
-          }
           try {
+            const content = await this.app.vault.read(file);
+            if (content.includes(VAULT_REPORT_MARKER)) {
+              continue;
+            }
             const audited = await auditMarkdownNote({
               relPath: file.path,
               content,
@@ -311,6 +336,17 @@ export function createObsidianPluginClass(BasePlugin = DefaultBasePlugin) {
           }
           await this.app.vault.modify(existing, reportMarkdown);
         } else if (typeof this.app?.vault?.create === "function") {
+          // Ensure nested parent folders exist before creating the report (Obsidian vault.create requires them).
+          const pathParts = reportPath.split("/");
+          if (pathParts.length > 1 && typeof this.app?.vault?.createFolder === "function") {
+            let folderCursor = "";
+            for (let i = 0; i < pathParts.length - 1; i += 1) {
+              folderCursor = folderCursor ? `${folderCursor}/${pathParts[i]}` : pathParts[i];
+              if (!this.app?.vault?.getAbstractFileByPath?.(folderCursor)) {
+                await this.app.vault.createFolder(folderCursor);
+              }
+            }
+          }
           await this.app.vault.create(reportPath, reportMarkdown);
         }
 

@@ -397,7 +397,7 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
     assert.equal(hs.filter((c) => !c.invalid).length, 1);
   });
 
-  it("refuses to overwrite notes with unclosed audit start marker and still audits citations after it", async () => {
+  it("refuses to overwrite notes with unclosed or orphaned audit start markers while preserving parsed citations", async () => {
     const brokenNote = [
       "# Research Note",
       AUDIT_BLOCK_START,
@@ -414,10 +414,57 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
       /Unclosed .* marker/i
     );
 
-    await assert.rejects(
-      () => auditMarkdownNote({ relPath: "Broken.md", content: brokenNote, offline: true }),
-      /Unclosed .* marker/i
+    // auditMarkdownNote preserves parsed citations even when formatter refuses write-back
+    const auditedBroken = await auditMarkdownNote({
+      relPath: "Broken.md",
+      content: brokenNote,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(auditedBroken.changed, false);
+    assert.equal(auditedBroken.updatedMarkdown, brokenNote);
+    assert.equal(auditedBroken.summary.total, 2);
+    assert.equal(auditedBroken.summary.superseded, 1);
+    assert.equal(auditedBroken.errors.length, 1);
+    assert.match(auditedBroken.errors[0].message, /Unclosed .* marker/i);
+
+    // Orphaned start marker followed later by a complete block (`START ... user text ... START ... END`)
+    const orphanedBeforeComplete = [
+      "# Research Note",
+      AUDIT_BLOCK_START,
+      "User prose citing vn/nd/2021/01-2021-nd-cp and vn/nd/2021/01-2021-nd-cp/art-24",
+      AUDIT_BLOCK_START,
+      "> [!info] Old audit block",
+      AUDIT_BLOCK_END,
+    ].join("\n");
+
+    const parsedOrphan = parseNoteCitations(orphanedBeforeComplete);
+    assert.equal(parsedOrphan.counts.total, 2);
+    assert.throws(
+      () =>
+        upsertAuditCallout(
+          orphanedBeforeComplete,
+          `${AUDIT_BLOCK_START}\nnew\n${AUDIT_BLOCK_END}`
+        ),
+      /Orphaned .* marker/i
     );
+
+    const auditedOrphan = await auditMarkdownNote({
+      relPath: "Orphan.md",
+      content: orphanedBeforeComplete,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(auditedOrphan.changed, false);
+    assert.equal(auditedOrphan.updatedMarkdown, orphanedBeforeComplete);
+    assert.equal(auditedOrphan.summary.total, 2);
+    assert.equal(auditedOrphan.summary.superseded, 2);
+    for (const c of auditedOrphan.citations) {
+      assert.equal(c.status, "SUPERSEDED");
+      assert.equal(c.replacementDocNumber, "168/2025/NĐ-CP");
+    }
+    assert.equal(auditedOrphan.errors.length, 1);
+    assert.match(auditedOrphan.errors[0].message, /Orphaned .* marker/i);
   });
 
   it("marks unknown offline citations as unverified (neutral [!info]) rather than green Verified", async () => {
@@ -928,19 +975,32 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
     assert.equal(readCalled, false);
     assert.equal(modifyCalled, false);
 
-    // 2. One unclosed-marker note must NOT abort plugin.auditEntireVault
+    // 2. One unclosed-marker note and one unreadable note must NOT abort plugin.auditEntireVault,
+    //    nested reportPath creates missing parent folders, and invalid data.json falls back cleanly.
     const store = new Map([
-      ["Broken.md", `# Broken\n${AUDIT_BLOCK_START}\nText without end marker\n`],
+      ["Broken.md", `# Broken\n${AUDIT_BLOCK_START}\nText citing 01/2021/NĐ-CP without end marker\n`],
       ["Good.md", "# Good\n`1.001193`\n"],
     ]);
-    const files = [{ path: "Broken.md" }, { path: "Good.md" }];
+    const folders = new Set();
+    const files = [{ path: "Broken.md" }, { path: "Good.md" }, { path: "Vanished.md" }];
     const vaultApp = {
       vault: {
         getMarkdownFiles: () => files,
-        getAbstractFileByPath: (p) => files.find((f) => f.path === p) || null,
-        read: async (f) => store.get(f.path),
+        getAbstractFileByPath: (p) =>
+          folders.has(p) ? { path: p } : files.find((f) => f.path === p) || null,
+        createFolder: async (folder) => {
+          folders.add(folder);
+        },
+        read: async (f) => {
+          if (!store.has(f.path)) throw new Error("ENOENT: vanished");
+          return store.get(f.path);
+        },
         modify: async (f, content) => store.set(f.path, content),
         create: async (p, content) => {
+          const parent = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+          if (parent && !folders.has(parent)) {
+            throw new Error(`Parent folder does not exist: ${parent}`);
+          }
           const entry = { path: p };
           files.push(entry);
           store.set(p, content);
@@ -948,16 +1008,33 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
         },
       },
     };
+    const fallbackNotices = [];
     const vaultPlugin = new DosLawCitationAuditorPlugin(vaultApp, { id: "test" }, {
-      notify: () => {},
+      notify: (m) => fallbackNotices.push(m),
+    });
+    // Simulate corrupted data.json on startup -> onload must reset bad fields instead of crashing
+    vaultPlugin.loadData = async () => ({
+      dosBaseUrl: "https://evil.example.com/v1/law",
+      reportPath: "../bad.md",
+      asOfDate: "2026-02-30",
+      offlineMode: true,
     });
     await vaultPlugin.onload();
+    assert.equal(vaultPlugin.registeredCommands.length, 3);
+    assert.equal(vaultPlugin.settings.dosBaseUrl, "https://api.dos.ai/v1/law");
+    assert.equal(vaultPlugin.settings.reportPath, "Legal-Audit-Report.md");
+    assert.equal(vaultPlugin.settings.asOfDate, "");
+    assert.ok(fallbackNotices.length >= 3);
+
+    await vaultPlugin.saveSettings({ reportPath: "Reports/2026/Legal-Audit-Report.md" });
     const vaultRes = await vaultPlugin.auditEntireVault();
-    assert.equal(vaultRes.counts.notesScanned, 2);
-    assert.equal(vaultRes.counts.errors, 1);
-    assert.ok(store.has("Legal-Audit-Report.md"));
-    assert.ok(store.get("Legal-Audit-Report.md").includes("[[Good]]"));
-    assert.ok(store.get("Legal-Audit-Report.md").includes("[[Broken]]"));
+    assert.equal(vaultRes.counts.notesScanned, 3);
+    assert.equal(vaultRes.counts.errors, 2); // Broken.md format error + Vanished.md read error
+    assert.ok(folders.has("Reports"));
+    assert.ok(folders.has("Reports/2026"));
+    assert.ok(store.has("Reports/2026/Legal-Audit-Report.md"));
+    assert.ok(store.get("Reports/2026/Legal-Audit-Report.md").includes("[[Good]]"));
+    assert.ok(store.get("Reports/2026/Legal-Audit-Report.md").includes("[[Broken]]"));
 
     // 3. HTTP 500 or unrecognized effectiveness_status must NOT overwrite notes on disk
     const failingMock = await startLoopbackServer(async (req, res) => {
@@ -1036,6 +1113,23 @@ describe("End-to-end live loopback vault audit, concurrent edit guard, Obsidian 
     const actualCitationLine =
       writtenLines.findIndex((ln) => ln.includes("Citation below callout:")) + 1;
     assert.ok(pass1.calloutMarkdown.includes(`| ${actualCitationLine} |`));
+
+    // CRLF line endings must be preserved without mixing bare LF into CRLF notes
+    const crlfNote = "---\r\ntitle: Windows Note\r\n---\r\n\r\nCheck `1.001193`.\r\n";
+    const crlfPass1 = await auditMarkdownNote({
+      relPath: "Windows.md",
+      content: crlfNote,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(/(?<!\r)\n/.test(crlfPass1.updatedMarkdown), false);
+    const crlfPass2 = await auditMarkdownNote({
+      relPath: "Windows.md",
+      content: crlfPass1.updatedMarkdown,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(crlfPass2.changed, false);
 
     // 2. Non-UTF-8 (UTF-16LE with BOM) note is skipped, left byte-identical, and fails --fail-on-issues
     const tmpVault = mkdtempSync(join(tmpdir(), "dos-obsidian-utf16-"));

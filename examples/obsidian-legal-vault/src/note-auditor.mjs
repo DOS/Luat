@@ -146,25 +146,41 @@ export async function auditMarkdownNote({
     errors,
   };
 
+  const eol = /\r\n/.test(content) ? "\r\n" : "\n";
   const withFrontmatter = upsertAuditFrontmatter(content, noteAudit);
-  // First pass inserts/updates the callout (also failing closed if an unclosed marker exists),
-  // then re-parses the resulting document so line numbers account for BOTH frontmatter shifts
-  // AND any callout above later citations whose line count changed.
-  const draftCallout = renderObsidianCallout(noteAudit);
-  const draftUpdated = upsertAuditCallout(withFrontmatter, draftCallout);
-  const postParsed = parseNoteCitations(draftUpdated);
-  const postLineMap = new Map(postParsed.citations.map((c) => [c.key, c.lines]));
+  let writtenCitations = auditedCitations;
+  let calloutMarkdown = renderObsidianCallout(noteAudit, { eol });
+  let updatedMarkdown = content;
+  let changed = false;
 
-  const writtenCitations = auditedCitations.map((c) => ({
-    ...c,
-    lines: postLineMap.get(c.key) ?? c.lines,
-  }));
+  try {
+    // First pass inserts/updates the callout (failing closed on unclosed/orphaned markers),
+    // then re-parses so line numbers account for both frontmatter shifts and callout height changes.
+    const draftUpdated = upsertAuditCallout(withFrontmatter, calloutMarkdown);
+    const postParsed = parseNoteCitations(draftUpdated);
+    const postLineMap = new Map(postParsed.citations.map((c) => [c.key, c.lines]));
 
-  const calloutMarkdown = renderObsidianCallout({
-    ...noteAudit,
-    citations: writtenCitations,
-  });
-  const updatedMarkdown = upsertAuditCallout(withFrontmatter, calloutMarkdown);
+    writtenCitations = auditedCitations.map((c) => ({
+      ...c,
+      lines: postLineMap.get(c.key) ?? c.lines,
+    }));
+
+    calloutMarkdown = renderObsidianCallout(
+      { ...noteAudit, citations: writtenCitations },
+      { eol }
+    );
+    updatedMarkdown = upsertAuditCallout(withFrontmatter, calloutMarkdown);
+    changed = updatedMarkdown !== content;
+  } catch (err) {
+    // Preserve all parsed/audited citations even when an unclosed/orphaned marker blocks write-back.
+    const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
+    errors.push({ relPath, key: "note:format", message: safeMsg });
+    noteAudit.summary = summarizeCitations(auditedCitations, errors.length);
+    noteAudit.status = computeNoteAuditStatus(noteAudit.summary);
+    updatedMarkdown = content;
+    changed = false;
+  }
+
   const contentHash = await sha256Hex(updatedMarkdown);
 
   return {
@@ -172,7 +188,7 @@ export async function auditMarkdownNote({
     writtenCitations,
     calloutMarkdown,
     updatedMarkdown,
-    changed: updatedMarkdown !== content,
+    changed,
     contentHash,
   };
 }

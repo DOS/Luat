@@ -221,8 +221,20 @@ export function formatValidRange(validRange) {
   return `${start} -> ${end}`;
 }
 
+const OFFLINE_LAW_URI_ALIASES = Object.freeze({
+  "vn/nd/2021/01-2021-nd-cp": "vn/nd/2021/01-nd-cp",
+  "vn/nd/2025/168-2025-nd-cp": "vn/nd/2025/168-nd-cp",
+  "vn/nd/2020/123-2020-nd-cp": "vn/nd/2020/123-nd-cp",
+  "vn/nd/2023/26-nd-cp": "vn/nd/2023/26-2023-nd-cp",
+});
+
 function findOfflineLawFixture(uri) {
   if (OFFLINE_LAW_FIXTURES[uri]) return OFFLINE_LAW_FIXTURES[uri];
+  for (const [alias, canonical] of Object.entries(OFFLINE_LAW_URI_ALIASES)) {
+    if (uri === alias || uri.startsWith(`${alias}/`)) {
+      return OFFLINE_LAW_FIXTURES[canonical];
+    }
+  }
   for (const [baseUri, fixture] of Object.entries(OFFLINE_LAW_FIXTURES)) {
     if (uri.startsWith(`${baseUri}/`)) {
       return fixture;

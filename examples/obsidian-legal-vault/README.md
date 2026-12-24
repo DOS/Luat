@@ -58,6 +58,8 @@ Re-running updates `dos_law_*` YAML frontmatter keys and the `<!-- dos-law-audit
 
 This starter ships standard Obsidian Community Plugin metadata (`manifest.json`, `versions.json`), a CommonJS `main.js` entrypoint extending Obsidian's `Plugin` class, and a zero-dependency, runtime-agnostic plugin controller (`src/obsidian-plugin.mjs` — zero `node:*` imports, Desktop & Mobile compatible) registering three commands:
 
+> **Manual Installation Note:** To keep this starter 100% zero-dependency (no build/bundler step), `main.js` dynamically loads `./src/obsidian-plugin.mjs` at runtime. Copy the **entire** `examples/obsidian-legal-vault/` folder (including `main.js`, `manifest.json`, `versions.json`, and `src/`) into `<your-vault>/.obsidian/plugins/dos-law-citation-auditor/`. If publishing to Obsidian's Community Plugin directory (which downloads only `main.js`, `manifest.json`, and `styles.css`), bundle `main.js` and `src/` into a single `main.js` artifact first.
+
 1. **`DOS Law: Audit active note citations`** — audits the open Markdown note and upserts safe YAML frontmatter & an Obsidian callout.
 2. **`DOS Law: Audit all vault notes & update report`** — scans all Markdown notes in the vault and updates `Legal-Audit-Report.md` with Wikilinks (`[[...]]`).
 3. **`DOS Law: Insert bilingual EN/VI disclaimer callout`** — inserts the bilingual non-professional-advice callout into the active note.

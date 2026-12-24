@@ -58,6 +58,8 @@ Chạy lại nhiều lần sẽ cập nhật tại chỗ các khóa frontmatter 
 
 Thư mục bao gồm tệp cấu hình plugin chuẩn Obsidian (`manifest.json`, `versions.json`), tệp khởi chạy CommonJS `main.js` kế thừa trực tiếp lớp `Plugin` của Obsidian và lớp điều khiển không phụ thuộc thư viện ngoài (`src/obsidian-plugin.mjs` — không dùng `node:*`, tương thích cả Desktop & Mobile) với 3 lệnh:
 
+> **Lưu ý cài đặt thủ công:** Để giữ mã nguồn 100% không dependency (không cần công cụ bundle), `main.js` tải trực tiếp `./src/obsidian-plugin.mjs` khi chạy. Hãy sao chép **toàn bộ** thư mục `examples/obsidian-legal-vault/` (gồm `main.js`, `manifest.json`, `versions.json` và thư mục `src/`) vào `<vault>/.obsidian/plugins/dos-law-citation-auditor/`. Nếu phát hành lên kho Community Plugin của Obsidian (chỉ tải `main.js`, `manifest.json`, `styles.css`), hãy gộp `main.js` và `src/` thành một tệp `main.js` duy nhất trước khi phát hành.
+
 1. **`DOS Law: Audit active note citations`** — rà soát ghi chú đang mở và chèn/cập nhật YAML frontmatter + Obsidian callout.
 2. **`DOS Law: Audit all vault notes & update report`** — quét toàn bộ ghi chú `.md` trong vault và tạo báo cáo tổng hợp `Legal-Audit-Report.md` kèm Wikilinks (`[[...]]`).
 3. **`DOS Law: Insert bilingual EN/VI disclaimer callout`** — chèn hộp tuyên bố miễn trừ trách nhiệm song ngữ EN/VI.

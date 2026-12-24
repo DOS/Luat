@@ -39,6 +39,7 @@ export const SUPERSEDED_DECREES = Object.freeze([
   Object.freeze({
     docNumber: "01/2021/NĐ-CP",
     canonicalUri: "vn/nd/2021/01-nd-cp",
+    uriAliases: Object.freeze(["vn/nd/2021/01-nd-cp", "vn/nd/2021/01-2021-nd-cp"]),
     pattern: /0?1\/2021\/N[ĐD]-CP/giu,
     replacementDocNumber: "168/2025/NĐ-CP",
     replacementUri: "vn/nd/2025/168-nd-cp",
@@ -109,15 +110,22 @@ export function maskGeneratedAuditRegions(markdown) {
     out = maskedFm + out.slice(fmRaw.length);
   }
 
-  // 2. Mask ONLY properly closed callout blocks between HTML comment markers.
+  // 2. Mask ONLY properly closed callout blocks without an orphaned inner start marker.
   let cursor = 0;
   while (cursor < out.length) {
     const startIdx = out.indexOf(AUDIT_BLOCK_START, cursor);
     if (startIdx === -1) break;
-    const endIdx = out.indexOf(AUDIT_BLOCK_END, startIdx + AUDIT_BLOCK_START.length);
+    const afterStart = startIdx + AUDIT_BLOCK_START.length;
+    const endIdx = out.indexOf(AUDIT_BLOCK_END, afterStart);
     if (endIdx === -1) {
       // Unclosed marker: do NOT mask through EOF.
       break;
+    }
+    const nestedStart = out.indexOf(AUDIT_BLOCK_START, afterStart);
+    if (nestedStart !== -1 && nestedStart < endIdx) {
+      // Orphaned earlier start marker before a complete block: leave [startIdx, nestedStart) unmasked.
+      cursor = nestedStart;
+      continue;
     }
     const sliceEnd = endIdx + AUDIT_BLOCK_END.length;
     out =
@@ -258,11 +266,11 @@ function upsertFoundItem(map, key, createItem, matchedText, line) {
 export function matchSupersededDecreeByUri(canonicalUri) {
   if (typeof canonicalUri !== "string") return null;
   for (const entry of SUPERSEDED_DECREES) {
-    if (
-      canonicalUri === entry.canonicalUri ||
-      canonicalUri.startsWith(`${entry.canonicalUri}/`)
-    ) {
-      return entry;
+    const aliases = entry.uriAliases || [entry.canonicalUri];
+    for (const alias of aliases) {
+      if (canonicalUri === alias || canonicalUri.startsWith(`${alias}/`)) {
+        return entry;
+      }
     }
   }
   return null;

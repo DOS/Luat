@@ -139,6 +139,7 @@ export function upsertAuditFrontmatter(markdown, noteAudit) {
   const hasBom = raw.startsWith("\uFEFF");
   const bom = hasBom ? "\uFEFF" : "";
   const text = hasBom ? raw.slice(1) : raw;
+  const eol = /\r\n/.test(text) ? "\r\n" : "\n";
 
   const auditLines = [
     `dos_law_audit_date: ${formatSafeYamlScalar(noteAudit.asOfDate)}`,
@@ -152,8 +153,12 @@ export function upsertAuditFrontmatter(markdown, noteAudit) {
 
   const fmMatch = FRONTMATTER_RE.exec(text);
   if (!fmMatch) {
-    const body = text.startsWith("\n") ? text.slice(1) : text;
-    return `${bom}---\n${auditLines.join("\n")}\n---\n\n${body}`;
+    const body = text.startsWith("\r\n")
+      ? text.slice(2)
+      : text.startsWith("\n")
+        ? text.slice(1)
+        : text;
+    return `${bom}---${eol}${auditLines.join(eol)}${eol}---${eol}${eol}${body}`;
   }
 
   const fmBody = fmMatch[1] ?? "";
@@ -163,16 +168,20 @@ export function upsertAuditFrontmatter(markdown, noteAudit) {
     return !(m && MANAGED_FRONTMATTER_KEY_SET.has(m[1]));
   });
 
-  const merged = [...preservedLines, ...auditLines].join("\n");
-  const trailingSep = fmMatch[0].endsWith("\r\n") ? "\r\n" : "\n";
-  return `${bom}---\n${merged}\n---${trailingSep}${text.slice(fmMatch[0].length)}`;
+  const merged = [...preservedLines, ...auditLines].join(eol);
+  const trailingSep = fmMatch[0].endsWith("\r\n")
+    ? "\r\n"
+    : fmMatch[0].endsWith("\n")
+      ? "\n"
+      : eol;
+  return `${bom}---${eol}${merged}${eol}---${trailingSep}${text.slice(fmMatch[0].length)}`;
 }
 
 /**
  * Renders a safe, self-contained Obsidian Callout block summarizing a note's citations,
  * superseded decrees, TTHC drift alerts, HS tariff metadata, and bilingual disclaimers.
  */
-export function renderObsidianCallout(noteAudit) {
+export function renderObsidianCallout(noteAudit, { eol = "\n" } = {}) {
   const { asOfDate, mode, status, citations, summary } = noteAudit;
   const calloutType =
     status === "action_required"
@@ -263,33 +272,43 @@ export function renderObsidianCallout(noteAudit) {
   lines.push(`> **Miễn trừ trách nhiệm (VI):** ${BILINGUAL_DISCLAIMER.vi}`);
   lines.push(AUDIT_BLOCK_END);
 
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 /**
  * Idempotently inserts or replaces the `<!-- dos-law-audit:start --> ... <!-- dos-law-audit:end -->`
  * callout block inside an Obsidian Markdown note.
  *
- * Refuses to modify the note if an unclosed start marker lacks a matching end marker.
+ * Refuses to modify the note if an unclosed or orphaned start marker is detected.
  */
 export function upsertAuditCallout(markdown, calloutBlock) {
   const text = String(markdown ?? "");
+  const eol = /\r\n/.test(text) ? "\r\n" : "\n";
+  const normalizedBlock = calloutBlock.replace(/\r?\n/g, eol);
+
   const startIdx = text.indexOf(AUDIT_BLOCK_START);
   if (startIdx !== -1) {
-    const endIdx = text.indexOf(AUDIT_BLOCK_END, startIdx + AUDIT_BLOCK_START.length);
+    const afterStart = startIdx + AUDIT_BLOCK_START.length;
+    const endIdx = text.indexOf(AUDIT_BLOCK_END, afterStart);
     if (endIdx === -1) {
       throw new Error(
         `Unclosed "${AUDIT_BLOCK_START}" marker without matching "${AUDIT_BLOCK_END}"; refusing to overwrite note content.`
       );
     }
+    const nestedStart = text.indexOf(AUDIT_BLOCK_START, afterStart);
+    if (nestedStart !== -1 && nestedStart < endIdx) {
+      throw new Error(
+        `Orphaned "${AUDIT_BLOCK_START}" marker found before matching "${AUDIT_BLOCK_END}"; refusing to overwrite note content.`
+      );
+    }
     const sliceEnd = endIdx + AUDIT_BLOCK_END.length;
-    return `${text.slice(0, startIdx)}${calloutBlock}${text.slice(sliceEnd)}`;
+    return `${text.slice(0, startIdx)}${normalizedBlock}${text.slice(sliceEnd)}`;
   }
   const trimmedEnd = text.trimEnd();
   if (!trimmedEnd) {
-    return `${calloutBlock}\n`;
+    return `${normalizedBlock}${eol}`;
   }
-  return `${trimmedEnd}\n\n${calloutBlock}\n`;
+  return `${trimmedEnd}${eol}${eol}${normalizedBlock}${eol}`;
 }
 
 /**
