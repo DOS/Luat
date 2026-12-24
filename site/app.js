@@ -3663,7 +3663,7 @@
       },
       match: {
         any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "bồi thường toàn bộ thiệt hại gián tiếp", "chịu trách nhiệm đối với thiệt hại gián tiếp"],
-        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "not be liable for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "loại trừ thiệt hại gián tiếp"],
+        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "excluding indirect", "not be liable for indirect", "not be liable for all indirect", "not be liable for any indirect", "no liability for indirect", "tổng trách nhiệm bồi thường không vượt quá", "trách nhiệm bồi thường tích lũy của mỗi bên không vượt quá", "không vượt quá tổng phí dịch vụ", "giới hạn trách nhiệm tối đa bằng", "không bên nào chịu trách nhiệm", "loại trừ thiệt hại gián tiếp"],
       },
       risk_summary: {
         vi: "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS.",
@@ -4074,7 +4074,7 @@
     return results;
   }
 
-  const NON_PENALTY_RATE_RE = /(?<![\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|lãi|thuế|gtgt|chiết khấu|hoa hồng)(?![\p{L}\p{N}])/iu;
+  const NON_PENALTY_RATE_RE = /(?<![\p{L}\p{N}])(?:interest|vat|tax|taxes|discount|royalty|commission|deposit|advance|prepayment|lãi|thuế|gtgt|chiết khấu|hoa hồng|đặt cọc|tạm ứng|thanh toán)(?![\p{L}\p{N}])/iu;
 
   function scanBoundPercentages(lowerText, cfg) {
     const out = { hasContext: false, hasAbove: false, hasAtOrBelow: false };
@@ -4089,16 +4089,15 @@
       let carryContext = false;
       for (const sub of subClauses) {
         const subHasContext = cfg.context_any_phrases.some((p) => sub.includes(p.toLowerCase()));
-        const subHasNonPenaltyRate = !subHasContext && NON_PENALTY_RATE_RE.test(sub);
+        const subPctMatches = [...sub.matchAll(pctRe)];
+        const subHasNonPenaltyRate = !subHasContext && subPctMatches.length > 0 && NON_PENALTY_RATE_RE.test(sub);
         if (subHasNonPenaltyRate) {
           carryContext = false;
         }
         const activeContext = subHasContext || carryContext;
         if (!activeContext) continue;
 
-        let foundPctInSub = false;
-        for (const m of sub.matchAll(pctRe)) {
-          foundPctInSub = true;
+        for (const m of subPctMatches) {
           out.hasContext = true;
           const val = Number(m[1].replace(",", "."));
           if (!Number.isFinite(val)) continue;
@@ -4124,7 +4123,7 @@
       return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
     }
     const lower = trimmed.toLowerCase().replace(/\s+/g, " ");
-    const scopedClauses = lower.split(/[;!?]+|\.(?!\d)|(?<![\p{L}\p{N}])(?:while|whereas|but|còn|nhưng)(?![\p{L}\p{N}])/u);
+    const scopedClauses = lower.split(/[;!?]+|\.(?!\d)|,(?!\d)|(?<![\p{L}\p{N}])(?:and|while|whereas|but|và|còn|nhưng)(?![\p{L}\p{N}])/u);
     const findings = [];
 
     for (const rule of CONTRACT_PLAYBOOK_RULES) {

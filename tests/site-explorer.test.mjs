@@ -1609,12 +1609,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       for (const safeRateClause of [
         "Penalty shall not exceed 8% of the breached value, and late-payment interest is 10% per year.",
         "Phạt vi phạm 8% giá trị nghĩa vụ và lãi chậm trả 10%/năm.",
+        "Penalty shall not exceed 8% of the breached value, and Customer shall pay a 30% deposit.",
       ]) {
         const res = portal.evaluateContractPlaybook(safeRateClause, { asOfDate: "2026-12-24" });
         assert.equal(
           res.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
           false,
-          `Same-sentence interest rate must not trigger 8% cap: ${safeRateClause}`
+          `Same-sentence interest/deposit rate must not trigger 8% cap: ${safeRateClause}`
         );
       }
       for (const splitOverCapClause of [
@@ -1622,6 +1623,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Breaching party shall pay a penalty, equal to 15% of the contract value.",
         "Penalty of 0.05% per day, up to a maximum of 12% of the contract value.",
         "Phạt vi phạm 0,05%/ngày, tối đa 12% giá trị hợp đồng.",
+        "The penalty, exclusive of VAT, is 12% of the contract value.",
+        "Phạt vi phạm, chưa bao gồm thuế GTGT, là 12% giá trị hợp đồng.",
       ]) {
         const res = portal.evaluateContractPlaybook(splitOverCapClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1635,6 +1638,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       for (const oneSidedClause of [
         "Customer's liability shall be unlimited. Provider's aggregate liability shall not exceed the fees paid.",
         "Customer's liability shall be unlimited, while Provider's total liability shall not exceed the fees paid.",
+        "Customer's liability shall be unlimited and Provider's total liability shall not exceed the fees paid.",
       ]) {
         const res = portal.evaluateContractPlaybook(oneSidedClause, { asOfDate: "2026-12-24" });
         assert.ok(
@@ -1651,15 +1655,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         false,
         "Explicit non-auto-renewal clause must not trigger auto-renewal flag"
       );
-      const protectiveExclusion = portal.evaluateContractPlaybook(
+      for (const protectiveClause of [
         "Không Bên nào chịu trách nhiệm đối với thiệt hại gián tiếp.",
-        { asOfDate: "2026-12-24" }
-      );
-      assert.equal(
-        protectiveExclusion.findings.some((f) => f.id === "saas-unlimited-liability"),
-        false,
-        "Protective indirect-damage exclusion must not trigger unlimited liability"
-      );
+        "Provider shall not be liable for all indirect and consequential damages.",
+      ]) {
+        const res = portal.evaluateContractPlaybook(protectiveClause, { asOfDate: "2026-12-24" });
+        assert.equal(
+          res.findings.some((f) => f.id === "saas-unlimited-liability"),
+          false,
+          `Protective indirect-damage exclusion must not trigger unlimited liability: ${protectiveClause}`
+        );
+      }
 
       // Verify hard line wraps (PDF/Word copy-paste) still match phrases and bound percentages
       const wrappedPenalty = portal.evaluateContractPlaybook(
