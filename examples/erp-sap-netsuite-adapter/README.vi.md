@@ -10,7 +10,7 @@ Bộ mã nguồn khởi đầu bằng **Node.js 22+ ESM** (không phụ thuộc 
 
 | Thành phần | Tệp | Mô tả |
 | --- | --- | --- |
-| Chuẩn hóa SAP B1 & NetSuite | [`src/normalizers.mjs`](./src/normalizers.mjs) | Chuyển đổi dữ liệu từ **SAP Business One** (`BusinessPartners`, `PurchaseInvoices` — `FederalTaxID`, `LicTradNum`, `DocDate`, `TaxDate`, tiền nội tệ `DocTotal`, tiền ngoại tệ `DocTotalFc` × `DocRate`, `DocCurrency`, `NumAtCard`, `U_DOS_*`; tuyệt đối không coi `DocTotalSys` là VND) và **Oracle NetSuite** (`vendor`, `vendorBill` — `taxRegNum`, `vatRegNumber`, `tranDate`, `total`, `currency`, `exchangeRate`, `custbody_vn_*`) sang đúng lược đồ chuẩn `CheckInvoiceVendorRiskRequest` (`POST /v1/law/risk/invoice-check`) hoặc `CheckBusinessRiskRequest` (`POST /v1/law/risk/lookup`) với `additionalProperties: false`. |
+| Chuẩn hóa SAP B1 & NetSuite | [`src/normalizers.mjs`](./src/normalizers.mjs) | Chuyển đổi dữ liệu từ **SAP Business One** (`BusinessPartners`, `PurchaseInvoices` — `FederalTaxID`, `LicTradNum`, `DocDate`, `TaxDate`, `LocalCurrency`, tiền nội tệ `DocTotal`, tiền ngoại tệ `DocTotalFc` × `DocRate`, `DocCurrency`, `NumAtCard`, `U_DOS_*`; tuyệt đối không coi `DocTotalSys` là VND) và **Oracle NetSuite** (`vendor`, `vendorBill` — `taxRegNum`, `vatRegNumber`, `tranDate`, `baseCurrency`/`subsidiaryCurrency`, `total`, `currency`, `exchangeRate`, `custbody_vn_*`) sang đúng lược đồ chuẩn `CheckInvoiceVendorRiskRequest` (`POST /v1/law/risk/invoice-check`) hoặc `CheckBusinessRiskRequest` (`POST /v1/law/risk/lookup`) với `additionalProperties: false`. Với chứng từ ngoại tệ, `DocRate`/`exchangeRate` chỉ được hiểu là tỷ giá VND khi `LocalCurrency`/`baseCurrency`/`subsidiaryCurrency` (hoặc cấu hình `erpBaseCurrency`) được khai báo tường minh là `"VND"`; nếu bỏ trống hoặc khác VND thì bắt buộc có `U_DOS_TotalAmountVND` / `custbody_vn_total_vnd` / `exchange_rate_vnd` (fail-closed). |
 | Cổng hạch toán Fail-Closed | [`src/normalizers.mjs`](./src/normalizers.mjs) | Đánh giá rủi ro theo nguyên tắc đóng an toàn (fail-closed): trả về `decision: "HOLD"` (`block_posting: true`) khi MST/CCCD sai định dạng, thiếu tỷ giá quy đổi ngoại tệ, rủi ro `HIGH`/`CRITICAL`, `gate4_approved !== true`, nguồn tra cứu thuế suy giảm hoặc gặp lỗi mạng/HTTP ngoài 2xx. Bảo toàn ngoại lệ thời điểm lịch sử `issued_before_notice` (`ALLOW_WITH_DOSSIER`) kèm danh mục hồ sơ giải trình và sinh sẵn trường ghi ngược cho SAP B1 UDF (`U_DOS_*`) và NetSuite (`custbody_dos_*`). |
 | Tra cứu Mã HS & Thuế XNK / FTA | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp `searchHsCodes()`, `getHsCodeDetail()`, `calculateHsTariff()` (cùng các route HTTP `/v1/erp/hs-codes*`) hỗ trợ cả trường OpenAPI chuẩn, bí danh SAP B1 (`U_DOS_HSCode`, `CIFValue`, `DocCurrency`, `DocRate`, `U_DOS_FTARegime`) và bí danh NetSuite (`custcol_hs_code`, `custcol_cif_value`, `currency`, `exchangeRate`, `custbody_fta_regime`). Kiểm tra chặt trước khi gọi HTTP (mã HS 2/4/6/8 chữ số, 21 biểu thuế/FTA chuẩn, CIF dương `<= 1e15`, bắt buộc `exchange_rate_vnd` khi `USD`). |
 | Rà soát lệch căn cứ TTHC DVCQG | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp `searchProcedures()`, `getProcedureDetail()`, và hàm xuất HTML chống XSS `formatProcedureDetailHtml()`. Kiểm tra chặt `ProcedureCodeOrSlug` (`1.001193`, `1.004602`, `2.002043`), chỉ cho phép liên kết nguồn `https://dichvucong.gov.vn/` (`sanitizeDvcqgSourceUrl`), trích xuất cảnh báo lệch căn cứ pháp lý (bao gồm Nghị định `01/2021/NĐ-CP` hết hiệu lực được thay thế bởi Nghị định `168/2025/NĐ-CP` từ `2025-07-01`), và gắn cờ yêu cầu rà soát thủ công khi có căn cứ chưa liên kết. |
@@ -59,6 +59,7 @@ const sapCheck = await adapter.screenSapBusinessOneRecord({
   DocNum: 20260701,
   FederalTaxID: "0100109106",
   DocDate: "2026-07-01",
+  LocalCurrency: "VND",
   DocCurrency: "USD",
   DocTotalFc: 15000,
   DocRate: 25400,
@@ -72,6 +73,7 @@ if (sapCheck.gate.block_posting) {
 const landedCost = await adapter.calculateHsTariff({
   custcol_hs_code: "0901.21.10",
   custcol_cif_value: 25000,
+  baseCurrency: "VND",
   currency: "USD",
   exchangeRate: 25400,
   custbody_fta_regime: "EVFTA",

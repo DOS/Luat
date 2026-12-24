@@ -353,16 +353,15 @@ function isNetSuiteVendorBillRecordType(raw) {
  * `CheckInvoiceVendorRiskRequest` or `CheckBusinessRiskRequest`.
  *
  * SAP Service Layer currency semantics:
- * - `DocTotal` is always in the company's **Local Currency** (VND for Vietnam entities).
- * - `DocTotalFc` is in the **Document Foreign Currency** (e.g., USD) and `DocRate` converts
- *   to the company's **Local Currency** — therefore `DocTotalFc * DocRate` produces VND ONLY
- *   when `LocalCurrency` is `VND`.
- * - `DocTotalSys` is in **System Currency** (frequently USD/JPY/EUR for FDI subsidiaries) and
- *   is NEVER treated as VND.
- * - When `LocalCurrency` is non-VND, an explicit VND amount (`U_DOS_TotalAmountVND` or
- *   `invoice_amount_vnd`) is required; otherwise normalization fails closed (`MISSING_VND_AMOUNT`).
+ * - `DocTotal` is in the company's **Local Currency**; `DocTotalFc` is in the **Document
+ *   Foreign Currency**; `DocRate` converts document currency to **Local Currency**;
+ *   `DocTotalSys` is in **System Currency** (NEVER treated as VND).
+ * - For non-VND documents, `DocTotal` and `DocTotalFc * DocRate` are treated as VND **ONLY**
+ *   when `LocalCurrency` (or `options.localCurrency`) is **explicitly `"VND"`**. When local
+ *   currency is omitted or non-VND, require explicit `U_DOS_TotalAmountVND` /
+ *   `invoice_amount_vnd` (or `DocTotalFc` + explicit `exchange_rate_vnd`), failing closed otherwise.
  */
-export function normalizeSapBusinessOnePayload(payload) {
+export function normalizeSapBusinessOnePayload(payload, options = {}) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return {
       erp: "sap_b1",
@@ -375,10 +374,15 @@ export function normalizeSapBusinessOnePayload(payload) {
     };
   }
 
-  const localCurrencyRes = parseCurrencyCode(firstPresent(payload.LocalCurrency), "VND");
+  const rawLocalCurrency = firstPresent(payload.LocalCurrency, options?.localCurrency);
+  const localCurrencyExplicit = rawLocalCurrency !== undefined;
+  const localCurrencyRes = localCurrencyExplicit
+    ? parseCurrencyCode(rawLocalCurrency, null)
+    : { valid: true, value: null };
+  const rawDocCurrency = firstPresent(payload.DocCurrency, payload.Currency);
   const docCurrencyRes = parseCurrencyCode(
-    firstPresent(payload.DocCurrency, payload.Currency),
-    localCurrencyRes.valid ? localCurrencyRes.value : "VND",
+    rawDocCurrency,
+    localCurrencyRes.valid && localCurrencyRes.value ? localCurrencyRes.value : "VND",
   );
   const currencyRes = !localCurrencyRes.valid ? localCurrencyRes : docCurrencyRes;
 
@@ -386,29 +390,45 @@ export function normalizeSapBusinessOnePayload(payload) {
     payload.invoice_amount_vnd,
     payload.U_DOS_TotalAmountVND,
   );
-  const localIsVnd = localCurrencyRes.valid && localCurrencyRes.value === "VND";
+  const localIsExplicitVnd = localCurrencyRes.valid && localCurrencyRes.value === "VND";
   const docIsVnd = docCurrencyRes.valid && docCurrencyRes.value === "VND";
+  const hasAnyDocTotalField =
+    isPresent(payload.DocTotal) ||
+    isPresent(payload.DocTotalFc) ||
+    isPresent(payload.DocTotalSys);
 
   let rawExplicitVndAmount = explicitOverrideVnd;
   let rawForeignAmount;
+  let rawExchangeRate;
   let requireExplicitVndAmount = false;
 
-  if (!isPresent(rawExplicitVndAmount)) {
-    if (localIsVnd) {
-      if (isPresent(payload.DocTotalFc) && !docIsVnd) {
-        // Vietnam VND-local company, foreign-currency document: DocTotalFc * DocRate = VND
+  if (!isPresent(rawExplicitVndAmount) && hasAnyDocTotalField) {
+    if (localIsExplicitVnd) {
+      if (isPresent(payload.DocTotalFc) && rawDocCurrency !== undefined && !docIsVnd) {
+        // Explicit VND-local company, foreign-currency document: DocTotalFc * DocRate = VND
         rawForeignAmount = payload.DocTotalFc;
-      } else if (isPresent(payload.DocTotal)) {
-        // Vietnam VND-local company: DocTotal is already in VND local currency
+        rawExchangeRate = firstPresent(payload.exchange_rate_vnd, payload.DocRate);
+      } else if (isPresent(payload.DocTotal) && (docIsVnd || !isPresent(payload.DocTotalFc))) {
+        // Explicit VND-local company: DocTotal is in VND local currency
         rawExplicitVndAmount = payload.DocTotal;
+      } else {
+        // Ambiguous DocTotalFc without DocCurrency or only DocTotalSys -> fail closed
+        requireExplicitVndAmount = true;
       }
+    } else if (!localCurrencyExplicit && docIsVnd && isPresent(payload.DocTotal) && !isPresent(payload.DocTotalFc)) {
+      // Pure VND invoice with LocalCurrency omitted -> DocTotal is VND
+      rawExplicitVndAmount = payload.DocTotal;
     } else if (
-      isPresent(payload.DocTotal) ||
-      isPresent(payload.DocTotalFc) ||
-      isPresent(payload.DocTotalSys)
+      isPresent(payload.DocTotalFc) &&
+      rawDocCurrency !== undefined &&
+      !docIsVnd &&
+      isPresent(payload.exchange_rate_vnd)
     ) {
-      // Non-VND local currency company: DocRate converts to LocalCurrency (not VND),
-      // so require explicit U_DOS_TotalAmountVND / invoice_amount_vnd (fail closed).
+      // Non-VND or omitted LocalCurrency with explicit exchange_rate_vnd (never DocRate)
+      rawForeignAmount = payload.DocTotalFc;
+      rawExchangeRate = payload.exchange_rate_vnd;
+    } else {
+      // Non-VND or omitted LocalCurrency on non-VND / ambiguous DocTotal* -> fail closed
       requireExplicitVndAmount = true;
     }
   }
@@ -428,7 +448,7 @@ export function normalizeSapBusinessOnePayload(payload) {
     rawExplicitVndAmount,
     rawForeignAmount,
     currencyRes,
-    rawExchangeRate: firstPresent(payload.DocRate, payload.exchange_rate_vnd),
+    rawExchangeRate,
     requireExplicitVndAmount,
     rawSameDayTotalVnd: firstPresent(payload.U_DOS_SameDayTotalVND, payload.same_day_total_vnd),
     rawInvoiceType: firstPresent(payload.U_DOS_InvoiceType, payload.invoice_type),
@@ -453,12 +473,13 @@ export function normalizeSapBusinessOnePayload(payload) {
  *
  * NetSuite currency semantics:
  * - `exchangeRate` converts transaction `currency` to the subsidiary's **base currency**
- *   (`baseCurrency` / `subsidiaryCurrency`, defaulting to `VND` for Vietnam subsidiaries).
- * - When the subsidiary base currency is non-VND (e.g., USD), `exchangeRate` is NOT a VND
- *   rate; require `custbody_vn_total_vnd`, `invoice_amount_vnd`, `totalVnd`, or an explicit
- *   `exchange_rate_vnd`, failing closed otherwise.
+ *   (`baseCurrency` / `subsidiaryCurrency` / `options.baseCurrency`).
+ * - For non-VND bills, `exchangeRate` is used as a VND rate **ONLY** when base currency is
+ *   **explicitly `"VND"`**. When base currency is omitted or non-VND, require
+ *   `custbody_vn_total_vnd`, `invoice_amount_vnd`, `totalVnd`, or explicit `exchange_rate_vnd`,
+ *   failing closed otherwise.
  */
-export function normalizeNetSuitePayload(payload) {
+export function normalizeNetSuitePayload(payload, options = {}) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return {
       erp: "netsuite",
@@ -471,17 +492,22 @@ export function normalizeNetSuitePayload(payload) {
     };
   }
 
-  const baseCurrencyRes = parseCurrencyCode(
-    firstPresent(payload.baseCurrency, payload.subsidiaryCurrency),
-    "VND",
+  const rawBaseCurrency = firstPresent(
+    payload.baseCurrency,
+    payload.subsidiaryCurrency,
+    options?.baseCurrency,
   );
+  const baseCurrencyRes =
+    rawBaseCurrency !== undefined
+      ? parseCurrencyCode(rawBaseCurrency, null)
+      : { valid: true, value: null };
   const docCurrencyRes = parseCurrencyCode(
     firstPresent(payload.currency),
-    baseCurrencyRes.valid ? baseCurrencyRes.value : "VND",
+    baseCurrencyRes.valid && baseCurrencyRes.value ? baseCurrencyRes.value : "VND",
   );
   const currencyRes = !baseCurrencyRes.valid ? baseCurrencyRes : docCurrencyRes;
 
-  const baseIsVnd = baseCurrencyRes.valid && baseCurrencyRes.value === "VND";
+  const baseIsExplicitVnd = baseCurrencyRes.valid && baseCurrencyRes.value === "VND";
   const isVnd = docCurrencyRes.valid && docCurrencyRes.value === "VND";
   const explicitVnd = firstPresent(
     payload.invoice_amount_vnd,
@@ -489,7 +515,7 @@ export function normalizeNetSuitePayload(payload) {
     payload.custbody_vn_total_vnd,
     isVnd ? payload.total : undefined,
   );
-  const resolvedFxRate = baseIsVnd
+  const resolvedFxRate = baseIsExplicitVnd
     ? firstPresent(payload.exchange_rate_vnd, payload.exchangeRate)
     : firstPresent(payload.exchange_rate_vnd);
 
@@ -534,7 +560,7 @@ export function normalizeNetSuitePayload(payload) {
  * - SAP Business One aliases (`U_DOS_HSCode`, `HSCode`, `CIFValue`, `DocCurrency`, `DocRate`, `U_DOS_FTARegime`, `DocDate`)
  * - Oracle NetSuite aliases (`custcol_hs_code`, `custcol_cif_value`, `currency`, `exchangeRate`, `custbody_fta_regime`, `tranDate`)
  */
-export function normalizeHsCalculateRequest(payload = {}) {
+export function normalizeHsCalculateRequest(payload = {}, options = {}) {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
     return {
       valid: false,
@@ -584,10 +610,17 @@ export function normalizeHsCalculateRequest(payload = {}) {
     };
   }
 
-  const baseCurrencyRes = parseCurrencyCode(
-    firstPresent(payload.LocalCurrency, payload.baseCurrency, payload.subsidiaryCurrency),
-    "VND",
+  const rawBaseCurrency = firstPresent(
+    payload.LocalCurrency,
+    payload.baseCurrency,
+    payload.subsidiaryCurrency,
+    options?.baseCurrency,
+    options?.localCurrency,
   );
+  const baseCurrencyRes =
+    rawBaseCurrency !== undefined
+      ? parseCurrencyCode(rawBaseCurrency, null)
+      : { valid: true, value: null };
   if (!baseCurrencyRes.valid) {
     return {
       valid: false,
@@ -596,10 +629,15 @@ export function normalizeHsCalculateRequest(payload = {}) {
       body: null,
     };
   }
-  const baseIsVnd = baseCurrencyRes.value === "VND";
+  const baseIsExplicitVnd = baseCurrencyRes.value === "VND";
 
   const rawCurrency = firstPresent(payload.currency, payload.DocCurrency);
-  const effectiveRawCurrency = rawCurrency !== undefined ? rawCurrency : !baseIsVnd ? baseCurrencyRes.value : undefined;
+  const effectiveRawCurrency =
+    rawCurrency !== undefined
+      ? rawCurrency
+      : baseCurrencyRes.value !== null && baseCurrencyRes.value !== "VND"
+        ? baseCurrencyRes.value
+        : undefined;
   let currency;
   if (effectiveRawCurrency !== undefined) {
     const parsedCurrency = parseCurrencyCode(effectiveRawCurrency, null);
@@ -615,8 +653,9 @@ export function normalizeHsCalculateRequest(payload = {}) {
   }
 
   // DocRate / exchangeRate convert to the company's local/base currency — only use as VND FX
-  // when LocalCurrency / baseCurrency / subsidiaryCurrency is VND; otherwise require explicit exchange_rate_vnd.
-  const rawFx = baseIsVnd
+  // when LocalCurrency / baseCurrency / subsidiaryCurrency is explicitly VND; otherwise require
+  // an explicit exchange_rate_vnd (fail closed).
+  const rawFx = baseIsExplicitVnd
     ? firstPresent(payload.exchange_rate_vnd, payload.DocRate, payload.exchangeRate)
     : firstPresent(payload.exchange_rate_vnd);
   const fxRes = parseOptionalFiniteNumber(rawFx, {

@@ -26,6 +26,7 @@
       "NumAtCard": "00008899",
       "U_DOS_InvoiceSeries": "1C25TBB",
       "U_DOS_InvoiceType": "vat_einvoice",
+      "LocalCurrency": "VND",
       "DocCurrency": "USD",
       "DocTotalFc": 12000,
       "DocRate": 25400,
@@ -49,6 +50,7 @@
       "custbody_vn_invoice_no": "00004567",
       "custbody_vn_invoice_series": "1C26THP",
       "custbody_vn_invoice_type": "vat_einvoice",
+      "baseCurrency": "VND",
       "currency": "USD",
       "total": 18500,
       "exchangeRate": 25450
@@ -66,6 +68,7 @@
       "reference": "PO-FDI-2026-001",
       "U_DOS_HSCode": "0901.21.10",
       "CIFValue": 25000,
+      "LocalCurrency": "VND",
       "DocCurrency": "USD",
       "DocRate": 25400,
       "U_DOS_FTARegime": "EVFTA",

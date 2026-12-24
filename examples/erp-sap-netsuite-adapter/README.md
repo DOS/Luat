@@ -10,7 +10,7 @@ Zero-dependency **Node.js 22+ ESM** compliance and webhook adapter starter built
 
 | Component | File | What it does |
 | --- | --- | --- |
-| SAP B1 & NetSuite Normalizers | [`src/normalizers.mjs`](./src/normalizers.mjs) | Maps **SAP Business One** (`BusinessPartners`, `PurchaseInvoices` — `FederalTaxID`, `LicTradNum`, `DocDate`, `TaxDate`, local-currency `DocTotal`, foreign-currency `DocTotalFc` × `DocRate`, `DocCurrency`, `NumAtCard`, `U_DOS_*`; never treats `DocTotalSys` as VND) and **Oracle NetSuite** (`vendor`, `vendorBill` — `taxRegNum`, `vatRegNumber`, `tranDate`, `total`, `currency`, `exchangeRate`, `custbody_vn_*`) to exact canonical `CheckInvoiceVendorRiskRequest` (`POST /v1/law/risk/invoice-check`) or `CheckBusinessRiskRequest` (`POST /v1/law/risk/lookup`) with `additionalProperties: false`. |
+| SAP B1 & NetSuite Normalizers | [`src/normalizers.mjs`](./src/normalizers.mjs) | Maps **SAP Business One** (`BusinessPartners`, `PurchaseInvoices` — `FederalTaxID`, `LicTradNum`, `DocDate`, `TaxDate`, `LocalCurrency`, local-currency `DocTotal`, foreign-currency `DocTotalFc` × `DocRate`, `DocCurrency`, `NumAtCard`, `U_DOS_*`; never treats `DocTotalSys` as VND) and **Oracle NetSuite** (`vendor`, `vendorBill` — `taxRegNum`, `vatRegNumber`, `tranDate`, `baseCurrency`/`subsidiaryCurrency`, `total`, `currency`, `exchangeRate`, `custbody_vn_*`) to exact canonical `CheckInvoiceVendorRiskRequest` (`POST /v1/law/risk/invoice-check`) or `CheckBusinessRiskRequest` (`POST /v1/law/risk/lookup`) with `additionalProperties: false`. For non-VND documents, `DocRate`/`exchangeRate` are treated as VND rates only when `LocalCurrency`/`baseCurrency`/`subsidiaryCurrency` (or adapter `erpBaseCurrency`) is explicitly `"VND"`; otherwise explicit `U_DOS_TotalAmountVND` / `custbody_vn_total_vnd` / `exchange_rate_vnd` is required (fail-closed). |
 | Fail-Closed AP Accounting Gate | [`src/normalizers.mjs`](./src/normalizers.mjs) | Evaluates every vendor/invoice check fail-closed: returns `decision: "HOLD"` (`block_posting: true`) on invalid MST/CCCD, missing FX rate for foreign currency, `HIGH`/`CRITICAL` risk, `gate4_approved !== true`, degraded taxpayer provider, or any upstream/network error. Preserves historical `issued_before_notice` (`ALLOW_WITH_DOSSIER`) with the statutory explanatory dossier checklist and emits ready-to-write SAP B1 UDF (`U_DOS_*`) and NetSuite (`custbody_dos_*`) fields. |
 | HS Code & FTA Landed Cost | [`src/adapter.mjs`](./src/adapter.mjs) | Exposes `searchHsCodes()`, `getHsCodeDetail()`, and `calculateHsTariff()` (plus HTTP routes `/v1/erp/hs-codes*`) supporting canonical fields, SAP B1 aliases (`U_DOS_HSCode`, `CIFValue`, `DocCurrency`, `DocRate`, `U_DOS_FTARegime`), and NetSuite aliases (`custcol_hs_code`, `custcol_cif_value`, `currency`, `exchangeRate`, `custbody_fta_regime`). Validates 2/4/6/8-digit HS codes, 21 canonical tariff/FTA regimes, positive CIF `<= 1e15`, and required `exchange_rate_vnd` for `USD` before any HTTP call. |
 | DVCQG TTHC Sub-License Drift | [`src/adapter.mjs`](./src/adapter.mjs) | Exposes `searchProcedures()`, `getProcedureDetail()`, and XSS-safe `formatProcedureDetailHtml()`. Strictly validates `ProcedureCodeOrSlug` (`1.001193`, `1.004602`, `2.002043`), allowlists `https://dichvucong.gov.vn/` source URLs (`sanitizeDvcqgSourceUrl`), surfaces legal-basis drift alerts (including expired Decree `01/2021/NĐ-CP` replaced by Decree `168/2025/NĐ-CP` effective `2025-07-01`), and flags unlinked legal bases for human review. |
@@ -59,6 +59,7 @@ const sapCheck = await adapter.screenSapBusinessOneRecord({
   DocNum: 20260701,
   FederalTaxID: "0100109106",
   DocDate: "2026-07-01",
+  LocalCurrency: "VND",
   DocCurrency: "USD",
   DocTotalFc: 15000,
   DocRate: 25400,
@@ -72,6 +73,7 @@ if (sapCheck.gate.block_posting) {
 const landedCost = await adapter.calculateHsTariff({
   custcol_hs_code: "0901.21.10",
   custcol_cif_value: 25000,
+  baseCurrency: "VND",
   currency: "USD",
   exchangeRate: 25400,
   custbody_fta_regime: "EVFTA",

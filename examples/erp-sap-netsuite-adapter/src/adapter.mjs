@@ -642,6 +642,7 @@ export class SapNetSuiteComplianceAdapter {
     dosLegalWebhookSecret = null,
     onLegalWatchAction = null,
     requireLegalWatchActionHandler = false,
+    erpBaseCurrency = null,
   } = {}) {
     this.offline = Boolean(offline);
     if (!this.offline && (typeof apiKey !== "string" || apiKey.trim().length === 0)) {
@@ -661,6 +662,7 @@ export class SapNetSuiteComplianceAdapter {
     this.dosLegalWebhookSecret = dosLegalWebhookSecret;
     this.onLegalWatchAction = onLegalWatchAction;
     this.requireLegalWatchActionHandler = Boolean(requireLegalWatchActionHandler);
+    this.erpBaseCurrency = erpBaseCurrency;
   }
 
   getSecretsToRedact() {
@@ -907,7 +909,10 @@ export class SapNetSuiteComplianceAdapter {
    * Calculate Vietnam import duty, SCT, VAT, and landed cost (`POST /v1/law/hs-codes/calculate`).
    */
   async calculateHsTariff(payload = {}) {
-    const normalized = normalizeHsCalculateRequest(payload);
+    const normalized = normalizeHsCalculateRequest(payload, {
+      baseCurrency: this.erpBaseCurrency,
+      localCurrency: this.erpBaseCurrency,
+    });
     if (!normalized.valid) {
       return {
         ok: false,
@@ -1102,13 +1107,17 @@ export class SapNetSuiteComplianceAdapter {
   }
 
   async screenSapBusinessOneRecord(payload) {
-    const normalization = normalizeSapBusinessOnePayload(payload);
+    const normalization = normalizeSapBusinessOnePayload(payload, {
+      localCurrency: this.erpBaseCurrency,
+    });
     const gate = await this.#evaluateNormalizedRecord(normalization);
     return { normalization, gate, disclaimer: BILINGUAL_DISCLAIMER };
   }
 
   async screenNetSuiteRecord(payload) {
-    const normalization = normalizeNetSuitePayload(payload);
+    const normalization = normalizeNetSuitePayload(payload, {
+      baseCurrency: this.erpBaseCurrency,
+    });
     const gate = await this.#evaluateNormalizedRecord(normalization);
     return { normalization, gate, disclaimer: BILINGUAL_DISCLAIMER };
   }
@@ -1363,14 +1372,19 @@ export class SapNetSuiteComplianceAdapter {
       }
 
       // 2. Legal change events -> enrich FDI/import-export compliance impact & TANDTC precedents
+      const domainsMissing = eventType.startsWith("legal.") && domains.length === 0;
       const isFdiComplianceEvent =
         eventType.startsWith("legal.") &&
-        domains.some((d) => FDI_COMPLIANCE_DOMAINS.has(String(d).toLowerCase()));
+        (domainsMissing ||
+          domains.some((d) => FDI_COMPLIANCE_DOMAINS.has(String(d).toLowerCase())));
 
       let complianceImpact = null;
       let vbhnSeparation = null;
       let caseLaw = [];
       const enrichmentWarnings = [];
+      if (domainsMissing) {
+        enrichmentWarnings.push("DOMAINS_MISSING");
+      }
 
       if (isFdiComplianceEvent && (event?.doc_uri || event?.node_uri)) {
         const targetDateB =

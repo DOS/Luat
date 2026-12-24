@@ -450,6 +450,29 @@ describe("Timing-safe HMAC-SHA256 webhook verification, replay guard & action di
     assert.equal(statusZeroAdverseRes.erp_action.block_posting, true);
     assert.equal(statusZeroAdverseRes.erp_action.risk_level, "CRITICAL");
 
+    // legal.document.repealed with doc_uri and omitted domains MUST still enrich and warn DOMAINS_MISSING
+    const noDomainsId = "01950000-0000-7000-8000-000000000208";
+    const noDomainsBody = JSON.stringify({
+      event_type: "legal.document.repealed",
+      delivery_id: noDomainsId,
+      occurred_at: "2026-07-01T10:00:00Z",
+      doc_uri: "vn/nd/2021/01-nd-cp",
+      doc_number: "01/2021/NĐ-CP",
+    });
+    const noDomainsRes = await adapter.handleLegalWatchWebhook({
+      rawBody: noDomainsBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(ts),
+        "X-DOS-Legal-Delivery-Id": noDomainsId,
+        "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, noDomainsBody),
+      },
+      nowMs,
+    });
+    assert.equal(noDomainsRes.ok, true);
+    assert.equal(noDomainsRes.erp_action.action, "REVIEW_REGULATORY_IMPACT");
+    assert.equal(noDomainsRes.enrichment.fdi_compliance_enriched, true);
+    assert.ok(noDomainsRes.enrichment.warnings.includes("DOMAINS_MISSING"));
+
     // Unconfigured handler when requireLegalWatchActionHandler is true -> 503 + deliveryId released
     const unconfigured = createSapNetSuiteAdapter({
       offline: true,
@@ -552,6 +575,7 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
       NumAtCard: "00001234",
       U_DOS_InvoiceSeries: "1C26TAA",
       U_DOS_InvoiceType: "vat_einvoice",
+      LocalCurrency: "VND",
       DocCurrency: "USD",
       DocTotalFc: 10000,
       DocTotalSys: 10000, // MUST NEVER be treated as VND
@@ -572,6 +596,7 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
       ObjectType: "PurchaseInvoices",
       FederalTaxID: "0100109106",
       DocDate: "2026-07-01",
+      LocalCurrency: "VND",
       DocCurrency: "USD",
       DocTotal: 381_000_000, // local VND
       DocTotalSys: 15000, // USD system currency (must NOT override DocTotal)
@@ -580,7 +605,7 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(sapLocalVnd.valid, true);
     assert.equal(sapLocalVnd.invoiceCheckRequest.invoice_amount_vnd, 381_000_000);
 
-    // 3. Non-VND local currency company without explicit VND amount MUST fail closed (even with DocTotalFc & DocRate)
+    // 3. Non-VND or omitted LocalCurrency / ambiguous DocTotal* MUST fail closed (MISSING_VND_AMOUNT)
     for (const sapNonVndPayload of [
       {
         ObjectType: "PurchaseInvoices",
@@ -609,6 +634,33 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
         DocTotalFc: 0,
         DocTotal: 15000,
         DocRate: 1,
+      },
+      {
+        // Omitted LocalCurrency on USD document MUST fail closed
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        DocCurrency: "USD",
+        DocTotalFc: 0,
+        DocTotal: 15000,
+        DocRate: 1,
+      },
+      {
+        // DocTotalFc without DocCurrency under VND local currency MUST NOT drop amount
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        LocalCurrency: "VND",
+        DocTotalFc: 15000,
+        DocRate: 25400,
+      },
+      {
+        // DocTotalSys alone MUST NOT drop amount
+        ObjectType: "PurchaseInvoices",
+        FederalTaxID: "0100109106",
+        DocDate: "2026-07-01",
+        LocalCurrency: "VND",
+        DocTotalSys: 15000,
       },
     ]) {
       const res = normalizeSapBusinessOnePayload(sapNonVndPayload);
@@ -694,12 +746,13 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     assert.equal(partialNsBill.kind, "invoice");
     assert.ok(partialNsBill.errors.includes("MISSING_INVOICE_DATE"));
 
-    // 5. NetSuite foreign-currency bill with currency object
+    // 5. NetSuite foreign-currency bill with explicit VND baseCurrency & currency object
     const nsNorm = normalizeNetSuitePayload({
       recordType: "vendorBill",
       tranId: "VB-881",
       taxRegNum: "0100109106-001",
       tranDate: "15/07/2026",
+      baseCurrency: "VND",
       currency: { refName: "USD" },
       total: 5000,
       exchangeRate: 25500,
@@ -713,6 +766,18 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
       invoice_amount_vnd: 127_500_000,
       invoice_type: "vat_einvoice",
     });
+
+    // NetSuite USD bill with omitted baseCurrency MUST NOT trust exchangeRate: 1 as VND rate
+    const nsOmittedBase = normalizeNetSuitePayload({
+      recordType: "vendorBill",
+      taxRegNum: "0100109106",
+      tranDate: "2026-07-01",
+      currency: "USD",
+      total: 18500,
+      exchangeRate: 1,
+    });
+    assert.equal(nsOmittedBase.valid, false);
+    assert.ok(nsOmittedBase.errors.includes("MISSING_OR_INVALID_EXCHANGE_RATE"));
 
     // 6. Ambiguous locale amounts, corrupt strings, and invalid currency objects MUST fail closed (HOLD)
     for (const badAmount of ["485.000", "15.000,50", ",", "0x10", "1e305"]) {
@@ -807,6 +872,7 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
     const sapHs = normalizeHsCalculateRequest({
       U_DOS_HSCode: "0901.21.10",
       CIFValue: 25000,
+      LocalCurrency: "VND",
       DocCurrency: "USD",
       DocRate: 25400,
       U_DOS_FTARegime: "evfta",
@@ -862,6 +928,25 @@ describe("SAP Business One & Oracle NetSuite normalizers and fail-closed account
         DocCurrency: "USD",
         LocalCurrency: "USD",
         DocRate: 1,
+      }).code,
+      "MISSING_EXCHANGE_RATE",
+    );
+    // Omitted base currency with USD DocRate/exchangeRate MUST fail closed (MISSING_EXCHANGE_RATE)
+    assert.equal(
+      normalizeHsCalculateRequest({
+        U_DOS_HSCode: "0901.21.10",
+        CIFValue: 25000,
+        DocCurrency: "USD",
+        DocRate: 1,
+      }).code,
+      "MISSING_EXCHANGE_RATE",
+    );
+    assert.equal(
+      normalizeHsCalculateRequest({
+        custcol_hs_code: "0901.21.10",
+        custcol_cif_value: 25000,
+        currency: "USD",
+        exchangeRate: 1,
       }).code,
       "MISSING_EXCHANGE_RATE",
     );
@@ -1314,6 +1399,7 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
       body: JSON.stringify({
         U_DOS_HSCode: "0901.21.10",
         CIFValue: 25000,
+        LocalCurrency: "VND",
         DocCurrency: "USD",
         DocRate: 25400,
         U_DOS_FTARegime: "EVFTA",
