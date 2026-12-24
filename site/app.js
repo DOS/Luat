@@ -614,6 +614,96 @@
       usageAnnounceUpdated: (activeTools, totalTools, totalMonthly, tierLabel) =>
         `Đã cập nhật kế hoạch: ${activeTools}/${totalTools} công cụ MCP, ${totalMonthly} lượt/tháng, khuyến nghị: ${tierLabel}.`,
       usageMutatingChip: "Ghi (Write)",
+      whsimTitle: "Trình mô phỏng Webhook Legal Watch & Kiểm thử Payload HMAC-SHA256",
+      whsimDesc:
+        "Mô phỏng 100% trên trình duyệt (0 kết nối mạng) toàn bộ 4 biến thể sự kiện chuẩn trong specs/webhook-events.schema.json — gồm sửa đổi văn bản (legal.document.amended), bãi bỏ/thay thế văn bản (legal.document.repealed · #545 Nghị định 01/2021/NĐ-CP → 168/2025/NĐ-CP), cảnh báo rủi ro hóa đơn MST (business.risk.detected → HOLD) và khôi phục trạng thái thuế (business.status.changed → REVIEW_VENDOR) — kèm ký & kiểm chứng Web Crypto HMAC-SHA256, mô phỏng 4 kịch bản lỗi/chống phát lại và mã receiver sẵn sàng sao chép.",
+      whsimDisclaimerTitle: "Miễn trừ trách nhiệm & Cảnh báo bảo mật:",
+      whsimDisclaimerBody:
+        "Chỉ dùng để kiểm thử kỹ thuật cục bộ trên trình duyệt — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Tuyệt đối không dán webhook secret thật hoặc API key thật; khóa mặc định whsec_demo_local_only_not_for_prod chỉ phục vụ mô phỏng cục bộ (0 kết nối mạng).",
+      whsimEventPresetsLabel: "4 biến thể sự kiện chuẩn:",
+      whsimEventPresetsAria: "Chọn biến thể sự kiện Webhook Legal Watch",
+      whsimPresetAmended: "1. legal.document.amended (Thuế GTGT / HĐĐT)",
+      whsimPresetRepealed: "2. legal.document.repealed (#545: 01/2021 → 168/2025)",
+      whsimPresetRisk: "3. business.risk.detected (Fail-Closed HOLD)",
+      whsimPresetStatus: "4. business.status.changed (Khôi phục → REVIEW_VENDOR)",
+      whsimModePresetsLabel: "Kịch bản kiểm chứng receiver:",
+      whsimModePresetsAria: "Chọn kịch bản kiểm thử thành công hoặc lỗi webhook",
+      whsimModeValid: "Hợp lệ (200 OK)",
+      whsimModeReplay: "Lệch đồng hồ >300s (401 Replay Rejected)",
+      whsimModeTampered: "Sửa đổi Body (401 Signature Mismatch)",
+      whsimModeDuplicate: "Trùng delivery_id (200 Idempotent Deduplicated)",
+      whsimSecretLabel: "Demo Signing Secret (chỉ dùng cục bộ, ≥16 ký tự)",
+      whsimTimestampLabel: "X-DOS-Legal-Timestamp gốc (Unix seconds)",
+      whsimNowBtn: "Hiện tại",
+      whsimSkewLabel: "Độ lệch đồng hồ mô phỏng (giây, cửa sổ ±300s)",
+      whsimDeliveryIdLabel: "X-DOS-Legal-Delivery-Id (UUID chống xử lý trùng)",
+      whsimNewUuidBtn: "UUID mới",
+      whsimUrlLabel: "URL Receiver cục bộ cho lệnh curl",
+      whsimBodyLabel: "Raw UTF-8 JSON Body (ký trên đúng chuỗi byte gốc trước khi parse)",
+      whsimVerificationHeading: "1. Ký Web Crypto HMAC-SHA256 & Kiểm chứng Receiver 4 bước",
+      whsimSnippetsHeading: "2. Lệnh curl (Shell-Escaped) & Mẫu Receiver Sẵn sàng Tích hợp",
+      whsimSnippetTabsAria: "Chọn định dạng mã receiver webhook",
+      whsimTabCurl: "curl",
+      whsimTabNode: "Node / TS",
+      whsimTabPython: "Python",
+      whsimTabGo: "Go",
+      whsimTabErp: "ERP Gate",
+      whsimTabJiraLinear: "Jira / Linear",
+      whsimSubtleUnavailableTitle: "Trình duyệt chưa bật Web Crypto API (crypto.subtle)",
+      whsimSubtleUnavailableBody:
+        "window.crypto.subtle yêu cầu ngữ cảnh bảo mật (HTTPS hoặc http://localhost). Mở trang qua HTTPS/localhost hoặc dùng CLI dos-law-check webhook-send.",
+      whsimBlockedTitle: "Đầu vào không hợp lệ — đã dừng ký & sinh lệnh an toàn (fail-closed)",
+      whsimErrSecretEmpty: "INVALID_SECRET: cần nhập demo secret không rỗng.",
+      whsimErrTimestampInvalid: "INVALID_TIMESTAMP: timestamp phải là số nguyên Unix dương (giây).",
+      whsimErrSkewInvalid: "INVALID_SKEW: độ lệch đồng hồ phải là số nguyên trong khoảng -86400..86400 giây.",
+      whsimErrDeliveryIdInvalid: "INVALID_DELIVERY_ID: X-DOS-Legal-Delivery-Id phải đúng định dạng UUID.",
+      whsimErrUrlInvalid: "INVALID_URL: URL receiver cho lệnh curl phải là http:// hoặc https:// hợp lệ (không chứa ký tự điều khiển).",
+      whsimSecretShortWarn: (len) =>
+        `Cảnh báo: secret thử nghiệm chỉ có ${len} ký tự; SDK chính thức yêu cầu tối thiểu 16 ký tự.`,
+      whsimDemoSecretNote:
+        "Đang dùng khóa demo cục bộ whsec_demo_local_only_not_for_prod (không dùng cho môi trường thật).",
+      whsimOutcomeValidTitle: "200 OK — Đã xác thực HMAC-SHA256 & xử lý sự kiện",
+      whsimOutcomeReplayTitle: "401 Unauthorized — Từ chối phát lại (WEBHOOK_REPLAY_EXPIRED)",
+      whsimOutcomeTamperedTitle: "401 Unauthorized — Sai chữ ký do sửa đổi Body (WEBHOOK_SIGNATURE_INVALID)",
+      whsimOutcomeDuplicateTitle: "200 OK — Đã chống trùng lũy đẳng (Idempotent Deduplicated)",
+      whsimStep1Title: "Bước 1 · Định dạng Secret & Header",
+      whsimStep2Title: "Bước 2 · Cửa sổ chống phát lại (±300s)",
+      whsimStep3Title: "Bước 3 · Đối chiếu HMAC-SHA256 Constant-Time",
+      whsimStep4Title: "Bước 4 · Chống xử lý trùng (Idempotency Cache)",
+      whsimStep1Pass: (secretLen) => `Đạt: secret ${secretLen} ký tự, timestamp nguyên dương, UUID delivery_id hợp lệ, tiền tố v1=64-hex.`,
+      whsimStep1WarnShort: (secretLen) => `Cảnh báo: secret chỉ dài ${secretLen} ký tự (< 16 ký tự tối thiểu trên SDK production).`,
+      whsimStep2Pass: (skew, iso) => `Đạt: độ lệch ${skew}s nằm trong cửa sổ ±300s · UTC: ${iso}`,
+      whsimStep2Fail: (absSkew, iso) => `Từ chối (401 WEBHOOK_REPLAY_EXPIRED): |độ lệch| = ${absSkew}s > 300s · UTC: ${iso}`,
+      whsimStep3Pass: "Đạt: chữ ký header khớp tuyệt đối (constant-time) với HMAC-SHA256(secret, '<timestamp>.<raw_body>').",
+      whsimStep3Fail: "Từ chối (401 WEBHOOK_SIGNATURE_INVALID): raw body trên đường truyền đã bị thay đổi sau khi ký.",
+      whsimStep4Fresh: (id) => `Mới: delivery_id ${id} chưa tồn tại trong bộ nhớ đệm — thực thi nghiệp vụ rồi mới đánh dấu đã xử lý.`,
+      whsimStep4Duplicate: (id) => `Trùng lặp (200 OK): delivery_id ${id} đã được xử lý trước đó — bỏ qua tác vụ phụ để tránh tạo trùng cảnh báo/phiếu.`,
+      whsimStep4Skipped:
+        "Đã dừng (fail-closed): yêu cầu chưa vượt qua xác thực chống phát lại / HMAC-SHA256 (HTTP 401) nên không đọc hoặc ghi vào bộ nhớ đệm idempotency.",
+      whsimTamperNote: (desc) => `Biến đổi mô phỏng trên đường truyền: ${desc}`,
+      whsimSignedSigLabel: "Header gửi đi (ký trên body gốc):",
+      whsimWireSigLabel: "Receiver tính lại (trên body đã sửa):",
+      whsimHeadersHeading: "Header gửi đi (Sao chép 1 chạm)",
+      whsimPayloadHeading: "Tóm tắt Payload & Định tuyến Receiver",
+      whsimPayloadBytesLabel: "Kích thước UTF-8 (wire)",
+      whsimPayloadEventLabel: "event_type (schema)",
+      whsimPayloadSubjectLabel: "Đối tượng (URI / MST)",
+      whsimPayloadActionLabel: "Định tuyến nghiệp vụ",
+      whsimJsonValid: (bytes) => `JSON hợp lệ · ${bytes} bytes UTF-8`,
+      whsimJsonInvalid: (bytes) => `Raw text (chưa phải JSON) · ${bytes} bytes UTF-8`,
+      whsimReceiverResponseHeading: "Phản hồi HTTP dự kiến từ Receiver",
+      whsimStarterLinksHeading: "Liên kết mã mẫu receiver chính thức trên GitHub:",
+      whsimSnippetBlocked: "Sửa các lỗi đầu vào ở trên để sinh lệnh curl và mã receiver an toàn.",
+      whsimSnippetNote:
+        "Lệnh curl đã escape dấu nháy đơn POSIX cho URL, header và raw body; luôn đọc DOS_LEGAL_WEBHOOK_SECRET từ biến môi trường.",
+      whsimAnnounceResult: (httpStatus, code, eventType) =>
+        `Mô phỏng webhook hoàn tất: HTTP ${httpStatus} (${code}) cho sự kiện ${eventType}.`,
+      whsimLinkNode: "Node / TypeScript Receiver ↗",
+      whsimLinkPython: "Python Receiver ↗",
+      whsimLinkGo: "Go SDK Webhooks ↗",
+      whsimLinkErp: "ERP MISA/Bravo & Odoo ↗",
+      whsimLinkWorkflow: "n8n / Make Workflow ↗",
+      whsimLinkSchema: "webhook-events.schema.json ↗",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -1326,6 +1416,96 @@
       usageAnnounceUpdated: (activeTools, totalTools, totalMonthly, tierLabel) =>
         `Usage plan updated: ${activeTools}/${totalTools} MCP tools, ${totalMonthly} calls/month, recommended tier: ${tierLabel}.`,
       usageMutatingChip: "Write",
+      whsimTitle: "Interactive Legal Watch Webhook Simulator & HMAC-SHA256 Payload Tester",
+      whsimDesc:
+        "100% browser-side, zero-network simulator for all 4 canonical specs/webhook-events.schema.json event variants — legal.document.amended (VAT / e-invoice), legal.document.repealed (#545 Decree 01/2021/NĐ-CP → 168/2025/NĐ-CP), business.risk.detected (fail-closed HOLD), and business.status.changed (taxpayer recovery → REVIEW_VENDOR) — with live Web Crypto HMAC-SHA256 signing & constant-time verification, 4 receiver failure-mode simulators, and copy-ready starter code.",
+      whsimDisclaimerTitle: "Disclaimer & Security Notice:",
+      whsimDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. For local technical testing only — runs 100% in your browser with zero network calls. Never paste production webhook secrets or live API keys; the default whsec_demo_local_only_not_for_prod placeholder is strictly for local simulation.",
+      whsimEventPresetsLabel: "4 Canonical Event Variants:",
+      whsimEventPresetsAria: "Select Legal Watch webhook event variant",
+      whsimPresetAmended: "1. legal.document.amended (VAT / E-Invoice)",
+      whsimPresetRepealed: "2. legal.document.repealed (#545: 01/2021 → 168/2025)",
+      whsimPresetRisk: "3. business.risk.detected (Fail-Closed HOLD)",
+      whsimPresetStatus: "4. business.status.changed (Recovery → REVIEW_VENDOR)",
+      whsimModePresetsLabel: "Receiver Verification Scenario:",
+      whsimModePresetsAria: "Select webhook success or failure-mode simulation",
+      whsimModeValid: "Valid (200 OK)",
+      whsimModeReplay: "Clock-Skew Replay (>300s, 401 Rejected)",
+      whsimModeTampered: "Tampered Body (401 Signature Mismatch)",
+      whsimModeDuplicate: "Duplicate delivery_id (200 Idempotent Deduplicated)",
+      whsimSecretLabel: "Demo Signing Secret (local placeholder only, ≥16 chars)",
+      whsimTimestampLabel: "Base X-DOS-Legal-Timestamp (Unix seconds)",
+      whsimNowBtn: "Now",
+      whsimSkewLabel: "Simulated Clock-Skew Offset (seconds, ±300s window)",
+      whsimDeliveryIdLabel: "X-DOS-Legal-Delivery-Id (UUID for idempotency)",
+      whsimNewUuidBtn: "New UUID",
+      whsimUrlLabel: "Local Receiver URL for curl Command",
+      whsimBodyLabel: "Raw UTF-8 JSON Body (signed over exact raw bytes before JSON parsing)",
+      whsimVerificationHeading: "1. Live Web Crypto HMAC-SHA256 & 4-Step Receiver Verification",
+      whsimSnippetsHeading: "2. Shell-Escaped curl & Production Receiver Starters",
+      whsimSnippetTabsAria: "Select webhook receiver snippet format",
+      whsimTabCurl: "curl",
+      whsimTabNode: "Node / TS",
+      whsimTabPython: "Python",
+      whsimTabGo: "Go",
+      whsimTabErp: "ERP Gate",
+      whsimTabJiraLinear: "Jira / Linear",
+      whsimSubtleUnavailableTitle: "Web Crypto API (crypto.subtle) is unavailable",
+      whsimSubtleUnavailableBody:
+        "window.crypto.subtle requires a secure context (HTTPS or http://localhost). Serve this portal over HTTPS/localhost or run dos-law-check webhook-send from the CLI.",
+      whsimBlockedTitle: "Invalid simulator input — signing & command generation paused (fail-closed)",
+      whsimErrSecretEmpty: "INVALID_SECRET: enter a non-empty demo secret.",
+      whsimErrTimestampInvalid: "INVALID_TIMESTAMP: timestamp must be a positive integer Unix epoch (seconds).",
+      whsimErrSkewInvalid: "INVALID_SKEW: clock skew must be an integer between -86400 and 86400 seconds.",
+      whsimErrDeliveryIdInvalid: "INVALID_DELIVERY_ID: X-DOS-Legal-Delivery-Id must be a valid UUID.",
+      whsimErrUrlInvalid: "INVALID_URL: receiver URL for curl must be a valid http:// or https:// URL without control characters.",
+      whsimSecretShortWarn: (len) =>
+        `Warning: demo secret is only ${len} chars; production SDKs require at least 16 characters.`,
+      whsimDemoSecretNote:
+        "Using local demo placeholder secret whsec_demo_local_only_not_for_prod (never use in production).",
+      whsimOutcomeValidTitle: "200 OK — HMAC-SHA256 Verified & Event Processed",
+      whsimOutcomeReplayTitle: "401 Unauthorized — Replay Window Rejected (WEBHOOK_REPLAY_EXPIRED)",
+      whsimOutcomeTamperedTitle: "401 Unauthorized — Tampered Body Signature Mismatch (WEBHOOK_SIGNATURE_INVALID)",
+      whsimOutcomeDuplicateTitle: "200 OK — Idempotent Duplicate Delivery Skipped",
+      whsimStep1Title: "Step 1 · Secret & Header Format",
+      whsimStep2Title: "Step 2 · Replay Guard (±300s Window)",
+      whsimStep3Title: "Step 3 · Constant-Time HMAC-SHA256",
+      whsimStep4Title: "Step 4 · Delivery Idempotency Cache",
+      whsimStep1Pass: (secretLen) => `Passed: ${secretLen}-char secret, positive integer timestamp, valid UUID delivery_id, v1=<64-hex> format.`,
+      whsimStep1WarnShort: (secretLen) => `Warning: secret is ${secretLen} chars (< 16-char minimum enforced by official SDKs).`,
+      whsimStep2Pass: (skew, iso) => `Passed: skew ${skew}s is within the ±300s replay window · UTC: ${iso}`,
+      whsimStep2Fail: (absSkew, iso) => `Rejected (401 WEBHOOK_REPLAY_EXPIRED): |skew| = ${absSkew}s exceeds ±300s · UTC: ${iso}`,
+      whsimStep3Pass: "Passed: header signature matches HMAC-SHA256(secret, '<timestamp>.<raw_body>') in constant time.",
+      whsimStep3Fail: "Rejected (401 WEBHOOK_SIGNATURE_INVALID): wire payload bytes were mutated after signing.",
+      whsimStep4Fresh: (id) => `Fresh delivery: ${id} not in idempotency store — process business logic, then persist delivery_id.`,
+      whsimStep4Duplicate: (id) => `Duplicate redelivery (200 OK): ${id} already processed — skip side effects to prevent duplicate holds/tickets.`,
+      whsimStep4Skipped:
+        "Skipped (fail-closed): request failed replay or HMAC-SHA256 authentication (HTTP 401), so idempotency storage is never queried or mutated.",
+      whsimTamperNote: (desc) => `Simulated in-transit mutation: ${desc}`,
+      whsimSignedSigLabel: "Wire header (signed over original body):",
+      whsimWireSigLabel: "Receiver recomputed (over tampered body):",
+      whsimHeadersHeading: "Signed Delivery Headers (1-Click Copy)",
+      whsimPayloadHeading: "Payload & Receiver Routing Summary",
+      whsimPayloadBytesLabel: "Wire UTF-8 Size",
+      whsimPayloadEventLabel: "event_type (schema)",
+      whsimPayloadSubjectLabel: "Subject (URI / MST)",
+      whsimPayloadActionLabel: "Business Routing",
+      whsimJsonValid: (bytes) => `Valid JSON · ${bytes} UTF-8 bytes`,
+      whsimJsonInvalid: (bytes) => `Raw text (invalid JSON) · ${bytes} UTF-8 bytes`,
+      whsimReceiverResponseHeading: "Simulated Receiver HTTP Response",
+      whsimStarterLinksHeading: "Official Receiver Starters on GitHub:",
+      whsimSnippetBlocked: "Resolve the input validation errors above to generate safe shell-escaped curl and receiver snippets.",
+      whsimSnippetNote:
+        "All curl arguments are POSIX single-quote escaped; always load DOS_LEGAL_WEBHOOK_SECRET from environment variables.",
+      whsimAnnounceResult: (httpStatus, code, eventType) =>
+        `Webhook simulation updated: HTTP ${httpStatus} (${code}) for ${eventType}.`,
+      whsimLinkNode: "Node / TypeScript Receiver ↗",
+      whsimLinkPython: "Python Receiver ↗",
+      whsimLinkGo: "Go SDK Webhooks ↗",
+      whsimLinkErp: "ERP MISA/Bravo & Odoo ↗",
+      whsimLinkWorkflow: "n8n / Make Workflows ↗",
+      whsimLinkSchema: "webhook-events.schema.json ↗",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -1488,6 +1668,9 @@
     usageTierFilter: "all",
     usageEnabledByTool: {},
     usageCallsByToolRaw: {},
+    whsimPreset: "law.amended",
+    whsimMode: "valid",
+    whsimSnippetTab: "curl",
   };
 
   function t(key, ...args) {
@@ -6829,6 +7012,1078 @@
     renderUsagePlannerResults();
   }
 
+  // --- Interactive Playground 1h: Legal Watch Webhook Simulator & HMAC-SHA256 Payload Tester (#webhook-simulator) ---
+  const WEBHOOK_SIMULATOR_DEMO_SECRET = "whsec_demo_local_only_not_for_prod";
+  const WEBHOOK_SIMULATOR_DEFAULT_URL = "http://127.0.0.1:8787/webhooks/dos-law";
+  const WEBHOOK_SIMULATOR_MODES = Object.freeze(["valid", "replay", "tampered", "duplicate"]);
+  const WEBHOOK_SIMULATOR_SNIPPET_TABS = Object.freeze([
+    "curl",
+    "node",
+    "python",
+    "go",
+    "erp",
+    "jira-linear",
+  ]);
+  const WEBHOOK_SIMULATOR_STARTER_LINKS = Object.freeze([
+    {
+      key: "node",
+      labelKey: "whsimLinkNode",
+      href: "https://github.com/DOS/Luat/blob/main/examples/typescript/webhook-receiver.ts",
+    },
+    {
+      key: "python",
+      labelKey: "whsimLinkPython",
+      href: "https://github.com/DOS/Luat/blob/main/examples/python/webhook_receiver.py",
+    },
+    {
+      key: "go",
+      labelKey: "whsimLinkGo",
+      href: "https://github.com/DOS/Luat/blob/main/sdks/go/webhooks.go",
+    },
+    {
+      key: "erp",
+      labelKey: "whsimLinkErp",
+      href: "https://github.com/DOS/Luat/tree/main/examples/erp-misa-bravo-adapter",
+    },
+    {
+      key: "workflow",
+      labelKey: "whsimLinkWorkflow",
+      href: "https://github.com/DOS/Luat/blob/main/workflows/n8n/legal-watch-webhook-alert.workflow.json",
+    },
+    {
+      key: "schema",
+      labelKey: "whsimLinkSchema",
+      href: "https://github.com/DOS/Luat/blob/main/specs/webhook-events.schema.json",
+    },
+  ]);
+
+  const WEBHOOK_SIMULATOR_PRESETS = Object.freeze({
+    "law.amended": Object.freeze({
+      id: "law.amended",
+      schemaEventType: "legal.document.amended",
+      recommendedAction: "SYNC_COMPLIANCE_RULES",
+      subjectLabel: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      payload: Object.freeze({
+        event_type: "legal.document.amended",
+        delivery_id: "01960000-0000-7000-8000-000000000581",
+        occurred_at: "2026-12-24T08:30:00Z",
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        doc_number: "123/2020/NĐ-CP",
+        domains: ["tax", "e-invoices"],
+        effective_from: "2025-06-01",
+        preliminary: false,
+        summary:
+          "Amended by Decree 70/2025/NĐ-CP (effective 2025-06-01) and VAT Law 48/2024/QH15 (effective 2025-07-01): POS e-invoice scope and 5M VND non-cash payment threshold update.",
+      }),
+    }),
+    "law.repealed": Object.freeze({
+      id: "law.repealed",
+      schemaEventType: "legal.document.repealed",
+      recommendedAction: "SUPERSESSION_DRIFT_ALERT",
+      subjectLabel: "vn/nd/2021/01-2021-nd-cp → vn/nd/2025/168-nd-cp",
+      payload: Object.freeze({
+        event_type: "legal.document.repealed",
+        delivery_id: "01960000-0000-7000-8000-000000000582",
+        occurred_at: "2025-07-01T00:05:00Z",
+        doc_uri: "vn/nd/2021/01-2021-nd-cp",
+        doc_number: "01/2021/NĐ-CP",
+        domains: ["enterprise", "procedures"],
+        effective_from: "2025-07-01",
+        preliminary: false,
+        summary:
+          "Superseded (#545): Decree 01/2021/NĐ-CP on enterprise registration expired on 2025-07-01 and is replaced by Decree 168/2025/NĐ-CP (vn/nd/2025/168-nd-cp); triggers TTHC 2.002043 legal-basis drift alert.",
+      }),
+    }),
+    "business.risk.detected": Object.freeze({
+      id: "business.risk.detected",
+      schemaEventType: "business.risk.detected",
+      recommendedAction: "HOLD",
+      subjectLabel: "MST 0101234567 (tax_status_code: 06)",
+      payload: Object.freeze({
+        event_type: "business.risk.detected",
+        delivery_id: "01960000-0000-7000-8000-000000000583",
+        occurred_at: "2026-03-15T09:15:00Z",
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        domains: ["business-risk", "e-invoices", "tax"],
+        tax_code: "0101234567",
+        tax_status_code: "06",
+        effective_from: "2026-03-10",
+        summary:
+          "Fail-closed HOLD: active tax authority notice for high-risk e-invoice / abandoned business address on MST 0101234567.",
+        provenance: Object.freeze({
+          record_id: "01960000-0000-7000-8000-000000000901",
+          notice_type: "tax_high_risk_invoice",
+          source_name: "General Department of Taxation (GDT) Public Risk Bulletin",
+          notice_number: "TB-2026/0310-CCT-HN",
+          issuing_authority: "Chi cục Thuế khu vực I (Hà Nội)",
+          notice_date: "2026-03-10",
+          effective_from: "2026-03-10",
+          effective_to: null,
+          status_summary_verbatim:
+            "Người nộp thuế không hoạt động tại địa chỉ đã đăng ký; thuộc diện rủi ro cao về hóa đơn điện tử.",
+          amount_vnd: null,
+          source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+          synced_at: "2026-03-15T09:10:00Z",
+          match_confidence: "exact_mst",
+          is_active: true,
+        }),
+      }),
+    }),
+    "business.status.changed": Object.freeze({
+      id: "business.status.changed",
+      schemaEventType: "business.status.changed",
+      recommendedAction: "REVIEW_VENDOR",
+      subjectLabel: "MST 0101234567 (06 → 00)",
+      payload: Object.freeze({
+        event_type: "business.status.changed",
+        delivery_id: "01960000-0000-7000-8000-000000000584",
+        occurred_at: "2026-04-02T07:45:00Z",
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        domains: ["business-risk", "tax"],
+        tax_code: "0101234567",
+        tax_status_code: "00",
+        previous_tax_status_code: "06",
+        effective_from: "2026-04-01",
+        summary:
+          "Taxpayer status recovered (06 -> 00) and e-invoice suspension lifted for MST 0101234567; route to REVIEW_VENDOR before releasing AP payment hold.",
+        provenance: Object.freeze({
+          record_id: "01960000-0000-7000-8000-000000000902",
+          notice_type: "tax_invoice_suspension_lifted",
+          source_name: "General Department of Taxation (GDT) Public Status Bulletin",
+          notice_number: "TB-2026/0401-CCT-HN",
+          issuing_authority: "Chi cục Thuế khu vực I (Hà Nội)",
+          notice_date: "2026-04-01",
+          effective_from: "2026-04-01",
+          effective_to: null,
+          status_summary_verbatim:
+            "Người nộp thuế đã khôi phục mã số thuế (trạng thái 00) và chấm dứt biện pháp ngừng sử dụng hóa đơn.",
+          amount_vnd: null,
+          source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+          synced_at: "2026-04-02T07:40:00Z",
+          match_confidence: "exact_mst",
+          is_active: false,
+        }),
+      }),
+    }),
+  });
+
+  const WHSIM_SIGNED_INT_RE = /^[+-]?[0-9]+$/;
+  const WHSIM_CTRL_RE = /[\u0000-\u001f\u007f]/;
+  const WHSIM_MAX_UNIX_SECONDS = 8640000000000;
+  let whsimRenderSeq = 0;
+
+  function generateWebhookSimUuid() {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    if (typeof globalThis.crypto?.getRandomValues === "function") {
+      globalThis.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  function validateWebhookSimUrl(rawUrl) {
+    const trimmed = String(rawUrl ?? "").trim();
+    if (!trimmed || WHSIM_CTRL_RE.test(trimmed)) return { valid: false, url: "" };
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return { valid: false, url: "" };
+      }
+      return { valid: true, url: parsed.toString() };
+    } catch {
+      return { valid: false, url: "" };
+    }
+  }
+
+  function buildTamperedWebhookBody(rawBody) {
+    const src = String(rawBody ?? "");
+    if (src.includes('"tax_status_code": "06"')) {
+      return {
+        body: src.replace('"tax_status_code": "06"', '"tax_status_code": "00"'),
+        description: '"tax_status_code": "06" → "00"',
+      };
+    }
+    if (src.includes('"tax_status_code": "00"')) {
+      return {
+        body: src.replace('"tax_status_code": "00"', '"tax_status_code": "03"'),
+        description: '"tax_status_code": "00" → "03"',
+      };
+    }
+    if (src.includes('"preliminary": false')) {
+      return {
+        body: src.replace('"preliminary": false', '"preliminary": true'),
+        description: '"preliminary": false → true',
+      };
+    }
+    if (src.includes('"effective_from": "2025-07-01"')) {
+      return {
+        body: src.replace('"effective_from": "2025-07-01"', '"effective_from": "2099-07-01"'),
+        description: '"effective_from": "2025-07-01" → "2099-07-01"',
+      };
+    }
+    return {
+      body: `${src} `,
+      description: "+1 trailing space byte (0x20)",
+    };
+  }
+
+  function inferWebhookRecommendedAction(parsedEvent, fallbackAction) {
+    if (!parsedEvent || typeof parsedEvent !== "object") return fallbackAction || "INSPECT_PAYLOAD";
+    switch (parsedEvent.event_type) {
+      case "business.risk.detected":
+        return "HOLD";
+      case "business.status.changed":
+        return "REVIEW_VENDOR";
+      case "legal.document.repealed":
+        return "SUPERSESSION_DRIFT_ALERT";
+      case "legal.document.amended":
+        return "SYNC_COMPLIANCE_RULES";
+      case "legal.obligation.impacted":
+        return "RECOMPUTE_OBLIGATIONS";
+      default:
+        return fallbackAction || "LOG_AND_NOTIFY";
+    }
+  }
+
+  async function evaluateWebhookSimulation(input) {
+    const {
+      secret = WEBHOOK_SIMULATOR_DEMO_SECRET,
+      baseTimestamp,
+      skewSeconds = 0,
+      deliveryId = "",
+      rawBody = "",
+      url = WEBHOOK_SIMULATOR_DEFAULT_URL,
+      mode = "valid",
+      presetKey = "law.amended",
+      nowSeconds,
+    } = input || {};
+
+    const normalizedMode = WEBHOOK_SIMULATOR_MODES.includes(mode) ? mode : "valid";
+    const preset = WEBHOOK_SIMULATOR_PRESETS[presetKey] || WEBHOOK_SIMULATOR_PRESETS["law.amended"];
+    const cleanSecret = String(secret ?? "");
+    const tsRaw = String(baseTimestamp ?? "").trim();
+    const skewRaw = String(skewSeconds ?? "0").trim();
+    const cleanDeliveryId = String(deliveryId ?? "").trim();
+    const bodyText = String(rawBody ?? "");
+    const urlCheck = validateWebhookSimUrl(url);
+
+    const parsedBaseTs = WH_INT_RE.test(tsRaw) ? Number.parseInt(tsRaw, 10) : NaN;
+    const tsValid =
+      WH_INT_RE.test(tsRaw) &&
+      Number.isSafeInteger(parsedBaseTs) &&
+      parsedBaseTs > 0 &&
+      parsedBaseTs <= WHSIM_MAX_UNIX_SECONDS;
+    const skewValid =
+      WHSIM_SIGNED_INT_RE.test(skewRaw) &&
+      Number.isSafeInteger(Number.parseInt(skewRaw, 10)) &&
+      Math.abs(Number.parseInt(skewRaw, 10)) <= 86400;
+    const deliveryIdValid = WH_UUID_RE.test(cleanDeliveryId);
+    const secretValid = cleanSecret.length > 0;
+
+    const errors = [];
+    if (!secretValid) errors.push("INVALID_SECRET");
+    if (!tsValid) errors.push("INVALID_TIMESTAMP");
+    if (!skewValid) errors.push("INVALID_SKEW");
+    if (!deliveryIdValid) errors.push("INVALID_DELIVERY_ID");
+    if (!urlCheck.valid) errors.push("INVALID_URL");
+
+    const subtleAvailable = Boolean(
+      globalThis.crypto?.subtle &&
+        typeof globalThis.crypto.subtle.importKey === "function" &&
+        typeof globalThis.crypto.subtle.sign === "function"
+    );
+
+    if (!subtleAvailable) {
+      return {
+        valid: false,
+        subtleAvailable: false,
+        errors: ["WEB_CRYPTO_UNAVAILABLE"],
+        fieldValidity: {
+          secret: secretValid,
+          timestamp: tsValid,
+          skew: skewValid,
+          deliveryId: deliveryIdValid,
+          url: urlCheck.valid,
+        },
+      };
+    }
+
+    if (errors.length > 0) {
+      return {
+        valid: false,
+        subtleAvailable: true,
+        errors,
+        fieldValidity: {
+          secret: secretValid,
+          timestamp: tsValid,
+          skew: skewValid,
+          deliveryId: deliveryIdValid,
+          url: urlCheck.valid,
+        },
+      };
+    }
+
+    const baseTs = Number.parseInt(tsRaw, 10);
+    const skewInt = Number.parseInt(skewRaw, 10);
+    const effectiveTimestamp = baseTs + skewInt;
+    const effectiveDate = new Date(effectiveTimestamp * 1000);
+    if (
+      !Number.isSafeInteger(effectiveTimestamp) ||
+      effectiveTimestamp <= 0 ||
+      effectiveTimestamp > WHSIM_MAX_UNIX_SECONDS ||
+      Number.isNaN(effectiveDate.getTime())
+    ) {
+      return {
+        valid: false,
+        subtleAvailable: true,
+        errors: ["INVALID_TIMESTAMP"],
+        fieldValidity: {
+          secret: true,
+          timestamp: false,
+          skew: true,
+          deliveryId: true,
+          url: true,
+        },
+      };
+    }
+
+    const nowSec =
+      typeof nowSeconds === "number" && Number.isSafeInteger(nowSeconds) && nowSeconds > 0
+        ? nowSeconds
+        : Math.floor(Date.now() / 1000);
+
+    const tamperResult =
+      normalizedMode === "tampered"
+        ? buildTamperedWebhookBody(bodyText)
+        : { body: bodyText, description: null };
+    const wireBody = tamperResult.body;
+
+    const signedRes = await computeBrowserHmacSha256(cleanSecret, `${effectiveTimestamp}.${bodyText}`);
+    const recomputedRes = await computeBrowserHmacSha256(
+      cleanSecret,
+      `${effectiveTimestamp}.${wireBody}`
+    );
+
+    const wireSignature = signedRes.signature || "";
+    const expectedWireSignature = recomputedRes.signature || "";
+    const signatureMatches =
+      wireSignature.startsWith("v1=") &&
+      WH_HEX64_RE.test(wireSignature.slice(3)) &&
+      constantTimeEqual(expectedWireSignature, wireSignature);
+
+    const observedSkew = nowSec - effectiveTimestamp;
+    const absSkew = Math.abs(observedSkew);
+    const withinReplayWindow = absSkew <= 300;
+    const isDuplicate = normalizedMode === "duplicate";
+    const secretTooShort = cleanSecret.length < 16;
+
+    const enc = new TextEncoder();
+    const wireByteLen = enc.encode(wireBody).length;
+    let parsedJson = null;
+    let isValidJson = false;
+    try {
+      parsedJson = JSON.parse(wireBody);
+      isValidJson = Boolean(parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson));
+    } catch {}
+
+    const eventType =
+      (isValidJson && typeof parsedJson.event_type === "string" && parsedJson.event_type) ||
+      preset.schemaEventType;
+    const subject =
+      isValidJson && parsedJson.tax_code
+        ? `MST ${parsedJson.tax_code}${parsedJson.tax_status_code ? ` (status ${parsedJson.tax_status_code})` : ""}`
+        : isValidJson && (parsedJson.node_uri || parsedJson.doc_uri)
+          ? String(parsedJson.node_uri || parsedJson.doc_uri)
+          : preset.subjectLabel;
+    const recommendedAction = inferWebhookRecommendedAction(parsedJson, preset.recommendedAction);
+
+    let httpStatus = 200;
+    let outcomeCode = "PROCESSED";
+    let outcomeKind = "valid";
+    let receiverResponse = {
+      status: "processed",
+      delivery_id: cleanDeliveryId,
+      event_type: eventType,
+      action: recommendedAction,
+    };
+
+    if (!withinReplayWindow) {
+      httpStatus = 401;
+      outcomeCode = "WEBHOOK_REPLAY_EXPIRED";
+      outcomeKind = "replay";
+      receiverResponse = {
+        error: "WEBHOOK_REPLAY_EXPIRED",
+        observed_skew_seconds: observedSkew,
+        max_allowed_skew_seconds: 300,
+      };
+    } else if (!signatureMatches) {
+      httpStatus = 401;
+      outcomeCode = "WEBHOOK_SIGNATURE_INVALID";
+      outcomeKind = "tampered";
+      receiverResponse = {
+        error: "WEBHOOK_SIGNATURE_INVALID",
+        delivery_id: cleanDeliveryId,
+      };
+    } else if (isDuplicate) {
+      httpStatus = 200;
+      outcomeCode = "IDEMPOTENT_DUPLICATE";
+      outcomeKind = "duplicate";
+      receiverResponse = {
+        status: "duplicate",
+        idempotent_deduplicated: true,
+        delivery_id: cleanDeliveryId,
+        event_type: eventType,
+      };
+    }
+
+    return {
+      valid: true,
+      subtleAvailable: true,
+      errors: [],
+      fieldValidity: {
+        secret: true,
+        timestamp: true,
+        skew: true,
+        deliveryId: true,
+        url: true,
+      },
+      mode: normalizedMode,
+      presetKey: preset.id,
+      usingDemoSecret: cleanSecret === WEBHOOK_SIMULATOR_DEMO_SECRET,
+      secretLength: cleanSecret.length,
+      secretTooShort,
+      baseTimestamp: baseTs,
+      skewSeconds: skewInt,
+      effectiveTimestamp,
+      effectiveTimestampIso: effectiveDate.toISOString(),
+      observedSkew,
+      absSkew,
+      withinReplayWindow,
+      deliveryId: cleanDeliveryId,
+      url: urlCheck.url,
+      rawBody: bodyText,
+      wireBody,
+      tamperDescription: tamperResult.description,
+      wireByteLen,
+      isValidJson,
+      eventType,
+      subject,
+      recommendedAction,
+      wireSignature,
+      expectedWireSignature,
+      signatureMatches,
+      isDuplicate,
+      httpStatus,
+      outcomeCode,
+      outcomeKind,
+      receiverResponse,
+    };
+  }
+
+  function buildWebhookSimulatorSnippets(simResult) {
+    if (!simResult || !simResult.valid) {
+      return {
+        valid: false,
+        snippets: {
+          curl: "",
+          node: "",
+          python: "",
+          go: "",
+          erp: "",
+          "jira-linear": "",
+        },
+      };
+    }
+
+    const qUrl = `'${escapeShellSingleQuote(simResult.url)}'`;
+    const qTs = `'${escapeShellSingleQuote(`X-DOS-Legal-Timestamp: ${simResult.effectiveTimestamp}`)}'`;
+    const qDelivery = `'${escapeShellSingleQuote(`X-DOS-Legal-Delivery-Id: ${simResult.deliveryId}`)}'`;
+    const qSig = `'${escapeShellSingleQuote(`X-DOS-Legal-Signature: ${simResult.wireSignature}`)}'`;
+    const qBody = `'${escapeShellSingleQuote(simResult.wireBody)}'`;
+
+    const singleCurl = [
+      `curl -i -sS -X POST ${qUrl} \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H ${qTs} \\`,
+      `  -H ${qDelivery} \\`,
+      `  -H ${qSig} \\`,
+      `  --data-raw ${qBody}`,
+    ].join("\n");
+
+    const curlSnippet =
+      simResult.mode === "duplicate"
+        ? [
+            "# 1st delivery -> HTTP 200 (status: processed)",
+            singleCurl,
+            "",
+            "# 2nd delivery with identical X-DOS-Legal-Delivery-Id -> HTTP 200 (status: duplicate)",
+            singleCurl,
+          ].join("\n")
+        : [
+            `# Expected receiver outcome: HTTP ${simResult.httpStatus} (${simResult.outcomeCode})`,
+            singleCurl,
+          ].join("\n");
+
+    const nodeSnippet = [
+      'import { createServer } from "node:http";',
+      'import { assertValidWebhookSignature, WebhookVerificationError } from "@dos.ai/law";',
+      "",
+      'const secret = process.env.DOS_LEGAL_WEBHOOK_SECRET!; // >= 16 chars (never hardcode)',
+      "const seenDeliveryIds = new Set<string>();",
+      "",
+      "createServer(async (req, res) => {",
+      "  const chunks: Buffer[] = [];",
+      "  for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));",
+      "  const rawBody = Buffer.concat(chunks);",
+      "  let deliveryId: string;",
+      "  try {",
+      "    ({ deliveryId } = assertValidWebhookSignature({ secret, rawBody, headers: req.headers }));",
+      "  } catch (err) {",
+      '    const code = err instanceof WebhookVerificationError ? err.code : "WEBHOOK_SIGNATURE_INVALID";',
+      '    res.writeHead(401, { "content-type": "application/json" });',
+      "    res.end(JSON.stringify({ error: code }));",
+      "    return;",
+      "  }",
+      "  if (seenDeliveryIds.has(deliveryId)) {",
+      '    res.writeHead(200, { "content-type": "application/json" });',
+      '    res.end(JSON.stringify({ status: "duplicate", delivery_id: deliveryId }));',
+      "    return;",
+      "  }",
+      "  let event: { event_type?: string };",
+      "  try {",
+      '    event = JSON.parse(rawBody.toString("utf8"));',
+      "  } catch {",
+      '    res.writeHead(400, { "content-type": "application/json" });',
+      '    res.end(JSON.stringify({ error: "invalid_json" }));',
+      "    return;",
+      "  }",
+      "  // Route event.event_type: legal.document.amended | legal.document.repealed | business.risk.detected | business.status.changed",
+      "  seenDeliveryIds.add(deliveryId);",
+      '  res.writeHead(200, { "content-type": "application/json" });',
+      '  res.end(JSON.stringify({ status: "processed", delivery_id: deliveryId, event_type: event.event_type }));',
+      '}).listen(8787, "127.0.0.1");',
+    ].join("\n");
+
+    const pythonSnippet = [
+      "import json, os",
+      "from dos_law import assert_valid_webhook_signature, WebhookVerificationError",
+      "",
+      'SECRET = os.environ["DOS_LEGAL_WEBHOOK_SECRET"]  # >= 16 chars',
+      "SEEN_DELIVERY_IDS: set[str] = set()",
+      "",
+      "def handle_dos_webhook(raw_body: bytes, headers: dict[str, str]) -> tuple[int, dict]:",
+      "    try:",
+      "        verified = assert_valid_webhook_signature(",
+      "            secret=SECRET, raw_body=raw_body, headers=headers",
+      "        )",
+      "    except WebhookVerificationError as exc:",
+      '        return 401, {"error": exc.code}',
+      "",
+      "    delivery_id = verified.delivery_id",
+      "    if delivery_id in SEEN_DELIVERY_IDS:",
+      '        return 200, {"status": "duplicate", "delivery_id": delivery_id}',
+      "",
+      '    event = json.loads(raw_body.decode("utf-8"))',
+      '    SEEN_DELIVERY_IDS.add(delivery_id)',
+      '    return 200, {"status": "processed", "delivery_id": delivery_id, "event_type": event["event_type"]}',
+    ].join("\n");
+
+    const goSnippet = [
+      "package main",
+      "",
+      'import (',
+      '\t"encoding/json"',
+      '\t"errors"',
+      '\t"io"',
+      '\t"net/http"',
+      '\t"os"',
+      '\t"sync"',
+      '\tdoslaw "github.com/DOS/Luat/sdks/go"',
+      ")",
+      "",
+      "var seenMu sync.Mutex",
+      "var seenDeliveryIDs = map[string]struct{}{}",
+      "",
+      "func webhookHandler(w http.ResponseWriter, r *http.Request) {",
+      "\trawBody, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))",
+      "\tif err != nil { http.Error(w, `{\"error\":\"read_failed\"}`, http.StatusBadRequest); return }",
+      '\tverified, err := doslaw.VerifyWebhookSignature(os.Getenv("DOS_LEGAL_WEBHOOK_SECRET"), rawBody, r.Header)',
+      "\tif err != nil {",
+      "\t\tvar verErr *doslaw.WebhookVerificationError",
+      "\t\tcode := string(doslaw.ErrCodeWebhookSignatureInvalid)",
+      "\t\tif errors.As(err, &verErr) { code = string(verErr.Code) }",
+      '\t\tw.WriteHeader(http.StatusUnauthorized)',
+      '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": code})',
+      "\t\treturn",
+      "\t}",
+      "\tseenMu.Lock()",
+      "\t_, dup := seenDeliveryIDs[verified.DeliveryID]",
+      "\tif !dup { seenDeliveryIDs[verified.DeliveryID] = struct{}{} }",
+      "\tseenMu.Unlock()",
+      "\tif dup {",
+      '\t\t_ = json.NewEncoder(w).Encode(map[string]any{"status": "duplicate", "delivery_id": verified.DeliveryID})',
+      "\t\treturn",
+      "\t}",
+      '\t_ = json.NewEncoder(w).Encode(map[string]any{"status": "processed", "delivery_id": verified.DeliveryID})',
+      "}",
+    ].join("\n");
+
+    const erpSnippet = [
+      "// ERP / Accounting AP Gate (MISA / Bravo / Odoo VN / SAP)",
+      'import { assertValidWebhookSignature } from "@dos.ai/law";',
+      "",
+      "export async function handleErpLegalWatch(rawBody: Buffer, headers: Record<string, string | undefined>) {",
+      "  const { deliveryId } = assertValidWebhookSignature({",
+      "    secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,",
+      "    rawBody,",
+      "    headers,",
+      "  });",
+      "  if (await erpStore.hasProcessedDelivery(deliveryId)) return { status: 200, deduped: true };",
+      "",
+      '  const event = JSON.parse(rawBody.toString("utf8"));',
+      "  switch (event.event_type) {",
+      '    case "business.risk.detected":',
+      "      // Fail-closed HOLD on AP vouchers & e-invoice input VAT credit for this MST",
+      '      await erpStore.setVendorPaymentGate(event.tax_code, "HOLD", event.provenance);',
+      "      break;",
+      '    case "business.status.changed":',
+      "      // Recovery (e.g. 06 -> 00) never auto-releases payments; route to manual accountant review",
+      '      await erpStore.setVendorPaymentGate(event.tax_code, "REVIEW_VENDOR", event.provenance);',
+      "      break;",
+      '    case "legal.document.repealed":',
+      "      // Example (#545): 01/2021/ND-CP superseded by 168/2025/ND-CP -> flag compliance templates",
+      "      await erpStore.flagSupersededBasis(event.doc_uri, event.effective_from);",
+      "      break;",
+      '    case "legal.document.amended":',
+      "      await erpStore.enqueueTaxRuleSync(event.node_uri ?? event.doc_uri, event.effective_from);",
+      "      break;",
+      "  }",
+      "  await erpStore.markDeliveryProcessed(deliveryId);",
+      '  return { status: 200, action: event.event_type, deliveryId };',
+      "}",
+    ].join("\n");
+
+    const jiraLinearSnippet = [
+      "// Jira / Linear Compliance Triage Dispatcher (idempotent by X-DOS-Legal-Delivery-Id)",
+      'import { assertValidWebhookSignature } from "@dos.ai/law";',
+      "",
+      "export async function routeToComplianceBoard(rawBody: Buffer, headers: Record<string, string | undefined>) {",
+      "  const { deliveryId } = assertValidWebhookSignature({",
+      "    secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,",
+      "    rawBody,",
+      "    headers,",
+      "  });",
+      '  const event = JSON.parse(rawBody.toString("utf8"));',
+      '  const isCritical = event.event_type === "business.risk.detected" || event.event_type === "legal.document.repealed";',
+      "",
+      "  // Idempotent upsert keyed by deliveryId prevents duplicate tickets on webhook retry",
+      "  return issueTrackerClient.upsertByExternalKey({",
+      "    externalKey: `dos-law:${deliveryId}`,",
+      '    projectKey: "LEGAL-OPS",',
+      '    priority: isCritical ? "High" : "Medium",',
+      "    title: `[DOS Legal Watch] ${event.event_type}: ${event.tax_code ?? event.doc_number ?? event.doc_uri}`,",
+      "    labels: [...(event.domains ?? []), event.event_type],",
+      "    description: [",
+      "      `Delivery ID: ${deliveryId}`,",
+      "      `Effective From: ${event.effective_from ?? 'n/a'}`,",
+      "      `Summary: ${event.summary ?? ''}`,",
+      '      "Note: Technical triage alert only — verify official sources before legal/tax action.",',
+      '    ].join("\\n"),',
+      "  });",
+      "}",
+    ].join("\n");
+
+    return {
+      valid: true,
+      snippets: {
+        curl: curlSnippet,
+        node: nodeSnippet,
+        python: pythonSnippet,
+        go: goSnippet,
+        erp: erpSnippet,
+        "jira-linear": jiraLinearSnippet,
+      },
+    };
+  }
+
+  function applyWebhookSimulatorPreset(presetKey, shouldRender = true) {
+    const preset = WEBHOOK_SIMULATOR_PRESETS[presetKey] || WEBHOOK_SIMULATOR_PRESETS["law.amended"];
+    state.whsimPreset = preset.id;
+    const bodyEl = document.getElementById("webhook-sim-body");
+    const deliveryEl = document.getElementById("webhook-sim-delivery-id");
+    const tsEl = document.getElementById("webhook-sim-timestamp");
+    const secretEl = document.getElementById("webhook-sim-secret");
+    if (secretEl && !secretEl.value) {
+      secretEl.value = WEBHOOK_SIMULATOR_DEMO_SECRET;
+    }
+    if (bodyEl) {
+      bodyEl.value = JSON.stringify(preset.payload, null, 2);
+    }
+    if (deliveryEl) {
+      deliveryEl.value = preset.payload.delivery_id;
+    }
+    if (tsEl && !tsEl.value) {
+      tsEl.value = String(Math.floor(Date.now() / 1000));
+    }
+    if (shouldRender) {
+      renderWebhookSimulator();
+    }
+  }
+
+  function applyWebhookSimulatorMode(modeKey, shouldRender = true) {
+    const normalized = WEBHOOK_SIMULATOR_MODES.includes(modeKey) ? modeKey : "valid";
+    state.whsimMode = normalized;
+    const tsEl = document.getElementById("webhook-sim-timestamp");
+    const skewEl = document.getElementById("webhook-sim-skew-input");
+    if (tsEl) {
+      tsEl.value = String(Math.floor(Date.now() / 1000));
+    }
+    if (skewEl) {
+      skewEl.value = normalized === "replay" ? "-420" : "0";
+    }
+    if (shouldRender) {
+      renderWebhookSimulator();
+    }
+  }
+
+  async function renderWebhookSimulator() {
+    const secretEl = document.getElementById("webhook-sim-secret");
+    const tsEl = document.getElementById("webhook-sim-timestamp");
+    const skewEl = document.getElementById("webhook-sim-skew-input");
+    const deliveryEl = document.getElementById("webhook-sim-delivery-id");
+    const urlEl = document.getElementById("webhook-sim-url");
+    const bodyEl = document.getElementById("webhook-sim-body");
+    const verifyOutEl = document.getElementById("webhook-sim-verification-output");
+    const snippetsOutEl = document.getElementById("webhook-sim-snippets-output");
+    const tabsBarEl = document.getElementById("webhook-sim-snippet-tabs");
+    const announcerEl = document.getElementById("webhook-sim-status-announcer");
+    if (!secretEl || !tsEl || !skewEl || !deliveryEl || !urlEl || !bodyEl || !verifyOutEl || !snippetsOutEl) {
+      return;
+    }
+
+    for (const btn of document.querySelectorAll(".whsim-preset-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.whsimPreset === state.whsimPreset));
+    }
+    for (const btn of document.querySelectorAll(".whsim-mode-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.whsimMode === state.whsimMode));
+    }
+
+    const activeTab = WEBHOOK_SIMULATOR_SNIPPET_TABS.includes(state.whsimSnippetTab)
+      ? state.whsimSnippetTab
+      : "curl";
+    state.whsimSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOutEl.setAttribute("aria-labelledby", `webhook-sim-tab-${activeTab}`);
+    }
+
+    const mySeq = ++whsimRenderSeq;
+    const sim = await evaluateWebhookSimulation({
+      secret: secretEl.value,
+      baseTimestamp: tsEl.value,
+      skewSeconds: skewEl.value,
+      deliveryId: deliveryEl.value,
+      rawBody: bodyEl.value,
+      url: urlEl.value,
+      mode: state.whsimMode,
+      presetKey: state.whsimPreset,
+    });
+    if (mySeq !== whsimRenderSeq) return;
+
+    secretEl.setAttribute("aria-invalid", String(!sim.fieldValidity.secret));
+    tsEl.setAttribute("aria-invalid", String(!sim.fieldValidity.timestamp));
+    skewEl.setAttribute("aria-invalid", String(!sim.fieldValidity.skew));
+    deliveryEl.setAttribute("aria-invalid", String(!sim.fieldValidity.deliveryId));
+    urlEl.setAttribute("aria-invalid", String(!sim.fieldValidity.url));
+
+    verifyOutEl.replaceChildren();
+    snippetsOutEl.replaceChildren();
+
+    if (!sim.subtleAvailable) {
+      verifyOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-title" }, `⚠ ${t("whsimSubtleUnavailableTitle")}`),
+          el("span", { className: "status-banner-detail" }, t("whsimSubtleUnavailableBody"))
+        )
+      );
+      snippetsOutEl.append(el("p", { className: "playbook-risk-text" }, t("whsimSnippetBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("whsimSubtleUnavailableTitle");
+      }
+      return;
+    }
+
+    if (!sim.valid) {
+      const errorMsgMap = {
+        INVALID_SECRET: t("whsimErrSecretEmpty"),
+        INVALID_TIMESTAMP: t("whsimErrTimestampInvalid"),
+        INVALID_SKEW: t("whsimErrSkewInvalid"),
+        INVALID_DELIVERY_ID: t("whsimErrDeliveryIdInvalid"),
+        INVALID_URL: t("whsimErrUrlInvalid"),
+      };
+      const detail = sim.errors.map((code) => errorMsgMap[code] || code).join(" · ");
+      verifyOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("whsimBlockedTitle")}`),
+          el("span", { className: "status-banner-detail" }, detail)
+        )
+      );
+      snippetsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-detail" }, t("whsimSnippetBlocked"))
+        )
+      );
+      if (announcerEl) {
+        announcerEl.textContent = `${t("whsimBlockedTitle")}: ${detail}`;
+      }
+      return;
+    }
+
+    let bannerClass = "status-valid";
+    let bannerTitle = `✓ ${t("whsimOutcomeValidTitle")}`;
+    let badgeClass = "badge badge-free";
+    if (sim.outcomeKind === "replay") {
+      bannerClass = "status-invalid";
+      bannerTitle = `✕ ${t("whsimOutcomeReplayTitle")}`;
+      badgeClass = "badge badge-paid";
+    } else if (sim.outcomeKind === "tampered") {
+      bannerClass = "status-invalid";
+      bannerTitle = `✕ ${t("whsimOutcomeTamperedTitle")}`;
+      badgeClass = "badge badge-paid";
+    } else if (sim.outcomeKind === "duplicate") {
+      bannerClass = "status-warn";
+      bannerTitle = `↺ ${t("whsimOutcomeDuplicateTitle")}`;
+      badgeClass = "badge badge-accent";
+    }
+
+    verifyOutEl.append(
+      el(
+        "div",
+        { className: `status-banner ${bannerClass}` },
+        el("span", { className: "status-banner-title" }, bannerTitle),
+        el("span", { className: badgeClass }, `HTTP ${sim.httpStatus} · ${sim.outcomeCode}`)
+      )
+    );
+
+    if (sim.secretTooShort) {
+      verifyOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-detail" }, t("whsimSecretShortWarn", sim.secretLength))
+        )
+      );
+    } else if (sim.usingDemoSecret) {
+      verifyOutEl.append(
+        el(
+          "div",
+          { className: "bitemporal-meta-row" },
+          el("span", { className: "badge" }, "DEMO SECRET"),
+          el("span", {}, t("whsimDemoSecretNote"))
+        )
+      );
+    }
+
+    const skewDisplay = sim.observedSkew >= 0 ? `+${sim.observedSkew}` : String(sim.observedSkew);
+    const makeStepCard = (statusKind, title, badgeText, detailText) =>
+      el(
+        "div",
+        { className: `whsim-step-card is-${statusKind}` },
+        el(
+          "div",
+          { className: "whsim-step-head" },
+          el("span", { className: "whsim-step-title" }, title),
+          el(
+            "span",
+            {
+              className:
+                statusKind === "pass"
+                  ? "badge badge-free"
+                  : statusKind === "warn"
+                    ? "badge badge-accent"
+                    : "badge badge-paid",
+            },
+            badgeText
+          )
+        ),
+        el("span", { className: "whsim-step-detail" }, detailText)
+      );
+
+    verifyOutEl.append(
+      el(
+        "div",
+        { className: "whsim-pipeline-list" },
+        makeStepCard(
+          sim.secretTooShort ? "warn" : "pass",
+          t("whsimStep1Title"),
+          sim.secretTooShort ? "WARN <16" : "PASS",
+          sim.secretTooShort
+            ? t("whsimStep1WarnShort", sim.secretLength)
+            : t("whsimStep1Pass", sim.secretLength)
+        ),
+        makeStepCard(
+          sim.withinReplayWindow ? "pass" : "fail",
+          t("whsimStep2Title"),
+          sim.withinReplayWindow ? "PASS" : "401 REPLAY",
+          sim.withinReplayWindow
+            ? t("whsimStep2Pass", skewDisplay, sim.effectiveTimestampIso)
+            : t("whsimStep2Fail", sim.absSkew, sim.effectiveTimestampIso)
+        ),
+        makeStepCard(
+          sim.signatureMatches ? "pass" : "fail",
+          t("whsimStep3Title"),
+          sim.signatureMatches ? "MATCH" : "401 MISMATCH",
+          sim.signatureMatches ? t("whsimStep3Pass") : t("whsimStep3Fail")
+        ),
+        makeStepCard(
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? "fail"
+            : sim.isDuplicate
+              ? "warn"
+              : "pass",
+          t("whsimStep4Title"),
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? "SKIPPED"
+            : sim.isDuplicate
+              ? "200 DEDUP"
+              : "FRESH",
+          !sim.withinReplayWindow || !sim.signatureMatches
+            ? t("whsimStep4Skipped")
+            : sim.isDuplicate
+              ? t("whsimStep4Duplicate", sim.deliveryId)
+              : t("whsimStep4Fresh", sim.deliveryId)
+        )
+      )
+    );
+
+    if (sim.tamperDescription) {
+      verifyOutEl.append(
+        el(
+          "div",
+          { className: "whsim-tamper-callout", role: "note" },
+          el("strong", {}, t("whsimTamperNote", sim.tamperDescription)),
+          el(
+            "div",
+            { className: "whsim-sig-diff" },
+            el("span", {}, `${t("whsimSignedSigLabel")} ${sim.wireSignature}`),
+            el("span", {}, `${t("whsimWireSigLabel")} ${sim.expectedWireSignature}`)
+          )
+        )
+      );
+    }
+
+    verifyOutEl.append(
+      el("h4", { className: "gpt-subheading" }, t("whsimHeadersHeading")),
+      el(
+        "div",
+        { className: "header-preview-list" },
+        makeHeaderPreviewRow(
+          "X-DOS-Legal-Timestamp",
+          "whsim-out-timestamp",
+          String(sim.effectiveTimestamp)
+        ),
+        makeHeaderPreviewRow("X-DOS-Legal-Delivery-Id", "whsim-out-delivery-id", sim.deliveryId),
+        makeHeaderPreviewRow("X-DOS-Legal-Signature", "whsim-out-signature", sim.wireSignature)
+      ),
+      el("h4", { className: "gpt-subheading" }, t("whsimPayloadHeading")),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("whsimPayloadEventLabel")),
+          el("code", { className: "kv-value" }, sim.eventType)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("whsimPayloadActionLabel")),
+          el("span", { className: "kv-value" }, sim.recommendedAction)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("whsimPayloadSubjectLabel")),
+          el("span", { className: "kv-value" }, sim.subject)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("whsimPayloadBytesLabel")),
+          el(
+            "span",
+            { className: "kv-value" },
+            sim.isValidJson ? t("whsimJsonValid", sim.wireByteLen) : t("whsimJsonInvalid", sim.wireByteLen)
+          )
+        )
+      ),
+      el("h4", { className: "gpt-subheading" }, t("whsimReceiverResponseHeading")),
+      el(
+        "pre",
+        { className: "whsim-response-pre", tabindex: "0" },
+        el(
+          "code",
+          { id: "whsim-receiver-response-json" },
+          `HTTP/1.1 ${sim.httpStatus}\nContent-Type: application/json\n\n${JSON.stringify(sim.receiverResponse, null, 2)}`
+        )
+      )
+    );
+
+    const snippetBundle = buildWebhookSimulatorSnippets(sim);
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+
+    snippetsOutEl.append(
+      el("p", { className: "playbook-risk-text" }, t("whsimSnippetNote")),
+      makeCopyableCode(
+        `whsim-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      ),
+      el("h4", { className: "gpt-subheading" }, t("whsimStarterLinksHeading")),
+      el(
+        "div",
+        { className: "whsim-starter-links" },
+        WEBHOOK_SIMULATOR_STARTER_LINKS.map((item) =>
+          el(
+            "a",
+            {
+              className: "btn",
+              href: item.href,
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            t(item.labelKey)
+          )
+        )
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t("whsimAnnounceResult", sim.httpStatus, sim.outcomeCode, sim.eventType);
+    }
+  }
+
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
   const WEBHOOK_PRESETS = {
     amended: {
@@ -12139,6 +13394,7 @@
     renderContractPlaybookInspector();
     renderBitemporalTimelineInspector();
     renderApiUsageEstimator();
+    renderWebhookSimulator();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -12550,6 +13806,95 @@
     });
   }
 
+  const whsimSecretEl = document.getElementById("webhook-sim-secret");
+  const whsimTimestampEl = document.getElementById("webhook-sim-timestamp");
+  const whsimSkewEl = document.getElementById("webhook-sim-skew-input");
+  const whsimDeliveryIdEl = document.getElementById("webhook-sim-delivery-id");
+  const whsimUrlEl = document.getElementById("webhook-sim-url");
+  const whsimBodyEl = document.getElementById("webhook-sim-body");
+  const whsimNowBtn = document.getElementById("webhook-sim-now-btn");
+  const whsimUuidBtn = document.getElementById("webhook-sim-uuid-btn");
+  const whsimTabsBar = document.getElementById("webhook-sim-snippet-tabs");
+
+  if (whsimBodyEl && !whsimBodyEl.value) {
+    applyWebhookSimulatorPreset(state.whsimPreset, false);
+  }
+  if (whsimTimestampEl && !whsimTimestampEl.value) {
+    whsimTimestampEl.value = String(Math.floor(Date.now() / 1000));
+  }
+
+  for (const inputEl of [
+    whsimSecretEl,
+    whsimTimestampEl,
+    whsimSkewEl,
+    whsimDeliveryIdEl,
+    whsimUrlEl,
+    whsimBodyEl,
+  ]) {
+    if (inputEl) {
+      inputEl.addEventListener("input", () => {
+        renderWebhookSimulator();
+      });
+    }
+  }
+
+  if (whsimNowBtn && whsimTimestampEl) {
+    whsimNowBtn.addEventListener("click", () => {
+      whsimTimestampEl.value = String(Math.floor(Date.now() / 1000));
+      renderWebhookSimulator();
+    });
+  }
+
+  if (whsimUuidBtn && whsimDeliveryIdEl) {
+    whsimUuidBtn.addEventListener("click", () => {
+      const nextUuid = generateWebhookSimUuid();
+      whsimDeliveryIdEl.value = nextUuid;
+      if (whsimBodyEl) {
+        try {
+          const parsed = JSON.parse(whsimBodyEl.value);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "delivery_id" in parsed) {
+            parsed.delivery_id = nextUuid;
+            whsimBodyEl.value = JSON.stringify(parsed, null, 2);
+          }
+        } catch {}
+      }
+      renderWebhookSimulator();
+    });
+  }
+
+  for (const btn of document.querySelectorAll(".whsim-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.whsimPreset) {
+        applyWebhookSimulatorPreset(btn.dataset.whsimPreset, true);
+      }
+    });
+  }
+
+  for (const btn of document.querySelectorAll(".whsim-mode-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.whsimMode) {
+        applyWebhookSimulatorMode(btn.dataset.whsimMode, true);
+      }
+    });
+  }
+
+  if (whsimTabsBar) {
+    for (const tabBtn of whsimTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.whsimSnippetTab = tabBtn.dataset.tabKey;
+          renderWebhookSimulator();
+        }
+      });
+    }
+    wireTablistKeyboard(whsimTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.whsimSnippetTab = tabKey;
+        renderWebhookSimulator();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -12676,6 +14021,15 @@
     buildUsagePlannerSnippets,
     applyUsagePlannerPreset,
     renderApiUsageEstimator,
+    WEBHOOK_SIMULATOR_DEMO_SECRET,
+    WEBHOOK_SIMULATOR_PRESETS,
+    WEBHOOK_SIMULATOR_MODES,
+    WEBHOOK_SIMULATOR_SNIPPET_TABS,
+    evaluateWebhookSimulation,
+    buildWebhookSimulatorSnippets,
+    applyWebhookSimulatorPreset,
+    applyWebhookSimulatorMode,
+    renderWebhookSimulator,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

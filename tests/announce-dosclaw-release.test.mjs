@@ -13,12 +13,14 @@ import {
   SESSION_USER,
   announceRelease,
   buildAnnouncementPrompt,
+  buildDefaultIdempotencyKey,
   extractChangelogSection,
   parseArgs,
   redactSecrets,
   validateAgentId,
   validateApiKey,
   validateBaseUrl,
+  validateIdempotencyKey,
   validateMode,
   validateReleaseTag,
 } from "../scripts/announce-dosclaw-release.mjs";
@@ -193,11 +195,21 @@ describe("Strict validation & HTTPS pinning", () => {
     }
   });
 
-  it("validates release tags and generates safe Idempotency-Key", () => {
+  it("validates release tags and generates mode-scoped Idempotency-Key defaults + explicit overrides", () => {
     assert.deepEqual(validateReleaseTag("v0.44.0"), {
       tag: "v0.44.0",
       version: "0.44.0",
       idempotencyKey: "dos-luat-release-v0.44.0",
+    });
+    assert.deepEqual(validateReleaseTag("v0.44.0", "auto"), {
+      tag: "v0.44.0",
+      version: "0.44.0",
+      idempotencyKey: "dos-luat-release-v0.44.0",
+    });
+    assert.deepEqual(validateReleaseTag("v0.44.0", "draft"), {
+      tag: "v0.44.0",
+      version: "0.44.0",
+      idempotencyKey: "dos-luat-release-v0.44.0-draft",
     });
     assert.deepEqual(validateReleaseTag("0.44.0"), {
       tag: "v0.44.0",
@@ -209,9 +221,22 @@ describe("Strict validation & HTTPS pinning", () => {
       version: "1.0.0-rc.1",
       idempotencyKey: "dos-luat-release-v1.0.0-rc.1",
     });
+    assert.equal(buildDefaultIdempotencyKey("v0.45.0", "auto"), "dos-luat-release-v0.45.0");
+    assert.equal(buildDefaultIdempotencyKey("v0.45.0", "draft"), "dos-luat-release-v0.45.0-draft");
+    assert.equal(validateIdempotencyKey("custom_key-1.2"), "custom_key-1.2");
 
     for (const bad of ["", "../etc/passwd", "v0.44.0; rm -rf /", "latest", "v0.44"]) {
       assert.throws(() => validateReleaseTag(bad));
+    }
+    for (const badKey of [
+      "",
+      "   ",
+      "has space",
+      "bad\r\nX-Injected: 1",
+      "../path",
+      "a".repeat(129),
+    ]) {
+      assert.throws(() => validateIdempotencyKey(badKey), /Idempotency-Key/);
     }
   });
 
@@ -394,8 +419,9 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
     );
   });
 
-  it("supports draft mode end-to-end", async () => {
+  it("supports draft mode end-to-end with mode-scoped -draft Idempotency-Key and explicit override", async () => {
     let capturedPrompt = "";
+    const capturedKeys = [];
 
     await withLoopbackServer(
       async (req, res) => {
@@ -411,12 +437,13 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
           );
           return;
         }
+        capturedKeys.push(req.headers["idempotency-key"]);
         capturedPrompt = parsedBody.content[0].text;
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ type: "assistant.message" }));
       },
       async (baseUrl) => {
-        const result = await announceRelease({
+        const draftResult = await announceRelease({
           tag: "v0.44.0",
           mode: "draft",
           baseUrl,
@@ -426,10 +453,29 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
           cwd: REPO_ROOT,
         });
 
-        assert.equal(result.status, "announced");
-        assert.equal(result.mode, "draft");
+        assert.equal(draftResult.status, "announced");
+        assert.equal(draftResult.mode, "draft");
+        assert.equal(draftResult.idempotencyKey, "dos-luat-release-v0.44.0-draft");
         assert.match(capturedPrompt, /DRAFT/);
         assert.match(capturedPrompt, /KHÔNG đăng công khai/);
+
+        const overrideResult = await announceRelease({
+          tag: "v0.44.0",
+          mode: "draft",
+          idempotencyKey: "manual-override-v0.44.0-run2",
+          baseUrl,
+          allowLoopbackForTest: true,
+          agentId: VALID_UUID,
+          apiKey: VALID_API_KEY,
+          cwd: REPO_ROOT,
+        });
+
+        assert.equal(overrideResult.status, "announced");
+        assert.equal(overrideResult.idempotencyKey, "manual-override-v0.44.0-run2");
+        assert.deepEqual(capturedKeys, [
+          "dos-luat-release-v0.44.0-draft",
+          "manual-override-v0.44.0-run2",
+        ]);
       }
     );
   });
@@ -607,14 +653,107 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
           payload.requests.createSession.headers.Authorization,
           "Bearer dos_ag_[REDACTED]"
         );
+        assert.equal(payload.idempotencyKey, "dos-luat-release-v0.44.0-draft");
         assert.equal(
           payload.requests.sendMessage.headers["Idempotency-Key"],
-          "dos-luat-release-v0.44.0"
+          "dos-luat-release-v0.44.0-draft"
         );
         assert.equal(payload.requests.sendMessage.body.stream, false);
         assert.equal(payload.requests.sendMessage.body.type, "user.message");
       }
     );
+  });
+
+  it("supports mode-scoped Idempotency-Key defaults (auto vs draft) and --idempotency-key / DOSCLAW_IDEMPOTENCY_KEY overrides via CLI", () => {
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.DOSCLAW_IDEMPOTENCY_KEY;
+
+    // auto default
+    const autoRes = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "auto", "--dry-run"],
+      { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv }
+    );
+    assert.equal(autoRes.status, 0);
+    const autoPayload = JSON.parse(autoRes.stdout);
+    assert.equal(autoPayload.idempotencyKey, "dos-luat-release-v0.44.0");
+    assert.equal(
+      autoPayload.requests.sendMessage.headers["Idempotency-Key"],
+      "dos-luat-release-v0.44.0"
+    );
+
+    // empty env var falls back cleanly to draft mode default
+    const emptyEnvRes = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "draft", "--dry-run"],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: { ...cleanEnv, DOSCLAW_IDEMPOTENCY_KEY: "" },
+      }
+    );
+    assert.equal(emptyEnvRes.status, 0);
+    assert.equal(
+      JSON.parse(emptyEnvRes.stdout).requests.sendMessage.headers["Idempotency-Key"],
+      "dos-luat-release-v0.44.0-draft"
+    );
+
+    // DOSCLAW_IDEMPOTENCY_KEY env override
+    const envOverrideRes = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--tag", "v0.44.0", "--mode", "draft", "--dry-run"],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: { ...cleanEnv, DOSCLAW_IDEMPOTENCY_KEY: "env-custom-key-01" },
+      }
+    );
+    assert.equal(envOverrideRes.status, 0);
+    assert.equal(
+      JSON.parse(envOverrideRes.stdout).requests.sendMessage.headers["Idempotency-Key"],
+      "env-custom-key-01"
+    );
+
+    // --idempotency-key CLI flag takes precedence over DOSCLAW_IDEMPOTENCY_KEY
+    const cliOverrideRes = spawnSync(
+      process.execPath,
+      [
+        SCRIPT_PATH,
+        "--tag",
+        "v0.44.0",
+        "--mode",
+        "auto",
+        "--idempotency-key",
+        "cli-custom-key-02",
+        "--dry-run",
+      ],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: { ...cleanEnv, DOSCLAW_IDEMPOTENCY_KEY: "env-custom-key-01" },
+      }
+    );
+    assert.equal(cliOverrideRes.status, 0);
+    assert.equal(
+      JSON.parse(cliOverrideRes.stdout).requests.sendMessage.headers["Idempotency-Key"],
+      "cli-custom-key-02"
+    );
+
+    // invalid --idempotency-key exits with code 2
+    const invalidKeyRes = spawnSync(
+      process.execPath,
+      [
+        SCRIPT_PATH,
+        "--tag",
+        "v0.44.0",
+        "--idempotency-key",
+        "bad key with spaces",
+        "--dry-run",
+      ],
+      { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv }
+    );
+    assert.equal(invalidKeyRes.status, 2);
+    assert.match(invalidKeyRes.stderr, /Idempotency-Key/);
   });
 
   it("--dry-run works without secrets configured and marks credentialsConfigured=false", () => {
