@@ -1460,7 +1460,8 @@
         },
         "valid_range": {
           "type": "array",
-          "x-nullable": true,
+          "minItems": 2,
+          "maxItems": 2,
           "items": {
             "type": "string",
             "x-nullable": true
@@ -1546,7 +1547,8 @@
         },
         "valid_range": {
           "type": "array",
-          "x-nullable": true,
+          "minItems": 2,
+          "maxItems": 2,
           "items": {
             "type": "string",
             "x-nullable": true
@@ -1721,7 +1723,8 @@
         },
         "valid_range": {
           "type": "array",
-          "x-nullable": true,
+          "minItems": 2,
+          "maxItems": 2,
           "items": {
             "type": "string",
             "x-nullable": true

@@ -641,6 +641,167 @@
           "VIFTA"
         ]
       },
+      "ExcerptHighlight": {
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "EvidenceItem": {
+        "type": "object",
+        "required": [
+          "node_uri",
+          "version_id",
+          "doc_number",
+          "quality_tier",
+          "effectiveness_at_date",
+          "valid_range",
+          "excerpt",
+          "official_url",
+          "related_modifications"
+        ],
+        "properties": {
+          "node_uri": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "doc_number": {
+            "type": "string"
+          },
+          "quality_tier": {
+            "type": "string",
+            "enum": [
+              "bronze",
+              "silver",
+              "gold"
+            ]
+          },
+          "effectiveness_at_date": {
+            "type": "string",
+            "enum": [
+              "effective",
+              "amended",
+              "expired",
+              "not_yet_effective"
+            ]
+          },
+          "valid_range": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "official_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "related_modifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "relation_type",
+                "target_doc",
+                "effective_from"
+              ],
+              "properties": {
+                "relation_type": {
+                  "type": "string"
+                },
+                "target_doc": {
+                  "type": "string"
+                },
+                "target_uri": {
+                  "type": "string"
+                },
+                "effective_from": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            }
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "doc_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "doc_type_label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "issuer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "issued_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "breadcrumb": {
+            "type": "string",
+            "minLength": 1
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExcerptHighlight"
+            }
+          },
+          "jurisdiction_scope": {
+            "type": "string",
+            "enum": [
+              "central",
+              "provincial"
+            ]
+          },
+          "province_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "province_name": {
+            "type": "string",
+            "minLength": 1,
+            "nullable": true
+          }
+        }
+      },
       "EvidencePack": {
         "type": "object",
         "required": [
@@ -660,12 +821,17 @@
             "type": "string"
           },
           "confidence": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "insufficient_evidence"
+            ]
           },
           "evidence": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/EvidenceItem"
             }
           },
           "wiki_context": {
@@ -1181,29 +1347,204 @@
           }
         }
       },
+      "ProcedureLegalBasis": {
+        "type": "object",
+        "required": [
+          "id",
+          "raw_code",
+          "doc_number",
+          "title",
+          "ordinal",
+          "doc_uri",
+          "effectiveness_status",
+          "is_partially_repealed",
+          "drift_alert"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "raw_code": {
+            "type": "string"
+          },
+          "doc_number": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "doc_uri": {
+            "type": "string",
+            "nullable": true
+          },
+          "linked_doc_title": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveness_status": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "effective",
+              "amended",
+              "expired",
+              "not_yet_effective"
+            ]
+          },
+          "is_partially_repealed": {
+            "type": "boolean"
+          },
+          "drift_alert": {
+            "type": "boolean"
+          },
+          "drift_severity": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "expired",
+              "partially_repealed",
+              "amended",
+              "not_yet_effective"
+            ]
+          },
+          "drift_message": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "ProcedureDetail": {
         "type": "object",
         "required": [
+          "id",
+          "dvcqg_id",
           "procedure_code",
+          "slug",
           "name",
+          "formality_type",
+          "state",
+          "decision_number",
+          "decision_date",
+          "publication_date",
+          "promulgating_agency_code",
+          "promulgating_agency_name",
+          "executing_agencies",
+          "is_ministry",
+          "is_province",
+          "is_ward",
+          "is_other_agency",
+          "is_full_process",
+          "is_non_territorial",
+          "is_offline_only",
+          "categories",
           "source_url",
+          "source_updated_at",
           "legal_basis_count",
           "linked_legal_basis_count",
           "has_drift_alert",
+          "executing_agencies_details",
+          "categories_details",
+          "subject_types",
+          "results",
+          "execution_methods",
+          "execution_steps",
+          "execution_cases",
+          "requirements_and_conditions",
           "legal_bases",
-          "as_of_date"
+          "attachments",
+          "as_of_date",
+          "content_sha256"
         ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dvcqg_id": {
+            "type": "string"
+          },
           "procedure_code": {
+            "type": "string"
+          },
+          "slug": {
             "type": "string"
           },
           "name": {
             "type": "string"
           },
+          "formality_type": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "decision_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "decision_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "publication_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "promulgating_agency_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "promulgating_agency_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "executing_agencies": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_ministry": {
+            "type": "boolean"
+          },
+          "is_province": {
+            "type": "boolean"
+          },
+          "is_ward": {
+            "type": "boolean"
+          },
+          "is_other_agency": {
+            "type": "boolean"
+          },
+          "is_full_process": {
+            "type": "boolean"
+          },
+          "is_non_territorial": {
+            "type": "boolean"
+          },
+          "is_offline_only": {
+            "type": "boolean"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "source_url": {
             "type": "string",
             "format": "uri",
             "pattern": "^https://dichvucong\\.gov\\.vn/"
+          },
+          "source_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "legal_basis_count": {
             "type": "integer",
@@ -1216,7 +1557,59 @@
           "has_drift_alert": {
             "type": "boolean"
           },
+          "executing_agencies_details": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "categories_details": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "subject_types": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "execution_methods": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "execution_steps": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "execution_cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "requirements_and_conditions": {
+            "type": "string",
+            "nullable": true
+          },
           "legal_bases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProcedureLegalBasis"
+            }
+          },
+          "attachments": {
             "type": "array",
             "items": {
               "type": "object"
@@ -1225,6 +1618,10 @@
           "as_of_date": {
             "type": "string",
             "format": "date"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
           }
         }
       }

@@ -229,7 +229,8 @@ export function assertPinnedDosLawUrl(rawUrl) {
       `Host pinning violation: expected host ${CANONICAL_HOST}, got ${parsed.host}`
     );
   }
-  if (rawUrl.includes("..") || parsed.pathname.includes("..") || /%2e|%2f|%5c/i.test(rawUrl)) {
+  const rawPath = rawUrl.trim().split(/[?#]/, 1)[0];
+  if (rawPath.includes("..") || parsed.pathname.includes("..") || /%2e|%2f|%5c/i.test(rawPath)) {
     throw new Error("Host pinning violation: path traversal segments are disallowed.");
   }
   const normalizedPath = parsed.pathname.replace(/\/+$/, "");
@@ -485,6 +486,46 @@ export function evaluateCitationApprovalGate(verifyResponse, effectivenessRespon
         `Point-in-time effectiveness status is '${effectivenessResponse.effectiveness_status ?? "unknown"}' for ${effectivenessResponse.uri ?? "unknown"} on ${effectivenessResponse.as_of_date ?? "unknown"}.`
       );
     }
+    const effUri =
+      typeof effectivenessResponse.uri === "string"
+        ? effectivenessResponse.uri.trim().replace(/^\/+|\/+$/g, "")
+        : "";
+    if (!effUri) {
+      blockers.push("Missing checkEffectiveness.uri; fail-closed review required.");
+    } else if (Array.isArray(verifyResponse?.evidence_pack?.evidence) && verifyResponse.evidence_pack.evidence.length > 0) {
+      const matchesEvidenceUri = verifyResponse.evidence_pack.evidence.some((item) => {
+        const nodeUri =
+          typeof item?.node_uri === "string"
+            ? item.node_uri.trim().replace(/^\/+|\/+$/g, "")
+            : "";
+        if (!nodeUri) return false;
+        return (
+          effUri === nodeUri ||
+          nodeUri.startsWith(`${effUri}/`) ||
+          effUri.startsWith(`${nodeUri}/`)
+        );
+      });
+      if (!matchesEvidenceUri) {
+        blockers.push(
+          `checkEffectiveness.uri ('${effUri}') does not match any verified evidence node_uri; fail-closed review required.`
+        );
+      }
+    }
+
+    const effDate =
+      typeof effectivenessResponse.as_of_date === "string"
+        ? effectivenessResponse.as_of_date.trim()
+        : "";
+    const packDate =
+      typeof verifyResponse?.evidence_pack?.query_as_of_date === "string"
+        ? verifyResponse.evidence_pack.query_as_of_date.trim()
+        : "";
+    if (!effDate || !packDate || effDate !== packDate) {
+      blockers.push(
+        `Point-in-time date mismatch or missing date between checkEffectiveness.as_of_date ('${effDate || "missing"}') and evidence_pack.query_as_of_date ('${packDate || "missing"}').`
+      );
+    }
+
     const vbhn = detectVbhnPrimarySourceRequirement({
       doc_uri: effectivenessResponse.uri,
     });

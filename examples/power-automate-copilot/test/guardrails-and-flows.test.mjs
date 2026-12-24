@@ -27,6 +27,15 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
       assertPinnedDosLawUrl("https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"),
       "https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"
     );
+    // Valid URLSearchParams-encoded slashes (%2F) in query parameters must be accepted
+    assert.equal(
+      assertPinnedDosLawUrl("https://api.dos.ai/v1/law/article?node_uri=vn%2Fnd%2F2020%2F123-nd-cp%2Fart-10"),
+      "https://api.dos.ai/v1/law/article?node_uri=vn%2Fnd%2F2020%2F123-nd-cp%2Fart-10"
+    );
+    assert.equal(
+      assertPinnedDosLawUrl("https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2020%2F123-nd-cp&as_of_date=2026-12-24"),
+      "https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2020%2F123-nd-cp&as_of_date=2026-12-24"
+    );
 
     const retiredHost = ["law", "dos", "ai"].join(".");
     assert.throws(() => assertPinnedDosLawUrl(`https://${retiredHost}/v1/law`), /Host pinning violation/);
@@ -305,29 +314,47 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.ok(vbhnCheck.warnings.some((w) => w.includes("VBHN")));
 
     // Verified primary statutory provision passes to human approval with bilingual disclaimers
-    const validCheck = evaluateCitationApprovalGate(
-      {
-        verdict: "supported",
-        citation_exists: true,
-        effective_on_date: true,
-        evidence_pack: {
-          confidence: "high",
-          evidence: [
-            {
-              node_uri: "vn/nd/2025/168-nd-cp/art-1",
-              doc_number: "168/2025/NĐ-CP",
-              doc_type: "nd",
-              effectiveness_at_date: "effective",
-            },
-          ],
-        },
+    const validVerify = {
+      verdict: "supported",
+      citation_exists: true,
+      effective_on_date: true,
+      evidence_pack: {
+        query_as_of_date: "2026-12-24",
+        confidence: "high",
+        evidence: [
+          {
+            node_uri: "vn/nd/2025/168-nd-cp/art-1",
+            doc_number: "168/2025/NĐ-CP",
+            doc_type: "nd",
+            effectiveness_at_date: "effective",
+          },
+        ],
       },
-      effectiveRes
-    );
+    };
+    const validCheck = evaluateCitationApprovalGate(validVerify, effectiveRes);
     assert.equal(validCheck.approved, true);
     assert.equal(validCheck.decision, "PASS_TO_APPROVAL");
     assert.equal(validCheck.disclaimer.en, EN_DISCLAIMER);
     assert.equal(validCheck.disclaimer.vi, VI_DISCLAIMER);
+
+    // Mismatched effectiveness URI or date must fail closed
+    const wrongUriCheck = evaluateCitationApprovalGate(validVerify, {
+      uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2026-12-24",
+      effectiveness_status: "effective",
+    });
+    assert.equal(wrongUriCheck.approved, false);
+    assert.equal(wrongUriCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(wrongUriCheck.blockers.some((b) => b.includes("does not match any verified evidence")));
+
+    const wrongDateCheck = evaluateCitationApprovalGate(validVerify, {
+      uri: "vn/nd/2025/168-nd-cp",
+      as_of_date: "2025-01-01",
+      effectiveness_status: "effective",
+    });
+    assert.equal(wrongDateCheck.approved, false);
+    assert.equal(wrongDateCheck.decision, "HOLD_FOR_LEGAL_REVIEW");
+    assert.ok(wrongDateCheck.blockers.some((b) => b.includes("date mismatch")));
   });
 
   it("redacts Bearer tokens and DOS API keys and validates SharePoint approval flow template", () => {
@@ -386,7 +413,34 @@ describe("Host pinning, DVCQG provenance, VBHN primary-source checks, and fail-c
     assert.match(vbhnStep.inputs.vbhnDetected, /Filter_Returned_VBHN_Evidence/);
 
     const decision = flow.actions.find((a) => a.id === "Fail_Closed_Compliance_Decision");
-    assert.ok(decision.passCriteria.always);
-    assert.ok(decision.passCriteria.whenProcedureCodeProvided);
+    assert.deepEqual(decision.passCriteria.always, {
+      "verifyCitation.verdict": "supported",
+      "verifyCitation.citation_exists": true,
+      "verifyCitation.effective_on_date": true,
+      "verifyCitation.evidence_pack.confidence_in_high_or_medium": true,
+      "Evaluate_VBHN_Primary_Source_Status.allEvidenceEffective": true,
+      "Evaluate_VBHN_Primary_Source_Status.effectivenessMatchesEvidenceAndDate": true,
+      "checkEffectiveness.effectiveness_status": "effective",
+      "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true,
+    });
+    assert.deepEqual(decision.passCriteria.whenProcedureCodeProvided, {
+      "getProcedure.has_drift_alert": false,
+      "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
+      "Evaluate_Procedure_Legal_Basis_Gate.allLegalBasesLinkedAndEffective": true,
+    });
+    assert.deepEqual(decision.passCriteria.whenHsCodeProvided, {
+      "Evaluate_HS_Tariff_Gate.hasActiveTariffRate": true,
+    });
+
+    // Every DOS Law connector action must declare fail-closed error/timeout handling
+    const connectorActions = flow.actions.filter((a) => Boolean(a.connector));
+    assert.equal(connectorActions.length, 5);
+    for (const action of connectorActions) {
+      assert.equal(
+        action.onFailureOrTimeout,
+        "HOLD_FOR_LEGAL_REVIEW",
+        `Connector action ${action.id} must route failures/timeouts to HOLD_FOR_LEGAL_REVIEW`
+      );
+    }
   });
 });

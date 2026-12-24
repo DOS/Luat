@@ -103,13 +103,23 @@
       }
     },
     {
+      "id": "Filter_Effectiveness_Matched_Evidence",
+      "type": "Query",
+      "description": "Confirm Check_Point_In_Time_Effectiveness.uri matches or is a '/'-bounded ancestor/descendant of at least one Verify_Citation evidence node_uri.",
+      "inputs": {
+        "from": "@coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())",
+        "where": "@or(equals(coalesce(item()?['node_uri'], ''), coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], '')), startsWith(coalesce(item()?['node_uri'], ''), concat(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''), '/')), startsWith(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''), concat(coalesce(item()?['node_uri'], ''), '/')))"
+      }
+    },
+    {
       "id": "Evaluate_VBHN_Primary_Source_Status",
       "type": "Compose",
-      "description": "Checks both SharePoint input columns and Verify_Citation evidence items so any VBHN consolidated text or non-effective evidence item fails closed for human verification.",
+      "description": "Checks SharePoint columns, Verify_Citation evidence items, and Check_Point_In_Time_Effectiveness URI/date correlation so any VBHN, non-effective evidence, or mismatched effectiveness check fails closed.",
       "inputs": {
         "vbhnDetected": "@or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0))",
         "vbhnPrimarySourceVerified": "@not(or(contains(toLower(coalesce(triggerOutputs()?['body/DocUri'], '')), '/vbhn/'), contains(toUpper(coalesce(triggerOutputs()?['body/CitedDocNumber'], '')), 'VBHN'), greater(length(body('Filter_Returned_VBHN_Evidence')), 0)))",
         "allEvidenceEffective": "@and(greater(length(coalesce(body('Verify_Citation')?['evidence_pack']?['evidence'], createArray())), 0), equals(length(body('Filter_Non_Effective_Evidence')), 0))",
+        "effectivenessMatchesEvidenceAndDate": "@and(not(empty(coalesce(body('Check_Point_In_Time_Effectiveness')?['uri'], ''))), greater(length(body('Filter_Effectiveness_Matched_Evidence')), 0), not(empty(coalesce(body('Check_Point_In_Time_Effectiveness')?['as_of_date'], ''))), equals(body('Check_Point_In_Time_Effectiveness')?['as_of_date'], body('Verify_Citation')?['evidence_pack']?['query_as_of_date']))",
         "returnedVbhnCount": "@length(body('Filter_Returned_VBHN_Evidence'))",
         "relatedEdgesCount": "@length(coalesce(body('Trace_VBHN_Primary_Sources')?['edges'], createArray()))"
       }
@@ -164,9 +174,28 @@
       "inputs": "@outputs('Compose_HS_Tariff_Query')"
     },
     {
+      "id": "Filter_Matching_HS_Rates",
+      "type": "Query",
+      "description": "Filter active HS tariff rates returned by Fetch_HS_Tariff_If_Present, matching TariffRegime when provided.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": {
+        "from": "@coalesce(body('Fetch_HS_Tariff_If_Present')?['rates'], createArray())",
+        "where": "@or(empty(trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))), equals(item()?['regime'], trim(coalesce(triggerOutputs()?['body/TariffRegime'], ''))))"
+      }
+    },
+    {
+      "id": "Evaluate_HS_Tariff_Gate",
+      "type": "Compose",
+      "description": "Confirms that at least one active HS tariff rate (matching TariffRegime if supplied) exists for the requested HsCode and as_of date.",
+      "runWhen": "@not(empty(trim(coalesce(triggerOutputs()?['body/HsCode'], ''))))",
+      "inputs": {
+        "hasActiveTariffRate": "@greater(length(body('Filter_Matching_HS_Rates')), 0)"
+      }
+    },
+    {
       "id": "Fail_Closed_Compliance_Decision",
       "type": "Condition",
-      "description": "Fail closed (hold for legal review in Teams) on any connector error/timeout, or unless citation verdict is supported + effective_on_date=true + confidence in [high, medium] + all evidence items effective, effectiveness_status is effective, VBHN primary-source check passes, and—when ProcedureCode is provided—DVCQG source_url starts with https://dichvucong.gov.vn/ with has_drift_alert=false and all legal bases linked and effective.",
+      "description": "Fail closed (hold for legal review in Teams) on any connector error/timeout, or unless citation verdict is supported + effective_on_date=true + confidence in [high, medium] + all evidence items effective + effectiveness URI/date correlated, effectiveness_status is effective, VBHN primary-source check passes, when ProcedureCode is provided DVCQG provenance & full legal-basis linkage pass, and when HsCode is provided an active tariff rate exists.",
       "passCriteria": {
         "always": {
           "verifyCitation.verdict": "supported",
@@ -174,6 +203,7 @@
           "verifyCitation.effective_on_date": true,
           "verifyCitation.evidence_pack.confidence_in_high_or_medium": true,
           "Evaluate_VBHN_Primary_Source_Status.allEvidenceEffective": true,
+          "Evaluate_VBHN_Primary_Source_Status.effectivenessMatchesEvidenceAndDate": true,
           "checkEffectiveness.effectiveness_status": "effective",
           "Evaluate_VBHN_Primary_Source_Status.vbhnPrimarySourceVerified": true
         },
@@ -181,6 +211,9 @@
           "getProcedure.has_drift_alert": false,
           "getProcedure.source_url_prefix": "https://dichvucong.gov.vn/",
           "Evaluate_Procedure_Legal_Basis_Gate.allLegalBasesLinkedAndEffective": true
+        },
+        "whenHsCodeProvided": {
+          "Evaluate_HS_Tariff_Gate.hasActiveTariffRate": true
         }
       },
       "onHold": {

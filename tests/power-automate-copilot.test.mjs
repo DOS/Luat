@@ -158,18 +158,35 @@ describe("Microsoft Power Automate Custom Connector & M365 Copilot Declarative A
       EXPECTED_PROCEDURE_LEVELS
     );
 
-    // Verify Swagger 2.0 EvidenceItem property-name parity with canonical docs/openapi-v1.yaml
-    const canonicalEvidenceProps = Object.keys(
-      canonicalOpenApi.components.schemas.EvidenceItem.properties
-    ).sort();
-    const swaggerEvidenceProps = Object.keys(
-      swagger.definitions.EvidenceItem.properties
-    ).sort();
-    assert.deepEqual(
-      swaggerEvidenceProps,
-      canonicalEvidenceProps,
-      "Swagger EvidenceItem properties must match canonical docs/openapi-v1.yaml EvidenceItem"
-    );
+    // Verify Swagger 2.0 & Copilot OpenAPI 3.0.3 response schema property parity with canonical docs/openapi-v1.yaml
+    for (const schemaName of ["EvidenceItem", "ProcedureLegalBasis", "ProcedureDetail"]) {
+      const canonicalProps = Object.keys(
+        canonicalOpenApi.components.schemas[schemaName].properties
+      ).sort();
+      const swaggerProps = Object.keys(swagger.definitions[schemaName].properties).sort();
+      const copilotProps = Object.keys(
+        copilotOpenApi.components.schemas[schemaName].properties
+      ).sort();
+      assert.deepEqual(
+        swaggerProps,
+        canonicalProps,
+        `Swagger ${schemaName} properties must match canonical docs/openapi-v1.yaml`
+      );
+      assert.deepEqual(
+        copilotProps,
+        canonicalProps,
+        `openapi-copilot.json ${schemaName} properties must match canonical docs/openapi-v1.yaml`
+      );
+    }
+
+    // Verify HsTariffRate/HsCodeSummary/HsCodeDetail valid_range is non-null 2-item array matching canonical
+    for (const hsSchema of ["HsTariffRate", "HsCodeSummary", "HsCodeDetail"]) {
+      const vr = swagger.definitions[hsSchema].properties.valid_range;
+      assert.equal(vr["x-nullable"], undefined, `${hsSchema}.valid_range array itself must not be nullable`);
+      assert.equal(vr.minItems, 2);
+      assert.equal(vr.maxItems, 2);
+      assert.equal(vr.items["x-nullable"], true);
+    }
 
     // Verify Swagger 2.0 response nullability markers match canonical nullable fields in docs/openapi-v1.yaml
     assert.equal(swagger.definitions.VerifyCitationResponse.properties.effective_on_date["x-nullable"], true);
