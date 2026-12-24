@@ -96,8 +96,11 @@ Fail-closed validation of canonical upstream MCP endpoint and non-root security 
 {{- if not .Values.podSecurityContext.runAsNonRoot }}
 {{- fail "podSecurityContext.runAsNonRoot must be true" }}
 {{- end }}
-{{- if lt (int .Values.podSecurityContext.runAsUser) 1000 }}
-{{- fail "podSecurityContext.runAsUser must be a non-root UID >= 1000 (default 10001)" }}
+{{- if or (lt (int .Values.podSecurityContext.runAsUser) 1000) (lt (int .Values.podSecurityContext.runAsGroup) 1000) (lt (int .Values.podSecurityContext.fsGroup) 1000) }}
+{{- fail "podSecurityContext runAsUser, runAsGroup, and fsGroup must be non-root IDs >= 1000 (default 10001)" }}
+{{- end }}
+{{- if or (lt (int .Values.securityContext.runAsUser) 1000) (lt (int .Values.securityContext.runAsGroup) 1000) }}
+{{- fail "securityContext runAsUser and runAsGroup must be non-root IDs >= 1000 (default 10001)" }}
 {{- end }}
 {{- if .Values.securityContext.allowPrivilegeEscalation }}
 {{- fail "securityContext.allowPrivilegeEscalation must be false" }}

@@ -24,7 +24,7 @@ Bản thiết kế **Helm Chart** và **Terraform Module** cứng hóa bảo m�
 | --- | --- |
 | [`charts/dos-law-mcp-gateway/Chart.yaml`](./charts/dos-law-mcp-gateway/Chart.yaml) | Khai báo Helm Chart v2 (`version: 0.44.0`, `appVersion: "0.44.0"`, `Apache-2.0`) |
 | [`charts/dos-law-mcp-gateway/values.yaml`](./charts/dos-law-mcp-gateway/values.yaml) | Giá trị mặc định cứng hóa (non-root `10001`, HPA, PDB, NetworkPolicy, TLS Ingress, ExternalSecrets) |
-| [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft 2020-12 kiểm tra bảo mật, ghim `^https://api\.dos\.ai/mcp/law$`, giới hạn HPA & tài nguyên |
+| [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft-07 (tương thích Helm v3.0+ & `hashicorp/helm ~> 2.14`) kiểm tra bảo mật, ghim `^https://api\.dos\.ai/mcp/law$`, giới hạn HPA & tài nguyên |
 | [`charts/dos-law-mcp-gateway/templates/`](./charts/dos-law-mcp-gateway/templates/) | 11 template: `_helpers.tpl`, `deployment.yaml`, `service.yaml`, `serviceaccount.yaml`, `configmap.yaml`, `hpa.yaml`, `pdb.yaml`, `ingress.yaml`, `networkpolicy.yaml`, `externalsecret.yaml`, `NOTES.txt` |
 | [`terraform/versions.tf`](./terraform/versions.tf) | Ghim phiên bản Terraform `>= 1.6.0, < 2.0.0`, `hashicorp/kubernetes ~> 2.30`, `hashicorp/helm ~> 2.14` |
 | [`terraform/variables.tf`](./terraform/variables.tf) | Biến có khối `validation`, cờ `sensitive = true` cho tham chiếu bí mật, không nhận khóa API thô |

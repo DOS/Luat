@@ -293,7 +293,12 @@ export function parseSimpleYaml(yamlText) {
     return parseMapping(startIdx, baseIndent);
   }
 
-  return parseBlock(0, lines[0].indent).value;
+  const root = parseBlock(0, lines[0].indent);
+  if (root.nextIndex !== lines.length) {
+    const bad = lines[root.nextIndex];
+    throw new Error(`Unexpected YAML indentation at line ${bad.lineNo}: ${bad.text}`);
+  }
+  return root.value;
 }
 
 // ---------------------------------------------------------------------------
@@ -560,7 +565,21 @@ function hasBalancedGoTemplateBraces(text) {
       i += 1;
     }
   }
-  return depth === 0;
+  if (depth !== 0) return false;
+
+  // Verify block action balance (if/range/with/define vs end), ignoring comments {{/* ... */}}
+  const stripped = text.replace(/\{\{-?\s*\/\*[\s\S]*?\*\/\s*-?\}\}/g, "");
+  let blockDepth = 0;
+  for (const match of stripped.matchAll(/\{\{-?\s*([a-zA-Z]+)\b/g)) {
+    const kw = match[1];
+    if (kw === "if" || kw === "range" || kw === "with" || kw === "define") {
+      blockDepth += 1;
+    } else if (kw === "end") {
+      blockDepth -= 1;
+      if (blockDepth < 0) return false;
+    }
+  }
+  return blockDepth === 0;
 }
 
 /**
@@ -954,9 +973,10 @@ export function validateBlueprint(
   if (!existsSync(templatesDir)) {
     errors.push("Missing charts/dos-law-mcp-gateway/templates directory");
   } else {
-    for (const file of readdirSync(templatesDir)) {
-      const full = join(templatesDir, file);
-      templatesMap[file] = readFileSync(full, "utf8");
+    for (const entry of readdirSync(templatesDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const full = join(templatesDir, entry.name);
+      templatesMap[entry.name] = readFileSync(full, "utf8");
     }
     errors.push(...validateHelmTemplates(templatesMap));
   }

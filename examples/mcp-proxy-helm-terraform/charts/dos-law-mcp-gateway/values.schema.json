@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://luat.app/schemas/dos-law-mcp-gateway-values.schema.json",
   "title": "DOS Legal Core Enterprise MCP Gateway Helm Values Schema",
   "description": "Strict validation schema for charts/dos-law-mcp-gateway/values.yaml enforcing non-root restricted PSS hardening, allowlisted https://api.dos.ai/mcp/law upstream, resource bounds, HPA bounds, TLS Ingress, and zero raw secrets.",
@@ -47,7 +47,7 @@
         "repository": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9._/-]*[a-z0-9]$"
+          "pattern": "^[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9._-]+)+$"
         },
         "tag": {
           "type": "string",

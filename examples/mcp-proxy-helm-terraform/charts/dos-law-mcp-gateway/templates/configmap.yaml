@@ -11,11 +11,11 @@ data:
   # are strictly sourced from Kubernetes Secrets / ExternalSecrets.
   DOS_MCP_UPSTREAM_URL: {{ .Values.gateway.upstreamUrl | quote }}
   MCP_GATEWAY_HOST: {{ .Values.gateway.listenHost | quote }}
-  MCP_GATEWAY_PORT: {{ .Values.gateway.port | quote }}
+  MCP_GATEWAY_PORT: {{ .Values.gateway.port | int64 | quote }}
   MCP_PROTOCOL_VERSION: {{ .Values.gateway.protocolVersion | quote }}
-  MCP_UPSTREAM_TIMEOUT_MS: {{ .Values.gateway.upstreamTimeoutMs | quote }}
-  MCP_MAX_BODY_BYTES: {{ .Values.gateway.maxBodyBytes | quote }}
-  MCP_MAX_RESPONSE_BYTES: {{ .Values.gateway.maxResponseBytes | quote }}
+  MCP_UPSTREAM_TIMEOUT_MS: {{ .Values.gateway.upstreamTimeoutMs | int64 | quote }}
+  MCP_MAX_BODY_BYTES: {{ .Values.gateway.maxBodyBytes | int64 | quote }}
+  MCP_MAX_RESPONSE_BYTES: {{ .Values.gateway.maxResponseBytes | int64 | quote }}
   MCP_ALLOWED_ORIGINS: {{ .Values.gateway.allowedOrigins | default "" | quote }}
   OTEL_SERVICE_NAME: {{ .Values.otel.serviceName | quote }}
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | default "" | quote }}

@@ -24,7 +24,7 @@ Production-hardened Kubernetes **Helm Chart** and **Terraform Module** blueprint
 | --- | --- |
 | [`charts/dos-law-mcp-gateway/Chart.yaml`](./charts/dos-law-mcp-gateway/Chart.yaml) | Helm v2 chart manifest (`version: 0.44.0`, `appVersion: "0.44.0"`, `Apache-2.0`) |
 | [`charts/dos-law-mcp-gateway/values.yaml`](./charts/dos-law-mcp-gateway/values.yaml) | Hardened production defaults (non-root `10001`, HPA, PDB, NetworkPolicy, TLS Ingress, ExternalSecrets) |
-| [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft 2020-12 enforcing security invariants, `^https://api\.dos\.ai/mcp/law$`, HPA & resource bounds |
+| [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft-07 (compatible with Helm v3.0+ & `hashicorp/helm ~> 2.14`) enforcing security invariants, `^https://api\.dos\.ai/mcp/law$`, HPA & resource bounds |
 | [`charts/dos-law-mcp-gateway/templates/`](./charts/dos-law-mcp-gateway/templates/) | 11 templates: `_helpers.tpl`, `deployment.yaml`, `service.yaml`, `serviceaccount.yaml`, `configmap.yaml`, `hpa.yaml`, `pdb.yaml`, `ingress.yaml`, `networkpolicy.yaml`, `externalsecret.yaml`, `NOTES.txt` |
 | [`terraform/versions.tf`](./terraform/versions.tf) | Pinned Terraform `>= 1.6.0, < 2.0.0`, `hashicorp/kubernetes ~> 2.30`, `hashicorp/helm ~> 2.14` |
 | [`terraform/variables.tf`](./terraform/variables.tf) | Typed variables with `validation` blocks, `sensitive = true` secret references, zero raw API key variables |

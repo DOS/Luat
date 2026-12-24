@@ -56,7 +56,7 @@ describe("Enterprise MCP Gateway Helm Chart & Terraform Module static validator"
     assert.equal(EXPECTED_MCP_TOOL_COUNT, 22);
   });
 
-  it("parses nested YAML structures in values.yaml accurately", () => {
+  it("parses nested YAML structures in values.yaml accurately and rejects bad indentation", () => {
     const parsed = parseSimpleYaml(RAW_VALUES);
     assert.equal(parsed.replicaCount, 2);
     assert.equal(parsed.gateway.upstreamUrl, "https://api.dos.ai/mcp/law");
@@ -65,6 +65,19 @@ describe("Enterprise MCP Gateway Helm Chart & Terraform Module static validator"
     assert.equal(parsed.ingress.hosts[0].paths[0].path, "/mcp");
     assert.equal(parsed.ingress.tls[0].secretName, "dos-law-mcp-gateway-tls");
     assert.ok(parsed.networkPolicy.egressExceptCidrs.includes("169.254.0.0/16"));
+
+    assert.throws(
+      () => parseSimpleYaml("a: 1\n  b: 2\n"),
+      /Unexpected YAML indentation/
+    );
+
+    // Private registry with explicit port is accepted by Draft-07 values.schema.json
+    assert.equal(VALUES_SCHEMA.$schema, "http://json-schema.org/draft-07/schema#");
+    const privateRegValues = RAW_VALUES.replace(
+      "repository: ghcr.io/your-org/dos-law-mcp-gateway",
+      "repository: registry.internal.corp:5000/org/dos-law-mcp-gateway"
+    );
+    assert.deepEqual(validateValuesAgainstSchema(privateRegValues, VALUES_SCHEMA), []);
   });
 
   it("rejects tampered Chart.yaml metadata or version drift", () => {

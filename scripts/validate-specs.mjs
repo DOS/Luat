@@ -1310,6 +1310,8 @@ const FORBIDDEN_TERRAFORM_CLOSED_CORE_PATTERNS = [
   { regex: /\bsupabase_/i, label: "supabase_* (Closed-Core Supabase infra)" },
   { regex: /\bdos--ai\b/i, label: "dos--ai (Closed-Core GCP project)" },
   { regex: /\bdos-legal-raw\b/i, label: "dos-legal-raw (Closed-Core raw corpus bucket)" },
+  { regex: /hashicorp\/google/i, label: "hashicorp/google (Closed-Core GCP provider)" },
+  { regex: /supabase\/supabase/i, label: "supabase/supabase (Closed-Core Supabase provider)" },
 ];
 const FORBIDDEN_CODE_PATTERNS = [
   { regex: /drizzle-orm/i, label: "drizzle-orm (DB migration/ORM code)" },
