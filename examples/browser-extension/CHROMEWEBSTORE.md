@@ -136,7 +136,8 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.43.0 | 2026-12-24 | Synchronized Wave `v0.43.0` ecosystem parity (Gemini/OpenAI/Claude 22 MCP, `vendor-risk-gate` HS/TTHC gate, Claude Code slash commands, Notion Legal Register Sync starter, Docs Portal `#contract-playbook-inspector` & `#545` offline TTHC sample parity). | Draft |
+| 0.43.0 | 2026-12-24 | Synchronized Wave `v0.43.0` ecosystem parity (Power Automate & M365 Copilot Declarative Agent, Airtable Legal Register, Obsidian Legal Vault Auditor, Docs Portal `#bitemporal-timeline-inspector`, and Enterprise MCP Gateway Docker/Compose/K8s). | Draft |
+| 0.42.0 | 2026-12-24 | Synchronized Wave `v0.42.0` ecosystem parity (Gemini/OpenAI/Claude 22 MCP, `vendor-risk-gate` HS/TTHC gate, Claude Code slash commands, Notion Legal Register Sync starter, Docs Portal `#contract-playbook-inspector` & `#545` offline TTHC sample parity). | Draft |
 | 0.41.0 | 2026-12-24 | Synchronized Wave `v0.41.0` ecosystem parity (Dify/Flowise 37 REST / 22 MCP, IDE AI Rules 22 MCP, ChatGPT 14-op / Gemini connectors, `audit-citations` TTHC/HS modes & Google Docs Apps Script Add-on starter). | Draft |
 | 0.40.0 | 2026-12-23 | Synchronized Wave `v0.40.0` full 37-REST / 22-MCP parity across 9 AI Agent Framework starters, 5 Enterprise starters, 3 OpenTelemetry starters & `legal-watch-digest` TTHC drift mode. | Draft |
 | 0.39.0 | 2026-12-23 | Synchronized Wave `v0.39.0` full-ecosystem parity (Word Add-in Corporate Legal Playbooks + 100% Web/Mobile/Edge/ERP/Sandbox HS & TTHC parity). | Draft |
