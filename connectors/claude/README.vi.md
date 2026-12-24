@@ -52,7 +52,21 @@ Sao chép [`./claude-desktop-config.json`](./claude-desktop-config.json) (hoặc
 }
 ```
 
-> **Dự phòng `stdio`:** Nếu phiên bản Claude Desktop của bạn yêu cầu `stdio`, hãy chạy `npx -y --package @dos.ai/law dos-law-check mcp-proxy` kèm biến môi trường `DOS_API_KEY`.
+> **Cầu nối `stdio` cục bộ (`claude_desktop_config.json`):** Nếu phiên bản Claude Desktop của bạn dùng cấu hình `stdio` trong `claude_desktop_config.json` (còn máy chủ Streamable HTTP từ xa được thêm qua **Settings → Connectors**), hãy nối tới `https://api.dos.ai/mcp/law` bằng `mcp-proxy` của `@dos.ai/law`:
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "command": "npx",
+      "args": ["-y", "--package", "@dos.ai/law", "dos-law-check", "mcp-proxy"],
+      "env": {
+        "DOS_API_KEY": "${DOS_API_KEY}"
+      }
+    }
+  }
+}
+```
 
 ---
 

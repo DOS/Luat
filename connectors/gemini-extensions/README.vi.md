@@ -86,24 +86,29 @@ Nếu phiên bản Gemini CLI hoặc môi trường sandbox của bạn chỉ h�
 3. Dán bộ quy tắc kiểm soát chặt từ [`GEMINI.md`](./GEMINI.md) vào mục **System Instructions** của Agent để đảm bảo tuân thủ Canonical ELI/AKN URI, `as_of_date`, `impact_basis`, tách biệt VBHN với văn bản gốc (`operative_amending_acts`), trích dẫn nguồn DVCQG `https://dichvucong.gov.vn/` kèm cảnh báo `has_drift_alert` / `drift_alert` fail-closed, và cổng chặn `EXECUTION_GATE_BLOCKED`.
 4. Sử dụng [`vertex-ai-tool.json`](./vertex-ai-tool.json) làm manifest `functionDeclarations` tương thích chuẩn Gemini (đã lược bỏ `additionalProperties` và `enum` không phải kiểu chuỗi) cùng bảng ánh xạ `restOperationMap` cho các Cloud Run / webhook executor tùy chỉnh.
 
-### Cách B — Tích hợp qua SDK Google GenAI / Vertex AI (`@dos.ai/law` & `dos-law`)
+### Cách B — Tích hợp qua SDK Google GenAI / Vertex AI (`vertex-ai-tool.json` + `@dos.ai/law` / `dos-law`)
+
+Nạp trực tiếp 22 `functionDeclarations` đã chuẩn hóa từ [`vertex-ai-tool.json`](./vertex-ai-tool.json) (đã lược bỏ `additionalProperties` và `enum` không phải kiểu chuỗi để tương thích chặt Gemini Schema) và thực thi qua `@dos.ai/law` hoặc `dos-law`:
 
 **TypeScript (`@google/genai` + `@dos.ai/law`):**
 
 ```ts
+import { readFileSync } from "node:fs";
 import { GoogleGenAI } from "@google/genai";
-import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law";
+import { DosLawClient, createLawToolExecutor } from "@dos.ai/law";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const tools = toGeminiTools({ includePaid: true }); // Đủ 22 công cụ chuẩn (17 Miễn phí + 5 Trả phí)
+const { tools, systemInstruction } = JSON.parse(
+  readFileSync("./connectors/gemini-extensions/vertex-ai-tool.json", "utf8")
+); // Đủ 22 công cụ chuẩn đã sanitize (17 Miễn phí + 5 Trả phí)
 const executeTool = createLawToolExecutor(law, { includePaid: true });
 
 const response = await ai.models.generateContent({
   model: "gemini-2.5-pro",
   contents:
     "Tra cứu thuế suất EVFTA cho mã HS 09012110 tại ngày 2026-01-01 và tìm thủ tục hành chính đăng ký doanh nghiệp trên DVCQG kèm kiểm tra has_drift_alert.",
-  config: { tools },
+  config: { systemInstruction, tools },
 });
 
 // Thực thi functionCall trả về bằng executeTool(call.name, call.args)
@@ -112,11 +117,16 @@ const response = await ai.models.generateContent({
 **Python (`google-genai` + `dos-law`):**
 
 ```python
+import json
 import os
-from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
+from pathlib import Path
+from dos_law import DosLawClient, execute_law_tool
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
-tools = to_gemini_tools(include_paid=True)  # Đủ 22 công cụ chuẩn (17 Miễn phí + 5 Trả phí)
+vertex_pack = json.loads(
+    Path("connectors/gemini-extensions/vertex-ai-tool.json").read_text(encoding="utf-8")
+)
+tools = vertex_pack["tools"]  # Đủ 22 công cụ chuẩn đã sanitize (17 Miễn phí + 5 Trả phí)
 
 # Khi Gemini trả về function_call(name, args):
 result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)

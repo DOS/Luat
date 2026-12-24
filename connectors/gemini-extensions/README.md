@@ -86,24 +86,29 @@ If your Gemini CLI build or sandboxed environment only supports `stdio` MCP tran
 3. Paste the fail-closed rules from [`GEMINI.md`](./GEMINI.md) into your Agent's **System Instructions** so Vertex AI enforces Canonical ELI/AKN URIs, `as_of_date`, `impact_basis`, VBHN primary-source separation, `https://dichvucong.gov.vn/` TTHC provenance with fail-closed `has_drift_alert` / `drift_alert` warnings, and `EXECUTION_GATE_BLOCKED` vendor risk gates.
 4. Use [`vertex-ai-tool.json`](./vertex-ai-tool.json) as the canonical Gemini-compatible `functionDeclarations` manifest (pre-sanitized without `additionalProperties` or non-string `enum`s) and `restOperationMap` for custom webhook/Cloud Run tool executors.
 
-### Option B — Programmatic Google GenAI / Vertex AI SDKs (`@dos.ai/law` & `dos-law`)
+### Option B — Programmatic Google GenAI / Vertex AI SDKs (`vertex-ai-tool.json` + `@dos.ai/law` / `dos-law`)
+
+Load the pre-sanitized 22-tool `functionDeclarations` from [`vertex-ai-tool.json`](./vertex-ai-tool.json) (which omits `additionalProperties` and non-string `enum`s for strict Gemini Schema compatibility) and dispatch tool calls with `@dos.ai/law` or `dos-law`:
 
 **TypeScript (`@google/genai` + `@dos.ai/law`):**
 
 ```ts
+import { readFileSync } from "node:fs";
 import { GoogleGenAI } from "@google/genai";
-import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law";
+import { DosLawClient, createLawToolExecutor } from "@dos.ai/law";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const tools = toGeminiTools({ includePaid: true }); // All 22 canonical tools (17 Free + 5 Paid)
+const { tools, systemInstruction } = JSON.parse(
+  readFileSync("./connectors/gemini-extensions/vertex-ai-tool.json", "utf8")
+); // All 22 pre-sanitized canonical tools (17 Free + 5 Paid)
 const executeTool = createLawToolExecutor(law, { includePaid: true });
 
 const response = await ai.models.generateContent({
   model: "gemini-2.5-pro",
   contents:
     "Look up Vietnam HS code 09012110 EVFTA tariff rate as of 2026-01-01, and search DVCQG TTHC procedures for enterprise registration while checking has_drift_alert.",
-  config: { tools },
+  config: { systemInstruction, tools },
 });
 
 // Dispatch returned functionCall via executeTool(call.name, call.args)
@@ -112,11 +117,16 @@ const response = await ai.models.generateContent({
 **Python (`google-genai` + `dos-law`):**
 
 ```python
+import json
 import os
-from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
+from pathlib import Path
+from dos_law import DosLawClient, execute_law_tool
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
-tools = to_gemini_tools(include_paid=True)  # All 22 canonical tools (17 Free + 5 Paid)
+vertex_pack = json.loads(
+    Path("connectors/gemini-extensions/vertex-ai-tool.json").read_text(encoding="utf-8")
+)
+tools = vertex_pack["tools"]  # All 22 pre-sanitized canonical tools (17 Free + 5 Paid)
 
 # When Gemini returns a function_call(name, args):
 result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)

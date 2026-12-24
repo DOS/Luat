@@ -52,7 +52,21 @@ Copy [`./claude-desktop-config.json`](./claude-desktop-config.json) (or [`../../
 }
 ```
 
-> **Legacy `stdio` fallback:** If your Claude Desktop build requires `stdio`, run `npx -y --package @dos.ai/law dos-law-check mcp-proxy` with `DOS_API_KEY` in `env`.
+> **Local `stdio` proxy (`claude_desktop_config.json`):** If your Claude Desktop build uses `stdio` entries in `claude_desktop_config.json` (while remote Streamable HTTP servers are added via **Settings → Connectors**), bridge to `https://api.dos.ai/mcp/law` using `@dos.ai/law`'s `mcp-proxy`:
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "command": "npx",
+      "args": ["-y", "--package", "@dos.ai/law", "dos-law-check", "mcp-proxy"],
+      "env": {
+        "DOS_API_KEY": "${DOS_API_KEY}"
+      }
+    }
+  }
+}
+```
 
 ---
 
