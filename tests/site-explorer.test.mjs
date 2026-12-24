@@ -1515,4 +1515,87 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Offline Corporate Legal Playbook & Citation Checker (#contract-playbook-inspector) with all 7 domains, ELI/AKN extraction, bilingual disclaimer & zero unsafe DOM sinks", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-playbook-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(/\bouterHTML\b/.test(appJs), false, "site/app.js must never use outerHTML");
+      assert.equal(/\bdocument\.write\b/.test(appJs), false, "site/app.js must never use document.write");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Verify all 7 sample presets exist & trigger expected domain findings
+      const expectedPresetRules = {
+        nda: "nda-perpetual-or-missing-return",
+        saas: "saas-unlimited-liability",
+        game: "game-local-licensing-compliance",
+        fct: "fct-gross-up-net-of-tax",
+        pdpa: "pdpa-cross-border-transfer-tia",
+        ip: "ip-moral-rights-waiver-unenforceable",
+        penalty: "commercial-penalty-cap-8-percent",
+      };
+      for (const [presetKey, expectedRuleId] of Object.entries(expectedPresetRules)) {
+        const sampleText = portal.CONTRACT_PLAYBOOK_SAMPLES[presetKey];
+        assert.ok(sampleText && sampleText.length > 20, `Missing sample clause for ${presetKey}`);
+        const res = portal.evaluateContractPlaybook(sampleText, { asOfDate: "2026-12-24" });
+        assert.equal(res.empty, false);
+        assert.ok(
+          res.findings.some((f) => f.id === expectedRuleId),
+          `Preset "${presetKey}" should trigger rule "${expectedRuleId}"`
+        );
+      }
+
+      // Verify safeguard suppression prevents false positives
+      const safePenalty = portal.evaluateContractPlaybook(
+        "The breaching party shall pay a penalty not exceeding 8% of the breached obligation value under Commercial Law 36/2005/QH11.",
+        { asOfDate: "2026-12-24" }
+      );
+      assert.equal(
+        safePenalty.findings.some((f) => f.id === "commercial-penalty-cap-8-percent"),
+        false,
+        "Compliant <=8% penalty clause must not trigger 8% cap risk flag"
+      );
+
+      // Verify ELI/AKN citation extraction & superseded detection
+      const pdpaCits2026 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2026-12-24");
+      const decree13 = pdpaCits2026.find((c) => c.docNumber === "13/2023/NĐ-CP");
+      assert.ok(decree13, "Should extract 13/2023/NĐ-CP from PDPA sample");
+      assert.equal(decree13.canonicalUri, "vn/nd/2023/13-nd-cp");
+      assert.equal(decree13.uriValid, true);
+      assert.equal(decree13.superseded, true, "Decree 13/2023/NĐ-CP must be flagged superseded in 2026");
+
+      const pdpaCits2024 = portal.extractContractCitations(portal.CONTRACT_PLAYBOOK_SAMPLES.pdpa, "2024-06-01");
+      const decree13Pre2026 = pdpaCits2024.find((c) => c.docNumber === "13/2023/NĐ-CP");
+      assert.equal(decree13Pre2026.superseded, false, "Decree 13/2023/NĐ-CP was not yet superseded in 2024");
+
+      // Verify DOM elements, default render, XSS safety & bilingual disclaimer toggle
+      const widgetEl = document.getElementById("contract-playbook-inspector");
+      assert.ok(widgetEl);
+      const disclaimerEl = document.getElementById("playbook-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+
+      const findingsOut = document.getElementById("playbook-findings-output");
+      assert.ok(findingsOut.textContent.includes("vn/luat/2005/36-2005-qh11"));
+      const citationsOut = document.getElementById("playbook-citations-output");
+      assert.ok(citationsOut.textContent.includes("POST /v1/law/citations/verify"));
+
+      // XSS payload pasted into textarea stays inert text
+      const clauseInput = document.getElementById("playbook-clause-input");
+      clauseInput.value = '<img src=x onerror=alert(1)> liquidated damages 15% under 36/2005/QH11';
+      portal.renderContractPlaybookInspector();
+      assert.ok(citationsOut.textContent.includes("36/2005/QH11"));
+
+      // Switch to EN and verify bilingual disclaimer & labels
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice, not tax advice, and not professional advice"));
+      assert.ok(findingsOut.textContent.includes("Suggested Redline:"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });

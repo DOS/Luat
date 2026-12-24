@@ -421,6 +421,54 @@
       tthcUrlErrPort: (port) => `Không cho phép cổng không mặc định (:${port}); chỉ chấp nhận cổng mặc định hoặc 443.`,
       tthcUrlErrHost: (host) => `Tên miền "${host}" không khớp chính xác dichvucong.gov.vn.`,
       tthcUrlHintHost: "Chỉ chấp nhận URL HTTPS có đúng tên miền dichvucong.gov.vn (https://dichvucong.gov.vn/...).",
+      playbookToolTitle: "Playbook Pháp chế Doanh nghiệp & Kiểm tra Trích dẫn Hợp đồng Offline",
+      playbookToolDesc:
+        "Dán điều khoản hợp đồng thương mại (NDA, SaaS, Cấp phép Game/Tech, Thuế nhà thầu FCT, Bảo vệ dữ liệu cá nhân PDPA, Sở hữu trí tuệ, Trần phạt 8% Luật Thương mại & Trọng tài) để rà soát rủi ro offline, xem gợi ý redline song ngữ Việt–Anh, trích xuất Canonical ELI/AKN URI và tạo lệnh xác minh qua DOS Legal API (POST /v1/law/citations/verify).",
+      playbookDisclaimerTitle: "Miễn trừ trách nhiệm:",
+      playbookDisclaimerBody:
+        "Lưu ý: Kết quả rà soát hợp đồng, phát hiện rủi ro playbook và gợi ý redline chỉ mang tính tham khảo tự động, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức qua DOS Legal API (/citations/verify, /effectiveness) và tham vấn luật sư hoặc chuyên gia thuế có thẩm quyền trước khi ký kết.",
+      playbookPresetsLabel: "Điều khoản mẫu:",
+      playbookPresetsAria: "Mẫu điều khoản hợp đồng nhanh",
+      playbookPresetNda: "NDA (Bảo mật)",
+      playbookPresetSaas: "SaaS (Trách nhiệm & Gia hạn)",
+      playbookPresetGame: "Game / Tech Licensing",
+      playbookPresetFct: "Thuế nhà thầu (FCT)",
+      playbookPresetPdpa: "PDPA (Dữ liệu cá nhân)",
+      playbookPresetIp: "Sở hữu trí tuệ (IP)",
+      playbookPresetPenalty: "Trần phạt 8% & Tòa án",
+      playbookCategoryLabel: "Lọc theo nhóm rủi ro (7 lĩnh vực)",
+      playbookCatAll: "Tất cả 7 lĩnh vực (all)",
+      playbookCatNda: "NDA / Bảo mật (nda)",
+      playbookCatSaas: "SaaS / Đám mây (saas)",
+      playbookCatLicensing: "Game & Cấp phép xuyên biên giới",
+      playbookCatFct: "Thuế nhà thầu FCT (fct_tax)",
+      playbookCatPdpa: "Bảo vệ dữ liệu cá nhân (pdpa)",
+      playbookCatIp: "Sở hữu trí tuệ (ip_ownership)",
+      playbookCatGovLaw: "Luật áp dụng, Trọng tài & Trần phạt 8%",
+      playbookAsOfLabel: "Ngày đối chiếu hiệu lực (as_of_date, YYYY-MM-DD)",
+      playbookClauseInputLabel: "Dán điều khoản hợp đồng cần rà soát (hỗ trợ Tiếng Việt & Tiếng Anh — xử lý 100% cục bộ)",
+      playbookClausePlaceholder: "Dán điều khoản hợp đồng hoặc chọn một mẫu nhanh phía trên...",
+      playbookFindingsHeading: "1. Kết quả Rà soát Playbook & Gợi ý Redline",
+      playbookCitationsHeading: "2. Kiểm tra Trích dẫn ELI/AKN & Lệnh xác minh API",
+      playbookEmptyTitle: "Chưa có nội dung điều khoản để rà soát",
+      playbookEmptyDetail: "Dán điều khoản hợp đồng hoặc chọn một trong 7 mẫu nhanh phía trên (NDA, SaaS, Game/Tech, FCT, PDPA, IP, Trần phạt 8%).",
+      playbookErrAsOf: "Ngày as_of_date không hợp lệ (cần định dạng ISO YYYY-MM-DD hợp lệ).",
+      playbookCleanTitle: "Không phát hiện cờ rủi ro playbook trong phạm vi lọc hiện tại",
+      playbookCleanDetail: "Điều khoản không khớp mẫu rủi ro tự động nào, nhưng vẫn cần xác minh trích dẫn pháp lý qua DOS Legal API và luật sư chuyên môn.",
+      playbookSummaryFound: (total, high, medium) =>
+        `Phát hiện ${total} điểm cần rà soát (${high} mức Cao · ${medium} mức Trung bình)`,
+      playbookSevHigh: "CAO",
+      playbookSevMedium: "TRUNG BÌNH",
+      playbookRedlineLabel: "Đề xuất sửa đổi (Redline):",
+      playbookCopyRedline: "Sao chép gợi ý redline",
+      playbookStatutoryRefsLabel: "Căn cứ pháp lý tham chiếu (ELI/AKN):",
+      playbookCitationsEmpty: "Chưa phát hiện số hiệu văn bản pháp luật Việt Nam hoặc Canonical ELI/AKN URI trong điều khoản.",
+      playbookCitationsFound: (count) => `Phát hiện ${count} trích dẫn pháp lý / ELI/AKN URI`,
+      playbookCitationSupersededBadge: "ĐÃ HẾT HIỆU LỰC / BỊ THAY THẾ",
+      playbookCitationValidUriBadge: "ELI/AKN hợp lệ",
+      playbookCitationNormalizedUri: "Canonical URI",
+      playbookCitationVerifyHeading: "Lệnh xác minh trích dẫn & hiệu lực (REST v1 / CLI)",
+      playbookCitationNoteFallback: "Xác minh hiệu lực hiện hành tại ngày as_of_date qua DOS Legal API (/citations/verify & /effectiveness).",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -940,6 +988,54 @@
       tthcUrlErrPort: (port) => `Non-default port (:${port}) is forbidden; only empty or 443 is allowed.`,
       tthcUrlErrHost: (host) => `Hostname "${host}" does not exactly match dichvucong.gov.vn.`,
       tthcUrlHintHost: "Only HTTPS URLs hosted on exact hostname dichvucong.gov.vn (https://dichvucong.gov.vn/...) are permitted.",
+      playbookToolTitle: "Offline Corporate Legal Playbook & Contract Citation Checker",
+      playbookToolDesc:
+        "Paste commercial contract clauses (NDA, SaaS, Game/Tech Licensing, FCT Withholding Tax, PDPA, IP Ownership, 8% Commercial Penalty Cap & Arbitration) for 100% client-side offline risk screening, bilingual EN/VI redlines, Canonical ELI/AKN URI extraction, and ready-to-run DOS Legal API verification commands (POST /v1/law/citations/verify).",
+      playbookDisclaimerTitle: "Disclaimer:",
+      playbookDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. Contract screening results, playbook flags, and redline suggestions are automated informational references only — always verify cited Vietnamese statutes via DOS Legal API (/citations/verify, /effectiveness) and consult a licensed lawyer or certified tax adviser before executing contracts.",
+      playbookPresetsLabel: "Sample clauses:",
+      playbookPresetsAria: "Contract clause quick presets",
+      playbookPresetNda: "NDA (Confidentiality)",
+      playbookPresetSaas: "SaaS (Liability & Renewal)",
+      playbookPresetGame: "Game / Tech Licensing",
+      playbookPresetFct: "FCT Withholding Tax",
+      playbookPresetPdpa: "PDPA (Personal Data)",
+      playbookPresetIp: "IP Ownership",
+      playbookPresetPenalty: "8% Penalty Cap & Courts",
+      playbookCategoryLabel: "Filter by risk domain (7 categories)",
+      playbookCatAll: "All 7 risk domains (all)",
+      playbookCatNda: "NDA / Confidentiality (nda)",
+      playbookCatSaas: "SaaS / Cloud (saas)",
+      playbookCatLicensing: "Game & Cross-border Licensing",
+      playbookCatFct: "FCT Withholding Tax (fct_tax)",
+      playbookCatPdpa: "Personal Data Protection (pdpa)",
+      playbookCatIp: "IP Ownership (ip_ownership)",
+      playbookCatGovLaw: "Governing Law, Arbitration & 8% Cap",
+      playbookAsOfLabel: "Effective verification date (as_of_date, YYYY-MM-DD)",
+      playbookClauseInputLabel: "Paste contract clause to screen (supports English & Vietnamese — 100% local in browser)",
+      playbookClausePlaceholder: "Paste a contract clause or pick one of the sample presets above...",
+      playbookFindingsHeading: "1. Playbook Redline Findings & Suggestions",
+      playbookCitationsHeading: "2. ELI/AKN Citation Checker & API Verification",
+      playbookEmptyTitle: "No contract clause entered yet",
+      playbookEmptyDetail: "Paste a contract clause or click one of the 7 sample presets above (NDA, SaaS, Game/Tech, FCT, PDPA, IP, 8% Penalty Cap).",
+      playbookErrAsOf: "as_of_date must be a valid ISO YYYY-MM-DD calendar date.",
+      playbookCleanTitle: "No playbook risk flags triggered for current filter",
+      playbookCleanDetail: "No automated risk patterns matched, but always verify statutory citations via DOS Legal API and consult qualified counsel.",
+      playbookSummaryFound: (total, high, medium) =>
+        `Flagged ${total} playbook finding${total === 1 ? "" : "s"} (${high} High · ${medium} Medium)`,
+      playbookSevHigh: "HIGH",
+      playbookSevMedium: "MEDIUM",
+      playbookRedlineLabel: "Suggested Redline:",
+      playbookCopyRedline: "Copy redline suggestion",
+      playbookStatutoryRefsLabel: "Statutory References (ELI/AKN):",
+      playbookCitationsEmpty: "No Vietnamese statutory doc numbers or Canonical ELI/AKN URIs detected in the clause text.",
+      playbookCitationsFound: (count) => `Detected ${count} statutory citation${count === 1 ? "" : "s"} / ELI/AKN URI${count === 1 ? "" : "s"}`,
+      playbookCitationSupersededBadge: "SUPERSEDED / REPEALED",
+      playbookCitationValidUriBadge: "Valid ELI/AKN",
+      playbookCitationNormalizedUri: "Canonical URI",
+      playbookCitationVerifyHeading: "Copyable Verification Commands (REST v1 / CLI)",
+      playbookCitationNoteFallback: "Verify point-in-time validity as of as_of_date via DOS Legal API (/citations/verify & /effectiveness).",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -3466,6 +3562,734 @@
   function renderTthcInspector() {
     renderTthcCodeInspector();
     renderTthcUrlInspector();
+  }
+
+  // --- Interactive Playground 1d: Offline Corporate Legal Playbook & Citation Checker ---
+  const CONTRACT_PLAYBOOK_SAMPLES = Object.freeze({
+    nda: "The Receiving Party shall keep all Confidential Information strictly confidential for an indefinite period under Civil Code 91/2015/QH13 and shall not disclose it to any third party for any reason.",
+    saas: "Provider delivers the Software as a Service (SaaS) platform on an 'as-is' basis. Customer's liability shall be unlimited for all indirect and consequential damages. Provider may unilaterally modify pricing and terms at any time without notice, and this subscription shall automatically renew for successive 12-month terms.",
+    game: "Licensor grants Publisher a perpetual, irrevocable, worldwide license with an unrestricted right to sublicense through multiple tiers without consent for mobile game publishing and in-app purchases in Vietnam under Decree 72/2013/NĐ-CP.",
+    fct: "All royalty fees and cross-border payments under this Agreement are strictly net of all taxes and free and clear of any withholding tax. The Vietnamese buyer shall gross up all payments and bear 100% of Foreign Contractor Tax (103/2014/TT-BTC).",
+    pdpa: "Vendor will process customer personal data and transfer personal data outside Vietnam to offshore servers in Singapore in accordance with Decree 13/2023/NĐ-CP. Vendor will notify Customer of security incidents on a commercially reasonable efforts basis.",
+    ip: "Contractor develops custom source code and software development deliverables for Company and hereby assigns all intellectual property and waives all moral rights under Vietnam IP Law 50/2005/QH11 and Law 07/2022/QH15.",
+    penalty: "In the event of any breach, the breaching party shall pay liquidated damages equal to 15% of the contract value under Commercial Law 36/2005/QH11. All fees are net of all taxes and free and clear of any withholding tax. Any dispute shall be submitted exclusively to the courts of Singapore.",
+  });
+
+  const KNOWN_STATUTE_URIS = Object.freeze({
+    "91/2015/QH13": { uri: "vn/bl/2015/91-2015-qh13", vi: "Bộ luật Dân sự 2015", en: "Civil Code 2015" },
+    "36/2005/QH11": { uri: "vn/luat/2005/36-2005-qh11", vi: "Luật Thương mại 2005", en: "Commercial Law 2005" },
+    "50/2005/QH11": { uri: "vn/luat/2005/50-2005-qh11", vi: "Luật Sở hữu trí tuệ 2005", en: "Law on Intellectual Property 2005" },
+    "07/2022/QH15": { uri: "vn/luat/2022/07-2022-qh15", vi: "Luật sửa đổi Luật Sở hữu trí tuệ 2022", en: "Law 07/2022/QH15 amending IP Law" },
+    "54/2010/QH12": { uri: "vn/luat/2010/54-2010-qh12", vi: "Luật Trọng tài thương mại 2010", en: "Law on Commercial Arbitration 2010" },
+    "91/2025/QH15": { uri: "vn/luat/2025/91-2025-qh15", vi: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026)", en: "Personal Data Protection Law 2025 (effective 2026-01-01)" },
+    "356/2025/NĐ-CP": { uri: "vn/nd/2025/356-nd-cp", vi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật BVDLCN (hiệu lực 01/01/2026)", en: "Decree 356/2025/ND-CP guiding PDPA (effective 2026-01-01)" },
+    "13/2023/NĐ-CP": {
+      uri: "vn/nd/2023/13-nd-cp",
+      vi: "Nghị định 13/2023/NĐ-CP — Đã bị thay thế bởi Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP từ 01/01/2026",
+      en: "Decree 13/2023/ND-CP — Superseded by Law 91/2025/QH15 & Decree 356/2025/ND-CP from 2026-01-01",
+      supersededFrom: "2026-01-01",
+      replacedBy: "91/2025/QH15 & 356/2025/NĐ-CP",
+    },
+    "147/2024/NĐ-CP": { uri: "vn/nd/2024/147-nd-cp", vi: "Nghị định 147/2024/NĐ-CP về dịch vụ Internet & trò chơi điện tử trên mạng", en: "Decree 147/2024/ND-CP on Internet services & online games" },
+    "72/2013/NĐ-CP": {
+      uri: "vn/nd/2013/72-nd-cp",
+      vi: "Nghị định 72/2013/NĐ-CP — Đã bị thay thế bởi Nghị định 147/2024/NĐ-CP từ 25/12/2024",
+      en: "Decree 72/2013/ND-CP — Superseded by Decree 147/2024/ND-CP from 2024-12-25",
+      supersededFrom: "2024-12-25",
+      replacedBy: "147/2024/NĐ-CP",
+    },
+    "103/2014/TT-BTC": { uri: "vn/tt/2014/103-2014-tt-btc", vi: "Thông tư 103/2014/TT-BTC về Thuế nhà thầu nước ngoài (FCT)", en: "Circular 103/2014/TT-BTC on Foreign Contractor Tax (FCT)" },
+  });
+
+  const CONTRACT_PLAYBOOK_RULES = Object.freeze([
+    {
+      id: "nda-perpetual-or-missing-return",
+      category: "nda",
+      severity: "medium",
+      title: {
+        vi: "NDA: Thiếu nghĩa vụ hoàn trả hoặc tiêu hủy thông tin mật khi chấm dứt",
+        en: "NDA: Missing return or secure destruction obligation for Confidential Information",
+      },
+      match: {
+        any_phrases: ["confidential information", "non-disclosure", "thông tin mật", "bảo mật thông tin", "thỏa thuận bảo mật"],
+        unless_any_phrases: ["return or destroy", "return or securely destroy", "return and destroy", "destroy all copies", "hoàn trả hoặc tiêu hủy", "hoàn trả và tiêu hủy", "tiêu hủy toàn bộ bản sao"],
+      },
+      risk_summary: {
+        vi: "Điều khoản bảo mật chưa quy định nghĩa vụ hoàn trả hoặc tiêu hủy bản sao thông tin mật (kèm xác nhận bằng văn bản) khi chấm dứt hợp đồng.",
+        en: "The confidentiality clause lacks an explicit obligation to return or securely destroy all copies of Confidential Information (with written certification) upon termination.",
+      },
+      redline_suggestion: {
+        vi: "Trong vòng 15 ngày kể từ khi chấm dứt Hợp đồng, Bên Tiếp Nhận phải hoàn trả hoặc tiêu hủy an toàn toàn bộ Thông Tin Mật và gửi văn bản xác nhận. Nghĩa vụ bảo mật có hiệu lực 03 năm sau khi chấm dứt (riêng bí mật kinh doanh bảo mật chừng nào còn là bí mật kinh doanh).",
+        en: "Within fifteen (15) days of termination, Receiving Party shall promptly return or securely destroy all Confidential Information and certify compliance in writing. Confidentiality obligations survive for three (3) years post-termination (and for trade secrets, so long as they remain trade secrets).",
+      },
+      statutory_refs: [{ doc_number: "91/2015/QH13", article: "Điều 387", canonical_uri: "vn/bl/2015/91-2015-qh13" }],
+    },
+    {
+      id: "nda-missing-standard-exclusions",
+      category: "nda",
+      severity: "medium",
+      title: {
+        vi: "NDA: Thiếu các trường hợp loại trừ bảo mật tiêu chuẩn & tiết lộ theo yêu cầu cơ quan nhà nước",
+        en: "NDA: Missing standard confidentiality exclusions & compelled legal disclosure carve-out",
+      },
+      match: {
+        any_phrases: ["confidential information", "non-disclosure", "thông tin mật", "nghĩa vụ bảo mật", "thỏa thuận bảo mật"],
+        unless_any_phrases: ["public domain", "publicly available", "independently developed", "required by law", "compelled by law", "court order", "phổ biến công khai", "độc lập phát triển", "yêu cầu của cơ quan nhà nước"],
+      },
+      risk_summary: {
+        vi: "Thiếu ngoại lệ tiêu chuẩn khiến Bên Tiếp Nhận có nguy cơ vi phạm hợp đồng ngay cả khi thông tin đã công khai hợp pháp hoặc phải cung cấp theo lệnh tòa án/cơ quan quản lý.",
+        en: "Omitting standard carve-outs exposes the Receiving Party to breach even when information is lawfully public, independently developed, or compelled by court/regulatory order.",
+      },
+      redline_suggestion: {
+        vi: "Thông Tin Mật không bao gồm thông tin: (a) đã phổ biến công khai không do lỗi vi phạm; (b) đã biết hợp pháp trước đó; (c) độc lập phát triển; hoặc (d) phải tiết lộ theo quy định pháp luật/lệnh cơ quan có thẩm quyền (có thông báo trước nếu pháp luật cho phép).",
+        en: "Confidential Information excludes information that: (a) becomes publicly available without breach; (b) was lawfully known prior to disclosure; (c) is independently developed; or (d) is required to be disclosed by law or court/regulatory order with prompt prior notice where legally permitted.",
+      },
+      statutory_refs: [{ doc_number: "91/2015/QH13", article: "Điều 387", canonical_uri: "vn/bl/2015/91-2015-qh13" }],
+    },
+    {
+      id: "saas-unlimited-liability",
+      category: "saas",
+      severity: "high",
+      title: {
+        vi: "SaaS: Trách nhiệm bồi thường không giới hạn hoặc bao gồm thiệt hại gián tiếp",
+        en: "SaaS: Unlimited liability or uncapped consequential/indirect damages exposure",
+      },
+      match: {
+        any_phrases: ["unlimited liability", "uncapped liability", "liability shall be unlimited", "liability is unlimited", "no cap on liability", "all indirect and consequential damages", "trách nhiệm không giới hạn", "bồi thường không giới hạn", "không giới hạn trách nhiệm", "thiệt hại gián tiếp"],
+        unless_any_phrases: ["aggregate liability shall not exceed", "total liability shall not exceed", "liability is capped at", "tổng trách nhiệm bồi thường không vượt quá", "giới hạn trách nhiệm tối đa bằng"],
+      },
+      risk_summary: {
+        vi: "Điều khoản áp đặt trách nhiệm bồi thường không giới hạn hoặc yêu cầu bồi thường thiệt hại gián tiếp/mất lợi nhuận, vượt xa giá trị hợp đồng SaaS.",
+        en: "The clause imposes unlimited liability or uncapped indirect/consequential damages and lost profits disproportionate to SaaS contract value.",
+      },
+      redline_suggestion: {
+        vi: "Ngoại trừ hành vi cố ý, gian lận hoặc nghĩa vụ không thể giới hạn theo luật định, tổng trách nhiệm bồi thường tích lũy của mỗi Bên không vượt quá tổng phí dịch vụ đã thanh toán trong 12 tháng liền kề, và loại trừ thiệt hại gián tiếp hoặc mất lợi nhuận.",
+        en: "Except for willful misconduct, fraud, or mandatory statutory liabilities, each party's aggregate cumulative liability shall not exceed total fees paid or payable in the preceding twelve (12) months, excluding indirect or consequential damages and lost profits.",
+      },
+      statutory_refs: [{ doc_number: "36/2005/QH11", article: "Điều 302", canonical_uri: "vn/luat/2005/36-2005-qh11" }],
+    },
+    {
+      id: "saas-unilateral-terms-modification",
+      category: "saas",
+      severity: "medium",
+      title: {
+        vi: "SaaS: Quyền sửa đổi điều khoản hoặc thay đổi giá đơn phương không báo trước",
+        en: "SaaS: Unilateral amendment of terms or pricing without advance notice and mutual agreement",
+      },
+      match: {
+        any_phrases: ["sole discretion without notice", "modify these terms at any time without notice", "unilaterally modify pricing", "modify pricing and terms at any time without notice", "đơn phương thay đổi giá", "sửa đổi điều khoản bất kỳ lúc nào mà không cần thông báo"],
+        unless_any_phrases: ["mutual written agreement", "được hai bên xác nhận bằng văn bản", "sửa đổi theo thỏa thuận bằng văn bản"],
+      },
+      risk_summary: {
+        vi: "Nhà cung cấp có quyền thay đổi giá hoặc điều khoản đơn phương mà không báo trước và không có sự đồng ý bằng văn bản, gây rủi ro ngân sách.",
+        en: "Unilateral pricing or terms modification without advance notice and mutual written agreement creates budget surprise and operational risk.",
+      },
+      redline_suggestion: {
+        vi: "Mọi thay đổi trọng yếu về điều khoản hoặc biểu phí chỉ áp dụng cho kỳ gia hạn tiếp theo sau khi thông báo bằng văn bản trước ít nhất 60 ngày và được hai Bên xác nhận bằng văn bản.",
+        en: "Any material modification to terms or pricing applies only to subsequent renewal terms upon at least sixty (60) days' prior written notice and mutual written agreement.",
+      },
+      statutory_refs: [{ doc_number: "91/2015/QH13", article: "Điều 421", canonical_uri: "vn/bl/2015/91-2015-qh13" }],
+    },
+    {
+      id: "saas-auto-renewal",
+      category: "saas",
+      severity: "medium",
+      title: {
+        vi: "SaaS: Tự động gia hạn chu kỳ mới không có quyền từ chối gia hạn rõ ràng",
+        en: "SaaS: Silent auto-renewal without clear advance opt-out notice",
+      },
+      match: {
+        any_phrases: ["automatically renew", "automatically renews", "auto-renew", "auto-renewal", "tự động gia hạn", "gia hạn tự động"],
+        unless_any_phrases: ["shall not auto-renew", "không tự động gia hạn", "opt-out", "opt out", "non-renewal", "từ chối gia hạn"],
+      },
+      risk_summary: {
+        vi: "Điều khoản tự động gia hạn không có thời hạn thông báo từ chối gia hạn rõ ràng (tối thiểu 30–60 ngày), gây rủi ro khóa chặt nhà cung cấp.",
+        en: "Silent auto-renewal without a clear advance opt-out notice window (30–60 days) creates vendor lock-in and unintended recurring commitment risk.",
+      },
+      redline_suggestion: {
+        vi: "Hợp đồng không tự động gia hạn, hoặc Khách hàng có quyền gửi thông báo từ chối gia hạn trước ít nhất 30 ngày so với ngày hết hạn mà không chịu phí phạt.",
+        en: "This Agreement shall not auto-renew without Customer's written confirmation (or Customer may opt out with at least 30 days' written notice prior to expiry without penalty).",
+      },
+      statutory_refs: [{ doc_number: "91/2015/QH13", article: "Điều 421", canonical_uri: "vn/bl/2015/91-2015-qh13" }],
+    },
+    {
+      id: "saas-missing-data-export-sla",
+      category: "saas",
+      severity: "medium",
+      title: {
+        vi: "SaaS: Thiếu cam kết SLA uptime & quyền trích xuất dữ liệu khi chấm dứt hợp đồng",
+        en: "SaaS: Missing SLA uptime remedies & post-termination customer data export window",
+      },
+      match: {
+        any_phrases: ["software as a service", "saas", "cloud service", "subscription service", "dịch vụ phần mềm", "dịch vụ điện toán đám mây"],
+        unless_any_phrases: ["data export", "export all customer data", "service level agreement", "uptime", "trích xuất dữ liệu", "cam kết chất lượng dịch vụ"],
+      },
+      risk_summary: {
+        vi: "Hợp đồng SaaS/đám mây thiếu cam kết uptime SLA và thời hạn trích xuất dữ liệu khách hàng (CSV/JSON) khi chấm dứt, gây rủi ro mất dữ liệu và gián đoạn vận hành.",
+        en: "The SaaS/cloud contract omits uptime SLA commitments and a post-termination customer data export window (CSV/JSON), creating data-loss and outage risk.",
+      },
+      redline_suggestion: {
+        vi: "Nhà cung cấp cam kết SLA uptime tối thiểu 99,9%/tháng kèm khấu trừ phí dịch vụ và duy trì quyền trích xuất toàn bộ Dữ liệu Khách hàng ở định dạng mở (CSV/JSON) trong 30 ngày sau khi chấm dứt mà không thu thêm phí.",
+        en: "Provider commits to a minimum 99.9% monthly uptime SLA with service credits and shall enable Customer to export all Customer Data in CSV/JSON format for 30 days post-termination at no additional charge.",
+      },
+      statutory_refs: [{ doc_number: "91/2015/QH13", article: "Điều 513", canonical_uri: "vn/bl/2015/91-2015-qh13" }],
+    },
+    {
+      id: "game-local-licensing-compliance",
+      category: "cross_border_licensing",
+      severity: "high",
+      title: {
+        vi: "Game & Cấp phép xuyên biên giới: Thiếu điều khoản tuân thủ giấy phép G1/G2/G3/G4 (NĐ 147/2024/NĐ-CP)",
+        en: "Game / Cross-border Publishing: Missing Vietnam G1/G2/G3/G4 licensing compliance (Decree 147/2024/ND-CP)",
+      },
+      match: {
+        any_phrases: ["game publishing", "online game", "video game", "mobile game", "in-app purchase", "phát hành game", "trò chơi điện tử trên mạng", "phát hành trò chơi"],
+        unless_any_phrases: ["g1 license", "giấy phép g1", "g1/g2/g3/g4", "147/2024/nđ-cp", "147/2024/nd-cp", "phê duyệt nội dung kịch bản", "local publishing license"],
+      },
+      risk_summary: {
+        vi: "Hợp đồng phát hành game tại Việt Nam chưa phân định trách nhiệm xin giấy phép G1/G2/G3/G4, phê duyệt nội dung kịch bản và tuân thủ Nghị định 147/2024/NĐ-CP (thay thế NĐ 72/2013/NĐ-CP).",
+        en: "The Vietnam game publishing clause fails to allocate G1/G2/G3/G4 licensing, script/content approval, and local payment compliance under Decree 147/2024/ND-CP (superseding Decree 72/2013/ND-CP).",
+      },
+      redline_suggestion: {
+        vi: "Việc phát hành Trò chơi tại Việt Nam phụ thuộc vào việc hoàn tất giấy phép G1/G2/G3/G4 và quyết định phê duyệt nội dung kịch bản theo Nghị định 147/2024/NĐ-CP; nếu không được cấp phép dù đã nỗ lực hợp lý, Bên Phát Hành được quyền chấm dứt và hoàn trả khoản MG chưa khấu trừ.",
+        en: "Commercial launch in Vietnam is conditioned upon obtaining required G1/G2/G3/G4 licenses and content approvals under Decree 147/2024/ND-CP; if approval cannot be obtained despite diligent efforts, Publisher may terminate with a pro-rata refund of unrecouped Minimum Guarantee (MG).",
+      },
+      statutory_refs: [{ doc_number: "147/2024/NĐ-CP", article: "", canonical_uri: "vn/nd/2024/147-nd-cp" }],
+    },
+    {
+      id: "cross-border-broad-sublicense-territory",
+      category: "cross_border_licensing",
+      severity: "medium",
+      title: {
+        vi: "Cấp phép xuyên biên giới: Quyền cấp phép lại (sublicense) vô thời hạn hoặc không kiểm soát lãnh thổ",
+        en: "Cross-border Licensing: Perpetual/irrevocable sublicense or unrestricted territory grant",
+      },
+      match: {
+        any_phrases: ["perpetual, irrevocable, worldwide", "unrestricted right to sublicense", "sublicense through multiple tiers without consent", "cấp phép lại không cần sự đồng ý", "quyền sử dụng vĩnh viễn không thể hủy ngang"],
+        unless_any_phrases: ["prior written consent of licensor", "limited to the territory", "sự đồng ý trước bằng văn bản của bên cấp phép", "trong phạm vi lãnh thổ"],
+      },
+      risk_summary: {
+        vi: "Phạm vi cấp phép vĩnh viễn, không thể hủy ngang hoặc cấp phép lại nhiều tầng không cần chấp thuận làm mất kiểm soát tài sản phần mềm/IP xuyên biên giới.",
+        en: "A perpetual, irrevocable, worldwide grant or unrestricted multi-tier sublicensing right without Licensor consent risks permanent loss of control over software/game IP.",
+      },
+      redline_suggestion: {
+        vi: "Quyền sử dụng được cấp có thời hạn theo Thời hạn Hợp đồng, giới hạn trong Lãnh thổ đã thỏa thuận và không được cấp phép lại cho bên thứ ba nếu không có sự đồng ý trước bằng văn bản của Bên Cấp Phép.",
+        en: "The license granted is limited to the Term and agreed Territory and is non-transferable and non-sublicensable without Licensor's prior written consent.",
+      },
+      statutory_refs: [{ doc_number: "50/2005/QH11", article: "Điều 47", canonical_uri: "vn/luat/2005/50-2005-qh11" }],
+    },
+    {
+      id: "fct-gross-up-net-of-tax",
+      category: "fct_tax",
+      severity: "high",
+      title: {
+        vi: "Thuế nhà thầu (FCT): Điều khoản 'net of tax' / gross-up đẩy toàn bộ thuế nhà thầu sang bên Việt Nam",
+        en: "FCT Withholding Tax: 'Net of all taxes' / mandatory gross-up shifting Vietnam FCT to local payer",
+      },
+      match: {
+        any_phrases: ["net of all taxes", "net of tax", "net of taxes", "net-of-tax", "free and clear of any withholding", "gross up", "gross-up", "exclusive of withholding tax", "không khấu trừ bất kỳ khoản thuế nào", "bên mua chịu toàn bộ thuế nhà thầu", "chưa bao gồm thuế nhà thầu"],
+        unless_any_phrases: ["inclusive of foreign contractor tax", "withhold and remit vietnam fct", "đã bao gồm thuế nhà thầu", "khấu trừ thuế nhà thầu theo quy định"],
+      },
+      risk_summary: {
+        vi: "Điều khoản net-of-tax / gross-up buộc doanh nghiệp Việt Nam tự tính quy đổi và gánh toàn bộ Thuế nhà thầu nước ngoài (GTGT + TNDN theo Thông tư 103/2014/TT-BTC), tăng chi phí thực tế ~5% đến >11%.",
+        en: "A 'net of taxes' or gross-up clause shifts Vietnam Foreign Contractor Tax (VAT + CIT under Circular 103/2014/TT-BTC) onto the Vietnamese payer, increasing effective cost by ~5% to >11%.",
+      },
+      redline_suggestion: {
+        vi: "Giá trị Hợp đồng đã bao gồm Thuế nhà thầu nước ngoài (FCT). Bên Việt Nam được quyền khấu trừ, kê khai và nộp thay FCT theo quy định từ khoản thanh toán và cung cấp chứng từ nộp thuế trong 15 ngày làm việc để đối tác khấu trừ thuế nước ngoài / áp dụng DTA.",
+        en: "All fees are inclusive of Vietnam Foreign Contractor Tax (FCT), if applicable. The Vietnamese payer shall withhold and remit applicable FCT from payments and furnish official tax payment receipts within 15 business days for foreign tax credit or DTA relief.",
+      },
+      statutory_refs: [{ doc_number: "103/2014/TT-BTC", article: "", canonical_uri: "vn/tt/2014/103-2014-tt-btc" }],
+    },
+    {
+      id: "fct-missing-tax-allocation-certificate",
+      category: "fct_tax",
+      severity: "medium",
+      title: {
+        vi: "Thuế nhà thầu (FCT): Hợp đồng xuyên biên giới thiếu phân bổ FCT & chứng từ khấu trừ thuế",
+        en: "FCT Withholding Tax: Cross-border payment clause missing FCT allocation & tax receipt delivery",
+      },
+      match: {
+        any_phrases: ["foreign contractor", "withholding tax", "royalty fee", "royalty fees", "cross-border payment", "cross-border payments", "thuế nhà thầu", "nhà thầu nước ngoài", "thanh toán ra nước ngoài"],
+        unless_any_phrases: ["tax receipt", "tax receipts", "withholding tax certificate", "double taxation", "dta forms", "chứng từ nộp thuế", "hiệp định tránh đánh thuế hai lần"],
+      },
+      risk_summary: {
+        vi: "Điều khoản thanh toán xuyên biên giới chưa quy định tách giá trị phần mềm/dịch vụ, bàn giao chứng từ nộp thuế và phối hợp hồ sơ DTA, dễ gây tranh chấp khi quyết toán thuế.",
+        en: "The cross-border payment clause omits software-vs-service fee itemization, official tax receipt delivery, and DTA documentation cooperation.",
+      },
+      redline_suggestion: {
+        vi: "Các Bên tách riêng trên Hợp đồng và hóa đơn giá trị phần mềm/bản quyền và dịch vụ hỗ trợ kỹ thuật; Bên khấu trừ FCT cung cấp chứng từ nộp ngân sách trong 15 ngày làm việc và Nhà cung cấp cung cấp TRC khi áp dụng DTA.",
+        en: "The parties shall itemize software/royalty fees separately from technical support services on invoices; the withholding party shall furnish official tax remittance receipts within 15 business days and Vendor shall provide a TRC for DTA relief.",
+      },
+      statutory_refs: [{ doc_number: "103/2014/TT-BTC", article: "", canonical_uri: "vn/tt/2014/103-2014-tt-btc" }],
+    },
+    {
+      id: "pdpa-cross-border-transfer-tia",
+      category: "pdpa",
+      severity: "high",
+      title: {
+        vi: "PDPA (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP): Chuyển dữ liệu cá nhân ra nước ngoài thiếu Hồ sơ đánh giá tác động (TIA)",
+        en: "PDPA (Law 91/2025/QH15 & Decree 356/2025/ND-CP): Cross-border personal data transfer missing TIA dossier safeguard",
+      },
+      match: {
+        any_phrases: ["transfer personal data outside vietnam", "transfer personal data overseas", "cross-border transfer of personal data", "offshore server", "offshore servers", "overseas data center", "chuyển dữ liệu cá nhân ra nước ngoài", "dữ liệu cá nhân ra khỏi việt nam", "máy chủ đặt tại nước ngoài"],
+        unless_any_phrases: ["transfer impact assessment", "impact assessment dossier", "hồ sơ đánh giá tác động chuyển dữ liệu", "đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài"],
+      },
+      risk_summary: {
+        vi: "Điều khoản cho phép chuyển dữ liệu cá nhân ra nước ngoài nhưng không phân công lập và gửi Hồ sơ đánh giá tác động (TIA) theo Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP (hiệu lực từ 01/01/2026, thay thế NĐ 13/2023/NĐ-CP).",
+        en: "The clause transfers personal data outside Vietnam without allocating preparation and filing of the Outbound Transfer Impact Assessment (TIA) dossier under Law 91/2025/QH15 & Decree 356/2025/ND-CP (effective 2026-01-01, superseding Decree 13/2023/ND-CP).",
+      },
+      redline_suggestion: {
+        vi: "Đối với mọi hoạt động chuyển Dữ liệu cá nhân ra khỏi lãnh thổ Việt Nam, các Bên phối hợp lập, lưu giữ và gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài (TIA) trong thời hạn luật định theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.",
+        en: "For any outbound transfer of personal data from Vietnam, the parties shall prepare, maintain, and file the Outbound Transfer Impact Assessment (TIA) dossier within the statutory deadline under Law 91/2025/QH15 and Decree 356/2025/ND-CP.",
+      },
+      statutory_refs: [
+        { doc_number: "91/2025/QH15", article: "", canonical_uri: "vn/luat/2025/91-2025-qh15" },
+        { doc_number: "356/2025/NĐ-CP", article: "", canonical_uri: "vn/nd/2025/356-nd-cp" },
+      ],
+    },
+    {
+      id: "pdpa-breach-notification-72h",
+      category: "pdpa",
+      severity: "high",
+      title: {
+        vi: "PDPA (Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP): Điều khoản dữ liệu cá nhân thiếu nghĩa vụ thông báo sự cố trong 72 giờ",
+        en: "PDPA (Law 91/2025/QH15 & Decree 356/2025/ND-CP): Personal data clause missing 72-hour breach notification safeguard",
+      },
+      match: {
+        any_phrases: ["personal data", "data processing", "data processor", "dữ liệu cá nhân", "xử lý dữ liệu cá nhân", "bảo vệ dữ liệu cá nhân"],
+        unless_any_phrases: ["within 24 hours", "within 48 hours", "within 72 hours", "72-hour", "trong 24 giờ", "trong 48 giờ", "trong 72 giờ", "trong thời hạn 72 giờ"],
+      },
+      risk_summary: {
+        vi: "Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP yêu cầu thông báo vi phạm bảo vệ dữ liệu cá nhân trong 72 giờ; nếu hợp đồng không buộc Bên Xử lý thông báo trong 24–48 giờ thì Bên Kiểm soát sẽ quá hạn luật định.",
+        en: "Law 91/2025/QH15 & Decree 356/2025/ND-CP require regulatory breach notification within 72 hours; without a 24–48 hour vendor notice deadline, the Controller risks statutory non-compliance.",
+      },
+      redline_suggestion: {
+        vi: "Khi phát hiện sự cố hoặc vi phạm Dữ liệu cá nhân, Bên Xử lý dữ liệu phải thông báo bằng văn bản cho Bên Kiểm soát trong vòng không quá 24 giờ để kịp thời thực hiện nghĩa vụ thông báo 72 giờ theo Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP.",
+        en: "Upon becoming aware of any Personal Data Breach, Data Processor shall notify Data Controller in writing within twenty-four (24) hours to enable compliance with the mandatory 72-hour regulatory notification window under Law 91/2025/QH15 & Decree 356/2025/ND-CP.",
+      },
+      statutory_refs: [
+        { doc_number: "91/2025/QH15", article: "", canonical_uri: "vn/luat/2025/91-2025-qh15" },
+        { doc_number: "356/2025/NĐ-CP", article: "", canonical_uri: "vn/nd/2025/356-nd-cp" },
+      ],
+    },
+    {
+      id: "ip-moral-rights-waiver-unenforceable",
+      category: "ip_ownership",
+      severity: "medium",
+      title: {
+        vi: "Sở hữu trí tuệ: Chuyển nhượng/từ bỏ toàn bộ quyền nhân thân có rủi ro vô hiệu tại Việt Nam",
+        en: "IP Ownership: Blanket assignment/waiver of moral rights may be unenforceable under Vietnam IP Law",
+      },
+      match: {
+        any_phrases: ["waive all moral rights", "waives all moral rights", "waive any moral rights", "assign all moral rights", "transfer of moral rights", "từ bỏ toàn bộ quyền nhân thân", "chuyển nhượng toàn bộ quyền nhân thân"],
+        unless_any_phrases: ["to the fullest extent permitted by applicable law", "right to name the work", "trong phạm vi tối đa pháp luật cho phép", "quyền đặt tên cho tác phẩm"],
+      },
+      risk_summary: {
+        vi: "Theo Điều 19 & Điều 45 Luật Sở hữu trí tuệ Việt Nam, phần lớn quyền nhân thân không thể chuyển nhượng (ngoại trừ quyền đặt tên tác phẩm theo thỏa thuận). Điều khoản từ bỏ tuyệt đối kiểu US/UK dễ bị vô hiệu từng phần.",
+        en: "Under Articles 19 & 45 of Vietnam's IP Law, most author moral rights are non-transferable (except the right to name the work by agreement); US/UK-style blanket waivers may be partially unenforceable.",
+      },
+      redline_suggestion: {
+        vi: "Bên Thực Hiện chuyển nhượng toàn bộ quyền tài sản và quyền công bố tác phẩm; đối với quyền nhân thân theo Luật SHTT Việt Nam, trong phạm vi tối đa pháp luật cho phép, tác giả chuyển giao quyền đặt tên tác phẩm và đồng ý trước cho Công Ty chỉnh sửa, cập nhật mà không phương hại danh dự tác giả.",
+        en: "Contractor assigns all economic and publication rights; regarding moral rights under Vietnam IP Law, to the fullest extent permitted by applicable law, Contractor transfers the right to name the work and grants prior consent for modifications without prejudicing author honor.",
+      },
+      statutory_refs: [{ doc_number: "50/2005/QH11", article: "Điều 19", canonical_uri: "vn/luat/2005/50-2005-qh11" }],
+    },
+    {
+      id: "ip-background-foreground-blur",
+      category: "ip_ownership",
+      severity: "high",
+      title: {
+        vi: "Sở hữu trí tuệ: Thiếu tách bạch Background IP (SHTT sẵn có) và Foreground IP (Sản phẩm bàn giao)",
+        en: "IP Ownership: Missing separation between Background IP and Foreground IP / Deliverables",
+      },
+      match: {
+        any_phrases: ["intellectual property", "work made for hire", "source code", "software development", "quyền sở hữu trí tuệ", "mã nguồn", "phát triển phần mềm", "sản phẩm bàn giao"],
+        unless_any_phrases: ["background ip", "background intellectual property", "pre-existing ip", "sở hữu trí tuệ sẵn có", "tài sản trí tuệ nền"],
+      },
+      risk_summary: {
+        vi: "Không tách bạch Background IP với Foreground IP dễ dẫn đến tranh chấp quyền sở hữu SDK/thư viện dùng chung hoặc thiếu giấy phép vĩnh viễn cho phần Background IP tích hợp.",
+        en: "Failing to separate Background (pre-existing) IP from Foreground IP/Deliverables creates ownership disputes over reusable SDKs/frameworks or leaves the buyer without a perpetual embedded license.",
+      },
+      redline_suggestion: {
+        vi: "Mỗi Bên giữ quyền sở hữu Background IP của mình; toàn bộ Foreground IP phát triển theo Hợp đồng thuộc sở hữu Khách hàng sau khi thanh toán, kèm giấy phép vĩnh viễn, không trả phí đối với Background IP tích hợp trong Sản phẩm bàn giao.",
+        en: "Each party retains sole ownership of its Background IP; all custom Foreground IP vests exclusively in Customer upon full payment, with a perpetual, royalty-free license to any Provider Background IP embedded in Deliverables.",
+      },
+      statutory_refs: [{ doc_number: "07/2022/QH15", article: "", canonical_uri: "vn/luat/2022/07-2022-qh15" }],
+    },
+    {
+      id: "gov-law-foreign-mandatory-vn-override",
+      category: "governing_law_arbitration",
+      severity: "high",
+      title: {
+        vi: "Luật áp dụng & Giải quyết tranh chấp: Chọn tòa án nước ngoài gây khó khăn công nhận và thi hành tại Việt Nam",
+        en: "Governing Law & Dispute Resolution: Foreign court jurisdiction risks unenforceability in Vietnam",
+      },
+      match: {
+        any_phrases: ["courts of singapore", "singapore courts", "courts of england", "courts of delaware", "courts of california", "courts of new york", "courts of hong kong", "foreign court", "tòa án singapore", "tòa án tại singapore", "tòa án nước ngoài"],
+        unless_any_phrases: ["viac", "siac", "icc arbitration", "vietnam international arbitration centre", "courts of vietnam", "tòa án việt nam", "trọng tài quốc tế việt nam", "trọng tài thương mại"],
+      },
+      risk_summary: {
+        vi: "Bản án tòa án nước ngoài (Mỹ, Anh, Singapore...) khó được công nhận và cho thi hành tại Việt Nam. Trọng tài thương mại (VIAC hoặc SIAC theo Công ước New York 1958) có khả năng thi hành cao hơn rõ rệt.",
+        en: "Foreign court judgments (US, UK, Singapore) are difficult to enforce in Vietnam due to limited judicial-assistance treaties. Commercial arbitration (VIAC or SIAC under the 1958 New York Convention) provides substantially stronger enforceability.",
+      },
+      redline_suggestion: {
+        vi: "Mọi tranh chấp được giải quyết chung thẩm bằng trọng tài tại Trung tâm Trọng tài Quốc tế Việt Nam (VIAC) [hoặc SIAC cho giao dịch xuyên biên giới quy mô lớn]; các quy phạm bắt buộc của pháp luật Việt Nam (thuế, dữ liệu cá nhân, giấy phép) vẫn áp dụng.",
+        en: "Any dispute shall be finally resolved by arbitration administered by the Vietnam International Arbitration Centre (VIAC) [or SIAC for cross-border deals], while mandatory Vietnamese statutory rules (tax, data protection, licensing) remain applicable.",
+      },
+      statutory_refs: [
+        { doc_number: "54/2010/QH12", article: "", canonical_uri: "vn/luat/2010/54-2010-qh12" },
+        { doc_number: "91/2015/QH13", article: "Điều 664", canonical_uri: "vn/bl/2015/91-2015-qh13" },
+      ],
+    },
+    {
+      id: "commercial-penalty-cap-8-percent",
+      category: "governing_law_arbitration",
+      severity: "high",
+      title: {
+        vi: "Phạt vi phạm thương mại: Nguy cơ vượt trần phạt 8% theo Điều 301 Luật Thương mại 2005",
+        en: "Commercial Penalty Cap: Liquidated damages / breach penalty may exceed Vietnam's 8% statutory cap",
+      },
+      match: {
+        any_phrases: ["liquidated damages", "tiền bồi thường ấn định trước"],
+        numeric_percent_above: {
+          context_any_phrases: ["penalty", "penalties", "liquidated damages", "phạt vi phạm", "mức phạt", "phạt hợp đồng", "bị phạt", "chịu phạt", "tiền phạt"],
+          threshold: 8,
+        },
+        unless_any_phrases: ["not exceed 8%", "not exceeding 8%", "not exceed eight percent", "capped at 8%", "không quá 8%", "không vượt quá 8%"],
+      },
+      risk_summary: {
+        vi: "Đối với hợp đồng thương mại theo luật Việt Nam, mức phạt vi phạm bị khống chế tối đa 8% giá trị phần nghĩa vụ bị vi phạm (Điều 301 Luật Thương mại 2005); điều khoản 'liquidated damages' vượt trần có nguy cơ bị tuyên vô hiệu phần vượt.",
+        en: "Under Article 301 of Vietnam's Commercial Law 2005, contractual penalties are capped at 8% of the breached obligation value; pre-agreed 'liquidated damages' above 8% risk being struck down.",
+      },
+      redline_suggestion: {
+        vi: "Bên vi phạm phải chịu phạt vi phạm tối đa 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm theo Điều 301 Luật Thương mại 2005, đồng thời bồi thường toàn bộ thiệt hại thực tế, trực tiếp do hành vi vi phạm gây ra (trong giới hạn trách nhiệm của Hợp đồng).",
+        en: "The breaching party shall pay a contractual penalty not exceeding eight percent (8%) of the value of the breached contractual obligation under Article 301 of Vietnam's Commercial Law 2005, in addition to proven actual, direct damages (subject to the liability cap).",
+      },
+      statutory_refs: [{ doc_number: "36/2005/QH11", article: "Điều 301", canonical_uri: "vn/luat/2005/36-2005-qh11" }],
+    },
+  ]);
+
+  function normalizeDocNumberToCanonicalUri(rawDocNumber) {
+    const clean = String(rawDocNumber || "").trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP").replace(/QD-/g, "QĐ-");
+    if (KNOWN_STATUTE_URIS[clean]) {
+      return { docNumber: clean, ...KNOWN_STATUTE_URIS[clean] };
+    }
+    const m = clean.match(/^(\d{1,4})\/(19\d{2}|20\d{2})\/([A-ZĐÀ-Ỹ0-9-]+)$/);
+    if (!m) return null;
+    const [, num, year, suffix] = m;
+    let docType = "khac";
+    if (/^QH\d+$/.test(suffix)) docType = "luat";
+    else if (/^UBTVQH\d+$/.test(suffix)) docType = "pl";
+    else if (suffix.startsWith("NĐ")) docType = "nd";
+    else if (suffix.startsWith("TTLT")) docType = "ttlt";
+    else if (suffix.startsWith("TT")) docType = "tt";
+    else if (suffix.startsWith("QĐ")) docType = "qd";
+    else if (suffix.startsWith("NQ")) docType = "nq";
+    const normNum = normalizeDocNumber(`${num}-${year}-${suffix}`);
+    return {
+      docNumber: clean,
+      uri: `vn/${docType}/${year}/${normNum}`,
+      vi: "",
+      en: "",
+    };
+  }
+
+  function extractContractCitations(text, asOfDate = "2026-12-24") {
+    const raw = typeof text === "string" ? text : "";
+    const results = [];
+    const seen = new Set();
+
+    const docNumRe = /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|QĐ-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
+    for (const match of raw.matchAll(docNumRe)) {
+      const mapped = normalizeDocNumberToCanonicalUri(match[1]);
+      if (!mapped || seen.has(mapped.uri)) continue;
+      seen.add(mapped.uri);
+      const uriCheck = parseAndValidateCanonicalUri(mapped.uri);
+      const superseded = Boolean(mapped.supersededFrom && asOfDate && asOfDate >= mapped.supersededFrom);
+      results.push({
+        source: "clause_text",
+        docNumber: mapped.docNumber,
+        canonicalUri: mapped.uri,
+        uriValid: Boolean(uriCheck.valid),
+        superseded,
+        replacedBy: mapped.replacedBy || null,
+        noteVi: mapped.vi || "",
+        noteEn: mapped.en || "",
+      });
+    }
+
+    const eliRe = /\b(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)\b/gi;
+    for (const match of raw.matchAll(eliRe)) {
+      const uri = match[1].toLowerCase();
+      if (seen.has(uri)) continue;
+      seen.add(uri);
+      const uriCheck = parseAndValidateCanonicalUri(uri);
+      results.push({
+        source: "eli_uri",
+        docNumber: uri,
+        canonicalUri: uri,
+        uriValid: Boolean(uriCheck.valid),
+        superseded: false,
+        replacedBy: null,
+        noteVi: "",
+        noteEn: "",
+      });
+    }
+
+    return results;
+  }
+
+  function hasNumericPercentAbove(lowerText, cfg) {
+    if (!cfg || !Array.isArray(cfg.context_any_phrases)) return false;
+    const hasContext = cfg.context_any_phrases.some((p) => lowerText.includes(p.toLowerCase()));
+    if (!hasContext) return false;
+    const pctRe = /(\d+(?:[.,]\d+)?)\s*(?:%|percent|phần trăm)/gi;
+    for (const m of lowerText.matchAll(pctRe)) {
+      const val = Number(m[1].replace(",", "."));
+      if (Number.isFinite(val) && val > cfg.threshold) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function evaluateContractPlaybook(clauseText, { category = "all", asOfDate = "2026-12-24" } = {}) {
+    const raw = typeof clauseText === "string" ? clauseText : "";
+    const trimmed = raw.trim();
+    const citations = extractContractCitations(trimmed, asOfDate);
+    if (!trimmed) {
+      return { empty: true, findings: [], citations, counts: { total: 0, high: 0, medium: 0 } };
+    }
+    const lower = trimmed.toLowerCase();
+    const findings = [];
+
+    for (const rule of CONTRACT_PLAYBOOK_RULES) {
+      if (category && category !== "all" && rule.category !== category) continue;
+      const m = rule.match || {};
+      const phraseHit = Array.isArray(m.any_phrases) && m.any_phrases.some((p) => lower.includes(p.toLowerCase()));
+      const numericHit = m.numeric_percent_above ? hasNumericPercentAbove(lower, m.numeric_percent_above) : false;
+      if (!phraseHit && !numericHit) continue;
+      const suppressed = Array.isArray(m.unless_any_phrases) && m.unless_any_phrases.some((p) => lower.includes(p.toLowerCase()));
+      if (suppressed) continue;
+      findings.push(rule);
+    }
+
+    const high = findings.filter((f) => f.severity === "high").length;
+    const medium = findings.filter((f) => f.severity === "medium").length;
+    return {
+      empty: false,
+      findings,
+      citations,
+      counts: { total: findings.length, high, medium },
+    };
+  }
+
+  function renderContractPlaybookInspector() {
+    const inputEl = document.getElementById("playbook-clause-input");
+    const categoryEl = document.getElementById("playbook-category-select");
+    const asOfEl = document.getElementById("playbook-as-of-input");
+    const findingsOutEl = document.getElementById("playbook-findings-output");
+    const citationsOutEl = document.getElementById("playbook-citations-output");
+    if (!inputEl || !findingsOutEl || !citationsOutEl) return;
+
+    findingsOutEl.replaceChildren();
+    citationsOutEl.replaceChildren();
+
+    const asOfRaw = asOfEl ? asOfEl.value.trim() : "2026-12-24";
+    const asOfCheck = asOfRaw ? validateIsoDate(asOfRaw, false) : { valid: true };
+    if (asOfEl) {
+      asOfEl.setAttribute("aria-invalid", asOfCheck.valid ? "false" : "true");
+    }
+    if (!asOfCheck.valid) {
+      findingsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("playbookErrAsOf")}`),
+          el("span", { className: "badge" }, "INVALID_DATE")
+        )
+      );
+      return;
+    }
+
+    const activeAsOf = asOfRaw || "2026-12-24";
+    const category = categoryEl ? categoryEl.value : "all";
+    const evaluation = evaluateContractPlaybook(inputEl.value, { category, asOfDate: activeAsOf });
+    const langKey = state.lang === "en" ? "en" : "vi";
+
+    if (evaluation.empty) {
+      findingsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner" },
+          el("span", { className: "status-banner-title" }, t("playbookEmptyTitle")),
+          el("div", { className: "status-banner-detail" }, t("playbookEmptyDetail"))
+        )
+      );
+      citationsOutEl.append(
+        el("div", { className: "status-banner" }, el("div", { className: "status-banner-detail" }, t("playbookCitationsEmpty")))
+      );
+      return;
+    }
+
+    if (evaluation.findings.length === 0) {
+      findingsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-valid" },
+          el("span", { className: "status-banner-title" }, `✓ ${t("playbookCleanTitle")}`),
+          el("div", { className: "status-banner-detail" }, t("playbookCleanDetail"))
+        )
+      );
+    } else {
+      findingsOutEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el(
+            "span",
+            { className: "status-banner-title" },
+            `⚠ ${t("playbookSummaryFound", evaluation.counts.total, evaluation.counts.high, evaluation.counts.medium)}`
+          ),
+          el("span", { className: "badge" }, `as_of: ${activeAsOf}`)
+        )
+      );
+
+      const listEl = el("div", { className: "playbook-list" });
+      for (const finding of evaluation.findings) {
+        const sevClass = finding.severity === "high" ? "badge badge-sev-high" : "badge badge-sev-medium";
+        const sevLabel = finding.severity === "high" ? t("playbookSevHigh") : t("playbookSevMedium");
+        const refsWrap = el("div", { className: "playbook-ref-list" }, el("span", { className: "kv-label" }, t("playbookStatutoryRefsLabel")));
+        for (const ref of finding.statutory_refs || []) {
+          const refLabel = ref.article ? `${ref.doc_number} (${ref.article})` : ref.doc_number;
+          refsWrap.append(
+            el(
+              "span",
+              { className: "playbook-ref-chip" },
+              el("strong", {}, refLabel),
+              el("code", {}, ref.canonical_uri)
+            )
+          );
+        }
+        const redlineText = finding.redline_suggestion[langKey];
+        listEl.append(
+          el(
+            "div",
+            { className: "playbook-finding-card", "data-finding-id": finding.id },
+            el(
+              "div",
+              { className: "playbook-finding-header" },
+              el("span", { className: sevClass }, sevLabel),
+              el("span", { className: "badge" }, finding.category)
+            ),
+            el("p", { className: "playbook-finding-title" }, finding.title[langKey]),
+            el("p", { className: "playbook-risk-text" }, finding.risk_summary[langKey]),
+            el(
+              "div",
+              { className: "playbook-redline-box" },
+              el("strong", {}, `${t("playbookRedlineLabel")} `),
+              el("span", {}, redlineText)
+            ),
+            refsWrap,
+            makeCopyableCode(`playbook-redline-${finding.id}`, redlineText, t("playbookCopyRedline"))
+          )
+        );
+      }
+      findingsOutEl.append(listEl);
+    }
+
+    // Build unified citation list (extracted from clause text + playbook statutory refs)
+    const combinedCitations = [...evaluation.citations];
+    const seenUris = new Set(combinedCitations.map((c) => c.canonicalUri));
+    for (const finding of evaluation.findings) {
+      for (const ref of finding.statutory_refs || []) {
+        if (seenUris.has(ref.canonical_uri)) continue;
+        seenUris.add(ref.canonical_uri);
+        const mapped = normalizeDocNumberToCanonicalUri(ref.doc_number);
+        const uriCheck = parseAndValidateCanonicalUri(ref.canonical_uri);
+        combinedCitations.push({
+          source: "playbook_ref",
+          docNumber: ref.doc_number,
+          canonicalUri: ref.canonical_uri,
+          uriValid: Boolean(uriCheck.valid),
+          superseded: Boolean(mapped?.supersededFrom && activeAsOf >= mapped.supersededFrom),
+          replacedBy: mapped?.replacedBy || null,
+          noteVi: mapped?.vi || "",
+          noteEn: mapped?.en || "",
+        });
+      }
+    }
+
+    if (combinedCitations.length === 0) {
+      citationsOutEl.append(
+        el("div", { className: "status-banner" }, el("div", { className: "status-banner-detail" }, t("playbookCitationsEmpty")))
+      );
+      return;
+    }
+
+    const hasSuperseded = combinedCitations.some((c) => c.superseded);
+    citationsOutEl.append(
+      el(
+        "div",
+        { className: `status-banner ${hasSuperseded ? "status-invalid" : "status-valid"}` },
+        el(
+          "span",
+          { className: "status-banner-title" },
+          `${hasSuperseded ? "⚠" : "✓"} ${t("playbookCitationsFound", combinedCitations.length)}`
+        ),
+        el("span", { className: "badge" }, activeAsOf)
+      )
+    );
+
+    const citListEl = el("div", { className: "playbook-list" });
+    for (const cit of combinedCitations) {
+      const noteText = (langKey === "en" ? cit.noteEn : cit.noteVi) || t("playbookCitationNoteFallback");
+      citListEl.append(
+        el(
+          "div",
+          { className: "playbook-citation-card" },
+          el(
+            "div",
+            { className: "playbook-finding-header" },
+            el("strong", {}, cit.docNumber),
+            cit.superseded
+              ? el("span", { className: "badge badge-sev-high" }, t("playbookCitationSupersededBadge"))
+              : el("span", { className: "badge badge-free" }, t("playbookCitationValidUriBadge"))
+          ),
+          el("div", { className: "kv-card" }, el("span", { className: "kv-label" }, t("playbookCitationNormalizedUri")), el("code", {}, cit.canonicalUri)),
+          el("p", { className: "playbook-risk-text" }, noteText)
+        )
+      );
+    }
+
+    const primaryCit = combinedCitations[0];
+    const verifyPayload = {
+      claim_text: inputEl.value.trim().slice(0, 280),
+      cited_doc_number: primaryCit.docNumber,
+      as_of_date: activeAsOf,
+    };
+    const verifySnippet = [
+      "# REST v1: POST /v1/law/citations/verify (Anti-Hallucination Citation Check)",
+      'curl -sS -X POST "https://api.dos.ai/v1/law/citations/verify" \\',
+      '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+      '  -H "Content-Type: application/json" \\',
+      `  -d '${JSON.stringify(verifyPayload)}'`,
+      "",
+      "# REST v1: POST /v1/law/effectiveness (Point-in-Time Effectiveness)",
+      'curl -sS -X POST "https://api.dos.ai/v1/law/effectiveness" \\',
+      '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+      '  -H "Content-Type: application/json" \\',
+      `  -d '${JSON.stringify({ doc_uri_or_node_uri: primaryCit.canonicalUri, as_of_date: activeAsOf })}'`,
+      "",
+      "# CLI: Validate Canonical ELI/AKN URI offline",
+      `npx --package @dos.ai/law dos-law-check uri-check ${JSON.stringify(primaryCit.canonicalUri)}`,
+    ].join("\n");
+
+    citationsOutEl.append(
+      citListEl,
+      el("h4", { className: "gpt-subheading" }, t("playbookCitationVerifyHeading")),
+      makeCopyableCode("playbook-verify-snippet", verifySnippet, `${t("copyBtn")} ${t("playbookCitationVerifyHeading")}`)
+    );
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -8754,6 +9578,7 @@
     renderTemplateGovInspector();
     renderHsFtaInspector();
     renderTthcInspector();
+    renderContractPlaybookInspector();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -9001,6 +9826,48 @@
     });
   }
 
+  const playbookClauseInputEl = document.getElementById("playbook-clause-input");
+  const playbookCategorySelectEl = document.getElementById("playbook-category-select");
+  const playbookAsOfInputEl = document.getElementById("playbook-as-of-input");
+  const playbookClearBtn = document.getElementById("playbook-clear-btn");
+  if (playbookClauseInputEl && !playbookClauseInputEl.value) {
+    playbookClauseInputEl.value = CONTRACT_PLAYBOOK_SAMPLES.penalty;
+  }
+  if (playbookClauseInputEl) {
+    playbookClauseInputEl.addEventListener("input", () => {
+      renderContractPlaybookInspector();
+    });
+  }
+  if (playbookCategorySelectEl) {
+    playbookCategorySelectEl.addEventListener("change", () => {
+      renderContractPlaybookInspector();
+    });
+  }
+  if (playbookAsOfInputEl) {
+    playbookAsOfInputEl.addEventListener("input", () => {
+      renderContractPlaybookInspector();
+    });
+  }
+  if (playbookClearBtn && playbookClauseInputEl) {
+    playbookClearBtn.addEventListener("click", () => {
+      playbookClauseInputEl.value = "";
+      playbookClauseInputEl.focus();
+      renderContractPlaybookInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".playbook-preset-btn")) {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.playbookPreset;
+      if (playbookClauseInputEl && key && CONTRACT_PLAYBOOK_SAMPLES[key]) {
+        playbookClauseInputEl.value = CONTRACT_PLAYBOOK_SAMPLES[key];
+        if (playbookCategorySelectEl) {
+          playbookCategorySelectEl.value = "all";
+        }
+        renderContractPlaybookInspector();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -9104,6 +9971,11 @@
     validateProcedureCodeOrSlug,
     inspectDvcqgSourceUrl,
     renderTthcInspector,
+    CONTRACT_PLAYBOOK_RULES,
+    CONTRACT_PLAYBOOK_SAMPLES,
+    extractContractCitations,
+    evaluateContractPlaybook,
+    renderContractPlaybookInspector,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
