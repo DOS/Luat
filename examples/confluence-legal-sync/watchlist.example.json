@@ -1,0 +1,44 @@
+{
+  "laws": [
+    {
+      "uri": "vn/nd/2020/123-nd-cp/art-10",
+      "label": "Nghị định 123/2020/NĐ-CP — Điều 10 (Nội dung hóa đơn điện tử)",
+      "owner": "Tax & Finance"
+    },
+    {
+      "uri": "vn/nd/2021/01-nd-cp",
+      "label": "Nghị định 01/2021/NĐ-CP — Đăng ký doanh nghiệp (hết hiệu lực, thay thế bởi 168/2025/NĐ-CP)",
+      "owner": "Corporate Secretary"
+    },
+    {
+      "uri": "vn/bl/2019/45-2019-qh14/art-20",
+      "label": "Bộ luật Lao động 45/2019/QH14 — Điều 20 (Loại hợp đồng lao động)",
+      "owner": "HR & Legal"
+    }
+  ],
+  "procedures": [
+    {
+      "code": "1.001193",
+      "label": "Đăng ký khai sinh (DVCQG / MOJ)",
+      "owner": "Legal & Civil Status"
+    },
+    {
+      "code": "1.004602",
+      "label": "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế (DVCQG)",
+      "owner": "Licensing & Operations"
+    },
+    {
+      "code": "2.002043",
+      "label": "Đăng ký thành lập công ty cổ phần (DVCQG)",
+      "owner": "Corporate Secretary"
+    }
+  ],
+  "hs_codes": [
+    {
+      "code": "0901.21.10",
+      "regime": "EVFTA",
+      "label": "Cà phê đã rang, chưa khử chất cafein (EVFTA)",
+      "owner": "Import / Export Compliance"
+    }
+  ]
+}
