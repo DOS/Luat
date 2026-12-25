@@ -1301,6 +1301,7 @@ export async function fetchBufferStrict(
       buffer: redirectBuffer,
       contentType: redirectResponse.headers?.get?.("content-type") || "",
       redirectedToOrigin: new URL(safeRedirectUrl).origin,
+      retryAfterMs: parseRetryAfterMs(redirectResponse.headers?.get?.("retry-after")),
     };
   }
 
@@ -1317,5 +1318,6 @@ export async function fetchBufferStrict(
     buffer,
     contentType: response.headers?.get?.("content-type") || "",
     redirectedToOrigin: null,
+    retryAfterMs: parseRetryAfterMs(response.headers?.get?.("retry-after")),
   };
 }

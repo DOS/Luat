@@ -78,7 +78,30 @@ const SHAREPOINT_ID_RE = /^[A-Za-z0-9._!:-]{1,160}$/;
 
 const GDRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const GDRIVE_DOC_MIME = "application/vnd.google-apps.document";
+const GDRIVE_SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+async function fetchBufferWithRetry(
+  url,
+  opts,
+  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 2_000 } = {}
+) {
+  let attempt = 0;
+  while (true) {
+    const res = await fetchBufferStrict(url, opts);
+    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
+      attempt += 1;
+      const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+      const delayMs =
+        typeof res.retryAfterMs === "number" ? Math.min(res.retryAfterMs, maxRetryDelayMs) : backoff;
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      continue;
+    }
+    return res;
+  }
+}
 
 function deterministicCompare(a, b) {
   if (a < b) return -1;
@@ -435,7 +458,7 @@ export class GoogleDriveProvider {
       ? `${this.apiOrigin}/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(DOCX_MIME)}`
       : `${this.apiOrigin}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
 
-    const res = await fetchBufferStrict(url, {
+    const res = await fetchBufferWithRetry(url, {
       method: "GET",
       headers: this.#authHeaders(),
       expectedOrigin: this.apiOrigin,
@@ -512,6 +535,14 @@ export class GoogleDriveProvider {
           } else {
             skippedUnreadable.push({ relPath, reason: "invalid_folder_id" });
           }
+          continue;
+        }
+
+        if (mimeType === GDRIVE_SHORTCUT_MIME) {
+          skippedUnreadable.push({
+            relPath,
+            reason: "gdrive_shortcut_not_resolved",
+          });
           continue;
         }
 
@@ -723,7 +754,7 @@ export class SharePointProvider {
       const safeDownloadUrl = validateSharePointDownloadUrl(directDownloadUrl, {
         allowLoopback: this.allowLoopback,
       });
-      const res = await fetchBufferStrict(safeDownloadUrl, {
+      const res = await fetchBufferWithRetry(safeDownloadUrl, {
         method: "GET",
         headers: {}, // Explicitly zero Authorization header on pre-authenticated downloadUrl
         expectedOrigin: null,
@@ -750,7 +781,7 @@ export class SharePointProvider {
       throw new Error(`Invalid SharePoint item id "${itemId.slice(0, 48)}"`);
     }
     const contentUrl = `${this.graphOrigin}/v1.0/drives/${encodeURIComponent(this.driveId)}/items/${encodeURIComponent(itemId)}/content`;
-    const res = await fetchBufferStrict(contentUrl, {
+    const res = await fetchBufferWithRetry(contentUrl, {
       method: "GET",
       headers: this.#graphAuthHeaders(),
       expectedOrigin: this.graphOrigin,
@@ -827,6 +858,14 @@ export class SharePointProvider {
         }
 
         const mimeType = String(item.file?.mimeType || "").toLowerCase();
+        if (mimeType === GDRIVE_SHORTCUT_MIME) {
+          skippedUnreadable.push({
+            relPath,
+            reason: "gdrive_shortcut_not_resolved",
+          });
+          continue;
+        }
+
         const format = inferFormatFromNameAndMime(safeName, mimeType);
         if (!format) {
           skippedUnsupported.push({ relPath, mimeType: mimeType || "(unknown)" });

@@ -647,9 +647,11 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
               code: "84713020",
               description_vi: "Máy tính xách tay",
               rates: [
-                { regime: "MFN", rate_pct: 0 },
-                { regime: "EVFTA", rate_pct: 0 },
+                { regime: "EXPORT", rate_pct: 0 },
+                { regime: "SCT", rate_pct: 0 },
+                { regime: "MFN", rate_pct: 10 },
                 { regime: "ATIGA", rate_pct: 5 },
+                { regime: "EVFTA", rate_pct: 2 },
               ],
               source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
             })
@@ -685,9 +687,9 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
       assert.equal(report.summary.hsCodeCount, 1);
       const customsFile = report.files.find((f) => f.relPath === "Tax/customs.md");
       const hsEntity = customsFile?.entities.find((e) => e.kind === "hs_code");
-      assert.equal(hsEntity?.mfnRatePct, 0);
-      assert.equal(hsEntity?.bestFtaRegime, "EVFTA");
-      assert.equal(hsEntity?.bestFtaRatePct, 0);
+      assert.equal(hsEntity?.mfnRatePct, 10);
+      assert.equal(hsEntity?.bestFtaRegime, "EVFTA", "EXPORT/SCT 0% must NOT override FTA allowlist");
+      assert.equal(hsEntity?.bestFtaRatePct, 2);
       assert.ok(seenAuthByGoogle.length >= 4);
       assert.ok(seenAuthByDos.length >= 4);
 
@@ -1651,5 +1653,13 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
 
     // 7. Reject `--cache --offline` missing flag value
     assert.throws(() => parseCliArgs(["--cache", "--offline"]), /Missing value for --cache/i);
+
+    // 8. Ignore `vn/...` inside non-luat.app URLs and ignore YYYYMMDD/bare numbers without HS label
+    const noise = extractLegalEntities([
+      "See https://www.pwc.com/vn/en/2024/tax-guide for commentary.",
+      "Customs declaration filed 20250701, value 500000 VND.",
+    ]);
+    assert.equal(noise.canonicalUris.length, 0, "Non-luat.app URL must NOT produce fake canonical URI");
+    assert.equal(noise.hsCodes.length, 0, "Compact date 20250701 and amount 500000 without HS label must NOT match as HS codes");
   });
 });

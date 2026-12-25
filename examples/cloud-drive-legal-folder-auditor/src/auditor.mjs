@@ -75,8 +75,32 @@ export const SEVERITY_RANK = Object.freeze({
 });
 
 export const CACHE_SCHEMA_VERSION = "1.0.0";
+export const AUDIT_RULESET_VERSION = "0.49.0";
 const MAX_CACHE_FILE_BYTES = 5 * 1024 * 1024; // 5 MiB
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
+
+// Canonical 16 FTA tariff regimes per docs/openapi-v1.yaml `HsTariffRegime`
+// (explicitly excludes non-FTA MFN, NORMAL, EXPORT, VAT, SCT)
+export const FTA_TARIFF_REGIMES = Object.freeze(
+  new Set([
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+  ])
+);
 
 const VALID_VERIFY_VERDICTS = Object.freeze(
   new Set(["supported", "partially_supported", "contradicted", "not_found", "expired"])
@@ -426,6 +450,27 @@ const HS_UNDOTTED_IN_CONTEXT_RE =
 const HS_CONTEXT_LINE_RE =
   /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]|thu[eế]\s+su[aấ]t|h[aả]i\s+quan|customs|\bmfn\b|\bfta\b|\bevfta\b|\batiga\b|\bhs\b)/iu;
 
+const HS_EXPLICIT_LABEL_RE =
+  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*code|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)/iu;
+
+function looksLikeCompactCalendarDate(digits) {
+  if (digits.length !== 8) return false;
+  const year = Number(digits.slice(0, 4));
+  const month = Number(digits.slice(4, 6));
+  const day = Number(digits.slice(6, 8));
+  return year >= 1900 && year <= 2199 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+function isInsideNonLuatUrl(line, matchIndex) {
+  let tokStart = matchIndex;
+  while (tokStart > 0 && !/[\s"'`<>()[\]{},;]/.test(line[tokStart - 1])) {
+    tokStart -= 1;
+  }
+  const prefix = line.slice(tokStart, matchIndex);
+  if (!/^https?:\/\//i.test(prefix)) return false;
+  return !/^https:\/\/luat\.app(?:\/|$)/i.test(prefix);
+}
+
 function normalizeLineForLegalMatch(line) {
   return String(line ?? "")
     .normalize("NFC")
@@ -493,11 +538,13 @@ export function extractLegalEntities(input) {
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     if (!rawLine.trim()) continue;
     const hasHsContext = HS_CONTEXT_LINE_RE.test(rawLine);
+    const hasExplicitHsLabel = HS_EXPLICIT_LABEL_RE.test(rawLine);
 
     // 1. Canonical ELI/AKN URIs
     CANONICAL_URI_RE.lastIndex = 0;
     let uMatch;
     while ((uMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
+      if (isInsideNonLuatUrl(rawLine, uMatch.index)) continue;
       const candidate = uMatch[1].replace(/[.,;:)\]/]+$/, "");
       const key = `${candidate.toLowerCase()}@${lineNum}`;
       if (seenUris.has(key)) continue;
@@ -622,11 +669,12 @@ export function extractLegalEntities(input) {
       });
     }
 
-    if (hasHsContext) {
+    if (hasExplicitHsLabel) {
       HS_UNDOTTED_IN_CONTEXT_RE.lastIndex = 0;
       while ((hMatch = HS_UNDOTTED_IN_CONTEXT_RE.exec(rawLine)) !== null) {
         const digits = normalizeHsCodeInput(hMatch[1]);
         if (!digits || digits.length < 6) continue;
+        if (looksLikeCompactCalendarDate(digits)) continue;
         const key = `${digits}@${lineNum}`;
         if (seenHs.has(key)) continue;
         seenHs.add(key);
@@ -1250,7 +1298,31 @@ export class DosLawClient {
     let severity = null;
     let finding = null;
 
-    if (isVbhn) {
+    if (verdict === "not_found" || !citationExists) {
+      status = "NOT_FOUND";
+      severity = "high";
+      finding = {
+        source: "citation",
+        ruleId: "citation-not-found",
+        category: "citation_verification",
+        severity: "high",
+        line: entity.line,
+        citation: docNumber,
+        excerpt: entity.claimText,
+        title: {
+          en: `Citation not found in DOS Legal registry: ${docNumber}`,
+          vi: `Không tìm thấy số hiệu văn bản trong hệ thống: ${docNumber}`,
+        },
+        riskSummary: {
+          en: `Citation ${docNumber} could not be matched to an official statute (citation_exists=${String(citationExists)}).`,
+          vi: `Không xác minh được số hiệu ${docNumber} trong cơ sở dữ liệu pháp luật chính thức.`,
+        },
+        recommendation: {
+          en: `Verify exact statutory number "${docNumber}" on https://luat.app/.`,
+          vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
+        },
+      };
+    } else if (isVbhn) {
       status = "VBHN_NON_OPERATIVE";
       severity = "medium";
       warnings.unshift(VBHN_WARNING.en);
@@ -1294,30 +1366,6 @@ export class DosLawClient {
         recommendation: {
           en: `Update or replace citation ${docNumber} with the operative statute as of ${validDate}.`,
           vi: `Cập nhật hoặc thay thế trích dẫn ${docNumber} theo văn bản hiện hành tại ${validDate}.`,
-        },
-      };
-    } else if (verdict === "not_found" || !citationExists) {
-      status = "NOT_FOUND";
-      severity = "high";
-      finding = {
-        source: "citation",
-        ruleId: "citation-not-found",
-        category: "citation_verification",
-        severity: "high",
-        line: entity.line,
-        citation: docNumber,
-        excerpt: entity.claimText,
-        title: {
-          en: `Citation not found in DOS Legal registry: ${docNumber}`,
-          vi: `Không tìm thấy số hiệu văn bản trong hệ thống: ${docNumber}`,
-        },
-        riskSummary: {
-          en: `Citation ${docNumber} could not be matched to an official statute (citation_exists=${String(citationExists)}).`,
-          vi: `Không xác minh được số hiệu ${docNumber} trong cơ sở dữ liệu pháp luật chính thức.`,
-        },
-        recommendation: {
-          en: `Verify exact statutory number "${docNumber}" on https://luat.app/.`,
-          vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
         },
       };
     } else if (effectiveOnDate === false) {
@@ -1497,6 +1545,44 @@ export class DosLawClient {
     const warnings = Array.isArray(apiData?.warnings)
       ? apiData.warnings.map((w) => redactSecrets(String(w), [this.apiKey]))
       : [];
+
+    if (eff === "not_found") {
+      return {
+        ...entity,
+        mode: "live",
+        asOfDate: validDate,
+        canonicalUri: uri,
+        verdict: "not_found",
+        status: "NOT_FOUND",
+        severity: "high",
+        verified: false,
+        superseded: false,
+        isVbhn,
+        resolvedUrl,
+        warnings,
+        finding: {
+          source: "citation",
+          ruleId: "citation-not-found",
+          category: "citation_verification",
+          severity: "high",
+          line: entity.line,
+          citation: uri,
+          excerpt: entity.claimText,
+          title: {
+            en: `Canonical URI not found in DOS Legal registry: ${uri}`,
+            vi: `Không tìm thấy Canonical URI trong hệ thống: ${uri}`,
+          },
+          riskSummary: {
+            en: `${uri} returned effectiveness status "not_found" as of ${validDate}.`,
+            vi: `Không xác minh được Canonical URI ${uri} tại ngày ${validDate}.`,
+          },
+          recommendation: {
+            en: `Confirm canonical URI for ${uri} on https://luat.app/.`,
+            vi: `Kiểm tra lại Canonical URI ${uri} trên https://luat.app/.`,
+          },
+        },
+      };
+    }
 
     if (isVbhn) {
       warnings.unshift(VBHN_WARNING.en);
@@ -1890,20 +1976,22 @@ export class DosLawClient {
         ? buildLuatAppUriUrl(apiData.source_doc_uri)
         : null;
 
-    // Derive MFN & best FTA rate from canonical OpenAPI `rates[]` array, with fallback to top-level fields
+    // Derive MFN & best FTA rate from canonical OpenAPI `rates[]` using explicit 16-FTA allowlist
+    // (explicitly ignoring non-FTA MFN, NORMAL, EXPORT, VAT, SCT) without overriding valid top-level fields.
     let mfnRatePct = typeof apiData?.mfn_rate_pct === "number" ? apiData.mfn_rate_pct : null;
     let bestFtaRegime = typeof apiData?.best_fta_regime === "string" ? apiData.best_fta_regime : null;
     let bestFtaRatePct =
       typeof apiData?.best_fta_rate_pct === "number" ? apiData.best_fta_rate_pct : null;
 
     if (Array.isArray(apiData?.rates)) {
+      const shouldDeriveBestFta = bestFtaRatePct === null;
       for (const r of apiData.rates) {
         if (!r || typeof r !== "object" || typeof r.rate_pct !== "number") continue;
         const regime = String(r.regime || "").trim().toUpperCase();
         if (!regime) continue;
         if (regime === "MFN" && mfnRatePct === null) {
           mfnRatePct = r.rate_pct;
-        } else if (regime !== "MFN" && regime !== "NORMAL" && regime !== "VAT") {
+        } else if (shouldDeriveBestFta && FTA_TARIFF_REGIMES.has(regime)) {
           if (bestFtaRatePct === null || r.rate_pct < bestFtaRatePct) {
             bestFtaRatePct = r.rate_pct;
             bestFtaRegime = regime;
@@ -1954,9 +2042,10 @@ export function buildAuditCacheKey({
   asOfDate,
   mode,
   dosBaseUrl = "",
+  rulesetVersion = AUDIT_RULESET_VERSION,
 }) {
   const scope = mode === "live" ? dosBaseUrl || DEFAULT_DOS_LAW_BASE_URL : "offline";
-  return `${provider}:${relPath}:${contentHash}:${asOfDate}:${mode}:${scope}`;
+  return `${rulesetVersion}:${provider}:${relPath}:${contentHash}:${asOfDate}:${mode}:${scope}`;
 }
 
 /**
@@ -2538,6 +2627,32 @@ export async function auditFolder({
         recommendation: {
           en: "Split or review the oversized document manually before certifying folder compliance.",
           vi: "Tách nhỏ hoặc rà soát thủ công tài liệu vượt giới hạn dung lượng trước khi xác nhận tuân thủ.",
+        },
+      });
+    }
+
+    for (const item of scan.skippedSymlinks) {
+      const reason = redactSecrets(item.reason || "symlink_blocked", secretsToRedact);
+      allFindings.push({
+        source: "provider",
+        ruleId: "document-not-audited",
+        category: "audit_coverage",
+        severity: "high",
+        line: 1,
+        citation: item.relPath,
+        excerpt: reason,
+        fileId: `skipped:symlink:${item.relPath}`,
+        relPath: item.relPath,
+        sarifPath: toSarifUriPath(item.relPath),
+        provider: scan.source,
+        title: {
+          en: `Symlink skipped (${reason}) and not audited: ${item.relPath}`,
+          vi: `Liên kết tượng trưng (symlink) bị chặn (${reason}) và chưa được kiểm toán: ${item.relPath}`,
+        },
+        riskSummary: { en: reason, vi: reason },
+        recommendation: {
+          en: "Replace escaping/broken symlinks with regular files inside the audited folder.",
+          vi: "Thay symlink thoát thư mục/hỏng bằng tệp thật nằm trong thư mục kiểm toán.",
         },
       });
     }
