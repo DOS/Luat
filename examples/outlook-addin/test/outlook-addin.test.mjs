@@ -387,13 +387,20 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     // Regression (P1): typographic dashes (`–`/`—`) in branch MST & decree numbers, plus `1.250 triệu`, `1tỷ2`, `6.500k`, `6.500 nghìn`
     const typoAndScaled = extractEmailEntities({
       subject: "MST: 0309998888–001",
-      body: "Nghị định 01/2021/NĐ–CP, hợp đồng 1.250 triệu, đặt cọc 1tỷ2, phí 6.500k và 6.500 nghìn.",
+      body: "Nghị định 01/2021/NĐ–CP—hết hiệu lực, hợp đồng 1.250 triệu, đặt cọc 1tỷ2, phí 6.500k và 6.500 nghìn.",
     });
     assert.deepEqual(typoAndScaled.taxCodes, ["0309998888-001"]);
     assert.equal(typoAndScaled.citations[0].citedDocNumber, "01/2021/NĐ-CP");
     assert.ok(typoAndScaled.invoiceAmountsVnd.includes(1_250_000_000));
     assert.ok(typoAndScaled.invoiceAmountsVnd.includes(1_200_000_000));
     assert.ok(typoAndScaled.invoiceAmountsVnd.includes(6_500_000));
+
+    // Regression (P2): multi-line `BÊN MUA` heading & `người bán hàng` / `khách hàng` roles
+    const headingRoles = extractEmailEntities({
+      body: "BÊN MUA: Công ty A\nMST: 0101234567\nMST người bán hàng: 0309998888\nMST khách hàng: 0109999999",
+    });
+    assert.deepEqual(headingRoles.buyerTaxCodes, ["0101234567", "0109999999"]);
+    assert.deepEqual(headingRoles.taxCodes, ["0309998888"]);
   });
 
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
@@ -524,6 +531,38 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(buyerOnlyLow.overall_verdict, "WARN");
     assert.equal(buyerOnlyLow.invoice_results[0].tax_code, null);
+
+    // Regression (P1): foreign-currency USD total must NOT be misread as VND
+    const usdAudit = await auditEmailCompliance(
+      { subject: "Invoice", body: "MST: 0101234567. Invoice total: 12,000.00 USD." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.deepEqual(usdAudit.extracted.invoice_amounts_vnd, []);
+    assert.equal(usdAudit.overall_verdict, "WARN");
+    assert.equal(usdAudit.invoice_results[0].cashless_gate.cashless_proof_required, "unknown_amount");
+
+    // Regression (P1): same_day_total_vnd alone triggers invoice gate (with & without MST)
+    const sameDayWithMst = await auditEmailCompliance(
+      { subject: "Giao hàng", body: "MST: 0101234567 giao hàng" },
+      { offline: true, asOfDate: "2026-02-01", sameDayTotalVnd: 20_000_000 }
+    );
+    assert.equal(sameDayWithMst.overall_verdict, "WARN");
+    assert.equal(sameDayWithMst.invoice_results[0].cashless_gate.cashless_proof_required, "mandatory");
+
+    const sameDayNoMst = await auditEmailCompliance(
+      { subject: "Giao hàng", body: "Giao hàng đợt 2" },
+      { offline: true, asOfDate: "2026-02-01", sameDayTotalVnd: 20_000_000 }
+    );
+    assert.equal(sameDayNoMst.overall_verdict, "HOLD");
+    assert.equal(sameDayNoMst.invoice_results[0].tax_code, null);
+
+    // Regression (P1): null applicable_regime in 2026 fails closed to HOLD (Gate 4 check)
+    const nullRegime2026 = evaluateInvoiceCashlessGate(
+      { temporal_verdict: "no_notice_recorded_verify_directly", applicable_regime: null },
+      { invoiceDate: "2026-02-01", invoiceAmountVnd: 1_000_000 }
+    );
+    assert.equal(nullRegime2026.decision, "HOLD");
+    assert.equal(nullRegime2026.automated_tax_advice_blocked, true);
 
     // Regression: unknown_amount on clean MST returns WARN (never ALLOW without evaluating 5M VND gate)
     const unknownAmtGate = evaluateInvoiceCashlessGate(

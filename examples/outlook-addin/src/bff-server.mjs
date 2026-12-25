@@ -381,6 +381,28 @@ export function createBffRequestHandler({
     return false;
   }
 
+  function isTrustedHostHeader(hostHeader) {
+    if (!hostHeader) return false;
+    let parsedHost;
+    try {
+      parsedHost = new URL(`http://${hostHeader}`);
+    } catch {
+      return false;
+    }
+    const hostname = parsedHost.hostname.toLowerCase();
+    if (LOOPBACK_HOSTS.has(hostname)) return true;
+    for (const allowed of allowedOriginSet) {
+      try {
+        if (new URL(allowed).host.toLowerCase() === hostHeader.toLowerCase()) {
+          return true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return false;
+  }
+
   function verifyPostOriginAndContentType(req, res, corsHeaders) {
     const origin = req.headers.origin;
     if (typeof origin === "string" && origin.trim()) {
@@ -388,7 +410,8 @@ export function createBffRequestHandler({
       const isHttps =
         Boolean(req.socket?.encrypted) ||
         String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
-      const sameOrigin = hostHeader ? `${isHttps ? "https" : "http"}://${hostHeader}` : "";
+      const sameOrigin =
+        isTrustedHostHeader(hostHeader) ? `${isHttps ? "https" : "http"}://${hostHeader}` : "";
       if (origin !== sameOrigin && !allowedOriginSet.has(origin)) {
         sendJson(
           res,

@@ -621,7 +621,7 @@ export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
     .normalize("NFC")
     .replace(ASCII_CONTROL_RE, "")
     .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ")
-    .replace(/[\u2010-\u2015\u2212]/g, "-");
+    .replace(/[\u2010-\u2013\u2212]/g, "-");
   return cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
 }
 

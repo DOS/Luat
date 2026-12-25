@@ -77,7 +77,7 @@ Microsoft Outlook requires the taskpane and BFF to be served over **HTTPS** (`ht
 
 ### Microsoft 365 Enterprise Rollout (Tenant Admin)
 1. Deploy `src/bff-server.mjs` behind enterprise TLS (`https://outlook-bff.example.com`) with `DOS_API_KEY`, `BFF_ALLOWED_ORIGINS`, and **mandatory** `BFF_SESSION_TOKEN` (or an authenticating reverse proxy such as Microsoft Entra ID EasyAuth with `BFF_ALLOW_UNAUTHENTICATED_PROXY=true`) in server-side secret storage. Live mode refuses to bind a non-loopback `BFF_HOST` without access control.
-2. Replace `https://localhost:3443` in `manifest.xml` (`AppDomains`, `FormSettings`, and `Taskpane.Url`) with your enterprise HTTPS origin.
+2. Replace **every** `https://localhost:3443` occurrence in `manifest.xml` (`AppDomains`, `FormSettings`, `Taskpane.Url`, `IconUrl`, `HighResolutionIconUrl`, and all `<bt:Image>` URLs) with your enterprise HTTPS origin.
 3. In **Microsoft 365 Admin Center** -> **Settings** -> **Integrated apps** -> **Upload custom apps**, upload `manifest.xml` and assign to Legal, Procurement, and Accounting groups.
 
 ## BFF API Endpoints

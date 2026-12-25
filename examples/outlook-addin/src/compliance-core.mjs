@@ -228,11 +228,28 @@ export function extractEmailEntities(email, options = {}) {
 
   // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), capturing buyer vs supplier role
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)(?:[ \t]{1,4}hàng)?|khách[ \t]{1,4}hàng|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     const roleText = (m[1] || "").trim().toLowerCase();
-    const isBuyer = /^(?:bên|người)[ \t]+mua$/.test(roleText);
+    let isBuyer = /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(roleText);
+    if (!roleText) {
+      // Check nearest preceding section heading (e.g., `BÊN MUA: ...\nMST: ...`)
+      const headingWindow = combined.slice(Math.max(0, m.index - 160), m.index).toLowerCase();
+      const lastBuyerIdx = Math.max(
+        headingWindow.lastIndexOf("bên mua"),
+        headingWindow.lastIndexOf("người mua"),
+        headingWindow.lastIndexOf("khách hàng")
+      );
+      const lastSellerIdx = Math.max(
+        headingWindow.lastIndexOf("bên bán"),
+        headingWindow.lastIndexOf("người bán"),
+        headingWindow.lastIndexOf("nhà cung cấp")
+      );
+      if (lastBuyerIdx >= 0 && lastBuyerIdx > lastSellerIdx) {
+        isBuyer = true;
+      }
+    }
     pushTaxCode(m[2], { isBuyer });
   }
 
@@ -433,11 +450,13 @@ export function extractEmailEntities(email, options = {}) {
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b-2. Currency-less labeled totals (`Tổng tiền: 12.000.000`, `Số tiền: 6,500,000`, `Tổng thanh toán: 5.000.000`)
+  // 7b-2. Currency-less labeled totals (`Tổng tiền: 12.000.000`, `Số tiền: 6,500,000`), strictly excluding foreign currencies
   const labeledTotalVndRe =
-    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}(?:tiền|thanh[ \t]{1,4}toán|cộng|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\([^)\n]{1,24}\))?[ \t]{0,4}:[ \t]{0,4}(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}(?:tiền|thanh[ \t]{1,4}toán|cộng|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\(([^)\n]{1,24})\))?[ \t]{0,4}:[ \t]{0,4}(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?![., ]?\d)(?![ \t]{0,4}(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥))/gi;
   while ((m = labeledTotalVndRe.exec(combined)) !== null) {
-    const parsed = parseVndAmountNumber(m[1]);
+    const unitNote = (m[1] || "").toUpperCase();
+    if (/(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥)/.test(unitNote)) continue;
+    const parsed = parseVndAmountNumber(m[2]);
     if (parsed !== null) pushAmount(parsed);
   }
 
@@ -964,7 +983,7 @@ export function evaluateInvoiceCashlessGate(
   const executionGateBlocked =
     warnings.some((w) => String(w).includes("EXECUTION_GATE_BLOCKED")) ||
     verdict === "verification_required_unapproved_rule" ||
-    (regime !== null && regime.gate4_approved !== true);
+    regime?.gate4_approved !== true;
 
   const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
   const statutoryThresholdVnd = isLaw48Effective
@@ -2237,7 +2256,10 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     }
 
     const shouldRunInvoiceGate =
-      effectiveAmountVnd !== undefined || Boolean(options.invoiceDate) || extracted.hasInvoiceContext;
+      effectiveAmountVnd !== undefined ||
+      effectiveSameDayVnd !== undefined ||
+      Boolean(options.invoiceDate) ||
+      extracted.hasInvoiceContext;
     let invoiceEntry = null;
     if (shouldRunInvoiceGate) {
       try {
@@ -2306,10 +2328,11 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     if (pair?.invoiceEntry) invoiceResults.push(pair.invoiceEntry);
   }
 
-  // 5b. Fail-closed cashless gate when an invoice amount, explicit invoiceDate, or invoice context (with buyer-only MST) has NO Supplier MST
+  // 5b. Fail-closed cashless gate when an invoice amount, same-day total, explicit invoiceDate, or invoice context (with buyer-only MST) has NO Supplier MST
   if (
     extracted.taxCodes.length === 0 &&
     (effectiveAmountVnd !== undefined ||
+      effectiveSameDayVnd !== undefined ||
       options.invoiceDate ||
       (extracted.hasInvoiceContext && extracted.buyerTaxCodes.length > 0))
   ) {

@@ -797,6 +797,8 @@ function initTaskpaneUi() {
   auditForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearError();
+    auditResult.replaceChildren();
+    auditResult.hidden = true;
     subjectInput.removeAttribute("aria-invalid");
     bodyInput.removeAttribute("aria-invalid");
     invoiceAmountInput.removeAttribute("aria-invalid");
