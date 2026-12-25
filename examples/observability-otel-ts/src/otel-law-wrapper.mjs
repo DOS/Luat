@@ -351,6 +351,19 @@ export function redactSensitiveString(input) {
     "[REDACTED_EMAIL]"
   );
 
+  // Preserve valid W3C traceparent tokens (00-<32hex>-<16hex>-<2hex>) so random hex runs
+  // of 10 digits inside traceId/spanId are never corrupted by phone/MST redaction.
+  const preservedTraceparents = [];
+  out = out.replace(
+    /\b00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}\b/g,
+    (match) => {
+      if (!parseTraceparent(match)) return match;
+      const idx = preservedTraceparents.length;
+      preservedTraceparents.push(match);
+      return `\u0000W3C_TP_${idx}\u0000`;
+    }
+  );
+
   // Redact Vietnamese phone numbers (+84 or 0 followed by 9 digits, optional spaces/dashes)
   out = out.replace(
     /(?<!\d)(?:\+84|0)(?:3|5|7|8|9)(?:[\s.-]?\d){8}(?!\d)/g,
@@ -359,6 +372,10 @@ export function redactSensitiveString(input) {
 
   // Redact Vietnamese taxpayer MST (10 digits, optional -3 digits branch)
   out = out.replace(/(?<![0-9a-fA-F-])\d{10}(?:-\d{3})?(?![0-9a-fA-F])/g, "[REDACTED_TAX_CODE]");
+
+  if (preservedTraceparents.length > 0) {
+    out = out.replace(/\u0000W3C_TP_(\d+)\u0000/g, (_, idx) => preservedTraceparents[Number(idx)]);
+  }
 
   return out;
 }
@@ -375,6 +392,8 @@ export function redactHeaders(headers = {}) {
     const lower = k.toLowerCase();
     if (SENSITIVE_HEADER_NAMES.has(lower)) {
       safe[k] = "[REDACTED]";
+    } else if (lower === "traceparent" && parseTraceparent(String(v))) {
+      safe[k] = String(v).trim();
     } else {
       safe[k] = redactSensitiveString(String(v));
     }
