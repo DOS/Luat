@@ -1,10 +1,10 @@
 # AI Connectors & 12 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **12 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **17+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **12 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ---
 
-## 1. 13+ AI Connectors & Danh bạ MCP
+## 1. 17+ AI Connectors & Danh bạ MCP
 
 ### A. Nền tảng Web, Mobile & Enterprise AI
 - **Claude.ai (Web & Mobile):** Kết nối 1-chạm qua `DOS.Me` OAuth 2.1 tại `https://api.dos.ai/mcp/law` (xem [Kết nối AI 1-chạm](../luat-app/ket-noi-ai-mot-cham.md)).
@@ -14,11 +14,12 @@ Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để k
 - **Enterprise MCP Gateway Docker / Compose / Kubernetes (`examples/mcp-proxy-docker/`) & Helm Chart / Terraform Production Blueprint (`examples/mcp-proxy-helm-terraform/`):** Reverse-proxy gateway Streamable HTTP `MCP 2025-03-26` (22 công cụ) gia cố bảo mật (Node.js 22+ `node:22-alpine` non-root UID `10001`, Kubernetes `NetworkPolicy`, W3C `traceparent` + OTLP/HTTP JSON, probe `/healthz` & `/readyz`) tại [`examples/mcp-proxy-docker/`](https://github.com/DOS/Luat/tree/main/examples/mcp-proxy-docker), kèm Helm Chart v2 chuẩn Production (`Restricted` PSS, `values.schema.json`, `HPA`, `PDB`, `Ingress`, `ExternalSecret`) và module Terraform tái sử dụng tại [`examples/mcp-proxy-helm-terraform/`](https://github.com/DOS/Luat/tree/main/examples/mcp-proxy-helm-terraform).
 - **Bộ Blueprint Trợ lý Pháp lý DOS Claw / OpenClaw & Phát tin Đa kênh (`examples/dosclaw-luat-agent-kit/`):** Bộ blueprint Node.js 20+ không phụ thuộc ngoài (`SOUL.md`, `AGENTS.md`, `config/dosclaw.json`, `config/mcp-tool-guardrails.json`, mẫu Telegram/Zalo/Facebook/Discord, CLI & harness Direct Agent Chat) kết hợp rào chắn 22 công cụ `MCP 2025-03-26` fail-closed với bộ sinh bản tin phát hành đa kênh (`draft` mặc định / `auto`), khóa idempotency theo phạm vi và ẩn bí mật JSON sâu tại [`examples/dosclaw-luat-agent-kit/`](https://github.com/DOS/Luat/tree/main/examples/dosclaw-luat-agent-kit).
 - **Bộ công cụ JetBrains IDEs MCP & Kiểm toán Trích dẫn Ngoại vi (`examples/jetbrains-mcp-kit/`):** Bộ công cụ Node.js 20+ cho IntelliJ IDEA, WebStorm, PyCharm, GoLand, Rider, PhpStorm, CLion và RustRover gồm cấu hình 22 công cụ `MCP 2025-03-26` (`jetbrains/mcp.json`), External Tools XML (`DOS_Law_Tools.xml`), Live Templates ELI/AKN (`DOS_Law_Vietnamese_ELI.xml`) và `src/audit-file.mjs` tại [`examples/jetbrains-mcp-kit/`](https://github.com/DOS/Luat/tree/main/examples/jetbrains-mcp-kit).
-- **Bộ Kiểm định Tương thích 22 Công cụ `MCP 2025-03-26` & Rào chắn AI Agent (`examples/mcp-conformance-harness/`):** CLI & thư viện Node.js 20+ không phụ thuộc ngoài kiểm định tương thích 1:1 với `mcp/tools.json` (**17 Free + 5 Paid**, gồm fallback schema chuẩn 1:1 khi chạy độc lập & kiểm định đệ quy từ khóa validation JSON Schema) trên cả JSON và SSE Streamable HTTP (tách phản hồi chống trùng `id` SSE hai chiều), kiểm tra cấu trúc `EvidencePack`/VBHN/`#545`/TTHC DVCQG (`1.001193`, `1.004602`), máy chủ mock loopback chèn lỗi, chặn fail-closed `subscribe_changes` SSRF & cô lập tenant phía server, và xuất báo cáo JSON/Markdown/JUnit XML tại [`examples/mcp-conformance-harness/`](https://github.com/DOS/Luat/tree/main/examples/mcp-conformance-harness).
+- **Bộ Kiểm định Tương thích 22 Công cụ `MCP 2025-03-26` & Rào chắn AI Agent (`examples/mcp-conformance-harness/`):** CLI & thư viện Node.js 20+ không phụ thuộc ngoài kiểm định tương thích 1:1 với `mcp/tools.json` (**17 Free + 5 Paid**, gồm fallback schema chuẩn 1:1 khi chạy độc lập, kiểm định đệ quy từ khóa validation JSON Schema, báo cáo tràn độ sâu tối đa & chuẩn hóa bản đồ schema `$defs`/`definitions`) trên cả JSON và SSE Streamable HTTP (tách phản hồi chống trùng `id` SSE hai chiều), kiểm tra cấu trúc `EvidencePack`/VBHN/`#545`/TTHC DVCQG (`1.001193`, `1.004602`), máy chủ mock loopback chèn lỗi, chặn fail-closed `subscribe_changes` SSRF & cô lập tenant phía server, và xuất báo cáo JSON/Markdown/JUnit XML tại [`examples/mcp-conformance-harness/`](https://github.com/DOS/Luat/tree/main/examples/mcp-conformance-harness).
+- **Gói Giám sát Grafana, Datadog & OpenTelemetry GenAI cho MCP Gateway (`examples/otel-grafana-datadog-dashboards/`):** Pipeline ẩn bí mật OTel Collector (`RE2`/OTTL), dashboard Grafana + cảnh báo SLO burn-rate Prometheus, dashboard Datadog + 10 monitor, và CLI phát OTLP/HTTP JSON tổng hợp & kiểm định 22 công cụ (`dos-law-obs`) không phụ thuộc ngoài tại [`examples/otel-grafana-datadog-dashboards/`](https://github.com/DOS/Luat/tree/main/examples/otel-grafana-datadog-dashboards).
 - **Bộ Đánh giá Trích dẫn Pháp lý Langfuse & Arize Phoenix (`examples/eval-langfuse-phoenix/`):** Bộ chấm điểm xác định 5 trục bằng Node.js 20+ (`citation_grounding`, `superseded_decree`, `vbhn_primary_source`, `tthc_drift`, `disclaimer_presence`) xuất trace, điểm số và span OpenInference OTLP/HTTP JSON (`traceparent`) sang **Langfuse** và **Arize Phoenix** tại [`examples/eval-langfuse-phoenix/`](https://github.com/DOS/Luat/tree/main/examples/eval-langfuse-phoenix).
 
-### B. 13 MCP Client cục bộ (IDE & CLI)
-Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.com/DOS/Luat/tree/main/mcp/configs) hoặc sinh tự động qua `dos-law-check init <client>`:
+### B. 17 MCP Client cục bộ (IDE & CLI)
+Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.com/DOS/Luat/tree/main/mcp/configs) hoặc sinh tự động qua `dos-law-check init <client>` (`--list`, `--format`, `--dry-run`):
 1. **Claude Desktop**
 2. **Claude Code**
 3. **Gemini CLI**
@@ -32,6 +33,10 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 11. **Cline / Roo Code**
 12. **JetBrains AI**
 13. **Cherry Studio**
+14. **OpenCode**
+15. **Goose**
+16. **Continue.dev**
+17. **Amazon Q Developer**
 
 ### C. Claude Code Plugin & Bộ quy tắc AI Coding Rules
 - **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp các lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit` cùng 4 lệnh slash song ngữ `/dos-law:luat-check`, `/dos-law:luat-hs`, `/dos-law:luat-thutuc`, `/dos-law:luat-contract`.

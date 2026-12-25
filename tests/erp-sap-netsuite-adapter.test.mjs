@@ -54,7 +54,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/erp-sap-netsuite-adapter repo-level contract & hygiene", () => {
-  it("contains all required starter files and valid zero-dependency package.json at 0.48.0", () => {
+  it("contains all required starter files and valid zero-dependency package.json at 0.49.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -64,7 +64,7 @@ describe("examples/erp-sap-netsuite-adapter repo-level contract & hygiene", () =
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "erp-sap-netsuite-adapter");
-    assert.equal(pkg.version, "0.48.0");
+    assert.equal(pkg.version, "0.49.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");

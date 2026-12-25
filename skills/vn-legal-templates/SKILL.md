@@ -5,7 +5,7 @@ description: Search, verify, and cite Vietnamese Legal Templates, Forms & Curate
 
 # Vietnamese Official Legal Templates, Forms & Curated Contracts (`api.dos.ai/mcp/law`)
 
-Search, inspect, and verify Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý* — National Public Service Portal procedure attachments, statutory document appendices, and curated contract templates with `.docx` export) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.48.0` with `DOS_API_KEY`).
+Search, inspect, and verify Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý* — National Public Service Portal procedure attachments, statutory document appendices, and curated contract templates with `.docx` export) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.49.0` with `DOS_API_KEY`).
 
 ## Mandatory Guardrails (Official Provenance, Effectiveness & Anti-Fabrication)
 

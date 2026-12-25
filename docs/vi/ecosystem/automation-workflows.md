@@ -11,9 +11,9 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 | Nền tảng | Thư mục mẫu | Kịch bản phổ biến |
 |---|---|---|
 | **n8n** | [`workflows/n8n/`](https://github.com/DOS/Luat/tree/main/workflows/n8n) · [`workflows/n8n/mcp-22tools/`](https://github.com/DOS/Luat/tree/main/workflows/n8n/mcp-22tools) | Nhận Legal Watch webhook (xác minh `HMAC-SHA256`), cộng bộ mẫu **22 công cụ `MCP 2025-03-26` + REST v1** cho Hải quan HS/FTA & C/O, giám sát độ trễ TTHC DVCQG & `#545`, cổng tiền ghi sổ Hóa đơn điện tử/MST (ngưỡng 5 triệu VNĐ) và Đánh giá tác động/Án lệ/Biểu mẫu (kèm hướng dẫn Header Auth n8n 2.x) |
-| **Make.com** | [`workflows/make/`](https://github.com/DOS/Luat/tree/main/workflows/make) | Tự động kiểm tra rủi ro hóa đơn đầu vào khi có chứng từ mới từ Drive/Email, định tuyến `HOLD` về Kế toán trưởng |
+| **Make.com** | [`workflows/make/`](https://github.com/DOS/Luat/tree/main/workflows/make) | Tự động kiểm tra rủi ro hóa đơn đầu vào (`HOLD` về Kế toán trưởng), cộng bộ blueprint **22 công cụ `MCP 2025-03-26` + REST v1** (`dos-law-mcp-22tools-connector`, `legal-templates-and-version-compare`) có cổng fail-closed, tách VBHN & kiểm chứng nguồn `.gov.vn`/`anle.toaan.gov.vn` |
 | **Zapier** | [`workflows/zapier/`](https://github.com/DOS/Luat/tree/main/workflows/zapier) | Code Steps zero-dep kiểm chứng trích dẫn luật, tra cứu MST khách hàng mới trên CRM và đồng bộ bảng theo dõi |
-| **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Bộ mẫu **22 công cụ `MCP 2025-03-26` + REST v1** (`dos-law-openapi-22tools.yaml`, `dos-law-mcp-22tools-connector.yaml`, 4 DSL cho HS/FTA & C/O, TTHC DVCQG & `#545`, Hóa đơn/MST, Đánh giá tác động/Án lệ/Biểu mẫu kèm hướng dẫn rebind `ApiToolProvider.id`) và Chatbot Pháp chế nội bộ chống bịa đặt trích dẫn |
+| **Dify & Flowise** | [`workflows/dify/`](https://github.com/DOS/Luat/tree/main/workflows/dify) · [`workflows/flowise/`](https://github.com/DOS/Luat/tree/main/workflows/flowise) | Bộ mẫu **22 công cụ `MCP 2025-03-26` + REST v1** cho cả **Dify** (`dos-law-openapi-22tools.yaml`, `dos-law-mcp-22tools-connector.yaml`, 4 DSL gia cố kiểm tra `triggering_notices`/`confirmed_signals` & xác minh TTHC độc lập kèm hướng dẫn rebind `ApiToolProvider.id`) và **Flowise** (`dos-law-mcp-22tools-agentflow.json`, `dos-law-custom-tools-22tools.json`, cùng Chatbot Pháp chế nội bộ chống bịa đặt trích dẫn) |
 | **Microsoft Power Automate & M365 Copilot** | [`examples/power-automate-copilot/`](https://github.com/DOS/Luat/tree/main/examples/power-automate-copilot) | Power Platform Custom Connector (`apiDefinition.swagger.json`, `apiProperties.json`), luồng duyệt hợp đồng SharePoint fail-closed và M365 Copilot Declarative Agent (10 thao tác chỉ đọc khớp schema `docs/openapi-v1.yaml`) |
 | **Airtable Legal Register** | [`examples/airtable-legal-register/`](https://github.com/DOS/Luat/tree/main/examples/airtable-legal-register) | CLI Node.js 20+ & Airtable Scripting Extension đồng bộ văn bản, TTHC DVCQG và mã HS/FTA vào Airtable kèm chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
 | **Lark Base / Feishu Bitable Legal Register** | [`examples/lark-base-legal-sync/`](https://github.com/DOS/Luat/tree/main/examples/lark-base-legal-sync) | CLI Node.js 20+ không phụ thuộc ngoài đồng bộ văn bản pháp luật, TTHC DVCQG và mã HS/FTA vào Lark Base / Feishu Bitable với xác thực `tenant_access_token`, chống trùng khóa chuẩn hóa và cảnh báo độ trễ căn cứ pháp lý |
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: DOS/Luat/actions/audit-citations@v0.48.0
+      - uses: DOS/Luat/actions/audit-citations@v0.49.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}

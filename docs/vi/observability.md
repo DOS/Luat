@@ -1,7 +1,7 @@
 # Hướng Dẫn Giám Sát Production, OpenTelemetry & SLO
 
 > **Language / Ngôn ngữ:** [English](../observability.md) | Tiếng Việt
-> **Mẫu khởi tạo OpenTelemetry không thư viện ngoài:** [Go](../../examples/observability-otel-go/README.vi.md) · [TypeScript / Node.js](../../examples/observability-otel-ts/README.vi.md) · [Python](../../examples/observability-otel-python/README.vi.md)
+> **Mẫu khởi tạo & Dashboard OpenTelemetry không thư viện ngoài:** [Go](../../examples/observability-otel-go/README.vi.md) · [TypeScript / Node.js](../../examples/observability-otel-ts/README.vi.md) · [Python](../../examples/observability-otel-python/README.vi.md) · [Gói Dashboard Grafana/Datadog OTel GenAI MCP Gateway](../../examples/otel-grafana-datadog-dashboards/README.vi.md)
 
 Tài liệu này quy định **quy ước ngữ nghĩa OpenTelemetry chuẩn (`dos.law.*`)**, **danh sách kiểm tra ẩn bí mật & bảo vệ dữ liệu cá nhân (PII)**, **chỉ tiêu SLO khuyến nghị**, **quy tắc cảnh báo PromQL**, và **kiến trúc pipeline Collector** cho các hệ thống tích hợp DOS Legal Core API:
 

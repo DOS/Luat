@@ -1,6 +1,6 @@
 {
   "name": "dos-law-google-docs-addon",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "private": true,
   "description": "Zero-dependency Google Docs Apps Script Add-on starter for Vietnamese legal citation verification, VBHN detection, Corporate Legal Playbook redline checklists (NDA, SaaS, Game/Tech Licensing, FCT, PDPA, IP), and HS/FTA & TTHC DVCQG lookups via DOS Legal Public API v1 (api.dos.ai/v1/law).",
   "license": "Apache-2.0",

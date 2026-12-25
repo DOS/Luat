@@ -1,7 +1,7 @@
 # Production Observability, OpenTelemetry & SLO Guide
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/observability.md)
-> **Zero-Dependency OTel Starters:** [Go](../examples/observability-otel-go/README.md) · [TypeScript / Node.js](../examples/observability-otel-ts/README.md) · [Python](../examples/observability-otel-python/README.md)
+> **Zero-Dependency OTel Starters & Dashboards:** [Go](../examples/observability-otel-go/README.md) · [TypeScript / Node.js](../examples/observability-otel-ts/README.md) · [Python](../examples/observability-otel-python/README.md) · [Grafana/Datadog OTel GenAI MCP Gateway Pack](../examples/otel-grafana-datadog-dashboards/README.md)
 
 This guide defines the canonical **OpenTelemetry (`dos.law.*`) semantic conventions**, **privacy & secret redaction controls**, **production SLOs**, **PromQL alerting rules**, and **collector pipeline architecture** for applications integrating with the DOS Legal Core API:
 

@@ -21,7 +21,7 @@ Always configure your agent prompt and tool policy around the two safety modes:
 
 | Guide | Target Stack |
 |---|---|
-| [`mcp-clients.md`](./mcp-clients.md) | **13 Local MCP Clients** (**Claude Desktop/Code**, **Gemini CLI**, **Codex CLI**, **VS Code**, **Cursor**, **Windsurf**, **Zed**, **Cline / Roo Code**, **JetBrains AI**, **Cherry Studio**, **Antigravity**, and **OpenClaw / DOSClaw**) |
+| [`mcp-clients.md`](./mcp-clients.md) | **17 Local MCP Clients** (**Claude Desktop/Code**, **Gemini CLI**, **Codex CLI**, **VS Code**, **Cursor**, **Windsurf**, **Zed**, **Cline / Roo Code**, **JetBrains AI**, **Cherry Studio**, **Antigravity**, **OpenClaw / DOSClaw**, **OpenCode**, **Goose**, **Continue.dev**, and **Amazon Q Developer**) |
 | [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK v6+** (TypeScript `ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `toUIMessageStreamResponse()` + `@ai-sdk/mcp` 22-tool Streamable HTTP) |
 | [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
 | [`langchain.md`](./langchain.md) | **LangChain** (Python `dos-law` `@tool` / `StructuredTool` wrappers + citation verification guard) |

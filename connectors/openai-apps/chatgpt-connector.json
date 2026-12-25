@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "display_name": "DOS Legal Core (Luat.app)",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, Vietnam HS Code & FTA Tariffs (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks (22 tools: 17 Free / 5 Paid, 21 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",

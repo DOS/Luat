@@ -41,10 +41,10 @@ Once connected, your AI assistant gains access to all **18 structured tools**:
 
 ## 3. Local IDEs & Coding CLIs in One Command
 
-If you use **Claude Code, Claude Desktop, Cursor, VS Code Copilot, Windsurf, Gemini CLI, OpenAI Codex CLI, Zed, Cline/Roo Code, JetBrains AI, Cherry Studio, Antigravity, or DOSClaw**, generate or merge your MCP config automatically:
+If you use **Claude Code, Claude Desktop, Cursor, VS Code Copilot, Windsurf, Gemini CLI, OpenAI Codex CLI, Zed, Cline/Roo Code, JetBrains AI, Cherry Studio, Antigravity, DOSClaw, OpenCode, Goose, Continue.dev, or Amazon Q Developer**, generate your MCP config (and non-destructively merge existing JSON configs) automatically:
 
 ```bash
-# Generate or merge config for any of the 13 supported clients
+# Generate config for any of the 17 supported clients (or run `init --list`)
 npx --package @dos.ai/law dos-law-check init claude-code
 npx --package @dos.ai/law dos-law-check init cursor
 npx --package @dos.ai/law dos-law-check init vscode
@@ -65,4 +65,4 @@ DOS_API_KEY="dos_sk_..." npx -y --package @dos.ai/law dos-law-check mcp-proxy
 ## Next Steps
 - Install the [9 Vietnamese Legal Agent Skills](../ecosystem/ai-connectors-and-skills.md) (`npx skills add DOS/Luat`)
 - Review full schemas in the [MCP Server Tool Reference](../mcp-tools.md)
-- See detailed per-client setup in [13 Local MCP Clients](../integrations/mcp-clients.md)
+- See detailed per-client setup in [17 Local MCP Clients](../integrations/mcp-clients.md)
