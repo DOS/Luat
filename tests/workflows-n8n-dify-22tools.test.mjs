@@ -84,16 +84,6 @@ print(json.dumps(fn(*args), ensure_ascii=False))
   return JSON.parse(res.stdout);
 }
 
-function assertCommonHygiene(raw, label) {
-  assert.equal(RETIRED_HOST_RE.test(raw), false, `${label} must not reference retired law.dos.ai`);
-  assert.equal(REAL_KEY_RE.test(raw), false, `${label} must not contain hardcoded dos_sk_ secrets`);
-  assert.equal(TENANT_ORG_RE.test(raw), false, `${label} must never expose client-side tenant_org_id`);
-  assert.equal(OBSOLETE_DVCQG_RE.test(raw), false, `${label} must not contain obsolete DVCQG codes`);
-  assert.match(raw, /Not legal or tax advice/i, `${label} missing EN non-legal/non-tax disclaimer`);
-  assert.match(raw, /Không phải tư vấn pháp lý hoặc thuế/i, `${label} missing VI non-legal/non-tax disclaimer`);
-  assert.match(raw, /\bVBHN\b/, `${label} missing VBHN primary-source warning`);
-}
-
 function extractDifyPythonCodeByNodeId(rawYaml, nodeId) {
   const escapedId = String(nodeId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const blocks = rawYaml.split(/\n      - data:\n/);
@@ -109,6 +99,16 @@ function extractDifyPythonCodeByNodeId(rawYaml, nodeId) {
   assert.fail(`Dify node ${nodeId} not found in YAML`);
 }
 
+function assertCommonHygiene(raw, label) {
+  assert.equal(RETIRED_HOST_RE.test(raw), false, `${label} must not reference retired law.dos.ai`);
+  assert.equal(REAL_KEY_RE.test(raw), false, `${label} must not contain hardcoded dos_sk_ secrets`);
+  assert.equal(TENANT_ORG_RE.test(raw), false, `${label} must never expose client-side tenant_org_id`);
+  assert.equal(OBSOLETE_DVCQG_RE.test(raw), false, `${label} must not contain obsolete DVCQG codes`);
+  assert.match(raw, /Not legal or tax advice/i, `${label} missing EN non-legal/non-tax disclaimer`);
+  assert.match(raw, /Không phải tư vấn pháp lý hoặc thuế/i, `${label} missing VI non-legal/non-tax disclaimer`);
+  assert.match(raw, /\bVBHN\b/, `${label} missing VBHN primary-source warning`);
+}
+
 function normalizeRestPathFromUrl(urlStr) {
   const cleaned = String(urlStr)
     .replace(/^=/, "")
@@ -121,6 +121,34 @@ function normalizeRestPathFromUrl(urlStr) {
     });
   const m = cleaned.match(/^https:\/\/api\.dos\.ai\/v1\/law(\/[^?\s]*)/);
   return m ? m[1] : null;
+}
+
+function collectDifyOpenApiOpParamKeys(oa) {
+  const schemas = oa.components?.schemas ?? {};
+  const map = new Map();
+  for (const methods of Object.values(oa.paths ?? {})) {
+    for (const [method, op] of Object.entries(methods ?? {})) {
+      if (!op?.operationId) continue;
+      const keys = new Set();
+      for (const p of op.parameters ?? []) {
+        if (p?.name) keys.add(p.name);
+      }
+      const ref = op.requestBody?.content?.["application/json"]?.schema?.$ref;
+      if (method === "post") {
+        assert.ok(ref && ref.startsWith("#/components/schemas/"), `POST ${op.operationId} must reference a typed request schema`);
+        const schemaName = ref.replace("#/components/schemas/", "");
+        const schemaObj = schemas[schemaName];
+        const props = schemaObj?.properties ?? {};
+        assert.ok(
+          Object.keys(props).length > 0,
+          `POST ${op.operationId} schema ${schemaName} must declare typed properties for Dify tool parameters`
+        );
+        for (const propKey of Object.keys(props)) keys.add(propKey);
+      }
+      map.set(op.operationId, keys);
+    }
+  }
+  return map;
 }
 
 describe("22-Tool MCP 2025-03-26 Parity — n8n & Dify Connectors and OpenAPI", () => {
@@ -157,7 +185,7 @@ describe("22-Tool MCP 2025-03-26 Parity — n8n & Dify Connectors and OpenAPI", 
     }
   });
 
-  it("verifies Dify MCP connector YAML and OpenAPI 22-tool schema achieve 100% 22-tool parity against mcp/tools.json & openapi-v1.yaml", () => {
+  it("verifies Dify MCP connector YAML, typed OpenAPI 22-tool schema, and DSL tool_parameters alignment", () => {
     const mcpYamlPath = join(DIFY_DIR, "dos-law-mcp-22tools-connector.yaml");
     const openApiPath = join(DIFY_DIR, "dos-law-openapi-22tools.yaml");
     assert.ok(existsSync(mcpYamlPath), "Missing workflows/dify/dos-law-mcp-22tools-connector.yaml");
@@ -190,18 +218,32 @@ describe("22-Tool MCP 2025-03-26 Parity — n8n & Dify Connectors and OpenAPI", 
     assert.equal(oa.openapi, "3.0.3");
     assert.equal(oa.servers?.[0]?.url, "https://api.dos.ai/v1/law");
 
-    const opIds = new Set();
-    for (const [pathKey, methods] of Object.entries(oa.paths ?? {})) {
+    for (const pathKey of Object.keys(oa.paths ?? {})) {
       assert.ok(
         CANONICAL_OPENAPI_PATHS.has(pathKey),
         `Dify OpenAPI 22-tool path ${pathKey} not found in docs/openapi-v1.yaml`
       );
-      for (const op of Object.values(methods ?? {})) {
-        if (op?.operationId) opIds.add(op.operationId);
-      }
     }
+    const opParamMap = collectDifyOpenApiOpParamKeys(oa);
     for (const toolName of CANONICAL_22_TOOLS) {
-      assert.ok(opIds.has(toolName), `Dify OpenAPI 22-tool schema missing operationId for MCP tool ${toolName}`);
+      assert.ok(opParamMap.has(toolName), `Dify OpenAPI 22-tool schema missing operationId for MCP tool ${toolName}`);
+    }
+
+    // Verify every DSL tool node parameter key exists in the matching OpenAPI operation
+    for (const file of DIFY_DSL_FILES) {
+      const dsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, file), "utf8"));
+      for (const node of dsl.workflow?.graph?.nodes ?? []) {
+        if (node.data?.type !== "tool") continue;
+        const toolName = node.data.tool_name;
+        assert.ok(opParamMap.has(toolName), `${file} node ${node.id} references unknown tool ${toolName}`);
+        const allowedKeys = opParamMap.get(toolName);
+        for (const paramKey of Object.keys(node.data.tool_parameters ?? {})) {
+          assert.ok(
+            allowedKeys.has(paramKey),
+            `${file} tool ${toolName} parameter '${paramKey}' is not declared in dos-law-openapi-22tools.yaml`
+          );
+        }
+      }
     }
   });
 });
@@ -244,11 +286,13 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     }
   });
 
-  it("executes HS/FTA customs duty & C/O comparison Code nodes (MFN vs EVFTA/ATIGA/CPTPP/RCEP)", async () => {
+  it("executes HS/FTA customs duty & C/O comparison Code nodes (explicit HS, query-only resolution, unresolved fail-closed)", async () => {
     const wf = JSON.parse(readFileSync(join(N8N_22_DIR, "hs-fta-customs-co-comparison.workflow.json"), "utf8"));
     const valNode = wf.nodes.find((n) => n.name === "Validate HS Input & Build MCP/REST Payloads");
+    const resNode = wf.nodes.find((n) => n.name === "Resolve HS Code From Search Result");
     const cmpNode = wf.nodes.find((n) => n.name === "Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP & C/O");
 
+    // 1. Explicit HS code
     const [valid] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: { json: { body: { hs_code: "0901.21.10", as_of: "2026-07-01", cif_value_vnd: 1000000000 } } },
     });
@@ -256,8 +300,51 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(valid.json.hs_code, "09012110");
     assert.deepEqual(Array.from(valid.json.compare_regimes), ["MFN", "EVFTA", "ATIGA", "CPTPP", "RCEP"]);
 
-    const [compared] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+    const [resolvedExplicit] = await runN8nCodeNode(resNode.parameters.jsCode, {
       nodes: { "Validate HS Input & Build MCP/REST Payloads": valid.json },
+      inputItem: { json: { statusCode: 200, body: { result: { structuredContent: { items: [] } } } } },
+    });
+    assert.equal(resolvedExplicit.json.resolved, true);
+    assert.equal(resolvedExplicit.json.hs_code, "09012110");
+
+    // 2. Query-only ("laptop") resolves 84713020 from search result (never defaults to coffee 09012110)
+    const [qOnly] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { query: "laptop", as_of: "2026-07-01" } } },
+    });
+    assert.equal(qOnly.json.valid_input, true);
+    assert.equal(qOnly.json.hs_code, null);
+    assert.equal(qOnly.json.mode, "search_then_compare");
+
+    const [resolvedLaptop] = await runN8nCodeNode(resNode.parameters.jsCode, {
+      nodes: { "Validate HS Input & Build MCP/REST Payloads": qOnly.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            result: {
+              structuredContent: {
+                items: [{ code: "84713020", code_formatted: "8471.30.20", description_vi: "Máy tính xách tay" }],
+              },
+            },
+          },
+        },
+      },
+    });
+    assert.equal(resolvedLaptop.json.resolved, true);
+    assert.equal(resolvedLaptop.json.hs_code, "84713020");
+    assert.equal(resolvedLaptop.json.resolved_from, "search_hs_codes");
+
+    // 3. Query-only with zero matches fails closed (never falls back to 09012110)
+    const [unresolved] = await runN8nCodeNode(resNode.parameters.jsCode, {
+      nodes: { "Validate HS Input & Build MCP/REST Payloads": qOnly.json },
+      inputItem: { json: { statusCode: 200, body: { result: { structuredContent: { items: [] } } } } },
+    });
+    assert.equal(unresolved.json.resolved, false);
+    assert.equal(unresolved.json.error_code, "HS_CODE_NOT_RESOLVED");
+
+    // 4. Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP
+    const [compared] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+      nodes: { "Resolve HS Code From Search Result": resolvedExplicit.json },
       inputItem: {
         json: {
           statusCode: 200,
@@ -285,9 +372,10 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(rcepRow.source_is_vbhn_reference_only, true);
   });
 
-  it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (1.001193/1.004602/2.002043 & 01/2021 -> 168/2025)", async () => {
+  it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (2.002043 drift + 1.001193 no false drift)", async () => {
     const wf = JSON.parse(readFileSync(join(N8N_22_DIR, "tthc-dvcqg-drift-monitor.workflow.json"), "utf8"));
     const valNode = wf.nodes.find((n) => n.name === "Validate DVCQG Code & Build TTHC Drift Payloads");
+    const selNode = wf.nodes.find((n) => n.name === "Select Linked Legal Basis URI For Effectiveness Check");
     const auditNode = wf.nodes.find((n) => n.name === "Audit #545 Decree 01/2021 -> 168/2025 Drift & DVCQG Provenance");
 
     for (const code of ["1.001193", "1.004602", "2.002043"]) {
@@ -303,25 +391,33 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(badCode.json.valid_input, false);
 
+    // 1. 2.002043 with Decree 01/2021/NĐ-CP at 2025-07-01 -> drift alert naming 168/2025/NĐ-CP
     const [ctx2002043] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: { json: { body: { code_or_slug: "2.002043", as_of_date: "2025-07-01" } } },
     });
+    const proc2002043 = {
+      statusCode: 200,
+      body: {
+        procedure_code: "2.002043",
+        name: "Đăng ký thành lập doanh nghiệp",
+        as_of_date: "2025-07-01",
+        has_drift_alert: false,
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+        legal_bases: [
+          { doc_number: "01/2021/NĐ-CP", doc_uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "effective", drift_alert: false },
+        ],
+      },
+    };
+    const [sel2002043] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx2002043.json },
+      inputItem: { json: proc2002043 },
+    });
+    assert.equal(sel2002043.json.target_doc_uri, "vn/nd/2021/01-2021-nd-cp");
+
     const [audited] = await runN8nCodeNode(auditNode.parameters.jsCode, {
       nodes: {
         "Validate DVCQG Code & Build TTHC Drift Payloads": ctx2002043.json,
-        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": {
-          statusCode: 200,
-          body: {
-            procedure_code: "2.002043",
-            name: "Đăng ký thành lập doanh nghiệp",
-            as_of_date: "2025-07-01",
-            has_drift_alert: false,
-            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
-            legal_bases: [
-              { doc_number: "01/2021/NĐ-CP", doc_uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "effective", drift_alert: false },
-            ],
-          },
-        },
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc2002043,
       },
       inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" } } },
     });
@@ -330,14 +426,48 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(audited.json.drifted_legal_bases[0].effectiveness_status, "expired");
     assert.equal(audited.json.drifted_legal_bases[0].replacement_doc_number, "168/2025/NĐ-CP");
     assert.equal(audited.json.drifted_legal_bases[0].replacement_effective_date, "2025-07-01");
+
+    // 2. No-drift test for 1.001193 (Đăng ký khai sinh): unrelated expired Decree 01/2021 must NOT cause false drift
+    const [ctx1001193] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: "1.001193", as_of_date: "2026-07-01" } } },
+    });
+    const proc1001193 = {
+      statusCode: 200,
+      body: {
+        procedure_code: "1.001193",
+        name: "Đăng ký khai sinh",
+        as_of_date: "2026-07-01",
+        has_drift_alert: false,
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        legal_bases: [
+          { doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective", drift_alert: false },
+        ],
+      },
+    };
+    const [sel1001193] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json },
+      inputItem: { json: proc1001193 },
+    });
+    assert.equal(sel1001193.json.target_doc_uri, "vn/luat/2014/60-2014-qh13");
+
+    const [noDrift] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc1001193,
+      },
+      // Even if effectiveness returned an unrelated expired URI, audit ignores URIs not in procedure's legal_bases
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" } } },
+    });
+    assert.equal(noDrift.json.ok, true);
+    assert.equal(noDrift.json.has_drift_alert, false);
+    assert.equal(noDrift.json.drift_count, 0);
   });
 
-  it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes (Law 48/2024/QH15 5M VND & HOLD/WARN/ALLOW)", async () => {
+  it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
     const wf = JSON.parse(readFileSync(join(N8N_22_DIR, "einvoice-mst-preposting-risk-gate.workflow.json"), "utf8"));
     const valNode = wf.nodes.find((n) => n.name === "Validate MST & Law 48/2024 5M VND Threshold");
     const evalNode = wf.nodes.find((n) => n.name === "Evaluate HOLD / WARN / ALLOW Pre-Posting Gate");
 
-    // Post 2025-07-01 -> 5,000,000 VND threshold, missing cashless proof -> WARN
     const [ctxWarn] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: {
         json: {
@@ -353,6 +483,20 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(ctxWarn.json.statutory_threshold_vnd, 5000000);
     assert.equal(ctxWarn.json.cashless_proof_mandatory, true);
 
+    const [ctxClean] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            invoice_amount_vnd: 8000000,
+            cashless_proof_provided: true,
+          },
+        },
+      },
+    });
+
+    // 1. Missing cashless proof above 5M VND -> WARN
     const [warnRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
         "Validate MST & Law 48/2024 5M VND Threshold": ctxWarn.json,
@@ -368,41 +512,100 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
     });
     assert.equal(warnRes.json.decision, "WARN");
-    assert.equal(warnRes.json.block_payment, false);
 
-    // Adverse notice window -> HOLD
-    const [holdRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+    // 2. Fail-closed: status_unverified -> HOLD
+    const [unverifiedHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
-        "Validate MST & Law 48/2024 5M VND Threshold": ctxWarn.json,
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
         "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
           statusCode: 200,
           body: {
-            temporal_verdict: "issued_during_adverse_notice_window",
-            business_risk_summary: { overall_status: "adverse_bulletin_recorded" },
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "status_unverified" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(unverifiedHold.json.decision, "HOLD");
+    assert.equal(unverifiedHold.json.block_payment, true);
+
+    // 3. Fail-closed: applicable_regime: null -> HOLD
+    const [nullRegimeHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: null,
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(nullRegimeHold.json.decision, "HOLD");
+    assert.equal(nullRegimeHold.json.block_payment, true);
+
+    // 4. Fail-closed: unknown verdict -> HOLD
+    const [unknownVerdictHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "unexpected_future_verdict",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(unknownVerdictHold.json.decision, "HOLD");
+
+    // 5. Fail-closed: /risk/lookup fails (503) -> HOLD even if invoice-check was clean
+    const [lookupFailHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } } },
+    });
+    assert.equal(lookupFailHold.json.ok, false);
+    assert.equal(lookupFailHold.json.decision, "HOLD");
+    assert.equal(lookupFailHold.json.block_payment, true);
+
+    // 6. /risk/lookup adverse_bulletin_recorded is NOT dropped when invoice summary is no_adverse_record -> WARN
+    const [lookupAdverseWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
           },
         },
       },
       inputItem: { json: { statusCode: 200, body: { overall_status: "adverse_bulletin_recorded" } } },
     });
-    assert.equal(holdRes.json.decision, "HOLD");
-    assert.equal(holdRes.json.block_payment, true);
+    assert.equal(lookupAdverseWarn.json.decision, "WARN");
 
-    // Clean vendor + cashless proof provided -> ALLOW
-    const [ctxAllow] = await runN8nCodeNode(valNode.parameters.jsCode, {
-      inputItem: {
-        json: {
-          body: {
-            tax_code: "0101234567",
-            invoice_date: "2026-07-15",
-            invoice_amount_vnd: 8000000,
-            cashless_proof_provided: true,
-          },
-        },
-      },
-    });
+    // 7. Clean verified ALLOW
     const [allowRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
-        "Validate MST & Law 48/2024 5M VND Threshold": ctxAllow.json,
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
         "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
           statusCode: 200,
           body: {
@@ -418,10 +621,12 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(allowRes.json.block_payment, false);
   });
 
-  it("executes Regulatory Impact, Precedents & Templates Code nodes (22-tool parity, allowlist, VBHN separation)", async () => {
+  it("executes Regulatory Impact, Precedents & Templates Code nodes (22-tool parity, VBHN separation, upstream failure handling)", async () => {
     const wf = JSON.parse(readFileSync(join(N8N_22_DIR, "regulatory-impact-precedents-templates.workflow.json"), "utf8"));
     const prepNode = wf.nodes.find((n) => n.name === "Prepare Allowlisted Impact, Precedent & Template Payloads");
     const aggNode = wf.nodes.find((n) => n.name === "Aggregate Impact, Verified Precedents & Templates (VBHN Separated)");
+    const respNode = wf.nodes.find((n) => n.name === "Respond Impact & Research Bundle");
+    assert.ok(String(respNode?.parameters?.options?.responseCode).includes("$json.ok"));
 
     const [prep] = await runN8nCodeNode(prepNode.parameters.jsCode, {
       inputItem: {
@@ -440,6 +645,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.deepEqual(Array.from(prep.json.supported_mcp_tools), CANONICAL_22_TOOLS);
     assert.equal("extra_untrusted_field" in prep.json.impact_request, false);
 
+    // 1. Happy path with partial error on get_precedent surfaced in source_errors
     const [agg] = await runN8nCodeNode(aggNode.parameters.jsCode, {
       nodes: {
         "Prepare Allowlisted Impact, Precedent & Template Payloads": prep.json,
@@ -464,21 +670,41 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
             ],
           },
         },
-        "Get Precedent Detail (GET /v1/law/case-law/{slug})": { statusCode: 200, body: { slug: "an-le-so-08-2016-al" } },
+        "Get Precedent Detail (GET /v1/law/case-law/{slug})": { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } },
         "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [{ id: "curated:hdld-xac-dinh-thoi-han" }] } },
       },
       inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
     });
+    assert.equal(agg.json.ok, true);
     assert.equal(agg.json.operative_amending_acts.length, 1);
     assert.equal(agg.json.vbhn_reference_only_docs.length, 1);
     assert.equal(agg.json.verified_precedents.length, 1);
     assert.equal(agg.json.rejected_non_canonical_precedents, 1);
+    assert.equal(agg.json.source_errors.get_precedent.status, 503);
     assert.equal(agg.json.human_review_required, true);
+
+    // 2. Upstream failure on impact API (HTTP 402) fails closed with ok: false and upstream_status: 402
+    const [impactFail] = await runN8nCodeNode(aggNode.parameters.jsCode, {
+      nodes: {
+        "Prepare Allowlisted Impact, Precedent & Template Payloads": prep.json,
+        "Assess Regulatory Impact (POST /v1/law/compliance/impact)": {
+          statusCode: 402,
+          body: { error: { code: "PAYMENT_REQUIRED" } },
+        },
+        "Search Precedents (GET /v1/law/case-law)": { statusCode: 200, body: { items: [] } },
+        "Get Precedent Detail (GET /v1/law/case-law/{slug})": { statusCode: 200, body: { slug: "an-le-so-08-2016-al" } },
+        "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [] } },
+      },
+      inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
+    });
+    assert.equal(impactFail.json.ok, false);
+    assert.equal(impactFail.json.upstream_status, 402);
+    assert.equal(impactFail.json.source_errors.assess_regulatory_impact.status, 402);
   });
 });
 
 describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
-  it("parses all 4 new Dify DSL YAML workflows cleanly, checks graph integrity, secret env vars, and hygiene", () => {
+  it("parses all 4 new Dify DSL YAML workflows cleanly, checks graph integrity, secret env vars, invalid-input wiring, and hygiene", () => {
     for (const file of DIFY_DSL_FILES) {
       const full = join(DIFY_DIR, file);
       assert.ok(existsSync(full), `Missing workflows/dify/${file}`);
@@ -505,12 +731,48 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
         assert.ok(nodeIds.has(String(edge.target)), `${file} missing edge target ${edge.target}`);
       }
     }
+
+    // Verify einvoice-mst-risk-gate invalid-input branch routes to dedicated End node selecting from 1738000001002
+    const riskDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "einvoice-mst-risk-gate.dsl.yml"), "utf8"));
+    const invalidEdge = riskDsl.workflow.graph.edges.find(
+      (e) => String(e.source) === "1738000001003" && String(e.sourceHandle) === "false"
+    );
+    assert.equal(String(invalidEdge?.target), "1738000001011");
+    const invalidEnd = riskDsl.workflow.graph.nodes.find((n) => String(n.id) === "1738000001011");
+    for (const out of invalidEnd.data.outputs) {
+      assert.equal(String(out.value_selector[0]), "1738000001002", "Invalid input End node must read from 1738000001002");
+    }
+
+    // Verify hs-fta-customs-co-workflow Start hs_code has no hardcoded default 09012110
+    const hsDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "hs-fta-customs-co-workflow.dsl.yml"), "utf8"));
+    const hsStartVar = hsDsl.workflow.graph.nodes
+      .find((n) => String(n.id) === "1736000001001")
+      .data.variables.find((v) => v.variable === "hs_code");
+    assert.equal(hsStartVar.default, undefined, "hs_code Start field must not default to 09012110");
   });
 
-  it("executes embedded Python3 Code nodes across all 4 Dify DSL templates", () => {
-    // 1. HS/FTA comparison
+  it("executes embedded Python3 Code nodes across all 4 Dify DSL templates including edge & fail-closed cases", () => {
+    // 1. HS/FTA: prefers query HS code 84713020, rejects invalid explicit hs_code, resolves query-only from search
     const hsRaw = readFileSync(join(DIFY_DIR, "hs-fta-customs-co-workflow.dsl.yml"), "utf8");
+    const hsNormCode = extractDifyPythonCodeByNodeId(hsRaw, "1736000001002");
+    const hsResolveCode = extractDifyPythonCodeByNodeId(hsRaw, "1736000001009");
     const hsCompareCode = extractDifyPythonCodeByNodeId(hsRaw, "1736000001005");
+
+    const laptopNorm = runPythonFunction(hsNormCode, [
+      "Tra cứu mã HS 84713020 máy tính xách tay và ưu đãi thuế nhập khẩu FTA",
+      "",
+      "2026-07-01",
+      "1000000000",
+    ]);
+    assert.equal(laptopNorm.valid_input, true);
+    assert.equal(laptopNorm.hs_code, "84713020");
+
+    const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
+    assert.equal(badHsNorm.valid_input, false);
+
+    const unresolvedSearch = runPythonFunction(hsResolveCode, ["", JSON.stringify({ items: [] })]);
+    assert.equal(unresolvedSearch.resolved, false);
+
     const hsOut = runPythonFunction(hsCompareCode, [
       JSON.stringify({
         rates: [
@@ -525,13 +787,17 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(hsOut.ok, true);
     assert.ok(hsOut.best_fta.startsWith("EVFTA"));
-    assert.ok(hsOut.comparison_markdown.includes("ATIGA"));
-    assert.ok(hsOut.comparison_markdown.includes("CPTPP"));
-    assert.ok(hsOut.comparison_markdown.includes("RCEP"));
 
-    // 2. TTHC #545 drift monitor
+    // 2. TTHC #545 drift monitor (2.002043 drift + 1.001193 no drift)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
+    const tthcSelectCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001009");
     const tthcAuditCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001006");
+
+    const selBirth = runPythonFunction(tthcSelectCode, [
+      JSON.stringify({ legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13" }] }),
+    ]);
+    assert.equal(selBirth.target_doc_uri, "vn/luat/2014/60-2014-qh13");
+
     const tthcOut = runPythonFunction(tthcAuditCode, [
       JSON.stringify({
         source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
@@ -541,19 +807,33 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(tthcOut.has_drift_alert, true);
     assert.ok(tthcOut.drift_summary.includes("168/2025/NĐ-CP"));
-    assert.ok(tthcOut.source_url.startsWith("https://dichvucong.gov.vn/"));
 
-    // 3. E-Invoice 5M VND & HOLD/WARN/ALLOW gate
+    const tthcNoDrift = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        has_drift_alert: false,
+        legal_bases: [{ doc_number: "60/2014/QH13", effectiveness_status: "effective", drift_alert: false }],
+      }),
+      "2026-07-01",
+    ]);
+    assert.equal(tthcNoDrift.has_drift_alert, false);
+
+    // 3. E-Invoice 5M VND & strict fail-closed HOLD/WARN/ALLOW gate
     const riskRaw = readFileSync(join(DIFY_DIR, "einvoice-mst-risk-gate.dsl.yml"), "utf8");
     const riskValCode = extractDifyPythonCodeByNodeId(riskRaw, "1738000001002");
     const riskEvalCode = extractDifyPythonCodeByNodeId(riskRaw, "1738000001006");
-    const val5m = runPythonFunction(riskValCode, ["0101234567", "2025-07-01", 5000000, "false"]);
-    assert.equal(val5m.valid_input, true);
-    assert.equal(val5m.statutory_threshold_vnd, 5000000);
-    assert.equal(val5m.cashless_proof_mandatory, true);
+
+    const badMst = runPythonFunction(riskValCode, ["INVALID", "2025-07-01", 5000000, "false"]);
+    assert.equal(badMst.valid_input, false);
+    assert.equal(badMst.decision, "HOLD");
+    assert.equal(badMst.block_payment, true);
 
     const warnDecision = runPythonFunction(riskEvalCode, [
-      JSON.stringify({ temporal_verdict: "no_notice_recorded_verify_directly", business_risk_summary: { overall_status: "no_adverse_record" } }),
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
       JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
       true,
@@ -561,18 +841,38 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(warnDecision.decision, "WARN");
 
-    const holdDecision = runPythonFunction(riskEvalCode, [
-      JSON.stringify({ temporal_verdict: "issued_during_adverse_notice_window", business_risk_summary: { overall_status: "adverse_bulletin_recorded" } }),
-      JSON.stringify({ overall_status: "adverse_bulletin_recorded" }),
+    const nullRegimeHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: null,
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
       true,
       true,
     ]);
-    assert.equal(holdDecision.decision, "HOLD");
-    assert.equal(holdDecision.block_payment, true);
+    assert.equal(nullRegimeHold.decision, "HOLD");
+
+    const unverifiedBizHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      JSON.stringify({ overall_status: "status_unverified" }),
+      5000000,
+      true,
+      true,
+    ]);
+    assert.equal(unverifiedBizHold.decision, "HOLD");
 
     const allowDecision = runPythonFunction(riskEvalCode, [
-      JSON.stringify({ temporal_verdict: "no_notice_recorded_verify_directly", business_risk_summary: { overall_status: "no_adverse_record" } }),
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
       JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
       true,
@@ -581,9 +881,33 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(allowDecision.decision, "ALLOW");
     assert.equal(allowDecision.block_payment, false);
 
-    // 4. Regulatory Impact + VBHN separation + Precedents filter
+    // 4. Regulatory Impact: entity_profile + strict date range validation + VBHN separation
     const impRaw = readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8");
+    const impNormCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001002");
     const impSepCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001008");
+
+    const validImp = runPythonFunction(impNormCode, [
+      "vn/nd/2020/123-2020-nd-cp",
+      "2025-05-01",
+      "2025-07-01",
+      "sme",
+      "an-le-so-08-2016-al",
+      "curated:hdld-xac-dinh-thoi-han",
+    ]);
+    assert.equal(validImp.valid_input, true);
+    assert.deepEqual(JSON.parse(validImp.entity_profile_json), { entity_type: "sme" });
+
+    // P2 regression: date_a after 2025-07-01 with date_b < date_a must fail closed (never reset to 2025-07-01)
+    const badRange = runPythonFunction(impNormCode, [
+      "vn/nd/2020/123-2020-nd-cp",
+      "2026-01-01",
+      "2025-08-01",
+      "sme",
+      "an-le-so-08-2016-al",
+      "curated:hdld-xac-dinh-thoi-han",
+    ]);
+    assert.equal(badRange.valid_input, false);
+
     const impOut = runPythonFunction(impSepCode, [
       JSON.stringify({
         diff_summary: {

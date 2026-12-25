@@ -55,22 +55,28 @@ workflow:
       - id: tthc-e4
         source: "1737000001004"
         sourceHandle: source
-        target: "1737000001005"
+        target: "1737000001009"
         targetHandle: target
         type: custom
       - id: tthc-e5
+        source: "1737000001009"
+        sourceHandle: source
+        target: "1737000001005"
+        targetHandle: target
+        type: custom
+      - id: tthc-e6
         source: "1737000001005"
         sourceHandle: source
         target: "1737000001006"
         targetHandle: target
         type: custom
-      - id: tthc-e6
+      - id: tthc-e7
         source: "1737000001006"
         sourceHandle: source
         target: "1737000001007"
         targetHandle: target
         type: custom
-      - id: tthc-e7
+      - id: tthc-e8
         source: "1737000001007"
         sourceHandle: source
         target: "1737000001008"
@@ -123,7 +129,6 @@ workflow:
                     "code_or_slug": code,
                     "preset_name": CANONICAL_CODES.get(code, ""),
                     "as_of_date": eff_date,
-                    "legal_basis_doc_uri": "vn/nd/2021/01-2021-nd-cp",
                 }
           code_language: python3
           desc: Xác thực mã TTHC DVCQG (1.001193, 1.004602, 2.002043) và ngày as_of_date
@@ -131,8 +136,6 @@ workflow:
             as_of_date:
               type: string
             code_or_slug:
-              type: string
-            legal_basis_doc_uri:
               type: string
             preset_name:
               type: string
@@ -201,6 +204,39 @@ workflow:
           y: 220
         type: custom
       - data:
+          code: |
+            import json
+
+            def main(raw_proc_json: str) -> dict:
+                try:
+                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
+                except Exception:
+                    return {"target_doc_uri": ""}
+                bases = [lb for lb in (data.get("legal_bases") or []) if isinstance(lb, dict) and lb.get("doc_uri")]
+                for lb in bases:
+                    if "01/2021/NĐ-CP" in str(lb.get("doc_number") or ""):
+                        return {"target_doc_uri": str(lb["doc_uri"]).strip()}
+                if bases:
+                    return {"target_doc_uri": str(bases[0]["doc_uri"]).strip()}
+                return {"target_doc_uri": ""}
+          code_language: python3
+          desc: Lấy doc_uri căn cứ pháp lý thực sự thuộc về TTHC (không gán cứng 01/2021/NĐ-CP cho thủ tục khác)
+          outputs:
+            target_doc_uri:
+              type: string
+          title: Select Procedure Legal Basis URI
+          type: code
+          variables:
+            - value_selector:
+                - "1737000001004"
+                - text
+              variable: raw_proc_json
+        id: "1737000001009"
+        position:
+          x: 1120
+          y: 220
+        type: custom
+      - data:
           desc: Gọi POST https://api.dos.ai/v1/law/effectiveness (tương ứng MCP check_effectiveness)
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
@@ -215,11 +251,11 @@ workflow:
               value: "{{#1737000001002.as_of_date#}}"
             doc_uri_or_node_uri:
               type: mixed
-              value: "{{#1737000001002.legal_basis_doc_uri#}}"
+              value: "{{#1737000001009.target_doc_uri#}}"
           type: tool
         id: "1737000001005"
         position:
-          x: 1180
+          x: 1360
           y: 220
         type: custom
       - data:
@@ -274,7 +310,7 @@ workflow:
               variable: as_of_date
         id: "1737000001006"
         position:
-          x: 1460
+          x: 1620
           y: 220
         type: custom
       - data:
@@ -321,7 +357,7 @@ workflow:
           variables: []
         id: "1737000001007"
         position:
-          x: 1740
+          x: 1900
           y: 220
         type: custom
       - data:
@@ -331,6 +367,6 @@ workflow:
           variables: []
         id: "1737000001008"
         position:
-          x: 2020
+          x: 2180
           y: 220
         type: custom

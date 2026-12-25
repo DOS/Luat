@@ -46,7 +46,7 @@ workflow:
       - id: risk-e4
         source: "1738000001003"
         sourceHandle: "false"
-        target: "1738000001008"
+        target: "1738000001011"
         targetHandle: target
         type: custom
       - id: risk-e5
@@ -120,17 +120,29 @@ workflow:
         type: custom
       - data:
           code: |
+            import datetime
             import re
 
             MST_RE = re.compile(r"^(?:\d{10}(?:-\d{3})?|\d{12})$")
-            DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+            DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
+            DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
+
+            def is_valid_date(iso: str) -> bool:
+                try:
+                    datetime.date.fromisoformat(iso)
+                    return True
+                except Exception:
+                    return False
 
             def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, cashless_proof_provided: str) -> dict:
                 tc = (tax_code or "").strip()
                 dt = (invoice_date or "").strip()
-                amt = float(invoice_amount_vnd or 0)
-                valid = bool(MST_RE.fullmatch(tc)) and bool(DATE_RE.fullmatch(dt)) and amt >= 0
-                threshold = 5000000 if dt >= "2025-07-01" else 20000000
+                try:
+                    amt = float(invoice_amount_vnd if invoice_amount_vnd is not None else -1)
+                except Exception:
+                    amt = -1.0
+                valid = bool(MST_RE.fullmatch(tc)) and is_valid_date(dt) and amt >= 0
+                threshold = 5000000 if (is_valid_date(dt) and dt >= "2025-07-01") else 20000000
                 cashless_mandatory = amt >= threshold
                 cashless_ok = str(cashless_proof_provided).strip().lower() == "true"
                 return {
@@ -141,17 +153,26 @@ workflow:
                     "statutory_threshold_vnd": threshold,
                     "cashless_proof_mandatory": cashless_mandatory,
                     "cashless_proof_provided": cashless_ok,
-                    "decision": "ALLOW" if valid else "HOLD",
+                    "decision": "PENDING" if valid else "HOLD",
+                    "block_payment": not valid,
                     "reason": "" if valid else "invalid_mst_or_invoice_date",
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
                 }
           code_language: python3
           desc: Kiểm tra MST Việt Nam & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
           outputs:
+            block_payment:
+              type: boolean
             cashless_proof_mandatory:
               type: boolean
             cashless_proof_provided:
               type: boolean
             decision:
+              type: string
+            disclaimer_en:
+              type: string
+            disclaimer_vi:
               type: string
             invoice_amount_vnd:
               type: number
@@ -259,59 +280,85 @@ workflow:
           code: |
             import json
 
-            HOLD_VERDICTS = {
-                "issued_during_adverse_notice_window",
-                "seller_status_abnormal_date_unknown",
-                "seller_status_unverified",
-                "seller_not_found",
-                "verification_required_unapproved_rule",
+            ALLOWED_NON_HOLD_VERDICTS = {
+                "no_notice_recorded_verify_directly",
+                "issued_before_notice",
             }
+            NON_HOLD_STATUSES = {"no_adverse_record", "adverse_bulletin_recorded"}
             DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
             DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
             VBHN_WARNING = "VBHN (Văn bản hợp nhất) chỉ để tham khảo — luôn viện dẫn Luật Thuế GTGT 48/2024/QH15 và Nghị định 125/2020/NĐ-CP gốc."
 
-            def main(raw_invoice_json: str, raw_biz_json: str, statutory_threshold_vnd: float, cashless_proof_mandatory: bool, cashless_proof_provided: bool) -> dict:
-                try:
-                    inv = json.loads(raw_invoice_json) if isinstance(raw_invoice_json, str) else (raw_invoice_json or {})
-                except Exception:
-                    return {
-                        "decision": "HOLD",
-                        "block_payment": True,
-                        "reason": "upstream_malformed_json",
-                        "disclaimer_en": DISCLAIMER_EN,
-                        "disclaimer_vi": DISCLAIMER_VI,
-                        "vbhn_warning": VBHN_WARNING,
-                    }
-                try:
-                    biz = json.loads(raw_biz_json) if isinstance(raw_biz_json, str) else (raw_biz_json or {})
-                except Exception:
-                    biz = {}
-                verdict = str(inv.get("temporal_verdict") or "seller_status_unverified")
-                overall = str((inv.get("business_risk_summary") or {}).get("overall_status") or biz.get("overall_status") or "status_unverified")
-                gate4 = (inv.get("applicable_regime") or {}).get("gate4_approved")
-                if verdict in HOLD_VERDICTS or gate4 is False or overall in {"tax_status_abnormal", "not_found"}:
-                    decision = "HOLD"
-                    reason = f"fail_closed:{verdict}:{overall}"
-                elif verdict == "issued_before_notice" or overall == "adverse_bulletin_recorded" or (cashless_proof_mandatory and not cashless_proof_provided):
-                    decision = "WARN"
-                    reason = (
-                        f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_law_48_2024_qh15"
-                        if (cashless_proof_mandatory and not cashless_proof_provided)
-                        else f"review_required:{verdict}"
-                    )
-                else:
-                    decision = "ALLOW"
-                    reason = "clean_verified_vendor"
+            def fail_hold(reason: str) -> dict:
                 return {
-                    "decision": decision,
-                    "block_payment": decision == "HOLD",
+                    "decision": "HOLD",
+                    "block_payment": True,
                     "reason": reason,
                     "disclaimer_en": DISCLAIMER_EN,
                     "disclaimer_vi": DISCLAIMER_VI,
                     "vbhn_warning": VBHN_WARNING,
                 }
+
+            def main(raw_invoice_json: str, raw_biz_json: str, statutory_threshold_vnd: float, cashless_proof_mandatory: bool, cashless_proof_provided: bool) -> dict:
+                try:
+                    inv = json.loads(raw_invoice_json) if isinstance(raw_invoice_json, str) else raw_invoice_json
+                except Exception:
+                    return fail_hold("invoice_check_malformed_json")
+                try:
+                    biz = json.loads(raw_biz_json) if isinstance(raw_biz_json, str) else raw_biz_json
+                except Exception:
+                    return fail_hold("business_lookup_malformed_json")
+
+                if not isinstance(inv, dict) or inv.get("error"):
+                    return fail_hold("invoice_check_upstream_error")
+                if not isinstance(biz, dict) or biz.get("error"):
+                    return fail_hold("business_lookup_upstream_error")
+
+                verdict = str(inv.get("temporal_verdict") or "unknown_verdict")
+                inv_summary = inv.get("business_risk_summary") if isinstance(inv.get("business_risk_summary"), dict) else {}
+                inv_overall = str(inv_summary.get("overall_status") or "status_unverified")
+                biz_overall = str(biz.get("overall_status") or "status_unverified")
+                regime = inv.get("applicable_regime")
+                gate4_approved = isinstance(regime, dict) and regime.get("gate4_approved") is True
+
+                if (
+                    verdict not in ALLOWED_NON_HOLD_VERDICTS
+                    or not gate4_approved
+                    or inv_overall not in NON_HOLD_STATUSES
+                    or biz_overall not in NON_HOLD_STATUSES
+                ):
+                    return fail_hold(f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}")
+
+                if (
+                    verdict == "issued_before_notice"
+                    or inv_overall == "adverse_bulletin_recorded"
+                    or biz_overall == "adverse_bulletin_recorded"
+                    or (cashless_proof_mandatory and not cashless_proof_provided)
+                ):
+                    reason = (
+                        f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_law_48_2024_qh15"
+                        if (cashless_proof_mandatory and not cashless_proof_provided)
+                        else f"review_required:{verdict}:{inv_overall}:{biz_overall}"
+                    )
+                    return {
+                        "decision": "WARN",
+                        "block_payment": False,
+                        "reason": reason,
+                        "disclaimer_en": DISCLAIMER_EN,
+                        "disclaimer_vi": DISCLAIMER_VI,
+                        "vbhn_warning": VBHN_WARNING,
+                    }
+
+                return {
+                    "decision": "ALLOW",
+                    "block_payment": False,
+                    "reason": "clean_verified_vendor",
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                    "vbhn_warning": VBHN_WARNING,
+                }
           code_language: python3
-          desc: Quyết định cổng hạch toán HOLD / WARN / ALLOW
+          desc: Quyết định cổng hạch toán fail-closed HOLD / WARN / ALLOW
           outputs:
             block_payment:
               type: boolean
@@ -390,6 +437,10 @@ workflow:
               variable: decision
             - value_selector:
                 - "1738000001006"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001006"
                 - reason
               variable: reason
             - value_selector:
@@ -413,6 +464,10 @@ workflow:
                 - "1738000001006"
                 - decision
               variable: decision
+            - value_selector:
+                - "1738000001006"
+                - block_payment
+              variable: block_payment
             - value_selector:
                 - "1738000001006"
                 - reason
@@ -440,6 +495,10 @@ workflow:
               variable: decision
             - value_selector:
                 - "1738000001006"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001006"
                 - reason
               variable: reason
             - value_selector:
@@ -456,4 +515,33 @@ workflow:
         position:
           x: 2040
           y: 340
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001002"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001002"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001002"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001002"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001002"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — HOLD Invalid Input
+          type: end
+        id: "1738000001011"
+        position:
+          x: 900
+          y: 400
         type: custom

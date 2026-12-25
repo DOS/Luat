@@ -5,12 +5,13 @@ info:
   description: >-
     Complete OpenAPI 3.0.3 schema for Dify Custom Tool import targeting
     https://api.dos.ai/v1/law with 100% 22-tool MCP 2025-03-26 parity
-    (17 Free + 5 Paid operations across Vietnamese legal search, bitemporal
-    reconstruction, effectiveness, version diff, knowledge graph, Legal Watch,
-    Legal Wiki, citation verification, compliance obligations, regulatory impact,
-    Supreme Court Precedents, official legal templates, business & e-invoice
-    vendor risk, HS/FTA tariffs across 21 regimes, and DVCQG TTHC administrative
-    procedures). Not legal or tax advice. Không phải tư vấn pháp lý hoặc thuế.
+    (17 Free + 5 Paid operations with full typed request schemas across
+    Vietnamese legal search, bitemporal reconstruction, effectiveness, version
+    diff, knowledge graph, Legal Watch, Legal Wiki, citation verification,
+    compliance obligations, regulatory impact, Supreme Court Precedents,
+    official legal templates, business & e-invoice vendor risk, HS/FTA tariffs
+    across 21 regimes, and DVCQG TTHC administrative procedures).
+    Not legal or tax advice. Không phải tư vấn pháp lý hoặc thuế.
     VBHN (Văn bản hợp nhất) is reference-only — always verify primary operative
     Laws and Decrees.
 servers:
@@ -29,14 +30,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/SearchLawsRequest"
       responses:
         "200":
           description: Grounded EvidencePack
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /article:
     get:
@@ -60,7 +61,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /as-of:
     get:
@@ -92,7 +93,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /effectiveness:
     post:
@@ -103,14 +104,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CheckEffectivenessRequest"
       responses:
         "200":
           description: Effectiveness status, valid_range, and modifying edges
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /compare:
     post:
@@ -121,14 +122,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CompareVersionsRequest"
       responses:
         "200":
           description: Clause-level diff hunks
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /related:
     post:
@@ -139,14 +140,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/GetRelatedLawsRequest"
       responses:
         "200":
           description: Directed temporal graph edges
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /recent-changes:
     post:
@@ -157,14 +158,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/GetRecentChangesRequest"
       responses:
         "200":
           description: Recent legal change feed
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /wiki/topics:
     post:
@@ -175,14 +176,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/GetWikiTopicRequest"
       responses:
         "200":
           description: Derived Legal Wiki topic synthesis
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /citations/verify:
     post:
@@ -193,14 +194,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/VerifyCitationRequest"
       responses:
         "200":
           description: Citation verification verdict and EvidencePack
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /compliance/obligations:
     post:
@@ -211,14 +212,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CheckObligationsRequest"
       responses:
         "200":
           description: Applicable human-approved obligations
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /watch/subscriptions:
     post:
@@ -233,14 +234,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/SubscribeChangesRequest"
       responses:
         "201":
           description: Created subscription with one-time signing secret
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /compliance/impact:
     post:
@@ -255,14 +256,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/AssessRegulatoryImpactRequest"
       responses:
         "200":
           description: Structured regulatory impact delta
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /case-law:
     get:
@@ -304,7 +305,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /case-law/{slug}:
     get:
@@ -322,7 +323,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /templates:
     get:
@@ -376,7 +377,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /templates/{id}:
     get:
@@ -400,7 +401,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /risk/lookup:
     post:
@@ -411,14 +412,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CheckBusinessRiskRequest"
       responses:
         "200":
           description: Taxpayer registration status and adverse bulletins
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /risk/invoice-check:
     post:
@@ -429,14 +430,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CheckInvoiceVendorRiskRequest"
       responses:
         "200":
           description: Point-in-time invoice vendor risk verdict and dossier checklist
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /hs-codes:
     get:
@@ -480,7 +481,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /hs-codes/{code}:
     get:
@@ -509,7 +510,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /hs-codes/calculate:
     post:
@@ -520,14 +521,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JsonObject"
+              $ref: "#/components/schemas/CalculateHsTariffRequest"
       responses:
         "200":
           description: Deterministic customs tax and landed cost breakdown
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /procedures:
     get:
@@ -574,7 +575,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
   /procedures/{codeOrSlug}:
     get:
@@ -598,7 +599,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonObject"
+                $ref: "#/components/schemas/JsonResult"
 
 components:
   securitySchemes:
@@ -608,6 +609,303 @@ components:
       bearerFormat: dos_sk_<your_key>
       description: Unified DOS.AI API key stored in Dify Custom Tool Authentication or secret environment variable DOS_API_KEY
   schemas:
-    JsonObject:
+    JsonResult:
       type: object
-      description: Structured JSON payload matching docs/openapi-v1.yaml and mcp/tools.json
+      description: Structured JSON payload returned by https://api.dos.ai/v1/law
+
+    EntityProfile:
+      type: object
+      required:
+        - entity_type
+      properties:
+        entity_type:
+          type: string
+          enum:
+            - sme
+            - hkd
+            - llc
+            - jsc
+            - fdi
+            - individual
+            - other
+        industry_code:
+          type: string
+        annual_revenue_vnd:
+          type: number
+        employee_count:
+          type: integer
+        region_code:
+          type: string
+        tax_method:
+          type: string
+          enum:
+            - deduction
+            - direct
+            - presumptive
+
+    SearchLawsRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+        domains:
+          type: array
+          items:
+            type: string
+        as_of_date:
+          type: string
+          format: date
+        min_tier:
+          type: string
+          enum:
+            - bronze
+            - silver
+            - gold
+        doc_type:
+          type: string
+        status:
+          type: string
+          enum:
+            - effective
+            - amended
+            - expired
+            - not_yet_effective
+        issuer:
+          type: string
+        year:
+          type: integer
+        search_in:
+          type: string
+          enum:
+            - all
+            - number
+            - title
+            - content
+        scope:
+          type: string
+          enum:
+            - central
+            - provincial
+            - all
+        province:
+          type: string
+        limit:
+          type: integer
+
+    CheckEffectivenessRequest:
+      type: object
+      required:
+        - doc_uri_or_node_uri
+        - as_of_date
+      properties:
+        doc_uri_or_node_uri:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+
+    CompareVersionsRequest:
+      type: object
+      required:
+        - node_uri
+        - date_a
+        - date_b
+      properties:
+        node_uri:
+          type: string
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+
+    GetRelatedLawsRequest:
+      type: object
+      required:
+        - doc_uri
+      properties:
+        doc_uri:
+          type: string
+        relation_types:
+          type: array
+          items:
+            type: string
+        depth:
+          type: integer
+
+    GetRecentChangesRequest:
+      type: object
+      required:
+        - since_date
+      properties:
+        since_date:
+          type: string
+          format: date
+        domains:
+          type: array
+          items:
+            type: string
+        impact_level:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+            - critical
+
+    GetWikiTopicRequest:
+      type: object
+      required:
+        - slug_or_query
+      properties:
+        slug_or_query:
+          type: string
+        include_stale:
+          type: boolean
+
+    VerifyCitationRequest:
+      type: object
+      required:
+        - claim_text
+        - cited_doc_number
+      properties:
+        claim_text:
+          type: string
+        cited_doc_number:
+          type: string
+        cited_article:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+
+    CheckObligationsRequest:
+      type: object
+      required:
+        - entity_profile
+        - period_ym
+      properties:
+        entity_profile:
+          $ref: "#/components/schemas/EntityProfile"
+        period_ym:
+          type: string
+
+    SubscribeChangesRequest:
+      type: object
+      properties:
+        domains:
+          type: array
+          items:
+            type: string
+        doc_uris:
+          type: array
+          items:
+            type: string
+        entity_profile_id:
+          type: string
+        webhook_url:
+          type: string
+        subscription_scope:
+          type: string
+          enum:
+            - legal
+            - business_risk_mst
+            - both
+        delivery_mode:
+          type: string
+          enum:
+            - in_app_only
+            - webhook
+
+    AssessRegulatoryImpactRequest:
+      type: object
+      required:
+        - date_a
+        - date_b
+      properties:
+        node_uri:
+          type: string
+        doc_uri:
+          type: string
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+        entity_profile:
+          $ref: "#/components/schemas/EntityProfile"
+        entity_profile_id:
+          type: string
+        project_id:
+          type: string
+        domains:
+          type: array
+          items:
+            type: string
+
+    CheckBusinessRiskRequest:
+      type: object
+      required:
+        - tax_code
+      properties:
+        tax_code:
+          type: string
+        include_industries:
+          type: boolean
+        include_fuzzy_matches:
+          type: boolean
+        force_refresh:
+          type: boolean
+
+    CheckInvoiceVendorRiskRequest:
+      type: object
+      required:
+        - tax_code
+        - invoice_date
+      properties:
+        tax_code:
+          type: string
+        invoice_date:
+          type: string
+          format: date
+        invoice_amount_vnd:
+          type: number
+        same_day_total_vnd:
+          type: number
+        invoice_type:
+          type: string
+          enum:
+            - vat_einvoice
+            - sales_einvoice
+            - pos_cash_register
+
+    CalculateHsTariffRequest:
+      type: object
+      required:
+        - hs_code
+        - cif_value
+      properties:
+        hs_code:
+          type: string
+        cif_value:
+          type: number
+        currency:
+          type: string
+          enum:
+            - VND
+            - USD
+        exchange_rate_vnd:
+          type: number
+        regime:
+          type: string
+        as_of:
+          type: string
+          format: date
+        vat_rate_pct:
+          type: number
+        sct_rate_pct:
+          type: number

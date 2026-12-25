@@ -41,46 +41,58 @@ workflow:
       - id: imp-e2
         source: "1739000001002"
         sourceHandle: source
-        target: "1739000001003"
+        target: "1739000001011"
         targetHandle: target
         type: custom
       - id: imp-e3
+        source: "1739000001011"
+        sourceHandle: "true"
+        target: "1739000001003"
+        targetHandle: target
+        type: custom
+      - id: imp-e4
+        source: "1739000001011"
+        sourceHandle: "false"
+        target: "1739000001012"
+        targetHandle: target
+        type: custom
+      - id: imp-e5
         source: "1739000001003"
         sourceHandle: source
         target: "1739000001004"
         targetHandle: target
         type: custom
-      - id: imp-e4
+      - id: imp-e6
         source: "1739000001004"
         sourceHandle: source
         target: "1739000001005"
         targetHandle: target
         type: custom
-      - id: imp-e5
+      - id: imp-e7
         source: "1739000001005"
         sourceHandle: source
         target: "1739000001006"
         targetHandle: target
         type: custom
-      - id: imp-e6
+      - id: imp-e8
         source: "1739000001006"
         sourceHandle: source
         target: "1739000001007"
         targetHandle: target
         type: custom
-      - id: imp-e7
+      - id: imp-e9
         source: "1739000001007"
         sourceHandle: source
         target: "1739000001008"
         targetHandle: target
         type: custom
-      - id: imp-e8
+      - id: imp-e10
         source: "1739000001008"
         sourceHandle: source
         target: "1739000001009"
         targetHandle: target
         type: custom
-      - id: imp-e9
+      - id: imp-e11
         source: "1739000001009"
         sourceHandle: source
         target: "1739000001010"
@@ -88,7 +100,7 @@ workflow:
         type: custom
     nodes:
       - data:
-          desc: Nhập doc_uri, date_a, date_b, loại hình doanh nghiệp, slug Án lệ và ID biểu mẫu
+          desc: Nhập doc_uri, date_a, date_b, loại hình doanh nghiệp (entity_type), slug Án lệ và ID biểu mẫu
           title: Start
           type: start
           variables:
@@ -107,6 +119,19 @@ workflow:
               required: false
               type: text-input
               variable: date_b
+            - default: sme
+              label: Loại hình tổ chức (entity_type)
+              options:
+                - sme
+                - hkd
+                - llc
+                - jsc
+                - fdi
+                - individual
+                - other
+              required: false
+              type: select
+              variable: entity_type
             - default: an-le-so-08-2016-al
               label: Slug Án lệ TANDTC
               required: false
@@ -124,16 +149,46 @@ workflow:
         type: custom
       - data:
           code: |
+            import datetime
+            import json
             import re
 
-            def main(doc_uri: str, date_a: str, date_b: str, precedent_slug: str, template_id: str) -> dict:
+            ALLOWED_ENTITY_TYPES = {"sme", "hkd", "llc", "jsc", "fdi", "individual", "other"}
+
+            def is_valid_date(iso: str) -> bool:
+                try:
+                    datetime.date.fromisoformat(iso)
+                    return True
+                except Exception:
+                    return False
+
+            def main(doc_uri: str, date_a: str, date_b: str, entity_type: str, precedent_slug: str, template_id: str) -> dict:
                 uri = (doc_uri or "vn/nd/2020/123-2020-nd-cp").strip()
                 da = (date_a or "2025-05-01").strip()
                 db = (date_b or "2025-07-01").strip()
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", da):
-                    da = "2025-05-01"
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", db) or db < da:
-                    db = "2025-07-01"
+                if not is_valid_date(da) or not is_valid_date(db) or db < da:
+                    return {
+                        "valid_input": False,
+                        "error_message": "Khoảng ngày không hợp lệ: date_a và date_b phải đúng định dạng YYYY-MM-DD và date_a <= date_b.",
+                        "doc_uri": "",
+                        "date_a": "",
+                        "date_b": "",
+                        "entity_profile_json": "",
+                        "precedent_slug": "",
+                        "template_id": "",
+                    }
+                et = (entity_type or "sme").strip().lower()
+                if et not in ALLOWED_ENTITY_TYPES:
+                    return {
+                        "valid_input": False,
+                        "error_message": "Loại hình tổ chức entity_type không hợp lệ (chấp nhận: sme, hkd, llc, jsc, fdi, individual, other).",
+                        "doc_uri": "",
+                        "date_a": da,
+                        "date_b": db,
+                        "entity_profile_json": "",
+                        "precedent_slug": "",
+                        "template_id": "",
+                    }
                 slug = (precedent_slug or "an-le-so-08-2016-al").strip()
                 if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
                     slug = "an-le-so-08-2016-al"
@@ -141,14 +196,17 @@ workflow:
                 if not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", tid):
                     tid = "curated:hdld-xac-dinh-thoi-han"
                 return {
+                    "valid_input": True,
+                    "error_message": "",
                     "doc_uri": uri,
                     "date_a": da,
                     "date_b": db,
+                    "entity_profile_json": json.dumps({"entity_type": et}),
                     "precedent_slug": slug,
                     "template_id": tid,
                 }
           code_language: python3
-          desc: Chuẩn hóa tham số allowlist (không bao giờ truyền mã tenant phía client)
+          desc: Chuẩn hóa tham số allowlist, xác thực date_a <= date_b và tạo entity_profile (không bao giờ truyền mã tenant phía client)
           outputs:
             date_a:
               type: string
@@ -156,10 +214,16 @@ workflow:
               type: string
             doc_uri:
               type: string
+            entity_profile_json:
+              type: string
+            error_message:
+              type: string
             precedent_slug:
               type: string
             template_id:
               type: string
+            valid_input:
+              type: boolean
           title: Normalize Allowlisted Research Inputs
           type: code
           variables:
@@ -177,6 +241,10 @@ workflow:
               variable: date_b
             - value_selector:
                 - "1739000001001"
+                - entity_type
+              variable: entity_type
+            - value_selector:
+                - "1739000001001"
                 - precedent_slug
               variable: precedent_slug
             - value_selector:
@@ -186,6 +254,25 @@ workflow:
         id: "1739000001002"
         position:
           x: 340
+          y: 220
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-impact-valid
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1739000001002"
+                    - valid_input
+              logical_operator: and
+          title: Valid Date Range & Entity Profile?
+          type: if-else
+        id: "1739000001011"
+        position:
+          x: 560
           y: 220
         type: custom
       - data:
@@ -207,11 +294,14 @@ workflow:
             doc_uri:
               type: mixed
               value: "{{#1739000001002.doc_uri#}}"
+            entity_profile:
+              type: mixed
+              value: "{{#1739000001002.entity_profile_json#}}"
           type: tool
         id: "1739000001003"
         position:
-          x: 620
-          y: 220
+          x: 800
+          y: 160
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/case-law (MCP search_precedents)
@@ -235,8 +325,8 @@ workflow:
           type: tool
         id: "1739000001004"
         position:
-          x: 900
-          y: 220
+          x: 1060
+          y: 160
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/case-law/{slug} (MCP get_precedent)
@@ -254,8 +344,8 @@ workflow:
           type: tool
         id: "1739000001005"
         position:
-          x: 1180
-          y: 220
+          x: 1320
+          y: 160
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/templates (MCP search_templates)
@@ -279,8 +369,8 @@ workflow:
           type: tool
         id: "1739000001006"
         position:
-          x: 1460
-          y: 220
+          x: 1580
+          y: 160
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/templates/{id} (MCP get_template)
@@ -301,8 +391,8 @@ workflow:
           type: tool
         id: "1739000001007"
         position:
-          x: 1740
-          y: 220
+          x: 1840
+          y: 160
         type: custom
       - data:
           code: |
@@ -366,8 +456,8 @@ workflow:
               variable: raw_precedents_json
         id: "1739000001008"
         position:
-          x: 2020
-          y: 220
+          x: 2100
+          y: 160
         type: custom
       - data:
           context:
@@ -410,8 +500,8 @@ workflow:
           variables: []
         id: "1739000001009"
         position:
-          x: 2300
-          y: 220
+          x: 2360
+          y: 160
         type: custom
       - data:
           answer: "{{#1739000001009.text#}}"
@@ -420,6 +510,20 @@ workflow:
           variables: []
         id: "1739000001010"
         position:
-          x: 2580
-          y: 220
+          x: 2620
+          y: 160
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ {{#1739000001002.error_message#}}
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid Date Range or Entity Type
+          type: answer
+          variables: []
+        id: "1739000001012"
+        position:
+          x: 800
+          y: 380
         type: custom
