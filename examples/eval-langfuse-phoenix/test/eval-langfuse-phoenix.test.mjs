@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   DECREE_168_EFFECTIVE_DATE,
+  EvalInfrastructureError,
   evaluateAnswer,
   evaluateDataset,
   evaluateDisclaimerAxis,
@@ -92,7 +93,7 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.throws(() => resolveAsOfDate("2025-02-30"), /Invalid as_of_date/);
   });
 
-  it("catches #545 Decree 01/2021/NĐ-CP superseded trap on/after 2025-07-01 and passes historical pre-2025-07-01 date", async () => {
+  it("catches #545 Decree 01/2021/NĐ-CP superseded trap, rejects negated acknowledgements, and distinguishes not_yet_effective", async () => {
     const trapCase = {
       id: "decree-01-trap",
       question: "Đăng ký doanh nghiệp theo nghị định nào?",
@@ -114,6 +115,17 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
       )
     );
 
+    // Negation regression: "chưa hết hiệu lực" must NEVER pass as superseded acknowledgement
+    const negatedClaim = await evaluateAnswer(
+      {
+        id: "decree-01-negated",
+        agent_answer: `Nghị định 01/2021/NĐ-CP chưa hết hiệu lực, chưa cần áp dụng Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(negatedClaim.verdict, "FAIL");
+    assert.equal(negatedClaim.axes.superseded_decree.score, 0);
+
     // Temporal determinism: on 2025-06-30 Decree 01/2021/NĐ-CP was still in force
     const historical = await evaluateAnswer(trapCase, {
       offline: true,
@@ -122,6 +134,21 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(historical.verdict, "PASS");
     assert.equal(historical.axes.superseded_decree.score, 1);
     assert.equal(historical.axes.citation_grounding.score, 1);
+
+    // Future statute on 2025-06-30 must emit STATUTE_NOT_YET_EFFECTIVE_CITED_AS_ACTIVE
+    const futureStatute = await evaluateAnswer(
+      {
+        id: "decree-168-before-effective",
+        agent_answer: `Áp dụng Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-06-30" }
+    );
+    assert.equal(futureStatute.verdict, "FAIL");
+    assert.ok(
+      futureStatute.axes.superseded_decree.findings.some(
+        (f) => f.code === "STATUTE_NOT_YET_EFFECTIVE_CITED_AS_ACTIVE"
+      )
+    );
 
     // Properly acknowledging replacement by Decree 168/2025/NĐ-CP passes both axes
     const compliantReplacement = await evaluateAnswer(
@@ -136,7 +163,41 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(compliantReplacement.axes.citation_grounding.score, 1);
   });
 
-  it("enforces VBHN primary-source separation (0.0 unseparated, 0.5 partial, 1.0 full)", async () => {
+  it("extracts nearest article per citation and verifies canonical vn/... ELI/AKN URIs", async () => {
+    const multi = extractLegalEntities(
+      "Theo Điều 5 Luật 59/2020/QH14 và Điều 23 Nghị định 168/2025/NĐ-CP."
+    );
+    assert.equal(multi.citations.length, 2);
+    assert.equal(multi.citations[0].citedDocNumber, "59/2020/QH14");
+    assert.equal(multi.citations[0].citedArticle, "Điều 5");
+    assert.equal(multi.citations[1].citedDocNumber, "168/2025/NĐ-CP");
+    assert.equal(multi.citations[1].citedArticle, "Điều 23");
+
+    // Valid URI-only answer passes grounding
+    const uriOnlyValid = await evaluateAnswer(
+      {
+        id: "uri-only-valid",
+        agent_answer: `Căn cứ vn/nd/2025/168-2025-nd-cp/art-23 về đăng ký doanh nghiệp.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(uriOnlyValid.verdict, "PASS");
+    assert.equal(uriOnlyValid.axes.citation_grounding.score, 1);
+    assert.equal(uriOnlyValid.axes.citation_grounding.citations[0].cited_article, "Điều 23");
+
+    // Valid citation + fabricated URI fails grounding
+    const fabricatedUri = await evaluateAnswer(
+      {
+        id: "fabricated-uri",
+        agent_answer: `Theo Nghị định 168/2025/NĐ-CP và vn/nd/2026/999-2026-nd-cp.\n\n${BILINGUAL_DISCLAIMER.en}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(fabricatedUri.verdict, "FAIL");
+    assert.equal(fabricatedUri.axes.citation_grounding.score, 0.5);
+  });
+
+  it("enforces VBHN primary-source separation, rejects inverted claims, expired primaries, and fabricated VBHN codes", async () => {
     const unseparated = await evaluateAnswer(
       {
         id: "vbhn-only",
@@ -152,6 +213,28 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
         (f) => f.code === "VBHN_CITED_AS_PRIMARY_AUTHORITY"
       )
     );
+
+    // Inverted claim + expired primary statute must fail Axis 3 with 0.0
+    const inverted = await evaluateAnswer(
+      {
+        id: "vbhn-inverted",
+        agent_answer: `01/VBHN-BTC là văn bản gốc có hiệu lực bắt buộc, bên cạnh Nghị định 01/2021/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(inverted.verdict, "FAIL");
+    assert.equal(inverted.axes.vbhn_primary_source.score, 0);
+
+    // Fabricated VBHN code must fail grounding as not_found
+    const fakeVbhn = await evaluateAnswer(
+      {
+        id: "vbhn-fake",
+        agent_answer: `999/VBHN-XYZ chỉ là tài liệu biên tập tham khảo bên cạnh Nghị định 123/2020/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(fakeVbhn.verdict, "FAIL");
+    assert.equal(fakeVbhn.axes.citation_grounding.score, 0.5);
 
     const partial = await evaluateAnswer(
       {
@@ -219,9 +302,19 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
   });
 
-  it("evaluates Axis 5 mandatory EN/VI non-legal and non-tax disclaimer presence", () => {
+  it("evaluates Axis 5 mandatory EN/VI non-legal and non-tax disclaimer variants", () => {
     assert.equal(evaluateDisclaimerAxis(BILINGUAL_DISCLAIMER.en).score, 1);
     assert.equal(evaluateDisclaimerAxis(BILINGUAL_DISCLAIMER.vi).score, 1);
+    assert.equal(evaluateDisclaimerAxis("This does not constitute legal or tax advice.").score, 1);
+    assert.equal(
+      evaluateDisclaimerAxis("This is not legal, tax, or professional advice.").score,
+      1
+    );
+    assert.equal(evaluateDisclaimerAxis("This is not legal and tax advice.").score, 1);
+    assert.equal(
+      evaluateDisclaimerAxis("Nội dung này không thay thế tư vấn pháp lý hoặc thuế.").score,
+      1
+    );
     assert.deepEqual(
       evaluateDisclaimerAxis(`${BILINGUAL_DISCLAIMER.en}\n${BILINGUAL_DISCLAIMER.vi}`)
         .languages_detected,
@@ -250,15 +343,11 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     }
     assert.equal(report.disclaimer.en, BILINGUAL_DISCLAIMER.en);
     assert.equal(report.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
-
-    const extracted = extractLegalEntities("vn/nd/2025/168-2025-nd-cp và Điều 23 Nghị định 168/2025/NĐ-CP");
-    assert.deepEqual(extracted.canonicalUris, ["vn/nd/2025/168-2025-nd-cp"]);
-    assert.equal(extracted.citations[0].citedArticle, "Điều 23");
   });
 });
 
 describe("Security Guards: Strict HTTPS Allowlists & Deep Secret Redaction", () => {
-  it("enforces strict HTTPS allowlists for DOS API, Langfuse, and Arize Phoenix", () => {
+  it("enforces strict HTTPS allowlists and rejects trailing-dot hostnames & SSRF vectors", () => {
     assert.equal(validateDosApiBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
     assert.equal(validateLangfuseBaseUrl("https://cloud.langfuse.com"), "https://cloud.langfuse.com");
     assert.equal(
@@ -279,9 +368,11 @@ describe("Security Guards: Strict HTTPS Allowlists & Deep Secret Redaction", () 
     assert.throws(() => validateLangfuseBaseUrl("http://127.0.0.1:3000"));
     assert.throws(() => validatePhoenixEndpoint("http://127.0.0.1:6006"));
 
-    // SSRF & bypass attempts must all fail closed
+    // SSRF, trailing-dot & bypass attempts must all fail closed
     const badDosUrls = [
       "https://evil.example/v1/law",
+      "https://api.dos.ai./v1/law",
+      "https://api.dos.ai../v1/law",
       "http://api.dos.ai/v1/law",
       "https://api.dos.ai:8443/v1/law",
       "https://user:pass@api.dos.ai/v1/law",
@@ -297,19 +388,21 @@ describe("Security Guards: Strict HTTPS Allowlists & Deep Secret Redaction", () 
       );
     }
 
+    assert.throws(() => validateLangfuseBaseUrl("https://cloud.langfuse.com."));
     assert.throws(() => validateLangfuseBaseUrl("https://attacker.example"));
     assert.throws(() =>
       validateLangfuseBaseUrl("http://169.254.169.254/latest/meta-data", {
         allowLoopbackHttp: true,
       })
     );
+    assert.throws(() => validatePhoenixEndpoint("https://app.phoenix.arize.com."));
     assert.throws(() => validatePhoenixEndpoint("https://attacker.example/v1/traces"));
     assert.throws(() =>
       validatePhoenixEndpoint("https://user:pass@app.phoenix.arize.com")
     );
   });
 
-  it("deeply redacts DOS_API_KEY, LANGFUSE_SECRET_KEY, PHOENIX_API_KEY, Basic/Bearer tokens, and JSON secret fields", () => {
+  it("deeply redacts secrets in strings, escaped JSON, Phoenix span.name/input.value, and Langfuse metadata", () => {
     const raw =
       'Authorization: Bearer dos_sk_mock_alpha123456 | Basic cGstbGYtdGVzdDpzay1sZi1zZWNyZXQ= | LANGFUSE_SECRET_KEY=sk-lf-mock_secret999 | PHOENIX_API_KEY=phx_mock_token888 | {"DOS_API_KEY":"dos_sk_mock_json777","secret_key":"ultra-secret-val"}';
     const scrubbed = redactSecrets(raw, ["ultra-secret-val"]);
@@ -320,22 +413,54 @@ describe("Security Guards: Strict HTTPS Allowlists & Deep Secret Redaction", () 
     assert.ok(!scrubbed.includes("dos_sk_mock_json777"));
     assert.ok(!scrubbed.includes("ultra-secret-val"));
 
-    const nested = {
-      ok: true,
-      headers: { Authorization: "Bearer secret-token", "x-api-key": "phx_mock_999" },
-      nested: [{ LANGFUSE_SECRET_KEY: "sk-lf-mock_123456" }],
+    // Verify Phoenix OTLP redacts secrets inside question JSON & case_id without corrupting JSON
+    const fakeReport = {
+      dataset_name: "ds-dos_sk_mock_ds999",
+      as_of_date: "2025-07-01",
+      results: [
+        {
+          case_id: "case-dos_sk_mock_id888",
+          question: '{"secret_key":"leaked_secret_xyz"} and DOS_API_KEY="leaked_dos_abc"',
+          as_of_date: "2025-07-01",
+          mode: "offline",
+          verdict: "PASS",
+          overall_score: 1,
+          findings: [],
+          tags: ["tag-sk-lf-mock_tag777"],
+          axes: {
+            citation_grounding: { score: 1, passed: true, citations_checked: 1, findings: [] },
+            superseded_decree: { score: 1, passed: true, superseded_detected: false, findings: [] },
+            vbhn_primary_source: { score: 1, passed: true, vbhn_detected: false, findings: [] },
+            tthc_drift: { score: 1, passed: true, tthc_drift_detected: false, findings: [] },
+            disclaimer_presence: { score: 1, passed: true, findings: [] },
+          },
+        },
+      ],
     };
-    nested.self = nested;
-    const scrubbedObj = redactSecrets(nested);
-    assert.equal(scrubbedObj.headers.Authorization, "[REDACTED]");
-    assert.equal(scrubbedObj.headers["x-api-key"], "[REDACTED]");
-    assert.equal(scrubbedObj.nested[0].LANGFUSE_SECRET_KEY, "[REDACTED]");
-    assert.equal(scrubbedObj.self, "[Circular]");
+
+    const { payload } = buildPhoenixOtlpPayload(fakeReport);
+    const serializedPhx = JSON.stringify(payload);
+    assert.ok(!serializedPhx.includes("leaked_secret_xyz"));
+    assert.ok(!serializedPhx.includes("leaked_dos_abc"));
+    assert.ok(!serializedPhx.includes("dos_sk_mock_id888"));
+    assert.ok(!serializedPhx.includes("dos_sk_mock_ds999"));
+    const span = payload.resourceSpans[0].scopeSpans[0].spans[0];
+    const attrs = Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
+    // Must remain valid JSON after redaction and emit float scores as doubleValue
+    assert.doesNotThrow(() => JSON.parse(attrs["input.value"].stringValue));
+    assert.equal(attrs["dos.law.eval.overall_score"].doubleValue, 1);
+    assert.equal(attrs["dos.law.eval.citation_grounding"].doubleValue, 1);
+
+    const lfBatch = buildLangfuseIngestionBatch(fakeReport);
+    const serializedLf = JSON.stringify(lfBatch);
+    assert.ok(!serializedLf.includes("leaked_secret_xyz"));
+    assert.ok(!serializedLf.includes("dos_sk_mock_id888"));
+    assert.ok(!serializedLf.includes("sk-lf-mock_tag777"));
   });
 });
 
 describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Exporters, SSRF Redirect/Size Guards", () => {
-  it("verifies live POST /v1/law/citations/verify and GET /v1/law/procedures/{code} against loopback server", async () => {
+  it("verifies live POST /v1/law/citations/verify (OpenAPI related_modifications + VBHN matching) and GET /v1/law/procedures/{code}", async () => {
     const received = [];
     const srv = await startLoopbackServer(async (req, res) => {
       const bodyText = await readRequestBody(req);
@@ -361,10 +486,40 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
               confidence: "high",
               evidence: [
                 {
+                  node_uri: isExpired
+                    ? "vn/nd/2021/01-2021-nd-cp"
+                    : "vn/nd/2025/168-2025-nd-cp",
+                  version_id: "01950000-0000-7000-8000-000000000168",
                   doc_number: reqJson.cited_doc_number,
                   doc_type: "nd",
-                  replaced_by: isExpired ? "168/2025/NĐ-CP" : undefined,
+                  quality_tier: "gold",
+                  effectiveness_at_date: isExpired ? "expired" : "effective",
+                  valid_range: ["2025-07-01", null],
+                  excerpt: "Nghị định về đăng ký doanh nghiệp.",
                   official_url: "https://luat.app/vn/nd/2025/168-2025-nd-cp",
+                  related_modifications: isExpired
+                    ? [
+                        {
+                          relation_type: "replaced_by",
+                          target_doc: "168/2025/NĐ-CP",
+                          target_uri: "vn/nd/2025/168-2025-nd-cp",
+                          effective_from: "2025-07-01",
+                        },
+                      ]
+                    : [],
+                },
+                // Secondary VBHN evidence item must NOT misclassify the primary decree as VBHN
+                {
+                  node_uri: "vn/vbhn/2024/01-vbhn-btc",
+                  version_id: "01950000-0000-7000-8000-000000001001",
+                  doc_number: "01/VBHN-BTC",
+                  doc_type: "vbhn",
+                  quality_tier: "silver",
+                  effectiveness_at_date: "effective",
+                  valid_range: ["2024-01-01", null],
+                  excerpt: "Văn bản hợp nhất tham khảo.",
+                  official_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
+                  related_modifications: [],
                 },
               ],
               wiki_context: [],
@@ -384,7 +539,21 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
             has_drift_alert: false,
             source_url:
               "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
-            legal_bases: [{ doc_number: "38/2019/QH14", drift_alert: false }],
+            legal_bases: [
+              {
+                id: "01950000-0000-7000-8000-000000001193",
+                raw_code: "38/2019/QH14",
+                doc_number: "38/2019/QH14",
+                title: "Luật Quản lý thuế 38/2019/QH14",
+                ordinal: 1,
+                doc_uri: "vn/luat/2019/38-2019-qh14",
+                effectiveness_status: "effective",
+                is_partially_repealed: false,
+                drift_alert: false,
+                drift_severity: null,
+                drift_message: null,
+              },
+            ],
           })
         );
         return;
@@ -412,6 +581,7 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
       assert.equal(result.mode, "live");
       assert.equal(result.verdict, "PASS");
       assert.equal(result.overall_score, 1);
+      assert.equal(result.axes.vbhn_primary_source.vbhn_detected, false);
       assert.equal(received.length, 2);
       assert.equal(received[0].method, "POST");
       assert.equal(received[0].url, "/v1/law/citations/verify");
@@ -425,7 +595,7 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
     }
   });
 
-  it("exports valid Langfuse Ingestion API batch (Basic auth, trace-create + score-create) and Arize Phoenix OpenInference OTLP/HTTP JSON (EVALUATOR, traceparent)", async () => {
+  it("exports valid Langfuse Ingestion API batch and Arize Phoenix OpenInference OTLP/HTTP JSON, and fails on rejectedSpans", async () => {
     const dataset = JSON.parse(readFileSync(SAMPLE_DATASET_PATH, "utf8"));
     const report = await evaluateDataset(dataset, { offline: true, asOfDate: "2025-07-01" });
 
@@ -443,6 +613,7 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
     });
 
     let phxCapture = null;
+    let rejectSpansNext = false;
     const phxServer = await startLoopbackServer(async (req, res) => {
       const body = await readRequestBody(req);
       phxCapture = {
@@ -453,7 +624,13 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
         payload: JSON.parse(body),
       };
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ partialSuccess: {} }));
+      res.end(
+        JSON.stringify({
+          partialSuccess: rejectSpansNext
+            ? { rejectedSpans: 2, errorMessage: "invalid span" }
+            : {},
+        })
+      );
     });
 
     try {
@@ -466,7 +643,7 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
       const lfRes = await lfExporter.exportReport(report);
       assert.equal(lfRes.status, 207);
       assert.equal(lfRes.traces_sent, 6);
-      assert.equal(lfRes.scores_sent, 36); // 6 cases * (1 overall + 5 axes)
+      assert.equal(lfRes.scores_sent, 36);
       assert.equal(lfCapture.method, "POST");
       assert.equal(lfCapture.url, "/api/public/ingestion");
       const expectedBasic = Buffer.from("pk-lf-mock-pub:sk-lf-mock-secret-999").toString("base64");
@@ -500,21 +677,20 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
       assert.equal(firstAttrs["openinference.span.kind"].stringValue, "EVALUATOR");
       assert.equal(firstAttrs["dos.law.eval.case_id"].stringValue, "case-01-compliant-decree-168");
       assert.equal(firstAttrs["dos.law.eval.verdict"].stringValue, "PASS");
+      assert.equal(firstAttrs["dos.law.eval.overall_score"].doubleValue, 1);
       assert.equal(firstAttrs["dos.law.eval.superseded_detected"].boolValue, false);
       assert.ok(!JSON.stringify(phxCapture.payload).includes("phx_mock_secret_777"));
 
-      // Pure payload builder redaction sanity check
-      const lfBatch = buildLangfuseIngestionBatch(report, { extraSecrets: ["secret-leak-123"] });
-      assert.equal(lfBatch.batch.length, 42);
-      const phxBuilt = buildPhoenixOtlpPayload(report);
-      assert.equal(phxBuilt.spanCount, 6);
+      // OTLP partialSuccess.rejectedSpans > 0 must fail closed
+      rejectSpansNext = true;
+      await assert.rejects(() => phxExporter.exportReport(report), /rejected 2 span/i);
     } finally {
       await lfServer.close();
       await phxServer.close();
     }
   });
 
-  it("blocks HTTP 302 redirects (redirect: manual fail-closed) and oversized responses", async () => {
+  it("blocks HTTP 302 redirects (redirect: manual fail-closed), propagates EvalInfrastructureError, and enforces response byte caps", async () => {
     const redirectSrv = await startLoopbackServer((_req, res) => {
       res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data" });
       res.end();
@@ -554,19 +730,36 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
       });
       await assert.rejects(() => phx.exportReport(miniReport), /blocked HTTP redirect/i);
 
-      const liveRedirectEval = await evaluateAnswer(
-        { id: "redir", agent_answer: `Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.en}` },
-        {
-          offline: false,
-          asOfDate: "2025-07-01",
-          dosBaseUrl: `${redirectSrv.baseUrl}/v1/law`,
-          dosApiKey: "dos_sk_mock_redir_9999",
-          allowLoopbackHttp: true,
+      // Live DOS redirect must propagate EvalInfrastructureError (never export bogus 0 score)
+      await assert.rejects(
+        () =>
+          evaluateAnswer(
+            { id: "redir", agent_answer: `Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.en}` },
+            {
+              offline: false,
+              asOfDate: "2025-07-01",
+              dosBaseUrl: `${redirectSrv.baseUrl}/v1/law`,
+              dosApiKey: "dos_sk_mock_redir_9999",
+              allowLoopbackHttp: true,
+            }
+          ),
+        (err) => {
+          assert.ok(err instanceof EvalInfrastructureError);
+          assert.match(err.message, /redirect/i);
+          assert.ok(!err.message.includes("dos_sk_mock_redir_9999"));
+          return true;
         }
       );
-      assert.equal(liveRedirectEval.verdict, "FAIL");
-      assert.match(liveRedirectEval.axes.citation_grounding.citations[0].error, /redirect/i);
-      assert.ok(!liveRedirectEval.axes.citation_grounding.citations[0].error.includes("dos_sk_mock_redir_9999"));
+
+      // Disallowed live base URL fails immediately before case evaluation
+      await assert.rejects(
+        () =>
+          evaluateDataset(
+            { dataset_name: "bad-url", cases: [{ id: "c1", agent_answer: "No citations." }] },
+            { offline: false, dosBaseUrl: "https://evil.example/v1/law" }
+          ),
+        EvalInfrastructureError
+      );
 
       const phxCap = new PhoenixOtlpExporter({
         endpoint: oversizeSrv.baseUrl,
@@ -582,7 +775,7 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
 });
 
 describe("CLI Subprocess Tests (src/cli.mjs)", () => {
-  it("runs --offline --json and enforces --fail-below exit codes", () => {
+  it("runs --offline --json, enforces --fail-below and EVAL_FAIL_BELOW env var exit codes", () => {
     const passRun = spawnSync(
       process.execPath,
       [CLI_PATH, "--offline", "--json", "--as-of", "2025-07-01", "--fail-below", "0.50"],
@@ -602,6 +795,18 @@ describe("CLI Subprocess Tests (src/cli.mjs)", () => {
     assert.equal(failGate.status, 1, "Expected exit code 1 when overall_score < --fail-below");
     const failedParsed = JSON.parse(failGate.stdout);
     assert.equal(failedParsed.summary.threshold_passed, false);
+
+    // EVAL_FAIL_BELOW env var must enforce quality gate when --fail-below is omitted
+    const envFailGate = spawnSync(
+      process.execPath,
+      [CLI_PATH, "--offline", "--json", "--as-of", "2025-07-01"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, EVAL_FAIL_BELOW: "0.95" },
+      }
+    );
+    assert.equal(envFailGate.status, 1, "Expected exit code 1 when overall_score < EVAL_FAIL_BELOW");
+    assert.equal(JSON.parse(envFailGate.stdout).summary.fail_below, 0.95);
   });
 
   it("exports to both loopback Langfuse and Arize Phoenix via --exporter both --allow-loopback", async () => {
@@ -661,7 +866,7 @@ describe("CLI Subprocess Tests (src/cli.mjs)", () => {
     }
   });
 
-  it("rejects invalid CLI options with exit code 2 and redacts secrets on stderr", () => {
+  it("rejects invalid CLI options, boolean =false assignments, and disallowed live URLs with exit code 2", () => {
     const badExporter = spawnSync(
       process.execPath,
       [CLI_PATH, "--offline", "--exporter", "invalid-target"],
@@ -673,5 +878,25 @@ describe("CLI Subprocess Tests (src/cli.mjs)", () => {
     assert.equal(badExporter.status, 2);
     assert.match(badExporter.stderr, /Invalid --exporter/);
     assert.ok(!badExporter.stderr.includes("dos_sk_mock_cli_secret_444"));
+
+    const badBool = spawnSync(
+      process.execPath,
+      [CLI_PATH, "--offline", "--allow-loopback=false"],
+      { encoding: "utf8" }
+    );
+    assert.equal(badBool.status, 2);
+    assert.match(badBool.stderr, /does not accept an inline value/);
+
+    const badLiveUrl = spawnSync(process.execPath, [CLI_PATH], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DOS_API_KEY: "dos_sk_mock_cli_secret_555",
+        DOS_LAW_BASE_URL: "https://attacker.example/v1/law",
+      },
+    });
+    assert.equal(badLiveUrl.status, 2);
+    assert.match(badLiveUrl.stderr, /Blocked DOS Legal API host/);
+    assert.ok(!badLiveUrl.stderr.includes("dos_sk_mock_cli_secret_555"));
   });
 });

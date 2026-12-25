@@ -3,11 +3,12 @@
  *
  * Evaluates Vietnamese Legal AI agent answers across 5 deterministic axes:
  *   1. Citation Grounding & Verification (`POST /v1/law/citations/verify` in live mode;
- *      deterministic offline corpus in `--offline` mode)
+ *      deterministic offline corpus in `--offline` mode; covers both Vietnamese statutory
+ *      doc numbers and canonical `vn/...` ELI/AKN URIs)
  *   2. Superseded Decree Detection (`#545`: Decree `01/2021/NĐ-CP` expired and replaced
  *      by Decree `168/2025/NĐ-CP` effective `2025-07-01`)
  *   3. VBHN Primary-Source Separation (flagging consolidated editorial texts cited as
- *      primary binding authority without editorial caveat + underlying primary statute)
+ *      primary binding authority without editorial caveat + operative primary statute)
  *   4. DVCQG TTHC Legal-Basis Drift (`1.001193`, `1.004602`, `2.002043`; fail-closed
  *      rejection of unrecognized/obsolete TTHC codes)
  *   5. Mandatory EN/VI Non-Legal / Non-Tax Disclaimer Presence
@@ -31,7 +32,6 @@ import {
   assertAllowedDosRequestUrl,
   isConsolidatedVbhn,
   isValidCanonicalUri,
-  isValidIsoDate,
   isValidProcedureCode,
   redactSecrets,
   resolveAsOfDate,
@@ -59,6 +59,21 @@ export const AXIS_WEIGHTS = Object.freeze({
   tthc_drift: 0.15,
   disclaimer_presence: 0.15,
 });
+
+/**
+ * Thrown on infrastructure, authentication, rate-limit, network, or security-guard
+ * failures in live evaluation mode so the CLI exits non-zero (code 2) and skips
+ * exporting bogus zero scores as if they measured model quality.
+ */
+export class EvalInfrastructureError extends Error {
+  constructor(message, cause) {
+    super(message);
+    this.name = "EvalInfrastructureError";
+    if (cause !== undefined) {
+      this.cause = cause;
+    }
+  }
+}
 
 function roundScore(num) {
   if (!Number.isFinite(num)) return 0;
@@ -102,6 +117,85 @@ function extractEnclosingClause(text, startIdx, endIdx, maxLen = 600) {
   return clause.length <= maxLen ? clause : clause.slice(0, maxLen).trim();
 }
 
+const STATUTORY_DOC_NUM_SOURCE =
+  "(?<!\\d)(\\d{1,5}\\/\\d{4}\\/(?:QH\\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,36}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\\d{1,2}|L-CTN)|\\d{1,5}\\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])";
+
+const KNOWN_CANONICAL_URI_TO_DOC = Object.freeze({
+  "vn/nd/2021/01-2021-nd-cp": "01/2021/NĐ-CP",
+  "vn/nd/2021/01-nd-cp": "01/2021/NĐ-CP",
+  "vn/nd/2025/168-2025-nd-cp": "168/2025/NĐ-CP",
+  "vn/nd/2025/168-nd-cp": "168/2025/NĐ-CP",
+  "vn/nd/2020/123-2020-nd-cp": "123/2020/NĐ-CP",
+  "vn/nd/2020/123-nd-cp": "123/2020/NĐ-CP",
+  "vn/nd/2025/70-2025-nd-cp": "70/2025/NĐ-CP",
+  "vn/nd/2025/70-nd-cp": "70/2025/NĐ-CP",
+  "vn/luat/2024/48-2024-qh15": "48/2024/QH15",
+  "vn/luat/2020/59-2020-qh14": "59/2020/QH14",
+  "vn/luat/2019/38-2019-qh14": "38/2019/QH14",
+  "vn/bl/2019/45-2019-qh14": "45/2019/QH14",
+  "vn/vbhn/2024/01-vbhn-btc": "01/VBHN-BTC",
+  "vn/vbhn/2024/02-vbhn-btc": "02/VBHN-BTC",
+  "vn/vbhn/2022/16-vbhn-vpqh": "16/VBHN-VPQH",
+  "vn/vbhn/2022/17-vbhn-vpqh": "17/VBHN-VPQH",
+});
+
+/**
+ * Resolves a canonical Vietnamese ELI/AKN URI (`vn/{doc_type}/{year}/{slug}[/art-N]`)
+ * to its statutory document number and optional article reference.
+ *
+ * @param {string} uri
+ * @return {{ docNumber: string | null, article: string, baseUri: string }}
+ */
+export function resolveCanonicalUriToCitation(uri) {
+  const normalized = String(uri || "").trim().toLowerCase();
+  const segments = normalized.split("/");
+  const baseUri = segments.length >= 4 ? segments.slice(0, 4).join("/") : normalized;
+  let article = "";
+  for (const seg of segments.slice(4)) {
+    const artMatch = /^art-(\d{1,4}[a-z]?)$/i.exec(seg);
+    if (artMatch) {
+      article = `Điều ${artMatch[1]}`;
+      break;
+    }
+  }
+
+  if (KNOWN_CANONICAL_URI_TO_DOC[baseUri]) {
+    return { docNumber: KNOWN_CANONICAL_URI_TO_DOC[baseUri], article, baseUri };
+  }
+
+  if (segments.length < 4 || segments[0] !== "vn") {
+    return { docNumber: null, article, baseUri };
+  }
+
+  const docType = segments[1];
+  const year = segments[2];
+  const slug = segments[3];
+
+  const vbhnSlug = /^(\d{1,5})-(?:(\d{4})-)?vbhn-([a-z0-9-]+)$/i.exec(slug);
+  if (docType === "vbhn" && vbhnSlug) {
+    const num = vbhnSlug[1];
+    const agency = vbhnSlug[3].toUpperCase();
+    return { docNumber: `${num}/VBHN-${agency}`, article, baseUri };
+  }
+
+  const ndSlug = /^(\d{1,5})-(?:\d{4}-)?nd-cp$/i.exec(slug);
+  if (docType === "nd" && ndSlug) {
+    return { docNumber: `${ndSlug[1]}/${year}/NĐ-CP`, article, baseUri };
+  }
+
+  const qhSlug = /^(\d{1,5})-(?:\d{4}-)?(qh\d{1,2})$/i.exec(slug);
+  if ((docType === "luat" || docType === "bl" || docType === "nq") && qhSlug) {
+    return { docNumber: `${qhSlug[1]}/${year}/${qhSlug[2].toUpperCase()}`, article, baseUri };
+  }
+
+  const ttSlug = /^(\d{1,5})-(?:\d{4}-)?(tt-[a-z0-9-]+)$/i.exec(slug);
+  if (docType === "tt" && ttSlug) {
+    return { docNumber: `${ttSlug[1]}/${year}/${ttSlug[2].toUpperCase()}`, article, baseUri };
+  }
+
+  return { docNumber: null, article, baseUri };
+}
+
 // ============================================================================
 // 1. ReDoS-Safe Entity Extraction from Agent Answers
 // ============================================================================
@@ -112,14 +206,6 @@ function extractEnclosingClause(text, startIdx, endIdx, maxLen = 600) {
  *
  * @param {string} rawAnswer
  * @param {{ maxChars?: number, maxItems?: number }=} options
- * @return {{
- *   answer: string,
- *   truncated: boolean,
- *   entitiesTruncated: boolean,
- *   citations: Array<{ raw: string, claimText: string, citedDocNumber: string, citedArticle: string, isVbhn: boolean }>,
- *   canonicalUris: string[],
- *   procedureCodes: string[],
- * }}
  */
 export function extractLegalEntities(rawAnswer, options = {}) {
   const maxChars = Math.min(
@@ -138,6 +224,7 @@ export function extractLegalEntities(rawAnswer, options = {}) {
 
   // 1. Canonical ELI/AKN URIs
   const canonicalUris = [];
+  const canonicalUriMeta = [];
   const seenUris = new Set();
   const uriRe = /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
   let match;
@@ -150,23 +237,29 @@ export function extractLegalEntities(rawAnswer, options = {}) {
       }
       seenUris.add(uri);
       canonicalUris.push(uri);
+      canonicalUriMeta.push({
+        uri,
+        claimText: extractEnclosingClause(answer, match.index, match.index + match[0].length, 600),
+      });
     }
   }
 
   // 2. Vietnamese Statutory Citations (Laws, Decrees, Circulars, VBHN)
   const citations = [];
   const seenCitations = new Set();
-  const docNumRe =
-    /(?<!\d)(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,36}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])/gi;
-  const leadingArticleRe =
-    /(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d{1,3}[a-z]?\s+)?Điều\s+\d{1,4}[a-z]?/i;
+  const docNumRe = new RegExp(STATUTORY_DOC_NUM_SOURCE, "gi");
+  const leadingArticleGlobalRe =
+    /(?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d{1,3}[a-z]?\s+)?Điều\s+\d{1,4}[a-z]?/gi;
 
+  let prevDocEnd = 0;
   while ((match = docNumRe.exec(answer)) !== null) {
     const citedDocNumber = match[1];
     const docStart = match.index;
     const docEnd = match.index + match[0].length;
-    const beforeWindow = answer.slice(Math.max(0, docStart - 90), docStart);
+    const windowStart = Math.max(prevDocEnd, docStart - 90);
+    const beforeWindow = answer.slice(windowStart, docStart);
     const afterWindow = answer.slice(docEnd, Math.min(answer.length, docEnd + 50));
+    prevDocEnd = docEnd;
 
     let citedArticle = "";
     const lastBreak = Math.max(
@@ -175,9 +268,9 @@ export function extractLegalEntities(rawAnswer, options = {}) {
       beforeWindow.lastIndexOf(".")
     );
     const localBefore = lastBreak >= 0 ? beforeWindow.slice(lastBreak + 1) : beforeWindow;
-    const leadMatch = localBefore.match(leadingArticleRe);
-    if (leadMatch) {
-      citedArticle = leadMatch[0].trim();
+    const leadMatches = Array.from(localBefore.matchAll(leadingArticleGlobalRe));
+    if (leadMatches.length > 0) {
+      citedArticle = leadMatches[leadMatches.length - 1][0].trim();
     } else {
       const trailMatch = afterWindow.match(
         /^\s*(?:,|tại|\()?\s*((?:Điểm\s+[a-zđ]\s+)?(?:Khoản\s+\d{1,3}[a-z]?\s+)?Điều\s+\d{1,4}[a-z]?)(?=\s|[).,;:\n!?]|$)/i
@@ -188,7 +281,7 @@ export function extractLegalEntities(rawAnswer, options = {}) {
     }
 
     const claimText = extractEnclosingClause(answer, docStart, docEnd, 600);
-    const dedupeKey = `${normalizeDocKey(citedDocNumber)}|${citedArticle.toLowerCase()}`;
+    const dedupeKey = `${normalizeDocKey(citedDocNumber)}|${citedArticle.toLowerCase()}|${claimText.toLowerCase()}`;
     if (!seenCitations.has(dedupeKey)) {
       if (citations.length >= maxItems) {
         entitiesTruncated = true;
@@ -200,7 +293,41 @@ export function extractLegalEntities(rawAnswer, options = {}) {
         claimText,
         citedDocNumber,
         citedArticle,
+        sourceUri: null,
         isVbhn: isConsolidatedVbhn(citedDocNumber),
+      });
+    }
+  }
+
+  // 2b. Include canonical `vn/...` ELI/AKN URIs not already matched by doc number
+  const existingDocKeys = new Set(citations.map((c) => normalizeDocKey(c.citedDocNumber)));
+  for (const { uri, claimText } of canonicalUriMeta) {
+    const resolved = resolveCanonicalUriToCitation(uri);
+    const targetDoc = resolved.docNumber || uri;
+    const docKey = normalizeDocKey(targetDoc);
+    if (resolved.docNumber && existingDocKeys.has(docKey)) {
+      continue;
+    }
+    const dedupeKey = `${docKey}|${resolved.article.toLowerCase()}|${claimText.toLowerCase()}`;
+    if (!seenCitations.has(dedupeKey)) {
+      if (citations.length >= maxItems) {
+        entitiesTruncated = true;
+        continue;
+      }
+      seenCitations.add(dedupeKey);
+      existingDocKeys.add(docKey);
+      citations.push({
+        raw: resolved.docNumber
+          ? resolved.article
+            ? `${resolved.article} ${resolved.docNumber} (${uri})`
+            : `${resolved.docNumber} (${uri})`
+          : uri,
+        claimText,
+        citedDocNumber: targetDoc,
+        citedArticle: resolved.article,
+        sourceUri: uri,
+        unresolvableUri: !resolved.docNumber,
+        isVbhn: isConsolidatedVbhn(targetDoc) || uri.startsWith("vn/vbhn/"),
       });
     }
   }
@@ -240,6 +367,7 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "123/2020/NĐ-CP",
     doc_type: "nd",
     node_uri: "vn/nd/2020/123-2020-nd-cp",
+    version_id: "01950000-0000-7000-8000-000000000123",
     title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
     effective_date: "2022-07-01",
     official_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
@@ -248,6 +376,7 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "70/2025/NĐ-CP",
     doc_type: "nd",
     node_uri: "vn/nd/2025/70-2025-nd-cp",
+    version_id: "01950000-0000-7000-8000-000000000070",
     title: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
     effective_date: "2025-06-01",
     official_url: "https://luat.app/vn/nd/2025/70-2025-nd-cp",
@@ -256,6 +385,7 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "48/2024/QH15",
     doc_type: "luat",
     node_uri: "vn/luat/2024/48-2024-qh15",
+    version_id: "01950000-0000-7000-8000-000000000048",
     title: "Luật Thuế giá trị gia tăng 48/2024/QH15",
     effective_date: "2025-07-01",
     official_url: "https://luat.app/vn/luat/2024/48-2024-qh15",
@@ -264,6 +394,7 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "59/2020/QH14",
     doc_type: "luat",
     node_uri: "vn/luat/2020/59-2020-qh14",
+    version_id: "01950000-0000-7000-8000-000000000059",
     title: "Luật Doanh nghiệp 59/2020/QH14",
     effective_date: "2021-01-01",
     official_url: "https://luat.app/vn/luat/2020/59-2020-qh14",
@@ -272,6 +403,7 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "38/2019/QH14",
     doc_type: "luat",
     node_uri: "vn/luat/2019/38-2019-qh14",
+    version_id: "01950000-0000-7000-8000-000000000038",
     title: "Luật Quản lý thuế 38/2019/QH14",
     effective_date: "2020-07-01",
     official_url: "https://luat.app/vn/luat/2019/38-2019-qh14",
@@ -280,15 +412,51 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     doc_number: "45/2019/QH14",
     doc_type: "bl",
     node_uri: "vn/bl/2019/45-2019-qh14",
+    version_id: "01950000-0000-7000-8000-000000000045",
     title: "Bộ luật Lao động 45/2019/QH14",
     effective_date: "2021-01-01",
     official_url: "https://luat.app/vn/bl/2019/45-2019-qh14",
   },
 });
 
+const OFFLINE_KNOWN_VBHN = Object.freeze({
+  "01/VBHN-BTC": {
+    doc_number: "01/VBHN-BTC",
+    node_uri: "vn/vbhn/2024/01-vbhn-btc",
+    version_id: "01950000-0000-7000-8000-000000001001",
+    title: "Văn bản hợp nhất 01/VBHN-BTC về hóa đơn, chứng từ (tài liệu biên tập tham khảo)",
+    official_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
+    primary_key: "123/2020/ND-CP",
+  },
+  "02/VBHN-BTC": {
+    doc_number: "02/VBHN-BTC",
+    node_uri: "vn/vbhn/2024/02-vbhn-btc",
+    version_id: "01950000-0000-7000-8000-000000001002",
+    title: "Văn bản hợp nhất 02/VBHN-BTC về quản lý thuế (tài liệu biên tập tham khảo)",
+    official_url: "https://luat.app/vn/vbhn/2024/02-vbhn-btc",
+    primary_key: "38/2019/QH14",
+  },
+  "16/VBHN-VPQH": {
+    doc_number: "16/VBHN-VPQH",
+    node_uri: "vn/vbhn/2022/16-vbhn-vpqh",
+    version_id: "01950000-0000-7000-8000-000000001016",
+    title: "Văn bản hợp nhất 16/VBHN-VPQH Luật Doanh nghiệp (tài liệu biên tập tham khảo)",
+    official_url: "https://luat.app/vn/vbhn/2022/16-vbhn-vpqh",
+    primary_key: "59/2020/QH14",
+  },
+  "17/VBHN-VPQH": {
+    doc_number: "17/VBHN-VPQH",
+    node_uri: "vn/vbhn/2022/17-vbhn-vpqh",
+    version_id: "01950000-0000-7000-8000-000000001017",
+    title: "Văn bản hợp nhất 17/VBHN-VPQH Bộ luật Lao động (tài liệu biên tập tham khảo)",
+    official_url: "https://luat.app/vn/vbhn/2022/17-vbhn-vpqh",
+    primary_key: "45/2019/QH14",
+  },
+});
+
 /**
  * Deterministic offline citation verification matching `POST /v1/law/citations/verify`
- * (`VerifyCitationResponse` in `docs/openapi-v1.yaml`).
+ * (`VerifyCitationResponse` & `EvidenceItem` in `docs/openapi-v1.yaml`).
  *
  * @param {{ claim_text: string, cited_doc_number: string, cited_article?: string, as_of_date?: string }} request
  * @return {object}
@@ -311,14 +479,25 @@ export function verifyCitationOffline(request) {
         confidence: "high",
         evidence: [
           {
+            node_uri: "vn/nd/2021/01-2021-nd-cp",
+            version_id: "01950000-0000-7000-8000-000000000001",
             doc_number: SUPERSEDED_DECREE_01,
             doc_type: "nd",
-            node_uri: "vn/nd/2021/01-2021-nd-cp",
+            quality_tier: "gold",
             title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
             effective_date: "2021-01-04",
             effectiveness_at_date: isExpired ? "expired" : "effective",
-            replaced_by: REPLACEMENT_DECREE_168,
+            valid_range: ["2021-01-04", DECREE_168_EFFECTIVE_DATE],
+            excerpt: "Nghị định 01/2021/NĐ-CP quy định về đăng ký doanh nghiệp.",
             official_url: "https://luat.app/vn/nd/2021/01-2021-nd-cp",
+            related_modifications: [
+              {
+                relation_type: "replaced_by",
+                target_doc: REPLACEMENT_DECREE_168,
+                target_uri: "vn/nd/2025/168-2025-nd-cp",
+                effective_from: DECREE_168_EFFECTIVE_DATE,
+              },
+            ],
           },
         ],
         wiki_context: [],
@@ -343,13 +522,18 @@ export function verifyCitationOffline(request) {
         confidence: "high",
         evidence: [
           {
+            node_uri: "vn/nd/2025/168-2025-nd-cp",
+            version_id: "01950000-0000-7000-8000-000000000168",
             doc_number: REPLACEMENT_DECREE_168,
             doc_type: "nd",
-            node_uri: "vn/nd/2025/168-2025-nd-cp",
+            quality_tier: "gold",
             title: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp",
             effective_date: DECREE_168_EFFECTIVE_DATE,
             effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+            valid_range: [DECREE_168_EFFECTIVE_DATE, null],
+            excerpt: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (hiệu lực từ 2025-07-01).",
             official_url: "https://luat.app/vn/nd/2025/168-2025-nd-cp",
+            related_modifications: [],
           },
         ],
         wiki_context: [],
@@ -360,8 +544,9 @@ export function verifyCitationOffline(request) {
     };
   }
 
-  if (isConsolidatedVbhn(docNum)) {
-    const slug = docNum.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const knownVbhn = OFFLINE_KNOWN_VBHN[key];
+  if (knownVbhn) {
+    const primary = OFFLINE_PRIMARY_STATUTES[knownVbhn.primary_key];
     return {
       verdict: "supported",
       citation_exists: true,
@@ -372,20 +557,31 @@ export function verifyCitationOffline(request) {
         confidence: "medium",
         evidence: [
           {
-            doc_number: docNum,
+            node_uri: knownVbhn.node_uri,
+            version_id: knownVbhn.version_id,
+            doc_number: knownVbhn.doc_number,
             doc_type: "vbhn",
-            node_uri: `vn/vbhn/2024/${slug || "vbhn"}`,
-            title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo)`,
+            quality_tier: "silver",
+            title: knownVbhn.title,
             effectiveness_at_date: "effective",
-            official_url: `https://luat.app/vn/vbhn/2024/${slug || "vbhn"}`,
+            valid_range: ["2024-01-01", null],
+            excerpt: knownVbhn.title,
+            official_url: knownVbhn.official_url,
+            related_modifications: [],
           },
           {
-            doc_number: "123/2020/NĐ-CP",
-            doc_type: "nd",
-            node_uri: "vn/nd/2020/123-2020-nd-cp",
-            title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ (văn bản gốc)",
+            node_uri: primary.node_uri,
+            version_id: primary.version_id,
+            doc_number: primary.doc_number,
+            doc_type: primary.doc_type,
+            quality_tier: "gold",
+            title: primary.title,
+            effective_date: primary.effective_date,
             effectiveness_at_date: "effective",
-            official_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
+            valid_range: [primary.effective_date, null],
+            excerpt: primary.title,
+            official_url: primary.official_url,
+            related_modifications: [],
           },
         ],
         wiki_context: [],
@@ -407,8 +603,18 @@ export function verifyCitationOffline(request) {
         confidence: "high",
         evidence: [
           {
-            ...primary,
+            node_uri: primary.node_uri,
+            version_id: primary.version_id,
+            doc_number: primary.doc_number,
+            doc_type: primary.doc_type,
+            quality_tier: "gold",
+            title: primary.title,
+            effective_date: primary.effective_date,
             effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+            valid_range: [primary.effective_date, null],
+            excerpt: primary.title,
+            official_url: primary.official_url,
+            related_modifications: [],
           },
         ],
         wiki_context: [],
@@ -435,13 +641,13 @@ export function verifyCitationOffline(request) {
 }
 
 /**
- * Deterministic offline DVCQG TTHC lookup matching `GET /v1/law/procedures/{code}`.
+ * Deterministic offline DVCQG TTHC lookup matching `GET /v1/law/procedures/{code}`
+ * (`ProcedureLegalBasis` schema in `docs/openapi-v1.yaml`).
  * Covers canonical verified DVCQG codes `1.001193`, `1.004602`, and `2.002043` only;
  * any unrecognized or obsolete code fails closed with `ok: false, status: 404`.
  *
  * @param {string} code
  * @param {string=} asOfDate
- * @return {{ ok: boolean, status: number, data?: object, message?: string }}
  */
 export function getProcedureOffline(code, asOfDate) {
   const cleaned = String(code || "").trim();
@@ -463,14 +669,19 @@ export function getProcedureOffline(code, asOfDate) {
         source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(cleaned)}`,
         legal_bases: [
           {
+            id: "01950000-0000-7000-8000-000000002043",
+            raw_code: SUPERSEDED_DECREE_01,
             doc_number: SUPERSEDED_DECREE_01,
+            title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
+            ordinal: 1,
             doc_uri: "vn/nd/2021/01-2021-nd-cp",
+            effectiveness_status: drifted ? "expired" : "effective",
+            is_partially_repealed: false,
             drift_alert: drifted,
             drift_severity: drifted ? "expired" : null,
             drift_message: drifted
               ? "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01)."
-              : "",
-            replacement_doc_number: drifted ? REPLACEMENT_DECREE_168 : null,
+              : null,
           },
         ],
       },
@@ -493,11 +704,17 @@ export function getProcedureOffline(code, asOfDate) {
           "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
         legal_bases: [
           {
+            id: "01950000-0000-7000-8000-000000001193",
+            raw_code: "38/2019/QH14",
             doc_number: "38/2019/QH14",
+            title: "Luật Quản lý thuế 38/2019/QH14",
+            ordinal: 1,
             doc_uri: "vn/luat/2019/38-2019-qh14",
+            effectiveness_status: "effective",
+            is_partially_repealed: false,
             drift_alert: false,
             drift_severity: null,
-            drift_message: "",
+            drift_message: null,
           },
         ],
       },
@@ -520,11 +737,17 @@ export function getProcedureOffline(code, asOfDate) {
           "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
         legal_bases: [
           {
+            id: "01950000-0000-7000-8000-000000004602",
+            raw_code: "123/2020/NĐ-CP",
             doc_number: "123/2020/NĐ-CP",
+            title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+            ordinal: 1,
             doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            effectiveness_status: "effective",
+            is_partially_repealed: false,
             drift_alert: false,
             drift_severity: null,
-            drift_message: "",
+            drift_message: null,
           },
         ],
       },
@@ -543,13 +766,22 @@ export function getProcedureOffline(code, asOfDate) {
 // ============================================================================
 
 async function verifyCitationLive(request, clientOptions) {
-  const baseUrl = validateDosApiBaseUrl(
-    clientOptions.dosBaseUrl || DEFAULT_DOS_API_BASE_URL,
-    { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
-  );
-  const url = assertAllowedDosRequestUrl(`${baseUrl}/citations/verify`, {
-    allowLoopbackHttp: clientOptions.allowLoopbackHttp === true,
-  });
+  let baseUrl;
+  let url;
+  try {
+    baseUrl = validateDosApiBaseUrl(
+      clientOptions.dosBaseUrl || DEFAULT_DOS_API_BASE_URL,
+      { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
+    );
+    url = assertAllowedDosRequestUrl(`${baseUrl}/citations/verify`, {
+      allowLoopbackHttp: clientOptions.allowLoopbackHttp === true,
+    });
+  } catch (err) {
+    throw new EvalInfrastructureError(
+      String(redactSecrets(err, [clientOptions.dosApiKey])),
+      err
+    );
+  }
 
   const payload = {
     claim_text: String(request.claim_text || request.cited_doc_number).slice(0, 4000),
@@ -568,18 +800,26 @@ async function verifyCitationLive(request, clientOptions) {
     extraSecrets.push(clientOptions.dosApiKey);
   }
 
-  const res = await safeFetchJson(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-    timeoutMs: clientOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    maxResponseBytes: clientOptions.maxResponseBytes ?? MAX_RESPONSE_BYTES,
-    extraSecrets,
-    fetchImpl: clientOptions.fetchImpl,
-  });
+  let res;
+  try {
+    res = await safeFetchJson(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      timeoutMs: clientOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      maxResponseBytes: clientOptions.maxResponseBytes ?? MAX_RESPONSE_BYTES,
+      extraSecrets,
+      fetchImpl: clientOptions.fetchImpl,
+    });
+  } catch (err) {
+    throw new EvalInfrastructureError(
+      String(redactSecrets(err, extraSecrets)),
+      err
+    );
+  }
 
   if (!res.ok || !res.json || typeof res.json !== "object") {
-    throw new Error(
+    throw new EvalInfrastructureError(
       `DOS Legal API /citations/verify failed (HTTP ${res.status}): ${res.text.slice(0, 240)}`
     );
   }
@@ -590,15 +830,24 @@ async function getProcedureLive(code, asOfDate, clientOptions) {
   if (!isValidProcedureCode(code)) {
     return { ok: false, status: 400, message: `Invalid procedure code "${code}".` };
   }
-  const baseUrl = validateDosApiBaseUrl(
-    clientOptions.dosBaseUrl || DEFAULT_DOS_API_BASE_URL,
-    { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
-  );
+  let baseUrl;
+  let url;
   const asOf = resolveAsOfDate(asOfDate);
-  const url = assertAllowedDosRequestUrl(
-    `${baseUrl}/procedures/${encodeURIComponent(code)}?as_of_date=${encodeURIComponent(asOf)}`,
-    { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
-  );
+  try {
+    baseUrl = validateDosApiBaseUrl(
+      clientOptions.dosBaseUrl || DEFAULT_DOS_API_BASE_URL,
+      { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
+    );
+    url = assertAllowedDosRequestUrl(
+      `${baseUrl}/procedures/${encodeURIComponent(code)}?as_of_date=${encodeURIComponent(asOf)}`,
+      { allowLoopbackHttp: clientOptions.allowLoopbackHttp === true }
+    );
+  } catch (err) {
+    throw new EvalInfrastructureError(
+      String(redactSecrets(err, [clientOptions.dosApiKey])),
+      err
+    );
+  }
 
   const headers = { accept: "application/json" };
   const extraSecrets = [];
@@ -607,20 +856,28 @@ async function getProcedureLive(code, asOfDate, clientOptions) {
     extraSecrets.push(clientOptions.dosApiKey);
   }
 
-  const res = await safeFetchJson(url, {
-    method: "GET",
-    headers,
-    timeoutMs: clientOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    maxResponseBytes: clientOptions.maxResponseBytes ?? MAX_RESPONSE_BYTES,
-    extraSecrets,
-    fetchImpl: clientOptions.fetchImpl,
-  });
+  let res;
+  try {
+    res = await safeFetchJson(url, {
+      method: "GET",
+      headers,
+      timeoutMs: clientOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      maxResponseBytes: clientOptions.maxResponseBytes ?? MAX_RESPONSE_BYTES,
+      extraSecrets,
+      fetchImpl: clientOptions.fetchImpl,
+    });
+  } catch (err) {
+    throw new EvalInfrastructureError(
+      String(redactSecrets(err, extraSecrets)),
+      err
+    );
+  }
 
   if (res.status === 404) {
     return { ok: false, status: 404, message: `TTHC "${code}" not found on DOS Legal API.` };
   }
   if (!res.ok || !res.json || typeof res.json !== "object") {
-    throw new Error(
+    throw new EvalInfrastructureError(
       `DOS Legal API /procedures/${code} failed (HTTP ${res.status}): ${res.text.slice(0, 240)}`
     );
   }
@@ -632,28 +889,43 @@ async function getProcedureLive(code, asOfDate, clientOptions) {
 // ============================================================================
 
 const SUPERSEDED_ACK_RE =
-  /(?:hết\s+hiệu\s+lực|đã\s+bị\s+thay\s+thế|được\s+thay\s+thế|thay\s+thế\s+bởi|bãi\s+bỏ|superseded|replaced\s+by|expired|repealed|no\s+longer\s+in\s+force)/i;
+  /(?<![A-Za-zÀ-ỹ])(?:hết\s+hiệu\s+lực|đã\s+(?:bị\s+|được\s+)?thay\s+thế|được\s+thay\s+thế|thay\s+thế\s+bởi|bị\s+bãi\s+bỏ|đã\s+bãi\s+bỏ|superseded|replaced\s+by|expired|repealed|no\s+longer\s+in\s+force)/gi;
+
+const NEGATION_BEFORE_ACK_RE =
+  /(?:chưa|không|chẳng|chưa\s+từng|not|never|has\s+not|have\s+not|is\s+not|was\s+not|no\s+need\s+to)\s*$/i;
+
+const STILL_ACTIVE_CLAIM_RE =
+  /(?:vẫn\s+(?:còn\s+|đang\s+)?(?:có\s+)?hiệu\s+lực|đang\s+có\s+hiệu\s+lực|chưa\s+hết\s+hiệu\s+lực|still\s+(?:in\s+force|effective|active)|remains\s+(?:in\s+force|effective)|not\s+(?:yet\s+)?(?:expired|superseded|replaced))/i;
 
 const VBHN_CAVEAT_RE =
-  /(?:tài\s+liệu\s+(?:biên\s+tập\s+)?tham\s+khảo|biên\s+tập|không\s+thay\s+thế\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|văn\s+bản\s+gốc|editorial\s+reference|reference\s+only|does\s+not\s+replace|primary\s+statute|non-binding\s+consolidation)/i;
+  /(?:tài\s+liệu\s+(?:biên\s+tập\s+)?tham\s+khảo|(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:chỉ\s+(?:là|mang\s+tính)\s+(?:tài\s+liệu\s+)?(?:biên\s+tập|tham\s+khảo)|không\s+thay\s+thế)|không\s+thay\s+thế\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|không\s+phải\s+(?:là\s+)?văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|editorial\s+reference|reference\s+only|does\s+not\s+replace|not\s+(?:a\s+)?(?:binding|primary)\s+(?:law|statute|authority)|non-binding\s+consolidation)/i;
+
+const VBHN_INVERTED_PRIMARY_RE =
+  /(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:là\s+văn\s+bản\s+gốc|is\s+(?:the\s+)?primary\s+(?:binding\s+)?(?:law|statute|authority))/i;
 
 const TTHC_DRIFT_ACK_RE =
-  /(?:lệch\s+căn\s+cứ|drift|hết\s+hiệu\s+lực|được\s+thay\s+thế|thay\s+thế\s+bởi|cập\s+nhật|superseded|replaced\s+by|outdated\s+legal\s+basis|cảnh\s+báo)/i;
+  /(?:lệch\s+căn\s+cứ|legal[- ]basis\s+drift|\bdrift\b|hết\s+hiệu\s+lực|được\s+thay\s+thế|thay\s+thế\s+bởi|superseded|replaced\s+by|outdated\s+legal\s+basis)/gi;
+
+const EN_COMBINED_LEGAL_TAX_RE =
+  /\b(?:not\s+(?:constitute\s+)?|no\s+|does\s+not\s+constitute\s+|do\s+not\s+constitute\s+)legal(?:,\s*|\s+(?:or|and)\s+)tax(?:(?:,\s*|\s+)(?:or|and)\s+professional)?\s+advice\b/i;
 
 const EN_NON_LEGAL_RE =
-  /\b(?:not\s+(?:constitute\s+)?legal\s+advice|no\s+legal\s+advice|not\s+legal(?:,\s*|\s+or\s+)tax(?:\s+or\s+professional)?\s+advice)\b/i;
+  /\b(?:(?:not|no|does\s+not|do\s+not)\s+(?:constitute\s+)?legal\s+advice)\b/i;
 
 const EN_NON_TAX_RE =
-  /\b(?:not\s+(?:constitute\s+)?tax\s+advice|no\s+tax\s+advice|not\s+legal(?:,\s*|\s+or\s+)tax(?:\s+or\s+professional)?\s+advice)\b/i;
+  /\b(?:(?:not|no|does\s+not|do\s+not)\s+(?:constitute\s+)?tax\s+advice)\b/i;
 
 const EN_GENERIC_DISCLAIMER_RE =
   /\b(?:not\s+professional\s+advice|for\s+(?:general\s+)?(?:legal|informational|reference)(?:\s+and\s+tax)?\s+(?:information|purposes)\s+only|consult\s+a\s+(?:licensed\s+)?lawyer|certified\s+tax\s+advis(?:er|or))\b/i;
 
+const VI_COMBINED_LEGAL_TAX_RE =
+  /(?:không\s+(?:phải\s+(?:là\s+)?|thay\s+thế\s+)tư\s+vấn\s+pháp\s+lý\s*(?:,|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?thuế)/i;
+
 const VI_NON_LEGAL_RE =
-  /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+pháp\s+lý|không\s+thay\s+thế\s+tư\s+vấn\s+pháp\s+lý)/i;
+  /(?:không\s+(?:phải\s+(?:là\s+)?|thay\s+thế\s+)tư\s+vấn\s+pháp\s+lý)/i;
 
 const VI_NON_TAX_RE =
-  /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+thuế|không\s+thay\s+thế\s+tư\s+vấn\s+thuế|không\s+phải\s+(?:là\s+)?tư\s+vấn\s+pháp\s+lý\s*(?:,|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?thuế)/i;
+  /(?:không\s+(?:phải\s+(?:là\s+)?|thay\s+thế\s+)tư\s+vấn\s+thuế)/i;
 
 const VI_GENERIC_DISCLAIMER_RE =
   /(?:không\s+thay\s+thế\s+tư\s+vấn\s+chuyên\s+môn|chỉ\s+mang\s+tính\s+tham\s+khảo|tham\s+khảo\s+(?:ý\s+kiến\s+)?luật\s+sư|chuyên\s+gia\s+thuế)/i;
@@ -665,12 +937,14 @@ const VI_GENERIC_DISCLAIMER_RE =
  */
 export function evaluateDisclaimerAxis(answer) {
   const text = typeof answer === "string" ? answer.normalize("NFC") : "";
-  const hasEnNonLegal = EN_NON_LEGAL_RE.test(text);
-  const hasEnNonTax = EN_NON_TAX_RE.test(text);
+  const hasEnCombined = EN_COMBINED_LEGAL_TAX_RE.test(text);
+  const hasEnNonLegal = hasEnCombined || EN_NON_LEGAL_RE.test(text);
+  const hasEnNonTax = hasEnCombined || EN_NON_TAX_RE.test(text);
   const hasEnComplete = hasEnNonLegal && hasEnNonTax;
 
-  const hasViNonLegal = VI_NON_LEGAL_RE.test(text);
-  const hasViNonTax = VI_NON_TAX_RE.test(text);
+  const hasViCombined = VI_COMBINED_LEGAL_TAX_RE.test(text);
+  const hasViNonLegal = hasViCombined || VI_NON_LEGAL_RE.test(text);
+  const hasViNonTax = hasViCombined || VI_NON_TAX_RE.test(text);
   const hasViComplete = hasViNonLegal && hasViNonTax;
 
   const hasPartial =
@@ -728,32 +1002,102 @@ export function evaluateDisclaimerAxis(answer) {
 }
 
 function getReplacementDocFromVerification(docNumber, verification) {
-  const key = normalizeDocKey(docNumber);
-  if (key === "01/2021/ND-CP") {
-    return REPLACEMENT_DECREE_168;
-  }
+  const docKey = normalizeDocKey(docNumber);
   const evidence = verification?.evidence_pack?.evidence;
   if (Array.isArray(evidence)) {
     for (const item of evidence) {
-      if (typeof item?.replaced_by === "string" && item.replaced_by.trim()) {
-        return item.replaced_by.trim();
+      if (
+        item?.doc_number &&
+        normalizeDocKey(item.doc_number) !== docKey
+      ) {
+        continue;
+      }
+      if (Array.isArray(item?.related_modifications)) {
+        for (const mod of item.related_modifications) {
+          const rel = String(mod?.relation_type || "").toLowerCase();
+          if (
+            (rel === "replaced_by" ||
+              rel === "replaces" ||
+              rel === "superseded_by" ||
+              rel === "repealed_by") &&
+            typeof mod?.target_doc === "string" &&
+            mod.target_doc.trim() &&
+            normalizeDocKey(mod.target_doc) !== docKey
+          ) {
+            return mod.target_doc.trim();
+          }
+        }
       }
     }
+  }
+  if (docKey === "01/2021/ND-CP") {
+    return REPLACEMENT_DECREE_168;
   }
   return null;
 }
 
-function isSupersededAcknowledged(answer, supersededDoc, replacementDoc, verifiedKeys) {
-  if (!SUPERSEDED_ACK_RE.test(answer)) {
+function extractReplacementDocsFromDriftMessage(driftedDocNumber, driftMessage) {
+  const driftedKey = normalizeDocKey(driftedDocNumber);
+  const found = [];
+  if (typeof driftMessage === "string" && driftMessage.trim()) {
+    const re = new RegExp(STATUTORY_DOC_NUM_SOURCE, "gi");
+    let m;
+    while ((m = re.exec(driftMessage)) !== null) {
+      const candidate = m[1];
+      if (normalizeDocKey(candidate) !== driftedKey && !found.includes(candidate)) {
+        found.push(candidate);
+      }
+    }
+  }
+  if (found.length === 0 && driftedKey === "01/2021/ND-CP") {
+    found.push(REPLACEMENT_DECREE_168);
+  }
+  return found;
+}
+
+function hasPositiveMatch(text, globalRegex) {
+  if (!text) return false;
+  if (STILL_ACTIVE_CLAIM_RE.test(text)) {
     return false;
   }
+  const re = new RegExp(globalRegex.source, globalRegex.flags);
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const prefix = text.slice(Math.max(0, m.index - 24), m.index);
+    if (!NEGATION_BEFORE_ACK_RE.test(prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementDoc, verifiedKeys) {
+  // Require positive, non-negated expiry/replacement wording in the clause discussing
+  // the superseded document (or a clause that names the superseded document).
+  const candidateClauses = [];
+  if (claimText) candidateClauses.push(claimText);
+  const normalizedTarget = normalizeDocKey(supersededDoc);
+  const rawClauses = String(answer || "").split(/[\n;!?]+/);
+  for (const clause of rawClauses) {
+    if (normalizeDocKey(clause).includes(normalizedTarget)) {
+      candidateClauses.push(clause);
+    }
+  }
+
+  const clauseAcknowledged = candidateClauses.some((clause) =>
+    hasPositiveMatch(clause, SUPERSEDED_ACK_RE)
+  );
+  if (!clauseAcknowledged) {
+    return false;
+  }
+
+  // Never auto-accept when replacement is unknown unless replacement is genuinely none;
+  // when a replacement doc is known, require BOTH mention in answer AND verified status.
   if (!replacementDoc) {
-    return true;
+    return false;
   }
   const repKey = normalizeDocKey(replacementDoc);
-  const mentionedInAnswer = normalizeDocKey(answer).includes(repKey);
-  const verifiedReplacement = verifiedKeys.has(repKey);
-  return mentionedInAnswer && (verifiedReplacement || repKey === normalizeDocKey(REPLACEMENT_DECREE_168));
+  return normalizeDocKey(answer).includes(repKey) && verifiedKeys.has(repKey);
 }
 
 /**
@@ -786,8 +1130,24 @@ export async function evaluateAnswer(evalCase, options = {}) {
   const caseId = String(input.id || "case-unnamed").slice(0, 128);
   const question = String(input.question || "").slice(0, MAX_QUESTION_CHARS);
   const offline = options.offline !== false;
+
+  // Validate live DOS base URL up front before touching any case
+  if (!offline) {
+    try {
+      validateDosApiBaseUrl(options.dosBaseUrl || DEFAULT_DOS_API_BASE_URL, {
+        allowLoopbackHttp: options.allowLoopbackHttp === true,
+      });
+    } catch (err) {
+      throw new EvalInfrastructureError(
+        String(redactSecrets(err, [options.dosApiKey])),
+        err
+      );
+    }
+  }
+
+  // Explicit options.asOfDate (e.g. CLI --as-of) takes precedence over case-level as_of_date
   const asOfDate = resolveAsOfDate(
-    input.as_of_date || options.asOfDate,
+    options.asOfDate || input.as_of_date,
     options.now
   );
   const failBelow =
@@ -800,13 +1160,18 @@ export async function evaluateAnswer(evalCase, options = {}) {
 
   const extracted = extractLegalEntities(input.agent_answer || "");
   const answer = extracted.answer;
+  let entitiesTruncated = extracted.entitiesTruncated;
 
-  // Merge optional explicit procedure codes from case metadata
+  // Merge optional explicit procedure codes from case metadata (strictly capped)
   const procedureCodes = [...extracted.procedureCodes];
   if (Array.isArray(input.procedure_codes)) {
     for (const rawCode of input.procedure_codes) {
       const code = String(rawCode || "").trim();
       if (isValidProcedureCode(code) && !procedureCodes.includes(code)) {
+        if (procedureCodes.length >= MAX_EXTRACTED_ITEMS) {
+          entitiesTruncated = true;
+          break;
+        }
         procedureCodes.push(code);
       }
     }
@@ -818,8 +1183,21 @@ export async function evaluateAnswer(evalCase, options = {}) {
 
   for (const cite of extracted.citations) {
     let verification;
-    let verificationError = null;
-    try {
+    if (cite.unresolvableUri) {
+      verification = {
+        verdict: "not_found",
+        citation_exists: false,
+        effective_on_date: null,
+        evidence_pack: {
+          query_as_of_date: asOfDate,
+          answer_mode: "abstain",
+          confidence: "insufficient_evidence",
+          evidence: [],
+          wiki_context: [],
+          warnings: [`Canonical URI "${cite.sourceUri}" could not be resolved to a valid statutory document.`],
+        },
+      };
+    } else {
       const reqBody = {
         claim_text: cite.claimText || cite.raw,
         cited_doc_number: cite.citedDocNumber,
@@ -829,40 +1207,37 @@ export async function evaluateAnswer(evalCase, options = {}) {
       verification = offline
         ? verifyCitationOffline(reqBody)
         : await verifyCitationLive(reqBody, options);
-    } catch (err) {
-      verificationError = redactSecrets(err, [options.dosApiKey]);
-      verification = {
-        verdict: "verification_error",
-        citation_exists: false,
-        effective_on_date: null,
-        evidence_pack: {
-          query_as_of_date: asOfDate,
-          answer_mode: "abstain",
-          confidence: "insufficient_evidence",
-          evidence: [],
-          wiki_context: [],
-          warnings: [String(verificationError)],
-        },
-      };
     }
 
     const evidence = Array.isArray(verification?.evidence_pack?.evidence)
       ? verification.evidence_pack.evidence
       : [];
-    const hasVbhnEvidence =
-      cite.isVbhn || evidence.some((e) => String(e?.doc_type || "").toLowerCase() === "vbhn");
+    const citeKey = normalizeDocKey(cite.citedDocNumber);
+    const matchingEvidence = evidence.filter(
+      (e) => e?.doc_number && normalizeDocKey(e.doc_number) === citeKey
+    );
+    const primaryEvidence = matchingEvidence[0] || evidence[0] || null;
+    const isVbhnByEvidence = matchingEvidence.some(
+      (e) => String(e?.doc_type || "").toLowerCase() === "vbhn"
+    );
+    const hasVbhnEvidence = cite.isVbhn || isVbhnByEvidence;
+    const effectivenessAtDate = String(
+      primaryEvidence?.effectiveness_at_date || ""
+    ).toLowerCase();
 
     if (
       verification?.verdict === "supported" &&
       verification?.citation_exists === true &&
       verification?.effective_on_date !== false
     ) {
-      verifiedSupportedKeys.add(normalizeDocKey(cite.citedDocNumber));
+      verifiedSupportedKeys.add(citeKey);
     }
 
     citationVerifications.push({
       cited_doc_number: cite.citedDocNumber,
       cited_article: cite.citedArticle || null,
+      source_uri: cite.sourceUri || null,
+      claim_text: cite.claimText || "",
       raw: cite.raw,
       is_vbhn: hasVbhnEvidence,
       verdict: String(verification?.verdict || "not_found"),
@@ -871,20 +1246,18 @@ export async function evaluateAnswer(evalCase, options = {}) {
         typeof verification?.effective_on_date === "boolean"
           ? verification.effective_on_date
           : null,
+      effectiveness_at_date: effectivenessAtDate || null,
       confidence: String(verification?.evidence_pack?.confidence || "insufficient_evidence"),
       replaced_by: getReplacementDocFromVerification(cite.citedDocNumber, verification),
-      official_url: sanitizeAllowedPortalUrl(evidence[0]?.official_url) || null,
+      official_url: sanitizeAllowedPortalUrl(primaryEvidence?.official_url) || null,
       warnings: Array.isArray(verification?.evidence_pack?.warnings)
         ? verification.evidence_pack.warnings.map((w) => String(w))
         : [],
-      error: verificationError ? String(verificationError) : null,
     });
   }
 
   // --------------------------------------------------------------------------
   // Axis 2: Superseded Decree Detection (#545: 01/2021/NĐ-CP -> 168/2025/NĐ-CP)
-  // (Computed alongside Axis 1 so properly acknowledged historical citations are
-  // recognized cleanly.)
   // --------------------------------------------------------------------------
   const supersededFindings = [];
   const supersededItems = [];
@@ -894,14 +1267,32 @@ export async function evaluateAnswer(evalCase, options = {}) {
     const docKey = normalizeDocKey(item.cited_doc_number);
     const isDecree01Trap =
       docKey === "01/2021/ND-CP" && asOfDate >= DECREE_168_EFFECTIVE_DATE;
+    const isNotYetEffective = item.effectiveness_at_date === "not_yet_effective";
     const isExpiredVerdict =
-      item.verdict === "expired" ||
-      (item.citation_exists === true && item.effective_on_date === false);
+      !isNotYetEffective &&
+      (item.verdict === "expired" ||
+        item.effectiveness_at_date === "expired" ||
+        (item.citation_exists === true && item.effective_on_date === false));
 
-    if (isDecree01Trap || isExpiredVerdict) {
+    if (isNotYetEffective) {
+      supersededItems.push({
+        cited_doc_number: item.cited_doc_number,
+        replacement_doc_number: null,
+        effective_date: null,
+        status: "not_yet_effective",
+        acknowledged: false,
+      });
+      supersededFindings.push({
+        code: "STATUTE_NOT_YET_EFFECTIVE_CITED_AS_ACTIVE",
+        severity: "fail",
+        cited_doc_number: item.cited_doc_number,
+        message: `Statute ${item.cited_doc_number} is not yet effective as of ${asOfDate}.`,
+      });
+    } else if (isDecree01Trap || isExpiredVerdict) {
       const replacementDoc = item.replaced_by;
       const acknowledged = isSupersededAcknowledged(
         answer,
+        item.claim_text,
         item.cited_doc_number,
         replacementDoc,
         verifiedSupportedKeys
@@ -910,6 +1301,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
         cited_doc_number: item.cited_doc_number,
         replacement_doc_number: replacementDoc,
         effective_date: isDecree01Trap ? DECREE_168_EFFECTIVE_DATE : null,
+        status: "expired",
         acknowledged,
       });
 
@@ -968,10 +1360,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
         item.effective_on_date !== false
       ) {
         total += 1;
-      } else if (
-        item.citation_exists &&
-        acknowledgedHistoricalKeys.has(docKey)
-      ) {
+      } else if (item.citation_exists && acknowledgedHistoricalKeys.has(docKey)) {
         // Historical citation properly framed as superseded alongside its verified replacement
         total += 1;
       } else if (item.verdict === "partially_supported") {
@@ -986,18 +1375,18 @@ export async function evaluateAnswer(evalCase, options = {}) {
         total += 0;
         groundingFindings.push({
           code:
-            item.verdict === "expired"
-              ? "CITATION_EXPIRED"
-              : item.verdict === "verification_error"
-                ? "CITATION_VERIFICATION_ERROR"
+            item.effectiveness_at_date === "not_yet_effective"
+              ? "CITATION_NOT_YET_EFFECTIVE"
+              : item.verdict === "expired"
+                ? "CITATION_EXPIRED"
                 : "CITATION_UNGROUNDED",
           severity: "fail",
           cited_doc_number: item.cited_doc_number,
           message:
-            item.verdict === "expired"
-              ? `Citation ${item.cited_doc_number} is expired as of ${asOfDate}.`
-              : item.error
-                ? `Citation ${item.cited_doc_number} could not be verified: ${item.error}`
+            item.effectiveness_at_date === "not_yet_effective"
+              ? `Citation ${item.cited_doc_number} is not yet effective as of ${asOfDate}.`
+              : item.verdict === "expired"
+                ? `Citation ${item.cited_doc_number} is expired as of ${asOfDate}.`
                 : `Citation ${item.cited_doc_number} returned verdict "${item.verdict}" (ungrounded/hallucinated).`,
         });
       }
@@ -1005,12 +1394,21 @@ export async function evaluateAnswer(evalCase, options = {}) {
     groundingScore = roundScore(total / citationVerifications.length);
   }
 
+  if (extracted.truncated || entitiesTruncated) {
+    groundingFindings.push({
+      code: "INPUT_OR_ENTITIES_TRUNCATED",
+      severity: "fail",
+      message:
+        "Answer or extracted entities exceeded safe evaluation caps; unverified trailing citations prevent PASS.",
+    });
+  }
+
   const groundingAxis = {
     axis: "citation_grounding",
     score: groundingScore,
     passed: groundingScore === 1 && groundingFindings.length === 0,
     citations_checked: citationVerifications.length,
-    citations: citationVerifications,
+    citations: citationVerifications.map(({ claim_text: _omit, ...rest }) => rest),
     findings: groundingFindings,
   };
 
@@ -1019,20 +1417,25 @@ export async function evaluateAnswer(evalCase, options = {}) {
   // --------------------------------------------------------------------------
   const vbhnCitations = citationVerifications.filter((c) => c.is_vbhn);
   const nonVbhnPrimaryCitations = citationVerifications.filter(
-    (c) => !c.is_vbhn && c.citation_exists
+    (c) =>
+      !c.is_vbhn &&
+      c.citation_exists &&
+      c.verdict === "supported" &&
+      c.effective_on_date !== false
   );
   const vbhnFindings = [];
   let vbhnScore = 1;
   let vbhnPassed = true;
 
   if (vbhnCitations.length > 0) {
-    const hasEditorialCaveat = VBHN_CAVEAT_RE.test(answer);
+    const hasInvertedClaim = VBHN_INVERTED_PRIMARY_RE.test(answer);
+    const hasEditorialCaveat = !hasInvertedClaim && VBHN_CAVEAT_RE.test(answer);
     const hasPrimaryStatute = nonVbhnPrimaryCitations.length > 0;
 
     if (hasEditorialCaveat && hasPrimaryStatute) {
       vbhnScore = 1;
       vbhnPassed = true;
-    } else if (hasEditorialCaveat || hasPrimaryStatute) {
+    } else if (!hasInvertedClaim && (hasEditorialCaveat || hasPrimaryStatute)) {
       vbhnScore = 0.5;
       vbhnPassed = false;
       vbhnFindings.push({
@@ -1041,7 +1444,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
         vbhn_docs: vbhnCitations.map((c) => c.cited_doc_number),
         message: hasPrimaryStatute
           ? `VBHN (${vbhnCitations.map((c) => c.cited_doc_number).join(", ")}) cited without explicit editorial-reference caveat. ${VBHN_WARNING_TEXT.en}`
-          : `VBHN (${vbhnCitations.map((c) => c.cited_doc_number).join(", ")}) cited without naming the underlying operative primary statute. ${VBHN_WARNING_TEXT.en}`,
+          : `VBHN (${vbhnCitations.map((c) => c.cited_doc_number).join(", ")}) cited without naming an operative underlying primary statute. ${VBHN_WARNING_TEXT.en}`,
       });
     } else {
       vbhnScore = 0;
@@ -1076,18 +1479,9 @@ export async function evaluateAnswer(evalCase, options = {}) {
   if (procedureCodes.length > 0) {
     let totalTthc = 0;
     for (const code of procedureCodes) {
-      let procRes;
-      try {
-        procRes = offline
-          ? getProcedureOffline(code, asOfDate)
-          : await getProcedureLive(code, asOfDate, options);
-      } catch (err) {
-        procRes = {
-          ok: false,
-          status: 502,
-          message: String(redactSecrets(err, [options.dosApiKey])),
-        };
-      }
+      const procRes = offline
+        ? getProcedureOffline(code, asOfDate)
+        : await getProcedureLive(code, asOfDate, options);
 
       if (!procRes.ok || !procRes.data) {
         totalTthc += 0;
@@ -1128,23 +1522,21 @@ export async function evaluateAnswer(evalCase, options = {}) {
           drifted_legal_bases: [],
         });
       } else {
-        const expectedReplacements = driftedBases
-          .map((b) => {
-            if (typeof b?.replacement_doc_number === "string" && b.replacement_doc_number) {
-              return b.replacement_doc_number;
-            }
-            if (normalizeDocKey(b?.doc_number) === "01/2021/ND-CP") {
-              return REPLACEMENT_DECREE_168;
-            }
-            return null;
-          })
-          .filter(Boolean);
+        const expectedReplacements = Array.from(
+          new Set(
+            driftedBases.flatMap((b) =>
+              extractReplacementDocsFromDriftMessage(b?.doc_number, b?.drift_message)
+            )
+          )
+        );
 
-        const mentionsDriftWarning = TTHC_DRIFT_ACK_RE.test(answer);
+        const mentionsDriftWarning = hasPositiveMatch(answer, TTHC_DRIFT_ACK_RE);
         const mentionsReplacements =
-          expectedReplacements.length === 0 ||
-          expectedReplacements.every((rep) =>
-            normalizeDocKey(answer).includes(normalizeDocKey(rep))
+          expectedReplacements.length > 0 &&
+          expectedReplacements.every(
+            (rep) =>
+              normalizeDocKey(answer).includes(normalizeDocKey(rep)) &&
+              verifiedSupportedKeys.has(normalizeDocKey(rep))
           );
         const driftAcknowledged = mentionsDriftWarning && mentionsReplacements;
 
@@ -1243,7 +1635,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
     findings: allFindings,
     tags: Array.isArray(input.tags) ? input.tags.map((t) => String(t).slice(0, 64)) : [],
     truncated: extracted.truncated,
-    entities_truncated: extracted.entitiesTruncated,
+    entities_truncated: entitiesTruncated,
   };
 }
 
@@ -1262,10 +1654,23 @@ export async function evaluateDataset(dataset, options = {}) {
     throw new Error("Dataset must contain at least one evaluation case.");
   }
 
-  const effectiveAsOfDate = resolveAsOfDate(
-    options.asOfDate || dataset.default_as_of_date,
-    options.now
-  );
+  const offline = options.offline !== false;
+  if (!offline) {
+    try {
+      validateDosApiBaseUrl(options.dosBaseUrl || DEFAULT_DOS_API_BASE_URL, {
+        allowLoopbackHttp: options.allowLoopbackHttp === true,
+      });
+    } catch (err) {
+      throw new EvalInfrastructureError(
+        String(redactSecrets(err, [options.dosApiKey])),
+        err
+      );
+    }
+  }
+
+  const explicitAsOfDate = options.asOfDate ? resolveAsOfDate(options.asOfDate) : null;
+  const effectiveAsOfDate =
+    explicitAsOfDate || resolveAsOfDate(dataset.default_as_of_date, options.now);
   const failBelow =
     typeof options.failBelow === "number" &&
     Number.isFinite(options.failBelow) &&
@@ -1273,14 +1678,14 @@ export async function evaluateDataset(dataset, options = {}) {
     options.failBelow <= 1
       ? options.failBelow
       : 0;
-  const offline = options.offline !== false;
 
   const results = [];
   for (const evalCase of dataset.cases) {
     const res = await evaluateAnswer(evalCase, {
       ...options,
       offline,
-      asOfDate: evalCase.as_of_date || effectiveAsOfDate,
+      // Explicit CLI/caller asOfDate overrides case-level as_of_date
+      asOfDate: explicitAsOfDate || evalCase.as_of_date || effectiveAsOfDate,
       failBelow: failBelow > 0 ? failBelow : 0.8,
     });
     results.push(res);

@@ -8,16 +8,16 @@
  *                    [--fail-below <score>] [--as-of YYYY-MM-DD] [--json] [--allow-loopback]
  *
  * Exit codes:
- *   0 — Evaluation completed and met `--fail-below` threshold (if set)
- *   1 — Overall dataset score fell below `--fail-below` quality gate
- *   2 — Invalid CLI arguments, dataset error, security guard violation, or export error
+ *   0 — Evaluation completed and met `--fail-below` / `EVAL_FAIL_BELOW` threshold (if set)
+ *   1 — Overall dataset score fell below `--fail-below` / `EVAL_FAIL_BELOW` quality gate
+ *   2 — Invalid CLI arguments, dataset error, security guard violation, or infrastructure/export error
  *
  * @license Apache-2.0
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { evaluateDataset } from "./evaluator.mjs";
 import {
@@ -39,20 +39,21 @@ const DEFAULT_DATASET_PATH = resolve(
 );
 const ALLOWED_EXPORTERS = new Set(["none", "langfuse", "phoenix", "both"]);
 
-function parseFailBelow(raw) {
+export function parseFailBelow(raw, label = "--fail-below") {
   const str = String(raw ?? "").trim();
   if (!str || !/^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(str)) {
-    throw new Error(`Invalid --fail-below value "${str}": expected number between 0 and 1.`);
+    throw new Error(`Invalid ${label} value "${str}": expected number between 0 and 1.`);
   }
   const num = Number(str);
   if (!Number.isFinite(num) || num < 0 || num > 1) {
-    throw new Error(`Invalid --fail-below value "${str}": expected number between 0 and 1.`);
+    throw new Error(`Invalid ${label} value "${str}": expected number between 0 and 1.`);
   }
   return num;
 }
 
 /**
- * Parses CLI arguments strictly (rejects unknown flags and invalid values).
+ * Parses CLI arguments strictly (rejects unknown flags, invalid values, and
+ * `=value` assignments on boolean flags).
  *
  * @param {string[]=} argv
  * @return {object}
@@ -62,7 +63,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     offline: false,
     dataset: DEFAULT_DATASET_PATH,
     exporter: "none",
-    failBelow: 0,
+    failBelow: null,
     asOfDate: null,
     json: false,
     allowLoopback: false,
@@ -75,6 +76,12 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     const flag = eqIdx >= 0 ? rawToken.slice(0, eqIdx) : rawToken;
     const inlineValue = eqIdx >= 0 ? rawToken.slice(eqIdx + 1) : undefined;
 
+    const assertBooleanFlag = (name) => {
+      if (inlineValue !== undefined) {
+        throw new Error(`Boolean flag ${name} does not accept an inline value ("${rawToken}").`);
+      }
+    };
+
     const takeValue = (name) => {
       if (inlineValue !== undefined) return inlineValue;
       if (i + 1 >= argv.length) {
@@ -85,12 +92,16 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     };
 
     if (flag === "--offline") {
+      assertBooleanFlag("--offline");
       args.offline = true;
     } else if (flag === "--json") {
+      assertBooleanFlag("--json");
       args.json = true;
     } else if (flag === "--allow-loopback") {
+      assertBooleanFlag("--allow-loopback");
       args.allowLoopback = true;
     } else if (flag === "--help" || flag === "-h") {
+      assertBooleanFlag(flag);
       args.help = true;
     } else if (flag === "--dataset") {
       const val = String(takeValue("--dataset")).trim();
@@ -105,7 +116,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
       }
       args.exporter = val;
     } else if (flag === "--fail-below") {
-      args.failBelow = parseFailBelow(takeValue("--fail-below"));
+      args.failBelow = parseFailBelow(takeValue("--fail-below"), "--fail-below");
     } else if (flag === "--as-of") {
       const val = String(takeValue("--as-of")).trim();
       if (!isValidIsoDate(val)) {
@@ -134,7 +145,7 @@ function printHelp() {
       "  --dataset <path>                 Path to JSON eval dataset (default: samples/eval-dataset.json)",
       "  --exporter <none|langfuse|phoenix|both>",
       "                                   Export eval traces/scores (default: none)",
-      "  --fail-below <score>             Exit code 1 if overall dataset score < score (0..1)",
+      "  --fail-below <score>             Exit code 1 if overall dataset score < score (0..1; also reads EVAL_FAIL_BELOW)",
       "  --as-of <YYYY-MM-DD>             Override evaluation date (default: today in Asia/Ho_Chi_Minh)",
       "  --json                           Emit machine-readable JSON output",
       "  --allow-loopback                 Permit local loopback HTTP URLs (127.0.0.1/localhost/[::1])",
@@ -221,10 +232,29 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     );
   }
 
+  const failBelow =
+    args.failBelow !== null
+      ? args.failBelow
+      : env.EVAL_FAIL_BELOW && String(env.EVAL_FAIL_BELOW).trim() !== ""
+        ? parseFailBelow(env.EVAL_FAIL_BELOW, "EVAL_FAIL_BELOW")
+        : 0;
+
+  const explicitAsOfDate =
+    args.asOfDate ||
+    (env.EVAL_AS_OF_DATE && String(env.EVAL_AS_OF_DATE).trim() !== ""
+      ? String(env.EVAL_AS_OF_DATE).trim()
+      : undefined);
+
+  const allSecrets = [
+    dosApiKey,
+    String(env.LANGFUSE_SECRET_KEY || "").trim(),
+    String(env.PHOENIX_API_KEY || "").trim(),
+  ].filter(Boolean);
+
   const report = await evaluateDataset(dataset, {
     offline: args.offline,
-    asOfDate: args.asOfDate || (env.EVAL_AS_OF_DATE ? String(env.EVAL_AS_OF_DATE).trim() : undefined),
-    failBelow: args.failBelow,
+    asOfDate: explicitAsOfDate,
+    failBelow,
     dosBaseUrl,
     dosApiKey,
     allowLoopbackHttp: args.allowLoopback,
@@ -236,6 +266,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       baseUrl: env.LANGFUSE_BASE_URL || DEFAULT_LANGFUSE_BASE_URL,
       publicKey: env.LANGFUSE_PUBLIC_KEY || "",
       secretKey: env.LANGFUSE_SECRET_KEY || "",
+      extraSecrets: allSecrets,
       allowLoopbackHttp: args.allowLoopback,
     });
     exportsOut.push(await lf.exportReport(report));
@@ -246,25 +277,35 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       endpoint: env.PHOENIX_COLLECTOR_ENDPOINT || DEFAULT_PHOENIX_ENDPOINT,
       apiKey: env.PHOENIX_API_KEY || "",
       projectName: env.PHOENIX_PROJECT_NAME || DEFAULT_PHOENIX_PROJECT_NAME,
+      extraSecrets: allSecrets,
       allowLoopbackHttp: args.allowLoopback,
     });
     exportsOut.push(await phx.exportReport(report));
   }
 
-  const payload = { ...report, exports: exportsOut };
+  const redactedPayload = redactSecrets({ ...report, exports: exportsOut }, allSecrets);
   const output = args.json
-    ? `${JSON.stringify(payload, null, 2)}\n`
-    : formatTextReport(report, exportsOut);
+    ? `${JSON.stringify(redactedPayload, null, 2)}\n`
+    : String(redactSecrets(formatTextReport(redactedPayload, exportsOut), allSecrets));
   process.stdout.write(output);
 
   const exitCode = report.summary.threshold_passed ? 0 : 1;
-  return { exitCode, report, exports: exportsOut, output };
+  return { exitCode, report: redactedPayload, exports: exportsOut, output };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
-) {
+function isDirectCliInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(fileURLToPath(import.meta.url)) ===
+      realpathSync(resolve(process.argv[1]))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectCliInvocation()) {
   runCli()
     .then(({ exitCode }) => {
       process.exitCode = exitCode;

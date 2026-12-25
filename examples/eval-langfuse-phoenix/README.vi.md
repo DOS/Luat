@@ -4,7 +4,7 @@
 
 Bộ công cụ **Node.js 20+ ESM không phụ thuộc thư viện ngoài** giúp đánh giá tất định (deterministic) câu trả lời của các tác tử AI pháp lý Việt Nam trên **5 trục tuân thủ văn bản quy phạm pháp luật** và xuất trace, điểm đánh giá (scores), và OpenInference spans sang **Langfuse** (`POST /api/public/ingestion`) và **Arize Phoenix** (`POST /v1/traces`, OTLP/HTTP JSON), kết nối trực tiếp với **DOS Legal Public API v1** (`https://api.dos.ai/v1/law`).
 
-> **Lưu ý:** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+> Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
 >
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 
@@ -70,7 +70,7 @@ node src/cli.mjs --dataset samples/eval-dataset.json --exporter both --fail-belo
 
 ## Bảo Mật
 
-- **Danh sách trắng HTTPS nghiêm ngặt:** Chỉ cho phép `https://api.dos.ai/v1/law`, `https://cloud.langfuse.com`, `https://us.cloud.langfuse.com`, và `https://app.phoenix.arize.com`. Chặn IP metadata đám mây (`169.254.169.254`), dải mạng nội bộ RFC1918/IPv6, thông tin đăng nhập nhúng trong URL, path traversal và cổng không chuẩn.
+- **Danh sách trắng HTTPS nghiêm ngặt:** Chỉ cho phép `https://api.dos.ai/v1/law`, `https://cloud.langfuse.com`, `https://us.cloud.langfuse.com`, và `https://app.phoenix.arize.com`. Chặn IP metadata đám mây (`169.254.169.254`), dải mạng nội bộ RFC1918/IPv6, thông tin đăng nhập nhúng trong URL, path traversal và cổng không chuẩn. HTTP loopback cục bộ chỉ được phép khi bật rõ ràng `--allow-loopback` (`allowLoopbackHttp: true`).
 - **Chặn chuyển hướng & giới hạn dung lượng (fail-closed):** Mọi lệnh `fetch` dùng `redirect: "manual"` và từ chối mọi mã `3xx`, giới hạn thời gian qua `AbortSignal.timeout`, và ngắt luồng ngay nếu phản hồi vượt `1 MiB`.
 - **Ẩn khóa bí mật sâu:** Tự động che `DOS_API_KEY`, `dos_sk_*`, `LANGFUSE_SECRET_KEY`, `sk-lf-*`, `PHOENIX_API_KEY`, `phx_*`, `Basic ...`, `Bearer ...`, và các trường khóa trong chuỗi JSON trước khi xuất trace/span hoặc báo lỗi.
 

@@ -36,6 +36,15 @@ const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = "0".repeat(32);
 const ZERO_SPAN_ID = "0".repeat(16);
 
+const OTLP_DOUBLE_ATTRIBUTE_KEYS = new Set([
+  "dos.law.eval.overall_score",
+  "dos.law.eval.citation_grounding",
+  "dos.law.eval.superseded_decree",
+  "dos.law.eval.vbhn_primary_source",
+  "dos.law.eval.tthc_drift",
+  "dos.law.eval.disclaimer_presence",
+]);
+
 // ============================================================================
 // 1. W3C Trace Context Utilities
 // ============================================================================
@@ -126,19 +135,29 @@ export function createTraceContext(opts = {}) {
 export function buildLangfuseIngestionBatch(report, options = {}) {
   const extraSecrets = Array.isArray(options.extraSecrets) ? options.extraSecrets : [];
   const timestamp = (options.now instanceof Date ? options.now : new Date()).toISOString();
+  const safeDatasetName = String(
+    redactSecrets(String(report?.dataset_name || "unnamed-dataset"), extraSecrets)
+  ).slice(0, 128);
   const batch = [];
 
   for (const item of report?.results ?? []) {
     const traceId = randomUUID();
-    const safeQuestion = redactSecrets(String(item.question || ""), extraSecrets);
+    const safeCaseId = String(redactSecrets(String(item.case_id || "case"), extraSecrets)).slice(
+      0,
+      128
+    );
+    const safeQuestion = String(redactSecrets(String(item.question || ""), extraSecrets));
     const safeFindings = redactSecrets(
       (item.findings || []).map((f) => ({
-        code: f.code,
-        severity: f.severity,
-        message: f.message,
+        code: String(f.code || ""),
+        severity: String(f.severity || ""),
+        message: String(f.message || ""),
       })),
       extraSecrets
     );
+    const safeTags = (item.tags || [])
+      .slice(0, 8)
+      .map((t) => String(redactSecrets(String(t), extraSecrets)).slice(0, 64));
 
     batch.push({
       id: randomUUID(),
@@ -149,7 +168,7 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
         timestamp,
         name: "dos-law-citation-eval",
         input: {
-          case_id: item.case_id,
+          case_id: safeCaseId,
           question: safeQuestion,
           as_of_date: item.as_of_date,
         },
@@ -162,7 +181,7 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
         metadata: {
           evaluator: "dos-law-eval-langfuse-phoenix",
           evaluator_version: PACKAGE_VERSION,
-          dataset_name: report.dataset_name,
+          dataset_name: safeDatasetName,
           mode: item.mode,
           as_of_date: item.as_of_date,
           verdict: item.verdict,
@@ -172,7 +191,7 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
           "vn-legal-eval",
           `mode:${item.mode}`,
           `verdict:${item.verdict}`,
-          ...(item.tags || []).slice(0, 8),
+          ...safeTags,
         ],
       },
     });
@@ -188,9 +207,11 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
         name: "dos.law.eval.overall",
         value: item.overall_score,
         dataType: "NUMERIC",
-        comment: redactSecrets(
-          `Verdict=${item.verdict}; findings=${safeFindings.length}; as_of=${item.as_of_date}`,
-          extraSecrets
+        comment: String(
+          redactSecrets(
+            `Verdict=${item.verdict}; findings=${safeFindings.length}; as_of=${item.as_of_date}`,
+            extraSecrets
+          )
         ),
       },
     });
@@ -212,9 +233,11 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
           name: `dos.law.eval.${axisName}`,
           value: axis.score,
           dataType: "NUMERIC",
-          comment: redactSecrets(
-            axisFindingSummary || `${axisName}: ${axis.passed ? "PASS" : "FAIL"}`,
-            extraSecrets
+          comment: String(
+            redactSecrets(
+              axisFindingSummary || `${axisName}: ${axis.passed ? "PASS" : "FAIL"}`,
+              extraSecrets
+            )
           ),
         },
       });
@@ -226,7 +249,7 @@ export function buildLangfuseIngestionBatch(report, options = {}) {
     metadata: {
       sdk_name: "dos-law-eval-langfuse-phoenix",
       sdk_version: PACKAGE_VERSION,
-      dataset_name: report?.dataset_name || "unnamed-dataset",
+      dataset_name: safeDatasetName,
       as_of_date: report?.as_of_date || "",
     },
   };
@@ -238,6 +261,7 @@ export class LangfuseExporter {
    *   baseUrl?: string,
    *   publicKey: string,
    *   secretKey: string,
+   *   extraSecrets?: string[],
    *   allowLoopbackHttp?: boolean,
    *   timeoutMs?: number,
    *   maxResponseBytes?: number,
@@ -256,6 +280,7 @@ export class LangfuseExporter {
         "LangfuseExporter requires non-empty publicKey (LANGFUSE_PUBLIC_KEY) and secretKey (LANGFUSE_SECRET_KEY)."
       );
     }
+    this.extraSecrets = Array.isArray(options.extraSecrets) ? options.extraSecrets : [];
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     this.fetchImpl = options.fetchImpl;
@@ -272,13 +297,12 @@ export class LangfuseExporter {
    * @return {Promise<{ exporter: "langfuse", status: number, events_sent: number, traces_sent: number, scores_sent: number }>}
    */
   async exportReport(report) {
-    const extraSecrets = [this.secretKey, this.publicKey];
-    const payload = buildLangfuseIngestionBatch(report, { extraSecrets });
     const basicToken = Buffer.from(
       `${this.publicKey}:${this.secretKey}`,
       "utf8"
     ).toString("base64");
-    extraSecrets.push(basicToken);
+    const extraSecrets = [...this.extraSecrets, this.secretKey, this.publicKey, basicToken];
+    const payload = buildLangfuseIngestionBatch(report, { extraSecrets });
 
     const res = await safeFetchJson(this.ingestionUrl, {
       method: "POST",
@@ -300,15 +324,16 @@ export class LangfuseExporter {
       );
     }
 
-    if (
-      res.status === 207 &&
-      Array.isArray(res.json?.errors) &&
-      res.json.errors.length > 0
-    ) {
-      const redactedErrors = redactSecrets(res.json.errors, extraSecrets);
-      throw new Error(
-        `Langfuse ingestion returned partial errors (${res.json.errors.length}): ${JSON.stringify(redactedErrors).slice(0, 240)}`
-      );
+    if (res.status === 207) {
+      if (!res.json || typeof res.json !== "object") {
+        throw new Error("Langfuse HTTP 207 ingestion response was not valid JSON.");
+      }
+      if (Array.isArray(res.json.errors) && res.json.errors.length > 0) {
+        const redactedErrors = redactSecrets(res.json.errors, extraSecrets);
+        throw new Error(
+          `Langfuse ingestion returned partial errors (${res.json.errors.length}): ${JSON.stringify(redactedErrors).slice(0, 240)}`
+        );
+      }
     }
 
     const tracesSent = payload.batch.filter((e) => e.type === "trace-create").length;
@@ -328,11 +353,15 @@ export class LangfuseExporter {
 // 3. Arize Phoenix / OpenInference OTLP/HTTP JSON Exporter (POST /v1/traces)
 // ============================================================================
 
-function toOtlpAnyValue(value, extraSecrets = []) {
+function toOtlpAnyValue(key, value, extraSecrets = []) {
   if (typeof value === "boolean") return { boolValue: value };
   if (typeof value === "number") {
-    if (Number.isInteger(value)) return { intValue: String(value) };
-    return { doubleValue: value };
+    const safeNum = Number.isFinite(value) ? value : 0;
+    if (OTLP_DOUBLE_ATTRIBUTE_KEYS.has(key)) {
+      return { doubleValue: safeNum };
+    }
+    if (Number.isInteger(safeNum)) return { intValue: String(safeNum) };
+    return { doubleValue: safeNum };
   }
   return { stringValue: String(redactSecrets(String(value), extraSecrets)) };
 }
@@ -341,7 +370,7 @@ function toOtlpAttributes(record, extraSecrets = []) {
   const attrs = [];
   for (const [key, value] of Object.entries(record || {})) {
     if (value === undefined || value === null) continue;
-    attrs.push({ key, value: toOtlpAnyValue(value, extraSecrets) });
+    attrs.push({ key, value: toOtlpAnyValue(key, value, extraSecrets) });
   }
   return attrs;
 }
@@ -365,9 +394,12 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
   const projectName = String(
     redactSecrets(options.projectName || DEFAULT_PHOENIX_PROJECT_NAME, extraSecrets)
   ).slice(0, 128);
+  const safeDatasetName = String(
+    redactSecrets(String(report?.dataset_name || "unnamed-dataset"), extraSecrets)
+  ).slice(0, 128);
 
   const rootCtx = createTraceContext({ parentTraceparent: options.parentTraceparent });
-  const baseMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const baseMs = Number.isFinite(options.nowMs) ? Math.trunc(options.nowMs) : Date.now();
   const spans = [];
 
   for (let i = 0; i < (report?.results ?? []).length; i += 1) {
@@ -376,35 +408,40 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
     const startNano = (BigInt(baseMs + i * 2) * 1_000_000n).toString();
     const endNano = (BigInt(baseMs + i * 2 + 1) * 1_000_000n).toString();
 
-    const safeInput = redactSecrets(
-      JSON.stringify({
-        case_id: item.case_id,
-        question: item.question,
-        as_of_date: item.as_of_date,
-      }),
-      extraSecrets
+    const safeCaseId = String(redactSecrets(String(item.case_id || "case"), extraSecrets)).slice(
+      0,
+      128
     );
 
-    const safeOutput = redactSecrets(
-      JSON.stringify({
-        verdict: item.verdict,
-        overall_score: item.overall_score,
+    // Redact structured objects BEFORE JSON.stringify so escaped quotes never bypass redaction
+    const safeInputObj = redactSecrets(
+      {
+        case_id: safeCaseId,
+        question: String(item.question || ""),
+        as_of_date: String(item.as_of_date || ""),
+      },
+      extraSecrets
+    );
+    const safeOutputObj = redactSecrets(
+      {
+        verdict: String(item.verdict || ""),
+        overall_score: Number(item.overall_score),
         findings: (item.findings || []).map((f) => ({
-          code: f.code,
-          severity: f.severity,
+          code: String(f.code || ""),
+          severity: String(f.severity || ""),
         })),
-      }),
+      },
       extraSecrets
     );
 
     const spanAttributes = {
       "openinference.span.kind": "EVALUATOR",
-      "input.value": String(safeInput).slice(0, 2048),
+      "input.value": JSON.stringify(safeInputObj).slice(0, 2048),
       "input.mime_type": "application/json",
-      "output.value": String(safeOutput).slice(0, 2048),
+      "output.value": JSON.stringify(safeOutputObj).slice(0, 2048),
       "output.mime_type": "application/json",
-      "dos.law.eval.dataset_name": String(report.dataset_name || "unnamed-dataset"),
-      "dos.law.eval.case_id": String(item.case_id),
+      "dos.law.eval.dataset_name": safeDatasetName,
+      "dos.law.eval.case_id": safeCaseId,
       "dos.law.eval.mode": String(item.mode),
       "dos.law.eval.as_of_date": String(item.as_of_date),
       "dos.law.eval.verdict": String(item.verdict),
@@ -425,7 +462,7 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
     const span = {
       traceId: rootCtx.traceId,
       spanId,
-      name: `dos.law.eval.${String(item.case_id).slice(0, 64)}`,
+      name: `dos.law.eval.${safeCaseId.slice(0, 64)}`,
       kind: 1, // SPAN_KIND_INTERNAL
       startTimeUnixNano: startNano,
       endTimeUnixNano: endNano,
@@ -491,6 +528,7 @@ export class PhoenixOtlpExporter {
    *   apiKey?: string,
    *   projectName?: string,
    *   parentTraceparent?: string,
+   *   extraSecrets?: string[],
    *   allowLoopbackHttp?: boolean,
    *   timeoutMs?: number,
    *   maxResponseBytes?: number,
@@ -505,6 +543,7 @@ export class PhoenixOtlpExporter {
     this.apiKey = String(options.apiKey || "").trim();
     this.projectName = String(options.projectName || DEFAULT_PHOENIX_PROJECT_NAME).trim();
     this.parentTraceparent = options.parentTraceparent;
+    this.extraSecrets = Array.isArray(options.extraSecrets) ? options.extraSecrets : [];
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     this.fetchImpl = options.fetchImpl;
@@ -521,7 +560,10 @@ export class PhoenixOtlpExporter {
    * @return {Promise<{ exporter: "phoenix", status: number, spans_sent: number, traceparent: string }>}
    */
   async exportReport(report) {
-    const extraSecrets = this.apiKey ? [this.apiKey] : [];
+    const extraSecrets = [
+      ...this.extraSecrets,
+      ...(this.apiKey ? [this.apiKey] : []),
+    ];
     const { payload, traceparent, spanCount } = buildPhoenixOtlpPayload(report, {
       projectName: this.projectName,
       parentTraceparent: this.parentTraceparent,
@@ -550,6 +592,14 @@ export class PhoenixOtlpExporter {
     if (!res.ok) {
       throw new Error(
         `Arize Phoenix OTLP export failed with HTTP ${res.status}: ${res.text.slice(0, 240)}`
+      );
+    }
+
+    const rejectedSpans = Number(res.json?.partialSuccess?.rejectedSpans ?? 0);
+    if (Number.isFinite(rejectedSpans) && rejectedSpans > 0) {
+      const msg = String(res.json?.partialSuccess?.errorMessage || "unknown reason");
+      throw new Error(
+        `Arize Phoenix OTLP export rejected ${rejectedSpans} span(s): ${redactSecrets(msg, extraSecrets)}`
       );
     }
 

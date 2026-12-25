@@ -268,7 +268,11 @@ function parseStrictBaseUrl(rawUrl, label) {
 
 function assertAllowedHostOrLoopback(parsed, allowedHttpsHosts, label, options = {}) {
   const allowLoopbackHttp = options?.allowLoopbackHttp === true;
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host.endsWith(".") || host.includes("..")) {
+    throw new Error(`Blocked malformed ${label} hostname "${host}".`);
+  }
+
   const isLoopback = LOOPBACK_HOSTS.has(host);
 
   if (isLoopback) {
@@ -451,7 +455,7 @@ export function sanitizeAllowedPortalUrl(rawUrl) {
     return null;
   }
   const host = parsed.hostname.toLowerCase();
-  if (!host || host.length > 253 || !RFC1123_HOST_RE.test(host)) {
+  if (!host || host.endsWith(".") || host.length > 253 || !RFC1123_HOST_RE.test(host)) {
     return null;
   }
   if (!ALLOWED_PORTAL_HOSTS.has(host)) {
@@ -476,19 +480,23 @@ export function assertSafeHeaderValue(value, name) {
 
 function redactStringSecrets(text, literals) {
   let out = text
+    // Serialized JSON secret fields (including escaped quotes inside string values)
+    .replace(
+      /"(DOS_API_KEY|dos_api_key|LANGFUSE_SECRET_KEY|langfuse_secret_key|PHOENIX_API_KEY|phoenix_api_key|api[-_]?key|apikey|authorization|proxy-authorization|x-api-key|secret|secret[-_]?key|secretKey|client_secret|webhook_secret|access_token|refresh_token|id_token|token|password|passwd|cookie|set-cookie|private_key)"\s*:\s*"(?:\\.|[^"\\])*"/gi,
+      (_m, key) => `"${key}":"[REDACTED]"`
+    )
+    // Authorization Bearer / Basic schemes
     .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
     .replace(/\bBasic\s+[A-Za-z0-9+/=_-]{4,}/gi, "Basic [REDACTED]")
+    // Well-known secret token prefixes
     .replace(/\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]{4,}/g, "dos_sk_[REDACTED]")
     .replace(/\bwhsec_[A-Za-z0-9_.-]{4,}/g, "whsec_[REDACTED]")
     .replace(/\bsk-lf-[A-Za-z0-9_.-]{4,}/g, "sk-lf-[REDACTED]")
     .replace(/\bphx_[A-Za-z0-9_.-]{4,}/g, "phx_[REDACTED]")
+    // Key=value / Key: value secret pairs (quoted or unquoted, supporting escaped quotes)
     .replace(
-      /\b(DOS_API_KEY|LANGFUSE_SECRET_KEY|PHOENIX_API_KEY|x-api-key|api_key|apiKey|authorization|proxy-authorization|access_token|refresh_token|client_secret|secret_key|secretKey)\s*([:=])\s*("[^"]*"|'[^']*'|[^\s"',;}\]]+)/gi,
+      /\b(DOS_API_KEY|LANGFUSE_SECRET_KEY|PHOENIX_API_KEY|x-api-key|api[-_]?key|apikey|authorization|proxy-authorization|access_token|refresh_token|id_token|client_secret|webhook_secret|secret[-_]?key|secretKey|secret|token|password|passwd|cookie|set-cookie|private_key)\s*([:=])\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',;}\]]+)/gi,
       (_m, key, sep) => `${key}${sep}[REDACTED]`
-    )
-    .replace(
-      /"(DOS_API_KEY|dos_api_key|LANGFUSE_SECRET_KEY|langfuse_secret_key|PHOENIX_API_KEY|phoenix_api_key|api_key|apiKey|authorization|proxy-authorization|x-api-key|secret|secret_key|secretKey|client_secret|webhook_secret|access_token|refresh_token|id_token|token|password|passwd|cookie|set-cookie|private_key)"\s*:\s*"[^"]*"/gi,
-      (_m, key) => `"${key}":"[REDACTED]"`
     );
 
   for (const secret of literals) {
@@ -603,7 +611,8 @@ export async function readBoundedResponseText(response, maxBytes = MAX_RESPONSE_
 
 /**
  * Hardened `fetch` helper enforcing `redirect: "manual"` fail-closed SSRF guard,
- * timeout via `AbortSignal.timeout`, bounded response size, and secret-redacted errors.
+ * timeout via `AbortSignal.timeout`, bounded response size, and secret-redacted
+ * errors & response JSON.
  *
  * @param {string} url
  * @param {{
@@ -645,9 +654,7 @@ export async function safeFetchJson(url, options = {}) {
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    throw new Error(
-      `Outbound request failed: ${redactSecrets(err, extraSecrets)}`
-    );
+    throw new Error(`Outbound request failed: ${redactSecrets(err, extraSecrets)}`);
   }
 
   if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
@@ -657,11 +664,17 @@ export async function safeFetchJson(url, options = {}) {
     );
   }
 
-  const text = await readBoundedResponseText(res, maxResponseBytes);
+  let rawText;
+  try {
+    rawText = await readBoundedResponseText(res, maxResponseBytes);
+  } catch (err) {
+    throw new Error(`Outbound response read failed: ${redactSecrets(err, extraSecrets)}`);
+  }
+
   let parsed = null;
-  if (text.trim().length > 0) {
+  if (rawText.trim().length > 0) {
     try {
-      parsed = JSON.parse(text);
+      parsed = redactSecrets(JSON.parse(rawText), extraSecrets);
     } catch {
       parsed = null;
     }
@@ -670,7 +683,7 @@ export async function safeFetchJson(url, options = {}) {
   return {
     status: res.status,
     ok: res.ok,
-    text: redactSecrets(text, extraSecrets),
+    text: String(redactSecrets(rawText, extraSecrets)),
     json: parsed,
   };
 }
