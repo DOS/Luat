@@ -1786,6 +1786,47 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     const tDot = performance.now();
     extractLegalEntities([`${".".repeat(200_000)}x`]);
     assert.ok(performance.now() - tDot < 150, "Trailing punctuation trim must stay O(N)");
+
+    // 14. HS table with multi-code row & blank-code row whose description mentions "HS",
+    //     6-agency TTLT circular, Vietnamese URI label `Nguồn:vn/...`, label reset before account number,
+    //     and custom `_rels/.rels` `word/document2.xml` target
+    const tableAndLabels = extractLegalEntities([
+      "| Mã HS | Mô tả |",
+      "| --- | --- |",
+      "| 84713020, 85171300 | Nhóm mã HS máy tính |",
+      "|  | Ghi chú HS bổ sung |",
+      "| 19011020 | Sữa |",
+      "",
+      "Mã HS: 87032391",
+      "Số tài khoản:",
+      "10234567",
+      "Thông tư liên tịch 11/2013/TTLT-BTP-BCA-BQP-BTC-VKSNDTC-TANDTC; Nguồn:vn/nd/2021/01-nd-cp",
+    ]);
+    assert.deepEqual(
+      tableAndLabels.hsCodes.map((h) => h.hsCode),
+      ["84713020", "85171300", "19011020", "87032391"],
+      "HS table must keep column 0 across multi-code/HS-description rows and NOT capture account number 10234567"
+    );
+    assert.deepEqual(
+      tableAndLabels.statuteCitations.map((c) => c.citedDocNumber),
+      ["11/2013/TTLT-BTP-BCA-BQP-BTC-VKSNDTC-TANDTC"]
+    );
+    assert.deepEqual(
+      tableAndLabels.canonicalUris.map((u) => u.canonicalUri),
+      ["vn/nd/2021/01-nd-cp"]
+    );
+
+    const doc2Zip = buildZipBuffer([
+      {
+        name: "_rels/.rels",
+        data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document2.xml"/></Relationships>`,
+      },
+      {
+        name: "word/document2.xml",
+        data: `<w:document><w:body><w:p><w:r><w:t>Custom part Decree 01/2021/NĐ-CP</w:t></w:r></w:p></w:body></w:document>`,
+      },
+    ]);
+    assert.match(parseDocxBuffer(doc2Zip).text, /01\/2021\/NĐ-CP/);
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {

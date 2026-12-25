@@ -439,7 +439,7 @@ function lookupOfflineStatuteFixture(entity) {
 const CANONICAL_URI_RE =
   /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]{1,16}\/\d{4}\/[a-z0-9._-]{1,64}(?:\/[a-z0-9._-]{1,48}){0,8})\/?(?![A-Za-z0-9._/-])/gi;
 const STATUTORY_NUMBER_RE =
-  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|(?:TT|TTLT|Q[ĐD]|NQ|PL|CT|VBHN)(?:-[A-ZĐ0-9]{1,12}){1,4}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)(?:-[A-ZĐ0-9]{1,12}){1,4})(?![\p{L}\p{N}])/giu;
+  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|(?:TT|TTLT|Q[ĐD]|NQ|PL|CT|VBHN)(?:-[A-ZĐ0-9]{1,12}){1,10}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)(?:-[A-ZĐ0-9]{1,12}){1,10})(?![\p{L}\p{N}])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const TTHC_CODE_EXTRACT_RE =
   /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.\d{3}\.\d{2}\.\d{2})?(?:\.[A-Z]\d{2,3})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
@@ -473,8 +473,8 @@ function isInsideNonLuatUrl(line, matchIndex) {
     tokStart -= 1;
   }
   let prefix = line.slice(tokStart, matchIndex);
-  // Strip a non-URL label prefix like `URI:` or `code:` (not followed by `//`)
-  if (/^[A-Za-z0-9._-]{1,32}:$/.test(prefix)) {
+  // Strip a non-URL label prefix like `URI:` or Vietnamese `Nguồn:` (not followed by `//`)
+  if (/^[\p{L}\p{N}._-]{1,32}:$/u.test(prefix)) {
     prefix = "";
   }
   if (!prefix) return false;
@@ -574,9 +574,11 @@ function stripLeadingBulletLinear(str) {
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     const trimmedLine = rawLine.trim();
     if (!trimmedLine) {
-      // Blank lines terminate tables cleanly so unrelated following tables never inherit columns
+      // Blank lines terminate tables and carried label sections cleanly
       activeHsTableCol = -1;
       activeTthcTableCol = -1;
+      activeHsSection = false;
+      activeTthcSection = false;
       continue;
     }
 
@@ -587,6 +589,8 @@ function stripLeadingBulletLinear(str) {
     // `**Mã HS:** 84713020` and `Mã HS: **84713020**` match cleanly with exact offsets.
     const hsLine = rawLine.replace(/[*_`]/g, " ");
     const hasHsLabelOnLine = HS_EXPLICIT_LABEL_RE.test(hsLine);
+    const cellContainsHsCode = (cell) =>
+      cell.split(/[\s,;/]+/).some((tok) => HS_WHOLE_CELL_CODE_RE.test(tok));
 
     let mdCells = null;
     if (isMdTableRow) {
@@ -604,18 +608,22 @@ function stripLeadingBulletLinear(str) {
             .split("|")
             .every((c) => /^:?-{2,}:?$/.test(c.trim()));
 
-        const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
-        if (hsColIdx !== -1 && mdCells.every((c) => !HS_WHOLE_CELL_CODE_RE.test(c))) {
-          activeHsTableCol = hsColIdx;
-        } else if (nextIsSeparator) {
-          activeHsTableCol = -1;
+        if (activeHsTableCol === -1 || nextIsSeparator) {
+          const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
+          if (hsColIdx !== -1 && mdCells.every((c) => !cellContainsHsCode(c))) {
+            activeHsTableCol = hsColIdx;
+          } else if (nextIsSeparator) {
+            activeHsTableCol = -1;
+          }
         }
 
-        const tthcColIdx = mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c));
-        if (tthcColIdx !== -1 && mdCells.every((c) => !/^[123]\.\d{6}/.test(c))) {
-          activeTthcTableCol = tthcColIdx;
-        } else if (nextIsSeparator) {
-          activeTthcTableCol = -1;
+        if (activeTthcTableCol === -1 || nextIsSeparator) {
+          const tthcColIdx = mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c));
+          if (tthcColIdx !== -1 && mdCells.every((c) => !/^[123]\.\d{6}/.test(c))) {
+            activeTthcTableCol = tthcColIdx;
+          } else if (nextIsSeparator) {
+            activeTthcTableCol = -1;
+          }
         }
       }
     } else {
@@ -628,14 +636,16 @@ function stripLeadingBulletLinear(str) {
         ? trimTrailingPunctuationLinear(stripLeadingBulletLinear(trimmedLine)).trim()
         : "";
     const isShortCell = trimmedLine.length <= 48 && !/[.!?]\s+\S/.test(trimmedLine);
+    const isOtherLabelHeading = trimmedLine.endsWith(":");
 
     if (hasTthcContextOnLine) {
       activeTthcSection = true;
     } else if (
-      !isMdTableRow &&
-      !isBulletLine &&
-      !isShortCell &&
-      !/^[123]\.\d{6}/.test(strippedBulletLine)
+      isOtherLabelHeading ||
+      (!isMdTableRow &&
+        !isBulletLine &&
+        !isShortCell &&
+        !/^[123]\.\d{6}/.test(strippedBulletLine))
     ) {
       activeTthcSection = false;
     }
@@ -643,10 +653,11 @@ function stripLeadingBulletLinear(str) {
     if (hasHsLabelOnLine) {
       activeHsSection = true;
     } else if (
-      !isMdTableRow &&
-      !isBulletLine &&
-      !isShortCell &&
-      !HS_WHOLE_CELL_CODE_RE.test(strippedBulletLine)
+      isOtherLabelHeading ||
+      (!isMdTableRow &&
+        !isBulletLine &&
+        !isShortCell &&
+        !HS_WHOLE_CELL_CODE_RE.test(strippedBulletLine))
     ) {
       activeHsSection = false;
     }

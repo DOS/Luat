@@ -420,9 +420,11 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   let cursor = cdOffset;
   let totalDeclaredUncompressed = 0;
   let documentEntry = null;
+  let relsEntry = null;
   let footnotesEntry = null;
   let endnotesEntry = null;
   const headerFooterEntries = [];
+  const allEntriesByName = new Map();
   const seenExtraNames = new Set();
 
   for (let i = 0; i < totalEntries; i += 1) {
@@ -470,28 +472,36 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
     }
     checkCompressionRatio(compressedSize, uncompressedSize, limits, safeName);
 
-    if (safeName === "word/document.xml") {
-      if (documentEntry !== null) {
+    const entryMeta = {
+      name: safeName,
+      flags,
+      method,
+      crc32,
+      compressedSize,
+      uncompressedSize,
+      localHeaderOffset,
+    };
+    if (allEntriesByName.has(safeName)) {
+      if (safeName === "word/document.xml" || safeName === "_rels/.rels") {
         throw new DocxSecurityError(
-          "Ambiguous DOCX archive: duplicate word/document.xml entry",
+          `Ambiguous DOCX archive: duplicate ${safeName} entry`,
           "DUPLICATE_DOCUMENT_XML"
         );
       }
+    } else {
+      allEntriesByName.set(safeName, entryMeta);
+    }
+
+    if (safeName === "_rels/.rels") {
+      relsEntry = entryMeta;
+    } else if (safeName === "word/document.xml") {
       if (uncompressedSize > limits.maxUncompressedXmlBytes) {
         throw new DocxSecurityError(
           `word/document.xml declared size (${uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
           "ZIP_BOMB_XML_SIZE"
         );
       }
-      documentEntry = {
-        name: safeName,
-        flags,
-        method,
-        crc32,
-        compressedSize,
-        uncompressedSize,
-        localHeaderOffset,
-      };
+      documentEntry = entryMeta;
     } else if (
       safeName === "word/footnotes.xml" ||
       safeName === "word/endnotes.xml" ||
@@ -510,28 +520,12 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
           "ZIP_BOMB_XML_SIZE"
         );
       }
-      const noteEntry = {
-        name: safeName,
-        flags,
-        method,
-        crc32,
-        compressedSize,
-        uncompressedSize,
-        localHeaderOffset,
-      };
-      if (safeName === "word/footnotes.xml") footnotesEntry = noteEntry;
-      else if (safeName === "word/endnotes.xml") endnotesEntry = noteEntry;
-      else headerFooterEntries.push(noteEntry);
+      if (safeName === "word/footnotes.xml") footnotesEntry = entryMeta;
+      else if (safeName === "word/endnotes.xml") endnotesEntry = entryMeta;
+      else headerFooterEntries.push(entryMeta);
     }
 
     cursor = headerEnd;
-  }
-
-  if (!documentEntry) {
-    throw new DocxSecurityError(
-      "Missing word/document.xml: file is not a valid .docx document",
-      "MISSING_DOCUMENT_XML"
-    );
   }
 
   const readValidatedXmlEntry = (entry, maxBytesRemaining) => {
@@ -640,6 +634,47 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   };
 
   let remainingXmlBudget = limits.maxUncompressedXmlBytes;
+
+  // Resolve custom officeDocument target (e.g. `word/document2.xml`) from `_rels/.rels` when present
+  if (!documentEntry && relsEntry) {
+    const relsBuf = readValidatedXmlEntry(relsEntry, Math.min(remainingXmlBudget, 256 * 1024));
+    remainingXmlBudget -= relsBuf.length;
+    const relsXml = relsBuf.toString("utf8");
+    if (/<!(?:DOCTYPE|ENTITY)\b/i.test(relsXml)) {
+      throw new DocxSecurityError(
+        "Blocked XML DOCTYPE/ENTITY declaration in _rels/.rels (XXE protection)",
+        "XML_XXE_BLOCKED"
+      );
+    }
+    const relTagRe = /<Relationship\b([^<>]*)>/gi;
+    let rm;
+    while ((rm = relTagRe.exec(relsXml)) !== null) {
+      const attrs = rm[1] || "";
+      if (!/officeDocument/i.test(attrs)) continue;
+      const targetMatch = /\bTarget\s*=\s*["']([^"']+)["']/i.exec(attrs);
+      if (!targetMatch) continue;
+      const normalizedTarget = validateZipEntryName(targetMatch[1].replace(/^\/+/, ""));
+      const candidate = allEntriesByName.get(normalizedTarget);
+      if (candidate) {
+        if (candidate.uncompressedSize > limits.maxUncompressedXmlBytes) {
+          throw new DocxSecurityError(
+            `${normalizedTarget} declared size (${candidate.uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
+            "ZIP_BOMB_XML_SIZE"
+          );
+        }
+        documentEntry = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!documentEntry) {
+    throw new DocxSecurityError(
+      "Missing word/document.xml: file is not a valid .docx document",
+      "MISSING_DOCUMENT_XML"
+    );
+  }
+
   const docXmlBuf = readValidatedXmlEntry(documentEntry, remainingXmlBudget);
   remainingXmlBudget -= docXmlBuf.length;
   const paragraphs = extractParagraphsFromDocumentXml(docXmlBuf.toString("utf8"));

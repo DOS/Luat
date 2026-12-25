@@ -610,6 +610,11 @@ export class GoogleDriveProvider {
           continue;
         }
 
+        if (safeName.startsWith("~$")) {
+          skippedUnsupported.push({ relPath, mimeType: "word_lock_file" });
+          continue;
+        }
+
         const format = inferFormatFromNameAndMime(safeName, mimeType);
         if (!format) {
           skippedUnsupported.push({ relPath, mimeType: mimeType || "(unknown)" });
@@ -926,6 +931,11 @@ export class SharePointProvider {
             relPath,
             reason: "sharepoint_shortcut_not_resolved",
           });
+          continue;
+        }
+
+        if (safeName.startsWith("~$")) {
+          skippedUnsupported.push({ relPath, mimeType: "word_lock_file" });
           continue;
         }
 
