@@ -772,7 +772,13 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "The marketplace does not deduct VAT/PIT for individual sellers.",
       "The platform does not withhold VAT/PIT for any seller, including corporate sellers.",
       "VAT/PIT is not withheld for household sellers.",
+      "VAT/PIT isn't withheld for household sellers.",
+      "Taxes aren't withheld by the platform.",
       "VAT/PIT will not be withheld by the platform.",
+      "VAT and PIT are the seller's responsibility and will not be withheld by the platform.",
+      "Household sellers owe VAT/PIT but the platform does not withhold it.",
+      "The platform does not withhold VAT/PIT from sellers issuing invoices to corporate buyers.",
+      "The platform does not withhold VAT/PIT on cancelled orders or completed orders.",
       "Doanh nghiệp vận hành sàn không khấu trừ thuế GTGT/TNCN cho người bán.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
       "Sàn không còn khấu trừ thuế cho hộ kinh doanh.",
@@ -801,6 +807,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     // Reverse-order & compound EN/VI presumptive tax continuation clauses must trigger Law 108 HOLD
     for (const badPresumptive of [
       "Hộ kinh doanh tiếp tục áp dụng thuế khoán.",
+      "Hộ kinh doanh vẫn nộp thuế khoán.",
+      "Thuế khoán vẫn được áp dụng.",
       "Household sellers continue to pay presumptive tax.",
       "Presumptive tax remains applicable and household sellers do not need e-invoices.",
       "Presumptive tax continues unchanged and household sellers no longer need e-invoices.",
@@ -834,6 +842,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "MOIT online.gov.vn & refund policy.\n## Non-payment platforms\n- The platform does not withhold VAT/PIT.",
       "MOIT online.gov.vn & refund policy.\nFor corporate sellers:\n- The platform does not withhold VAT/PIT.",
       "MOIT online.gov.vn & refund policy.\nHousehold sellers do not declare VAT separately on orders already withheld by the platform.",
+      "MOIT online.gov.vn & refund policy.\nThe platform reports VAT and does not withhold seller payouts.",
+      "MOIT online.gov.vn & refund policy.\nThe platform does not withhold VAT/PIT on cancelled orders.",
+      "MOIT online.gov.vn & refund policy.\nSàn không khấu trừ thuế đối với đơn hàng bị hủy.",
     ]) {
       const lawfulRes = await auditPolicyDocument({
         content: lawfulScopedDoc,

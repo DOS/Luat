@@ -3457,10 +3457,12 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:the\s+)?(?:platform|marketplace|operator|shopee|lazada|tiktok\s+shop|tiki|sendo)\s+(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:collects?|declares?|remits?)\b|(?:is|are|will|shall)\s+not\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\b)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:the\s+)?(?:platform|marketplace|operator|shopee|lazada|tiktok\s+shop|tiki|sendo)\s+(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:collects?|declares?|remits?)\b|(?:is|are|will|shall)\s+not\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\b)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:being\s+)?(?:withheld|deducted)\b|(?:isn|aren)['’]t\s+(?:being\s+)?(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
       /không\s+(?:còn\s+)?(?:(?:được|bị|phải|thực\s+hiện|tiến\s+hành|chịu\s+trách\s+nhiệm|có\s+trách\s+nhiệm|có\s+nghĩa\s+vụ)\s+){0,3}(?:(?:về|trong|đối\s+với)\s+)?(?:việc\s+)?(?:(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp)){0,3}|(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?nộp\s+thay|kê\s+khai\s+thay)/iu;
     const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
+    const anaphoricOrSubjectlessRefusalRe =
+      /(?:^\s*(?:(?:will|shall)\s+not\s+be|(?:is|are)\s+not|(?:isn|aren)['’]t|won['’]t\s+be|không\s+(?:còn\s+)?(?:được|bị))\s+(?:being\s+)?(?:withheld|deducted|khấu\s+trừ)|(?:withholds?|deducts?|collects?|declares?|remits?|khấu\s+trừ|nộp\s+thay)\s+(?:it|them|these|those|chúng)(?![\p{L}\p{N}]))/iu;
     const inputVatContextRe =
       /(?:\binput\s+vat\b|thuế\s+gtgt\s+đầu\s+vào|(?<!\p{L})đầu\s+vào(?!\p{L})|\bcash\s+invoices?\b|thanh\s+toán\s+tiền\s+mặt)/iu;
     const platformWithholdingActorRe =
@@ -3468,9 +3470,13 @@ function auditPolicyClauses(text, asOfDate) {
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateSellerTargetRe =
-      /(?:(?:for|to|of|from)\s+(?:corporate|enterprise)(?:\s+(?:sellers?|merchants?|entities))?\b|\b(?:corporate|enterprise)\s+(?:sellers?|merchants?|entities)\b|(?:đối\s+với|cho)\s+(?:người\s+bán\s+là\s+)?(?:doanh\s+nghiệp|tổ\s+chức)(?![\p{L}\p{N}])|(?:doanh\s+nghiệp|tổ\s+chức)\s+(?:tự\s+kê\s+khai|xuất\s+hóa\s+đơn|không\s+(?:bị|thuộc\s+diện)\s+khấu\s+trừ))/iu;
+      /(?:(?:for|to|of|from)\s+(?:corporate|enterprise)(?:\s+(?:sellers?|merchants?|entities)\b|(?!\s+(?:buyers?|customers?|clients?|purchasers?|users?|consumers?)\b)\b)|\b(?:corporate|enterprise)\s+(?:sellers?|merchants?|entities)\b|(?:đối\s+với|cho)\s+(?:người\s+bán\s+là\s+)?(?:doanh\s+nghiệp|tổ\s+chức)(?!\s*(?:mua\s+hàng|là\s+người\s+mua|khách\s+hàng))(?![\p{L}\p{N}])|(?:doanh\s+nghiệp|tổ\s+chức)\s+(?:tự\s+kê\s+khai|xuất\s+hóa\s+đơn|không\s+(?:bị|thuộc\s+diện)\s+khấu\s+trừ))/iu;
     const platformOperatorCorpRe =
       /(?:(?:doanh\s+nghiệp|tổ\s+chức)\s+(?:vận\s+hành|quản\s+lý)\s+sàn|\b(?:platform|marketplace)\s+operator\s+(?:enterprise|company)\b)/iu;
+    const cancelledOrderCarveoutRe =
+      /(?:(?:on|for|to)\s+(?:any\s+)?(?:cancelled|canceled|voided|returned|refunded)\s+(?:or\s+(?:cancelled|canceled|voided|returned|refunded)\s+)?orders?\b|\b(?:cancelled|canceled|voided|returned|refunded)\s+orders?\b|(?:đối\s+với|cho|trên)\s+(?:các\s+)?đơn\s+hàng\s+(?:bị\s+|đã\s+)?(?:hủy|hoàn\s+trả)|đơn\s+hàng\s+(?:bị\s+|đã\s+)?(?:hủy|hoàn\s+trả))/iu;
+    const completedOrderRefusalRe =
+      /(?:\b(?:completed|settled|successful|all)\s+orders?\b|đơn\s+hàng\s+(?:thành\s+công|hoàn\s+tất|đã\s+thanh\s+toán)|tất\s+cả\s+(?:các\s+)?đơn\s+hàng)/iu;
     const mentionsHkdOrIndividualRe =
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
     const universalSellerRe =
@@ -3484,44 +3490,62 @@ function auditPolicyClauses(text, asOfDate) {
     let noWithholdHit = null;
     for (const para of paragraphs) {
       if (noWithholdHit) break;
-      const majorClauses = normalizeCitationText(para.text).split(
-        /(?:;|\.(?!\d))+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|(?<!không\s)còn|trong\s+khi)(?!\p{L}))/iu
-      );
-      for (const major of majorClauses) {
-        const subClauses = major.split(
-          /(?:^|\s)(?:and|và)\s(?=(?:does|do|will|shall|is|are|cannot|can['’]t|doesn['’]t|don['’]t|won['’]t|không))/iu
-        );
-        for (let s = 0; s < subClauses.length; s += 1) {
-          const clause = subClauses[s];
-          const prev = s > 0 ? subClauses[s - 1] : "";
-          let scopeContext = clause;
-          if (!hasScopeMarker(clause)) {
-            if (hasScopeMarker(prev)) {
-              scopeContext = `${prev} ${clause}`;
-            } else if (hasScopeMarker(para.leadInContext)) {
-              scopeContext = `${para.leadInContext} ${clause}`;
-            } else if (hasScopeMarker(para.headingContext)) {
-              scopeContext = `${para.headingContext} ${clause}`;
-            }
-          }
-          const matchesVerb = noWithholdEnRe.test(clause) || noWithholdViVerbRe.test(clause);
-          if (!matchesVerb || !taxNounRe.test(clause)) continue;
-          if (inputVatContextRe.test(clause) && !platformWithholdingActorRe.test(clause)) {
-            continue;
-          }
-          if (nonPaymentPlatformRe.test(scopeContext)) continue;
-          if (
-            corporateSellerTargetRe.test(scopeContext) &&
-            !platformOperatorCorpRe.test(scopeContext) &&
-            !mentionsHkdOrIndividualRe.test(scopeContext) &&
-            !universalSellerRe.test(scopeContext)
-          ) {
-            continue;
-          }
-          noWithholdHit = { line: para.line, excerpt: para.text.slice(0, 240) };
-          break;
-        }
+      const sentences = normalizeCitationText(para.text).split(/(?:;|\.(?!\d))+/);
+      for (const sentence of sentences) {
         if (noWithholdHit) break;
+        const majorClauses = sentence.split(
+          /\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|(?<!không\s)còn|trong\s+khi)(?!\p{L}))/iu
+        );
+        let prevInSentence = "";
+        for (const major of majorClauses) {
+          const subClauses = major.split(
+            /(?:^|\s)(?:and|và)\s(?=(?:does|do|will|shall|is|are|isn['’]t|aren['’]t|cannot|can['’]t|doesn['’]t|don['’]t|won['’]t|không))/iu
+          );
+          for (let s = 0; s < subClauses.length; s += 1) {
+            const clause = subClauses[s];
+            const prev = s > 0 ? subClauses[s - 1] : prevInSentence;
+            let scopeContext = clause;
+            if (!hasScopeMarker(clause)) {
+              if (hasScopeMarker(prev)) {
+                scopeContext = `${prev} ${clause}`;
+              } else if (hasScopeMarker(para.leadInContext)) {
+                scopeContext = `${para.leadInContext} ${clause}`;
+              } else if (hasScopeMarker(para.headingContext)) {
+                scopeContext = `${para.headingContext} ${clause}`;
+              }
+            }
+            const matchesVerb = noWithholdEnRe.test(clause) || noWithholdViVerbRe.test(clause);
+            const hasTaxNoun =
+              taxNounRe.test(clause) ||
+              (Boolean(prev) &&
+                taxNounRe.test(prev) &&
+                anaphoricOrSubjectlessRefusalRe.test(clause));
+            prevInSentence = clause;
+            if (!matchesVerb || !hasTaxNoun) continue;
+            if (inputVatContextRe.test(clause) && !platformWithholdingActorRe.test(clause)) {
+              continue;
+            }
+            if (
+              cancelledOrderCarveoutRe.test(clause) &&
+              !completedOrderRefusalRe.test(clause) &&
+              !universalSellerRe.test(clause)
+            ) {
+              continue;
+            }
+            if (nonPaymentPlatformRe.test(scopeContext)) continue;
+            if (
+              corporateSellerTargetRe.test(scopeContext) &&
+              !platformOperatorCorpRe.test(scopeContext) &&
+              !mentionsHkdOrIndividualRe.test(scopeContext) &&
+              !universalSellerRe.test(scopeContext)
+            ) {
+              continue;
+            }
+            noWithholdHit = { line: para.line, excerpt: para.text.slice(0, 240) };
+            break;
+          }
+          if (noWithholdHit) break;
+        }
       }
     }
     if (noWithholdHit) {
@@ -3608,7 +3632,7 @@ function auditPolicyClauses(text, asOfDate) {
   if (timeline.hkd_law_108_art_52_active) {
     const presumptiveTermRe = /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)/iu;
     const continuationRe =
-      /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/iu;
+      /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+(?:áp\s+dụng|nộp)|vẫn\s+(?:được\s+)?(?:áp\s+dụng|nộp|thực\s+hiện)|không\s+cần\s+hóa\s+đơn)/iu;
     const negatedContinuationRe =
       /(?:\b(?:no\s+longer|(?:does|do|will|shall)\s+not\s+(?:continue|remain|apply)|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
     let presumptiveHit = null;
