@@ -1621,27 +1621,65 @@ function makeUpstreamFailureFinding(
   };
 }
 
-function parseMaxVndAmountFromText(lineNorm) {
+function parseVndAmountsWithAmbiguity(lineNorm) {
   let maxVal = null;
+  let ambiguous = false;
   const record = (val) => {
     if (Number.isFinite(val) && (maxVal === null || val > maxVal)) {
       maxVal = val;
     }
   };
-  const fullRe = /(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/giu;
+
+  // Full VND amounts (grouped like 4.500.000.000 or ungrouped 6..15 digits)
+  const fullRe = /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/giu;
   let m;
   while ((m = fullRe.exec(lineNorm)) !== null) {
     record(Number(m[1].replace(/[.,]/g, "")));
   }
-  const trieuRe = /(?<!\d)(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:triệu|million)\s*(?:đồng|vnd|vnđ)?/giu;
+
+  // Million / triệu amounts (e.g. "15 triệu", "3,85 triệu", "3.85 triệu", "3.800 triệu", "1.200.000 triệu")
+  const trieuRe =
+    /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(?:triệu|million)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
   while ((m = trieuRe.exec(lineNorm)) !== null) {
-    record(Math.round(Number(m[1].replace(",", ".")) * 1_000_000));
+    const raw = m[1];
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
+      // Vietnamese thousands-grouped triệu (e.g. "3.800 triệu" = 3,800 million = 3.8B VND)
+      record(Math.round(Number(raw.replace(/\./g, "")) * 1_000_000));
+    } else if (/^\d{1,6},\d{1,3}$/.test(raw)) {
+      // Vietnamese decimal comma (e.g. "3,85 triệu" or "3,125 triệu")
+      record(Math.round(Number(raw.replace(",", ".")) * 1_000_000));
+    } else if (/^\d{1,6}\.\d{1,2}$/.test(raw)) {
+      record(Math.round(Number(raw) * 1_000_000));
+    } else if (/^\d{1,6}$/.test(raw)) {
+      record(Number(raw) * 1_000_000);
+    } else {
+      ambiguous = true;
+    }
   }
-  const tyRe = /(?<!\d)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:tỷ|tỉ|billion)\s*(?:đồng|vnd|vnđ)?/giu;
+
+  // Billion / tỷ amounts (e.g. "4,125 tỷ", "4.5 tỷ", "4 tỷ"; mark "4.125 tỷ" dot+3digits as ambiguous)
+  const tyRe =
+    /(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:tỷ|tỉ|billion)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
   while ((m = tyRe.exec(lineNorm)) !== null) {
-    record(Math.round(Number(m[1].replace(",", ".")) * 1_000_000_000));
+    const raw = m[1];
+    if (/^\d{1,4},\d{1,3}$/.test(raw)) {
+      // Vietnamese decimal comma (e.g. "4,125 tỷ" = 4.125B VND)
+      record(Math.round(Number(raw.replace(",", ".")) * 1_000_000_000));
+    } else if (/^\d{1,4}\.\d{1,2}$/.test(raw)) {
+      record(Math.round(Number(raw) * 1_000_000_000));
+    } else if (/^\d{1,4}$/.test(raw)) {
+      record(Number(raw) * 1_000_000_000);
+    } else {
+      // Ambiguous dot + 3 digits before tỷ (e.g. "4.125 tỷ" could be 4.125B or 4,125B)
+      ambiguous = true;
+    }
   }
-  return maxVal;
+
+  return { maxVal, ambiguous };
+}
+
+function parseMaxVndAmountFromText(lineNorm) {
+  return parseVndAmountsWithAmbiguity(lineNorm).maxVal;
 }
 
 function maskGroupedAmounts(lineNorm) {
@@ -1791,15 +1829,24 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       )
   );
 
-  // Extract total contract/sale price in VND (for deriving percentages from VND-only deposit/installment clauses)
+  // Extract total contract/sale price in VND (from price-bearing clauses only, tracking ambiguity)
   const CONTRACT_PRICE_LINE_RE =
     /(?:giá\s+bán|giá\s+mua\s+bán|giá\s+thuê\s+mua|giá\s+trị\s+hợp\s+đồng|tổng\s+giá\s+trị|sale\s+price|contract\s+(?:price|value))/iu;
   let contractPriceVnd = null;
+  let contractPriceAmbiguous = false;
   for (const line of normalizedLines) {
-    if (CONTRACT_PRICE_LINE_RE.test(line)) {
-      const amt = parseMaxVndAmountFromText(line);
-      if (amt !== null && amt > 0 && (contractPriceVnd === null || amt > contractPriceVnd)) {
-        contractPriceVnd = amt;
+    for (const seg of line.split(/;+|,\s+/u)) {
+      if (CONTRACT_PRICE_LINE_RE.test(seg)) {
+        const parsed = parseVndAmountsWithAmbiguity(seg);
+        if (parsed.ambiguous) {
+          contractPriceAmbiguous = true;
+        } else if (
+          parsed.maxVal !== null &&
+          parsed.maxVal > 0 &&
+          (contractPriceVnd === null || parsed.maxVal > contractPriceVnd)
+        ) {
+          contractPriceVnd = parsed.maxVal;
+        }
       }
     }
   }
@@ -1814,7 +1861,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const NUMBERED_INSTALLMENT_RE =
     /(?:đợt|installment)\s*(\d{1,2})(?!\d)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,50}?(?:trong\s+|cho\s+|tại\s+|ở\s+)?(?:đợt|installment)\s*(\d{1,2})(?!\d)/giu;
   const AT_OR_POST_HANDOVER_RE =
-    /(?:(?<!trước\s+)khi\s+bàn\s+giao|tại\s+thời\s+điểm\s+bàn\s+giao|sau\s+(?:khi\s+)?bàn\s+giao|khi\s+(?:nhận|cấp)\s+(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|upon\s+handover|after\s+handover|upon\s+(?:lurc|pink\s+book))/iu;
+    /(?:(?<!trước\s+)khi[^.,;%\n]{0,45}?(?:(?:nhận|được|cấp)\s+)?(?:bàn\s+giao|giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|tại\s+thời\s+điểm\s+bàn\s+giao|sau\s+(?:khi\s+)?bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|upon\s+(?:handover|lurc|pink\s+book)|after\s+handover)/iu;
   const EXCLUDING_DEPOSIT_RE =
     /(?:chưa\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|không\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?deposit|in\s+addition\s+to\s+(?:the\s+)?deposit)/iu;
   const PREHANDOVER_CLAUSE_RE =
@@ -1831,9 +1878,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
   const CASH_PAYMENT_RE =
     /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bcash\s+payment\b)/iu;
-  // Stop negated span at contrastive conjunctions ("mà", "nhưng", "chuyển khoản") and recognize "không (bằng )?tiền mặt"
+  // Stop negated span at Unicode-bounded contrastive conjunctions ("mà", "nhưng", "chuyển khoản") and recognize "không (bằng )?tiền mặt"
   const CASH_NEGATED_SPAN_RE =
-    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|nhận|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!\b(?:mà|nhưng|song|hoặc|but|however|instead)\b|chuyển\s+khoản)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!\b(?:but|however|instead)\b)[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
+    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|nhận|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|but|however|instead)(?![\p{L}\p{N}])|chuyển\s+khoản)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
 
   const NO_BANK_GUARANTEE_RE =
     /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|chủ\s+đầu\s+tư\s+không\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/giu;
@@ -1856,7 +1903,31 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       : PRECEDING_CLAUSE_NEGATION_RE.test(prefix);
   };
 
-  // Pre-scan deposit percentage (including reverse order & VND-derived deposit %)
+  const DEPOSIT_ANCHOR_RE = /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu;
+
+  // Extract VND deposit amount strictly from the clause containing the deposit anchor (never from a sibling price clause)
+  const extractVndDepositFromUnmaskedLine = (lineNorm) => {
+    const rawSegs = lineNorm.split(/;+|,\s+/u);
+    let foundAmount = null;
+    let foundAmbiguous = false;
+    for (const seg of rawSegs) {
+      const cleanedSeg = maskDepositModifierSpans(seg);
+      const anchorMatch = DEPOSIT_ANCHOR_RE.exec(cleanedSeg);
+      if (!anchorMatch) continue;
+      if (OTHER_STAGE_IN_GAP_RE.test(cleanedSeg)) continue;
+      if (hasPrecedingNegation(cleanedSeg, anchorMatch.index, true)) continue;
+      if (cleanedSeg.includes("%")) continue;
+      const parsed = parseVndAmountsWithAmbiguity(cleanedSeg);
+      if (parsed.ambiguous) {
+        foundAmbiguous = true;
+      } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
+        foundAmount = foundAmount === null ? parsed.maxVal : Math.max(foundAmount, parsed.maxVal);
+      }
+    }
+    return { amount: foundAmount, ambiguous: foundAmbiguous };
+  };
+
+  // Pre-scan deposit percentage (including reverse order & clause-scoped VND-derived deposit %)
   let detectedDepositPct = 0;
   if (isOffPlanContext) {
     for (const norm of normalizedLines) {
@@ -1878,18 +1949,17 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           }
         }
       }
-      if (
-        !foundPctOnLine &&
-        contractPriceVnd &&
-        /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu.test(maskDepositModifierSpans(norm)) &&
-        !OTHER_STAGE_IN_GAP_RE.test(norm) &&
-        !PRECEDING_CLAUSE_NEGATION_RE.test(norm)
-      ) {
-        const depVnd = parseMaxVndAmountFromText(norm);
-        if (depVnd !== null && depVnd > 0 && depVnd <= contractPriceVnd) {
+      if (!foundPctOnLine && contractPriceVnd && !contractPriceAmbiguous) {
+        const depVndInfo = extractVndDepositFromUnmaskedLine(norm);
+        if (
+          !depVndInfo.ambiguous &&
+          depVndInfo.amount !== null &&
+          depVndInfo.amount > 0 &&
+          depVndInfo.amount <= contractPriceVnd
+        ) {
           detectedDepositPct = Math.max(
             detectedDepositPct,
-            Number(((depVnd / contractPriceVnd) * 100).toFixed(2))
+            Number(((depVndInfo.amount / contractPriceVnd) * 100).toFixed(2))
           );
         }
       }
@@ -1995,46 +2065,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           }
         }
 
-        // 2a-vnd. Deposit stated only in VND (derive % when contractPriceVnd is known; otherwise mark unresolved)
-        if (
-          !matchedDepPctInClause &&
-          /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu.test(depositClause) &&
-          !OTHER_STAGE_IN_GAP_RE.test(depositClause) &&
-          !PRECEDING_CLAUSE_NEGATION_RE.test(depositClause)
-        ) {
-          const depVnd = parseMaxVndAmountFromText(norm);
-          if (depVnd !== null && depVnd > 0) {
-            if (contractPriceVnd && depVnd <= contractPriceVnd) {
-              hasEvaluatedDepositCap = true;
-              const derivedPct = Number(((depVnd / contractPriceVnd) * 100).toFixed(2));
-              if (derivedPct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
-                findings.push({
-                  source: "clause",
-                  ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
-                  category: "offplan_payment_caps",
-                  severity: postTripleLaw ? "critical" : "medium",
-                  line: lineNum,
-                  excerpt,
-                  statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
-                  title: {
-                    en: `Off-plan housing deposit (${depVnd.toLocaleString("en-US")} VND ≈ ${derivedPct}% of ${contractPriceVnd.toLocaleString("en-US")} VND) exceeds statutory 5% ceiling`,
-                    vi: `Tiền đặt cọc (${depVnd.toLocaleString("en-US")} đồng ≈ ${derivedPct}% trên giá ${contractPriceVnd.toLocaleString("en-US")} đồng) vượt trần luật định 5%`,
-                  },
-                  riskSummary: {
-                    en: `Art. 23(5) Law 29/2023/QH15 caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`,
-                    vi: `Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`,
-                  },
-                  remediation: {
-                    en: `Reduce deposit amount to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the contract price.`,
-                    vi: `Điều chỉnh số tiền đặt cọc xuống <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá trị hợp đồng.`,
-                  },
-                });
-              }
-            } else {
-              hasUnresolvedVndOnlyOffPlanClause = true;
-            }
-          }
-        }
+        // 2a-vnd. Deposit stated only in VND (handled once per line from the unmasked deposit clause)
+        // (see line-level check right after the clause loop below)
 
         // 2b. Initial installment <= 30% including deposit (Art. 25(1))
         INITIAL_PAYMENT_CLAUSE_RE.lastIndex = 0;
@@ -2265,6 +2297,44 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
             vi: "Loại bỏ hoàn toàn nội dung hai giá và ghi trung thực giá giao dịch thực tế trong hợp đồng.",
           },
         });
+      }
+    }
+
+    // 3b. Clause-scoped VND-only deposit check (reads amount only from the deposit clause, never sibling price clause)
+    if (isOffPlanContext) {
+      const depVndInfo = extractVndDepositFromUnmaskedLine(norm);
+      if (depVndInfo.ambiguous) {
+        hasUnresolvedVndOnlyOffPlanClause = true;
+      } else if (depVndInfo.amount !== null && depVndInfo.amount > 0) {
+        if (contractPriceVnd && !contractPriceAmbiguous && depVndInfo.amount <= contractPriceVnd) {
+          hasEvaluatedDepositCap = true;
+          const derivedPct = Number(((depVndInfo.amount / contractPriceVnd) * 100).toFixed(2));
+          if (derivedPct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+            findings.push({
+              source: "clause",
+              ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
+              category: "offplan_payment_caps",
+              severity: postTripleLaw ? "critical" : "medium",
+              line: lineNum,
+              excerpt,
+              statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
+              title: {
+                en: `Off-plan housing deposit (${depVndInfo.amount.toLocaleString("en-US")} VND ≈ ${derivedPct}% of ${contractPriceVnd.toLocaleString("en-US")} VND) exceeds statutory 5% ceiling`,
+                vi: `Tiền đặt cọc (${depVndInfo.amount.toLocaleString("en-US")} đồng ≈ ${derivedPct}% trên giá ${contractPriceVnd.toLocaleString("en-US")} đồng) vượt trần luật định 5%`,
+              },
+              riskSummary: {
+                en: `Art. 23(5) Law 29/2023/QH15 caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`,
+                vi: `Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`,
+              },
+              remediation: {
+                en: `Reduce deposit amount to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the contract price.`,
+                vi: `Điều chỉnh số tiền đặt cọc xuống <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá trị hợp đồng.`,
+              },
+            });
+          }
+        } else {
+          hasUnresolvedVndOnlyOffPlanClause = true;
+        }
       }
     }
 

@@ -440,6 +440,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Bên Mua thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Thanh toán không dùng tiền mặt hoặc nộp tiền mặt tại văn phòng.",
         "Bên Mua không sử dụng chuyển khoản mà thanh toán bằng tiền mặt.",
+        "Bên Mua không thanh toán qua ngân hàng mà trả bằng tiền mặt.",
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Các đợt thanh toán thực hiện thanh toán không bằng tiền mặt.",
         "Mọi giao dịch áp dụng thanh toán không tiền mặt.",
@@ -448,11 +449,11 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      4
+      5
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
-      4
+      5
     );
 
     // 2b. Multi-percentage lines, trailing unrelated negation, and lease-purchase title / FDI recital accuracy
@@ -559,6 +560,66 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       "2026-07-01"
     );
     assert.ok(vndDerivedDepositFindings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"));
+
+    // 2e. Regression tests for same-line price+deposit, 3-digit tỷ/triệu decimals, trailing negation on VND deposit, and handover/LURC installment wording
+    const sameLineCompliantVnd = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán căn hộ là 4.000.000.000 đồng, tiền đặt cọc là 200.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(sameLineCompliantVnd.length, 0, "5% deposit on same line as 4B price must be compliant");
+
+    const ty3DigitFindings = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán: 4,125 tỷ đồng.",
+        "Tiền đặt cọc: 412.500.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(ty3DigitFindings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"));
+
+    const trieuGroupedCompliant = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán: 3.800 triệu đồng.",
+        "Tiền đặt cọc: 190.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(trieuGroupedCompliant.length, 0, "3.800 triệu = 3.8B VND so 190M deposit is exactly 5%");
+
+    const trailingNegVndDeposit = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán: 4 tỷ đồng.",
+        "Tiền đặt cọc là 400.000.000 đồng, không hoàn lại.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      trailingNegVndDeposit.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical")
+    );
+
+    const lawfulFullSchedule = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Đợt 1: 30% giá trị hợp đồng (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40% giá trị hợp đồng.",
+        "Đợt 3: 25% khi nhận bàn giao căn hộ.",
+        "Đợt 4: 5% khi Bên Mua được cấp Giấy chứng nhận.",
+        "Tổng thanh toán trước khi cấp Giấy chứng nhận không vượt quá 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      lawfulFullSchedule.length,
+      0,
+      `Lawful 30+40 pre-handover + 25 at handover + 5 at LURC must have 0 findings, got: ${JSON.stringify(lawfulFullSchedule.map((f) => f.ruleId))}`
+    );
 
     const opaqueOffPlanFindings = evaluateRealEstateContractClauses(
       [
