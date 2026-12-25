@@ -73,6 +73,30 @@ workflow:
         target: "1738000001005"
         targetHandle: target
         type: custom
+      - id: risk-e-fail-1
+        source: "1738000001004"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-2
+        source: "1738000001013"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-3
+        source: "1738000001005"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-end
+        source: "1738000001014"
+        sourceHandle: source
+        target: "1738000001015"
+        targetHandle: target
+        type: custom
       - id: risk-e6
         source: "1738000001005"
         sourceHandle: source
@@ -113,13 +137,11 @@ workflow:
               required: true
               type: text-input
               variable: tax_code
-            - default: "2026-07-15"
-              label: Ngày lập hóa đơn (YYYY-MM-DD)
+            - label: Ngày lập hóa đơn (YYYY-MM-DD)
               required: true
               type: text-input
               variable: invoice_date
-            - default: "5000000"
-              label: Tổng giá trị thanh toán hóa đơn (VND)
+            - label: Tổng giá trị thanh toán hóa đơn (VND)
               required: true
               type: number
               variable: invoice_amount_vnd
@@ -306,6 +328,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) kèm same_day_total_vnd
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -337,6 +360,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) khi chưa có same_day_total_vnd
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -365,6 +389,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/risk/lookup (MCP check_business_risk)
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -676,5 +701,72 @@ workflow:
         id: "1738000001011"
         position:
           x: 900
+          y: 400
+        type: custom
+      - data:
+          code: |
+            DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
+            DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
+
+            def main(tax_code: str) -> dict:
+                return {
+                    "decision": "HOLD",
+                    "block_payment": True,
+                    "reason": f"upstream_api_http_error_fail_closed:{(tax_code or '').strip()}",
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                }
+          code_language: python3
+          desc: Xử lý fail-branch khi API risk trả về lỗi non-2xx (402/429/503) — luôn chặn thanh toán HOLD
+          outputs:
+            block_payment:
+              type: boolean
+            decision:
+              type: string
+            disclaimer_en:
+              type: string
+            disclaimer_vi:
+              type: string
+            reason:
+              type: string
+          title: Build Fail-Closed HOLD On Upstream Error
+          type: code
+          variables:
+            - value_selector:
+                - "1738000001002"
+                - tax_code
+              variable: tax_code
+        id: "1738000001014"
+        position:
+          x: 1460
+          y: 400
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001014"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001014"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001014"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001014"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001014"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — HOLD Upstream API Error
+          type: end
+        id: "1738000001015"
+        position:
+          x: 1760
           y: 400
         type: custom

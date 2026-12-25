@@ -52,6 +52,19 @@ Tích hợp **DOS Legal Core (`https://api.dos.ai/v1/law`, `v0.40.0+` — 37 RES
 
 ---
 
+## Bước 3: Cấu hình Bộ 22 Công cụ MCP (`dos-law-api-22tools` & 4 DSL chuyên ngành)
+
+Cả 4 tệp DSL chuẩn **22 công cụ MCP** (`hs-fta-customs-co-workflow.dsl.yml`, `tthc-dvcqg-drift-monitor.dsl.yml`, `einvoice-mst-risk-gate.dsl.yml`, và `regulatory-impact-precedents-templates.dsl.yml`) liên kết các node tool tới nhà cung cấp Custom Tool có tên chính xác là **`dos-law-api-22tools`**:
+
+1. Vào **Tools → Custom → Create Custom Tool**.
+2. Đặt **Name** là **`dos-law-api-22tools`** *(bắt buộc trùng khớp chính xác với `provider_id` / `provider_name` trong cả 4 tệp DSL mới)*.
+3. Dán toàn bộ nội dung [`dos-law-openapi-22tools.yaml`](./dos-law-openapi-22tools.yaml) (`OpenAPI 3.0.3`, đủ 22 thao tác tương đương MCP: 17 Miễn phí + 5 Trả phí + `/hs-codes/calculate`).
+4. Cấu hình **Authentication Method:** `API Key` → `Bearer` → Header `Authorization` → khóa `dos_sk_...` từ [`app.dos.ai`](https://app.dos.ai), sau đó nhấn **Save**.
+5. Nếu dùng trực tiếp Streamable HTTP MCP (`MCP-Protocol-Version: 2025-03-26`), import [`dos-law-mcp-22tools-connector.yaml`](./dos-law-mcp-22tools-connector.yaml) trỏ tới `https://api.dos.ai/mcp/law` và cấu hình biến bí mật `DOS_API_KEY`.
+6. Import từng tệp trong 4 DSL chuyên ngành qua **Studio → Import DSL File**, kiểm tra biến bí mật `DOS_API_KEY` trong phần Environment Variables rồi nhấn **Preview** hoặc **Publish**.
+
+---
+
 ## Quy tắc Chống Bịa đặt, Nguồn gốc & Miễn trừ Trách nhiệm
 
 - **Cổng từ chối an toàn (Fail-Closed):** Cả 3 nhánh (`law`, `hs_tariff`, `tthc`) đều có cổng `if-else` chuyển thẳng tới thông báo từ chối an toàn mà không gọi LLM khi `confidence == "insufficient_evidence"` hoặc không tìm thấy dữ liệu xác thực.

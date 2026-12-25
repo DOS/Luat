@@ -789,7 +789,34 @@ components:
         - period_ym
       properties:
         entity_profile:
-          $ref: "#/components/schemas/EntityProfile"
+          type: object
+          required:
+            - entity_type
+          properties:
+            entity_type:
+              type: string
+              enum:
+                - sme
+                - hkd
+                - llc
+                - jsc
+                - fdi
+                - individual
+                - other
+            industry_code:
+              type: string
+            annual_revenue_vnd:
+              type: number
+            employee_count:
+              type: integer
+            region_code:
+              type: string
+            tax_method:
+              type: string
+              enum:
+                - deduction
+                - direct
+                - presumptive
         period_ym:
           type: string
 
@@ -837,7 +864,34 @@ components:
           type: string
           format: date
         entity_profile:
-          $ref: "#/components/schemas/EntityProfile"
+          type: object
+          required:
+            - entity_type
+          properties:
+            entity_type:
+              type: string
+              enum:
+                - sme
+                - hkd
+                - llc
+                - jsc
+                - fdi
+                - individual
+                - other
+            industry_code:
+              type: string
+            annual_revenue_vnd:
+              type: number
+            employee_count:
+              type: integer
+            region_code:
+              type: string
+            tax_method:
+              type: string
+              enum:
+                - deduction
+                - direct
+                - presumptive
         entity_profile_id:
           type: string
         project_id:

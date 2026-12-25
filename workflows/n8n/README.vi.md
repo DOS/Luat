@@ -39,16 +39,14 @@ Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Vers
 
 ## Hướng dẫn cấu hình
 
-### 1. Thông tin xác thực Header Auth (`DOS Law API Key (Bearer)`)
+### 1. Xác thực API Key (`DOS Law API Key (Bearer)` & `DOS_API_KEY`)
 
-Tất cả các node HTTP Request gọi tới `https://api.dos.ai/v1/law/*` dùng **Header Auth** (`httpHeaderAuth`) có sẵn của n8n:
-
-1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
-2. Đặt tên là **`DOS Law API Key (Bearer)`**.
-3. Điền:
-   - **Name:** `Authorization`
-   - **Value:** `Bearer dos_sk_<your_key>`
-4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
+- **6 workflow gốc (`workflows/n8n/*.workflow.json`):** Các node HTTP Request gọi tới `https://api.dos.ai/v1/law/*` dùng **Header Auth** (`httpHeaderAuth`) có sẵn của n8n:
+  1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
+  2. Đặt tên là **`DOS Law API Key (Bearer)`**.
+  3. Điền **Name:** `Authorization` và **Value:** `Bearer dos_sk_<your_key>`.
+  4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
+- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các node HTTP Request đọc trực tiếp biến môi trường n8n **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Bắt buộc cấu hình `DOS_API_KEY=dos_sk_<your_key>` trong môi trường chạy n8n trước khi bật workflow thuộc `mcp-22tools/` để tránh lỗi `401 Unauthorized`.
 
 ### 2. Xác thực Webhook đầu vào từ ERP (`ERP Webhook Inbound Secret (Header Auth)`)
 
@@ -66,10 +64,11 @@ Dành cho [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-aler
 - **Cơ chế chặn cứng secret lỗi:** Secret rỗng, ngắn hơn `16` ký tự, hoặc chứa chuỗi giữ chỗ (ví dụ `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) sẽ bị từ chối với HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
 - Giữ nguyên tùy chọn **Options → Raw Body (`rawBody: true`)** trên node Webhook để tính HMAC-SHA256 trên đúng byte thô (`<timestamp>.<raw_body>`).
 
-### 4. Biến môi trường tùy chọn
+### 4. Biến môi trường
 
 | Biến môi trường | Workflow sử dụng | Mục đích |
 |---|---|---|
+| `DOS_API_KEY` | Toàn bộ `mcp-22tools/*.workflow.json` & `dos-law-mcp-22tools-connector.json` | **Bắt buộc** cho bộ 22 công cụ: API key hợp nhất `dos_sk_<your_key>` được truyền qua `Authorization: Bearer {{$env.DOS_API_KEY}}`. |
 | `DOS_ENTITY_PROFILE_ID` hoặc `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | UUID hồ sơ doanh nghiệp hoặc dự án tuân thủ đã lưu; mặc định dùng `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Các workflow cảnh báo | Incoming Webhook URL của Slack (bật node Slack khi sẵn sàng). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Các workflow cảnh báo | Bot token và Chat ID của Telegram (bật node Telegram khi sẵn sàng). |

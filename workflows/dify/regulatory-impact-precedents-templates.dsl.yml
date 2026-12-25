@@ -154,6 +154,11 @@ workflow:
               required: false
               type: text-input
               variable: template_id
+            - default: hợp đồng lao động
+              label: Từ khóa tìm kiếm biểu mẫu pháp lý (template_query)
+              required: false
+              type: text-input
+              variable: template_query
         id: "1739000001001"
         position:
           x: 60
@@ -174,7 +179,7 @@ workflow:
                 except Exception:
                     return False
 
-            def main(doc_uri: str, date_a: str, date_b: str, entity_type: str, precedent_slug: str, template_id: str) -> dict:
+            def main(doc_uri: str, date_a: str, date_b: str, entity_type: str, precedent_slug: str, template_id: str, template_query: str = "") -> dict:
                 uri = (doc_uri or "vn/nd/2020/123-2020-nd-cp").strip()
                 da = (date_a or "2025-05-01").strip()
                 db = (date_b or "2025-07-01").strip()
@@ -188,6 +193,7 @@ workflow:
                         "entity_profile_json": "",
                         "precedent_slug": "",
                         "template_id": "",
+                        "template_query": "",
                     }
                 et = (entity_type or "sme").strip().lower()
                 if et not in ALLOWED_ENTITY_TYPES:
@@ -200,6 +206,7 @@ workflow:
                         "entity_profile_json": "",
                         "precedent_slug": "",
                         "template_id": "",
+                        "template_query": "",
                     }
                 raw_slug = (precedent_slug or "").strip()
                 slug = raw_slug or "an-le-so-08-2016-al"
@@ -213,6 +220,7 @@ workflow:
                         "entity_profile_json": "",
                         "precedent_slug": "",
                         "template_id": "",
+                        "template_query": "",
                     }
                 raw_tid = (template_id or "").strip()
                 tid = raw_tid or "curated:hdld-xac-dinh-thoi-han"
@@ -226,7 +234,9 @@ workflow:
                         "entity_profile_json": "",
                         "precedent_slug": "",
                         "template_id": "",
+                        "template_query": "",
                     }
+                t_query = (template_query or "").strip()[:200] or "hợp đồng lao động"
                 return {
                     "valid_input": True,
                     "error_message": "",
@@ -236,6 +246,7 @@ workflow:
                     "entity_profile_json": json.dumps({"entity_type": et}),
                     "precedent_slug": slug,
                     "template_id": tid,
+                    "template_query": t_query,
                 }
           code_language: python3
           desc: Chuẩn hóa tham số allowlist, xác thực date_a <= date_b và tạo entity_profile (không bao giờ truyền mã tenant phía client)
@@ -253,6 +264,8 @@ workflow:
             precedent_slug:
               type: string
             template_id:
+              type: string
+            template_query:
               type: string
             valid_input:
               type: boolean
@@ -283,6 +296,10 @@ workflow:
                 - "1739000001001"
                 - template_id
               variable: template_id
+            - value_selector:
+                - "1739000001001"
+                - template_query
+              variable: template_query
         id: "1739000001002"
         position:
           x: 340
@@ -395,6 +412,9 @@ workflow:
             limit:
               type: constant
               value: 5
+            q:
+              type: mixed
+              value: "{{#1739000001002.template_query#}}"
             status:
               type: constant
               value: valid
@@ -443,7 +463,7 @@ workflow:
                     lines.append(f"- [{code}] {title}" + (f" ({summary})" if summary else ""))
                 return "\n".join(lines) if lines else "None"
 
-            def main(raw_impact_json: str, raw_precedents_json: str, raw_precedent_detail_json: str = "") -> dict:
+            def main(raw_impact_json: str, raw_precedents_json: str, raw_precedent_detail_json: str = "", raw_templates_json: str = "") -> dict:
                 try:
                     impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else raw_impact_json
                 except Exception:
@@ -457,11 +477,13 @@ workflow:
                         "modified_obligations_text": "None",
                         "removed_obligations_text": "None",
                         "action_items_text": "None",
+                        "transition_notes_text": "None",
                         "warnings_text": "Không nhận được dữ liệu đánh giá tác động pháp lý từ /v1/law/compliance/impact.",
                         "operative_acts_text": "None",
                         "vbhn_refs_text": "None",
                         "verified_precedents_text": "None",
                         "verified_precedent_detail_text": "None",
+                        "matched_templates_text": "None",
                         "human_review_required": True,
                     }
                 try:
@@ -476,6 +498,14 @@ workflow:
                     )
                 except Exception:
                     prec_detail = {}
+                try:
+                    tmpls = (
+                        json.loads(raw_templates_json)
+                        if isinstance(raw_templates_json, str) and raw_templates_json.strip()
+                        else (raw_templates_json if isinstance(raw_templates_json, dict) else {})
+                    )
+                except Exception:
+                    tmpls = {}
                 diff = impact.get("diff_summary") or {}
                 operative = []
                 vbhn = []
@@ -512,7 +542,13 @@ workflow:
                         },
                         ensure_ascii=False,
                     )
+                matched_templates = [
+                    f"- [{it.get('id')}] {it.get('title') or it.get('name') or ''}".strip()
+                    for it in (tmpls.get("items") or [])[:5]
+                    if isinstance(it, dict) and it.get("id")
+                ]
                 action_items = [str(a) for a in (impact.get("action_items") or []) if a]
+                transition_notes = [str(t) for t in (impact.get("transition_notes") or []) if t]
                 warnings = [str(w) for w in (impact.get("warnings") or []) if w]
                 return {
                     "impact_ok": True,
@@ -522,15 +558,17 @@ workflow:
                     "modified_obligations_text": fmt_obligations(impact.get("modified_obligations")),
                     "removed_obligations_text": fmt_obligations(impact.get("removed_obligations")),
                     "action_items_text": "\n".join(f"- {a}" for a in action_items) if action_items else "None",
+                    "transition_notes_text": "\n".join(f"- {t}" for t in transition_notes) if transition_notes else "None",
                     "warnings_text": " | ".join(warnings) if warnings else "None",
                     "operative_acts_text": ", ".join(operative) if operative else "None",
                     "vbhn_refs_text": ", ".join(vbhn) if vbhn else "None",
                     "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
                     "verified_precedent_detail_text": verified_detail,
+                    "matched_templates_text": "\n".join(matched_templates) if matched_templates else "None",
                     "human_review_required": True,
                 }
           code_language: python3
-          desc: Trích xuất đầy đủ kết quả tác động pháp lý (impact_level, obligations, action_items, warnings), tách VBHN và lọc Án lệ https://anle.toaan.gov.vn/
+          desc: Trích xuất đầy đủ kết quả tác động pháp lý (impact_level, obligations, action_items, transition_notes, warnings), tách VBHN và lọc Án lệ https://anle.toaan.gov.vn/
           outputs:
             action_items_text:
               type: string
@@ -544,11 +582,15 @@ workflow:
               type: string
             impact_ok:
               type: boolean
+            matched_templates_text:
+              type: string
             modified_obligations_text:
               type: string
             operative_acts_text:
               type: string
             removed_obligations_text:
+              type: string
+            transition_notes_text:
               type: string
             vbhn_refs_text:
               type: string
@@ -573,6 +615,10 @@ workflow:
                 - "1739000001005"
                 - text
               variable: raw_precedent_detail_json
+            - value_selector:
+                - "1739000001006"
+                - text
+              variable: raw_templates_json
         id: "1739000001008"
         position:
           x: 2100
@@ -640,11 +686,15 @@ workflow:
                 {{#1739000001008.removed_obligations_text#}}
                 Hành động khuyến nghị (action_items):
                 {{#1739000001008.action_items_text#}}
+                Lưu ý chuyển tiếp (transition_notes):
+                {{#1739000001008.transition_notes_text#}}
                 Cảnh báo (warnings): {{#1739000001008.warnings_text#}}
                 Văn bản gốc sửa đổi: {{#1739000001008.operative_acts_text#}}
                 Văn bản hợp nhất (VBHN - chỉ tham khảo): {{#1739000001008.vbhn_refs_text#}}
                 Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedents_text#}}
                 Chi tiết Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedent_detail_text#}}
+                Danh sách Biểu mẫu phù hợp (search_templates):
+                {{#1739000001008.matched_templates_text#}}
                 Chi tiết Biểu mẫu: {{#1739000001007.text#}}
           title: Synthesize Impact, Precedents & Templates (LLM)
           type: llm

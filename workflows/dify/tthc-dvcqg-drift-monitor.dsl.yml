@@ -363,30 +363,42 @@ workflow:
                 except Exception:
                     return {
                         "has_drift_alert": True,
+                        "source_url_verified": False,
                         "effectiveness_verified": False,
+                        "linked_bases_checked": 0,
+                        "linked_bases_total": 0,
                         "source_url": "",
                         "drift_summary": "Lỗi phân tích phản hồi TTHC (fail-closed).",
                     }
                 if not isinstance(data, dict) or data.get("error"):
                     return {
                         "has_drift_alert": True,
+                        "source_url_verified": False,
                         "effectiveness_verified": False,
+                        "linked_bases_checked": 0,
+                        "linked_bases_total": 0,
                         "source_url": "",
                         "drift_summary": "Lỗi API get_procedure (fail-closed).",
                     }
                 raw_url = str(data.get("source_url") or "").strip()
                 verified_url = raw_url if raw_url.startswith("https://dichvucong.gov.vn/") else ""
+                source_url_verified = bool(verified_url)
                 legal_bases = data.get("legal_bases")
                 if not isinstance(legal_bases, list) or len(legal_bases) == 0:
                     return {
                         "has_drift_alert": True,
+                        "source_url_verified": source_url_verified,
                         "effectiveness_verified": False,
+                        "linked_bases_checked": 0,
+                        "linked_bases_total": 0,
                         "source_url": verified_url,
                         "drift_summary": "Thiếu danh sách legal_bases để xác minh hiệu lực căn cứ pháp lý (fail-closed).",
                     }
 
                 drifted = []
                 unverified = []
+                if not source_url_verified:
+                    unverified.append("- source_url [unverified]: Thiếu hoặc URL nguồn không thuộc https://dichvucong.gov.vn/.")
                 proc_uris = set()
                 for lb in legal_bases:
                     if not isinstance(lb, dict):
@@ -410,6 +422,8 @@ workflow:
 
                 effectiveness_verified = len(unverified) == 0
                 eff_drifted = False
+                linked_bases_total = len(proc_uris)
+                linked_bases_checked = 0
                 if raw_eff_json and str(raw_eff_json).strip():
                     try:
                         eff = json.loads(raw_eff_json) if isinstance(raw_eff_json, str) else raw_eff_json
@@ -430,25 +444,43 @@ workflow:
                                 eff_drifted = True
                                 sev = str(eff_status_val or "unverified")
                                 drifted.append(f"- {checked_uri or 'unknown_uri'} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
-                        elif eff_status_val != "effective":
-                            eff_drifted = True
-                            sev = str(eff_status_val or "unverified")
-                            drifted.append(f"- {checked_uri} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
+                        else:
+                            linked_bases_checked = 1
+                            if eff_status_val != "effective":
+                                eff_drifted = True
+                                sev = str(eff_status_val or "unverified")
+                                drifted.append(f"- {checked_uri} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
                 else:
                     effectiveness_verified = False
                     if proc_uris:
                         unverified.append("- check_effectiveness [missing]: Không nhận được phản hồi xác minh hiệu lực từ /v1/law/effectiveness.")
 
-                has_drift = bool(data.get("has_drift_alert")) or len(drifted) > 0 or eff_drifted or (not effectiveness_verified)
+                if linked_bases_total == 0 or linked_bases_checked < linked_bases_total:
+                    effectiveness_verified = False
+                    if linked_bases_total > linked_bases_checked and linked_bases_checked > 0:
+                        unverified.append(
+                            f"- coverage [partial]: Mới kiểm tra hiệu lực {linked_bases_checked}/{linked_bases_total} căn cứ pháp lý (cần xác minh các căn cứ còn lại)."
+                        )
+
+                has_drift = (
+                    bool(data.get("has_drift_alert"))
+                    or len(drifted) > 0
+                    or eff_drifted
+                    or (not effectiveness_verified)
+                    or (not source_url_verified)
+                )
                 all_notes = drifted + unverified
                 return {
                     "has_drift_alert": has_drift,
+                    "source_url_verified": source_url_verified,
                     "effectiveness_verified": effectiveness_verified,
+                    "linked_bases_checked": linked_bases_checked,
+                    "linked_bases_total": linked_bases_total,
                     "source_url": verified_url,
                     "drift_summary": "\n".join(all_notes) if all_notes else "Không phát hiện drift căn cứ pháp lý.",
                 }
           code_language: python3
-          desc: Kiểm toán quy tắc #545, kết quả check_effectiveness, căn cứ unverified và nguồn https://dichvucong.gov.vn/
+          desc: Kiểm toán quy tắc #545, tỷ lệ căn cứ đã xác minh (checked/total), căn cứ unverified và nguồn https://dichvucong.gov.vn/
           outputs:
             drift_summary:
               type: string
@@ -456,8 +488,14 @@ workflow:
               type: boolean
             has_drift_alert:
               type: boolean
+            linked_bases_checked:
+              type: number
+            linked_bases_total:
+              type: number
             source_url:
               type: string
+            source_url_verified:
+              type: boolean
           title: Audit #545 Drift & DVCQG Provenance
           type: code
           variables:
@@ -513,8 +551,8 @@ workflow:
               role: user
               text: |-
                 Mã TTHC: {{#1737000001002.code_or_slug#}} | Mốc ngày: {{#1737000001002.as_of_date#}}
-                Nguồn DVCQG xác minh: {{#1737000001006.source_url#}}
-                Đã xác minh hiệu lực: {{#1737000001006.effectiveness_verified#}}
+                Nguồn DVCQG xác minh ({{#1737000001006.source_url_verified#}}): {{#1737000001006.source_url#}}
+                Đã xác minh hiệu lực: {{#1737000001006.effectiveness_verified#}} ({{#1737000001006.linked_bases_checked#}}/{{#1737000001006.linked_bases_total#}} căn cứ)
                 Cảnh báo drift: {{#1737000001006.has_drift_alert#}}
                 Chi tiết kiểm toán:
                 {{#1737000001006.drift_summary#}}

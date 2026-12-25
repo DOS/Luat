@@ -52,6 +52,19 @@ Import **DOS Legal Core (`https://api.dos.ai/v1/law`, `v0.40.0+` — 37 REST / 2
 
 ---
 
+## Step 3: 22-Tool MCP Parity Setup (`dos-law-api-22tools` & 4 Domain DSLs)
+
+The 4 full **22-Tool MCP Parity** DSL templates (`hs-fta-customs-co-workflow.dsl.yml`, `tthc-dvcqg-drift-monitor.dsl.yml`, `einvoice-mst-risk-gate.dsl.yml`, and `regulatory-impact-precedents-templates.dsl.yml`) bind their tool nodes to a separate Custom Tool provider named **`dos-law-api-22tools`**:
+
+1. Go to **Tools → Custom → Create Custom Tool**.
+2. Set **Name** to **`dos-law-api-22tools`** *(exact match required by `provider_id` / `provider_name` in all 4 new DSLs)*.
+3. Paste [`dos-law-openapi-22tools.yaml`](./dos-law-openapi-22tools.yaml) (`OpenAPI 3.0.3`, all 22 MCP-parity operations: 17 Free + 5 Paid + `/hs-codes/calculate`).
+4. Configure **Authentication Method:** `API Key` → `Bearer` → Header `Authorization` → your `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai), then click **Save**.
+5. For direct Streamable HTTP MCP clients (`MCP-Protocol-Version: 2025-03-26`), import [`dos-law-mcp-22tools-connector.yaml`](./dos-law-mcp-22tools-connector.yaml) targeting `https://api.dos.ai/mcp/law` and set the Dify secret environment variable `DOS_API_KEY`.
+6. Import any of the 4 domain DSLs via **Studio → Import DSL File**, verify its secret `DOS_API_KEY` environment variable is configured, and click **Preview** or **Publish**.
+
+---
+
 ## Anti-Hallucination, Provenance & Disclaimer Notes
 
 - **Fail-safe evidence gates:** Every branch (`law`, `hs_tariff`, `tthc`) enforces an `if-else` gate that routes directly to a deterministic refusal message without calling the LLM whenever `confidence == "insufficient_evidence"` or zero grounded records are returned.

@@ -39,16 +39,14 @@ Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Stre
 
 ## Setup: Credentials & Environment Variables
 
-### 1. HTTP Header Auth Credential (`DOS Law API Key (Bearer)`)
+### 1. API Key Authentication (`DOS Law API Key (Bearer)` & `DOS_API_KEY`)
 
-All outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's built-in **Header Auth** (`httpHeaderAuth`):
-
-1. In n8n, go to **Credentials → Add Credential → Header Auth**.
-2. Name it **`DOS Law API Key (Bearer)`**.
-3. Set:
-   - **Name:** `Authorization`
-   - **Value:** `Bearer dos_sk_<your_key>`
-4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
+- **Root 6 workflows (`workflows/n8n/*.workflow.json`):** Outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's built-in **Header Auth** (`httpHeaderAuth`):
+  1. In n8n, go to **Credentials → Add Credential → Header Auth**.
+  2. Name it **`DOS Law API Key (Bearer)`**.
+  3. Set **Name:** `Authorization` and **Value:** `Bearer dos_sk_<your_key>`.
+  4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
+- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Outbound HTTP Request nodes read the n8n environment variable **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Set `DOS_API_KEY=dos_sk_<your_key>` in your n8n runtime environment before activating any `mcp-22tools/` workflow to avoid `401 Unauthorized` responses.
 
 ### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
 
@@ -66,10 +64,11 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 - **Fail-closed secret guard:** Missing, short (`< 16` characters), or placeholder values (such as `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) are rejected with HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
 - Keep **Options → Raw Body (`rawBody: true`)** enabled on the Webhook node so HMAC-SHA256 is computed over the exact raw request bytes (`<timestamp>.<raw_body>`).
 
-### 4. Optional Environment Variables
+### 4. Environment Variables
 
 | Variable | Used By | Purpose |
 |---|---|---|
+| `DOS_API_KEY` | All `mcp-22tools/*.workflow.json` & `dos-law-mcp-22tools-connector.json` | **Required** for the 22-tool suite: unified `dos_sk_<your_key>` API key injected as `Authorization: Bearer {{$env.DOS_API_KEY}}`. |
 | `DOS_ENTITY_PROFILE_ID` or `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | Optional UUID for saved compliance entity profile or project; falls back to inline `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Alert workflows | Incoming Slack webhook URL (enable the disabled Slack node when ready). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alert workflows | Telegram Bot API token and target chat ID (enable the disabled Telegram node when ready). |

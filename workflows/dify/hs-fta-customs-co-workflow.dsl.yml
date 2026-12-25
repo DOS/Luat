@@ -118,8 +118,7 @@ workflow:
               required: false
               type: text-input
               variable: hs_code
-            - default: "2026-07-01"
-              label: Ngày áp dụng thuế suất (YYYY-MM-DD)
+            - label: Ngày áp dụng thuế suất (YYYY-MM-DD, để trống = hôm nay theo giờ Việt Nam)
               required: false
               type: text-input
               variable: as_of
@@ -139,7 +138,13 @@ workflow:
             import re
 
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
-            QUERY_HS_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})\b")
+            QUERY_LABELED_HS_RE = re.compile(
+                r"(?i)(?:mã\s*hs|hs\s*code|\bhs)\s*[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})\b"
+            )
+            QUERY_DOTTED_HS_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?)\b")
+
+            def today_vn_iso() -> str:
+                return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
 
             def is_valid_date(iso: str) -> bool:
                 try:
@@ -151,13 +156,9 @@ workflow:
             def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
                 q_str = (query or "").strip()
                 field_hs = (hs_code or "").strip()
-                query_match = QUERY_HS_RE.search(q_str)
-                query_hs = re.sub(r"[.\s]+", "", query_match.group(1)) if query_match else ""
 
                 explicit_hs = ""
-                if query_hs and HS_DIGITS_RE.fullmatch(query_hs):
-                    explicit_hs = query_hs
-                elif field_hs:
+                if field_hs:
                     cleaned = re.sub(r"[.\s]+", "", field_hs)
                     if not HS_DIGITS_RE.fullmatch(cleaned):
                         return {
@@ -169,8 +170,15 @@ workflow:
                             "error_message": "Mã HS không hợp lệ. Vui lòng nhập đúng 2, 4, 6 hoặc 8 chữ số (vd: 09012110 hoặc 84713020).",
                         }
                     explicit_hs = cleaned
+                else:
+                    labeled_match = QUERY_LABELED_HS_RE.search(q_str)
+                    dotted_match = QUERY_DOTTED_HS_RE.search(q_str) if not labeled_match else None
+                    query_match = labeled_match or dotted_match
+                    query_hs = re.sub(r"[.\s]+", "", query_match.group(1)) if query_match else ""
+                    if query_hs and HS_DIGITS_RE.fullmatch(query_hs):
+                        explicit_hs = query_hs
 
-                eff_date = (as_of or "2026-07-01").strip()
+                eff_date = (as_of or "").strip() or today_vn_iso()
                 if not is_valid_date(eff_date):
                     return {
                         "valid_input": False,
@@ -278,6 +286,9 @@ workflow:
             as_of:
               type: mixed
               value: "{{#1736000001002.as_of#}}"
+            level:
+              type: constant
+              value: 8
             limit:
               type: constant
               value: 5
@@ -298,24 +309,57 @@ workflow:
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
 
             def main(explicit_hs: str, raw_search_json: str) -> dict:
-                if explicit_hs and HS_DIGITS_RE.fullmatch(explicit_hs.strip()):
-                    return {"resolved": True, "resolved_hs_code": explicit_hs.strip(), "error_message": ""}
+                candidates = []
                 try:
                     data = json.loads(raw_search_json) if isinstance(raw_search_json, str) else (raw_search_json or {})
                 except Exception:
-                    return {"resolved": False, "resolved_hs_code": "", "error_message": "Không phân tích được kết quả tìm kiếm mã HS."}
-                for item in (data.get("items") or []):
-                    code = re.sub(r"[.\s]+", "", str(item.get("code") or ""))
-                    if HS_DIGITS_RE.fullmatch(code):
-                        return {"resolved": True, "resolved_hs_code": code, "error_message": ""}
+                    data = None
+                if isinstance(data, dict):
+                    for item in (data.get("items") or []):
+                        if not isinstance(item, dict):
+                            continue
+                        code = re.sub(r"[.\s]+", "", str(item.get("code") or ""))
+                        if HS_DIGITS_RE.fullmatch(code):
+                            desc = str(item.get("description_vi") or "").strip()
+                            candidates.append((code, desc))
+
+                if explicit_hs and HS_DIGITS_RE.fullmatch(explicit_hs.strip()):
+                    chosen = explicit_hs.strip()
+                    alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
+                    return {
+                        "resolved": True,
+                        "resolved_hs_code": chosen,
+                        "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
+                        "error_message": "",
+                    }
+                if data is None:
+                    return {
+                        "resolved": False,
+                        "resolved_hs_code": "",
+                        "alternative_candidates_text": "None",
+                        "error_message": "Không phân tích được kết quả tìm kiếm mã HS.",
+                    }
+                if not candidates:
+                    return {
+                        "resolved": False,
+                        "resolved_hs_code": "",
+                        "alternative_candidates_text": "None",
+                        "error_message": "Không tìm thấy mã HS phù hợp từ truy vấn. Vui lòng cung cấp mã HS cụ thể (2/4/6/8 chữ số).",
+                    }
+                eight_digit = [c for c in candidates if len(c[0]) == 8]
+                chosen = eight_digit[0][0] if eight_digit else candidates[0][0]
+                alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
                 return {
-                    "resolved": False,
-                    "resolved_hs_code": "",
-                    "error_message": "Không tìm thấy mã HS phù hợp từ truy vấn. Vui lòng cung cấp mã HS cụ thể (2/4/6/8 chữ số).",
+                    "resolved": True,
+                    "resolved_hs_code": chosen,
+                    "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
+                    "error_message": "",
                 }
           code_language: python3
-          desc: Xác định mã HS từ câu hỏi hoặc kết quả search_hs_codes (tuyệt đối không gán mặc định cứng)
+          desc: Xác định mã HS ưu tiên cấp 8 chữ số từ câu hỏi hoặc kết quả search_hs_codes kèm mã thay thế (tuyệt đối không gán mặc định cứng)
           outputs:
+            alternative_candidates_text:
+              type: string
             error_message:
               type: string
             resolved:
@@ -504,6 +548,7 @@ workflow:
               role: user
               text: |-
                 Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}}
+                Mã HS ứng viên khác: {{#1736000001009.alternative_candidates_text#}}
                 FTA tốt nhất: {{#1736000001005.best_fta#}}
 
                 Bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP:
