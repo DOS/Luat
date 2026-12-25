@@ -1,0 +1,46 @@
+{
+  "name": "vn-healthcare-cosmetics-dvcqg-compliance",
+  "version": "0.51.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM CLI & loopback HTTP compliance starter for Vietnam Healthcare, Cosmetics, Functional Foods/Health Supplements, Pharmacy & Medical Device MOH/DVCQG product dossiers and ad/label copy calling DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/auditor.mjs",
+  "bin": {
+    "dos-vn-healthcare-dvcqg-compliance": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs --serve",
+    "start:env": "node --env-file=.env src/cli.mjs --serve",
+    "start:offline": "node src/cli.mjs --serve --offline",
+    "demo:offline": "node src/cli.mjs --offline --as-of 2026-07-01",
+    "demo:csv": "node src/cli.mjs samples/product-dossiers-batch.csv --offline --as-of 2026-07-01 --format csv",
+    "demo:json": "node src/cli.mjs samples/product-dossiers-batch.json --offline --as-of 2026-07-01 --format json",
+    "demo:copy": "node src/cli.mjs samples/ad-copy-violations.md --offline --as-of 2026-07-01 --format markdown",
+    "demo:sarif": "node src/cli.mjs samples/ad-copy-violations.md --offline --as-of 2026-07-01 --format sarif",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "healthcare",
+    "cosmetics",
+    "health-supplements",
+    "functional-foods",
+    "medical-devices",
+    "pharmacy",
+    "dvcqg",
+    "tthc",
+    "moh",
+    "06-2011-tt-byt",
+    "15-2018-nd-cp",
+    "98-2021-nd-cp",
+    "44-2024-qh15",
+    "advertising-law",
+    "sarif",
+    "dos-ai"
+  ]
+}

@@ -1,0 +1,582 @@
+/**
+ * Zero-dependency RFC 4180 CSV & JSON product dossier parser and formula-injection-safe
+ * CSV serializer for `examples/vn-healthcare-cosmetics-dvcqg-compliance`.
+ *
+ * Security invariants:
+ * - Strict RFC 4180 CSV (UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, `""` escapes)
+ * - Prototype-pollution safe (`Object.create(null)`, `Object.hasOwn`, forbidden keys blocked)
+ * - Bounded row count (`MAX_BATCH_PRODUCTS`)
+ * - Formula-injection-safe RFC 4180 CSV serialization (`neutralizeCsvFormula`)
+ *
+ * @license Apache-2.0
+ */
+
+import { MAX_BATCH_PRODUCTS, neutralizeCsvFormula } from "./security.mjs";
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export const PRODUCT_CATEGORIES = Object.freeze([
+  "cosmetics",
+  "health_supplement",
+  "ordinary_food",
+  "medical_device",
+  "pharmacy",
+]);
+
+export const MEDICAL_DEVICE_CLASSES = Object.freeze(["A", "B", "C", "D"]);
+
+const CATEGORY_ALIASES = Object.freeze({
+  cosmetics: "cosmetics",
+  cosmetic: "cosmetics",
+  my_pham: "cosmetics",
+
+  health_supplement: "health_supplement",
+  health_supplements: "health_supplement",
+  functional_food: "health_supplement",
+  functional_foods: "health_supplement",
+  tpbvsk: "health_supplement",
+  thuc_pham_bao_ve_suc_khoe: "health_supplement",
+  thuc_pham_chuc_nang: "health_supplement",
+  supplement: "health_supplement",
+
+  ordinary_food: "ordinary_food",
+  food: "ordinary_food",
+  prepackaged_food: "ordinary_food",
+  thuc_pham_thuong: "ordinary_food",
+  thuc_pham: "ordinary_food",
+
+  medical_device: "medical_device",
+  medical_devices: "medical_device",
+  ttbyt: "medical_device",
+  tbyt: "medical_device",
+  trang_thiet_bi_y_te: "medical_device",
+  thiet_bi_y_te: "medical_device",
+
+  pharmacy: "pharmacy",
+  drug: "pharmacy",
+  drugs: "pharmacy",
+  medicine: "pharmacy",
+  pharmaceutical: "pharmacy",
+  duoc: "pharmacy",
+  duoc_pham: "pharmacy",
+  thuoc: "pharmacy",
+});
+
+const REGISTRATION_TYPE_ALIASES = Object.freeze({
+  cosmetic_notification: "cosmetic_notification",
+  notification_receipt: "cosmetic_notification",
+  phieu_cong_bo: "cosmetic_notification",
+  phieu_cong_bo_my_pham: "cosmetic_notification",
+
+  product_registration: "product_registration",
+  product_registration_certificate: "product_registration",
+  dang_ky_ban_cong_bo: "product_registration",
+  giay_tiep_nhan_dang_ky_ban_cong_bo: "product_registration",
+
+  self_declaration: "self_declaration",
+  tu_cong_bo: "self_declaration",
+  tu_cong_bo_san_pham: "self_declaration",
+
+  applicable_standards_declaration: "applicable_standards_declaration",
+  standards_declaration: "applicable_standards_declaration",
+  cong_bo_tieu_chuan_ap_dung: "applicable_standards_declaration",
+
+  circulation_registration: "circulation_registration",
+  circulation_number: "circulation_registration",
+  dang_ky_luu_hanh: "circulation_registration",
+  so_luu_hanh: "circulation_registration",
+
+  drug_circulation_registration: "drug_circulation_registration",
+  drug_registration: "drug_circulation_registration",
+  giay_dang_ky_luu_hanh_thuoc: "drug_circulation_registration",
+});
+
+const HEADER_ALIASES = Object.freeze({
+  product_id: "product_id",
+  id: "product_id",
+  sku: "product_id",
+  ma_san_pham: "product_id",
+  stt: "product_id",
+
+  product_name: "product_name",
+  name: "product_name",
+  title: "product_name",
+  ten_san_pham: "product_name",
+
+  category: "category",
+  product_category: "category",
+  loai_san_pham: "category",
+  nhom_san_pham: "category",
+
+  device_class: "device_class",
+  medical_device_class: "device_class",
+  risk_class: "device_class",
+  phan_loai_ttbyt: "device_class",
+  nhom_ttbyt: "device_class",
+
+  registration_number: "registration_number",
+  notification_number: "registration_number",
+  registration_no: "registration_number",
+  circulation_number: "registration_number",
+  so_cong_bo: "registration_number",
+  so_dang_ky: "registration_number",
+  so_luu_hanh: "registration_number",
+
+  registration_type: "registration_type",
+  dossier_type: "registration_type",
+  loai_ho_so: "registration_type",
+
+  registration_expiry_date: "registration_expiry_date",
+  expiry_date: "registration_expiry_date",
+  valid_until: "registration_expiry_date",
+  ngay_het_han: "registration_expiry_date",
+
+  ad_confirmation_number: "ad_confirmation_number",
+  advertising_confirmation_number: "ad_confirmation_number",
+  xnqc_number: "ad_confirmation_number",
+  so_xac_nhan_quang_cao: "ad_confirmation_number",
+
+  has_advertising: "has_advertising",
+  is_advertised: "has_advertising",
+  advertising: "has_advertising",
+  co_quang_cao: "has_advertising",
+
+  label_or_ad_copy: "label_or_ad_copy",
+  ad_copy: "label_or_ad_copy",
+  marketing_copy: "label_or_ad_copy",
+  label_text: "label_or_ad_copy",
+  noi_dung_quang_cao: "label_or_ad_copy",
+  nhan_san_pham: "label_or_ad_copy",
+
+  hs_code: "hs_code",
+  hs: "hs_code",
+  hscode: "hs_code",
+  ma_hs: "hs_code",
+  tariff_code: "hs_code",
+
+  fta_claimed: "fta_claimed",
+  fta: "fta_claimed",
+  regime: "fta_claimed",
+  tariff_regime: "fta_claimed",
+  bieu_thue: "fta_claimed",
+
+  origin_country: "origin_country",
+  origin: "origin_country",
+  xuat_xu: "origin_country",
+  nuoc_xuat_xu: "origin_country",
+
+  procedure_code: "procedure_code",
+  tthc_code: "procedure_code",
+  ma_tthc: "procedure_code",
+
+  cited_doc_number: "cited_doc_number",
+  citation: "cited_doc_number",
+  van_ban_dan_chieu: "cited_doc_number",
+
+  pharmacy_ecommerce: "pharmacy_ecommerce",
+  online_pharmacy: "pharmacy_ecommerce",
+  ecommerce_channel: "pharmacy_ecommerce",
+  ban_thuoc_truc_tuyen: "pharmacy_ecommerce",
+
+  prescription_drug: "prescription_drug",
+  is_prescription: "prescription_drug",
+  rx: "prescription_drug",
+  thuoc_ke_don: "prescription_drug",
+
+  as_of_date: "as_of_date",
+  as_of: "as_of_date",
+  audit_date: "as_of_date",
+  ngay_kiem_tra: "as_of_date",
+});
+
+function normalizeSlugKey(raw) {
+  return String(raw ?? "")
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s-]+/g, "_")
+    .replace(/[^a-z0-9_]/g, "");
+}
+
+function normalizeHeaderName(rawHeader) {
+  const key = normalizeSlugKey(rawHeader);
+  if (!key || FORBIDDEN_KEYS.has(key)) {
+    return null;
+  }
+  return Object.hasOwn(HEADER_ALIASES, key) ? HEADER_ALIASES[key] : key;
+}
+
+export function normalizeProductCategory(rawCategory) {
+  if (typeof rawCategory !== "string") return null;
+  const slug = normalizeSlugKey(rawCategory);
+  if (!slug || !Object.hasOwn(CATEGORY_ALIASES, slug)) {
+    return null;
+  }
+  return CATEGORY_ALIASES[slug];
+}
+
+export function normalizeRegistrationType(rawType) {
+  if (rawType === undefined || rawType === null || String(rawType).trim() === "") {
+    return null;
+  }
+  const slug = normalizeSlugKey(rawType);
+  if (!slug) return null;
+  return Object.hasOwn(REGISTRATION_TYPE_ALIASES, slug)
+    ? REGISTRATION_TYPE_ALIASES[slug]
+    : slug;
+}
+
+export function normalizeDeviceClass(rawClass) {
+  if (rawClass === undefined || rawClass === null) return null;
+  const cleaned = String(rawClass)
+    .trim()
+    .toUpperCase()
+    .replace(/^CLASS\s*/i, "")
+    .replace(/^LO[AẠ]I\s*/i, "");
+  return MEDICAL_DEVICE_CLASSES.includes(cleaned) ? cleaned : null;
+}
+
+function parseOptionalBoolean(raw, defaultValue = false) {
+  if (raw === undefined || raw === null) return defaultValue;
+  if (typeof raw === "boolean") return raw;
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return defaultValue;
+  if (["true", "1", "yes", "y", "co", "có"].includes(s)) return true;
+  if (["false", "0", "no", "n", "khong", "không"].includes(s)) return false;
+  return defaultValue;
+}
+
+function cleanOptionalString(raw) {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = String(raw).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Parse strict RFC 4180 CSV text into an array of row arrays.
+ * Handles UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, and `""` escapes.
+ */
+export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {}) {
+  if (typeof csvText !== "string") {
+    throw new Error("CSV input must be a string.");
+  }
+  const text = csvText.startsWith("\uFEFF") ? csvText.slice(1) : csvText;
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  let fieldJustClosedQuote = false;
+
+  const pushRow = () => {
+    if (row.length === 1 && row[0] === "" && rows.length > 0) {
+      row = [];
+      return;
+    }
+    rows.push(row);
+    if (rows.length > maxRows) {
+      throw new Error(`CSV batch exceeds maximum limit of ${maxRows - 1} product rows.`);
+    }
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+          fieldJustClosedQuote = true;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (fieldJustClosedQuote) {
+      if (ch === ",") {
+        row.push(field);
+        field = "";
+        fieldJustClosedQuote = false;
+        continue;
+      }
+      if (ch === "\r") {
+        if (text[i + 1] === "\n") i += 1;
+        row.push(field);
+        field = "";
+        fieldJustClosedQuote = false;
+        pushRow();
+        continue;
+      }
+      if (ch === "\n") {
+        row.push(field);
+        field = "";
+        fieldJustClosedQuote = false;
+        pushRow();
+        continue;
+      }
+      if (ch === " " || ch === "\t") {
+        continue;
+      }
+      throw new Error(`Malformed CSV: unexpected character "${ch}" after closing quote at offset ${i}.`);
+    }
+
+    if (ch === '"' && field.length === 0) {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === '"') {
+      throw new Error(`Malformed CSV: unescaped quote inside unquoted field at offset ${i}.`);
+    }
+    if (ch === ",") {
+      row.push(field);
+      field = "";
+      continue;
+    }
+    if (ch === "\r") {
+      if (text[i + 1] === "\n") i += 1;
+      row.push(field);
+      field = "";
+      pushRow();
+      continue;
+    }
+    if (ch === "\n") {
+      row.push(field);
+      field = "";
+      pushRow();
+      continue;
+    }
+    field += ch;
+  }
+
+  if (inQuotes) {
+    throw new Error("Malformed CSV: unclosed quoted field at end of input.");
+  }
+
+  if (field.length > 0 || row.length > 0 || fieldJustClosedQuote) {
+    row.push(field);
+    pushRow();
+  }
+
+  return rows;
+}
+
+function normalizeRawProductRecord(rawObj, index, defaults = {}) {
+  const mapped = Object.create(null);
+  for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
+    const key = normalizeHeaderName(rawKey);
+    if (!key) continue;
+    if (Object.hasOwn(mapped, key)) {
+      throw new Error(
+        `Duplicate canonical field "${key}" on product row ${index + 1} (conflicting key "${rawKey}").`,
+      );
+    }
+    mapped[key] = rawVal;
+  }
+
+  const productId =
+    cleanOptionalString(mapped.product_id) ?? `PROD-${String(index + 1).padStart(3, "0")}`;
+  const rawCategory = cleanOptionalString(mapped.category);
+  const category = rawCategory ? normalizeProductCategory(rawCategory) : null;
+  const rawDeviceClass = cleanOptionalString(mapped.device_class);
+  const deviceClass = rawDeviceClass ? normalizeDeviceClass(rawDeviceClass) : null;
+
+  return {
+    product_id: productId,
+    product_name: cleanOptionalString(mapped.product_name) ?? "",
+    category,
+    raw_category: rawCategory,
+    device_class: deviceClass,
+    raw_device_class: rawDeviceClass,
+    registration_number: cleanOptionalString(mapped.registration_number),
+    registration_type: normalizeRegistrationType(mapped.registration_type),
+    registration_expiry_date: cleanOptionalString(mapped.registration_expiry_date),
+    ad_confirmation_number: cleanOptionalString(mapped.ad_confirmation_number),
+    has_advertising: parseOptionalBoolean(mapped.has_advertising, false),
+    label_or_ad_copy: cleanOptionalString(mapped.label_or_ad_copy) ?? "",
+    hs_code: cleanOptionalString(mapped.hs_code),
+    fta_claimed: cleanOptionalString(mapped.fta_claimed),
+    origin_country: cleanOptionalString(mapped.origin_country),
+    procedure_code: cleanOptionalString(mapped.procedure_code),
+    cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
+    pharmacy_ecommerce: parseOptionalBoolean(mapped.pharmacy_ecommerce, false),
+    prescription_drug: parseOptionalBoolean(mapped.prescription_drug, false),
+    as_of_date: cleanOptionalString(mapped.as_of_date) ?? defaults.defaultAsOfDate ?? null,
+    row_number: index + 1,
+  };
+}
+
+/**
+ * Parse a product dossiers CSV string into normalized product records.
+ */
+export function parseCsvProductDossiers(
+  csvText,
+  { defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
+) {
+  const rows = parseCsvRows(csvText, { maxRows: maxRows + 1 });
+  if (rows.length < 2) {
+    throw new Error("CSV product dossier feed must include a header row and at least one product row.");
+  }
+
+  const headers = rows[0].map((h) => normalizeHeaderName(h));
+  const seenHeaders = new Set();
+  for (const h of headers) {
+    if (!h) continue;
+    if (seenHeaders.has(h)) {
+      throw new Error(`Malformed CSV header: duplicate canonical column "${h}".`);
+    }
+    seenHeaders.add(h);
+  }
+  if (!headers.includes("category")) {
+    throw new Error('CSV header row is missing required "category" column.');
+  }
+
+  const products = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (row.every((cell) => String(cell ?? "").trim() === "")) {
+      continue;
+    }
+    if (row.length !== headers.length) {
+      throw new Error(
+        `Malformed CSV at row ${i + 1}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas).`,
+      );
+    }
+    const obj = Object.create(null);
+    for (let col = 0; col < headers.length; col += 1) {
+      const header = headers[col];
+      if (!header) continue;
+      obj[header] = row[col] ?? "";
+    }
+    products.push(
+      normalizeRawProductRecord(obj, products.length, {
+        defaultAsOfDate,
+      }),
+    );
+  }
+
+  if (products.length === 0) {
+    throw new Error("CSV product dossier feed contains zero non-empty rows.");
+  }
+
+  return {
+    source_format: "csv",
+    batch_id: null,
+    as_of_date: defaultAsOfDate,
+    products,
+  };
+}
+
+/**
+ * Parse a JSON product dossiers payload (string or parsed object/array).
+ */
+export function parseJsonProductDossiers(
+  jsonInput,
+  { defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
+) {
+  let parsed = jsonInput;
+  if (typeof jsonInput === "string") {
+    try {
+      parsed = JSON.parse(jsonInput);
+    } catch {
+      throw new Error("Product dossier JSON input is not valid JSON.");
+    }
+  }
+
+  let rawProducts;
+  let batchId = null;
+  let batchAsOfDate = defaultAsOfDate;
+
+  if (Array.isArray(parsed)) {
+    rawProducts = parsed;
+  } else if (parsed && typeof parsed === "object") {
+    batchId = cleanOptionalString(parsed.batch_id ?? parsed.dossier_batch_id ?? parsed.id);
+    const envelopeDate = cleanOptionalString(parsed.as_of_date ?? parsed.as_of);
+    if (envelopeDate) {
+      batchAsOfDate = envelopeDate;
+    }
+    rawProducts = parsed.products ?? parsed.dossiers ?? parsed.items ?? null;
+    if (!Array.isArray(rawProducts) && Object.hasOwn(parsed, "category")) {
+      rawProducts = [parsed];
+    }
+  } else {
+    throw new Error(
+      "Product dossier JSON must be an array of products or an object containing products[].",
+    );
+  }
+
+  if (!Array.isArray(rawProducts) || rawProducts.length === 0) {
+    throw new Error("Product dossier JSON must contain at least one product record.");
+  }
+  if (rawProducts.length > maxRows) {
+    throw new Error(`Product dossier batch exceeds maximum limit of ${maxRows} products.`);
+  }
+
+  const products = rawProducts.map((item, idx) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Product dossier item at index ${idx} must be a JSON object.`);
+    }
+    return normalizeRawProductRecord(item, idx, {
+      defaultAsOfDate: batchAsOfDate,
+    });
+  });
+
+  return {
+    source_format: "json",
+    batch_id: batchId,
+    as_of_date: batchAsOfDate,
+    products,
+  };
+}
+
+/**
+ * Auto-detect (or explicitly select) CSV vs JSON product dossier feed parsing.
+ */
+export function parseProductDossierFeed(
+  input,
+  { format = "auto", defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
+) {
+  if (format === "json" || (typeof input === "object" && input !== null)) {
+    return parseJsonProductDossiers(input, { defaultAsOfDate, maxRows });
+  }
+  if (format === "csv") {
+    return parseCsvProductDossiers(input, { defaultAsOfDate, maxRows });
+  }
+  if (typeof input !== "string") {
+    throw new Error("Product dossier input must be a CSV/JSON string or parsed JSON object.");
+  }
+  const trimmed = input.replace(/^\uFEFF/, "").trimStart();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    return parseJsonProductDossiers(input, { defaultAsOfDate, maxRows });
+  }
+  return parseCsvProductDossiers(input, { defaultAsOfDate, maxRows });
+}
+
+/**
+ * Format a single RFC 4180 CSV cell with formula-injection neutralization.
+ */
+export function formatCsvCell(value) {
+  const safe = neutralizeCsvFormula(value);
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replaceAll('"', '""')}"`;
+  }
+  return safe;
+}
+
+/**
+ * Serialize headers and row arrays into formula-injection-safe RFC 4180 CSV (`\r\n`).
+ */
+export function serializeCsv(headers, rows) {
+  const lines = [headers.map((h) => formatCsvCell(h)).join(",")];
+  for (const row of rows) {
+    lines.push(row.map((cell) => formatCsvCell(cell)).join(","));
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}

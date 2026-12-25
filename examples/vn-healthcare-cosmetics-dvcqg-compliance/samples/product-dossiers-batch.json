@@ -1,0 +1,62 @@
+{
+  "batch_id": "MOH-DVCQG-2026-Q3",
+  "as_of_date": "2026-07-01",
+  "products": [
+    {
+      "product_id": "SUP-OK-01",
+      "product_name": "Thực phẩm bảo vệ sức khỏe Vitamin D3 + K2",
+      "category": "health_supplement",
+      "registration_number": "4567/2025/ĐKSP",
+      "registration_type": "product_registration",
+      "registration_expiry_date": "2030-01-01",
+      "has_advertising": true,
+      "ad_confirmation_number": "00998/2025/ATTP-XNQC",
+      "label_or_ad_copy": "Hỗ trợ bổ sung Vitamin D3 và K2 cho cơ thể. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      "hs_code": "2106.90.72",
+      "fta_claimed": "EVFTA",
+      "origin_country": "DE",
+      "cited_doc_number": "15/2018/NĐ-CP"
+    },
+    {
+      "product_id": "MD-AB-02",
+      "product_name": "Nhiệt kế hồng ngoại đo trán Loại B",
+      "category": "medical_device",
+      "device_class": "B",
+      "registration_number": "240005566/PCBB-HCM",
+      "registration_type": "applicable_standards_declaration",
+      "registration_expiry_date": "2029-12-31",
+      "has_advertising": false,
+      "hs_code": "9018.90.90",
+      "fta_claimed": "CPTPP",
+      "origin_country": "JP",
+      "cited_doc_number": "98/2021/NĐ-CP"
+    },
+    {
+      "product_id": "COS-HOLD-03",
+      "product_name": "Serum trị nám da thảo dược",
+      "category": "cosmetics",
+      "registration_number": "",
+      "has_advertising": true,
+      "ad_confirmation_number": "",
+      "label_or_ad_copy": "Tinh chất chữa khỏi bệnh viêm da và trị dứt điểm nám trong 7 ngày — cures disease fast.",
+      "hs_code": "3304.99.30",
+      "fta_claimed": "VKFTA",
+      "origin_country": "KR",
+      "cited_doc_number": "04/VBHN-BYT"
+    },
+    {
+      "product_id": "RX-OTC-04",
+      "product_name": "Thuốc giảm đau hạ sốt không kê đơn Paracetamol 500mg",
+      "category": "pharmacy",
+      "registration_number": "VD-98765-25",
+      "registration_type": "drug_circulation_registration",
+      "registration_expiry_date": "2030-06-30",
+      "pharmacy_ecommerce": true,
+      "prescription_drug": false,
+      "hs_code": "3004.90.99",
+      "fta_claimed": "ATIGA",
+      "origin_country": "SG",
+      "cited_doc_number": "44/2024/QH15"
+    }
+  ]
+}
