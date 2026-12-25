@@ -54,6 +54,10 @@
             "value": "{{trim(toString(1.template_id))}}"
           },
           {
+            "name": "template_id_present",
+            "value": "{{if(length(trim(toString(1.template_id))) > 0; \"true\"; \"false\")}}"
+          },
+          {
             "name": "template_id_valid",
             "value": "{{if(and(length(trim(toString(1.template_id))) >= 5; length(trim(toString(1.template_id))) <= 200; length(replace(trim(toString(1.template_id)); \"/^((proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(-[a-z0-9]+)*)$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
           },
@@ -84,6 +88,10 @@
           {
             "name": "date_b",
             "value": "{{trim(toString(ifempty(1.date_b; 1.as_of_date)))}}"
+          },
+          {
+            "name": "as_of_date_ok",
+            "value": "{{if(length(trim(toString(ifempty(1.as_of_date; 1.date_b)))) = 0; \"true\"; if(and(length(trim(toString(ifempty(1.as_of_date; 1.date_b)))) = 10; length(replace(trim(toString(ifempty(1.as_of_date; 1.date_b))); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(ifempty(1.as_of_date; 1.date_b))); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(ifempty(1.as_of_date; 1.date_b)))); \"true\"; \"false\"))}}"
           },
           {
             "name": "as_of_date",
@@ -171,6 +179,11 @@
                     },
                     {
                       "a": "{{2.template_id_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.as_of_date_ok}}",
                       "o": "text:equal",
                       "b": "true"
                     }
@@ -294,7 +307,7 @@
                       "module": "gateway:WebhookRespond",
                       "version": 1,
                       "filter": {
-                        "name": "WARN — HTTP 200 Amended or Unknown Template Status",
+                        "name": "WARN — HTTP 200 Amended Template Status",
                         "conditions": [
                           [
                             {
@@ -387,9 +400,14 @@
                       "b": "templates"
                     },
                     {
-                      "a": "{{2.template_id_valid}}",
+                      "a": "{{2.template_id_present}}",
                       "o": "text:equal",
                       "b": "false"
+                    },
+                    {
+                      "a": "{{2.as_of_date_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
                     },
                     {
                       "a": "{{length(2.template_query)}}",
@@ -878,6 +896,11 @@
                               "b": "200"
                             },
                             {
+                              "a": "{{17.data.evidence_pack.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
                               "a": "{{15.data.changed}}",
                               "o": "text:equal",
                               "b": "true"
@@ -910,6 +933,11 @@
                               "b": "200"
                             },
                             {
+                              "a": "{{17.data.evidence_pack.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
                               "a": "{{2.vbhn_detected}}",
                               "o": "text:equal",
                               "b": "true"
@@ -940,6 +968,48 @@
                               "a": "{{19.statusCode}}",
                               "o": "number:equal",
                               "b": "200"
+                            },
+                            {
+                              "a": "{{17.data.evidence_pack.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{18.data.consolidation_type}}",
+                              "o": "text:equal",
+                              "b": "synthesized"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{15.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{16.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{18.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.data.evidence_pack.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
                             },
                             {
                               "a": "{{19.data.effectiveness_status}}",
@@ -1006,6 +1076,16 @@
                               "b": "200"
                             },
                             {
+                              "a": "{{17.data.evidence_pack.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{18.data.consolidation_type}}",
+                              "o": "text:notequal",
+                              "b": "synthesized"
+                            },
+                            {
                               "a": "{{19.data.effectiveness_status}}",
                               "o": "text:equal",
                               "b": "effective"
@@ -1032,7 +1112,7 @@
                             "value": "application/json; charset=utf-8"
                           }
                         ],
-                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tools_used\": [\"compare_versions\", \"get_related_laws\", \"get_article\", \"get_law_as_of\", \"check_effectiveness\"], \"node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"date_a\": \"{{escapeJSON(2.date_a)}}\", \"date_b\": \"{{escapeJSON(2.date_b)}}\", \"changed\": false, \"effectiveness_status\": \"effective\", \"consolidation_type\": \"{{escapeJSON(ifempty(18.data.consolidation_type; \"official_consolidated\"))}}\", \"diff_hunks\": {{ifempty(20.json; \"[]\")}}, \"related_edges\": {{ifempty(21.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tools_used\": [\"compare_versions\", \"get_related_laws\", \"get_article\", \"get_law_as_of\", \"check_effectiveness\"], \"node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"date_a\": \"{{escapeJSON(2.date_a)}}\", \"date_b\": \"{{escapeJSON(2.date_b)}}\", \"changed\": false, \"effectiveness_status\": \"effective\", \"consolidation_type\": \"{{escapeJSON(ifempty(18.data.consolidation_type; \"unknown\"))}}\", \"diff_hunks\": {{ifempty(20.json; \"[]\")}}, \"related_edges\": {{ifempty(21.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
                       },
                       "metadata": {
                         "designer": {
@@ -1253,6 +1333,11 @@
                               "a": "{{26.data.verification_status}}",
                               "o": "text:notequal",
                               "b": "stale"
+                            },
+                            {
+                              "a": "{{startsWith(toString(27.data.source_url); \"https://anle.toaan.gov.vn/\")}}",
+                              "o": "text:equal",
+                              "b": "true"
                             }
                           ]
                         ]
@@ -1302,6 +1387,11 @@
                               "a": "{{27.data.status}}",
                               "o": "text:equal",
                               "b": "superseded"
+                            },
+                            {
+                              "a": "{{startsWith(toString(27.data.source_url); \"https://anle.toaan.gov.vn/\")}}",
+                              "o": "text:equal",
+                              "b": "true"
                             }
                           ],
                           [
@@ -1324,6 +1414,11 @@
                               "a": "{{26.data.verification_status}}",
                               "o": "text:equal",
                               "b": "stale"
+                            },
+                            {
+                              "a": "{{startsWith(toString(27.data.source_url); \"https://anle.toaan.gov.vn/\")}}",
+                              "o": "text:equal",
+                              "b": "true"
                             }
                           ]
                         ]

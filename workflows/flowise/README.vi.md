@@ -21,8 +21,8 @@ Bộ mẫu **Flowise** sẵn sàng import để kết nối tới **DOS Legal Co
 
 ## Bước 1: Cấu hình `DOS_API_KEY` trong Flowise
 
-- **Biến toàn cục Flowise (`$vars.DOS_API_KEY` — Bắt buộc cho MCP trong `vn-legal-agentflow.json`):** Mở **Flowise → Variables → Add Variable**, đặt **Name** là `DOS_API_KEY`, **Type** là `Static`, rồi dán khóa `dos_sk_...` từ [`app.dos.ai`](https://app.dos.ai). *(Node `customMCP` trong `vn-legal-agentflow.json` đọc `Bearer {{$vars.DOS_API_KEY}}` từ Flowise Variables; không bao giờ commit khóa thật vào file JSON.)*
-- **Biến môi trường (`process.env.DOS_API_KEY` — Khuyên dùng cho Custom Tools):** Khai báo `DOS_API_KEY="dos_sk_<your_key>"` trong môi trường máy chủ Flowise (self-hosted/Docker) cho [`dos-law-custom-tools.json`](./dos-law-custom-tools.json) và bước kiểm tra `Custom Function` (cả hai cũng tự fallback sang `$vars.DOS_API_KEY`). *(Trên bản Flowise `NodeVM` cũ chưa có `fetch` toàn cục, hãy bật thêm `TOOL_FUNCTION_EXTERNAL_DEP=node-fetch`.)*
+- **Biến toàn cục Flowise (`$vars.DOS_API_KEY` — Chính cho `dos-law-mcp-22tools-agentflow.json`, `dos-law-custom-tools-22tools.json` và `vn-legal-agentflow.json`):** Mở **Flowise → Variables → Add Variable**, đặt **Name** là `DOS_API_KEY`, **Type** là `Static`, rồi dán khóa `dos_sk_...` từ [`app.dos.ai`](https://app.dos.ai). *(Cả node `customMCP` lẫn trọn bộ 22 công cụ trong `dos-law-custom-tools-22tools.json` đều ưu tiên đọc `$vars.DOS_API_KEY`; không bao giờ commit khóa thật vào file JSON.)*
+- **Biến môi trường (`process.env.DOS_API_KEY` — Dự phòng & Docker Self-Hosted):** Khai báo `DOS_API_KEY="dos_sk_<your_key>"` trong môi trường máy chủ Flowise (self-hosted/Docker) cho [`dos-law-custom-tools.json`](./dos-law-custom-tools.json) và làm nguồn dự phòng cho bộ 22 công cụ. *(Trên bản Flowise `NodeVM` cũ chưa có `fetch` toàn cục, hãy bật thêm `TOOL_FUNCTION_EXTERNAL_DEP=node-fetch`.)*
 
 ---
 
