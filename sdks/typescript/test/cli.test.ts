@@ -801,6 +801,53 @@ describe("dos-law-check CLI", () => {
       assert.equal(JSON.parse(dryMergeCap.out[0]!).action, "would_merge");
       assert.equal(readFileSync(opencodePath, "utf8"), beforeDryMerge);
 
+      // 6d. Placeholder-safe secret redaction on --dry-run merge & short env values
+      const fakeBearer = ["ghp", "testToken987654321"].join("_");
+      const fakeDosKey = ["dos", "sk", "testFixture1234567890"].join("_");
+      const fakeWhSecret = ["whsec", "testFixture987654"].join("_");
+      const secretCfgPath = join(dir, "secret-sibling.json");
+      writeFileSync(
+        secretCfgPath,
+        JSON.stringify(
+          {
+            mcpServers: {
+              sibling: {
+                url: "https://sibling.example/mcp",
+                headers: {
+                  Authorization: `Bearer ${fakeBearer}`,
+                  "X-Backup-Key": fakeDosKey,
+                  "X-Webhook": fakeWhSecret,
+                },
+              },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const redactCap = createCaptureIo({
+        DOS_API_KEY: "customEnvSecretValue99",
+        DOS_LEGAL_WEBHOOK_SECRET: "true", // short (<6) must NOT corrupt JSON booleans
+      });
+      assert.equal(
+        await runCli(
+          ["init", "amazon-q", "--write", secretCfgPath, "--force", "--dry-run"],
+          redactCap.io
+        ),
+        0
+      );
+      const redactOut = redactCap.out.join("\n");
+      assert.equal(redactOut.includes(fakeBearer), false);
+      assert.equal(redactOut.includes(fakeDosKey), false);
+      assert.equal(redactOut.includes(fakeWhSecret), false);
+      const redactParsed = JSON.parse(redactOut) as { ok: boolean; content: string };
+      assert.equal(redactParsed.ok, true);
+      assert.ok(redactParsed.content.includes("Bearer ${DOS_API_KEY}"));
+      assert.ok(redactParsed.content.includes("Bearer [REDACTED]"));
+      assert.ok(redactParsed.content.includes("dos_sk_[REDACTED]"));
+      assert.ok(redactParsed.content.includes("whsec_[REDACTED]"));
+
       // 7. Malformed or incompatible existing JSON fails cleanly without clobbering
       const badJsonPath = join(dir, "bad.json");
       writeFileSync(badJsonPath, "{ invalid json", "utf8");

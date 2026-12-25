@@ -507,6 +507,54 @@ class ConnectorTemplatesTests(unittest.TestCase):
             self.assertEqual(json.loads(out_dm)["action"], "would_merge")
             self.assertEqual(opencode_path.read_text("utf-8"), before_dry_merge)
 
+            # 6d. Placeholder-safe secret redaction on --dry-run merge & short env values
+            fake_bearer = "_".join(("ghp", "testToken987654321"))
+            fake_dos_key = "_".join(("dos", "sk", "testFixture1234567890"))
+            fake_wh_secret = "_".join(("whsec", "testFixture987654"))
+            secret_cfg_path = tmp_dir / "secret-sibling.json"
+            secret_cfg_path.write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "sibling": {
+                                "url": "https://sibling.example/mcp",
+                                "headers": {
+                                    "Authorization": f"Bearer {fake_bearer}",
+                                    "X-Backup-Key": fake_dos_key,
+                                    "X-Webhook": fake_wh_secret,
+                                },
+                            }
+                        }
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            code_red, out_red, err_red = _run_init_captured(
+                [
+                    "init",
+                    "amazon-q",
+                    "--write",
+                    str(secret_cfg_path),
+                    "--force",
+                    "--dry-run",
+                ],
+                env={
+                    "DOS_API_KEY": "customEnvSecretValue99",
+                    "DOS_LEGAL_WEBHOOK_SECRET": "true",
+                },
+            )
+            self.assertEqual(code_red, 0, err_red)
+            self.assertNotIn(fake_bearer, out_red)
+            self.assertNotIn(fake_dos_key, out_red)
+            self.assertNotIn(fake_wh_secret, out_red)
+            red_parsed = json.loads(out_red)
+            self.assertIs(red_parsed["ok"], True)
+            self.assertIn("Bearer ${DOS_API_KEY}", red_parsed["content"])
+            self.assertIn("Bearer [REDACTED]", red_parsed["content"])
+            self.assertIn("dos_sk_[REDACTED]", red_parsed["content"])
+            self.assertIn("whsec_[REDACTED]", red_parsed["content"])
+
             # 7. Malformed or incompatible existing JSON fails cleanly without clobbering
             bad_cases = [
                 ("bad.json", "{ invalid json", "cursor"),

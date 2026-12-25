@@ -1599,27 +1599,40 @@ def _handle_verify_webhook(args: argparse.Namespace, runtime: CliRuntime) -> int
 
 
 def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
-    env_secrets = [
-        secret
-        for secret in (
-            runtime.env.get(DEFAULT_API_KEY_ENV),
-            runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
-        )
-        if secret
-    ]
+    raw_env_secrets = (
+        runtime.env.get(DEFAULT_API_KEY_ENV),
+        runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
+    )
+    env_secrets_set: set[str] = set()
+    for secret in raw_env_secrets:
+        if not secret:
+            continue
+        for candidate in (secret, secret.strip()):
+            if len(candidate) >= 6:
+                env_secrets_set.add(candidate)
+    env_secrets = sorted(env_secrets_set, key=len, reverse=True)
+
     redact = create_redactor(
         runtime.env.get(DEFAULT_API_KEY_ENV),
         runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
     )
 
-    def _redact_env_only(text: str) -> str:
+    def _redact_init_text(text: str) -> str:
         result = text
         for secret in env_secrets:
             result = result.replace(secret, "[REDACTED]")
+        result = re.sub(r"dos_sk_[A-Za-z0-9_-]{8,}", "dos_sk_[REDACTED]", result)
+        result = re.sub(r"whsec_[A-Za-z0-9_-]{8,}", "whsec_[REDACTED]", result)
+        result = re.sub(
+            r"""Bearer\s+(?!\$\{|\{)[^\s"',;\\]+""",
+            "Bearer [REDACTED]",
+            result,
+            flags=re.IGNORECASE,
+        )
         return result
 
     def _emit_init_json(payload: dict[str, Any]) -> None:
-        _emit_json(runtime.stdout, payload, _redact_env_only)
+        _emit_json(runtime.stdout, payload, _redact_init_text)
 
     list_mode = bool(getattr(args, "list_clients", False))
     dry_run = bool(getattr(args, "dry_run", False))

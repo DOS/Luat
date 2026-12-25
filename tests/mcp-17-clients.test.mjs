@@ -197,7 +197,10 @@ describe("17 MCP Client Connectors & dos-law-check init Cross-SDK Parity (#625)"
     assert.deepEqual(pyClients, expectedIds);
   });
 
-  it("verifies Python CLI init parity (--list, --format, --dry-run, --write, --force) for all 17 clients", () => {
+  it(
+    "verifies Python CLI init parity (--list, --format, --dry-run, --write, --force) for all 17 clients",
+    { skip: process.env.DOS_SKIP_CLI_PARITY === "1" },
+    () => {
     const listJsonRes = runPythonCli(["init", "--list", "--format", "json"]);
     assert.equal(listJsonRes.status, 0, listJsonRes.stderr);
     const listPayload = JSON.parse(listJsonRes.stdout);
@@ -234,8 +237,12 @@ describe("17 MCP Client Connectors & dos-law-check init Cross-SDK Parity (#625)"
 
   it(
     "verifies 1:1 runtime CLI parity between TypeScript and Python dos-law-check init",
-    { skip: process.env.DOS_SKIP_CLI_PARITY === "1" || !existsSync(TS_CLI_PATH) },
+    { skip: process.env.DOS_SKIP_CLI_PARITY === "1" },
     () => {
+      assert.ok(
+        existsSync(TS_CLI_PATH),
+        "sdks/typescript/dist/cli.js is missing — run `pnpm --dir sdks/typescript run build` first"
+      );
       const tsListText = runTsCli(["init", "--list"]);
       const pyListText = runPythonCli(["init", "--list"]);
       assert.equal(tsListText.status, 0, tsListText.stderr);
