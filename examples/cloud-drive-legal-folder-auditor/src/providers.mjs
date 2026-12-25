@@ -64,7 +64,7 @@ function isTransientProviderError(err) {
   const msg = String(err?.message || "");
   return (
     /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg) &&
-    !/blocked|SSRF|redirect|413 guard/i.test(msg)
+    !/blocked|SSRF|unexpected redirect|Chained download redirect|413 guard/i.test(msg)
   );
 }
 

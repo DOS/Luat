@@ -538,12 +538,18 @@ export function extractLegalEntities(input) {
   const seenProcedures = new Set();
   const seenHs = new Set();
 
+  let activeTthcSection = false;
+
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     if (!rawLine.trim()) continue;
-    const hasHsContext = HS_CONTEXT_LINE_RE.test(rawLine);
-    const hasExplicitHsLabel = HS_EXPLICIT_LABEL_RE.test(rawLine);
+    const hasTthcContextOnLine = TTHC_CONTEXT_LINE_RE.test(rawLine);
+    if (hasTthcContextOnLine) {
+      activeTthcSection = true;
+    } else if (/^#{1,6}\s+/.test(rawLine.trim())) {
+      activeTthcSection = false;
+    }
 
     // 1. Canonical ELI/AKN URIs
     CANONICAL_URI_RE.lastIndex = 0;
@@ -608,8 +614,13 @@ export function extractLegalEntities(input) {
       });
     }
 
-    // 3. Canonical DVCQG TTHC procedure codes (requires TTHC/procedure context or known canonical code)
-    const hasTthcContext = TTHC_CONTEXT_LINE_RE.test(rawLine);
+    // 3. Canonical DVCQG TTHC procedure codes (supports same-line label, carried heading/table header
+    //    context, standalone cell/bullet lines, or known canonical codes; rejects inline unlabeled decimals)
+    const strippedBulletLine = rawLine
+      .trim()
+      .replace(/^(?:[-*•]+|\d+[.)])\s*/, "")
+      .replace(/[.,;:]+$/, "")
+      .trim();
     TTHC_CODE_EXTRACT_RE.lastIndex = 0;
     let pMatch;
     while ((pMatch = TTHC_CODE_EXTRACT_RE.exec(rawLine)) !== null) {
@@ -617,7 +628,15 @@ export function extractLegalEntities(input) {
       const code = normalizeTthcProcedureCode(rawCode);
       if (!isValidTthcProcedureCode(code)) continue;
       const baseCode = code.replace(/^([123]\.\d{6})\.[A-Z]\d{2,3}$/, "$1");
-      if (!hasTthcContext && !OFFLINE_PROCEDURE_FIXTURES[baseCode]) continue;
+      const isStandaloneCell = strippedBulletLine === rawCode;
+      if (
+        !hasTthcContextOnLine &&
+        !activeTthcSection &&
+        !isStandaloneCell &&
+        !OFFLINE_PROCEDURE_FIXTURES[baseCode]
+      ) {
+        continue;
+      }
       const key = `${code}@${lineNum}`;
       if (seenProcedures.has(key)) continue;
       seenProcedures.add(key);
@@ -633,16 +652,16 @@ export function extractLegalEntities(input) {
     }
 
     // 4. Vietnam HS tariff codes
-    //    - 6-digit dotted values (e.g. 8471.30 vs currency 1500.00) REQUIRE explicit HS label on the line.
-    //    - 8-digit dotted values that parse as YYYY.MM.DD dates REQUIRE explicit HS label on the line.
+    //    - Dotted loop accepts only unambiguous 8-digit non-date HS codes without unit/currency suffix.
+    //    - 6-digit dotted (e.g. 8471.30) and undotted lists are matched ONLY directly after an explicit HS label.
     HS_DOTTED_RE.lastIndex = 0;
     let hMatch;
     while ((hMatch = HS_DOTTED_RE.exec(rawLine)) !== null) {
       const token = hMatch[1];
       const digits = normalizeHsCodeInput(token);
-      if (!digits || digits.length < 6) continue;
-      if (digits.length === 6 && !hasExplicitHsLabel) continue;
-      if (digits.length === 8 && looksLikeDottedCalendarDate(token) && !hasExplicitHsLabel) continue;
+      if (!digits || digits.length !== 8) continue;
+      if (looksLikeDottedCalendarDate(token)) continue;
+      if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(rawLine.slice(hMatch.index + token.length))) continue;
       const key = `${digits}@${lineNum}`;
       if (seenHs.has(key)) continue;
       seenHs.add(key);

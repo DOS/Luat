@@ -1098,10 +1098,13 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     );
 
     const withContext = extractLegalEntities([
-      "Mã HS: 8471.30 và ngày 2025.07.01 không phải HS, nhưng HS 8471.30.20 hợp lệ.",
+      "Mã HS: 8471.30, trị giá 1500.00 USD, ngày 2025.07.01 không phải HS, nhưng HS 8471.30.20 hợp lệ.",
     ]);
-    assert.ok(withContext.hsCodes.some((h) => h.hsCode === "847130"));
-    assert.ok(withContext.hsCodes.some((h) => h.hsCode === "84713020"));
+    assert.deepEqual(
+      withContext.hsCodes.map((h) => h.hsCode).sort(),
+      ["847130", "84713020"],
+      "Only explicit HS codes 847130 and 84713020 must be extracted (excluding 1500.00 USD and 2025.07.01)"
+    );
   });
 
   it("exports native Google Docs titled *.txt as .docx, fails pagination at maxPages, and fails closed on 403 downloads", async () => {
@@ -1685,6 +1688,21 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       "Quantity `100000 chiếc` must NOT be treated as an HS code"
     );
     assert.equal(dashEdge.procedureCodes.length, 0, "Unlabeled decimal `Hệ số 1.234567` must NOT match as TTHC");
+
+    // 11. Non-fixture TTHC codes in DOCX table cells and bulleted lists under a TTHC heading
+    const tableDocx = buildDocxBuffer([
+      "Mã TTHC",
+      "1.002345",
+      "Danh mục TTHC:",
+      "- 2.009876",
+      "## Ghi chú khác",
+      "Hệ số 1.234567 trong bảng tính",
+    ]);
+    const tableEntities = extractLegalEntities(parseDocxBuffer(tableDocx).paragraphs);
+    assert.deepEqual(
+      tableEntities.procedureCodes.map((p) => p.procedureCode),
+      ["1.002345", "2.009876"]
+    );
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {
