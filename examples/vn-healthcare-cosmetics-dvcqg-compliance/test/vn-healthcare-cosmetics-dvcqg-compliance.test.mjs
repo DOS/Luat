@@ -243,6 +243,7 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống <b>chữa</b> bệnh và chữa&nbsp;bệnh cùng chữa\u200B bệnh.", "vn-chua-benh"],
       ["Viên uống ch<b>ữa</b> bệnh và ch**ữa** bệnh và chữa<!-- comment --> bệnh.", "vn-chua-benh"],
       ["Viên uống chữa<br>bệnh dạ dày.", "vn-chua-benh"],
+      ["Sản phẩm <chữa bệnh> dạ dày an toàn.", "vn-chua-benh"],
       ["Viên uống chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
       ["Viên uống ch&#7919;a bệnh dạ dày.", "vn-chua-benh"],
       ["Giúp bệnh nhân đang điều trị dứt điểm ung thư.", "vn-dieu-tri"],
@@ -648,6 +649,42 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     scanProhibitedClaims(`${"<a\n".repeat(43_000)}>`);
     assert.ok(Date.now() - nlTagStart < 200, "Newline tag payload exceeded 200ms");
 
+    // Many-matches O(n log n) timing test (10k matching lines must complete well under 400ms)
+    const manyMatchStart = Date.now();
+    const manyMatches = scanProhibitedClaims("trị bệnh\n".repeat(5_000));
+    assert.ok(Date.now() - manyMatchStart < 400, "Many-matches scan exceeded 400ms");
+    assert.equal(manyMatches.length, 5_000);
+
+    // "thực phẩm chức năng" & Markdown-emphasized "**Thực phẩm** bảo vệ sức khỏe" must infer health_supplement
+    const tpcnCopy = await auditor.auditCopyText(
+      "Thực phẩm chức năng Collagen Gold — tham khảo Luật Dược 105/2016/QH13.",
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(tpcnCopy.document.inferredCategory, "health_supplement");
+    assert.equal(tpcnCopy.decision, "HOLD");
+    assert.ok(tpcnCopy.allFindings.some((f) => f.ruleId === "supplement-missing-mandatory-disclaimer"));
+
+    const mdBoldTpbvsk = await auditor.auditCopyText(
+      "**Thực phẩm** bảo vệ sức khỏe bổ sung mỹ phẩm nội sinh.",
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(mdBoldTpbvsk.document.inferredCategory, "health_supplement");
+    assert.ok(mdBoldTpbvsk.allFindings.some((f) => f.ruleId === "supplement-missing-mandatory-disclaimer"));
+
+    // "Thuốc không bán theo đơn" (OTC) must NOT false-positive, while "prescription medicine" MUST trigger Rx ban
+    const otcVnCopy = await auditor.auditCopyText(
+      "Thuốc không bán theo đơn hạ sốt (00123/2025/XNQC-QLD).",
+      { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(otcVnCopy.decision, "ALLOW");
+
+    const rxMedCopy = await auditor.auditCopyText(
+      "Public ad for prescription medicine Amox (00123/2025/XNQC-QLD).",
+      { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(rxMedCopy.decision, "HOLD");
+    assert.ok(rxMedCopy.allFindings.some((f) => f.ruleId === "pharmacy-prescription-advertising-prohibited"));
+
     // "Đang chờ cấp XNQC 2025" (bare year without number/year) must NOT satisfy XNQC gate
     const bareYearXnqc = await auditor.auditCopyText(
       `Đang chờ cấp XNQC 2025. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
@@ -960,7 +997,7 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
               code: "33049930",
               code_formatted: "3304.99.30",
               parent_code: "330499",
-              level: "subheading_8",
+              level: 8,
               chapter: "33",
               description_vi: "Kem dưỡng da",
               description_en: "Skin care cream",

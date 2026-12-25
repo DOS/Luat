@@ -354,38 +354,56 @@ function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = fals
     .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
 }
 
-function lineNumberAtOffset(text, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < text.length; i += 1) {
-    if (text[i] === "\n") line += 1;
+function buildNewlineOffsets(text) {
+  const offsets = [];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\n") offsets.push(i);
   }
-  return line;
+  return offsets;
+}
+
+function lineNumberFromOffsets(newlineOffsets, offset) {
+  let lo = 0;
+  let hi = newlineOffsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (newlineOffsets[mid] < offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1;
 }
 
 /**
  * Scan marketing/labeling text for prohibited curative/medical claims on cosmetics,
  * functional foods/health supplements, and ordinary foods.
- * Uses NFC Unicode normalization, dual-pass markup stripping (spaced + intra-word collapsed),
- * Unicode-aware boundaries, and full-text scanning so decomposed Vietnamese, inline HTML/comments,
- * Markdown emphasis, or claims wrapped across newlines cannot evade detection.
+ * Uses NFC Unicode normalization, multi-pass O(n) markup stripping (spaced, intra-word collapsed,
+ * and angle-bracket-unwrapped), precomputed binary-searched line offsets, and Unicode boundaries.
  */
 export function scanProhibitedClaims(rawText) {
   const nfcText = String(rawText ?? "").normalize("NFC");
+  const angleUnwrapped = nfcText
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
+    .replace(/[<>]/g, " ")
+    .replace(/[*_~`]/g, "")
+    .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
+    .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
   const variants = [
     maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: false }),
     maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: true }),
+    angleUnwrapped,
   ];
   const origLines = nfcText.split(/\r?\n/);
   const matches = [];
   const seen = new Set();
 
   for (const masked of variants) {
+    const nlOffsets = buildNewlineOffsets(masked);
     for (const pattern of PROHIBITED_CURATIVE_CLAIM_PATTERNS) {
       pattern.regex.lastIndex = 0;
       let m;
       while ((m = pattern.regex.exec(masked)) !== null) {
         const matchedPhrase = m[0].replace(/\s+/g, " ").trim();
-        const line = lineNumberAtOffset(masked, m.index);
+        const line = lineNumberFromOffsets(nlOffsets, m.index);
         const dedupeKey = `${line}:${pattern.id}:${matchedPhrase.toLowerCase()}`;
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
@@ -601,7 +619,7 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
     code: "33049930",
     code_formatted: "3304.99.30",
     parent_code: "330499",
-    level: "subheading_8",
+    level: 8,
     chapter: "33",
     description_en: "Other face and skin creams and lotions (cosmetics)",
     description_vi: "Kem và sữa dưỡng da mặt hoặc da khác (mỹ phẩm)",
@@ -620,7 +638,7 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
     code: "21069072",
     code_formatted: "2106.90.72",
     parent_code: "210690",
-    level: "subheading_8",
+    level: 8,
     chapter: "21",
     description_en: "Food supplements / health supplements based on extracts, vitamins or minerals",
     description_vi: "Thực phẩm bảo vệ sức khỏe / bổ sung dinh dưỡng",
@@ -639,7 +657,7 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
     code: "21069099",
     code_formatted: "2106.90.99",
     parent_code: "210690",
-    level: "subheading_8",
+    level: 8,
     chapter: "21",
     description_en: "Other prepackaged food preparations not elsewhere specified",
     description_vi: "Chế phẩm thực phẩm bao gói sẵn khác chưa được chi tiết ở nơi khác",
@@ -657,7 +675,7 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
     code: "90189090",
     code_formatted: "9018.90.90",
     parent_code: "901890",
-    level: "subheading_8",
+    level: 8,
     chapter: "90",
     description_en: "Other medical, surgical, dental or veterinary instruments and appliances",
     description_vi: "Thiết bị, dụng cụ y tế, phẫu thuật, nha khoa khác",
@@ -674,7 +692,7 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
     code: "30049099",
     code_formatted: "3004.90.99",
     parent_code: "300490",
-    level: "subheading_8",
+    level: 8,
     chapter: "30",
     description_en: "Other medicaments consisting of mixed or unmixed products for therapeutic or prophylactic uses",
     description_vi: "Thuốc khác gồm sản phẩm đã hoặc chưa pha trộn dùng để phòng hoặc chữa bệnh",
@@ -1384,6 +1402,24 @@ export class VnHealthcareDvcqgAuditor {
       fetchImpl: this.fetchImpl,
     });
     if (!res.ok) return res;
+
+    if (
+      !res.data ||
+      typeof res.data !== "object" ||
+      Array.isArray(res.data) ||
+      typeof res.data.code !== "string" ||
+      !Array.isArray(res.data.rates)
+    ) {
+      return {
+        ok: false,
+        status: 502,
+        error: {
+          code: "MALFORMED_HS_RESPONSE",
+          message: `Malformed /v1/law/hs-codes/${cleanCode} response (expected OpenAPI HsCodeDetail with code and rates[]).`,
+        },
+        data: null,
+      };
+    }
 
     this.cache.set(cacheKey, res.data);
     return res;
@@ -3237,10 +3273,12 @@ export class VnHealthcareDvcqgAuditor {
         ];
         const mentionsRx = rxVariants.some((variant) => {
           const maskedForRx = variant.replace(
-            /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|not\s+a\s+prescription\s+drug|non[-\s]?prescription\s+drugs?)/giu,
+            /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|không\s+bán\s+theo\s+đơn|not\s+a\s+prescription[-\s]+(?:drug|medicine|medication)|non[-\s]?prescription[-\s]+(?:drugs?|medicines?|medications?))/giu,
             " ",
           );
-          return /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drugs?)/iu.test(maskedForRx);
+          return /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription[-\s]+(?:drugs?|medicines?|medications?))/iu.test(
+            maskedForRx,
+          );
         });
         if (mentionsRx) {
           allFindings.push({
@@ -3383,8 +3421,16 @@ export class VnHealthcareDvcqgAuditor {
 }
 
 function inferCategoryFromDocument(rawText) {
-  const lower = String(rawText ?? "").normalize("NFC").toLowerCase();
-  if (/thực\s+phẩm\s+bảo\s+vệ\s+sức\s+khỏe|health\s+supplement|tpbvsk|functional\s+food/i.test(lower)) {
+  const lower = stripMarkupPreservingLines(String(rawText ?? "").normalize("NFC"), {
+    collapseInline: true,
+  })
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  if (
+    /thực\s+phẩm\s+bảo\s+vệ\s+sức\s+khỏe|thực\s+phẩm\s+chức\s+năng|health\s+supplement|tpbvsk|functional\s+food/i.test(
+      lower,
+    )
+  ) {
     return "health_supplement";
   }
   if (/mỹ\s+phẩm|cosmetic|06\/2011\/tt-byt|phiếu\s+công\s+bố\s+sản\s+phẩm\s+mỹ\s+phẩm/i.test(lower)) {
