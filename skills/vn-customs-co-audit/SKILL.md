@@ -17,7 +17,7 @@ Verify Vietnam customs shipment lines, Harmonized System (HS) classification, pr
    - Missing, malformed, or non-8-digit Vietnam national tariff line (`level !== 8`), unknown HS code (`404`), or upstream DOS API timeout/5xx/redirect failure.
    - Missing/invalid CIF value or USD CIF missing an explicit `exchange_rate_vnd` from the user or Vietnam Customs weekly FX schedule — **never fabricate an FX rate**.
    - Unsupported import duty regime (e.g., passing `VAT`, `SCT`, or `EXPORT` as an import tariff regime) or claimed FTA unavailable for the HS line on `as_of`.
-   - Missing `co_form`, mismatched C/O form for the claimed FTA (e.g., submitting `Form D` for `EVFTA`), or ineligible `origin_country` (e.g., `CN` claiming `EVFTA` or `DE` claiming `ATIGA`).
+   - **For preferential FTA claims (`ATIGA`, `EVFTA`, `CPTPP`, `RCEP`, `ACFTA`, `AKFTA`, etc.):** Missing `co_form`, mismatched C/O form for the claimed FTA (e.g., submitting `Form D` for `EVFTA`), or ineligible `origin_country` (e.g., `CN` claiming `EVFTA` or `DE` claiming `ATIGA`). **Do NOT place non-preferential `MFN` or `NORMAL` shipments on `HOLD` solely because `co_form` is absent** — preferential Certificates of Origin are required only when claiming preferential FTA tariff rates.
    - Referenced Customs/Tariff/VAT statutory decree expired as of `declaration_date` (`as_of_date`).
 2. **Emit `WARN` (Licensed Customs Broker Review Recommended) on non-blocking compliance findings:**
    - Valid `co_form` matching the claimed FTA but `co_number` omitted prior to filing.

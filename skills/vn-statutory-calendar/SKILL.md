@@ -14,8 +14,9 @@ Plan and verify enterprise Vietnamese statutory tax, accounting, social insuranc
 ## Mandatory Statutory Schedule & RFC 5545 Guardrails
 
 1. **Resolve the operative Tax Administration Law by date & entity type:**
-   - **Before `2026-07-01` (corporate/individual):** Law `38/2019/QH14` (`vn/luat/2019/38-2019-qh14`).
-   - **On/after `2026-07-01` (and `2026-01-01` for `hkd` household businesses):** **Tax Administration Law `108/2025/QH15`** (`vn/luat/2025/108-2025-qh15`, superseding `38/2019/QH14`). Presumptive tax (*thuế khoán*) for `hkd` is abolished from `2026-01-01` under Resolution `198/2025/QH15` (use `tax_method: "direct"` for `2026+`).
+   - **Before `2026-01-01`:** Law `38/2019/QH14` (`vn/luat/2019/38-2019-qh14`).
+   - **`2026-01-01` – `2026-06-30` (split transition under Art. 52 Law `108/2025/QH15`):** **Law `108/2025/QH15` Art. 52** (`vn/luat/2025/108-2025-qh15`) applies specifically to the household-business (`hkd`) tax declaration, calculation, and e-invoice provisions effective `2026-01-01` (alongside presumptive tax *thuế khoán* abolition under Resolution `198/2025/QH15`; use `tax_method: "direct"` for `hkd` in `2026+`), while **Law `38/2019/QH14`** remains operative for general provisions taking effect on `2026-07-01`.
+   - **On/after `2026-07-01`:** **Tax Administration Law `108/2025/QH15`** (`vn/luat/2025/108-2025-qh15`) takes full effect, superseding Law `38/2019/QH14`.
 2. **Apply exact Vietnamese filing cadence, FYE & Art. 86 holiday rollover rules:**
    - **Monthly VAT & PIT:** `20th` day of the following month (Decree `126/2020/NĐ-CP`).
    - **Quarterly VAT & PIT:** Last day of the 1st month of the following quarter (`01-31`, `04-30`, `07-31`, `10-31`).
@@ -23,11 +24,11 @@ Plan and verify enterprise Vietnamese statutory tax, accounting, social insuranc
    - **Annual Finalizations & 90-Day Audited Financial Statements:**
      - **Annual PIT Finalization** is ALWAYS anchored to the calendar year: **`Mar 31`** for employers/organizations, **`Apr 30`** for `individual` self-finalization.
      - **Corporate Annual CIT Finalization:** Last day of the 3rd month after `fiscal_year_end_month`.
-     - **Annual Financial Statements & Statutory Audit:** Strictly **90 days** after fiscal year-end under **Art. 29(3) Law on Accounting `88/2015/QH13`** (`vn/luat/2015/88-2015-qh13#dieu_29`) and Law `67/2011/QH12` (note: differs from end-of-3rd-month for Mar 31 / Jun 30 / Sep 30 FYEs — e.g., Mar 31 FYE -> FS due Jun 29 vs CIT due Jun 30!).
+     - **Annual Financial Statements (90-Day Filing) & Mandatory Audit Scope:** Annual financial statements are due strictly within **90 days** after fiscal year-end for enterprises under **Art. 29(3) Law on Accounting `88/2015/QH13`** (`vn/luat/2015/88-2015-qh13#dieu_29`) (note: differs from end-of-3rd-month for Mar 31 / Jun 30 / Sep 30 FYEs — e.g., Mar 31 FYE -> FS due Jun 29 vs CIT due Jun 30!). Separate from that 90-day filing deadline, **mandatory independent audit** applies only to enumerated entities (such as FDI enterprises, public-interest entities, credit institutions, insurers, and state-owned enterprises) under the **Law on Independent Audit `67/2011/QH12`** and Decree `17/2012/NĐ-CP`.
    - **Circular `80/2021/TT-BTC` Art. 86 Rollover (`vn/tt/2021/80-tt-btc#dieu_86`):** When a tax or accounting deadline falls on a Saturday, Sunday, or Vietnam public holiday (Tet, Hung Kings' Day, Apr 30–May 1, Sep 2, plus compensatory days off under Labor Code `45/2019/QH14` Art. 111(3)), roll **forward** to the next working day and report BOTH `nominal_date` and `effective_due_date` (e.g., `2026-04-30` -> `2026-05-04`).
 3. **Apply the BHXH `58/2014` -> `41/2024/QH15` Art. 34(4) transition (`2025-07-01`):**
-   - **Before `2025-07-01`:** Monthly BHXH/BHYT/BHTN is due by the **last working day of the same month** (`vn/luat/2014/58-2014-qh13`).
-   - **On/after `2025-07-01`:** Under **Art. 34(4) Law `41/2024/QH15`** (`vn/luat/2024/41-2024-qh15#dieu_34`), monthly BHXH/BHYT/BHTN is due no later than the **last working day of the following month** (rolling **backward** within that month if the calendar month-end falls on a weekend/holiday).
+   - **Before `2025-07-01`:** Monthly BHXH/BHYT/BHTN statutory deadline was the **last day of the same month** (`vn/luat/2014/58-2014-qh13`; operationally settled by the last working day of that month for bank clearing).
+   - **On/after `2025-07-01`:** Under **Art. 34(4) Law `41/2024/QH15`** (`vn/luat/2024/41-2024-qh15#dieu_34`), the **statutory** monthly BHXH/BHYT/BHTN due date is the **last day of the following month**. Calendar reminders may additionally highlight the **last working day** of that following month (rolling backward within the month on weekends/holidays) strictly as an operational bank-settlement buffer — NOT as a statutory shortening of the Art. 34(4) deadline.
 4. **Track major `2025`–`2026` statutory cutovers:**
    - `2025-06-01`: Decree `70/2025/NĐ-CP` (amending Decree `123/2020/NĐ-CP` e-invoices).
    - `2025-07-01`: VAT Law `48/2024/QH15` (`5,000,000 VND` cashless threshold, Decree `181/2025/NĐ-CP`), Decree `168/2025/NĐ-CP` (`#545` replacing `01/2021/NĐ-CP`), BHXH Law `41/2024/QH15`, Law `76/2025/QH15` (Beneficial Ownership).

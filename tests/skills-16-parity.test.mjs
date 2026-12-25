@@ -68,6 +68,28 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       assert.equal(nameMatch?.[1]?.trim(), dirName, `${rel} frontmatter name mismatch`);
       assert.ok(Boolean(descMatch?.[1]?.trim()), `${rel} missing frontmatter description`);
 
+      // Strict YAML single-line scalar hygiene: unquoted scalars containing ": " break YAML parsers
+      // (mapping values are not allowed in this context — breaks `npx skills add` & YAML loaders).
+      const rawDescVal = descMatch[1].trim();
+      const isDoubleQuoted = rawDescVal.startsWith('"') && rawDescVal.endsWith('"') && rawDescVal.length >= 2;
+      const isSingleQuoted = rawDescVal.startsWith("'") && rawDescVal.endsWith("'") && rawDescVal.length >= 2;
+      if (!isDoubleQuoted && !isSingleQuoted) {
+        assert.equal(
+          /:\s/.test(rawDescVal) || rawDescVal.endsWith(":"),
+          false,
+          `${rel} unquoted YAML description contains ': ' mapping syntax — wrap description in double quotes`
+        );
+        assert.equal(
+          /^[[\]{}*&!|>%@`]/.test(rawDescVal),
+          false,
+          `${rel} unquoted YAML description starts with YAML indicator character`
+        );
+      } else if (isDoubleQuoted) {
+        // Ensure no unescaped double quotes inside the double-quoted YAML scalar
+        const inner = rawDescVal.slice(1, -1).replace(/\\"/g, "");
+        assert.equal(inner.includes('"'), false, `${rel} double-quoted YAML description contains unescaped quote`);
+      }
+
       const toolsGroupMatch = descMatch[1].match(/MCP tools \(([^)]+)\)/);
       assert.ok(toolsGroupMatch, `${rel} frontmatter description must include 'MCP tools (...)'`);
       const listedTools = [...toolsGroupMatch[1].matchAll(/`([a-z][a-z0-9_]+)`/g)].map(
@@ -165,6 +187,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       "SUBOPTIMAL_FTA_CHOICE",
       "https://dichvucong.gov.vn/",
       "VBHN",
+      "Do NOT place non-preferential `MFN` or `NORMAL` shipments on `HOLD`",
     ]) {
       assert.ok(content.includes(marker), `vn-customs-co-audit missing required marker: ${marker}`);
     }
@@ -189,6 +212,10 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       "30 days",
       "6 working days",
       "40 hours/month",
+      "Art. 107(2)(b)",
+      "Art. 108",
+      "expired after `2022-12-31`",
+      "date_a <= date_b",
       "200 hours/year",
       "45 days",
       "3 working days",
@@ -206,6 +233,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
     for (const marker of [
       "38/2019/QH14",
       "108/2025/QH15",
+      "Art. 52",
       "2026-07-01",
       "198/2025/QH15",
       "80/2021/TT-BTC",
@@ -213,8 +241,11 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       "88/2015/QH13",
       "Art. 29(3)",
       "90 days",
+      "mandatory independent audit",
       "41/2024/QH15",
       "Art. 34(4)",
+      "last day of the following month",
+      "operational bank-settlement buffer",
       "254/2026/NĐ-CP",
       "168/2025/NĐ-CP",
       "RFC 5545",
