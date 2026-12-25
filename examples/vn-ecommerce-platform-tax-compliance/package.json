@@ -1,0 +1,44 @@
+{
+  "name": "vn-ecommerce-platform-tax-compliance",
+  "version": "0.51.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM Vietnam E-Commerce Platform & Household Seller Tax (Decree 117/2025/NĐ-CP) Compliance starter calling DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/auditor.mjs",
+  "bin": {
+    "dos-vn-ecommerce-tax": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs --serve",
+    "start:env": "node --env-file=.env src/cli.mjs --serve",
+    "start:offline": "node src/cli.mjs --serve --offline",
+    "demo:offline": "node src/cli.mjs --offline --as-of 2026-07-15",
+    "demo:json": "node src/cli.mjs --offline --as-of 2026-07-15 --format json",
+    "demo:md": "node src/cli.mjs --offline --as-of 2026-07-15 --format markdown",
+    "demo:sarif": "node src/cli.mjs --offline --as-of 2026-07-15 --format sarif",
+    "demo:csv": "node src/cli.mjs --offline --as-of 2026-07-15 --format csv",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "ecommerce",
+    "decree-117-2025",
+    "vat-withholding",
+    "pit-withholding",
+    "household-business",
+    "hkd",
+    "shopee",
+    "tiktok-shop",
+    "lazada",
+    "consumer-protection",
+    "einvoice",
+    "sarif",
+    "compliance",
+    "dos-ai"
+  ]
+}

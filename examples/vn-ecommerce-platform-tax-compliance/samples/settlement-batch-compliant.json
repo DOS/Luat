@@ -1,0 +1,69 @@
+{
+  "batch_id": "COMPLIANT-ECOM-2026-07-01",
+  "platform": "Shopee",
+  "platform_has_payment": true,
+  "as_of_date": "2026-07-15",
+  "orders": [
+    {
+      "order_id": "OK-001",
+      "seller_id": "HKD-OK-01",
+      "seller_name": "HKD Thiết Bị Gia Đình Minh Anh",
+      "seller_type": "household_business",
+      "residency_status": "resident",
+      "seller_cccd": "001095012345",
+      "supply_category": "goods",
+      "gross_revenue_vnd": 10000000,
+      "vat_withheld_vnd": 100000,
+      "pit_withheld_vnd": 50000,
+      "settlement_date": "2026-07-15",
+      "payment_method": "platform_escrow",
+      "hkd_tax_method": "declaration",
+      "annual_revenue_vnd": 1500000000,
+      "einvoice_issued": true
+    },
+    {
+      "order_id": "OK-002",
+      "seller_id": "IND-OK-02",
+      "seller_name": "Global Digital Consulting (Non-Resident)",
+      "seller_type": "individual",
+      "residency_status": "non_resident",
+      "seller_passport_or_foreign_id": "US77665544",
+      "supply_category": "services",
+      "gross_revenue_vnd": 10000000,
+      "vat_withheld_vnd": 500000,
+      "pit_withheld_vnd": 500000,
+      "settlement_date": "2026-07-15",
+      "payment_method": "platform_escrow"
+    },
+    {
+      "order_id": "OK-003",
+      "seller_id": "HKD-OK-03",
+      "seller_name": "HKD Lắp Đặt & Vận Chuyển Hòa Phát",
+      "seller_type": "household_business",
+      "residency_status": "resident",
+      "seller_tax_id": "0101234565",
+      "supply_category": "transport_or_attached_services",
+      "gross_revenue_vnd": 10000000,
+      "vat_withheld_vnd": 300000,
+      "pit_withheld_vnd": 150000,
+      "settlement_date": "2026-07-15",
+      "payment_method": "platform_escrow",
+      "hkd_tax_method": "declaration",
+      "einvoice_issued": true
+    },
+    {
+      "order_id": "OK-004",
+      "seller_id": "CORP-OK-04",
+      "seller_name": "Công ty Cổ phần Thương Mại Số Việt",
+      "seller_type": "corporate",
+      "seller_tax_id": "0100112437",
+      "supply_category": "goods",
+      "gross_revenue_vnd": 25000000,
+      "vat_withheld_vnd": 0,
+      "pit_withheld_vnd": 0,
+      "settlement_date": "2026-07-15",
+      "payment_method": "bank_transfer",
+      "einvoice_issued": true
+    }
+  ]
+}
