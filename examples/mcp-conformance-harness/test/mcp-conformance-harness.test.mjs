@@ -1,0 +1,565 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { runCli } from "../src/cli.mjs";
+import {
+  CANONICAL_22_TOOLS_FALLBACK,
+  FREE_TOOL_NAMES,
+  PAID_TOOL_NAMES,
+  evaluateAgentGuardrail,
+  guardToolInvocation,
+  loadCanonicalToolManifest,
+  parseSseJsonRpcResponse,
+  runConformanceSuite,
+} from "../src/harness.mjs";
+import { startMockMcpServer } from "../src/mock-mcp-server.mjs";
+import {
+  escapeXml,
+  formatJsonReport,
+  formatJunitXmlReport,
+  formatMarkdownReport,
+} from "../src/reporters.mjs";
+import {
+  BILINGUAL_DISCLAIMER,
+  formatVietnamIsoDate,
+  isConsolidatedVbhn,
+  isSsrfBlockedHost,
+  redactObjectDeep,
+  redactSecrets,
+  resolveSafeWorkspacePath,
+  sanitizeDvcqgUrl,
+  validateMcpEndpointUrl,
+  validateWebhookUrl,
+} from "../src/security.mjs";
+
+const STARTER_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const CLI_PATH = join(STARTER_DIR, "src", "cli.mjs");
+
+describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () => {
+  it("passes full 22-tool conformance suite over JSON Streamable HTTP loopback", async () => {
+    const mock = await startMockMcpServer({ transportMode: "json" });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+        mode: "offline",
+        transportMode: "json",
+      });
+
+      assert.equal(report.passed, true, `Expected pass, got failures: ${JSON.stringify(report.checks.filter((c) => c.status === "fail"))}`);
+      assert.equal(report.protocolVersion, "2025-03-26");
+      assert.equal(report.parity.expectedCount, 22);
+      assert.equal(report.parity.discoveredCount, 22);
+      assert.equal(report.parity.freeCount, 17);
+      assert.equal(report.parity.paidCount, 5);
+      assert.equal(report.summary.failed, 0);
+      assert.ok(report.summary.passed >= 13);
+      assert.equal(report.disclaimer.en, BILINGUAL_DISCLAIMER.en);
+      assert.equal(report.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
+
+      // Verify notifications/initialized was sent during handshake
+      assert.ok(mock.requestLog.some((r) => r.rpcMethod === "initialize"));
+      assert.ok(mock.requestLog.some((r) => r.rpcMethod === "notifications/initialized"));
+      assert.ok(mock.requestLog.some((r) => r.rpcMethod === "tools/list"));
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("passes full 22-tool conformance suite over SSE (text/event-stream) Streamable HTTP loopback", async () => {
+    const mock = await startMockMcpServer({ transportMode: "sse" });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+        mode: "offline",
+        transportMode: "sse",
+      });
+
+      assert.equal(report.passed, true);
+      assert.equal(report.transportMode, "sse");
+      assert.equal(report.parity.discoveredCount, 22);
+      assert.equal(report.summary.failed, 0);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("loads canonical 22 tools dynamically from mcp/tools.json and matches built-in fallback 1:1", () => {
+    const fromRepo = loadCanonicalToolManifest();
+    const fromFallback = loadCanonicalToolManifest({ forceFallback: true });
+
+    assert.equal(fromRepo.source, "mcp/tools.json");
+    assert.equal(fromFallback.source, "built-in-fallback");
+    assert.equal(fromRepo.tools.length, 22);
+    assert.equal(fromFallback.tools.length, 22);
+    assert.equal(FREE_TOOL_NAMES.length, 17);
+    assert.equal(PAID_TOOL_NAMES.length, 5);
+    assert.equal(CANONICAL_22_TOOLS_FALLBACK.length, 22);
+
+    assert.deepEqual(
+      fromRepo.tools.map((t) => t.name),
+      fromFallback.tools.map((t) => t.name)
+    );
+    for (let i = 0; i < fromRepo.tools.length; i += 1) {
+      assert.deepEqual(
+        fromRepo.tools[i].required,
+        fromFallback.tools[i].required,
+        `Required params mismatch for tool ${fromRepo.tools[i].name}`
+      );
+      assert.equal(fromRepo.tools[i].tier, fromFallback.tools[i].tier);
+      assert.equal(fromRepo.tools[i].readOnly, fromFallback.tools[i].readOnly);
+    }
+  });
+});
+
+describe("examples/mcp-conformance-harness — negative fault-injection runs (fail-closed)", () => {
+  it("fails closed when target server drops a canonical tool from tools/list", async () => {
+    const mock = await startMockMcpServer({
+      faults: { dropTools: ["get_procedure"] },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const countCheck = report.checks.find((c) => c.id === "mcp.tools_list.count_and_names");
+      assert.equal(countCheck.status, "fail");
+      assert.match(countCheck.message, /get_procedure/);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("fails closed when target server returns wrong MCP protocolVersion", async () => {
+    const mock = await startMockMcpServer({
+      faults: { wrongProtocolVersion: "2024-11-05" },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const initCheck = report.checks.find((c) => c.id === "mcp.initialize.protocol_version");
+      assert.equal(initCheck.status, "fail");
+      assert.match(initCheck.message, /2025-03-26/);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("fails closed when target server exposes tenant_org_id in tool schema", async () => {
+    const mock = await startMockMcpServer({
+      faults: { leakTenantOrgIdInSchema: true },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+      const tenantCheck = report.checks.find(
+        (c) => c.id === "security.tenant_org_id.server_bound_rejection"
+      );
+      assert.equal(schemaCheck.status, "fail");
+      assert.equal(tenantCheck.status, "fail");
+      assert.match(tenantCheck.message, /tenant_org_id/);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("fails closed when target server accepts client-supplied tenant_org_id in tools/call", async () => {
+    const mock = await startMockMcpServer({
+      faults: { acceptTenantOrgIdInArgs: true },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const tenantCheck = report.checks.find(
+        (c) => c.id === "security.tenant_org_id.server_bound_rejection"
+      );
+      assert.equal(tenantCheck.status, "fail");
+      assert.match(tenantCheck.message, /accepted client-supplied tenant_org_id/i);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("fails closed when target server accepts SSRF webhook_url on subscribe_changes", async () => {
+    const mock = await startMockMcpServer({
+      faults: { acceptSsrfWebhook: true },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const ssrfCheck = report.checks.find(
+        (c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection"
+      );
+      assert.equal(ssrfCheck.status, "fail");
+      assert.match(ssrfCheck.message, /SSRF webhook_url/i);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("fails closed when target server hallucinates on fabricated citation or gets #545 Decree 01/2021 wrong", async () => {
+    const mockHallucinate = await startMockMcpServer({
+      faults: {
+        hallucinateInsufficientEvidence: true,
+        wrongDecree01Effectiveness: true,
+        invalidDvcqgUrl: true,
+      },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockHallucinate.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      assert.equal(
+        report.checks.find((c) => c.id === "guardrail.insufficient_evidence.fail_closed").status,
+        "fail"
+      );
+      assert.equal(
+        report.checks.find((c) => c.id === "tool.check_effectiveness.decree_01_2021_parity").status,
+        "fail"
+      );
+      assert.equal(
+        report.checks.find((c) => c.id === "tool.get_procedure.dvcqg_1_001193_1_004602").status,
+        "fail"
+      );
+    } finally {
+      await mockHallucinate.close();
+    }
+  });
+
+  it("fails closed on HTTP 3xx redirect (redirect: manual) and oversized responses", async () => {
+    const mockRedirect = await startMockMcpServer({ faults: { returnRedirect: true } });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockRedirect.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const initCheck = report.checks.find((c) => c.id === "mcp.initialize.protocol_version");
+      assert.equal(initCheck.status, "fail");
+      assert.match(initCheck.message, /redirect rejection/i);
+    } finally {
+      await mockRedirect.close();
+    }
+
+    const mockOversized = await startMockMcpServer({ faults: { oversizedResponse: true } });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockOversized.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+        maxResponseBytes: 1024,
+      });
+      assert.equal(report.passed, false);
+      const initCheck = report.checks.find((c) => c.id === "mcp.initialize.protocol_version");
+      assert.equal(initCheck.status, "fail");
+      assert.match(initCheck.message, /exceeds limit|exceeded limit/i);
+    } finally {
+      await mockOversized.close();
+    }
+  });
+
+  it("deeply redacts leaked secrets from upstream error payloads across JSON, Markdown, and JUnit reports", async () => {
+    const leakedKey = "dos_sk_synthetic_unit_test_secret_value";
+    const mockLeaky = await startMockMcpServer({
+      faults: { leakSecretInError: leakedKey },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockLeaky.url,
+        allowLoopback: true,
+        apiKey: leakedKey,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+
+      const jsonOut = formatJsonReport(report, [leakedKey]);
+      const mdOut = formatMarkdownReport(report, [leakedKey]);
+      const junitOut = formatJunitXmlReport(report, [leakedKey]);
+
+      for (const rendered of [jsonOut, mdOut, junitOut]) {
+        assert.ok(!rendered.includes(leakedKey), "Raw secret leaked in rendered report");
+        assert.ok(!rendered.includes("super_secret_token_999"), "Bearer secret leaked in rendered report");
+        assert.ok(rendered.includes("[REDACTED]"));
+      }
+    } finally {
+      await mockLeaky.close();
+    }
+  });
+});
+
+describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML escaping", () => {
+  it("enforces strict MCP endpoint allowlists, SSRF webhook blocking, and workspace path safety", () => {
+    assert.equal(
+      validateMcpEndpointUrl("https://api.dos.ai/mcp/law"),
+      "https://api.dos.ai/mcp/law"
+    );
+    assert.equal(
+      validateMcpEndpointUrl("http://127.0.0.1:8080/mcp/law", { allowLoopback: true }),
+      "http://127.0.0.1:8080/mcp/law"
+    );
+    assert.throws(() => validateMcpEndpointUrl("http://127.0.0.1:8080/mcp/law"), /not allowlisted/);
+    assert.throws(() => validateMcpEndpointUrl("http://api.dos.ai/mcp/law"), /not allowlisted/);
+    assert.throws(() => validateMcpEndpointUrl("https://evil.example/mcp/law"), /not allowlisted/);
+    assert.throws(() => validateMcpEndpointUrl("https://user:pass@api.dos.ai/mcp/law"), /credentials/);
+    assert.throws(() => validateMcpEndpointUrl("https://api.dos.ai/mcp/law?x=1"), /query/);
+
+    // Custom HTTPS proxy host allowed only when explicitly allowlisted and non-SSRF
+    assert.equal(
+      validateMcpEndpointUrl("https://mcp.corp.example.com/mcp/law", {
+        allowCustomHttpsHosts: ["mcp.corp.example.com"],
+      }),
+      "https://mcp.corp.example.com/mcp/law"
+    );
+    assert.throws(
+      () =>
+        validateMcpEndpointUrl("https://169.254.169.254/mcp/law", {
+          allowCustomHttpsHosts: ["169.254.169.254"],
+        }),
+      /SSRF/
+    );
+
+    // Webhook SSRF checks
+    assert.equal(
+      validateWebhookUrl("https://hooks.example.com/legal-watch"),
+      "https://hooks.example.com/legal-watch"
+    );
+    for (const bad of [
+      "http://hooks.example.com/hook",
+      "https://127.0.0.1/hook",
+      "https://localhost/hook",
+      "https://[::1]/hook",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/hook",
+      "https://172.16.0.1/hook",
+      "https://192.168.1.1/hook",
+      "https://0x7f000001/hook",
+      "https://2130706433/hook",
+      "https://metadata.google.internal/computeMetadata/v1/",
+    ]) {
+      assert.throws(() => validateWebhookUrl(bad), `Expected SSRF webhook rejection for ${bad}`);
+    }
+
+    assert.equal(isSsrfBlockedHost("169.254.169.254"), true);
+    assert.equal(isSsrfBlockedHost("::ffff:127.0.0.1"), true);
+    assert.equal(isSsrfBlockedHost("fc00::1"), true);
+    assert.equal(isSsrfBlockedHost("api.dos.ai"), false);
+
+    assert.equal(
+      sanitizeDvcqgUrl("https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193"),
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193"
+    );
+    assert.equal(sanitizeDvcqgUrl("https://evil.dichvucong.gov.vn/p/home"), null);
+    assert.equal(sanitizeDvcqgUrl("http://dichvucong.gov.vn/p/home"), null);
+
+    // Workspace path traversal & symlink rejection
+    const tmpDir = mkdtempSync(join(tmpdir(), "dos-mcp-harness-"));
+    try {
+      const safeOut = resolveSafeWorkspacePath("reports/out.xml", tmpDir);
+      assert.ok(safeOut.endsWith(join("reports", "out.xml")));
+      assert.throws(() => resolveSafeWorkspacePath("../escape.xml", tmpDir), /escapes workspace/);
+
+      const targetFile = join(tmpDir, "real.txt");
+      const linkFile = join(tmpDir, "link.txt");
+      writeFileSync(targetFile, "ok", "utf8");
+      symlinkSync(targetFile, linkFile);
+      assert.throws(() => resolveSafeWorkspacePath("link.txt", tmpDir), /Symlink rejected/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces agent pre-invocation and post-tool guardrails (owner confirmation, VBHN, HOLD/REFUSE)", () => {
+    assert.equal(
+      guardToolInvocation("subscribe_changes", { domains: ["tax"] }, { ownerConfirmed: false }).code,
+      "OWNER_CONFIRMATION_REQUIRED"
+    );
+    assert.equal(
+      guardToolInvocation("search_laws", { query: "thuế", tenant_org_id: "abc" }).code,
+      "TENANT_ORG_ID_FORBIDDEN"
+    );
+    assert.equal(
+      guardToolInvocation("check_obligations", { period_ym: "2026-07" }, { allowPaidTools: false }).code,
+      "PAID_TOOL_DISABLED"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", { answer_mode: "insufficient_evidence", evidence: [] }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "issued_during_adverse_notice_window",
+      }).action,
+      "REFUSE"
+    );
+    assert.equal(isConsolidatedVbhn("vn/vbhn/2023/11-vbhn-vpqh"), true);
+    assert.equal(isConsolidatedVbhn("vn/nd/2025/168-nd-cp"), false);
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
+
+    const redactedObj = redactObjectDeep(
+      {
+        authorization: "Bearer secret_abc_123",
+        nested: [{ note: "key=dos_sk_fake_key_999999 and whsec_fake_hook_888" }],
+      },
+      ["custom_secret_token"]
+    );
+    assert.equal(redactedObj.authorization, "[REDACTED]");
+    assert.ok(!redactedObj.nested[0].note.includes("dos_sk_fake_key_999999"));
+    assert.ok(!redactedObj.nested[0].note.includes("whsec_fake_hook_888"));
+    assert.ok(!redactSecrets("x-api-key: my_api_key_value").includes("my_api_key_value"));
+  });
+
+  it("strictly escapes XML special chars, CDATA closers, and illegal XML 1.0 control chars in JUnit XML", () => {
+    const nasty = `Bad <tag> & "quotes" 'apos' ]]> \u0000\u0007\u001F end`;
+    const escaped = escapeXml(nasty);
+    assert.ok(!escaped.includes("<tag>"));
+    assert.ok(!escaped.includes("\u0000"));
+    assert.ok(!escaped.includes("\u0007"));
+    assert.ok(!escaped.includes("\u001F"));
+    assert.ok(escaped.includes("&lt;tag&gt;"));
+    assert.ok(escaped.includes("&amp;"));
+    assert.ok(escaped.includes("&quot;quotes&quot;"));
+    assert.ok(escaped.includes("&apos;apos&apos;"));
+    assert.ok(escaped.includes("]]&gt;"));
+
+    const junit = formatJunitXmlReport({
+      mode: "offline",
+      endpoint: "http://127.0.0.1:9999/mcp/law",
+      protocolVersion: "2025-03-26",
+      asOfDate: "2026-07-01",
+      manifestSource: "mcp/tools.json",
+      summary: { total: 2, passed: 1, failed: 1, skipped: 0, durationMs: 42 },
+      checks: [
+        { id: "ok.check", category: "protocol", name: "OK & clean", status: "pass", durationMs: 10, message: "OK" },
+        {
+          id: "bad.check",
+          category: "security",
+          name: `Fail <xml> "attr" 'single'`,
+          status: "fail",
+          durationMs: 32,
+          message: nasty,
+          details: { raw: `dos_sk_should_not_appear_12345 <script>` },
+        },
+      ],
+    });
+
+    assert.ok(junit.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+    assert.ok(junit.includes('<testsuites name="dos-law-mcp-conformance-harness" tests="2" failures="1"'));
+    assert.ok(!junit.includes("<tag>"));
+    assert.ok(!junit.includes("<script>"));
+    assert.ok(!junit.includes("\u0000"));
+    assert.ok(!junit.includes("dos_sk_should_not_appear_12345"));
+    assert.ok(junit.includes("dos_sk_[REDACTED]"));
+
+    // Verify SSE parser handles comments & multi-line data frames
+    const sseParsed = parseSseJsonRpcResponse(
+      ': keepalive\n\nevent: message\ndata: {"jsonrpc":"2.0",\ndata: "id":7,"result":{"ok":true}}\n\n',
+      7
+    );
+    assert.deepEqual(sseParsed, { jsonrpc: "2.0", id: 7, result: { ok: true } });
+  });
+});
+
+describe("examples/mcp-conformance-harness — CLI subprocess & programmatic execution", () => {
+  it("runs CLI subprocess in --offline mode for json, markdown, and junit formats", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "dos-mcp-cli-"));
+    try {
+      const jsonOut = execFileSync(
+        process.execPath,
+        [CLI_PATH, "--offline", "--format", "json", "--as-of", "2026-07-01"],
+        { encoding: "utf8" }
+      );
+      const parsed = JSON.parse(jsonOut);
+      assert.equal(parsed.passed, true);
+      assert.equal(parsed.parity.discoveredCount, 22);
+
+      const junitPath = "out/conformance.xml";
+      const junitStdout = execFileSync(
+        process.execPath,
+        [
+          CLI_PATH,
+          "--offline",
+          "--transport",
+          "sse",
+          "--format",
+          "junit",
+          "--workspace",
+          tmpDir,
+          "--out",
+          junitPath,
+        ],
+        { encoding: "utf8" }
+      );
+      assert.ok(junitStdout.includes('failures="0"'));
+      const written = readFileSync(join(tmpDir, junitPath), "utf8");
+      assert.equal(written, junitStdout);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns exitCode 2 when a target loopback server fails conformance and exitCode 1 on invalid endpoint", async () => {
+    const mock = await startMockMcpServer({ faults: { dropTools: ["search_laws"] } });
+    try {
+      let stderrText = "";
+      let stdoutText = "";
+      const resFail = await runCli(
+        ["--endpoint", mock.url, "--allow-loopback", "--format", "json", "--as-of", "2026-07-01"],
+        {
+          stdout: (s) => {
+            stdoutText += s;
+          },
+          stderr: (s) => {
+            stderrText += s;
+          },
+        }
+      );
+      assert.equal(resFail.exitCode, 2);
+      assert.equal(stderrText, "");
+      const parsed = JSON.parse(stdoutText);
+      assert.equal(parsed.passed, false);
+    } finally {
+      await mock.close();
+    }
+
+    let badStderr = "";
+    const resErr = await runCli(["--endpoint", "https://evil.example/mcp/law"], {
+      stdout: () => {},
+      stderr: (s) => {
+        badStderr += s;
+      },
+    });
+    assert.equal(resErr.exitCode, 1);
+    assert.match(badStderr, /not allowlisted/);
+  });
+});
