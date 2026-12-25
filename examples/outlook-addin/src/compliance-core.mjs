@@ -916,6 +916,15 @@ export function extractEmailEntities(email, options = {}) {
     "gi"
   );
   while ((m = prefixVndRe.exec(textForAmountScan)) !== null) {
+    // Guard against truncated match on malformed mixed separators (`VND 6.500,000`, `VND 6,500.000` -> fail-closed WARN, never 6,500)
+    const trailingMixed = /^(?:[.,]\d{3}){1,4}(?!\d)/.exec(
+      textForAmountScan.slice(m.index + m[0].length)
+    );
+    if (trailingMixed) {
+      const fullMixedVal = parseVndAmountNumber(m[1] + trailingMixed[0]);
+      if (fullMixedVal !== null) recordAmbiguousAmount(fullMixedVal);
+      continue;
+    }
     if (/^0\d+$/.test(m[1])) continue;
     const rawDigitsOnly = m[1].replace(/\D/g, "");
     if (matchedTaxDigitSpans.has(rawDigitsOnly)) continue;
@@ -938,6 +947,16 @@ export function extractEmailEntities(email, options = {}) {
     "gi"
   );
   while ((m = labeledTotalVndRe.exec(textForAmountScan)) !== null) {
+    const numPosInMatch = m[0].indexOf(m[2]);
+    const numEndAbs = numPosInMatch >= 0 ? m.index + numPosInMatch + m[2].length : m.index + m[0].length;
+    const trailingMixedTotal = /^(?:[.,]\d{3}){1,4}(?!\d)/.exec(
+      textForAmountScan.slice(numEndAbs)
+    );
+    if (trailingMixedTotal) {
+      const fullMixedVal = parseVndAmountNumber(m[2] + trailingMixedTotal[0]);
+      if (fullMixedVal !== null) recordAmbiguousAmount(fullMixedVal);
+      continue;
+    }
     const labelUnitInfo = parseUnitScaleMultiplier(m[1] || "");
     const trailingUnitInfo = parseUnitScaleMultiplier(m[3] || "");
     const recognizedExplicit = labelUnitInfo.recognized

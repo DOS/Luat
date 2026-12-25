@@ -680,7 +680,29 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   return children;
 }
 
-function initTaskpaneUi() {
+/**
+ * Formats a Date as an ISO calendar date (`YYYY-MM-DD`) in Vietnam timezone (`Asia/Ho_Chi_Minh`).
+ * Pure browser-side Intl helper (never imports server-side `src/security.mjs`).
+ */
+export function formatVietnamTodayIso(date = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to UTC+7 offset if Intl timezone data is unavailable
+  }
+  return new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export function initTaskpaneUi() {
   let currentLang = "vi";
   let inOutlookHost = false;
   let itemChangedRegistered = false;

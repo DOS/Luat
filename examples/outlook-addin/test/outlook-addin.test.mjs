@@ -44,6 +44,8 @@ import {
   buildAuditRequestPayload,
   classifyVerdictTone,
   DISCLAIMERS,
+  formatVietnamTodayIso,
+  initTaskpaneUi,
   parseOptionalVndInput,
   readActiveOutlookItem,
   registerItemChangedHandler,
@@ -2476,18 +2478,140 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(dateOnlyHdAudit.invoice_results.length, 1);
     assert.equal(dateOnlyHdAudit.overall_verdict, "HOLD");
 
-    // 60. taskpane.js resetAuditState clears invoiceDateInput when switching Outlook emails (no stale invoice_date leak)
-    const taskpaneSource = readFileSync(join(STARTER_DIR, "public/taskpane.js"), "utf8");
-    const resetFnMatch = /function resetAuditState\([\s\S]*?\n  \}/.exec(taskpaneSource);
-    assert.ok(resetFnMatch, "resetAuditState must exist in public/taskpane.js");
-    assert.ok(
-      resetFnMatch[0].includes('invoiceDateInput.value = ""'),
-      "resetAuditState must clear invoiceDateInput on email switch"
+    // 60. Behavioral initTaskpaneUi() test with stub DOM + stub Office mailbox firing ItemChanged
+    const makeStubEl = (id, tag = "div") => {
+      const listeners = new Map();
+      const attrs = new Map();
+      return {
+        id,
+        tagName: tag.toUpperCase(),
+        value: "",
+        textContent: "",
+        hidden: false,
+        disabled: false,
+        children: [],
+        addEventListener(type, fn) {
+          listeners.set(type, fn);
+        },
+        setAttribute(k, v) {
+          attrs.set(k, String(v));
+        },
+        getAttribute(k) {
+          return attrs.get(k) ?? null;
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+        },
+        replaceChildren(...nodes) {
+          this.children = nodes;
+        },
+        focus() {},
+        _listeners: listeners,
+      };
+    };
+    const stubEls = new Map(
+      [
+        ["lang-toggle", "button"],
+        ["host-mode-badge", "span"],
+        ["outlook-context-pill", "span"],
+        ["sample-switcher-box", "div"],
+        ["sample-select", "select"],
+        ["load-sample-btn", "button"],
+        ["read-outlook-btn", "button"],
+        ["audit-form", "form"],
+        ["audit-submit-btn", "button"],
+        ["email-subject", "input"],
+        ["email-sender", "input"],
+        ["email-body", "textarea"],
+        ["audit-as-of", "input"],
+        ["invoice-date", "input"],
+        ["invoice-amount", "input"],
+        ["audit-result", "div"],
+        ["status-announcer", "div"],
+        ["error-announcer", "div"],
+        ["disclaimer-primary", "p"],
+        ["disclaimer-secondary", "p"],
+        ["session-panel", "div"],
+        ["session-form", "form"],
+        ["session-token-input", "input"],
+        ["session-submit-btn", "button"],
+      ].map(([id, tag]) => [id, makeStubEl(id, tag)])
     );
-    assert.ok(
-      resetFnMatch[0].includes("asOfInput.value = formatVietnamTodayIso()"),
-      "resetAuditState must reset asOfInput to today's VN date on email switch"
-    );
+    let itemChangedCallback = null;
+    let activeStubItem = {
+      subject: "Email A",
+      from: { emailAddress: "a@example.com" },
+      body: { getAsync: (_t, cb) => cb({ status: "succeeded", value: "Body A" }) },
+    };
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevOffice = globalThis.Office;
+    const prevFetch = globalThis.fetch;
+    try {
+      globalThis.document = {
+        documentElement: { lang: "vi" },
+        getElementById: (id) => stubEls.get(id) || null,
+        querySelectorAll: () => [],
+      };
+      globalThis.window = { Office: null };
+      globalThis.Office = {
+        AsyncResultStatus: { Succeeded: "succeeded" },
+        CoercionType: { Text: "text" },
+        EventType: { ItemChanged: "ItemChanged" },
+        onReady: (cb) => cb({ host: "Outlook" }),
+        context: {
+          mailbox: {
+            get item() {
+              return activeStubItem;
+            },
+            addHandlerAsync: (_ev, cb) => {
+              itemChangedCallback = cb;
+            },
+          },
+        },
+      };
+      globalThis.window.Office = globalThis.Office;
+      globalThis.fetch = async () => ({
+        ok: true,
+        json: async () => ({ mode: "offline", default_as_of_date: "2026-07-01" }),
+      });
+
+      initTaskpaneUi();
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(stubEls.get("email-subject").value, "Email A");
+      assert.equal(stubEls.get("audit-submit-btn").disabled, false);
+
+      // Simulate stale fields & rendered result left over from Email A
+      stubEls.get("audit-as-of").value = "2024-01-01";
+      stubEls.get("invoice-date").value = "2025-06-30";
+      stubEls.get("invoice-amount").value = "999999";
+      stubEls.get("audit-result").children = [{ stale: true }];
+      stubEls.get("audit-result").hidden = false;
+
+      // Switch to Email B and fire ItemChanged
+      activeStubItem = {
+        subject: "Email B",
+        from: { emailAddress: "b@example.com" },
+        body: { getAsync: (_t, cb) => cb({ status: "succeeded", value: "Body B" }) },
+      };
+      assert.equal(typeof itemChangedCallback, "function");
+      itemChangedCallback();
+      await new Promise((r) => setTimeout(r, 10));
+
+      assert.equal(stubEls.get("email-subject").value, "Email B");
+      assert.equal(stubEls.get("email-body").value, "Body B");
+      assert.equal(stubEls.get("invoice-amount").value, "");
+      assert.equal(stubEls.get("invoice-date").value, "");
+      assert.equal(stubEls.get("audit-as-of").value, formatVietnamTodayIso());
+      assert.equal(stubEls.get("audit-result").hidden, true);
+      assert.equal(stubEls.get("audit-result").children.length, 0);
+      assert.equal(stubEls.get("audit-submit-btn").disabled, false);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.Office = prevOffice;
+      globalThis.fetch = prevFetch;
+    }
 
     // 61. POST /api/outlook/invoice-check returns 400 VALIDATION_ERROR when invoice_date is omitted
     const invCheckServer = createBffServer({ offline: true, quiet: true });
@@ -2518,13 +2642,25 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(contractHdAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
     assert.ok(contractHdAudit.invoice_date_warning);
 
-    // 63. Malformed mixed-separator amount `6.500,000 VNĐ` fails closed to WARN (never truncated to 500,000 ALLOW)
-    const mixedMalformedAudit = await auditEmailCompliance(
-      { subject: "Hóa đơn", body: "MST: 0101234567. Giá trị 6.500,000 VNĐ." },
+    // 63. Malformed mixed-separator amounts (`6.500,000 VNĐ`, `VND 6.500,000`, `VND 6,500.000`, `Tổng cộng: 6.500,000`) fail closed to WARN
+    for (const mixedMalformedBody of [
+      "MST: 0101234567. Giá trị 6.500,000 VNĐ.",
+      "MST: 0101234567. Payment VND 6.500,000.",
+      "MST: 0101234567. Payment VND 6,500.000.",
+    ]) {
+      const mixedMalformedAudit = await auditEmailCompliance(
+        { subject: "Hóa đơn", body: mixedMalformedBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(mixedMalformedAudit.overall_verdict, "WARN", `Expected WARN for: ${mixedMalformedBody}`);
+      assert.equal(mixedMalformedAudit.unclassified_amount_warning?.amount_vnd, 6_500_000);
+    }
+    const labeledMixedAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Tổng cộng: 6.500,000." },
       { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
     );
-    assert.equal(mixedMalformedAudit.overall_verdict, "WARN");
-    assert.equal(mixedMalformedAudit.unclassified_amount_warning?.amount_vnd, 6_500_000);
+    assert.equal(labeledMixedAudit.overall_verdict, "WARN");
+    assert.equal(labeledMixedAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 6_500_000);
 
     // 64. International phone `+84901234567` in signature must NOT trigger false unclassified-amount WARN
     const intlPhoneAudit = await auditEmailCompliance(
