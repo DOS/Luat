@@ -1508,6 +1508,12 @@ export function evaluateContractClauses(lines, asOfDate) {
 
   const CALENDAR_DATE_RE =
     /(?:từ\s*)?ngày\s+\d{1,2}\s+tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?/giu;
+  const CALENDAR_MONTH_YEAR_RE = /(?:từ\s*)?tháng\s+\d{1,2}\s+năm\s+\d{4}/giu;
+  const stripCalendarDates = (text) =>
+    String(text ?? "")
+      .replace(CALENDAR_DATE_RE, " ")
+      .replace(CALENDAR_MONTH_YEAR_RE, " ")
+      .replace(/[ \t]+/g, " ");
   const PROBATION_TRIGGER_RE = /(?:thử\s*việc|probation)/giu;
   const PAREN_WORD_OPT = "(?:\\([^)\\n]{1,40}\\)\\s*)?";
   const DURATION_DAYS_RE = new RegExp(
@@ -1553,24 +1559,657 @@ export function evaluateContractClauses(lines, asOfDate) {
   const EMPLOYER_REP_LINE_RE =
     /(?:bên\s*a|đại\s*diện|người\s*sử\s*dụng\s*lao\s*động|employer\s*representative|ký\s*tên|signature)/iu;
 
+  const fullDocLinesNorm = lines.map((l) => normalizeForMatch(l)).join("\n");
   const fullDocNorm = normalizeForMatch(lines.join("\n"));
-  const hasDocIndefinite =
-    fullDocNorm.includes("không xác định thời hạn") || fullDocNorm.includes("indefinite term");
-  const hasDocDefinite =
-    /(?:hợp\s*đồng\s*(?:lao\s*động\s*)?xác\s*định\s*thời\s*hạn|definite[\s-]term\s*contract)/iu.test(fullDocNorm);
-  const definiteMonthsMatch =
-    /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.\n]{0,40}?(?<!\d)(\d{1,2})\s*(?:\([^)\n]{1,30}\)\s*)?(?:tháng|months?)/iu.exec(
-      fullDocNorm
+
+  // Join wrapped contract-type phrases (e.g. "HỢP ĐỒNG LAO ĐỘNG\nXÁC ĐỊNH THỜI HẠN",
+  // "Không xác định\nthời hạn") and wrapped anchor+duration lines (skipping blank lines).
+  const WRAPPED_CONTRACT_PAIR_CHECKS = [
+    [
+      /(?:hợp\s*đồng(?:\s+lao\s+động)?|hđlđ)[*_]{0,2}\s*$/iu,
+      /^(?:#{1,6}\s+)?[*_]{0,2}(?:(?:không\s+)?xác\s*định(?:\s*thời\s*hạn)?|có\s+thời\s*hạn)(?![\p{L}\p{N}])/iu,
+    ],
+    [
+      /(?:(?:không\s+)?xác\s*định)[*_]{0,2}\s*$/iu,
+      /^(?:#{1,6}\s+)?[*_]{0,2}thời\s*hạn(?![\p{L}\p{N}])/iu,
+    ],
+    [
+      /(?<![\p{L}\p{N}])không[*_]{0,2}\s*$/iu,
+      /^(?:#{1,6}\s+)?[*_]{0,2}xác\s*định\s*thời\s*hạn(?![\p{L}\p{N}])/iu,
+    ],
+    [
+      /\b(?:in)?definite[*_]{0,2}\s*$/iu,
+      /^(?:#{1,6}\s+)?[*_]{0,2}term\b/iu,
+    ],
+    [
+      /\b(?:in)?definite[\s-]term[*_]{0,2}\s*$/iu,
+      /^(?:#{1,6}\s+)?[*_]{0,2}contract\b/iu,
+    ],
+    [
+      /(?:(?<!không )xác\s*định\s*thời\s*hạn|thời\s*hạn(?:\s+(?:của\s+)?hợp\s*đồng(?:\s+lao\s+động)?)?|\bdefinite[\s-]term(?:\s*contract)?\b|\bcontract\s*(?:term|duration)\b) ?[*_]{0,2} ?[:\-]? ?[*_]{0,2} ?$/iu,
+      /^\s*\d{1,4}\s*(?:\([^)\n]{1,30}\)\s*)?(?:năm|years?|tháng|months?|tuần|weeks?|ngày|days?)(?![\p{L}\p{N}])/iu,
+    ],
+  ];
+  const shouldJoinWrappedLines = (currLine, nextLine) =>
+    WRAPPED_CONTRACT_PAIR_CHECKS.some(
+      ([endRe, startRe]) => endRe.test(currLine) && startRe.test(nextLine)
     );
-  // Only apply document-level fallback when the document describes a single unambiguous contract type
-  const unambiguousDocTermType =
-    hasDocIndefinite && !hasDocDefinite
-      ? "indefinite"
-      : !hasDocIndefinite && hasDocDefinite
-        ? definiteMonthsMatch && Number(definiteMonthsMatch[1]) < 12
-          ? "short_definite"
-          : "definite_12_plus"
+  const rawNormalizedLines = fullDocLinesNorm.split("\n");
+  const joinedDocLines = [];
+  for (let li = 0; li < rawNormalizedLines.length; li += 1) {
+    let curr = rawNormalizedLines[li];
+    if (!curr.trim()) {
+      joinedDocLines.push(curr);
+      continue;
+    }
+    let joinCount = 0;
+    while (joinCount < 4 && li + 1 < rawNormalizedLines.length) {
+      let nextIdx = li + 1;
+      while (nextIdx < rawNormalizedLines.length && !rawNormalizedLines[nextIdx].trim()) {
+        nextIdx += 1;
+      }
+      if (
+        nextIdx < rawNormalizedLines.length &&
+        shouldJoinWrappedLines(curr.slice(-120), rawNormalizedLines[nextIdx])
+      ) {
+        const cleanedCurr = curr.trimEnd().replace(/[*_]{1,2}$/, "");
+        const cleanedNext = rawNormalizedLines[nextIdx]
+          .trimStart()
+          .replace(/^(?:#{1,6}\s+)?[*_]{1,2}/, "");
+        curr = `${cleanedCurr} ${cleanedNext}`.replace(/[ \t]+/g, " ");
+        li = nextIdx;
+        joinCount += 1;
+      } else {
+        break;
+      }
+    }
+    joinedDocLines.push(curr);
+  }
+  const fullDocLinesJoined = joinedDocLines.join("\n");
+
+  const CONDITIONAL_POLICY_TIER_RE =
+    /^(?:[-*+#]+\s+|\d+[.)]\s+)?(?:đối\s*với|trường\s*hợp|áp\s*dụng\s*(?:cho|đối\s*với)|với\s+(?:các\s+)?hợp\s*đồng|khi\s+(?:đơn\s*phương\s+)?chấm\s*dứt|(?:đơn\s*phương\s+)?chấm\s*dứt|\bfor\s+(?:a\s+|an\s+|any\s+)?(?:definite|indefinite|short|fixed)[\s-]term\b|\bin\s+the\s+case\s+of\b|\b(?:upon|when|on)\s+terminat)/iu;
+  const INDEFINITE_POLICY_PREFIX_RE =
+    /(?:đối\s*với|áp\s*dụng\s*(?:cho|đối\s*với)|trường\s*hợp|\bfor\s+(?:an?\s+)?|\bin\s+the\s+case\s+of\s+(?:an?\s+)?|\bapplicable\s+to\s+(?:an?\s+)?)\s*(?:các\s+|những\s+)?(?:hợp\s*đồng(?:\s+lao\s+động)?|hđlđ)?\s*$/iu;
+  const INDEFINITE_PHRASE_RE = /(?:không\s*xác\s*định\s*thời\s*hạn|\bindefinite[\s-]term\b)/giu;
+  const INDEFINITE_CONVERSION_PREFIX_RE =
+    /(?:trở\s*thành|chuyển\s*(?:thành|sang)|được\s*coi\s*là|(?:sau\s+khi\s+|khi\s+)?hết\s*(?:thời\s*)?hạn|(?:có\s*thể|sẽ|xem\s*xét|được(?:\s+ưu\s*tiên)?)\s+(?:ký(?:\s*kết)?|giao\s*kết|gia\s*hạn)|tái\s*ký|ký\s*(?:tiếp|mới)|\bbecomes?\b|\bconverts?\s+(?:in)?to\b|\bdeemed\s+(?:to\s+be\s+)?(?:an?\s+)?|\b(?:after|upon)\s+(?:expir(?:y|ation)|the\s+end)\b|\b(?:may|can)\s+(?:sign|enter\s+into|renew|extend)\b|\brenew(?:al|ed)?\s+(?:as|into)\b)/iu;
+  let hasDocIndefinite = false;
+  let hasDocIndefiniteConversion = false;
+  let hasDocIndefinitePolicyMention = false;
+  for (const rawSentence of fullDocLinesJoined.split(/[.;\n]/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const isConditionalPolicySentence = CONDITIONAL_POLICY_TIER_RE.test(sentence);
+    for (const m of sentence.matchAll(INDEFINITE_PHRASE_RE)) {
+      const prefix = sentence.slice(Math.max(0, m.index - 120), m.index);
+      if (INDEFINITE_CONVERSION_PREFIX_RE.test(prefix)) {
+        hasDocIndefiniteConversion = true;
+      } else if (isConditionalPolicySentence || INDEFINITE_POLICY_PREFIX_RE.test(prefix)) {
+        hasDocIndefinitePolicyMention = true;
+      } else {
+        hasDocIndefinite = true;
+      }
+    }
+  }
+  const DOC_DEFINITE_PHRASE_RE =
+    /(?:hợp\s*đồng\s*(?:lao\s*động\s*)?xác\s*định\s*thời\s*hạn|\bdefinite[\s-]term\s*contracts?\b)/giu;
+  let hasDocDefinite = false;
+  let hasDocDefinitePolicyMention = false;
+  for (const rawSentence of fullDocLinesJoined.split(/[.;\n]/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const isConditionalPolicySentence = CONDITIONAL_POLICY_TIER_RE.test(sentence);
+    for (const m of sentence.matchAll(DOC_DEFINITE_PHRASE_RE)) {
+      const prefix = sentence.slice(Math.max(0, m.index - 120), m.index);
+      if (
+        isConditionalPolicySentence ||
+        INDEFINITE_CONVERSION_PREFIX_RE.test(prefix) ||
+        INDEFINITE_POLICY_PREFIX_RE.test(prefix)
+      ) {
+        hasDocDefinitePolicyMention = true;
+      } else {
+        hasDocDefinite = true;
+      }
+    }
+  }
+  const STRICT_UPPER_QUAL =
+    "(?:(?<!không )dưới|(?<!not )under|(?<!not )(?<!no )less\\s+than|<)";
+  const OTHER_QUAL_OR_RANGE =
+    "(?:(?:không\\s+dưới|tối\\s+thiểu|ít\\s+nhất|at\\s+least|not\\s+less\\s+than|no\\s+less\\s+than|>=|không\\s+quá|tối\\s+đa|up\\s+to|not\\s+(?:more\\s+than|exceeding)|<=)\\s+|(?:(?:từ|from)\\s+)?\\d{1,3}\\s*(?:(?:tháng|months?|năm|years?|tuần|weeks?|ngày|days?)\\s*)?(?:đến|to|-)\\s*)";
+  const TIGHT_CONNECTOR =
+    "(?: ?[*_]{0,2} ?[:\\-] ?[*_]{0,2} ?|" +
+    "(?: ?[*_]{0,2} ?[,:\\-] ?[*_]{0,2} ?| )(?:(?:có|với|trong) )?(?:thời (?:hạn|gian)|hiệu lực(?: trong)?)(?: là)?(?: ?[*_]{0,2} ?[:\\-] ?[*_]{0,2} ?| )|" +
+    " (?:(?:contract )?(?:for (?:a )?(?:period|term) of|of|for|is)|là)(?: ?:)? |" +
+    " ?\\( ?| )";
+  const PRIMARY_ANCHOR =
+    "(?:(?<!không )xác\\s*định\\s*thời\\s*hạn|\\bdefinite[\\s-]term(?:\\s*contracts?)?\\b|(?:hợp\\s*đồng(?:\\s+lao\\s+động)?|hđlđ)\\s+(?:có\\s+)?thời\\s*hạn)";
+  const LABELED_ANCHOR =
+    "(?:(?<!(?:hết|kết thúc|gia hạn|trước khi|sau khi|end of|expiry of|expiration of|before|after) )(?:thời\\s*hạn\\s+(?:của\\s+)?hợp\\s*đồng(?:\\s+lao\\s+động)?|\\bcontract\\s*(?:term|duration)\\b)(?: ?[*_]{0,2} ?[:\\-] ?[*_]{0,2} ?| (?:là|is|of)(?: ?:)? | ))";
+  const DATE_RANGE_LABEL_ANCHOR =
+    "(?:(?<!(?:hết|kết thúc|gia hạn|trước khi|sau khi|end of|expiry of|expiration of|before|after) )(?:thời\\s*hạn\\s+(?:của\\s+)?hợp\\s*đồng(?:\\s+lao\\s+động)?|\\bcontract\\s*(?:term|duration)\\b)(?: ?[*_]{0,2} ?[:\\-] ?[*_]{0,2} ?| (?:là|is|of)(?: ?:)? | )?)";
+  const BARE_TERM_LABEL_RE = new RegExp(
+    `^(?:(?:[-*+#]+\\s+|\\d+[.)]\\s+))?[*_]{0,2}thời\\s*hạn\\s*[*_]{0,2}\\s*[:\\-]\\s*[*_]{0,2}\\s*`,
+    "iu"
+  );
+  const NON_CONTRACT_SECTION_RE =
+    /(?:thử\s*việc|probation|thanh\s*toán|payment|bàn\s*giao|handover|báo\s*trước|notice|chấm\s*dứt|terminat)/iu;
+  const CONTRACT_TERM_HEADING_RE =
+    /(?:loại\s*(?:và\s*)?(?:thời\s*hạn\s*)?hợp\s*đồng|thời\s*hạn\s*(?:của\s*)?hợp\s*đồng|thời\s*hạn\s*và\s*công\s*việc(?:\s*(?:theo\s*|của\s*)?hợp\s*đồng)?|\bcontract\s*(?:type|term|duration)\b|\bterm\s+of\s+(?:the\s+)?contract\b)/iu;
+  const SECTION_HEADING_RE =
+    /^(?:#{1,6}\s+|(?:điều|mục|phần|article|section)\s+\d+|(?:\d+(?:\.\d+)*[.)]|[ivxlcdm]+[.)])\s+|[*_]{2}[^*_]+[*_]{2}\s*$)/iu;
+  const PAREN_TERM_OPT = "(?:\\([^)\\n]{1,30}\\)\\s*)?";
+  const QUALIFIER_OPT = `(?:(${STRICT_UPPER_QUAL})\\s*|${OTHER_QUAL_OR_RANGE})?`;
+  const DURATION_VALUE =
+    `(?<!\\d)(?:` +
+    `(\\d{1,2})\\s*${PAREN_TERM_OPT}(?:năm|years?)(?!\\s*\\d{4})(?![\\p{L}\\p{N}])(?:\\s*(?:và\\s+|and\\s+)?(\\d{1,2})\\s*${PAREN_TERM_OPT}(?:tháng|months?)(?![\\p{L}\\p{N}]))?|` +
+    `(\\d{1,2})\\s*${PAREN_TERM_OPT}(?:tháng|months?)(?![\\p{L}\\p{N}])|` +
+    `(\\d{1,3})\\s*${PAREN_TERM_OPT}(?:tuần|weeks?)(?![\\p{L}\\p{N}])|` +
+    `(\\d{1,4})\\s*${PAREN_TERM_OPT}(?:ngày|days?)(?![\\p{L}\\p{N}])` +
+    `)`;
+  const PREFIX_DURATION_VALUE =
+    `(?<!(?<!không )dưới )(?<!(?<!not )under )(?<!< )(?<!<)(?<!\\d)(?:` +
+    `(\\d{1,2})\\s*${PAREN_TERM_OPT}[\\s-]?(?:năm|years?)(?!\\s*\\d{4})|` +
+    `(\\d{1,2})\\s*${PAREN_TERM_OPT}[\\s-]?(?:tháng|months?)|` +
+    `(\\d{1,3})\\s*${PAREN_TERM_OPT}[\\s-]?(?:tuần|weeks?)|` +
+    `(\\d{1,4})\\s*${PAREN_TERM_OPT}[\\s-]?(?:ngày|days?)` +
+    `)\\s+(?:definite[\\s-]term\\s+)?(?:executive\\s+|labor\\s+|employment\\s+)?contracts?\\b`;
+  const CONTRACT_DURATION_RE = new RegExp(
+    `(?:${PRIMARY_ANCHOR}${TIGHT_CONNECTOR}|${LABELED_ANCHOR})${QUALIFIER_OPT}${DURATION_VALUE}|` +
+      `${PREFIX_DURATION_VALUE}`,
+    "giu"
+  );
+  const DATE_RANGE_GAP =
+    "(?:\\s*,)?(?:(?!thử\\s*việc|probation|báo\\s*trước|notice)[^.,;\\n]){0,30}?";
+  const DATE_RANGE_DMY_RE = new RegExp(
+    `(?:${PRIMARY_ANCHOR}|${DATE_RANGE_LABEL_ANCHOR})${DATE_RANGE_GAP}(?:từ|from)\\s*(?:ngày\\s*)?(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})\\s*(?:đến|to|-)\\s*(?:hết\\s+)?(?:ngày\\s*)?(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})`,
+    "giu"
+  );
+  const DATE_RANGE_ISO_RE = new RegExp(
+    `(?:${PRIMARY_ANCHOR}|${DATE_RANGE_LABEL_ANCHOR})${DATE_RANGE_GAP}(?:từ|from)\\s*(\\d{4})-(\\d{2})-(\\d{2})\\s*(?:đến|to|-)\\s*(\\d{4})-(\\d{2})-(\\d{2})`,
+    "giu"
+  );
+  const DATE_RANGE_VN_WORDS_RE = new RegExp(
+    `(?:${PRIMARY_ANCHOR}|${DATE_RANGE_LABEL_ANCHOR})${DATE_RANGE_GAP}từ\\s+ngày\\s+(\\d{1,2})\\s+tháng\\s+(\\d{1,2})\\s+năm\\s+(\\d{4})\\s+đến\\s+(?:hết\\s+)?ngày\\s+(\\d{1,2})\\s+tháng\\s+(\\d{1,2})\\s+năm\\s+(\\d{4})`,
+    "giu"
+  );
+  const UNDER_ONE_MONTH_CONTRACT_RE = new RegExp(
+    `(?:hợp\\s*đồng|hđlđ|\\bcontracts?\\b|thời\\s*hạn)(?:(?!báo\\s*trước|notice|chấm\\s*dứt|terminat|thử\\s*việc|probation)[^.,;\\n]){0,40}?(?:(?<!không )dưới\\s*(?:0?1|một)\\s*${PAREN_TERM_OPT}tháng|<\\s*0?1\\s*${PAREN_TERM_OPT}tháng|(?<!not )under\\s+(?:1|one)\\s*${PAREN_TERM_OPT}month|(?<!not )(?<!no )less\\s+than\\s+(?:1|one)\\s*${PAREN_TERM_OPT}month|<\\s*1\\s*${PAREN_TERM_OPT}month)`,
+    "giu"
+  );
+  const EXPLICIT_TERM_ANCHOR =
+    "(?:xác\\s*định\\s*thời\\s*hạn|thời\\s*hạn\\s+(?:của\\s+)?hợp\\s*đồng(?:\\s+lao\\s+động)?|(?:hợp\\s*đồng(?:\\s+lao\\s+động)?|hđlđ)\\s+(?:có\\s+)?thời\\s*hạn|\\bdefinite[\\s-]term\\b|\\bcontract\\s*(?:term|duration)\\b)";
+  const EXPLICIT_TERM_UNDER_1M_RE = new RegExp(
+    `${EXPLICIT_TERM_ANCHOR}(?:(?!báo\\s*trước|notice|chấm\\s*dứt|terminat|thử\\s*việc|probation)[^.,;\\n]){0,30}?(?:(?<!không )dưới\\s*(?:0?1|một)\\s*${PAREN_TERM_OPT}tháng|<\\s*0?1\\s*${PAREN_TERM_OPT}tháng|(?<!not )under\\s+(?:1|one)\\s*${PAREN_TERM_OPT}month|(?<!not )(?<!no )less\\s+than\\s+(?:1|one)\\s*${PAREN_TERM_OPT}month|<\\s*1\\s*${PAREN_TERM_OPT}month)`,
+    "iu"
+  );
+  const UNDER_12_MONTHS_CONTRACT_RE = new RegExp(
+    `${EXPLICIT_TERM_ANCHOR}(?:(?!báo\\s*trước|notice|chấm\\s*dứt|terminat|thử\\s*việc|probation)[^.,;\\n]){0,30}?(?:(?<!không )dưới\\s*12\\s*${PAREN_TERM_OPT}tháng|<\\s*12\\s*${PAREN_TERM_OPT}tháng|(?<!not )under\\s*12\\s*${PAREN_TERM_OPT}months|(?<!not )(?<!no )less\\s+than\\s+12\\s*${PAREN_TERM_OPT}months|<\\s*12\\s*${PAREN_TERM_OPT}months)`,
+    "iu"
+  );
+  const INCIDENTAL_CLASS_REF_PREFIX_RE =
+    /(?:(?:người\s+lao\s+động|nhân\s+viên|lao\s+động|employees?|workers?)\s+(?:làm\s+việc\s+(?:theo|dưới)|ký(?:\s*kết)?|giao\s+kết|tham\s+gia|working\s+under|hired\s+under|entering\s+into|signing)|làm\s+việc\s+theo|\bworking\s+under\b|\bhired\s+under\b)\s*(?:các\s+|những\s+|an?\s+|the\s+)?$/iu;
+  const PROBATION_EXEMPTION_CLAUSE_RE =
+    /(?:không\s+(?:(?:được|phải|có|yêu\s*cầu|thỏa\s*thuận|áp\s*dụng)\s+){0,3}(?:(?:thời\s*gian|điều\s*khoản|chế\s*độ)\s+)?thử\s*việc|(?:nghiêm\s*)?cấm\s+(?:(?:áp\s*dụng|thỏa\s*thuận|yêu\s*cầu)\s+)?(?:(?:thời\s*gian|điều\s*khoản|chế\s*độ)\s+)?thử\s*việc|miễn\s+(?:thời\s*gian\s+)?thử\s*việc|(?<!\d)0\s*ngày\s*thử\s*việc|\bno\s+probation\b|\bwithout\s+(?:a\s+)?probation\b|\bprobation\s+(?:is\s+)?(?:not\s+(?:applicable|permitted|allowed)|prohibited|(?:does|shall|must|will)\s+not\s+apply)\b|\bprobation\s+(?:must|shall|may|can)\s*not\s+be\s+(?:applied|agreed|required|used|imposed)\b|\b(?:does|shall|must|will|may|can)\s*not\s+(?:apply|agree(?:\s+to)?|require|impose)\s+(?:a\s+)?probation\b|\bprohibit(?:s|ed|ing)?\s+(?:applying\s+)?(?:a\s+)?probation\b|\bcannot\s+(?:apply\s+)?probation\b)/iu;
+  const PROBATION_EXEMPTION_POLICY_RE =
+    /(?:không\s+(?:được\s+)?(?:áp\s*dụng|thỏa\s*thuận)\s+(?:(?:thời\s*gian|điều\s*khoản|chế\s*độ)\s+)?thử\s*việc|không\s+được\s+thử\s*việc|(?:nghiêm\s*)?cấm\s+(?:(?:áp\s*dụng|thỏa\s*thuận|yêu\s*cầu)\s+)?(?:(?:thời\s*gian|điều\s*khoản|chế\s*độ)\s+)?thử\s*việc|(?:không|miễn)\s+(?:có\s+)?(?:thời\s*gian\s+)?thử\s*việc\s*(?:đối\s*với|cho)|\bprobation\s+(?:is\s+)?(?:not\s+(?:applicable|permitted|allowed)|prohibited|(?:does|shall|must|will)\s+not\s+apply)\b|\bprobation\s+(?:must|shall|may|can)\s*not\s+be\s+(?:applied|agreed|required|used|imposed)\b|\b(?:does|shall|must|will|may|can)\s*not\s+(?:apply|agree(?:\s+to)?|require|impose)\s+(?:a\s+)?probation\b|\bprohibit(?:s|ed|ing)?\s+(?:applying\s+)?(?:a\s+)?probation\b|\bcannot\s+(?:apply\s+)?probation\b)/iu;
+  const TRONG_THOI_HAN_RE = /(?<![\p{L}\p{N}])trong\s+thời\s+(?:hạn|gian)(?![\p{L}\p{N}])/iu;
+  const DEADLINE_AFTER_RE =
+    /^\s*(?:sau\s*khi|kể\s*từ(?:\s*(?:ngày|khi))?|trước\s*khi|tính\s*từ|\bafter\b|\bfrom\s+(?:the\s+)?(?:date|day|completion|passing)\b|\bbefore\b|\bprior\s+to\b)/iu;
+  const NOTICE_PREFIX_RE = /(?:báo\s*trước|advance\s+notice|\bnotice\b)/iu;
+  const NOTICE_OR_TERMINATION_PREFIX_RE =
+    /(?:báo\s*trước|advance\s+notice|\bnotice\b|chấm\s*dứt|terminat)/iu;
+  const EXPIRY_LEAD_TIME_PREFIX_RE =
+    /(?:(?:trước\s*khi\s*|sau\s*khi\s*|khi\s*)?(?:hết\s*(?:thời\s*)?hạn|kết\s*thúc)|\b(?:before|after|upon)\s+(?:the\s+)?(?:expiry|expiration|end)\s+of)\s*(?:the\s+|an?\s+)?(?:của\s+)?(?:hợp\s*đồng(?:\s+lao\s+động)?|hđlđ)?\s*$/iu;
+  const NON_TERM_DECL_SENTENCE_RE =
+    /(?:chấm\s*dứt|terminat|báo\s*trước|notice|thử\s*việc|probation|nghỉ\s*phép|annual\s+leave)/iu;
+
+  const addCalendarMonthsUtc = (year, month, day, deltaMonths) => {
+    const targetMonthIdx = month - 1 + deltaMonths;
+    const targetYear = year + Math.floor(targetMonthIdx / 12);
+    const normMonthIdx = ((targetMonthIdx % 12) + 12) % 12;
+    const lastDay = new Date(Date.UTC(targetYear, normMonthIdx + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(targetYear, normMonthIdx, Math.min(day, lastDay)));
+  };
+
+  const parseDateRangeDuration = (y1, m1, d1, y2, m2, d2) => {
+    const start = new Date(Date.UTC(y1, m1 - 1, d1));
+    const end = new Date(Date.UTC(y2, m2 - 1, d2));
+    if (
+      start.getUTCFullYear() !== y1 ||
+      start.getUTCMonth() !== m1 - 1 ||
+      start.getUTCDate() !== d1 ||
+      end.getUTCFullYear() !== y2 ||
+      end.getUTCMonth() !== m2 - 1 ||
+      end.getUTCDate() !== d2
+    ) {
+      return null;
+    }
+    const diffDays = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+    if (!Number.isFinite(diffDays) || diffDays <= 0) return null;
+    const endNext = new Date(Date.UTC(y2, m2 - 1, d2 + 1));
+    const startPlus1Month = addCalendarMonthsUtc(y1, m1, d1, 1);
+    const startPlus12Months = addCalendarMonthsUtc(y1, m1, d1, 12);
+    if (endNext.getTime() >= startPlus12Months.getTime()) {
+      return {
+        months: Math.max(12, Math.round(diffDays / 30)),
+        shortDays: null,
+        underOneMonth: false,
+      };
+    }
+    return {
+      months: null,
+      shortDays: diffDays,
+      underOneMonth: endNext.getTime() < startPlus1Month.getTime(),
+    };
+  };
+
+  const extractAllContractDurations = (inputText, { noticeStripped = false } = {}) => {
+    const rawText = String(inputText ?? "")
+      .replace(/[\u2013\u2014]/g, "-")
+      .replace(/[ \t]+/g, " ");
+    const dayWeekPrefixRe = noticeStripped ? NOTICE_PREFIX_RE : NOTICE_OR_TERMINATION_PREFIX_RE;
+    const matches = [];
+    let m;
+
+    // Extract date ranges (numeric & Vietnamese word dates) BEFORE stripping calendar dates
+    DATE_RANGE_DMY_RE.lastIndex = 0;
+    while ((m = DATE_RANGE_DMY_RE.exec(rawText)) !== null) {
+      const range = parseDateRangeDuration(
+        Number(m[3]),
+        Number(m[2]),
+        Number(m[1]),
+        Number(m[6]),
+        Number(m[5]),
+        Number(m[4])
+      );
+      if (range) {
+        const rangePrefix = rawText.slice(Math.max(0, m.index - 120), m.index);
+        matches.push({ ...range, isRenewal: INDEFINITE_CONVERSION_PREFIX_RE.test(rangePrefix) });
+      }
+    }
+
+    DATE_RANGE_ISO_RE.lastIndex = 0;
+    while ((m = DATE_RANGE_ISO_RE.exec(rawText)) !== null) {
+      const range = parseDateRangeDuration(
+        Number(m[1]),
+        Number(m[2]),
+        Number(m[3]),
+        Number(m[4]),
+        Number(m[5]),
+        Number(m[6])
+      );
+      if (range) {
+        const rangePrefix = rawText.slice(Math.max(0, m.index - 120), m.index);
+        matches.push({ ...range, isRenewal: INDEFINITE_CONVERSION_PREFIX_RE.test(rangePrefix) });
+      }
+    }
+
+    DATE_RANGE_VN_WORDS_RE.lastIndex = 0;
+    while ((m = DATE_RANGE_VN_WORDS_RE.exec(rawText)) !== null) {
+      const range = parseDateRangeDuration(
+        Number(m[3]),
+        Number(m[2]),
+        Number(m[1]),
+        Number(m[6]),
+        Number(m[5]),
+        Number(m[4])
+      );
+      if (range) {
+        const rangePrefix = rawText.slice(Math.max(0, m.index - 120), m.index);
+        matches.push({ ...range, isRenewal: INDEFINITE_CONVERSION_PREFIX_RE.test(rangePrefix) });
+      }
+    }
+
+    const strippedText = stripCalendarDates(rawText);
+    CONTRACT_DURATION_RE.lastIndex = 0;
+    while ((m = CONTRACT_DURATION_RE.exec(strippedText)) !== null) {
+      const lookbackStart = Math.max(0, m.index - 200);
+      const lookbackSlice = strippedText.slice(lookbackStart, m.index);
+      const renewalPrefix = strippedText.slice(Math.max(0, m.index - 120), m.index);
+      const isRenewal = INDEFINITE_CONVERSION_PREFIX_RE.test(renewalPrefix);
+      const relClauseStart = Math.max(
+        0,
+        lookbackSlice.lastIndexOf(",") + 1,
+        lookbackSlice.lastIndexOf(";") + 1,
+        lookbackSlice.lastIndexOf(".") + 1,
+        lookbackSlice.lastIndexOf("\n") + 1
+      );
+      const clausePrefix = lookbackSlice.slice(relClauseStart);
+      if (UNDER_ONE_MONTH_CARVEOUT_PREFIX_RE.test(clausePrefix)) continue;
+      if (EXPIRY_LEAD_TIME_PREFIX_RE.test(clausePrefix)) continue;
+      const afterRaw = strippedText.slice(m.index + m[0].length, m.index + m[0].length + 24);
+      const afterClause = afterRaw.split(/[,;.\n]/)[0] || "";
+      const isStrictUpper = m[1] !== undefined;
+      if (isStrictUpper && INCIDENTAL_CLASS_REF_PREFIX_RE.test(clausePrefix)) continue;
+      if (m[2] !== undefined || m[7] !== undefined) {
+        if (!noticeStripped && (NOTICE_PREFIX_RE.test(clausePrefix) || NOTICE_PREFIX_RE.test(afterClause))) {
+          continue;
+        }
+        const years = Number(m[2] ?? m[7]);
+        const extraMonths = m[3] ? Number(m[3]) : 0;
+        if (Number.isFinite(years) && years > 0) {
+          const totalMonths = years * 12 + (Number.isFinite(extraMonths) ? extraMonths : 0);
+          if (isStrictUpper && totalMonths <= 12) {
+            matches.push({
+              months: Math.max(1, totalMonths - 1),
+              shortDays: null,
+              underOneMonth: false,
+              isRenewal,
+            });
+          } else {
+            matches.push({
+              months: totalMonths,
+              shortDays: totalMonths < 12 ? totalMonths * 30 : null,
+              underOneMonth: false,
+              isRenewal,
+            });
+          }
+        }
+      } else if (m[4] !== undefined || m[8] !== undefined) {
+        if (!noticeStripped && (NOTICE_PREFIX_RE.test(clausePrefix) || NOTICE_PREFIX_RE.test(afterClause))) {
+          continue;
+        }
+        const months = Number(m[4] ?? m[8]);
+        if (Number.isFinite(months) && months > 0) {
+          if (isStrictUpper) {
+            if (months <= 1) {
+              matches.push({ months: null, shortDays: 29, underOneMonth: true, isRenewal });
+            } else if (months <= 12) {
+              matches.push({ months: months - 1, shortDays: null, underOneMonth: false, isRenewal });
+            } else {
+              matches.push({ months, shortDays: null, underOneMonth: false, isRenewal });
+            }
+          } else {
+            matches.push({
+              months,
+              shortDays: months < 12 ? months * 30 : null,
+              underOneMonth: false,
+              isRenewal,
+            });
+          }
+        }
+      } else if (m[5] !== undefined || m[9] !== undefined) {
+        if (
+          (!noticeStripped && (dayWeekPrefixRe.test(clausePrefix) || NOTICE_PREFIX_RE.test(afterClause))) ||
+          (TRONG_THOI_HAN_RE.test(m[0]) && DEADLINE_AFTER_RE.test(afterClause))
+        ) {
+          continue;
+        }
+        const weeks = Number(m[5] ?? m[9]);
+        if (Number.isFinite(weeks) && weeks > 0) {
+          const totalDays = isStrictUpper ? Math.max(1, weeks * 7 - 1) : weeks * 7;
+          if (totalDays >= 365) {
+            matches.push({
+              months: Math.max(12, Math.round(totalDays / 30)),
+              shortDays: null,
+              underOneMonth: false,
+              isRenewal,
+            });
+          } else {
+            matches.push({
+              months: null,
+              shortDays: totalDays,
+              underOneMonth: totalDays < 30,
+              isRenewal,
+            });
+          }
+        }
+      } else if (m[6] !== undefined || m[10] !== undefined) {
+        if (
+          (!noticeStripped && (dayWeekPrefixRe.test(clausePrefix) || NOTICE_PREFIX_RE.test(afterClause))) ||
+          (TRONG_THOI_HAN_RE.test(m[0]) && DEADLINE_AFTER_RE.test(afterClause))
+        ) {
+          continue;
+        }
+        const rawDays = Number(m[6] ?? m[10]);
+        if (Number.isFinite(rawDays) && rawDays > 0) {
+          const days = isStrictUpper ? Math.max(1, rawDays - 1) : rawDays;
+          if (days >= 365) {
+            matches.push({
+              months: Math.max(12, Math.round(days / 30)),
+              shortDays: null,
+              underOneMonth: false,
+              isRenewal,
+            });
+          } else {
+            matches.push({
+              months: null,
+              shortDays: days,
+              underOneMonth: days < 30,
+              isRenewal,
+            });
+          }
+        }
+      }
+    }
+
+    return matches;
+  };
+
+  const extractContractDuration = (rawText, options) => {
+    const all = extractAllContractDurations(rawText, options);
+    if (all.length === 0) return { months: null, shortDays: null, underOneMonth: false };
+    if (all[0].months !== null && all[0].months >= 12) return all[0];
+    const concrete = all.find((d) => d.shortDays !== null);
+    return concrete ?? all[0];
+  };
+
+  const UNDER_ONE_MONTH_CARVEOUT_PREFIX_RE =
+    /(?:(?:ngoại\s+)?trừ|không\s*(?:được\s*)?áp\s*dụng|\bexcept(?:\s+for)?|\bexcluding|\bexclude|\bnot\s+applicable\s+to|\b(?:does|shall|must|will)\s+not\s+apply\s+to)\s*(?:đối\s*với\s*|cho\s*|với\s*)?(?:các\s*|những\s*)?(?:(?:người\s+lao\s+động|nhân\s+viên|employees?|workers?)\s+)?(?:(?:giao\s+kết|ký(?:\s+kết)?|entering\s+into(?:\s+a)?|signing(?:\s+a)?)\s+)?$/iu;
+  const BARE_THOI_HAN_START_RE = /^\s*thời\s*hạn\b/iu;
+  const PROBATION_PREFIX_WORD_RE = /(?:thử\s*việc|\bprobation\b)/giu;
+  const CONTRACT_ANCHOR_WORD_RE = /(?:hợp\s*đồng|hđlđ|\bcontracts?\b)/iu;
+  const hasUnexemptedUnderOneMonthPhrase = (sentence) => {
+    for (const m of sentence.matchAll(UNDER_ONE_MONTH_CONTRACT_RE)) {
+      const prefix = sentence.slice(Math.max(0, m.index - 80), m.index);
+      if (UNDER_ONE_MONTH_CARVEOUT_PREFIX_RE.test(prefix)) continue;
+      if (BARE_THOI_HAN_START_RE.test(m[0])) {
+        let lastProbationEnd = -1;
+        for (const pm of prefix.matchAll(PROBATION_PREFIX_WORD_RE)) {
+          lastProbationEnd = pm.index + pm[0].length;
+        }
+        if (lastProbationEnd !== -1 && !CONTRACT_ANCHOR_WORD_RE.test(prefix.slice(lastProbationEnd))) {
+          continue;
+        }
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const hasAffirmativeUnderOneMonthContract = (
+    rawText,
+    { requireProbationInSameSentence = false, splitCommas = false } = {}
+  ) => {
+    const splitRe = splitCommas ? /[.,;\n]/ : /[.;\n]/;
+    for (const rawSentence of String(rawText ?? "").split(splitRe)) {
+      const sentence = rawSentence.trim();
+      if (!sentence || PROBATION_EXEMPTION_CLAUSE_RE.test(sentence)) continue;
+      if (requireProbationInSameSentence) {
+        PROBATION_TRIGGER_RE.lastIndex = 0;
+        if (!PROBATION_TRIGGER_RE.test(sentence)) continue;
+      }
+      if (hasUnexemptedUnderOneMonthPhrase(sentence)) return true;
+      for (const d of extractAllContractDurations(sentence)) {
+        if (d.underOneMonth) return true;
+      }
+    }
+    return false;
+  };
+
+  const docDurations = [];
+  const renewalDocDurations = [];
+  let hasDocUnderOneMonthPhrase = false;
+  let hasDocUnder12Phrase = false;
+  let hasUnresolvedDocDefinite = false;
+  for (const rawSentence of fullDocLinesJoined.split(/[.;\n]/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const isProbationExemption = PROBATION_EXEMPTION_CLAUSE_RE.test(sentence);
+    const isProbationExemptionPolicy = PROBATION_EXEMPTION_POLICY_RE.test(sentence);
+    const isConditionalPolicyTier = CONDITIONAL_POLICY_TIER_RE.test(sentence);
+    const sentenceDurations = extractAllContractDurations(sentence);
+    // Keep contract terms even when the same sentence waives probation ("20 ngày, không thử việc"),
+    // but exclude durations from policy exemption rules ("không áp dụng thử việc đối với HĐ 20 ngày"),
+    // conditional multi-tier policy / termination-led clauses, or future renewal/conversion clauses
+    // (which only serve as fallback if no current contract term exists).
+    if (!isConditionalPolicyTier) {
+      for (const d of sentenceDurations) {
+        if (!isProbationExemptionPolicy || !d.underOneMonth) {
+          if (d.isRenewal) {
+            renewalDocDurations.push(d);
+          } else {
+            docDurations.push(d);
+          }
+        }
+      }
+    }
+    const sentenceIsTermDecl = !NON_TERM_DECL_SENTENCE_RE.test(sentence);
+    const sentenceIsOnlyRenewal =
+      INDEFINITE_CONVERSION_PREFIX_RE.test(sentence) &&
+      sentenceDurations.every((d) => d.isRenewal);
+    const explicitUnder1mMatch =
+      !isProbationExemption && !sentenceIsOnlyRenewal && sentenceIsTermDecl
+        ? EXPLICIT_TERM_UNDER_1M_RE.exec(sentence)
         : null;
+    const sentenceExplicitUnder1mTerm =
+      Boolean(explicitUnder1mMatch) &&
+      !INCIDENTAL_CLASS_REF_PREFIX_RE.test(
+        sentence.slice(Math.max(0, explicitUnder1mMatch.index - 80), explicitUnder1mMatch.index)
+      );
+    const sentenceUnder1m =
+      !isProbationExemption &&
+      !sentenceIsOnlyRenewal &&
+      (sentenceExplicitUnder1mTerm ||
+        sentenceDurations.some((d) => !d.isRenewal && d.underOneMonth));
+    const under12Match =
+      !sentenceIsOnlyRenewal && sentenceIsTermDecl
+        ? UNDER_12_MONTHS_CONTRACT_RE.exec(sentence)
+        : null;
+    const sentenceUnder12 =
+      Boolean(under12Match) &&
+      !INCIDENTAL_CLASS_REF_PREFIX_RE.test(
+        sentence.slice(Math.max(0, under12Match.index - 80), under12Match.index)
+      );
+    if (sentenceExplicitUnder1mTerm) hasDocUnderOneMonthPhrase = true;
+    if (sentenceUnder12) hasDocUnder12Phrase = true;
+    if (
+      !sentenceIsOnlyRenewal &&
+      !isConditionalPolicyTier &&
+      Boolean(sentence.match(DOC_DEFINITE_PHRASE_RE)) &&
+      sentenceDurations.length === 0 &&
+      !sentenceUnder1m &&
+      !sentenceUnder12 &&
+      sentenceIsTermDecl
+    ) {
+      hasUnresolvedDocDefinite = true;
+    }
+  }
+
+  // Fallback for bare "Thời hạn: 6 tháng" ONLY when no explicit contract term or indefinite phrase
+  // exists elsewhere, AND only before the first numbered section or under an explicit contract-term heading.
+  if (!hasDocIndefinite && docDurations.length === 0) {
+    let allowBareTermLabel = true;
+    for (const rawLine of joinedDocLines) {
+      const ln = rawLine.trim();
+      if (!ln) continue;
+      if (BARE_TERM_LABEL_RE.test(ln)) {
+        if (allowBareTermLabel && !PROBATION_EXEMPTION_CLAUSE_RE.test(ln)) {
+          const rewritten = ln.replace(BARE_TERM_LABEL_RE, "thời hạn hợp đồng: ");
+          const bareDurations = extractAllContractDurations(rewritten);
+          for (const d of bareDurations) {
+            docDurations.push(d);
+          }
+        }
+        continue;
+      }
+      if (SECTION_HEADING_RE.test(ln)) {
+        allowBareTermLabel =
+          CONTRACT_TERM_HEADING_RE.test(ln) && !NON_CONTRACT_SECTION_RE.test(ln);
+      } else if (NON_CONTRACT_SECTION_RE.test(ln)) {
+        allowBareTermLabel = false;
+      }
+    }
+  }
+  if (
+    !hasDocIndefinite &&
+    !hasUnresolvedDocDefinite &&
+    docDurations.length === 0 &&
+    renewalDocDurations.length > 0
+  ) {
+    docDurations.push(...renewalDocDurations);
+  }
+
+  const hasDoc12Plus =
+    docDurations.some((d) => d.months !== null && d.months >= 12) ||
+    (hasUnresolvedDocDefinite &&
+      docDurations.length === 0 &&
+      !hasDocUnderOneMonthPhrase &&
+      !hasDocUnder12Phrase);
+  const docShortEntries = docDurations.filter(
+    (d) => (d.months !== null && d.months < 12) || d.shortDays !== null
+  );
+  const hasExplicitDocShortDuration = docShortEntries.length > 0;
+  const hasDocShortAny =
+    hasExplicitDocShortDuration || hasDocUnderOneMonthPhrase || hasDocUnder12Phrase;
+  const hasDocShortAtLeastOneMonth = docShortEntries.some((d) => !d.underOneMonth);
+  const concreteShortDays = docShortEntries
+    .map((d) => d.shortDays)
+    .filter((d) => d !== null);
+  const docShortDefiniteDays =
+    concreteShortDays.length > 0 ? Math.max(...concreteShortDays) : null;
+  const hasDocDefiniteAny = hasDocDefinite || hasDoc12Plus || hasExplicitDocShortDuration;
+  const effectiveDocIndefinite =
+    hasDocIndefinite ||
+    (hasDocIndefiniteConversion && !hasDocDefiniteAny && !hasDocShortAny) ||
+    (hasDocIndefinitePolicyMention &&
+      !hasDocDefiniteAny &&
+      !hasDocShortAny &&
+      !hasDocDefinitePolicyMention);
+  const effectiveDocDefinite =
+    hasDocDefinite ||
+    (hasDocDefinitePolicyMention &&
+      !hasDocIndefinite &&
+      !hasDocIndefiniteConversion &&
+      !hasDocIndefinitePolicyMention &&
+      !hasDocShortAny);
+
+  // Only apply document-level fallback when the document describes a single unambiguous contract type;
+  // incidental under-1m/under-12m phrase mentions must NOT downgrade an explicit indefinite or 12+m term.
+  const unambiguousDocTermType =
+    effectiveDocIndefinite && !hasDocDefiniteAny
+      ? "indefinite"
+      : !effectiveDocIndefinite && hasDoc12Plus && !hasExplicitDocShortDuration
+        ? "definite_12_plus"
+        : !effectiveDocIndefinite && !hasDoc12Plus && hasDocShortAny
+          ? "short_definite"
+          : !effectiveDocIndefinite && effectiveDocDefinite && !hasExplicitDocShortDuration
+            ? "definite_12_plus"
+            : null;
+  const STANDALONE_PROBATION_TITLE_RE =
+    /^(?:#{1,6}\s+)?[*_]{0,2}(?:hợp\s*đồng\s*thử\s*việc|\bprobation(?:ary)?\s+(?:contract|agreement)\b)/iu;
+  const LABOR_CONTRACT_TITLE_RE =
+    /(?:hợp\s*đồng\s*lao\s*động|\b(?:labor|employment)\s+contract\b)/iu;
+  const firstNonEmptyDocLines = joinedDocLines
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 15);
+  const firstContractTitleLine = firstNonEmptyDocLines.find(
+    (l) => STANDALONE_PROBATION_TITLE_RE.test(l) || LABOR_CONTRACT_TITLE_RE.test(l)
+  );
+  const isStandaloneProbationContract =
+    Boolean(firstContractTitleLine) &&
+    STANDALONE_PROBATION_TITLE_RE.test(firstContractTitleLine) &&
+    !LABOR_CONTRACT_TITLE_RE.test(firstContractTitleLine);
+  const hasDocExplicitUnderOneMonth =
+    hasDocUnderOneMonthPhrase || docShortEntries.some((d) => d.underOneMonth);
+  const unambiguousDocUnderOneMonth =
+    !isStandaloneProbationContract &&
+    !effectiveDocIndefinite &&
+    !hasDoc12Plus &&
+    !hasDocShortAtLeastOneMonth &&
+    hasDocExplicitUnderOneMonth;
   // Derive executive status only from employee job-title lines (ignore employer rep / signature blocks)
   const docHasEmployeeExecLine = lines.some((l) => {
     const ln = normalizeForMatch(l);
@@ -1619,8 +2258,8 @@ export function evaluateContractClauses(lines, asOfDate) {
       norm.includes("unskilled") ||
       norm.includes("general labor");
 
-    // Strip calendar dates ("ngày 15 tháng 7 năm 2026") before scanning probation durations
-    const normNoDates = norm.replace(CALENDAR_DATE_RE, " ");
+    // Strip calendar dates ("ngày 15 tháng 7 năm 2026", "tháng 1 năm 2026") before scanning probation durations
+    const normNoDates = stripCalendarDates(norm);
     let maxProbationDays = null;
     PROBATION_TRIGGER_RE.lastIndex = 0;
     let trigMatch;
@@ -1673,69 +2312,102 @@ export function evaluateContractClauses(lines, asOfDate) {
     }
 
     if (maxProbationDays !== null && Number.isFinite(maxProbationDays)) {
-      const hasKnownTier =
-        isExecutiveLine ||
-        isOtherRoleLine ||
-        isVocationalLine ||
-        isCollegeLine ||
-        unambiguousDocExec ||
-        docHasOtherRoleHint ||
-        docHasVocationalHint ||
-        docHasCollegeHint;
-      const cap =
-        isExecutiveLine || unambiguousDocExec
-          ? 180
-          : isOtherRoleLine || (!isCollegeLine && !isVocationalLine && docHasOtherRoleHint)
-            ? 6
-            : isVocationalLine || (!isCollegeLine && docHasVocationalHint)
-              ? 30
-              : 60;
-      if (maxProbationDays > cap) {
+      const isUnderOneMonthLine =
+        !isStandaloneProbationContract &&
+        hasAffirmativeUnderOneMonthContract(norm, {
+          requireProbationInSameSentence: true,
+          splitCommas:
+            unambiguousDocTermType === "indefinite" ||
+            unambiguousDocTermType === "definite_12_plus",
+        });
+      if (maxProbationDays > 0 && (isUnderOneMonthLine || unambiguousDocUnderOneMonth)) {
         findings.push({
           source: "clause",
-          ruleId: "labor-probation-cap-exceeded",
+          ruleId: "labor-probation-short-term-prohibited",
           category: "labor_probation",
-          severity: maxProbationDays > 180 ? "critical" : "high",
+          severity: "critical",
           line: lineNum,
           employeeId: null,
           excerpt,
-          statutoryRefs: ["45/2019/QH14 (Điều 25)", "145/2020/NĐ-CP"],
+          statutoryRefs: ["45/2019/QH14 (Điều 24, Khoản 3)"],
           title: {
-            en: `Probation period (${maxProbationDays} days) exceeds statutory cap (${cap} days) under Labor Code 45/2019/QH14 Art. 25`,
-            vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt trần luật định (${cap} ngày) theo Điều 25 BLLĐ 45/2019/QH14`,
+            en: `Probation (${maxProbationDays} days) is prohibited for labor contracts under 1 month (Art. 24(3) Labor Code 45/2019/QH14)`,
+            vi: `Không được áp dụng thử việc (${maxProbationDays} ngày) đối với HĐLĐ có thời hạn dưới 01 tháng (Khoản 3 Điều 24 BLLĐ 45/2019/QH14)`,
           },
           riskSummary: {
-            en: "Labor Code 45/2019/QH14 Art. 25 caps probation at 180 days (enterprise executives), 60 days (college+), 30 days (vocational/intermediate), and 6 working days (other roles).",
-            vi: "Điều 25 Bộ luật Lao động 45/2019/QH14 giới hạn thử việc tối đa 180 ngày (người quản lý doanh nghiệp), 60 ngày (cao đẳng trở lên), 30 ngày (trung cấp/công nhân kỹ thuật), và 6 ngày làm việc (công việc khác).",
+            en: "Art. 24(3) of Labor Code 45/2019/QH14 strictly prohibits probation for contracts shorter than 1 month.",
+            vi: "Khoản 3 Điều 24 Bộ luật Lao động 45/2019/QH14 nghiêm cấm áp dụng thử việc với hợp đồng dưới 01 tháng.",
           },
           remediation: {
-            en: `Reduce probation period to <= ${cap} days (or explicitly document enterprise executive status under Law 59/2020/QH14 if <= 180 days).`,
-            vi: `Điều chỉnh thời gian thử việc không quá ${cap} ngày (hoặc ghi rõ chức danh người quản lý doanh nghiệp theo Luật Doanh nghiệp 59/2020/QH14 nếu <= 180 ngày).`,
+            en: "Remove the probation clause (set probation to 0 days) for labor contracts under 1 month.",
+            vi: "Loại bỏ điều khoản thử việc (0 ngày) đối với hợp đồng lao động có thời hạn dưới 01 tháng.",
           },
         });
-      } else if (!hasKnownTier && maxProbationDays > 6) {
-        findings.push({
-          source: "clause",
-          ruleId: "labor-probation-tier-unspecified",
-          category: "labor_probation",
-          severity: "medium",
-          line: lineNum,
-          employeeId: null,
-          excerpt,
-          statutoryRefs: ["45/2019/QH14 (Điều 25)"],
-          title: {
-            en: `Probation (${maxProbationDays} days) exceeds 6 working days without explicit qualification tier`,
-            vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt 6 ngày làm việc nhưng chưa ghi rõ trình độ/nhóm công việc`,
-          },
-          riskSummary: {
-            en: "Art. 25 Labor Code 45/2019/QH14 permits >6 working days of probation only when the role requires vocational (<=30d), college+ (<=60d), or enterprise executive (<=180d) qualifications.",
-            vi: "Điều 25 BLLĐ 45/2019/QH14 chỉ cho phép thử việc trên 6 ngày làm việc đối với vị trí đòi hỏi trình độ trung cấp (<=30 ngày), cao đẳng trở lên (<=60 ngày) hoặc người quản lý DN (<=180 ngày).",
-          },
-          remediation: {
-            en: "State the required qualification tier explicitly in the contract or limit probation to <= 6 working days.",
-            vi: "Ghi rõ yêu cầu trình độ/chức danh trong hợp đồng hoặc giới hạn thử việc tối đa 6 ngày làm việc.",
-          },
-        });
+      } else {
+        const hasKnownTier =
+          isExecutiveLine ||
+          isOtherRoleLine ||
+          isVocationalLine ||
+          isCollegeLine ||
+          unambiguousDocExec ||
+          docHasOtherRoleHint ||
+          docHasVocationalHint ||
+          docHasCollegeHint;
+        const cap =
+          isExecutiveLine || unambiguousDocExec
+            ? 180
+            : isOtherRoleLine || (!isCollegeLine && !isVocationalLine && docHasOtherRoleHint)
+              ? 6
+              : isVocationalLine || (!isCollegeLine && docHasVocationalHint)
+                ? 30
+                : 60;
+        if (maxProbationDays > cap) {
+          findings.push({
+            source: "clause",
+            ruleId: "labor-probation-cap-exceeded",
+            category: "labor_probation",
+            severity: maxProbationDays > 180 ? "critical" : "high",
+            line: lineNum,
+            employeeId: null,
+            excerpt,
+            statutoryRefs: ["45/2019/QH14 (Điều 25)", "145/2020/NĐ-CP"],
+            title: {
+              en: `Probation period (${maxProbationDays} days) exceeds statutory cap (${cap} days) under Labor Code 45/2019/QH14 Art. 25`,
+              vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt trần luật định (${cap} ngày) theo Điều 25 BLLĐ 45/2019/QH14`,
+            },
+            riskSummary: {
+              en: "Labor Code 45/2019/QH14 Art. 25 caps probation at 180 days (enterprise executives), 60 days (college+), 30 days (vocational/intermediate), and 6 working days (other roles).",
+              vi: "Điều 25 Bộ luật Lao động 45/2019/QH14 giới hạn thử việc tối đa 180 ngày (người quản lý doanh nghiệp), 60 ngày (cao đẳng trở lên), 30 ngày (trung cấp/công nhân kỹ thuật), và 6 ngày làm việc (công việc khác).",
+            },
+            remediation: {
+              en: `Reduce probation period to <= ${cap} days (or explicitly document enterprise executive status under Law 59/2020/QH14 if <= 180 days).`,
+              vi: `Điều chỉnh thời gian thử việc không quá ${cap} ngày (hoặc ghi rõ chức danh người quản lý doanh nghiệp theo Luật Doanh nghiệp 59/2020/QH14 nếu <= 180 ngày).`,
+            },
+          });
+        } else if (!hasKnownTier && maxProbationDays > 6) {
+          findings.push({
+            source: "clause",
+            ruleId: "labor-probation-tier-unspecified",
+            category: "labor_probation",
+            severity: "medium",
+            line: lineNum,
+            employeeId: null,
+            excerpt,
+            statutoryRefs: ["45/2019/QH14 (Điều 25)"],
+            title: {
+              en: `Probation (${maxProbationDays} days) exceeds 6 working days without explicit qualification tier`,
+              vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt 6 ngày làm việc nhưng chưa ghi rõ trình độ/nhóm công việc`,
+            },
+            riskSummary: {
+              en: "Art. 25 Labor Code 45/2019/QH14 permits >6 working days of probation only when the role requires vocational (<=30d), college+ (<=60d), or enterprise executive (<=180d) qualifications.",
+              vi: "Điều 25 BLLĐ 45/2019/QH14 chỉ cho phép thử việc trên 6 ngày làm việc đối với vị trí đòi hỏi trình độ trung cấp (<=30 ngày), cao đẳng trở lên (<=60 ngày) hoặc người quản lý DN (<=180 ngày).",
+            },
+            remediation: {
+              en: "State the required qualification tier explicitly in the contract or limit probation to <= 6 working days.",
+              vi: "Ghi rõ yêu cầu trình độ/chức danh trong hợp đồng hoặc giới hạn thử việc tối đa 6 ngày làm việc.",
+            },
+          });
+        }
       }
     }
 
@@ -1865,7 +2537,7 @@ export function evaluateContractClauses(lines, asOfDate) {
         const seg = rawSeg.trim();
         if (!seg) continue;
         const segHasContractTier =
-          /(?:không\s*xác\s*định|xác\s*định\s*thời\s*hạn|indefinite|definite|dưới\s*12\s*tháng|under\s*12\s*months|quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))/iu.test(
+          /(?:không\s*xác\s*định|xác\s*định\s*thời\s*hạn|\bindefinite\b|\bdefinite\b|dưới\s*12\s*tháng|under\s*12\s*months|quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))/iu.test(
             seg
           );
         const segIsSettlementOrHandover =
@@ -1881,37 +2553,71 @@ export function evaluateContractClauses(lines, asOfDate) {
         prevSegmentHadNotice = true;
         const noticeDays = Number(m[1]);
         const segExec = EXEC_ROLE_RE.test(seg) && !EMPLOYER_REP_LINE_RE.test(seg);
-        const segMonthsMatch =
-          /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.,;\n]{0,30}?(?<!\d)(\d{1,2})\s*(?:\([^)\n]{1,30}\)\s*)?(?:tháng|months?)/iu.exec(
-            seg
-          );
+        const noticeValueRe = new RegExp(
+          `(?<!\\d)${m[1]}\\s*${PAREN_WORD_OPT}(?:ngày|days?)$`,
+          "iu"
+        );
+        const strippedMatchSpan = m[0].replace(noticeValueRe, "");
+        const segWithoutNotice = `${seg.slice(0, m.index)}${strippedMatchSpan} ${seg.slice(m.index + m[0].length)}`;
+        const segDuration = extractContractDuration(segWithoutNotice, { noticeStripped: true });
+        const segMonths = segDuration.months;
+        const segShortDefiniteDays = segDuration.shortDays;
+        const segExplicitDefinite12Plus = segMonths !== null && segMonths >= 12;
         const segShortDefinite =
-          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(seg) ||
-          (segMonthsMatch !== null && Number(segMonthsMatch[1]) < 12);
+          new RegExp(
+            `(?:(?<!không )dưới\\s*12\\s*${PAREN_TERM_OPT}tháng|<\\s*12\\s*${PAREN_TERM_OPT}tháng|(?<!not )under\\s*12\\s*${PAREN_TERM_OPT}months|(?<!not )(?<!no )less\\s+than\\s+12\\s*${PAREN_TERM_OPT}months|<\\s*12\\s*${PAREN_TERM_OPT}months)`,
+            "iu"
+          ).test(seg) ||
+          (segMonths !== null && segMonths < 12) ||
+          (segMonths === null && segShortDefiniteDays !== null);
         const segIndefinite =
-          seg.includes("không xác định thời hạn") || seg.includes("indefinite");
+          seg.includes("không xác định thời hạn") || /\bindefinite\b/iu.test(seg);
         const segDefinite12Plus =
           !segShortDefinite &&
           !segIndefinite &&
-          (seg.includes("xác định thời hạn") || seg.includes("definite"));
+          (seg.includes("xác định thời hạn") || /\bdefinite\b/iu.test(seg));
+
+        const computeExecShortNotice = (days) =>
+          days !== null ? Math.max(3, Math.ceil(days / 4)) : 3;
+
+        const segHasExplicitTier = segIndefinite || segDefinite12Plus || segShortDefinite;
+        const applyDocExecOverride =
+          unambiguousDocExec && (unambiguousDocTermType !== null || !segHasExplicitTier);
 
         let minNotice = 3;
-        if (segExec) {
-          minNotice = segShortDefinite ? 3 : 120;
+        if (segExec || applyDocExecOverride) {
+          if (segIndefinite || segExplicitDefinite12Plus) {
+            minNotice = 120;
+          } else if (segShortDefinite) {
+            minNotice = computeExecShortNotice(
+              segShortDefiniteDays ??
+                (unambiguousDocTermType === "short_definite" ? docShortDefiniteDays : null)
+            );
+          } else if (unambiguousDocTermType === "short_definite") {
+            minNotice = computeExecShortNotice(docShortDefiniteDays);
+          } else {
+            minNotice = 120;
+          }
         } else if (segShortDefinite) {
           minNotice = 3;
         } else if (segIndefinite) {
           minNotice = 45;
+        } else if (segExplicitDefinite12Plus) {
+          minNotice = 30;
+        } else if (unambiguousDocTermType === "short_definite" && hasExplicitDocShortDuration) {
+          minNotice = 3;
         } else if (segDefinite12Plus) {
           minNotice = 30;
-        } else if (unambiguousDocExec) {
-          minNotice = unambiguousDocTermType === "short_definite" ? 3 : 120;
+        } else if (unambiguousDocTermType === "short_definite") {
+          minNotice = 3;
         } else if (unambiguousDocTermType === "indefinite") {
           minNotice = 45;
         } else if (unambiguousDocTermType === "definite_12_plus") {
           minNotice = 30;
-        } else if (unambiguousDocTermType === "short_definite") {
-          minNotice = 3;
+        } else if (effectiveDocIndefinite) {
+          minNotice = 45;
+        } else if (hasDoc12Plus && hasExplicitDocShortDuration) {
+          minNotice = 30;
         }
 
         if (Number.isFinite(noticeDays) && noticeDays < minNotice) {
@@ -1929,8 +2635,8 @@ export function evaluateContractClauses(lines, asOfDate) {
               vi: `Thời hạn báo trước chấm dứt HĐLĐ (${noticeDays} ngày) thấp hơn mức tối thiểu luật định (${minNotice} ngày)`,
             },
             riskSummary: {
-              en: "Labor Code 45/2019/QH14 Art. 35/36 & Decree 145/2020/NĐ-CP Art. 7 require >= 120 days (enterprise executives), >= 45 days (indefinite), >= 30 days (12-36m), or >= 3 working days (<12m).",
-              vi: "Điều 35, 36 BLLĐ 45/2019/QH14 & Điều 7 NĐ 145/2020/NĐ-CP yêu cầu báo trước tối thiểu 120 ngày (người quản lý DN), 45 ngày (không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
+              en: "Labor Code 45/2019/QH14 Art. 35/36 & Decree 145/2020/NĐ-CP Art. 7 require >= 120 days (enterprise executives, or >= 1/4 contract duration for <12m), >= 45 days (indefinite), >= 30 days (12-36m), or >= 3 working days (<12m).",
+              vi: "Điều 35, 36 BLLĐ 45/2019/QH14 & Điều 7 NĐ 145/2020/NĐ-CP yêu cầu báo trước tối thiểu 120 ngày (người quản lý DN, hoặc >= 1/4 thời hạn HĐ nếu dưới 12 tháng), 45 ngày (không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
             },
             remediation: {
               en: `Increase termination advance notice to >= ${minNotice} days.`,

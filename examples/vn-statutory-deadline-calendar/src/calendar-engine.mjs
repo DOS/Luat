@@ -623,9 +623,17 @@ export function normalizeEnterpriseProfile(rawProfile = {}, { nowMs = Date.now()
     custom_holidays: customHolidays,
     entity_profile_id: entityProfileId,
     annual_revenue_vnd:
-      rawProfile.annual_revenue_vnd !== undefined ? Number(rawProfile.annual_revenue_vnd) : undefined,
+      rawProfile.annual_revenue_vnd !== undefined &&
+      rawProfile.annual_revenue_vnd !== null &&
+      !(typeof rawProfile.annual_revenue_vnd === "string" && rawProfile.annual_revenue_vnd.trim() === "")
+        ? Number(rawProfile.annual_revenue_vnd)
+        : undefined,
     employee_count:
-      rawProfile.employee_count !== undefined ? Number(rawProfile.employee_count) : undefined,
+      rawProfile.employee_count !== undefined &&
+      rawProfile.employee_count !== null &&
+      !(typeof rawProfile.employee_count === "string" && rawProfile.employee_count.trim() === "")
+        ? Number(rawProfile.employee_count)
+        : undefined,
     industry_code:
       typeof rawProfile.industry_code === "string" && rawProfile.industry_code.trim()
         ? rawProfile.industry_code.trim()

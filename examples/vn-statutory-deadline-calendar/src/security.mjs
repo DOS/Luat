@@ -927,6 +927,19 @@ export function validateHostHeader(hostHeader, { allowedHosts = ["127.0.0.1", "l
   return { ok: true, hostname, port: port ? Number(port) : null };
 }
 
+async function cancelOrDestroyBody(body) {
+  if (!body) return;
+  try {
+    if (typeof body.cancel === "function") {
+      await body.cancel();
+    } else if (typeof body.destroy === "function") {
+      body.destroy();
+    }
+  } catch {
+    // Ignore stream teardown errors while discarding rejected responses.
+  }
+}
+
 async function readBoundedResponseText(response, maxBytes) {
   const rawContentLength =
     typeof response.headers?.get === "function"
@@ -935,7 +948,7 @@ async function readBoundedResponseText(response, maxBytes) {
   if (typeof rawContentLength === "string" && /^\d+$/.test(rawContentLength.trim())) {
     const declaredBytes = Number(rawContentLength.trim());
     if (declaredBytes > maxBytes) {
-      await response.body?.cancel?.().catch(() => {});
+      await cancelOrDestroyBody(response.body);
       const err = new Error(`Upstream response exceeded maximum size of ${maxBytes} bytes.`);
       err.code = "UPSTREAM_RESPONSE_TOO_LARGE";
       throw err;
@@ -943,6 +956,22 @@ async function readBoundedResponseText(response, maxBytes) {
   }
 
   if (!response.body || typeof response.body.getReader !== "function") {
+    if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of response.body) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total > maxBytes) {
+          await cancelOrDestroyBody(response.body);
+          const err = new Error(`Upstream response exceeded maximum size of ${maxBytes} bytes.`);
+          err.code = "UPSTREAM_RESPONSE_TOO_LARGE";
+          throw err;
+        }
+        chunks.push(buf);
+      }
+      return Buffer.concat(chunks).toString("utf8");
+    }
     const text = await response.text();
     if (Buffer.byteLength(text, "utf8") > maxBytes) {
       const err = new Error(`Upstream response exceeded maximum size of ${maxBytes} bytes.`);
@@ -1070,7 +1099,7 @@ export async function fetchJsonStrict(
   }
 
   if (res.status >= 300 && res.status < 400) {
-    await res.body?.cancel?.().catch(() => {});
+    await cancelOrDestroyBody(res.body);
     return {
       ok: false,
       status: res.status,

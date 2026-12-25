@@ -2117,5 +2117,18 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
       "folder/broken_%EF%BF%BD_emoji.md"
     );
+
+    // 7. <w:gridSpan> matches only w:val or val (word boundary), NOT interval="..." or approval="..." (#652)
+    const gridSpanAttrXml =
+      `<w:tbl>` +
+      `<w:tr>` +
+      `<w:tc><w:tcPr><w:gridSpan custom:interval="5" w:val="2"/></w:tcPr><w:p><w:r><w:t>Span2</w:t></w:r></w:p></w:tc>` +
+      `<w:tc><w:tcPr><w:gridSpan approval="4"/></w:tcPr><w:p><w:r><w:t>NoVal</w:t></w:r></w:p></w:tc>` +
+      `<w:tc><w:tcPr><w:gridSpan val="3"/></w:tcPr><w:p><w:r><w:t>BareVal3</w:t></w:r></w:p></w:tc>` +
+      `</w:tr>` +
+      `</w:tbl>`;
+    const gridSpanDocx = buildDocxBuffer([], { extraXml: gridSpanAttrXml });
+    const gridSpanRows = parseDocxBuffer(gridSpanDocx).paragraphs.filter((p) => p.startsWith("|"));
+    assert.deepEqual(gridSpanRows, ["| Span2 |  | NoVal | BareVal3 |  |  |"]);
   });
 });

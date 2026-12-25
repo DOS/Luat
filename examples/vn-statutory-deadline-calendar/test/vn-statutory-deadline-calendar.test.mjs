@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,7 @@ import {
   generateScheduleForReminderWindow,
   generateStatutorySchedule,
   getTodayVietnamIsoDate,
+  normalizeEnterpriseProfile,
   resolveLastWorkingDayOfMonth,
   rolloverForwardToBusinessDay,
   sendWebhookDigest,
@@ -41,6 +43,7 @@ import {
   BILINGUAL_DISCLAIMER,
   assertStrongSecret,
   containsDosApiKey,
+  fetchJsonStrict,
   redactSecrets,
   resolveValidatedWebhookTarget,
   signCalendarWebhookPayload,
@@ -918,5 +921,134 @@ describe("CLI generate & remind Integration", () => {
     const digest = JSON.parse(remindRun.stdout);
     assert.ok(Array.isArray(digest.blocks));
     assert.ok(digest.text.includes(BILINGUAL_DISCLAIMER.en));
+  });
+
+  it("hardens null profile metrics, Web/Node stream body teardown, and post-headersSent error req.destroy() (#652)", async () => {
+    // 1. calendar-engine.mjs: explicit null or blank strings for annual_revenue_vnd / employee_count stay undefined (never coerce to 0)
+    const nullProfile = normalizeEnterpriseProfile({
+      year: 2026,
+      annual_revenue_vnd: null,
+      employee_count: null,
+    });
+    assert.equal(nullProfile.annual_revenue_vnd, undefined);
+    assert.equal(nullProfile.employee_count, undefined);
+
+    const blankProfile = normalizeEnterpriseProfile({
+      year: 2026,
+      annual_revenue_vnd: "",
+      employee_count: "   ",
+    });
+    assert.equal(blankProfile.annual_revenue_vnd, undefined);
+    assert.equal(blankProfile.employee_count, undefined);
+
+    const zeroProfile = normalizeEnterpriseProfile({
+      year: 2026,
+      annual_revenue_vnd: 0,
+      employee_count: 0,
+    });
+    assert.equal(zeroProfile.annual_revenue_vnd, 0);
+    assert.equal(zeroProfile.employee_count, 0);
+
+    // 2. security.mjs: support both Web ReadableStream (cancel) and Node Readable (destroy) on redirect & oversized Content-Length
+    const nodeRedirectBody = Readable.from(["redirecting..."]);
+    const nodeRedirRes = await fetchJsonStrict("https://api.dos.ai/v1/law/recent-changes", {
+      fetchImpl: async () => ({
+        status: 302,
+        ok: false,
+        headers: new Headers({ location: "https://evil.example.com" }),
+        body: nodeRedirectBody,
+      }),
+    });
+    assert.equal(nodeRedirRes.ok, false);
+    assert.equal(nodeRedirRes.error.code, "UPSTREAM_REDIRECT_BLOCKED");
+    assert.equal(nodeRedirectBody.destroyed, true);
+
+    let webRedirCancelled = false;
+    const webRedirRes = await fetchJsonStrict("https://api.dos.ai/v1/law/recent-changes", {
+      fetchImpl: async () => ({
+        status: 301,
+        ok: false,
+        headers: new Headers({ location: "https://evil.example.com" }),
+        body: new ReadableStream({
+          cancel() {
+            webRedirCancelled = true;
+          },
+        }),
+      }),
+    });
+    assert.equal(webRedirRes.ok, false);
+    assert.equal(webRedirRes.error.code, "UPSTREAM_REDIRECT_BLOCKED");
+    assert.equal(webRedirCancelled, true);
+
+    const nodeLargeBody = Readable.from(["x".repeat(512)]);
+    const nodeLargeRes = await fetchJsonStrict("https://api.dos.ai/v1/law/recent-changes", {
+      maxResponseBytes: 100,
+      fetchImpl: async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers({ "content-length": "512" }),
+        body: nodeLargeBody,
+      }),
+    });
+    assert.equal(nodeLargeRes.ok, false);
+    assert.equal(nodeLargeRes.error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+    assert.equal(nodeLargeBody.destroyed, true);
+
+    let webLargeCancelled = false;
+    const webLargeRes = await fetchJsonStrict("https://api.dos.ai/v1/law/recent-changes", {
+      maxResponseBytes: 100,
+      fetchImpl: async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers({ "content-length": "512" }),
+        body: new ReadableStream({
+          cancel() {
+            webLargeCancelled = true;
+          },
+        }),
+      }),
+    });
+    assert.equal(webLargeRes.ok, false);
+    assert.equal(webLargeRes.error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+    assert.equal(webLargeCancelled, true);
+
+    const nodeChunkedBody = Readable.from(["a".repeat(60), "b".repeat(60)]);
+    const nodeChunkedRes = await fetchJsonStrict("https://api.dos.ai/v1/law/recent-changes", {
+      maxResponseBytes: 100,
+      fetchImpl: async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        body: nodeChunkedBody,
+      }),
+    });
+    assert.equal(nodeChunkedRes.ok, false);
+    assert.equal(nodeChunkedRes.error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+    assert.equal(nodeChunkedBody.destroyed, true);
+
+    // 3. server.mjs: destroy request when handleCalendarHttpRequest rejects after res.headersSent === true
+    const server = createCalendarHttpServer({ offline: true });
+    let reqDestroyed = false;
+    const fakeReq = {
+      method: "GET",
+      url: "/healthz",
+      headers: { host: "127.0.0.1" },
+      destroy() {
+        reqDestroyed = true;
+      },
+    };
+    const fakeRes = {
+      headersSent: false,
+      writableEnded: false,
+      writeHead() {
+        this.headersSent = true;
+      },
+      end() {
+        throw new Error("Simulated write failure after headersSent");
+      },
+    };
+    server.emit("request", fakeReq, fakeRes);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(reqDestroyed, true, "Expected req.destroy() when handler fails after headersSent");
   });
 });

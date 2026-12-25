@@ -1443,4 +1443,25 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
     });
     assert.notEqual(missingVal.status, 0);
   });
+
+  it("uses Object.hasOwn consistently in parser.mjs and rejects duplicate canonical alias keys on null-prototype records (#652)", () => {
+    const parserSource = readFileSync(join(STARTER_DIR, "src/parser.mjs"), "utf8");
+    assert.ok(!parserSource.includes("hasOwnProperty"), "parser.mjs should standardize on Object.hasOwn");
+    assert.ok(parserSource.includes("Object.hasOwn(mapped, key)"));
+
+    assert.throws(
+      () =>
+        parseShipmentFeed({
+          items: [
+            {
+              hs_code: "8517.13.00",
+              ma_hs: "8517.13.00",
+              origin_country: "CN",
+              cif_value_vnd: 50_000_000,
+            },
+          ],
+        }),
+      /Duplicate canonical field "hs_code"/
+    );
+  });
 });
