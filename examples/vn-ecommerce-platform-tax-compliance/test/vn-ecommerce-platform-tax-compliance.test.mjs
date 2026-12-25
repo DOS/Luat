@@ -180,6 +180,16 @@ describe("Decree 117/2025/NĐ-CP Withholding Engine & Statutory Timelines", () =
       "2026-02-15"
     );
     assert.equal(law108Art52Feb2026.status, "EFFECTIVE");
+
+    // Law 48/2024/QH15 is AMENDED by 90/2025/QH15 (2025-07-01) and 149/2025/QH15 (2026-01-01)
+    const law48Amended = verifyCitationOffline(
+      { kind: "doc_number", raw: "48/2024/QH15", citedDocNumber: "48/2024/QH15", line: 1 },
+      "2026-07-15"
+    );
+    assert.equal(law48Amended.status, "AMENDED");
+    assert.equal(law48Amended.verified, true);
+    assert.ok(law48Amended.warnings[0].includes("90/2025/QH15"));
+    assert.ok(law48Amended.warnings[0].includes("149/2025/QH15"));
   });
 
   it("validates Vietnam enterprise MST weighted mod-11 check digits and 12-digit CCCD", () => {
@@ -575,8 +585,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
         "Thuế khoán không còn tiếp tục áp dụng từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
-        "Presumptive tax no longer continues unchanged after 2026-01-01.",
-        "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND VAT cashless).",
+        "The presumptive tax regime discontinues from 2026-01-01; presumptive tax no longer continues unchanged.",
+        "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND and 20.000.000.000 VNĐ VAT cashless).",
         "New sellers receive a 20 million VND activation bonus on private campaigns.",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
@@ -599,24 +609,43 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Compliant 20M->5M wording, 120,000,000 VND, and 'activation'/'private' must not trigger legacy 20M threshold HOLD"
     );
 
-    // Same-line multi-article deduplication keeps both Điều 5 and Điều 99 of the same decree
+    // Same-line multi-article deduplication + English trailing "Art. 52" extraction
     const multiArt = extractLegalCitations([
-      "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP.",
+      "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP; Law 108/2025/QH15 Art. 52.",
     ]);
-    assert.equal(multiArt.all.length, 2);
+    assert.equal(multiArt.all.length, 3);
     assert.equal(multiArt.all[0].citedArticle, "Điều 5");
     assert.equal(multiArt.all[1].citedArticle, "Điều 99");
+    assert.equal(multiArt.all[2].citedArticle, "Art. 52");
 
-    // Reversed word order ("Cashless payment is required for invoices of 20,000,000 VND or more") must still be caught
+    // Reversed word order & 5.000.000.000 (5 billion) must NOT suppress a real 20,000,000 VND legacy threshold HOLD
     const reversed20mPolicy = await auditPolicyDocument({
-      content: "Cashless payment is required for invoices of 20,000,000 VND or more.",
+      content:
+        "Cashless payment is required for invoices of 20,000,000 VND or more (annual platform cap 5.000.000.000 VNĐ).",
       asOfDate: "2026-07-15",
       offline: true,
     });
     assert.ok(
       reversed20mPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
-      "Legacy 20M cashless threshold must be caught when keyword precedes amount"
+      "Legacy 20M cashless threshold must be caught when keyword precedes amount and not suppressed by 5 billion"
     );
+
+    // Ordinary EN & VI non-withholding phrasings must all trigger policy-decree-117-withholding-omitted
+    for (const badClause of [
+      "The platform will not withhold VAT/PIT for household sellers.",
+      "The marketplace does not deduct VAT/PIT for individual sellers.",
+      "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
+    ]) {
+      const res = await auditPolicyDocument({
+        content: `MOIT online.gov.vn & refund policy.\n${badClause}`,
+        asOfDate: "2026-07-15",
+        offline: true,
+      });
+      assert.ok(
+        res.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
+        `Expected Decree 117 omission HOLD for: ${badClause}`
+      );
+    }
     // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)
     const unknownOffline = verifyCitationOffline(
       { kind: "doc_number", raw: "999/2025/NĐ-CP", citedDocNumber: "999/2025/NĐ-CP", line: 1 },
@@ -1064,7 +1093,7 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
 
       const policyRes = await auditPolicyDocument({
         content:
-          "Policy citing Decree 117/2025/NĐ-CP, vn/nd/2025/117-nd-cp, Decree 52/2013/NĐ-CP, and expired 59/2010/QH12 with return & refund channels.",
+          "Policy citing Decree 117/2025/NĐ-CP, Law 108/2025/QH15 Art. 52, vn/nd/2025/117-nd-cp, Decree 52/2013/NĐ-CP, and expired 59/2010/QH12 with return & refund channels.",
         asOfDate: "2026-07-15",
         includeImpact: true,
         offline: false,
@@ -1076,6 +1105,15 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.equal(policyRes.decision, "HOLD");
       assert.ok(policyRes.allFindings.some((f) => f.ruleId === "citation-partially-supported"));
       assert.equal(policyRes.complianceImpact.human_review_required, true);
+      assert.ok(
+        seenCalls.some(
+          (c) =>
+            c.path === "/v1/law/citations/verify" &&
+            c.body.cited_doc_number === "108/2025/QH15" &&
+            c.body.cited_article === "Art. 52"
+        ),
+        "Live /citations/verify call must forward parsed trailing cited_article ('Art. 52')"
+      );
 
       // Live not_yet_effective + graceful compliance/impact failure preserving audit
       const prePolicyRes = await auditPolicyDocument({

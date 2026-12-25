@@ -237,9 +237,13 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "48/2024/QH15": Object.freeze({
     doc_number: "48/2024/QH15",
     canonical_uri: "vn/luat/2024/48-2024-qh15",
-    title: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025 — ngưỡng thanh toán không dùng tiền mặt 5.000.000 VNĐ)",
+    title: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025 — sửa đổi bởi 90/2025/QH15 & 149/2025/QH15; ngưỡng không dùng tiền mặt 5.000.000 VNĐ)",
     valid_from: "2025-07-01",
     expired_on: null,
+    amendments: Object.freeze([
+      Object.freeze({ doc_number: "90/2025/QH15", effective_from: "2025-07-01" }),
+      Object.freeze({ doc_number: "149/2025/QH15", effective_from: "2026-01-01" }),
+    ]),
     is_vbhn: false,
   }),
   "181/2025/NĐ-CP": Object.freeze({
@@ -365,7 +369,8 @@ const URI_TO_FIXTURE_MAP = (() => {
 
 const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
-const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
+const ARTICLE_REF_RE = /((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
+const FOLLOWING_ARTICLE_RE = /^\s*[,(]?\s*((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/iu;
 const CANONICAL_URI_RE =
   /(?<![\w.-])(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
@@ -596,10 +601,17 @@ export function extractLegalCitations(lines) {
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
       lastDocEnd = docMatch.index + docMatch[0].length;
       let citedArticle = null;
-      PRECEDING_ARTICLE_RE.lastIndex = 0;
+      ARTICLE_REF_RE.lastIndex = 0;
       let artMatch;
-      while ((artMatch = PRECEDING_ARTICLE_RE.exec(prefixWindow)) !== null) {
+      while ((artMatch = ARTICLE_REF_RE.exec(prefixWindow)) !== null) {
         citedArticle = artMatch[1];
+      }
+      if (!citedArticle) {
+        const suffixWindow = rawLine.slice(lastDocEnd, lastDocEnd + 28);
+        const followMatch = FOLLOWING_ARTICLE_RE.exec(suffixWindow);
+        if (followMatch) {
+          citedArticle = followMatch[1];
+        }
       }
 
       const dedupeKey = `doc:${lineNum}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
@@ -829,7 +841,20 @@ export function verifyCitationOffline(citation, asOfDate) {
       };
     }
 
-    const isAmended = Boolean(fixture.amended_on && validDate >= fixture.amended_on);
+    const activeAmendments = [];
+    if (Array.isArray(fixture.amendments)) {
+      for (const am of fixture.amendments) {
+        if (am && am.effective_from && validDate >= am.effective_from) {
+          activeAmendments.push(am);
+        }
+      }
+    } else if (fixture.amended_on && validDate >= fixture.amended_on && fixture.amended_by_doc_number) {
+      activeAmendments.push({
+        doc_number: fixture.amended_by_doc_number,
+        effective_from: fixture.amended_on,
+      });
+    }
+    const isAmended = activeAmendments.length > 0;
     return {
       ...citation,
       mode: "offline",
@@ -845,7 +870,9 @@ export function verifyCitationOffline(citation, asOfDate) {
       isVbhn: false,
       resolvedUrl,
       warnings: isAmended
-        ? [`${fixture.doc_number} was amended by ${fixture.amended_by_doc_number} effective ${fixture.amended_on}.`]
+        ? [
+            `${fixture.doc_number} was amended by ${activeAmendments.map((a) => `${a.doc_number} (${a.effective_from})`).join(", ")}.`,
+          ]
         : [],
       finding: null,
     };
@@ -3137,7 +3164,7 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause (split on `;` and `.`) so lawful corporate/non-payment exclusions never false-positive.
   if (timeline.decree_117_2025_active) {
     const noWithholdRe =
-      /(?:platform\s+does\s+not\s+withhold|no\s+vat\/pit\s+withholding|sàn\s+không\s+khấu\s+trừ\s+thuế|không\s+thực\s+hiện\s+khấu\s+trừ\s+thuế)/i;
+      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|no\s+vat\/pit\s+withholding|sàn\s+không\s+(?:thực\s+hiện\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn)|không\s+(?:thực\s+hiện\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn))/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
@@ -3186,9 +3213,11 @@ function auditPolicyClauses(text, asOfDate) {
   // Rule 2: Legacy 20,000,000 VND cashless VAT threshold on/after 2025-07-01 (Law 48/2024/QH15)
   // Match cashless/VAT keyword on either side of 20,000,000 within the clause; guard against 120,000,000 and 20M->5M transition notes.
   if (asOfDate >= LAW_48_2024_EFFECTIVE_DATE) {
-    const amount20mRe = /(?<![\d.,])(?:20[.,]000[.,]000|20\s*(?:million|triệu))(?:\s*(?:vnd|vnđ|đồng))?(?!\d)/i;
+    const amount20mRe =
+      /(?<![\d.,])(?:20[.,]000[.,]000(?![.,]?\d)|20\s*(?:million|triệu)(?!\d))(?:\s*(?:vnd|vnđ|đồng))?/i;
     const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|\bvat\b|\bgtgt\b)/i;
-    const mentionsNew5mRe = /(?<![\d.,])(?:5[.,]000[.,]000|5\s*(?:million|triệu))/i;
+    const mentionsNew5mRe =
+      /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
     let legacy20mHit = null;
     for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(/[;]+/);
@@ -3228,7 +3257,7 @@ function auditPolicyClauses(text, asOfDate) {
   // Ignore clauses that negate continuation (e.g. "không còn tiếp tục áp dụng", "no longer continues").
   if (timeline.hkd_law_108_art_52_active) {
     const presumptiveRe =
-      /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)([^.\n;]{0,90})(?:unchanged|continues|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/i;
+      /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)([^.\n;]{0,90})(?:\b(?:unchanged|continues)\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/i;
     const negatedContinuationRe =
       /(?:no\s+longer|does\s+not|do\s+not|not\s+continue|abolished|ended|ceases|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/i;
     let presumptiveHit = null;
