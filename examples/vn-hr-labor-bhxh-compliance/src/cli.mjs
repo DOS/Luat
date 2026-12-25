@@ -401,7 +401,7 @@ async function main() {
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (!result.server) {
-    process.exit(result.exitCode);
+    process.exitCode = result.exitCode;
   }
 }
 

@@ -253,6 +253,9 @@ export function formatSarifReport(report, { lang = "en", secretsToRedact = [] } 
 function escapeMdCell(raw) {
   return String(raw ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
     .replace(/\|/g, "\\|")
     .replace(/`/g, "'");
 }
@@ -348,15 +351,12 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
       lines.push("| Target | Citation | Status | Verdict | Notes |");
       lines.push("| --- | --- | --- | --- | --- |");
       for (const c of safe.citations.operative) {
-        const target = c.employeeId ? c.employeeId : `Line ${c.line || 1}`;
-        const label = String(c.docNumber || c.canonicalUri || c.raw).replace(/[\r\n]+/g, " ");
-        const note = (
-          (c.warnings || []).join(" ") ||
-          (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—")
-        ).replace(/[\r\n]+/g, " ");
-        lines.push(
-          `| ${target} | \`${label.replace(/\|/g, "\\|")}\` | \`${c.status}\` | \`${c.verdict}\` | ${note.replace(/\|/g, "\\|")} |`
+        const target = c.employeeId ? escapeMdCell(c.employeeId) : `Line ${c.line || 1}`;
+        const label = escapeMdCell(c.docNumber || c.canonicalUri || c.raw);
+        const note = escapeMdCell(
+          (c.warnings || []).join(" ") || (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—")
         );
+        lines.push(`| ${target} | \`${label}\` | \`${escapeMdCell(c.status)}\` | \`${escapeMdCell(c.verdict)}\` | ${note} |`);
       }
       lines.push("");
     }
@@ -371,9 +371,11 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
       lines.push(`> **VI:** ${VBHN_WARNING.vi}`);
       lines.push("");
       for (const v of safe.citations.consolidatedVbhn) {
-        const target = v.employeeId ? `Employee ${v.employeeId}` : `Line ${v.line || 1}`;
-        const label = v.docNumber || v.canonicalUri || v.raw;
-        lines.push(`- **${target}:** \`${label}\` — \`${v.status}\``);
+        const target = v.employeeId
+          ? `Employee ${formatMdCodeSpan(v.employeeId)}`
+          : `Line ${v.line || 1}`;
+        const label = escapeMdCell(v.docNumber || v.canonicalUri || v.raw);
+        lines.push(`- **${target}:** \`${label}\` — \`${escapeMdCell(v.status)}\``);
       }
       lines.push("");
     }

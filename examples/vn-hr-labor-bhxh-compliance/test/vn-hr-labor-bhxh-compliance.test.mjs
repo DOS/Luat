@@ -627,14 +627,15 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
         "Sau khi kết thúc thử việc ký hợp đồng lao động 12 tháng.",
         "Hai bên không được trả tiền mặt thay cho đóng BHXH bắt buộc.",
         "Công ty không được chấm dứt hợp đồng ngay lập tức không cần báo trước.",
-        "Đơn phương chấm dứt HĐLĐ báo trước ít nhất 30 ngày đối với HĐLĐ xác định thời hạn, 45 ngày đối với HĐLĐ không xác định thời hạn, 3 ngày đối với HĐLĐ dưới 12 tháng.",
+        "Đơn phương chấm dứt HĐLĐ báo trước ít nhất 30 ngày đối với HĐLĐ xác định thời hạn và 45 ngày đối với HĐLĐ không xác định thời hạn, 3 ngày làm việc đối với hợp đồng xác định thời hạn 6 tháng.",
+        "Khi chấm dứt hợp đồng phải báo trước 45 ngày, thanh toán các khoản trong 14 ngày làm việc.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(cleanDoc.decision, "ALLOW", `Unexpected findings: ${JSON.stringify(cleanDoc.allFindings)}`);
 
-    // 2. Violating edge cases: spelled-out durations, full "bảo hiểm xã hội", general no-notice termination, Unicode Ð, multi-tier bad line
+    // 2. Violating edge cases: "và" split, "không phụ thuộc Điều 36", "90 ngày thử việc", "báo trước cho Bên B ít nhất 10 ngày"
     const badDoc = await auditHrDocument({
       content: [
         "Căn cứ Nghị định 01/2021/N\u00D0-CP.",
@@ -642,12 +643,12 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
         "Làm thêm giờ tối đa 60 (sáu mươi) giờ trong 01 tháng và 400 giờ trong một năm.",
         "Overtime up to 65 hours per month.",
         "Thời gian thử việc: 03 (ba) tháng.",
-        "Thử việc 90 ngày theo quyết định của Giám đốc.",
+        "90 ngày thử việc theo quyết định của Giám đốc.",
         "Lao động phổ thông thử việc 30 ngày.",
         "Thử việc 1000 ngày.",
         "Hai bên thỏa thuận không tham gia bảo hiểm xã hội bắt buộc.",
-        "Công ty có quyền đơn phương chấm dứt hợp đồng bất kỳ lúc nào mà không cần báo trước.",
-        "Đơn phương chấm dứt: báo trước 3 ngày đối với HĐLĐ dưới 12 tháng, 10 ngày đối với HĐLĐ không xác định thời hạn.",
+        "Công ty có quyền chấm dứt hợp đồng ngay lập tức không cần báo trước và không cần lý do, không phụ thuộc Điều 36.",
+        "Đơn phương chấm dứt: báo trước 45 ngày đối với HĐLĐ không xác định thời hạn và 10 ngày đối với HĐLĐ xác định thời hạn.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
@@ -659,15 +660,46 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
     assert.ok(ids.has("labor-overtime-annual-cap"));
     assert.ok(ids.has("labor-probation-cap-exceeded"));
     assert.ok(ids.has("bhxh-compulsory-opt-out-prohibited"), "Must catch full Vietnamese 'không tham gia bảo hiểm xã hội bắt buộc'");
-    assert.ok(ids.has("labor-unilateral-termination-notice"), "Must catch employer no-notice termination");
-    assert.ok(ids.has("labor-termination-notice-insufficient"), "Must catch 10d indefinite notice even when 3d <12m is on same line");
+    assert.ok(ids.has("labor-unilateral-termination-notice"), "Must catch no-cause at-will even with 'không phụ thuộc Điều 36'");
+    assert.ok(ids.has("labor-termination-notice-insufficient"), "Must catch 'và 10 ngày đối với HĐLĐ xác định thời hạn'");
     assert.equal(
       badDoc.allFindings.filter((f) => f.ruleId === "labor-probation-cap-exceeded").length,
       4,
-      "Expected 4 probation findings (03 (ba) tháng=90d, 90d by Director decision, unskilled 30d>6d, 1000d>180d)"
+      "Expected 4 probation findings (03 (ba) tháng=90d, 90 ngày thử việc, unskilled 30d>6d, 1000d>180d)"
     );
 
-    // 3. cited_documents with prose prefix ("Luật BHXH 58/2014/QH13") & Unicode Ð ("01/2021/NÐ-CP") must extract & HOLD
+    // 2b. Unambiguous 24-month contract with "báo trước cho Bên B ít nhất 10 ngày" must HOLD (10 < 30)
+    const gapNoticeDoc = await auditHrDocument({
+      content: [
+        "Hợp đồng lao động xác định thời hạn 24 tháng.",
+        "Khi chấm dứt hợp đồng, phải báo trước cho Bên B ít nhất 10 ngày.",
+      ].join("\n"),
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(gapNoticeDoc.decision, "HOLD");
+    assert.ok(
+      gapNoticeDoc.allFindings.some((f) => f.ruleId === "labor-termination-notice-insufficient")
+    );
+
+    // 3. Live citation cap must reject >100 distinct lines citing the same doc number
+    const fanoutContent = Array.from(
+      { length: 105 },
+      (_, idx) => `Clause ${idx + 1} referencing Labor Code 45/2019/QH14 unique wording #${idx}`
+    ).join("\n");
+    await assert.rejects(
+      () =>
+        auditHrDocument({
+          content: fanoutContent,
+          asOfDate: "2026-07-01",
+          offline: false,
+          baseUrl: "http://127.0.0.1:8789/v1/law",
+          allowLoopback: true,
+        }),
+      /Too many unique live citation checks/i
+    );
+
+    // 4. cited_documents with prose prefix ("Luật BHXH 58/2014/QH13") & Unicode Ð ("01/2021/NÐ-CP") must extract & HOLD
     const proseCitedBatch = await auditOnboardingBatch({
       batch: {
         employees: [

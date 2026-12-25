@@ -367,13 +367,16 @@ export function extractLegalCitations(lines) {
     // 2. Vietnamese statutory document numbers
     STATUTORY_NUMBER_RE.lastIndex = 0;
     let docMatch;
+    let lastDocEnd = 0;
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
       const dedupeKey = `doc:${lineNum}:${docNumber}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
 
-      const prefixWindow = rawLine.slice(Math.max(0, docMatch.index - 40), docMatch.index);
+      const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
+      const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
+      lastDocEnd = docMatch.index + docMatch[0].length;
       let citedArticle = null;
       PRECEDING_ARTICLE_RE.lastIndex = 0;
       let artMatch;
@@ -833,6 +836,8 @@ export class DosLawHrClient {
     this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = fetchImpl;
     this.cache = new Map();
+    this.maxRequests = MAX_LIVE_CITATIONS_PER_AUDIT + 10;
+    this.requestCount = 0;
   }
 
   getSecretsToRedact() {
@@ -840,6 +845,12 @@ export class DosLawHrClient {
   }
 
   async #request(method, pathAndQuery, bodyObj = undefined) {
+    this.requestCount += 1;
+    if (this.requestCount > this.maxRequests) {
+      throw new Error(
+        `Live DOS Legal API request cap (${this.maxRequests}) exceeded for a single audit`
+      );
+    }
     const headers = {};
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
@@ -1179,45 +1190,6 @@ export class DosLawHrClient {
       ? apiData.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
       : [];
 
-    if (isVbhn) {
-      warnings.unshift(VBHN_WARNING.en);
-      return {
-        ...citation,
-        mode: "live",
-        asOfDate: validDate,
-        canonicalUri: uri,
-        verdict: "vbhn_reference_only",
-        status: "VBHN_NON_OPERATIVE",
-        severity: "medium",
-        verified: eff !== "not_found",
-        superseded: false,
-        isVbhn: true,
-        operativeEvidence: [],
-        vbhnEvidence: [apiData],
-        resolvedUrl,
-        warnings,
-        finding: {
-          source: "citation",
-          ruleId: "citation-vbhn-non-operative",
-          category: "citation_verification",
-          severity: "medium",
-          line: citation.line || 1,
-          employeeId: citation.employeeId || null,
-          employeeIndex: citation.employeeIndex ?? null,
-          excerpt: citation.claimText || uri,
-          title: {
-            en: `Consolidated VBHN URI (${uri}) is a non-operative editorial reference`,
-            vi: `Canonical URI Văn bản hợp nhất (${uri}) chỉ mang tính biên tập tham khảo`,
-          },
-          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
-          remediation: {
-            en: "Cite the operative primary statute URI instead of vn/vbhn/...",
-            vi: "Trích dẫn Canonical URI của văn bản quy phạm gốc thay cho vn/vbhn/...",
-          },
-        },
-      };
-    }
-
     if (eff === "expired") {
       return {
         ...citation,
@@ -1229,9 +1201,9 @@ export class DosLawHrClient {
         severity: "critical",
         verified: true,
         superseded: true,
-        isVbhn: false,
-        operativeEvidence: [apiData],
-        vbhnEvidence: [],
+        isVbhn,
+        operativeEvidence: isVbhn ? [] : [apiData],
+        vbhnEvidence: isVbhn ? [apiData] : [],
         resolvedUrl,
         warnings,
         finding: {
@@ -1270,9 +1242,9 @@ export class DosLawHrClient {
         severity: "high",
         verified: eff === "not_yet_effective",
         superseded: false,
-        isVbhn: false,
-        operativeEvidence: eff === "not_yet_effective" ? [apiData] : [],
-        vbhnEvidence: [],
+        isVbhn,
+        operativeEvidence: !isVbhn && eff === "not_yet_effective" ? [apiData] : [],
+        vbhnEvidence: isVbhn && eff === "not_yet_effective" ? [apiData] : [],
         resolvedUrl,
         warnings,
         finding: {
@@ -1295,6 +1267,45 @@ export class DosLawHrClient {
           remediation: {
             en: `Confirm canonical URI and effective date for ${uri} on https://luat.app/.`,
             vi: `Kiểm tra lại Canonical URI và ngày hiệu lực của ${uri} trên https://luat.app/.`,
+          },
+        },
+      };
+    }
+
+    if (isVbhn) {
+      warnings.unshift(VBHN_WARNING.en);
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        canonicalUri: uri,
+        verdict: "vbhn_reference_only",
+        status: "VBHN_NON_OPERATIVE",
+        severity: "medium",
+        verified: true,
+        superseded: false,
+        isVbhn: true,
+        operativeEvidence: [],
+        vbhnEvidence: [apiData],
+        resolvedUrl,
+        warnings,
+        finding: {
+          source: "citation",
+          ruleId: "citation-vbhn-non-operative",
+          category: "citation_verification",
+          severity: "medium",
+          line: citation.line || 1,
+          employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Consolidated VBHN URI (${uri}) is a non-operative editorial reference`,
+            vi: `Canonical URI Văn bản hợp nhất (${uri}) chỉ mang tính biên tập tham khảo`,
+          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          remediation: {
+            en: "Cite the operative primary statute URI instead of vn/vbhn/...",
+            vi: "Trích dẫn Canonical URI của văn bản quy phạm gốc thay cho vn/vbhn/...",
           },
         },
       };
@@ -1517,14 +1528,24 @@ export function evaluateContractClauses(lines, asOfDate) {
   );
   const AT_WILL_TERMINATION_RE =
     /(?:ngay\s*lập\s*tức\s*không\s*(?:cần|phải)\s*báo\s*trước|không\s*(?:cần|phải)\s*báo\s*trước\s*và\s*không\s*cần\s*lý\s*do|chấm\s*dứt[^.\n]{0,80}?không\s*(?:cần|phải)\s*báo\s*trước|terminate\s+immediately\s+without\s+notice|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause)/iu;
+  const AT_WILL_NO_CAUSE_RE =
+    /(?:không\s*cần\s*lý\s*do|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause|bất\s*kỳ\s*lúc\s*nào\s*(?:mà\s*)?không\s*(?:cần|phải)\s*báo\s*trước)/iu;
   const STATUTORY_NO_NOTICE_EXEMPTION_RE =
-    /(?:điều\s*35|điều\s*36|khoản\s*2|khoản\s*3|tự\s*ý\s*bỏ\s*việc|không\s*có\s*mặt|art\.?\s*35|art\.?\s*36)/iu;
+    /(?:theo\s+(?:khoản\s*2\s*điều\s*35|điều\s*35\s*khoản\s*2|khoản\s*3\s*điều\s*36|điều\s*36\s*khoản\s*3)|tự\s*ý\s*bỏ\s*việc|không\s*có\s*mặt\s*tại\s*nơi\s*làm\s*việc)/iu;
   const BHXH_OPTOUT_RE =
     /(?:không\s*(?:tham\s*gia|đóng)\s*(?:bhxh|bảo\s*hiểm\s*xã\s*hội)(?:\s*bắt\s*buộc)?|thay\s*cho\s*(?:đóng\s*)?(?:bhxh|bảo\s*hiểm\s*xã\s*hội)|cash\s+in\s+lieu\s+of\s+(?:social\s+insurance|bhxh)|opt\s*out\s+of\s+(?:compulsory\s+)?(?:social\s+insurance|bhxh))/iu;
   const NEGATION_PREFIX_RE =
     /(?:không\s*được|nghiêm\s*cấm|cấm|must\s+not|shall\s+not|prohibited\s+from|cannot)/iu;
   const TERMINATION_NOTICE_RE = new RegExp(
-    `(?:báo\\s*trước(?:\\s*ít\\s*nhất|\\s*tối\\s*thiểu)?|advance\\s+notice(?:\\s+of)?)\\s*(?<!\\d)(\\d{1,4})\\s*${PAREN_WORD_OPT}(?:ngày|days?)`,
+    `(?:báo\\s*trước|advance\\s+notice)[^.,;\\n]{0,30}?(?<!\\d)(\\d{1,4})\\s*${PAREN_WORD_OPT}(?:ngày|days?)`,
+    "iu"
+  );
+  const PRE_PROBATION_DAYS_RE = new RegExp(
+    `(?<!\\d)(\\d{1,5})\\s*${PAREN_WORD_OPT}(?:ngày|days?)\\s*$`,
+    "iu"
+  );
+  const PRE_PROBATION_MONTHS_RE = new RegExp(
+    `(?<!\\d)(\\d{1,3})\\s*${PAREN_WORD_OPT}(?:tháng|months?)\\s*$`,
     "iu"
   );
   const EXEC_ROLE_RE =
@@ -1609,13 +1630,30 @@ export function evaluateContractClauses(lines, asOfDate) {
       if (/(?:kết\s*thúc|hết\s*(?:thời\s*gian)?|sau\s*(?:khi)?|after\s+)\s*$/iu.test(beforeTrigger)) {
         continue;
       }
+      // Also check duration directly preceding the trigger (e.g. "90 ngày thử việc" / "3 tháng thử việc")
+      const preDays = PRE_PROBATION_DAYS_RE.exec(beforeTrigger);
+      if (preDays) {
+        const d = Number(preDays[1]);
+        if (Number.isFinite(d) && (maxProbationDays === null || d > maxProbationDays)) {
+          maxProbationDays = d;
+        }
+      }
+      const preMonths = PRE_PROBATION_MONTHS_RE.exec(beforeTrigger);
+      if (preMonths) {
+        const d = Number(preMonths[1]) * 30;
+        if (Number.isFinite(d) && (maxProbationDays === null || d > maxProbationDays)) {
+          maxProbationDays = d;
+        }
+      }
       const afterTrigger = normNoDates.slice(
         trigMatch.index + trigMatch[0].length,
         trigMatch.index + trigMatch[0].length + 70
       );
-      // Stop window at clause separator, notice phrase, or contract phrase
+      // Stop window at clause separator, notice phrase, or contract phrase (Unicode-safe word boundary for "ký")
       const clauseWindow =
-        afterTrigger.split(/[,;.\n]|báo\s*trước|notice|hợp\s*đồng|hđlđ|\bký\b|contract/iu)[0] || "";
+        afterTrigger.split(
+          /[,;.\n]|báo\s*trước|notice|hợp\s*đồng|hđlđ|(?<![\p{L}\p{N}])ký(?![\p{L}\p{N}])|contract/iu
+        )[0] || "";
       DURATION_DAYS_RE.lastIndex = 0;
       let dm;
       while ((dm = DURATION_DAYS_RE.exec(clauseWindow)) !== null) {
@@ -1787,7 +1825,9 @@ export function evaluateContractClauses(lines, asOfDate) {
     const atWillMatch = AT_WILL_TERMINATION_RE.exec(norm);
     if (atWillMatch) {
       const prefix = norm.slice(Math.max(0, atWillMatch.index - 40), atWillMatch.index);
-      if (!NEGATION_PREFIX_RE.test(prefix) && !STATUTORY_NO_NOTICE_EXEMPTION_RE.test(norm)) {
+      const isNoCauseAtWill = AT_WILL_NO_CAUSE_RE.test(norm);
+      const isStatutoryExemption = !isNoCauseAtWill && STATUTORY_NO_NOTICE_EXEMPTION_RE.test(norm);
+      if (!NEGATION_PREFIX_RE.test(prefix) && !isStatutoryExemption) {
         findings.push({
           source: "clause",
           ruleId: "labor-unilateral-termination-notice",
@@ -1816,22 +1856,38 @@ export function evaluateContractClauses(lines, asOfDate) {
       !norm.includes("thử việc") &&
       !norm.includes("probation")
     ) {
-      // Split single-line multi-tier clauses into segments so each (days, contract-type) pair is checked independently
-      const noticeSegments = norm.split(/[,;]|\bvà\b|\bhoặc\b|\band\b|\bor\b/iu);
+      // Split single-line multi-tier clauses using Unicode-safe word boundaries
+      const noticeSegments = norm.split(
+        /[,;]|(?<![\p{L}\p{N}])(?:và|hoặc|and|or)(?![\p{L}\p{N}])/iu
+      );
       let prevSegmentHadNotice = false;
       for (const rawSeg of noticeSegments) {
         const seg = rawSeg.trim();
         if (!seg) continue;
+        const segHasContractTier =
+          /(?:không\s*xác\s*định|xác\s*định\s*thời\s*hạn|indefinite|definite|dưới\s*12\s*tháng|under\s*12\s*months|quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))/iu.test(
+            seg
+          );
+        const segIsSettlementOrHandover =
+          /(?:thanh\s*toán|bàn\s*giao|quyết\s*toán|payment|settlement|handover)/iu.test(seg);
+        const explicitNoticeMatch = TERMINATION_NOTICE_RE.exec(seg);
         const m =
-          TERMINATION_NOTICE_RE.exec(seg) ||
-          (prevSegmentHadNotice ? DURATION_DAYS_RE.exec(seg) : null);
+          explicitNoticeMatch ||
+          (prevSegmentHadNotice && segHasContractTier && !segIsSettlementOrHandover
+            ? DURATION_DAYS_RE.exec(seg)
+            : null);
         DURATION_DAYS_RE.lastIndex = 0;
         if (!m) continue;
         prevSegmentHadNotice = true;
         const noticeDays = Number(m[1]);
         const segExec = EXEC_ROLE_RE.test(seg) && !EMPLOYER_REP_LINE_RE.test(seg);
+        const segMonthsMatch =
+          /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.,;\n]{0,30}?(?<!\d)(\d{1,2})\s*(?:\([^)\n]{1,30}\)\s*)?(?:tháng|months?)/iu.exec(
+            seg
+          );
         const segShortDefinite =
-          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(seg);
+          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(seg) ||
+          (segMonthsMatch !== null && Number(segMonthsMatch[1]) < 12);
         const segIndefinite =
           seg.includes("không xác định thời hạn") || seg.includes("indefinite");
         const segDefinite12Plus =
@@ -2596,15 +2652,23 @@ async function verifyCitationList(
   { asOfDate, offline, client }
 ) {
   if (!offline) {
-    const uniqueKeys = new Set(
+    // Match exact cache-key dimensions (kind + doc/uri + article + date + claim hash) to prevent fan-out bypass
+    const uniqueRequestKeys = new Set(
       citations.map((item) => {
         const key = item.canonicalUri || item.citedDocNumber || item.raw;
-        return `${item.kind}:${String(key).toLowerCase()}:${item.asOfDate || asOfDate}`;
+        const claimPart =
+          item.kind === "canonical_uri" || item.batchDedupe
+            ? "dedupe"
+            : createHash("sha256")
+                .update(String(item.claimText || "").slice(0, 1000))
+                .digest("hex")
+                .slice(0, 12);
+        return `${item.kind}:${String(key).toLowerCase()}:${item.citedArticle || ""}:${item.asOfDate || asOfDate}:${claimPart}`;
       })
     );
-    if (uniqueKeys.size > MAX_LIVE_CITATIONS_PER_AUDIT) {
+    if (uniqueRequestKeys.size > MAX_LIVE_CITATIONS_PER_AUDIT) {
       throw new Error(
-        `Too many unique citations (${uniqueKeys.size}) for a single live audit (maximum ${MAX_LIVE_CITATIONS_PER_AUDIT})`
+        `Too many unique live citation checks (${uniqueRequestKeys.size}) for a single audit (maximum ${MAX_LIVE_CITATIONS_PER_AUDIT})`
       );
     }
   }
