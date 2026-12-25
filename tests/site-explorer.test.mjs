@@ -3275,11 +3275,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const histLiveScore = runEmbeddedScorer({
         AUDIT_JSON: JSON.stringify({
           ok: false,
-          uniqueCitations: 2,
-          summary: { valid: 1, amended: 0, expired: 1, notYetEffective: 0, unresolved: 0, invalid: 1 },
+          uniqueCitations: 3,
+          summary: { valid: 1, amended: 0, expired: 2, notYetEffective: 0, unresolved: 0, invalid: 2 },
           citations: [
             { matchedText: "168/2025/NĐ-CP", docNumber: "168/2025/NĐ-CP", canonicalUri: "vn/nd/2025/168-nd-cp", status: "VALID", invalid: false },
             { matchedText: "01/2021/NĐ-CP", docNumber: "01/2021/NĐ-CP", canonicalUri: "vn/nd/2021/01-2021-nd-cp", status: "EXPIRED", invalid: true },
+            { matchedText: "vn/nd/2021/01-2021-nd-cp/art-32", canonicalUri: "vn/nd/2021/01-2021-nd-cp/art-32", status: "EXPIRED", invalid: true },
           ],
         }),
         HISTORICAL_REFS: histRefsMatch[1],
@@ -3288,7 +3289,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         OBSOLETE_TTHC_COUNT: "0",
         TRACE_ID: "t-4",
       });
-      assert.equal(histLiveScore.value, 1, "Historical replacement context must not be penalized in live Langfuse score");
+      assert.equal(histLiveScore.value, 1, "Historical replacement context (including article-level node URIs) must not be penalized in live Langfuse score");
 
       // With historical citation + 1 valid + 1 UNRESOLVED (invalid: true, no verdict), score must be 0.5 (not 1.0)
       const histPlusUnresolvedScore = runEmbeddedScorer({
@@ -3460,6 +3461,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree 168/2025/ND-CP, which is effective 2025-07-01, replaces Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
         "Decree 168/2025/ND-CP replaced Decree 01/2021/ND-CP effective 2025-07-01. Not legal advice.",
         "Decree 01/2021/ND-CP was replaced on 2025-07-01 by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP, which remains in force. Not legal advice.",
         "Decree No. 168/2025/ND-CP replaces Decree No. 01/2021/ND-CP. For reference only.",
         "Decree No. 01/2021/ND-CP was superseded by Decree No. 168/2025/ND-CP. For reference only.",
         "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
@@ -3488,6 +3490,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Doanh nghiệp nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
         "Không áp dụng mẫu cũ, nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn được áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn còn hiệu lực. Lưu ý: không phải tư vấn pháp lý.",
+        "Sử dụng biểu mẫu tại Điều 32 Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Using forms from Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP) is required. Not legal advice.",
         "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
         "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
       ]) {
@@ -3532,7 +3537,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // Common VI/EN disclaimer phrasings (incl. combined "not legal or tax advice")
       for (const discText of [
         "Theo Nghị định 168/2025/NĐ-CP. Nội dung này không phải là tư vấn pháp lý.",
+        "Theo Nghị định 168/2025/NĐ-CP. Tài liệu này không cấu thành tư vấn pháp lý.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
+        "Under Decree 168/2025/ND-CP. This does not provide legal advice.",
+        "Under Decree 168/2025/ND-CP. This isn't legal advice.",
         "Under Decree 168/2025/ND-CP. This is not legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute professional legal advice.",
