@@ -36,13 +36,13 @@ Starter cầu nối HTTP/webhook và kiểm tra lô chứng từ tiền hạch t
 
 ## Các Adapter nền tảng hỗ trợ
 
-| Nền tảng | Route Webhook cục bộ | Header Chữ ký | Định dạng phản hồi |
+| Nền tảng | Route Webhook cục bộ | Header Xác thực bắt buộc (`v1=<hmac("<ts>.<rawBody>")>`) | Định dạng phản hồi |
 | --- | --- | --- | --- |
-| **MISA AMIS Kế toán / meInvoice** | `POST /v1/bridge/misa-amis/webhook` | `X-MISA-Signature` | `voucher_status` (`APPROVED_FOR_POSTING` / `POST_WITH_WARNING` / `BLOCKED_PRE_POSTING`), `allow_posting`, `block_posting`, `cashless_gate`, `einvoice_regime`, `dossier_checklist`. |
-| **Fast Accounting** | `POST /v1/bridge/fast-accounting/webhook` | `X-Fast-Signature` | Chứng từ đơn, tra cứu MST nhà cung cấp, hoặc lô chứng từ (`<= 50` dòng) với quyết định tổng hợp chặt nhất (`HOLD` > `WARN` > `ALLOW`) và `gl_posting_flag`. |
-| **Base.vn Workflow / Request** | `POST /v1/bridge/base-vn/webhook` | `X-Base-Signature` | Thẻ quyết định phê duyệt (`ALLOW` / `WARN` / `HOLD`), `badge`, tiêu đề và danh sách lý do song ngữ VI/EN (`reason_bullets_vi/en`), `action_checklist_vi`. |
+| **MISA AMIS Kế toán / meInvoice** | `POST /v1/bridge/misa-amis/webhook` | `X-MISA-Signature`, `X-MISA-Timestamp` (tùy chọn `X-MISA-Delivery-Id`) | `voucher_status` (`APPROVED_FOR_POSTING` / `POST_WITH_WARNING` / `BLOCKED_PRE_POSTING`), `allow_posting`, `block_posting`, `cashless_gate`, `einvoice_regime`, `dossier_checklist`. |
+| **Fast Accounting** | `POST /v1/bridge/fast-accounting/webhook` | `X-Fast-Signature`, `X-Fast-Timestamp` (tùy chọn `X-Fast-Delivery-Id`) | Chứng từ đơn, tra cứu MST nhà cung cấp, hoặc lô chứng từ (`<= 50` dòng) với quyết định tổng hợp chặt nhất (`HOLD` > `WARN` > `ALLOW`) và `gl_posting_flag`. |
+| **Base.vn Workflow / Request** | `POST /v1/bridge/base-vn/webhook` | `X-Base-Signature`, `X-Base-Timestamp` (tùy chọn `X-Base-Delivery-Id`) | Thẻ quyết định phê duyệt (`ALLOW` / `WARN` / `HOLD`), `badge`, tiêu đề và danh sách lý do song ngữ VI/EN (`reason_bullets_vi/en`), `action_checklist_vi`. |
 
-Các route bổ trợ:
+Các route bổ trợ mạng nội bộ (chỉ mở các route webhook đã ký ra bên ngoài qua reverse proxy nội bộ):
 - `GET /healthz`
 - `POST /v1/bridge/citations/verify`
 - `GET /v1/bridge/procedures` & `GET /v1/bridge/procedures/:codeOrSlug` (có alias `/v1/bridge/tthc` & `/v1/bridge/tthc/:codeOrSlug`)

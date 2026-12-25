@@ -453,6 +453,12 @@ function hasActiveAdverseSignal(signals) {
   );
 }
 
+function hasAdverseUpcomingSignal(signals) {
+  return (Array.isArray(signals) ? signals : []).some(
+    (s) => s && typeof s === "object" && !NON_ADVERSE_NOTICE_TYPES.has(s.notice_type),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic Offline Fixtures (aligned with #545 & Decree 254/2026/NĐ-CP)
 // ---------------------------------------------------------------------------
@@ -1419,7 +1425,7 @@ export class VnAccountingComplianceBridge {
         const upcomingNotices = Array.isArray(data.business_risk_summary?.upcoming_notices)
           ? data.business_risk_summary.upcoming_notices
           : [];
-        const hasAdverseUpcomingNotice = hasActiveAdverseSignal(upcomingNotices);
+        const hasAdverseUpcomingNotice = hasAdverseUpcomingSignal(upcomingNotices);
         const hasInconsistentAdverseSignals =
           (Array.isArray(data.triggering_notices) && data.triggering_notices.length > 0) ||
           hasActiveAdverseSignal(data.business_risk_summary?.confirmed_signals) ||
@@ -1534,7 +1540,7 @@ export class VnAccountingComplianceBridge {
         const degraded = data.entity_profile?.degraded !== false;
         const activeAdverse = hasActiveAdverseSignal(data.confirmed_signals);
         const upcomingNotices = Array.isArray(data.upcoming_notices) ? data.upcoming_notices : [];
-        const hasAdverseUpcomingNotice = hasActiveAdverseSignal(upcomingNotices);
+        const hasAdverseUpcomingNotice = hasAdverseUpcomingSignal(upcomingNotices);
         vendorRiskSummary = {
           ok: true,
           overall_status: data.overall_status,
@@ -1614,21 +1620,25 @@ export class VnAccountingComplianceBridge {
         reasonsVi.push(`CẢNH BÁO VBHN (WARN) — ${cData.vbhn.warning_vi}`);
         reasonsEn.push(`VBHN WARNING (WARN) — ${cData.vbhn.warning_en}`);
       }
-      if (cData.verdict === "expired" || cData.effective_on_date === false) {
+      if (
+        cData.verdict === "contradicted" ||
+        cData.verdict === "not_found" ||
+        cData.citation_exists === false
+      ) {
+        decision = raiseDecision(decision, "HOLD");
+        reasonsVi.push(
+          `TẠM DỪNG (HOLD) — Trích dẫn pháp lý "${cData.cited_doc_number}" không tồn tại hoặc bị mâu thuẫn (${cData.verdict}, citation_exists=${cData.citation_exists}).`,
+        );
+        reasonsEn.push(
+          `HOLD — Legal citation "${cData.cited_doc_number}" failed verification (${cData.verdict}, citation_exists=${cData.citation_exists}).`,
+        );
+      } else if (cData.verdict === "expired" || cData.effective_on_date === false) {
         decision = raiseDecision(decision, "WARN");
         reasonsVi.push(
           `CẢNH BÁO HIỆU LỰC (WARN) — Văn bản viện dẫn "${cData.cited_doc_number}" đã hết hiệu lực hoặc chưa có hiệu lực tại ngày ${evaluationDate}.`,
         );
         reasonsEn.push(
           `EFFECTIVENESS WARNING (WARN) — Cited document "${cData.cited_doc_number}" is expired or not effective on ${evaluationDate}.`,
-        );
-      } else if (cData.verdict === "contradicted" || cData.verdict === "not_found") {
-        decision = raiseDecision(decision, "HOLD");
-        reasonsVi.push(
-          `TẠM DỪNG (HOLD) — Trích dẫn pháp lý "${cData.cited_doc_number}" không tìm thấy hoặc bị mâu thuẫn (${cData.verdict}).`,
-        );
-        reasonsEn.push(
-          `HOLD — Legal citation "${cData.cited_doc_number}" failed verification (${cData.verdict}).`,
         );
       } else if (cData.verdict !== "supported") {
         decision = raiseDecision(decision, "WARN");

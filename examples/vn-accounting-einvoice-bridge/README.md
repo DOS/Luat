@@ -36,13 +36,13 @@ Zero-dependency Node.js 20+ ESM HTTP/webhook and batch pre-posting compliance br
 
 ## Supported Platform Adapters
 
-| Platform | Local Bridge Webhook Route | Signature Header | Response Contract |
+| Platform | Local Bridge Webhook Route | Required Auth Headers (`v1=<hmac("<ts>.<rawBody>")>`) | Response Contract |
 | --- | --- | --- | --- |
-| **MISA AMIS Accounting / meInvoice** | `POST /v1/bridge/misa-amis/webhook` | `X-MISA-Signature` | `voucher_status` (`APPROVED_FOR_POSTING` / `POST_WITH_WARNING` / `BLOCKED_PRE_POSTING`), `allow_posting`, `block_posting`, `cashless_gate`, `einvoice_regime`, `dossier_checklist`. |
-| **Fast Accounting** | `POST /v1/bridge/fast-accounting/webhook` | `X-Fast-Signature` | Single voucher, supplier MST lookup, or bounded batch (`<= 50` items) with strictest rollup `decision`, `gl_posting_flag`, and per-voucher results. |
-| **Base.vn Workflow / Request** | `POST /v1/bridge/base-vn/webhook` | `X-Base-Signature` | Structured approval card with `decision` (`ALLOW` / `WARN` / `HOLD`), `badge`, `card_title_vi/en`, `reason_bullets_vi/en`, and `action_checklist_vi`. |
+| **MISA AMIS Accounting / meInvoice** | `POST /v1/bridge/misa-amis/webhook` | `X-MISA-Signature`, `X-MISA-Timestamp` (opt. `X-MISA-Delivery-Id`) | `voucher_status` (`APPROVED_FOR_POSTING` / `POST_WITH_WARNING` / `BLOCKED_PRE_POSTING`), `allow_posting`, `block_posting`, `cashless_gate`, `einvoice_regime`, `dossier_checklist`. |
+| **Fast Accounting** | `POST /v1/bridge/fast-accounting/webhook` | `X-Fast-Signature`, `X-Fast-Timestamp` (opt. `X-Fast-Delivery-Id`) | Single voucher, supplier MST lookup, or bounded batch (`<= 50` items) with strictest rollup `decision`, `gl_posting_flag`, and per-voucher results. |
+| **Base.vn Workflow / Request** | `POST /v1/bridge/base-vn/webhook` | `X-Base-Signature`, `X-Base-Timestamp` (opt. `X-Base-Delivery-Id`) | Structured approval card with `decision` (`ALLOW` / `WARN` / `HOLD`), `badge`, `card_title_vi/en`, `reason_bullets_vi/en`, and `action_checklist_vi`. |
 
-Additional local helper routes:
+Additional internal-network helper routes (keep behind internal gateway; publish only signed webhook routes externally):
 - `GET /healthz`
 - `POST /v1/bridge/citations/verify`
 - `GET /v1/bridge/procedures` & `GET /v1/bridge/procedures/:codeOrSlug` (also aliased at `/v1/bridge/tthc` & `/v1/bridge/tthc/:codeOrSlug`)

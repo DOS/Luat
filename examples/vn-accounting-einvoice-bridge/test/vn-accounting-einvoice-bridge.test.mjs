@@ -930,17 +930,40 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
         );
         return;
       }
-      if (mode === "upcoming_notice") {
+      if (mode === "upcoming_notice" || mode === "citation_contradicted" || mode === "citation_missing") {
         res.writeHead(200, { "Content-Type": "application/json" });
-        const upcoming = [
-          {
-            notice_type: "tax_coercive_invoice_suspension",
-            notice_number: "TB-2026/CCT-UPCOMING-01",
-            notice_date: "2026-07-20",
-            is_active: true,
-            source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
-          },
-        ];
+        if (req.url?.endsWith("/citations/verify")) {
+          res.end(
+            JSON.stringify(
+              mode === "citation_contradicted"
+                ? {
+                    verdict: "contradicted",
+                    citation_exists: true,
+                    effective_on_date: false,
+                    evidence_pack: { query_as_of_date: "2026-07-15", answer_mode: "verified_only", confidence: 0.9, evidence: [], wiki_context: [], warnings: [] },
+                  }
+                : {
+                    verdict: "supported",
+                    citation_exists: false,
+                    effective_on_date: true,
+                    evidence_pack: { query_as_of_date: "2026-07-15", answer_mode: "verified_only", confidence: 0.5, evidence: [], wiki_context: [], warnings: [] },
+                  },
+            ),
+          );
+          return;
+        }
+        const upcoming =
+          mode === "upcoming_notice"
+            ? [
+                {
+                  notice_type: "tax_coercive_invoice_suspension",
+                  notice_number: "TB-2026/CCT-UPCOMING-01",
+                  notice_date: "2026-07-20",
+                  is_active: false,
+                  source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                },
+              ]
+            : [];
         if (req.url?.endsWith("/risk/lookup")) {
           res.end(
             JSON.stringify({
@@ -1045,6 +1068,29 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
       });
       assert.equal(mstUpcoming.decision, "WARN");
       assert.equal(mstUpcoming.results[0].vendor_risk.upcoming_notices.length, 1);
+
+      // P1 regressions: contradicted+effective_on_date=false and supported+citation_exists=false MUST return HOLD
+      mode = "citation_contradicted";
+      const contradictedHold = await liveBridge.handlePlatformEvent("misa_amis", {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        total_amount_vnd: 12_000_000,
+        payment_method: "Chuyển khoản",
+        cited_documents: [{ cited_doc_number: "999/2026/NĐ-CP", claim_text: "False claim" }],
+      });
+      assert.equal(contradictedHold.decision, "HOLD");
+      assert.equal(contradictedHold.block_posting, true);
+
+      mode = "citation_missing";
+      const missingCiteHold = await liveBridge.handlePlatformEvent("misa_amis", {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        total_amount_vnd: 12_000_000,
+        payment_method: "Chuyển khoản",
+        cited_documents: [{ cited_doc_number: "888/2026/NĐ-CP", claim_text: "Nonexistent citation" }],
+      });
+      assert.equal(missingCiteHold.decision, "HOLD");
+      assert.equal(missingCiteHold.block_posting, true);
     } finally {
       await stopServer(mockUpstream);
     }

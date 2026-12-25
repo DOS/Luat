@@ -421,8 +421,6 @@ export function normalizeMisaAmisPayload(payload) {
       payload.org_ref_id,
       inv.org_ref_id,
       payload.OrgRefId,
-      payload.ref_id,
-      payload.RefID,
       payload.company_code,
     ),
     rawSupplierName: firstPresent(
