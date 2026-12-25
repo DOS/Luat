@@ -1439,6 +1439,24 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       `30% + 1.5B/5B (30%) = 60% <= 70% must not false-HOLD on inline price; got: ${JSON.stringify(vndInstWithInlinePriceNoFalseHold.map((f) => f.ruleId))}`
     );
 
+    const unprefixedCumulativePreLurcNoFalseHold = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Thanh toán trước khi cấp sổ hồng: 95% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      unprefixedCumulativePreLurcNoFalseHold.length,
+      0,
+      `Unprefixed cumulative 95% pre-LURC summary after Đợt 1/2 must ALLOW; got: ${JSON.stringify(unprefixedCumulativePreLurcNoFalseHold.map((f) => f.ruleId))}`
+    );
+
     const omittedDevTypeBatch = await auditProjectBatch({
       batch: {
         as_of_date: "2026-07-01",

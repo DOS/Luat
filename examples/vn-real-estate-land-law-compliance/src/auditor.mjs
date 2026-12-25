@@ -1872,7 +1872,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const SELLER_BLOCK_END_RE =
     /^(?:#{1,6}\s|điều\s+\d|article\s+\d)|(?:bên\s+mua|bên\s+thuê\s+mua|bên\s+b\s*(?:\([^)]{0,120}\))?\s*[:\-–]|buyer\s*[:\-–]|đối\s+tượng\s+(?:mua\s+bán|thuê\s+mua|hợp\s+đồng))/iu;
   // Case-sensitive uppercase Roman-numeral section headings (I., II., ..., XXIX.) so lowercase Vietnamese sub-items c)/d) never close a seller block
-  const ROMAN_SECTION_HEADING_RE = /^\s*(?:X{0,2}(?:IX|IV|V?I{1,3})|X{1,2})[.)]\s/;
+  const ROMAN_SECTION_HEADING_RE = /^\s*(?:X{0,2}(?:IX|IV|VI{0,3}|I{1,3})|X{1,2})[.)]\s/;
   const FOREIGN_BANK_PHRASE_RE =
     /ngân\s+hàng[^.,;\n]{0,35}?(?:(?:100%\s+)?vốn\s+(?:đầu\s+tư\s+)?nước\s+ngoài|nước\s+ngoài|\bfdi\b)/giu;
   const FDI_POSITIVE_RE =
@@ -2496,6 +2496,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
             !CUMULATIVE_WORDING_RE.test(clause) &&
             /%/.test(clause)
           ) {
+            PRE_LURC_CLAUSE_RE.lastIndex = 0;
+            const isPreLurcClause = PRE_LURC_CLAUSE_RE.test(clause);
+            PRE_LURC_CLAUSE_RE.lastIndex = 0;
             GENERIC_PCT_RE.lastIndex = 0;
             let unnumMatch;
             while ((unnumMatch = GENERIC_PCT_RE.exec(clause)) !== null) {
@@ -2511,7 +2514,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
               }
               const uPct = Number(unnumMatch[1].replace(",", "."));
               if (Number.isFinite(uPct) && uPct > 0 && uPct <= 100) {
-                if (uPct < 50 || preLurcInstallments.size >= 1) {
+                // Avoid double-counting cumulative >=50% pre-LURC summary lines like "Thanh toán trước khi cấp sổ hồng: 95%"
+                if (uPct < 50 || !isPreLurcClause) {
                   unnumberedPreLurcSum += uPct;
                   unnumberedPreLurcLast = { line: lineNum, excerpt };
                   hasAtOrPostHandoverPreLurcInstallment = true;
@@ -2532,7 +2536,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           const pct = Number(pctStr.replace(",", "."));
           const isCumulativeClause =
             CUMULATIVE_WORDING_RE.test(clause) ||
-            (!isSingleInstallmentClause && preHandoverInstallments.size === 0);
+            (!isSingleInstallmentClause && (preHandoverInstallments.size === 0 || pct >= 50));
           if (Number.isFinite(pct) && pct <= 100 && isCumulativeClause) {
             hasEvaluatedPreHandoverCap = true;
             maxObservedPreHandoverPct = Math.max(maxObservedPreHandoverPct, pct);
@@ -2614,8 +2618,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
             const isCumulativePreLurcClause =
-              CUMULATIVE_WORDING_RE.test(clause) ||
-              (!isSingleInstallmentClause && preLurcInstallments.size === 0 && pct >= 50);
+              CUMULATIVE_WORDING_RE.test(clause) || (!isSingleInstallmentClause && pct >= 50);
             if (isCumulativePreLurcClause) {
               hasEvaluatedPreLurcCap = true;
             }
