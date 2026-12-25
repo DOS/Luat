@@ -748,6 +748,107 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       opaqueOffPlanFindings.some((f) => f.ruleId === "re-offplan-insufficient-data" && f.severity === "medium")
     );
 
+    // 2f. Regression tests for negated Art. 24/26 evidence, bare "bao gồm cả tiền đặt cọc", compound VND amounts,
+    //     deposit-excluded installment summation, post-handover "kể từ ngày bàn giao", and blank-line seller FDI block
+    const negatedEligAndGuarantee = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án chưa được cấp văn bản thông báo đủ điều kiện bán nhà ở của Sở Xây dựng.",
+        "Chủ đầu tư chưa được ngân hàng chấp thuận cấp bảo lãnh nhà ở hình thành trong tương lai.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Đợt 1: 30% giá trị hợp đồng, bao gồm cả tiền đặt cọc.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      negatedEligAndGuarantee.some((f) => f.ruleId === "re-offplan-eligibility-notice-missing" && f.severity === "critical")
+    );
+    assert.ok(
+      negatedEligAndGuarantee.some((f) => f.ruleId === "re-offplan-bank-guarantee" && f.severity === "high")
+    );
+    assert.ok(
+      !negatedEligAndGuarantee.some((f) => f.ruleId === "re-offplan-deposit-cap"),
+      "Bare 'bao gồm cả tiền đặt cọc' must not trigger false 30% deposit breach"
+    );
+
+    const compoundVndBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Giá bán: 25 tỷ đồng.",
+        "Tiền đặt cọc: 1 tỷ 500 triệu đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      compoundVndBreach.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"),
+      "1 tỷ 500 triệu on 25 tỷ is 6% > 5%"
+    );
+
+    const compoundVndCompliant = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Giá bán: 4 tỷ 500 triệu đồng.",
+        "Tiền đặt cọc: 225 triệu đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(compoundVndCompliant.length, 0, "225 triệu on 4 tỷ 500 triệu is exactly 5%");
+
+    const excludedDepositSumBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Đợt 1: 25% giá trị hợp đồng (chưa bao gồm số tiền đặt cọc).",
+        "Đợt 2: 43% giá trị hợp đồng.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      excludedDepositSumBreach.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "5% deposit + 25% đợt 1 (excluding deposit) + 43% đợt 2 = 73% > 70%"
+    );
+
+    const postHandoverScheduleCompliant = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Thanh toán lần đầu không quá 30% giá trị hợp đồng, bao gồm cả tiền đặt cọc.",
+        "Đợt 1: 30% giá trị hợp đồng (đã bao gồm số tiền đặt cọc).",
+        "Đợt 2: 20% giá trị hợp đồng.",
+        "Đợt 3: 20% giá trị hợp đồng.",
+        "Đợt 4: 25% trong vòng 15 ngày kể từ ngày bàn giao căn hộ.",
+        "Đợt 5: 5% sau ngày bàn giao khi nhận sổ hồng.",
+        "Tổng thanh toán trước khi cấp Giấy chứng nhận không vượt quá 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      postHandoverScheduleCompliant.length,
+      0,
+      `Lawful 30+20+20 pre-handover + 25 post-handover must be 0 findings, got: ${JSON.stringify(postHandoverScheduleCompliant.map((f) => f.ruleId))}`
+    );
+
+    const blankLineFdiBlock = evaluateRealEstateContractClauses(
+      [
+        "BÊN BÁN:",
+        "",
+        "Công ty X (100% vốn đầu tư nước ngoài).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 60%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(blankLineFdiBlock.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
@@ -1346,6 +1447,10 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
 
   it("runs CLI modes, SARIF/Markdown/JSON formatting, --fail-on-severity exit code 2, and workspace --out", async () => {
     assert.equal(parseCliArgs(["--offline", "--format=sarif"]).format, "sarif");
+    assert.deepEqual(
+      parseCliArgs(["--serve", "--allowed-hosts", "10.0.0.5,gateway.internal"]).allowedHosts,
+      ["10.0.0.5", "gateway.internal"]
+    );
     assert.throws(() => parseCliArgs(["contract.md", "--out", "--offline"]), /Missing value for --out/);
     assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
     assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);

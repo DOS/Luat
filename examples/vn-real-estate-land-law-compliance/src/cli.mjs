@@ -35,6 +35,7 @@ import {
 import {
   BILINGUAL_DISCLAIMER,
   DEFAULT_DOS_LAW_BASE_URL,
+  isLoopbackHost,
   PACKAGE_VERSION,
   redactSecrets,
   resolveSafeWorkspacePath,
@@ -71,6 +72,12 @@ export function parseCliArgs(argv, env = process.env) {
     serve: false,
     host: env.RE_COMPLIANCE_HOST || "127.0.0.1",
     port: Number(env.RE_COMPLIANCE_PORT || 8791),
+    allowedHosts: env.RE_COMPLIANCE_ALLOWED_HOSTS
+      ? String(env.RE_COMPLIANCE_ALLOWED_HOSTS)
+          .split(",")
+          .map((h) => h.trim())
+          .filter(Boolean)
+      : [],
     includeImpact: false,
     includeTemplates: false,
     baseUrl: env.DOS_LAW_BASE_URL || DEFAULT_DOS_LAW_BASE_URL,
@@ -153,6 +160,17 @@ export function parseCliArgs(argv, env = process.env) {
       i += 1;
     } else if (arg.startsWith("--port=")) {
       opts.port = Number(requireNonEmpty(arg.slice("--port=".length), "--port"));
+    } else if (arg === "--allowed-hosts") {
+      opts.allowedHosts = requireNonEmpty(nextValue(i, arg), arg)
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean);
+      i += 1;
+    } else if (arg.startsWith("--allowed-hosts=")) {
+      opts.allowedHosts = requireNonEmpty(arg.slice("--allowed-hosts=".length), "--allowed-hosts")
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean);
     } else if (arg === "--out") {
       opts.outPath = requireNonEmpty(nextValue(i, arg), arg);
       i += 1;
@@ -208,6 +226,7 @@ export function getHelpText() {
     "  --serve                         Start hardened HTTP compliance server",
     "  --host <host>                   HTTP server bind host (default: 127.0.0.1)",
     "  --port <port>                   HTTP server bind port (default: 8791)",
+    "  --allowed-hosts <csv>           Allowed HTTP Host headers (default: loopback + explicit bind host)",
     "  -h, --help                      Show help",
     "  -v, --version                   Show version",
     "",
@@ -240,12 +259,19 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     }
 
     if (opts.serve) {
+      const effectiveAllowedHosts =
+        opts.allowedHosts.length > 0
+          ? opts.allowedHosts
+          : !isLoopbackHost(opts.host) && opts.host !== "0.0.0.0" && opts.host !== "::"
+            ? [opts.host, "127.0.0.1", "localhost", "::1"]
+            : null;
       const server = createRealEstateComplianceServer({
         offline: opts.offline,
         apiKey,
         baseUrl: opts.baseUrl,
         allowLoopback: opts.allowLoopback,
         defaultAsOfDate: opts.asOfDate,
+        allowedHosts: effectiveAllowedHosts,
       });
       await new Promise((resolveListen, rejectListen) => {
         server.once("error", rejectListen);

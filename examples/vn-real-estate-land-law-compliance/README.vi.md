@@ -86,7 +86,7 @@ Các endpoint:
 
 - **Không phụ thuộc thư viện bên ngoài**: Chỉ dùng Node.js >= 20 ESM tích hợp sẵn (`node:fs`, `node:http`, `node:path`, `node:crypto`, `fetch`).
 - **Chống SSRF & Chuyển hướng (Redirect)**: Chỉ cho phép gọi HTTPS tới `https://api.dos.ai/v1/law` và `https://beta-api.dos.ai/v1/law` (loopback HTTP chỉ bật qua `--allow-loopback` cho kiểm thử), chặn dải IP nội bộ/IPv6/cloud metadata và từ chối mọi phản hồi 3xx bằng `redirect: "manual"`.
-- **Giới hạn kích thước gói tin (`413`) & Chặn rò rỉ `dos_sk_` trước HTTP**: Từ chối mọi yêu cầu chứa chuỗi `dos_sk_` (thô hoặc mã hóa `%`) trong URL, header hoặc body (`400 CLIENT_API_KEY_FORBIDDEN`), giới hạn dung lượng body an toàn trên Node >=20 (`413 PAYLOAD_TOO_LARGE`) và đóng luồng dư sạch sẽ (`req.destroy()`).
+- **Giới hạn gói tin (`413`), kiểm soát Host/Content-Type & Chặn rò rỉ `dos_sk_` trước HTTP**: Từ chối header `Host` ngoài loopback (`403 FORBIDDEN_HOST`, có thể cấu hình qua `--allowed-hosts` / `RE_COMPLIANCE_ALLOWED_HOSTS` khi đặt sau cổng TLS nội bộ), yêu cầu `Content-Type: application/json` cho `POST` (`415`), từ chối mọi yêu cầu chứa chuỗi `dos_sk_` (thô hoặc mã hóa `%`) trong URL, header hoặc body (`400 CLIENT_API_KEY_FORBIDDEN`), giới hạn dung lượng body an toàn trên Node >=20 (`413 PAYLOAD_TOO_LARGE`) và đóng luồng dư sạch sẽ (`req.destroy()`).
 - **Cô lập thư mục làm việc & Chặn Symlink**: Mọi tệp đầu vào và đường dẫn `--out` phải nằm trong `--workspace`, từ chối `..` và mọi symlink.
 - **Ẩn bí mật sâu (Deep Secret Redaction)**: Tự động che giấu `dos_sk_*`, `whsec_*`, `Bearer`, `x-api-key` trong mọi log, lỗi và báo cáo.
 
