@@ -443,7 +443,9 @@ export function rolloverForwardToBusinessDay(nominalDate, holidayMap) {
   }
 
   if (steps >= 31) {
-    throw new Error(`Holiday rollover exceeded 31 consecutive non-working days from ${nominalDate}.`);
+    throw new CalendarValidationError(
+      `Holiday rollover exceeded 31 consecutive non-working days from ${nominalDate}.`,
+    );
   }
 
   return {
@@ -480,7 +482,9 @@ export function rolloverBackwardToBusinessDay(nominalDate, holidayMap) {
   }
 
   if (steps >= 31) {
-    throw new Error(`Could not resolve preceding business day from ${nominalDate}.`);
+    throw new CalendarValidationError(
+      `Could not resolve preceding business day from ${nominalDate} within 31 days.`,
+    );
   }
 
   return {
@@ -1126,20 +1130,20 @@ export async function generateEnrichedStatutorySchedule(
   const year = schedule.profile.year;
   const holidayMap = buildVietnamHolidayMap(year, schedule.profile.custom_holidays);
 
-  const allYearPeriods = Array.from(
-    { length: 12 },
-    (_, idx) => `${year}-${String(idx + 1).padStart(2, "0")}`,
-  );
+  const allYearPeriods = [
+    `${year - 1}-12`,
+    ...Array.from({ length: 12 }, (_, idx) => `${year}-${String(idx + 1).padStart(2, "0")}`),
+  ];
   const periods =
     Array.isArray(enrichPeriods) && enrichPeriods.length > 0
-      ? Array.from(new Set(enrichPeriods.map((p) => String(p).trim()).filter(Boolean))).slice(0, 12)
+      ? Array.from(new Set(enrichPeriods.map((p) => String(p).trim()).filter(Boolean))).slice(0, 13)
       : allYearPeriods;
 
   const warnings = [];
   const uncoveredPeriods = allYearPeriods.filter((p) => !periods.includes(p));
   if (uncoveredPeriods.length > 0) {
     warnings.push(
-      `Partial live enrichment: queried ${periods.length}/12 months; uncovered periods not queried: ${uncoveredPeriods.join(", ")}.`,
+      `Partial live enrichment: queried ${periods.length}/${allYearPeriods.length} periods; uncovered periods not queried: ${uncoveredPeriods.join(", ")}.`,
     );
   }
 
@@ -1285,6 +1289,9 @@ export async function generateEnrichedStatutorySchedule(
         continue;
       }
       if (!rule.due_date.startsWith(`${year}-`)) {
+        warnings.push(
+          `Skipped approved obligation rule "${rule.rule_code}" for ${periodYm}: due_date "${rule.due_date}" falls outside target calendar year ${year}.`,
+        );
         continue;
       }
 
@@ -1424,6 +1431,8 @@ export async function generateScheduleForReminderWindow(
     allowLoopbackHttp = false,
     enrichPeriods = null,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    enrichmentDeadlineMs = DEFAULT_ENRICHMENT_DEADLINE_MS,
+    scheduleCache = null,
     fetchImpl = globalThis.fetch,
     nowMs = () => Date.now(),
   } = {},
@@ -1464,23 +1473,44 @@ export async function generateScheduleForReminderWindow(
 
   const schedules = [];
   for (const y of supportedInSpan) {
+    const yearProfile = { ...rawProfile, year: y };
+    if (
+      String(yearProfile.entity_type ?? "").trim().toLowerCase() === "hkd" &&
+      String(yearProfile.tax_method ?? "").trim().toLowerCase() === "presumptive" &&
+      y >= 2026
+    ) {
+      yearProfile.tax_method = "direct";
+      windowWarnings.push(
+        `HKD presumptive tax (thuế khoán) is abolished from 2026-01-01 under Resolution 198/2025/QH15; switched ${y} reminder schedule to tax_method "direct".`,
+      );
+    }
+
     const yearPeriods =
       Array.isArray(enrichPeriods) && enrichPeriods.length > 0
-        ? enrichPeriods.filter((p) => p.startsWith(`${y}-`))
+        ? enrichPeriods.filter((p) => p.startsWith(`${y}-`) || p === `${y - 1}-12`)
         : null;
-    const sched = await generateEnrichedStatutorySchedule(
-      { ...rawProfile, year: y },
-      {
+    const effectivePeriods = yearPeriods && yearPeriods.length > 0 ? yearPeriods : enrichPeriods;
+
+    const computeYearSchedule = () =>
+      generateEnrichedStatutorySchedule(yearProfile, {
         offline,
         apiKey,
         baseUrl,
         allowLoopbackHttp,
-        enrichPeriods: yearPeriods && yearPeriods.length > 0 ? yearPeriods : enrichPeriods,
+        enrichPeriods: effectivePeriods,
         timeoutMs,
+        enrichmentDeadlineMs,
         fetchImpl,
         nowMs: currentNowMs,
-      },
-    );
+      });
+
+    let sched;
+    if (!offline && scheduleCache && !effectivePeriods) {
+      const cacheKey = JSON.stringify(normalizeEnterpriseProfile(yearProfile));
+      sched = await scheduleCache.getOrCompute(cacheKey, currentNowMs, computeYearSchedule);
+    } else {
+      sched = await computeYearSchedule();
+    }
     schedules.push(sched);
   }
 
@@ -1519,6 +1549,12 @@ function escapeMdCell(value) {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
+export function formatEventDisplayTitle(event) {
+  const prefix = event?.preliminary === true ? "[PRELIMINARY] " : "";
+  const base = event?.title_vi ? `${event.title_en} / ${event.title_vi}` : String(event?.title_en ?? "");
+  return `${prefix}${base}`;
+}
+
 export function formatScheduleMarkdown(schedule) {
   const { profile, summary, events, enrichment } = schedule;
   const lines = [
@@ -1539,7 +1575,7 @@ export function formatScheduleMarkdown(schedule) {
     const rolloverLabel = e.rollover_applied
       ? `${e.rollover_direction === "backward_in_month" ? "-" : "+"}${e.rollover_days}d`
       : "—";
-    const title = e.title_vi ? `${e.title_en} / ${e.title_vi}` : e.title_en;
+    const title = formatEventDisplayTitle(e);
     const basis = Array.isArray(e.legal_basis) ? e.legal_basis.map((b) => `\`${b}\``).join(", ") : "—";
     lines.push(
       `| \`${e.effective_due_date}\` | \`${e.nominal_date}\` | ${rolloverLabel} | \`${e.category}\` | ${escapeMdCell(title)} | ${escapeMdCell(basis)} |`,
@@ -1643,8 +1679,12 @@ export function buildUpcomingDigest(
   const headerText = `Vietnam Statutory Deadlines (${cleanFrom} .. ${endDate}) — ${upcoming.length} upcoming event(s)`;
   const bulletLines = upcoming.map(
     (e) =>
-      `• ${e.effective_due_date}${e.rollover_applied ? ` (nominal ${e.nominal_date})` : ""}: ${e.title_en}${e.title_vi ? ` / ${e.title_vi}` : ""}`,
+      `• ${e.effective_due_date}${e.rollover_applied ? ` (nominal ${e.nominal_date})` : ""}: ${formatEventDisplayTitle(e)}`,
   );
+  const warningText =
+    combinedWarnings.length > 0
+      ? `Warnings: ${combinedWarnings.slice(0, 5).join(" | ")}`
+      : "";
 
   const canonical = {
     schema_version: "1.0.0",
@@ -1677,13 +1717,29 @@ export function buildUpcomingDigest(
   };
 
   if (cleanFormat === "slack") {
+    const warningBlocks =
+      combinedWarnings.length > 0
+        ? [
+            {
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text: `⚠️ *Warnings:*\n${combinedWarnings.slice(0, 5).map((w) => `• ${w}`).join("\n")}`.slice(
+                  0,
+                  2900,
+                ),
+              },
+            },
+          ]
+        : [];
     return {
-      text: `${headerText}\n${bulletLines.join("\n")}\n\n${BILINGUAL_DISCLAIMER.en}`,
+      text: `${headerText}\n${bulletLines.join("\n")}${warningText ? `\n\n${warningText}` : ""}\n\n${BILINGUAL_DISCLAIMER.en}`,
       blocks: [
         {
           type: "header",
           text: { type: "plain_text", text: headerText.slice(0, 150) },
         },
+        ...warningBlocks,
         ...buildSlackSectionBlocks(bulletLines),
         {
           type: "context",
@@ -1706,10 +1762,15 @@ export function buildUpcomingDigest(
       title: headerText,
       sections: [
         {
-          facts: upcoming.map((e) => ({
-            name: `${e.effective_due_date}${e.rollover_applied ? ` (nominal ${e.nominal_date})` : ""}`,
-            value: `${e.title_en}${e.title_vi ? ` / ${e.title_vi}` : ""}`,
-          })),
+          facts: [
+            ...(combinedWarnings.length > 0
+              ? [{ name: "Warnings", value: combinedWarnings.slice(0, 5).join(" | ") }]
+              : []),
+            ...upcoming.map((e) => ({
+              name: `${e.effective_due_date}${e.rollover_applied ? ` (nominal ${e.nominal_date})` : ""}`,
+              value: formatEventDisplayTitle(e),
+            })),
+          ],
           text: `${BILINGUAL_DISCLAIMER.en}\n\n${BILINGUAL_DISCLAIMER.vi}`,
         },
       ],

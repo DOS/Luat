@@ -187,7 +187,9 @@ export function createScheduleCache({ ttlMs = DEFAULT_CACHE_TTL_MS, maxEntries =
         .then(computeFn)
         .then((value) => {
           inFlight.delete(key);
-          if (ttlMs > 0) {
+          const enrichStatus = value?.enrichment?.status;
+          const isHealthy = !value?.enrichment?.enabled || enrichStatus === "ok";
+          if (ttlMs > 0 && isHealthy) {
             if (entries.size >= maxEntries) {
               const oldestKey = entries.keys().next().value;
               if (oldestKey !== undefined) entries.delete(oldestKey);
@@ -501,8 +503,9 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
       const nowVal = currentNowMs();
       const fromDate = body.from_date ?? getTodayVietnamIsoDate(nowVal);
       const windowDays = body.window_days ?? 14;
-      const mergedProfile = { ...defaultProfile, ...(body.profile ?? body) };
-      if (mergedProfile.entity_type && !body.tax_method && !body.profile?.tax_method) {
+      const reqProfile = body.profile ?? body;
+      const mergedProfile = { ...defaultProfile, ...reqProfile };
+      if (reqProfile.entity_type !== undefined && reqProfile.tax_method === undefined) {
         delete mergedProfile.tax_method;
       }
 
@@ -513,6 +516,8 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
         apiKey,
         baseUrl,
         allowLoopbackHttp,
+        enrichmentDeadlineMs,
+        scheduleCache,
         fetchImpl,
         nowMs: nowVal,
       });

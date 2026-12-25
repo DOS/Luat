@@ -231,12 +231,33 @@ describe("Vietnam Statutory Calendar Engine, Entity Gating, Law 108/2025/QH15 & 
       "Cross-year window must include 2026-12-31 BHXH contribution",
     );
 
-    // Window partially leaving 2027 adds warning; wholly outside 2025..2027 throws
+    // Window crossing 2025->2026 for HKD presumptive auto-transitions 2026 to direct with warning
+    const hkdCross = await generateScheduleForReminderWindow(
+      { entity_type: "hkd", tax_method: "presumptive", filing_cadence: "quarterly" },
+      { fromDate: "2025-12-10", windowDays: 60, offline: true },
+    );
+    assert.ok(hkdCross.events.some((e) => e.category === "tax_hkd_presumptive"));
+    assert.ok(hkdCross.events.some((e) => e.effective_due_date === "2026-02-02"));
+    assert.ok(hkdCross.window_warnings.some((w) => w.includes("198/2025/QH15")));
+
+    // Window partially leaving 2027 adds warning visibly in Slack & Teams; wholly outside throws
     const partialOut = await generateScheduleForReminderWindow(
       { filing_cadence: "quarterly" },
       { fromDate: "2027-12-25", windowDays: 14, offline: true },
     );
     assert.ok(partialOut.window_warnings.some((w) => w.includes("2028")));
+    const slackWarn = buildUpcomingDigest(partialOut, {
+      fromDate: "2027-12-25",
+      windowDays: 14,
+      format: "slack",
+    });
+    assert.ok(slackWarn.blocks.some((b) => b.type === "section" && b.text.text.includes("Warnings:")));
+    const teamsWarn = buildUpcomingDigest(partialOut, {
+      fromDate: "2027-12-25",
+      windowDays: 14,
+      format: "teams",
+    });
+    assert.ok(teamsWarn.sections[0].facts.some((f) => f.name === "Warnings" && f.value.includes("2028")));
     await assert.rejects(
       () => generateScheduleForReminderWindow({}, { fromDate: "2028-02-01", windowDays: 14, offline: true }),
       /outside supported statutory calendar years/,
@@ -366,7 +387,20 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
                       details_jsonb: {},
                     },
                   ]
-                : [];
+                : parsed.period_ym === "2026-12"
+                  ? [
+                      {
+                        rule_id: "01950000-0000-7000-8000-000000000005",
+                        rule_code: "VN_DEC_2026_NEXT_MONTH",
+                        domain: "tax",
+                        title: "December 2026 Following-Month Tax Obligation",
+                        due_date: "2027-01-20",
+                        status: "human_approved",
+                        source_version_ids: ["01950000-0000-7000-8000-000000000095"],
+                        details_jsonb: {},
+                      },
+                    ]
+                  : [];
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ period_ym: parsed.period_ym, obligations, warnings: [] }));
           return;
@@ -424,12 +458,47 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
           nowMs: () => liveClockMs,
         },
       );
-      assert.equal(obligationsCallCount, 12);
+      assert.equal(obligationsCallCount, 13);
       assert.equal(full.generated_at_utc, "2026-06-15T09:30:00.000Z");
       assert.equal(full.enrichment.status, "ok");
       assert.equal(full.enrichment.obligations_added, 2);
       assert.equal(full.enrichment.unapproved_rules_rejected, 1);
       assert.equal(full.enrichment.null_due_date_skipped, 1);
+      // Out-of-year 2027-01-20 due_date during 2026 enrichment must emit an explicit warning
+      assert.ok(full.enrichment.warnings.some((w) => w.includes("falls outside target calendar year 2026")));
+
+      // 2027 enrichment queries 2026-12 and captures the 2027-01-20 obligation!
+      const live2027 = await generateEnrichedStatutorySchedule(
+        { year: 2027, filing_cadence: "monthly" },
+        {
+          offline: false,
+          apiKey: testApiKey,
+          baseUrl: `${mockSrv.baseUrl}/v1/law`,
+          allowLoopbackHttp: true,
+          nowMs: () => liveClockMs,
+        },
+      );
+      const decBoundary = live2027.events.find((e) => e.rule_code === "VN_DEC_2026_NEXT_MONTH");
+      assert.ok(decBoundary, "2027 live calendar must capture period 2026-12 obligation due 2027-01-20");
+      assert.equal(decBoundary.effective_due_date, "2027-01-20");
+
+      // Preliminary change alert must show [PRELIMINARY] visibly in Markdown, Slack, Teams & ICS!
+      const mdOut = formatScheduleMarkdown(full);
+      assert.ok(mdOut.includes("[PRELIMINARY] 12/2026/TT-BTC"));
+      const slackPrelim = buildUpcomingDigest(full, {
+        fromDate: "2026-07-25",
+        windowDays: 14,
+        format: "slack",
+      });
+      assert.ok(slackPrelim.text.includes("[PRELIMINARY] 12/2026/TT-BTC"));
+      const teamsPrelim = buildUpcomingDigest(full, {
+        fromDate: "2026-07-25",
+        windowDays: 14,
+        format: "teams",
+      });
+      assert.ok(
+        teamsPrelim.sections[0].facts.some((f) => f.value.includes("[PRELIMINARY] 12/2026/TT-BTC")),
+      );
 
       // Live BHXH obligation rolled backward from 2026-08-31 to 2026-08-28!
       const liveBhxh = full.events.find((e) => e.rule_code === "VN_BHXH_EXTRA_AUG");
@@ -445,7 +514,7 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       assert.ok(ics.includes("STATUS:TENTATIVE"));
       assert.ok(!ics.includes(testApiKey));
 
-      // Verify HTTP server TTL + in-flight cache: two concurrent + one follow-up GET hit upstream only ONCE (12 calls total)
+      // Verify HTTP server TTL + in-flight cache: two concurrent GET + follow-up GET + live reminder preview hit upstream only ONCE (13 calls total)
       obligationsCallCount = 0;
       const [r1, r2] = await Promise.all([
         fetch(`${calSrv.baseUrl}/calendar.ics?year=2026&cadence=quarterly`),
@@ -455,7 +524,13 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       assert.equal(r2.status, 200);
       const r3 = await fetch(`${calSrv.baseUrl}/calendar.json?year=2026&cadence=quarterly`);
       assert.equal(r3.status, 200);
-      assert.equal(obligationsCallCount, 12, "In-flight + TTL cache must coalesce repeated live requests");
+      const r4 = await fetch(`${calSrv.baseUrl}/v1/reminders/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_date: "2026-04-25", window_days: 14 }),
+      });
+      assert.equal(r4.status, 200);
+      assert.equal(obligationsCallCount, 13, "In-flight + TTL cache must coalesce calendar GETs and live previews");
     } finally {
       await calSrv.close();
       await mockSrv.close();
@@ -571,6 +646,26 @@ describe("Security, DNS-Pinned SSRF, Redirect, Redaction & Local HTTP Subscripti
       assert.equal(previewJson.digest.window.from_date, "2026-12-26");
       assert.deepEqual(previewJson.digest.years_covered, [2026, 2027]);
       assert.ok(previewJson.digest.events.some((e) => e.effective_due_date === "2027-01-20"));
+
+      // Server with defaultProfile { entity_type: "hkd", tax_method: "presumptive", year: 2025 } preserves tax_method on /v1/reminders/preview!
+      const hkdServer = createCalendarHttpServer({
+        offline: true,
+        defaultProfile: { entity_type: "hkd", tax_method: "presumptive", year: 2025 },
+      });
+      const hkdSrv = await listenLoopback(hkdServer);
+      try {
+        const hkdPrev = await fetch(`${hkdSrv.baseUrl}/v1/reminders/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from_date: "2025-12-01", window_days: 20 }),
+        });
+        assert.equal(hkdPrev.status, 200);
+        const hkdPrevJson = await hkdPrev.json();
+        assert.equal(hkdPrevJson.digest.profile.tax_method, "presumptive");
+        assert.ok(hkdPrevJson.digest.events.some((e) => e.category === "tax_hkd_presumptive"));
+      } finally {
+        await hkdSrv.close();
+      }
 
       // DNS-pinned webhook delivery + HMAC signature + redirect block
       const schedule = generateStatutorySchedule({ year: 2026, filing_cadence: "quarterly" });

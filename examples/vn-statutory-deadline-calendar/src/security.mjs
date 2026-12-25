@@ -701,6 +701,7 @@ export async function postJsonPinned(
       },
       ...(isHttps ? { servername: parsed.hostname } : {}),
       timeout: timeoutMs,
+      signal: AbortSignal.timeout(timeoutMs),
     };
 
     const req = transport.request(reqOptions, (res) => {
