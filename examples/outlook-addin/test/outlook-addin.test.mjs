@@ -1,0 +1,519 @@
+/**
+ * Comprehensive unit, security, manifest XML, static hygiene, and loopback BFF E2E
+ * tests for `examples/outlook-addin` (Issue #614).
+ *
+ * Run: `node --test examples/outlook-addin/test/*.test.mjs`
+ *
+ * @license Apache-2.0
+ */
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import http from "node:http";
+import { dirname, join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { createBffServer } from "../src/bff-server.mjs";
+import {
+  auditEmailCompliance,
+  classifyCitationVerification,
+  classifyEffectivenessStatus,
+  classifyProcedureDrift,
+  classifyVendorRisk,
+  evaluateInvoiceCashlessGate,
+  extractEmailEntities,
+} from "../src/compliance-core.mjs";
+import {
+  API_CSP_HEADER,
+  assertAllowedDosLawRequestUrl,
+  BILINGUAL_DISCLAIMER,
+  containsDosApiKey,
+  fetchJsonStrict,
+  LAW_48_2024_CASHLESS_THRESHOLD_VND,
+  normalizeAllowedOrigins,
+  redactSecrets,
+  sanitizeDvcqgUrl,
+  sanitizeOfficialLegalUrl,
+  STRICT_CSP_HEADER,
+  validateDosLawBaseUrl,
+} from "../src/security.mjs";
+import {
+  assertNoClientDosApiKey,
+  classifyVerdictTone,
+  DISCLAIMERS,
+  parseOptionalVndInput,
+  readActiveOutlookItem,
+  SAMPLE_EMAILS,
+  sanitizeEmailPayload,
+  sanitizeUiExternalHref,
+} from "../public/taskpane.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const STARTER_DIR = resolve(__dirname, "..");
+
+async function listenEphemeral(server) {
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const { port } = server.address();
+  return `http://127.0.0.1:${port}`;
+}
+
+async function closeServer(server) {
+  await new Promise((resolveClose) => server.close(resolveClose));
+}
+
+describe("examples/outlook-addin — Manifest XML & Zero-innerHTML / Safari Hygiene", () => {
+  it("ships a valid least-privilege ReadItem Outlook manifest.xml with MessageReadCommandSurface", () => {
+    const xml = readFileSync(join(STARTER_DIR, "manifest.xml"), "utf8");
+    assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\?>/);
+    assert.match(xml, /xsi:type="MailApp"/);
+    assert.match(xml, /<Version>0\.47\.0\.0<\/Version>/);
+    assert.match(xml, /<Host Name="Mailbox"\/>/);
+    assert.match(xml, /<Permissions>ReadItem<\/Permissions>/);
+    assert.doesNotMatch(xml, /ReadWriteMailbox|ReadWriteItem/i);
+    assert.match(xml, /xsi:type="MessageReadCommandSurface"/);
+    assert.match(xml, /<Action xsi:type="ShowTaskpane">/);
+    assert.match(xml, /<AppDomain>https:\/\/localhost:3443<\/AppDomain>/);
+    assert.match(xml, /<AppDomain>https:\/\/outlook-bff\.example\.com<\/AppDomain>/);
+    assert.match(xml, /Not legal advice/i);
+    assert.match(xml, /không phải tư vấn pháp lý/i);
+  });
+
+  it("enforces zero innerHTML/XSS sinks and zero regex lookbehinds across UI and core", () => {
+    const html = readFileSync(join(STARTER_DIR, "public/taskpane.html"), "utf8");
+    assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "taskpane.html must not contain inline event handlers");
+    assert.doesNotMatch(html, /javascript:/i, "taskpane.html must not contain javascript: URIs");
+    assert.ok(html.includes(DISCLAIMERS.en), "taskpane.html must embed canonical EN disclaimer");
+    assert.ok(html.includes(DISCLAIMERS.vi), "taskpane.html must embed canonical VI disclaimer");
+
+    for (const rel of ["public/taskpane.js", "src/compliance-core.mjs", "src/security.mjs", "src/bff-server.mjs"]) {
+      const src = readFileSync(join(STARTER_DIR, rel), "utf8");
+      assert.doesNotMatch(
+        src,
+        /\beval\s*\(|\bnew\s+Function\b|\.innerHTML\b|\.outerHTML\b|\bdocument\.write\b/,
+        `${rel} must not use dangerous DOM/eval sinks`
+      );
+      assert.doesNotMatch(
+        src,
+        /\(\?<[=!]/,
+        `${rel} must not contain regex lookbehinds (Safari <16.4 compatibility)`
+      );
+    }
+  });
+});
+
+describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () => {
+  it("enforces strict DOS Legal Core URL allowlist, SSRF defense, and CORS wildcard rejection", () => {
+    assert.equal(validateDosLawBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
+    assert.throws(() => validateDosLawBaseUrl("https://evil.example.com/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("http://169.254.169.254/v1/law", { allowLoopback: true }));
+    assert.throws(() => validateDosLawBaseUrl("https://api.dos.ai/v1/law/../admin"));
+    assert.throws(() => validateDosLawBaseUrl("https://user:pass@api.dos.ai/v1/law"));
+
+    assert.equal(
+      assertAllowedDosLawRequestUrl("https://api.dos.ai/v1/law/citations/verify"),
+      "https://api.dos.ai/v1/law/citations/verify"
+    );
+    assert.throws(() => assertAllowedDosLawRequestUrl("https://api.dos.ai/v1/law/%2e%2e/secret"));
+
+    assert.throws(() => normalizeAllowedOrigins("*"), /wildcard/i);
+    assert.throws(() => normalizeAllowedOrigins("https://*.example.com"), /wildcard/i);
+    assert.throws(() => normalizeAllowedOrigins("http://outlook.office.com"), /HTTPS/);
+
+    const origins = normalizeAllowedOrigins(
+      "https://localhost:3443, https://outlook.office.com"
+    );
+    assert.equal(origins.has("https://localhost:3443"), true);
+    assert.equal(origins.has("https://outlook.office.com"), true);
+
+    assert.equal(sanitizeDvcqgUrl("https://dichvucong.gov.vn/p/home?ma_thu_tuc=2.002043"), "https://dichvucong.gov.vn/p/home?ma_thu_tuc=2.002043");
+    assert.equal(sanitizeDvcqgUrl("https://evil.example.com/dichvucong.gov.vn"), null);
+    assert.equal(sanitizeOfficialLegalUrl("https://luat.app/law/vn/nd/2025/168-2025-nd-cp"), "https://luat.app/law/vn/nd/2025/168-2025-nd-cp");
+    assert.equal(sanitizeOfficialLegalUrl("https://tracuuhoadon.gdt.gov.vn/"), "https://tracuuhoadon.gdt.gov.vn/");
+    assert.equal(sanitizeOfficialLegalUrl("javascript:alert(1)"), null);
+  });
+
+  it("detects raw and percent-encoded dos_sk_ keys and deeply redacts secrets", () => {
+    assert.equal(containsDosApiKey("dos_sk_mock_123456"), true);
+    assert.equal(containsDosApiKey("%64%6f%73_sk_mock_123456"), true);
+    assert.equal(containsDosApiKey({ nested: [{ a: "Bearer dos_sk_mock_999" }] }), true);
+    assert.equal(containsDosApiKey({ subject: "Luật 59/2020/QH14" }), false);
+
+    assert.throws(() => assertNoClientDosApiKey({ body: "please use dos_sk_test_000" }));
+    assert.throws(() => assertNoClientDosApiKey({ body: "%64os_sk_test_000" }));
+    assert.throws(() => sanitizeEmailPayload({ subject: "Key", body: "dos_sk_test_111" }));
+
+    const redacted = redactSecrets(
+      {
+        error: "Bearer dos_sk_live_secret_value_12345",
+        authorization: "Bearer custom_secret_xyz",
+        nested: { api_key: "super_secret_token", note: "DOS_API_KEY=dos_sk_abc123" },
+      },
+      ["custom_secret_xyz"]
+    );
+    const json = JSON.stringify(redacted);
+    assert.ok(!json.includes("dos_sk_live_secret_value_12345"));
+    assert.ok(!json.includes("custom_secret_xyz"));
+    assert.ok(!json.includes("super_secret_token"));
+  });
+
+  it("validates taskpane helper functions and Office.context.mailbox.item ReadItem adapter", async () => {
+    assert.equal(classifyVerdictTone("HOLD"), "tone-danger");
+    assert.equal(classifyVerdictTone("WARN"), "tone-warn");
+    assert.equal(classifyVerdictTone("ALLOW"), "tone-ok");
+    assert.equal(parseOptionalVndInput("6500000"), 6500000);
+    assert.equal(parseOptionalVndInput(""), undefined);
+    assert.throws(() => parseOptionalVndInput("6,500,000"));
+    assert.equal(sanitizeUiExternalHref("https://luat.app/law/vn/luat/2020/59-2020-qh14"), "https://luat.app/law/vn/luat/2020/59-2020-qh14");
+    assert.equal(sanitizeUiExternalHref("https://evil.example/"), null);
+    assert.equal(await readActiveOutlookItem(undefined), null);
+
+    const fakeOffice = {
+      CoercionType: { Text: "text" },
+      AsyncResultStatus: { Succeeded: "succeeded" },
+      context: {
+        mailbox: {
+          item: {
+            subject: "Hợp đồng theo 59/2020/QH14",
+            from: { displayName: "Legal Team", emailAddress: "legal@partner.example" },
+            body: {
+              getAsync(_type, cb) {
+                cb({ status: "succeeded", value: "MST: 0101234567 — 6.500.000 VNĐ" });
+              },
+            },
+          },
+        },
+      },
+    };
+    const item = await readActiveOutlookItem(fakeOffice);
+    assert.equal(item.subject, "Hợp đồng theo 59/2020/QH14");
+    assert.equal(item.sender, "Legal Team <legal@partner.example>");
+    assert.equal(item.body, "MST: 0101234567 — 6.500.000 VNĐ");
+  });
+});
+
+describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 + 5M VND Rules", () => {
+  it("extracts statutes, Canonical URIs, VBHN, DVCQG TTHC, HS/FTA, MST/CCCD, and VND amounts", () => {
+    const extracted = extractEmailEntities({
+      subject: "Hóa đơn 6.500.000 VNĐ — MST 0309998888-001",
+      sender: "vendor@example.com",
+      body:
+        "Điều 10 Luật 59/2020/QH14, Nghị định 01/2021/NĐ-CP (vn/nd/2021/01-2021-nd-cp), " +
+        "01/VBHN-BTC, TTHC 2.002043, 1.001193, 1.004602, HS 8517.13.00 (EVFTA), CCCD HKD: 001090012345.",
+    });
+
+    assert.deepEqual(extracted.taxCodes, ["0309998888-001", "001090012345"]);
+    assert.deepEqual(extracted.canonicalUris, ["vn/nd/2021/01-2021-nd-cp"]);
+    assert.deepEqual(
+      extracted.citations.map((c) => c.citedDocNumber),
+      ["59/2020/QH14", "01/2021/NĐ-CP", "01/VBHN-BTC"]
+    );
+    assert.equal(extracted.citations[0].citedArticle, "Điều 10");
+    assert.equal(extracted.citations[2].isVbhn, true);
+    assert.deepEqual(extracted.procedureCodes, ["2.002043", "1.001193", "1.004602"]);
+    assert.deepEqual(extracted.hsCodes, [{ code: "85171300", formatted: "8517.13.00" }]);
+    assert.deepEqual(extracted.ftaRegimes, ["EVFTA"]);
+    assert.equal(extracted.maxInvoiceAmountVnd, 6_500_000);
+  });
+
+  it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
+    const postCutoff = await auditEmailCompliance(SAMPLE_EMAILS.hold_superseded_vendor, {
+      offline: true,
+      asOfDate: "2025-07-01",
+    });
+    assert.equal(postCutoff.overall_verdict, "HOLD");
+    assert.equal(
+      postCutoff.citation_results.find((c) => c.citedDocNumber === "01/2021/NĐ-CP")?.label,
+      "EXPIRED"
+    );
+    assert.equal(
+      postCutoff.citation_results.find((c) => c.citedDocNumber === "01/VBHN-BTC")?.decision,
+      "WARN"
+    );
+    assert.equal(postCutoff.uri_results[0].effectiveness_status, "expired");
+    assert.equal(postCutoff.procedure_results[0].has_drift_alert, true);
+    assert.equal(postCutoff.supplier_results[0].decision, "HOLD");
+
+    const preCutoff = await auditEmailCompliance(
+      { subject: "Check", body: "Nghị định 01/2021/NĐ-CP và TTHC 2.002043" },
+      { offline: true, asOfDate: "2025-06-30" }
+    );
+    assert.equal(preCutoff.overall_verdict, "ALLOW");
+    assert.equal(preCutoff.citation_results[0].decision, "ALLOW");
+    assert.equal(preCutoff.procedure_results[0].has_drift_alert, false);
+  });
+
+  it("enforces Law 48/2024/QH15 5,000,000 VND cashless e-invoice gate (HOLD / WARN / ALLOW)", async () => {
+    const warnReport = await auditEmailCompliance(SAMPLE_EMAILS.warn_cashless_5m, {
+      offline: true,
+      asOfDate: "2026-02-01",
+    });
+    assert.equal(warnReport.overall_verdict, "WARN");
+    assert.equal(warnReport.invoice_results[0].decision, "WARN");
+    assert.equal(
+      warnReport.invoice_results[0].cashless_gate.threshold_vnd,
+      LAW_48_2024_CASHLESS_THRESHOLD_VND
+    );
+    assert.equal(warnReport.invoice_results[0].cashless_gate.cashless_proof_required, "mandatory");
+
+    const allowReport = await auditEmailCompliance(SAMPLE_EMAILS.allow_compliant_contract, {
+      offline: true,
+      asOfDate: "2026-02-01",
+    });
+    assert.equal(allowReport.overall_verdict, "ALLOW");
+    assert.equal(allowReport.invoice_results[0].decision, "ALLOW");
+
+    // Fail-closed guards: out-of-window (< 2022-07-01) and unapproved Gate 4 rule
+    const legacyGate = evaluateInvoiceCashlessGate(
+      { temporal_verdict: "no_notice_recorded_verify_directly", applicable_regime: null },
+      { invoiceDate: "2021-12-31", invoiceAmountVnd: 1_000_000 }
+    );
+    assert.equal(legacyGate.decision, "HOLD");
+    assert.equal(legacyGate.automated_tax_advice_blocked, true);
+
+    const blockedGate = evaluateInvoiceCashlessGate(
+      {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: false, cashless_threshold_vnd: 5_000_000 },
+      },
+      { invoiceDate: "2026-02-01", invoiceAmountVnd: 1_000_000 }
+    );
+    assert.equal(blockedGate.decision, "HOLD");
+    assert.equal(blockedGate.automated_tax_advice_blocked, true);
+
+    // Fail-closed malformed classifier inputs
+    assert.equal(classifyCitationVerification(null).decision, "HOLD");
+    assert.equal(classifyEffectivenessStatus(null).decision, "HOLD");
+    assert.equal(classifyProcedureDrift(null).decision, "HOLD");
+    assert.equal(classifyVendorRisk(null).decision, "HOLD");
+  });
+});
+
+describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () => {
+  it("serves static taskpane assets with strict CSP, handles offline API routes, CORS, 405, 413, and dos_sk_ rejection", async () => {
+    const server = createBffServer({
+      offline: true,
+      allowedOrigins: ["https://outlook.office.com", "https://localhost:3443"],
+      maxBodyBytes: 4096,
+    });
+    const baseUrl = await listenEphemeral(server);
+
+    try {
+      // 1. Static asset + strict CSP
+      const htmlResp = await fetch(`${baseUrl}/taskpane.html`);
+      assert.equal(htmlResp.status, 200);
+      assert.equal(htmlResp.headers.get("content-security-policy"), STRICT_CSP_HEADER);
+      assert.equal(htmlResp.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(htmlResp.headers.get("referrer-policy"), "no-referrer");
+      const htmlBody = await htmlResp.text();
+      assert.ok(htmlBody.includes("Luat.app"));
+
+      // 405 on static asset POST
+      const badMethodStatic = await fetch(`${baseUrl}/taskpane.html`, { method: "POST" });
+      assert.equal(badMethodStatic.status, 405);
+      assert.equal(badMethodStatic.headers.get("allow"), "GET, HEAD");
+
+      // 2. Healthz + API CSP + no-store
+      const healthResp = await fetch(`${baseUrl}/api/healthz`, {
+        headers: { Origin: "https://outlook.office.com" },
+      });
+      assert.equal(healthResp.status, 200);
+      assert.equal(healthResp.headers.get("content-security-policy"), API_CSP_HEADER);
+      assert.equal(healthResp.headers.get("cache-control"), "no-store");
+      assert.equal(healthResp.headers.get("x-frame-options"), "DENY");
+      assert.equal(healthResp.headers.get("access-control-allow-origin"), "https://outlook.office.com");
+      assert.equal(healthResp.headers.get("vary"), "Origin");
+      const healthData = await healthResp.json();
+      assert.equal(healthData.mode, "offline");
+      assert.equal(healthData.version, "0.47.0");
+      assert.equal(healthData.disclaimer.en, BILINGUAL_DISCLAIMER.en);
+
+      // Unlisted CORS origin receives no Access-Control-Allow-Origin
+      const unlistedCors = await fetch(`${baseUrl}/api/healthz`, {
+        headers: { Origin: "https://attacker.example.com" },
+      });
+      assert.equal(unlistedCors.headers.get("access-control-allow-origin"), null);
+
+      // OPTIONS preflight
+      const preflight = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://localhost:3443" },
+      });
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get("access-control-allow-origin"), "https://localhost:3443");
+
+      // 3. Pre-HTTP dos_sk_ rejection (header, query, and JSON body)
+      const keyInHeader = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer dos_sk_forbidden_client_key",
+        },
+        body: JSON.stringify({ subject: "Test", body: "Luật 59/2020/QH14" }),
+      });
+      assert.equal(keyInHeader.status, 400);
+      assert.equal((await keyInHeader.json()).code, "CLIENT_API_KEY_FORBIDDEN");
+
+      const keyInBody = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "Test", body: "Key %64os_sk_leaked_in_email" }),
+      });
+      assert.equal(keyInBody.status, 400);
+      assert.equal((await keyInBody.json()).code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // 4. Payload size cap (413)
+      const oversized = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "Big", body: "A".repeat(6000) }),
+      });
+      assert.equal(oversized.status, 413);
+      assert.equal((await oversized.json()).code, "PAYLOAD_TOO_LARGE");
+
+      // 5. Audit email endpoint (HOLD, WARN, ALLOW)
+      const auditResp = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...SAMPLE_EMAILS.hold_superseded_vendor,
+          as_of_date: "2025-07-01",
+        }),
+      });
+      assert.equal(auditResp.status, 200);
+      const auditJson = await auditResp.json();
+      assert.equal(auditJson.overall_verdict, "HOLD");
+      assert.equal(auditJson.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
+
+      // 6. Direct invoice-check, procedure, and HS endpoints
+      const invResp = await fetch(`${baseUrl}/api/outlook/invoice-check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tax_code: "0101234567",
+          invoice_date: "2026-01-15",
+          invoice_amount_vnd: 6_500_000,
+        }),
+      });
+      assert.equal(invResp.status, 200);
+      const invJson = await invResp.json();
+      assert.equal(invJson.decision, "WARN");
+      assert.equal(invJson.cashless_gate.threshold_vnd, 5_000_000);
+
+      const procResp = await fetch(`${baseUrl}/api/outlook/procedures/2.002043?as_of_date=2025-07-01`);
+      assert.equal(procResp.status, 200);
+      const procJson = await procResp.json();
+      assert.equal(procJson.data.has_drift_alert, true);
+      assert.equal(procJson.data.decision, "HOLD");
+
+      const hsResp = await fetch(`${baseUrl}/api/outlook/hs-codes/85171300?regime=EVFTA`);
+      assert.equal(hsResp.status, 200);
+      const hsJson = await hsResp.json();
+      assert.equal(hsJson.data.code_formatted, "8517.13.00");
+      assert.equal(hsJson.data.best_fta.regime, "EVFTA");
+    } finally {
+      await closeServer(server);
+    }
+  });
+
+  it("blocks 3xx redirects, enforces optional BFF_SESSION_TOKEN, and redacts server DOS_API_KEY in live mode", async () => {
+    const serverSecret = "dos_sk_mock_server_only_secret_98765";
+    const upstreamSeenAuth = [];
+
+    const mockUpstream = http.createServer((req, res) => {
+      upstreamSeenAuth.push(req.headers.authorization || "");
+      if (req.url?.includes("/procedures/2.002043")) {
+        res.writeHead(302, { Location: "https://evil.example/steal" });
+        res.end();
+        return;
+      }
+      if (req.url?.includes("/hs-codes/09012110")) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: "INTERNAL",
+              message: `Upstream failed with key ${serverSecret}`,
+            },
+          })
+        );
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          procedure_code: "1.001193",
+          name: "Đăng ký thuế lần đầu",
+          has_drift_alert: false,
+          legal_basis_count: 1,
+          linked_legal_basis_count: 1,
+          source_url: "https://dichvucong.gov.vn/p/home?ma_thu_tuc=1.001193",
+          legal_bases: [],
+        })
+      );
+    });
+
+    const upstreamUrl = await listenEphemeral(mockUpstream);
+
+    // Rejects dos_sk_ used as BFF_SESSION_TOKEN
+    assert.throws(() =>
+      createBffServer({
+        offline: false,
+        apiKey: serverSecret,
+        bffSessionToken: "dos_sk_bad_session",
+        dosLawBaseUrl: `${upstreamUrl}/v1/law`,
+        allowLoopback: true,
+      })
+    );
+
+    const bffServer = createBffServer({
+      offline: false,
+      apiKey: serverSecret,
+      bffSessionToken: "session_outlook_valid_token",
+      dosLawBaseUrl: `${upstreamUrl}/v1/law`,
+      allowLoopback: true,
+    });
+    const bffUrl = await listenEphemeral(bffServer);
+
+    try {
+      // Missing session token -> 401
+      const unauth = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`);
+      assert.equal(unauth.status, 401);
+
+      // Valid session token -> 200 and server attaches DOS_API_KEY
+      const okResp = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`, {
+        headers: { Authorization: "Bearer session_outlook_valid_token" },
+      });
+      assert.equal(okResp.status, 200);
+      assert.equal(upstreamSeenAuth[0], `Bearer ${serverSecret}`);
+
+      // Redirect blocked fail-closed (502 UPSTREAM_REDIRECT_BLOCKED)
+      const redirectResp = await fetch(`${bffUrl}/api/outlook/procedures/2.002043`, {
+        headers: { Authorization: "Bearer session_outlook_valid_token" },
+      });
+      assert.equal(redirectResp.status, 502);
+      const redirectJson = await redirectResp.json();
+      assert.equal(redirectJson.code, "UPSTREAM_REDIRECT_BLOCKED");
+
+      // Upstream error echoing serverSecret is deeply redacted
+      const leakResp = await fetch(`${bffUrl}/api/outlook/hs-codes/09012110`, {
+        headers: { Authorization: "Bearer session_outlook_valid_token" },
+      });
+      assert.equal(leakResp.status, 502);
+      const leakText = await leakResp.text();
+      assert.ok(!leakText.includes(serverSecret), "Server DOS_API_KEY must never leak to client");
+
+      // Direct fetchJsonStrict redirect block check
+      await assert.rejects(
+        () =>
+          fetchJsonStrict(`${upstreamUrl}/v1/law/procedures/2.002043`, {
+            allowLoopback: true,
+          }),
+        (err) => err?.code === "UPSTREAM_REDIRECT_BLOCKED"
+      );
+    } finally {
+      await closeServer(bffServer);
+      await closeServer(mockUpstream);
+    }
+  });
+});

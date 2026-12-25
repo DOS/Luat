@@ -1,0 +1,34 @@
+{
+  "name": "dos-law-outlook-addin",
+  "version": "0.47.0",
+  "private": true,
+  "description": "Zero-dependency Microsoft Outlook & M365 Email Legal Compliance Add-in starter (ReadItem taskpane + hardened Node.js 20+ ESM BFF proxy) for Vietnamese legal citation verification, #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP drift, VBHN warnings, DVCQG TTHC codes, HS/FTA tariffs, and Supplier MST + Law 48/2024/QH15 5M VND cashless e-invoice risk powered by https://api.dos.ai/v1/law.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "scripts": {
+    "start": "node src/bff-server.mjs",
+    "start:offline": "node src/bff-server.mjs --offline",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "microsoft-outlook",
+    "m365",
+    "office-addin",
+    "email-compliance",
+    "citation-verification",
+    "dvcqg",
+    "tthc",
+    "hs-code",
+    "fta-tariff",
+    "mst-risk",
+    "einvoice",
+    "dos-ai"
+  ]
+}

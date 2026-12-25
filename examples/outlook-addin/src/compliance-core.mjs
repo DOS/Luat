@@ -1,0 +1,2079 @@
+/**
+ * Pure ESM email legal compliance core for the Microsoft Outlook & M365 Add-in
+ * (`examples/outlook-addin/src/compliance-core.mjs`).
+ *
+ * Capabilities:
+ * - Safari <16.4-safe & ReDoS-safe entity extraction from Outlook email subject,
+ *   sender, and plain-text body (ZERO regex lookbehinds):
+ *   1. Vietnamese Canonical ELI/AKN URIs (`vn/...`) & statute numbers (`59/2020/QH14`,
+ *      `#545` superseded `01/2021/NĐ-CP` -> `168/2025/NĐ-CP`, `48/2024/QH15`, VBHN refs)
+ *   2. DVCQG TTHC codes (`1.001193`, `1.004602`, `2.002043`)
+ *   3. Vietnam HS codes (`8517.13.00`, `0901.21.10`, `3304.99.30`) & FTA regimes
+ *   4. Supplier MST / 12-digit CCCD HKD tax codes & VND invoice amounts
+ * - Fail-closed `HOLD` / `WARN` / `ALLOW` evaluators across citations, effectiveness,
+ *   VBHN primary-source separation, TTHC drift, HS/FTA tariffs, and Law `48/2024/QH15`
+ *   `5,000,000 VND` cashless e-invoice risk.
+ * - Deterministic offline fixtures (`--offline`) and live `https://api.dos.ai/v1/law`
+ *   REST v1 client (`DOS_API_KEY` server-side only).
+ *
+ * Zero external runtime dependencies — Node.js >= 20 built-ins only.
+ *
+ * @license Apache-2.0
+ */
+
+import crypto from "node:crypto";
+import {
+  BILINGUAL_DISCLAIMER,
+  buildLuatAppUriUrl,
+  DECREE_168_2025_EFFECTIVE_DATE,
+  DEFAULT_DOS_LAW_BASE_URL,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  fetchJsonStrict,
+  formatHsCode,
+  formatVietnamIsoDate,
+  HS_TARIFF_REGIMES,
+  isConsolidatedVbhn,
+  isValidCanonicalUri,
+  isValidIsoDate,
+  LAW_48_2024_CASHLESS_THRESHOLD_VND,
+  LAW_48_2024_EFFECTIVE_DATE,
+  MAX_EMAIL_BODY_CHARS,
+  MAX_EXTRACTED_ITEMS,
+  MAX_SENDER_CHARS,
+  MAX_SUBJECT_CHARS,
+  MODERN_EINVOICE_START_DATE,
+  normalizeHsCode,
+  PRE_2025_CASHLESS_THRESHOLD_VND,
+  redactSecrets,
+  sanitizeDvcqgUrl,
+  sanitizeOfficialDeepLinks,
+  sanitizeOfficialLegalUrl,
+  sanitizePlainText,
+  validateDosLawBaseUrl,
+  validateHsRegime,
+  validateInvoiceType,
+  validateIsoDate,
+  validateProcedureCodeOrSlug,
+  validateTaxCode,
+  VBHN_WARNING_TEXT,
+} from "./security.mjs";
+
+const DRIFT_SEVERITY_LABELS = Object.freeze({
+  expired: { vi: "Hết hiệu lực", en: "Expired" },
+  partially_repealed: { vi: "Bãi bỏ một phần", en: "Partially Repealed" },
+  amended: { vi: "Đã sửa đổi / bổ sung", en: "Amended" },
+  not_yet_effective: { vi: "Chưa có hiệu lực", en: "Not Yet Effective" },
+});
+
+const VERDICT_RANK = Object.freeze({
+  ALLOW: 1,
+  WARN: 2,
+  HOLD: 3,
+});
+
+const FTA_REGIME_TOKENS = Object.freeze(
+  HS_TARIFF_REGIMES.filter((r) => !["MFN", "NORMAL", "EXPORT", "VAT", "SCT"].includes(r))
+);
+
+function maxVerdict(current, candidate) {
+  const currRank = VERDICT_RANK[current] || 0;
+  const candRank = VERDICT_RANK[candidate] || 0;
+  return candRank > currRank ? candidate : current;
+}
+
+// ============================================================================
+// 1. ReDoS-Safe & Safari <16.4-Safe Email Entity Extraction (ZERO lookbehinds)
+// ============================================================================
+
+function isSentenceDelimiter(text, idx) {
+  const ch = text[idx];
+  if (ch === "\n" || ch === ";" || ch === "!" || ch === "?") {
+    return true;
+  }
+  if (ch === ".") {
+    const prevIsDigit = idx > 0 && /\d/.test(text[idx - 1]);
+    const nextIsDigit = idx + 1 < text.length && /\d/.test(text[idx + 1]);
+    return !(prevIsDigit && nextIsDigit);
+  }
+  return false;
+}
+
+function extractEnclosingClause(text, startIdx, endIdx, maxLen = 600) {
+  let left = startIdx;
+  while (left > 0 && startIdx - left < maxLen && !isSentenceDelimiter(text, left - 1)) {
+    left -= 1;
+  }
+  let right = endIdx;
+  while (right < text.length && right - endIdx < maxLen && !isSentenceDelimiter(text, right)) {
+    right += 1;
+  }
+  if (right < text.length && /[.;!?]/.test(text[right])) {
+    right += 1;
+  }
+  const clause = text.slice(left, right).trim().replace(/\s+/g, " ");
+  return clause.length <= maxLen ? clause : clause.slice(0, maxLen).trim();
+}
+
+function parseVndAmountNumber(rawDigits) {
+  const cleaned = String(rawDigits || "").replace(/[.,\s]/g, "");
+  if (!/^\d{4,15}$/.test(cleaned)) return null;
+  const num = Number(cleaned);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+/**
+ * Extracts Vietnamese legal, procedural, customs, and tax entities from an Outlook email.
+ * Uses strictly linear-time patterns with ZERO regex lookbehinds (Safari <16.4-safe).
+ */
+export function extractEmailEntities(email, options = {}) {
+  const input = email && typeof email === "object" ? email : {};
+  const maxBodyChars = Math.min(
+    Math.max(Number(options.maxBodyChars) || MAX_EMAIL_BODY_CHARS, 100),
+    MAX_EMAIL_BODY_CHARS
+  );
+  const maxItems = Math.min(
+    Math.max(Number(options.maxItems) || MAX_EXTRACTED_ITEMS, 1),
+    MAX_EXTRACTED_ITEMS
+  );
+
+  const rawSubject = typeof input.subject === "string" ? input.subject.normalize("NFC") : "";
+  const rawSender = typeof input.sender === "string" ? input.sender.normalize("NFC") : "";
+  const rawBody = typeof input.body === "string" ? input.body.normalize("NFC") : "";
+
+  const truncated =
+    rawSubject.length > MAX_SUBJECT_CHARS ||
+    rawSender.length > MAX_SENDER_CHARS ||
+    rawBody.length > maxBodyChars;
+
+  const subject = sanitizePlainText(rawSubject, MAX_SUBJECT_CHARS);
+  const sender = sanitizePlainText(rawSender, MAX_SENDER_CHARS);
+  const body = sanitizePlainText(rawBody, maxBodyChars);
+
+  const combined = [subject, sender, body].filter(Boolean).join("\n");
+  let entitiesTruncated = false;
+
+  // 1. Vietnamese MST / 12-digit CCCD HKD tax codes
+  const taxCodes = [];
+  const seenTaxCodes = new Set();
+  const pushTaxCode = (candidate) => {
+    let valid;
+    try {
+      valid = validateTaxCode(candidate);
+    } catch {
+      return;
+    }
+    if (seenTaxCodes.has(valid)) return;
+    if (taxCodes.length >= maxItems) {
+      entitiesTruncated = true;
+      return;
+    }
+    seenTaxCodes.add(valid);
+    taxCodes.push(valid);
+  };
+
+  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD)
+  const labeledMstRe =
+    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|CCCD|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+  let m;
+  while ((m = labeledMstRe.exec(combined)) !== null) {
+    pushTaxCode(m[1]);
+  }
+
+  // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), lookbehind-free
+  const branchMstRe = /(?:^|[^\d])(\d{10}-\d{3})(?![\d-])/g;
+  while ((m = branchMstRe.exec(combined)) !== null) {
+    pushTaxCode(m[1]);
+  }
+
+  // 2. Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{slug}`)
+  const canonicalUris = [];
+  const seenUris = new Set();
+  const uriRe = /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+  while ((m = uriRe.exec(combined)) !== null) {
+    const candidate = m[1].toLowerCase();
+    if (!seenUris.has(candidate) && isValidCanonicalUri(candidate)) {
+      if (canonicalUris.length >= maxItems) {
+        entitiesTruncated = true;
+        continue;
+      }
+      seenUris.add(candidate);
+      canonicalUris.push(candidate);
+    }
+  }
+
+  // 3. Vietnamese Statutory Citations & VBHN references (lookbehind-free)
+  const citations = [];
+  const seenCitations = new Set();
+  const docNumRe =
+    /(?:^|[^\d])(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,36}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])/gi;
+  const leadingArticleRe =
+    /(?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?/i;
+
+  while ((m = docNumRe.exec(combined)) !== null) {
+    const citedDocNumber = m[1];
+    const fullMatch = m[0];
+    const leadingOffset = fullMatch.length - citedDocNumber.length;
+    const docStart = m.index + leadingOffset;
+    const docEnd = docStart + citedDocNumber.length;
+    const beforeWindow = combined.slice(Math.max(0, docStart - 90), docStart);
+    const afterWindow = combined.slice(docEnd, Math.min(combined.length, docEnd + 50));
+
+    let citedArticle = "";
+    const lastSentenceBreak = Math.max(
+      beforeWindow.lastIndexOf("\n"),
+      beforeWindow.lastIndexOf(";"),
+      beforeWindow.lastIndexOf(".")
+    );
+    const localBefore =
+      lastSentenceBreak >= 0 ? beforeWindow.slice(lastSentenceBreak + 1) : beforeWindow;
+    const leadMatch = localBefore.match(leadingArticleRe);
+    if (leadMatch) {
+      citedArticle = leadMatch[0].trim();
+    } else {
+      const trailMatch = afterWindow.match(
+        /^[ \t]{0,4}(?:,|tại|\()?[ \t]{0,4}((?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?)(?=\s|[).,;:\n!?]|$)/i
+      );
+      if (trailMatch) {
+        citedArticle = trailMatch[1].trim();
+      }
+    }
+
+    const claimText = extractEnclosingClause(combined, docStart, docEnd, 600);
+    const key = `${citedDocNumber.toLowerCase()}|${citedArticle.toLowerCase()}`;
+    if (!seenCitations.has(key)) {
+      if (citations.length >= maxItems) {
+        entitiesTruncated = true;
+        continue;
+      }
+      seenCitations.add(key);
+      citations.push({
+        raw: citedArticle ? `${citedArticle} ${citedDocNumber}` : citedDocNumber,
+        claimText,
+        citedDocNumber,
+        citedArticle,
+        isVbhn: isConsolidatedVbhn(citedDocNumber),
+      });
+    }
+  }
+
+  // 4. DVCQG TTHC Procedure Codes (`1.001193`, `1.004602`, `2.002043`, `2.002043.H26`)
+  const procedureCodes = [];
+  const seenProcs = new Set();
+  const procRe = /\b([1-9]\.\d{6}(?:\.[A-Z0-9]{1,8})*)\b/g;
+  while ((m = procRe.exec(combined)) !== null) {
+    const code = m[1];
+    if (!seenProcs.has(code)) {
+      if (procedureCodes.length >= maxItems) {
+        entitiesTruncated = true;
+        continue;
+      }
+      seenProcs.add(code);
+      procedureCodes.push(code);
+    }
+  }
+
+  // 5. Vietnam HS Codes (`8517.13.00`, `0901.21.10`, `3304.99.30`, or labeled `HS: 85171300`)
+  const hsCodes = [];
+  const seenHs = new Set();
+  const pushHs = (raw) => {
+    let digits;
+    try {
+      digits = normalizeHsCode(raw);
+    } catch {
+      return;
+    }
+    if (seenHs.has(digits)) return;
+    if (hsCodes.length >= maxItems) {
+      entitiesTruncated = true;
+      return;
+    }
+    seenHs.add(digits);
+    hsCodes.push({ code: digits, formatted: formatHsCode(digits) });
+  };
+
+  // 5a. Grouped 6- or 8-digit HS codes (lookbehind-free)
+  const groupedHsRe = /(?:^|[^\d.])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\d.])/g;
+  while ((m = groupedHsRe.exec(combined)) !== null) {
+    pushHs(m[1]);
+  }
+
+  // 5b. Labeled 4/6/8-digit HS codes
+  const labeledHsRe =
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
+  while ((m = labeledHsRe.exec(combined)) !== null) {
+    pushHs(m[1]);
+  }
+
+  // 6. Mentioned FTA regimes (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, ...)
+  const ftaRegimes = [];
+  const upperCombined = combined.toUpperCase();
+  for (const regime of FTA_REGIME_TOKENS) {
+    const tokenRe = new RegExp(`\\b${regime}\\b`);
+    if (tokenRe.test(upperCombined)) {
+      ftaRegimes.push(regime);
+    }
+  }
+
+  // 7. VND Invoice Amounts (e.g., `6.500.000 VNĐ`, `5,000,000 VND`, `6,5 triệu VNĐ`)
+  const invoiceAmountsVnd = [];
+  const seenAmounts = new Set();
+  const pushAmount = (val) => {
+    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0 || seenAmounts.has(val)) {
+      return;
+    }
+    if (invoiceAmountsVnd.length >= maxItems) return;
+    seenAmounts.add(val);
+    invoiceAmountsVnd.push(val);
+  };
+
+  const fullVndRe = /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})[ \t]{0,4}(?:VNĐ|VND|đồng|₫)(?![A-Za-z0-9À-ỹ])/gi;
+  while ((m = fullVndRe.exec(combined)) !== null) {
+    const parsed = parseVndAmountNumber(m[1]);
+    if (parsed !== null) pushAmount(parsed);
+  }
+
+  const millionVndRe = /(?:^|[^\d])(\d{1,5}(?:[.,]\d{1,2})?)[ \t]{1,4}(?:triệu|tr)[ \t]{0,4}(?:VNĐ|VND|đồng|₫)?(?![A-Za-z0-9À-ỹ])/gi;
+  while ((m = millionVndRe.exec(combined)) !== null) {
+    const normalizedFloat = Number(m[1].replace(",", "."));
+    if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
+      pushAmount(Math.round(normalizedFloat * 1_000_000));
+    }
+  }
+
+  return {
+    taxCodes,
+    canonicalUris,
+    citations,
+    procedureCodes,
+    hsCodes,
+    ftaRegimes,
+    invoiceAmountsVnd,
+    maxInvoiceAmountVnd: invoiceAmountsVnd.length > 0 ? Math.max(...invoiceAmountsVnd) : null,
+    truncated,
+    entitiesTruncated,
+    stats: {
+      inputChars: rawSubject.length + rawSender.length + rawBody.length,
+      scannedChars: combined.length,
+    },
+  };
+}
+
+// ============================================================================
+// 2. Fail-Closed Compliance Classifiers (HOLD / WARN / ALLOW)
+// ============================================================================
+
+export function partitionOperativeAndVbhn(evidenceItems) {
+  const operative = [];
+  const consolidatedVbhn = [];
+  const list = Array.isArray(evidenceItems) ? evidenceItems : [];
+  for (const rawItem of list) {
+    const item = rawItem && typeof rawItem === "object" ? rawItem : {};
+    const docNum = String(item.doc_number || item.node_uri || item.canonical_uri || item.uri || "");
+    const docType = String(item.doc_type || "").toLowerCase();
+    if (docType === "vbhn" || isConsolidatedVbhn(docNum)) {
+      consolidatedVbhn.push(item);
+    } else {
+      operative.push(item);
+    }
+  }
+  return { operative, consolidatedVbhn };
+}
+
+export function classifyCitationVerification(payload, options = {}) {
+  const locale = options.lang === "en" ? "en" : "vi";
+  const citedDocNumber = String(options.citedDocNumber || "");
+
+  if (!payload || typeof payload !== "object") {
+    return {
+      decision: "HOLD",
+      label: "INVALID",
+      verdict: "invalid",
+      citation_exists: false,
+      effective_on_date: null,
+      is_vbhn: Boolean(options.isVbhn),
+      vbhn_warning: options.isVbhn ? VBHN_WARNING_TEXT[locale] : "",
+      operative_evidence: [],
+      vbhn_evidence: [],
+      luat_url: null,
+      warnings: ["Invalid citation verification payload — fail-closed HOLD."],
+    };
+  }
+
+  const verdict = typeof payload.verdict === "string" ? payload.verdict.trim().toLowerCase() : "";
+  const evidencePack =
+    payload.evidence_pack && typeof payload.evidence_pack === "object" ? payload.evidence_pack : {};
+  const confidence =
+    typeof evidencePack.confidence === "string" ? evidencePack.confidence.trim().toLowerCase() : "";
+  const partitioned = partitionOperativeAndVbhn(evidencePack.evidence);
+  const isVbhn =
+    options.isVbhn === true ||
+    isConsolidatedVbhn(citedDocNumber) ||
+    (partitioned.consolidatedVbhn.length > 0 && partitioned.operative.length === 0);
+
+  const packWarnings = Array.isArray(evidencePack.warnings) ? evidencePack.warnings : [];
+  const topWarnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+  const warnings = [...packWarnings, ...topWarnings].map((w) => String(w)).filter(Boolean);
+
+  const primaryEvidence = partitioned.operative[0] || partitioned.consolidatedVbhn[0] || null;
+  let luatUrl = sanitizeOfficialLegalUrl(primaryEvidence?.official_url);
+  if (!luatUrl && typeof primaryEvidence?.node_uri === "string") {
+    try {
+      luatUrl = buildLuatAppUriUrl(primaryEvidence.node_uri);
+    } catch {
+      luatUrl = null;
+    }
+  }
+
+  let decision = "HOLD";
+  let label = (verdict || "UNVERIFIED").toUpperCase();
+
+  if (payload.citation_exists !== true) {
+    decision = "HOLD";
+    label = "NOT FOUND";
+  } else if (payload.effective_on_date === false || verdict === "expired" || verdict === "contradicted") {
+    decision = "HOLD";
+    label = verdict === "expired" ? "EXPIRED" : verdict === "contradicted" ? "CONTRADICTED" : "NOT EFFECTIVE";
+  } else if (confidence === "insufficient_evidence") {
+    decision = "HOLD";
+    label = "INSUFFICIENT EVIDENCE";
+  } else if (verdict === "supported" && payload.effective_on_date === true) {
+    if (isVbhn) {
+      decision = "WARN";
+      label = "VBHN REFERENCE ONLY";
+    } else {
+      decision = "ALLOW";
+      label = "VERIFIED";
+    }
+  } else if (verdict === "supported" && payload.effective_on_date === null) {
+    decision = "WARN";
+    label = "UNVERIFIED DATE";
+  } else if (verdict === "partially_supported") {
+    decision = "WARN";
+    label = "PARTIALLY SUPPORTED";
+  }
+
+  return {
+    decision,
+    label,
+    verdict: verdict || "not_found",
+    citation_exists: payload.citation_exists === true,
+    effective_on_date: payload.effective_on_date !== undefined ? payload.effective_on_date : null,
+    is_vbhn: isVbhn,
+    vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
+    replaced_by: typeof primaryEvidence?.replaced_by === "string" ? primaryEvidence.replaced_by : null,
+    node_uri: typeof primaryEvidence?.node_uri === "string" ? primaryEvidence.node_uri : null,
+    luat_url: luatUrl,
+    operative_evidence: partitioned.operative,
+    vbhn_evidence: partitioned.consolidatedVbhn,
+    warnings,
+  };
+}
+
+export function classifyEffectivenessStatus(payload, options = {}) {
+  const locale = options.lang === "en" ? "en" : "vi";
+  const canonicalUri = String(options.canonicalUri || "");
+  let luatUrl = null;
+  if (canonicalUri) {
+    try {
+      luatUrl = buildLuatAppUriUrl(canonicalUri);
+    } catch {
+      luatUrl = null;
+    }
+  }
+
+  if (!payload || typeof payload !== "object") {
+    return {
+      decision: "HOLD",
+      effectiveness_status: "unknown",
+      is_vbhn: isConsolidatedVbhn(canonicalUri),
+      vbhn_warning: isConsolidatedVbhn(canonicalUri) ? VBHN_WARNING_TEXT[locale] : "",
+      replaced_by: "",
+      luat_url: luatUrl,
+      warnings: ["Invalid effectiveness response — fail-closed HOLD."],
+    };
+  }
+
+  const effStatus = String(payload.effectiveness_status || "unknown").toLowerCase();
+  const resolvedUri = String(payload.uri || canonicalUri || "");
+  const isVbhn =
+    isConsolidatedVbhn(resolvedUri) ||
+    isConsolidatedVbhn(canonicalUri) ||
+    isConsolidatedVbhn(payload.doc_number || "");
+
+  const edges = Array.isArray(payload.modifying_edges)
+    ? payload.modifying_edges
+    : Array.isArray(payload.modifying_documents)
+      ? payload.modifying_documents
+      : [];
+  const replacedBy = edges
+    .map((e) => {
+      const ref = String(e?.source_node_uri || e?.doc_number || e?.target_uri || e?.source_uri || "");
+      const rel = e?.relation_type ? `${e.relation_type}: ` : "";
+      const effFrom = e?.effective_from ? ` (${e.effective_from})` : "";
+      return ref ? `${rel}${ref}${effFrom}` : "";
+    })
+    .filter(Boolean)
+    .join(", ");
+
+  const warnings = Array.isArray(payload.warnings)
+    ? payload.warnings.map((w) => String(w)).filter(Boolean)
+    : [];
+
+  let decision = "HOLD";
+  if (effStatus === "expired" || effStatus === "repealed") {
+    decision = "HOLD";
+  } else if (effStatus === "amended" || effStatus === "not_yet_effective") {
+    decision = "WARN";
+  } else if (effStatus === "effective") {
+    decision = isVbhn ? "WARN" : "ALLOW";
+  } else {
+    decision = "HOLD";
+  }
+
+  return {
+    decision,
+    uri: resolvedUri,
+    effectiveness_status: effStatus || "unknown",
+    is_vbhn: isVbhn,
+    vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
+    replaced_by: replacedBy,
+    modifying_edges: edges,
+    luat_url: luatUrl,
+    warnings,
+  };
+}
+
+export function classifyProcedureDrift(payload) {
+  if (!payload || typeof payload !== "object" || typeof payload.procedure_code !== "string" || !payload.procedure_code.trim()) {
+    return {
+      ok: false,
+      decision: "HOLD",
+      procedure_code: "",
+      name: "",
+      has_drift_alert: true,
+      unlinked_basis_count: 0,
+      drift_alerts: [],
+      source_url: null,
+      message: "Invalid /procedures/{code} payload — missing procedure_code.",
+    };
+  }
+
+  const legalBases = Array.isArray(payload.legal_bases) ? payload.legal_bases : [];
+  const driftAlerts = legalBases
+    .filter((lb) => lb && (lb.drift_alert === true || (lb.drift_severity && lb.drift_severity !== "none")))
+    .map((lb) => {
+      const sev = String(lb.drift_severity || "amended").toLowerCase();
+      let luatUrl = null;
+      if (typeof lb.doc_uri === "string" && lb.doc_uri) {
+        try {
+          luatUrl = buildLuatAppUriUrl(lb.doc_uri);
+        } catch {
+          luatUrl = null;
+        }
+      }
+      return {
+        doc_number: String(lb.doc_number || lb.raw_code || ""),
+        doc_uri: typeof lb.doc_uri === "string" ? lb.doc_uri : null,
+        luat_url: luatUrl,
+        drift_severity: sev,
+        drift_severity_vi: DRIFT_SEVERITY_LABELS[sev]?.vi || "Cần rà soát",
+        drift_message: String(lb.drift_message || ""),
+        superseded_by: lb.superseded_by ?? null,
+      };
+    });
+
+  const hasDrift = Boolean(payload.has_drift_alert) || driftAlerts.length > 0;
+  const totalBases = Number(payload.legal_basis_count) || legalBases.length;
+  const linkedBases =
+    Number(payload.linked_legal_basis_count) || legalBases.filter((lb) => lb?.doc_uri).length;
+  const unlinkedBasisCount = Math.max(0, totalBases - linkedBases);
+
+  const hasSevereDrift = driftAlerts.some(
+    (b) => b.drift_severity === "expired" || b.drift_severity === "partially_repealed"
+  );
+
+  let decision = "ALLOW";
+  if (hasSevereDrift || (hasDrift && driftAlerts.length === 0)) {
+    decision = "HOLD";
+  } else if (hasDrift || unlinkedBasisCount > 0) {
+    decision = "WARN";
+  }
+
+  const safeSourceUrl = sanitizeDvcqgUrl(payload.source_url);
+  return {
+    ok: true,
+    decision,
+    procedure_code: payload.procedure_code,
+    slug: String(payload.slug || ""),
+    name: String(payload.name || ""),
+    promulgating_agency_name: String(
+      payload.promulgating_agency_name || payload.promulgating_agency_code || ""
+    ),
+    executing_agencies: String(payload.executing_agencies || ""),
+    is_full_process: Boolean(payload.is_full_process),
+    as_of_date: payload.as_of_date || null,
+    has_drift_alert: hasDrift,
+    unlinked_basis_count: unlinkedBasisCount,
+    drift_alerts: driftAlerts,
+    source_url: safeSourceUrl,
+    source_url_verified: safeSourceUrl !== null,
+  };
+}
+
+export function normalizeHsTariffDetail(payload, requestedRegime = null) {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    typeof payload.code !== "string" ||
+    !payload.code.trim() ||
+    !Array.isArray(payload.rates)
+  ) {
+    return {
+      ok: false,
+      decision: "WARN",
+      code: "",
+      code_formatted: "",
+      description_vi: "",
+      description_en: "",
+      mfn_rate_pct: null,
+      vat_rate_pct: null,
+      best_fta: null,
+      co_reminder: null,
+      rates: [],
+      source_url: null,
+      luat_url: null,
+      message: "Invalid /hs-codes/{code} payload — missing code or rates.",
+    };
+  }
+
+  const rates = payload.rates.map((r) => ({
+    ...r,
+    source_url: sanitizeOfficialLegalUrl(r?.source_url),
+  }));
+  const mfnEntry = rates.find((r) => r?.regime === "MFN") || null;
+  const vatEntry = rates.find((r) => r?.regime === "VAT") || null;
+  const ftaRates = rates
+    .filter(
+      (r) =>
+        r &&
+        typeof r.rate_pct === "number" &&
+        !["MFN", "NORMAL", "EXPORT", "VAT", "SCT"].includes(r.regime)
+    )
+    .sort((a, b) => a.rate_pct - b.rate_pct);
+
+  const selectedFta =
+    (requestedRegime ? ftaRates.find((r) => r.regime === requestedRegime) : null) ||
+    ftaRates[0] ||
+    null;
+
+  let luatUrl = null;
+  if (typeof payload.source_doc_uri === "string" && payload.source_doc_uri) {
+    try {
+      luatUrl = buildLuatAppUriUrl(payload.source_doc_uri);
+    } catch {
+      luatUrl = null;
+    }
+  }
+
+  return {
+    ok: true,
+    decision: "ALLOW",
+    code: payload.code,
+    code_formatted: payload.code_formatted || formatHsCode(payload.code),
+    description_vi: String(payload.description_vi || ""),
+    description_en: String(payload.description_en || ""),
+    mfn_rate_pct: payload.mfn_rate_pct ?? mfnEntry?.rate_pct ?? null,
+    vat_rate_pct: vatEntry?.rate_pct ?? null,
+    best_fta: selectedFta,
+    co_reminder: selectedFta
+      ? {
+          regime: selectedFta.regime,
+          co_form: selectedFta.co_form ?? null,
+          en: `Preferential ${selectedFta.regime} rate (${selectedFta.rate_pct}%) requires a valid Certificate of Origin (${selectedFta.co_form || "applicable C/O"}) — otherwise MFN (${mfnEntry?.rate_pct ?? "N/A"}%) applies.`,
+          vi: `Thuế ưu đãi ${selectedFta.regime} (${selectedFta.rate_pct}%) KHÔNG tự động áp dụng — cần C/O hợp lệ (${selectedFta.co_form || "C/O theo hiệp định"}), nếu không áp dụng thuế MFN (${mfnEntry?.rate_pct ?? "N/A"}%).`,
+        }
+      : null,
+    rates,
+    source_doc_uri: typeof payload.source_doc_uri === "string" ? payload.source_doc_uri : null,
+    source_url: sanitizeOfficialLegalUrl(payload.source_url),
+    luat_url: luatUrl,
+  };
+}
+
+export function classifyVendorRisk(payload) {
+  if (!payload || typeof payload !== "object") {
+    return {
+      decision: "HOLD",
+      overall_status: "invalid_response",
+      tax_code: "",
+      official_name: "",
+      tax_status_verbatim: "",
+      degraded: true,
+      confirmed_signals: [],
+      official_deep_links: {},
+      reason_en: "Invalid supplier risk payload — fail closed (HOLD).",
+      reason_vi: "Dữ liệu rủi ro nhà cung cấp không hợp lệ — tạm giữ (HOLD).",
+    };
+  }
+
+  const taxCode = typeof payload.tax_code === "string" ? payload.tax_code : "";
+  const overallStatus = typeof payload.overall_status === "string" ? payload.overall_status.trim() : "";
+  const profile =
+    payload.entity_profile && typeof payload.entity_profile === "object" ? payload.entity_profile : {};
+  const confirmedSignals = (Array.isArray(payload.confirmed_signals) ? payload.confirmed_signals : []).map(
+    (sig) => ({
+      notice_type: String(sig?.notice_type || "signal"),
+      notice_number: String(sig?.notice_number || ""),
+      notice_date: String(sig?.notice_date || sig?.effective_from || ""),
+      issuing_authority: String(sig?.issuing_authority || ""),
+      status_summary_verbatim: String(sig?.status_summary_verbatim || ""),
+      is_active: sig?.is_active !== false,
+      source_url: sanitizeOfficialLegalUrl(sig?.source_url),
+    })
+  );
+  const activeSignals = confirmedSignals.filter((s) => s.is_active !== false);
+  const upcomingNotices = Array.isArray(payload.upcoming_notices) ? payload.upcoming_notices : [];
+  const safeDeepLinks = sanitizeOfficialDeepLinks(payload.official_deep_links);
+
+  let decision = "HOLD";
+  let reasonEn = "Unknown supplier risk status — fail closed (HOLD).";
+  let reasonVi = "Trạng thái rủi ro không xác định — tạm giữ thanh toán (HOLD).";
+
+  if (
+    overallStatus === "adverse_bulletin_recorded" ||
+    overallStatus === "tax_status_abnormal" ||
+    overallStatus === "not_found" ||
+    activeSignals.length > 0
+  ) {
+    decision = "HOLD";
+    reasonEn =
+      overallStatus === "not_found"
+        ? "Supplier MST not found in taxpayer registry — hold payment and verify on GDT portals."
+        : "Adverse tax bulletin or abnormal taxpayer status recorded — hold payment & escalate.";
+    reasonVi =
+      overallStatus === "not_found"
+        ? "Không tìm thấy MST nhà cung cấp — tạm giữ thanh toán (HOLD) và đối chiếu trên cổng Tổng cục Thuế."
+        : "Có cảnh báo thuế hoặc trạng thái NNT bất thường — tạm giữ thanh toán (HOLD) và rà soát.";
+  } else if (overallStatus === "status_unverified" || profile.degraded === true || upcomingNotices.length > 0) {
+    decision = "WARN";
+    reasonEn = "Supplier profile is degraded/unverified or has upcoming notices — verify directly on GDT portals.";
+    reasonVi = "Hồ sơ MST chưa xác minh đầy đủ hoặc có thông báo sắp hiệu lực — kiểm tra trực tiếp trên cổng Thuế.";
+  } else if (overallStatus === "no_adverse_record") {
+    decision = "ALLOW";
+    reasonEn = "No adverse public bulletin indexed — still verify directly on official GDT portals.";
+    reasonVi = "Chưa ghi nhận cảnh báo công khai — vẫn cần đối chiếu trực tiếp trên cổng Tổng cục Thuế.";
+  }
+
+  return {
+    decision,
+    overall_status: overallStatus || "unknown",
+    tax_code: taxCode,
+    official_name: String(profile.official_name || profile.taxpayer_name || ""),
+    tax_status_code: String(profile.tax_status_code || ""),
+    tax_status_verbatim: String(profile.tax_status_verbatim || ""),
+    degraded: profile.degraded === true,
+    confirmed_signals: confirmedSignals,
+    upcoming_notices: upcomingNotices,
+    official_deep_links: safeDeepLinks,
+    reason_en: reasonEn,
+    reason_vi: reasonVi,
+  };
+}
+
+/**
+ * Evaluates point-in-time e-invoice risk + Law 48/2024/QH15 5,000,000 VND cashless payment gate.
+ * Always emits canonical `decision`: `"HOLD" | "WARN" | "ALLOW"`.
+ */
+export function evaluateInvoiceCashlessGate(
+  data,
+  { invoiceDate, invoiceAmountVnd, sameDayTotalVnd, businessSummaryDegraded = false }
+) {
+  const warnings = Array.isArray(data?.warnings) ? [...data.warnings] : [];
+  const verdict = data?.temporal_verdict || "seller_status_unverified";
+  const regime = data?.applicable_regime ?? null;
+
+  const outOfModernWindow =
+    invoiceDate < MODERN_EINVOICE_START_DATE ||
+    warnings.some((w) => String(w).includes("OUT_OF_MODERN_EINVOICE_WINDOW"));
+
+  const executionGateBlocked =
+    warnings.some((w) => String(w).includes("EXECUTION_GATE_BLOCKED")) ||
+    verdict === "verification_required_unapproved_rule" ||
+    (regime !== null && regime.gate4_approved !== true);
+
+  const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
+  const statutoryThresholdVnd = isLaw48Effective
+    ? LAW_48_2024_CASHLESS_THRESHOLD_VND
+    : PRE_2025_CASHLESS_THRESHOLD_VND;
+
+  const effectiveAmountVnd = Math.max(
+    typeof invoiceAmountVnd === "number" ? invoiceAmountVnd : -1,
+    typeof sameDayTotalVnd === "number" ? sameDayTotalVnd : -1
+  );
+
+  let effectiveThresholdVnd;
+  if (outOfModernWindow) {
+    effectiveThresholdVnd = null;
+  } else if (executionGateBlocked) {
+    effectiveThresholdVnd =
+      typeof regime?.cashless_threshold_vnd === "number" && Number.isFinite(regime.cashless_threshold_vnd)
+        ? regime.cashless_threshold_vnd
+        : null;
+  } else if (isLaw48Effective) {
+    // Unconditionally enforce Law 48/2024/QH15 5,000,000 VND statutory threshold
+    effectiveThresholdVnd = LAW_48_2024_CASHLESS_THRESHOLD_VND;
+  } else {
+    const upstreamThreshold =
+      typeof regime?.cashless_threshold_vnd === "number" &&
+      Number.isFinite(regime.cashless_threshold_vnd) &&
+      regime.cashless_threshold_vnd > 0
+        ? regime.cashless_threshold_vnd
+        : statutoryThresholdVnd;
+    effectiveThresholdVnd = Math.min(upstreamThreshold, statutoryThresholdVnd);
+  }
+
+  let cashlessProofRequired = regime?.cashless_proof_required ?? null;
+  if (!outOfModernWindow && !executionGateBlocked) {
+    if (effectiveAmountVnd >= effectiveThresholdVnd) {
+      cashlessProofRequired = "mandatory";
+    } else if (!cashlessProofRequired) {
+      if (effectiveAmountVnd >= 0) {
+        cashlessProofRequired =
+          typeof sameDayTotalVnd === "number" ? "recommended" : "conditional_on_same_day_total";
+      } else {
+        cashlessProofRequired = "unknown_amount";
+      }
+    }
+  }
+
+  let decision = "HOLD";
+  let gateAction = "HOLD";
+  let degraded = Boolean(businessSummaryDegraded);
+  let automatedTaxAdviceBlocked = false;
+  let reasonEn = "Escalate to licensed tax adviser before VAT/CIT deduction.";
+  let reasonVi = "Chuyển kế toán trưởng hoặc chuyên gia thuế kiểm tra trước khi khấu trừ thuế.";
+
+  if (outOfModernWindow) {
+    decision = "HOLD";
+    gateAction = "HOLD";
+    degraded = true;
+    automatedTaxAdviceBlocked = true;
+    reasonEn =
+      "OUT_OF_MODERN_EINVOICE_WINDOW: invoice_date is before 2022-07-01 (Decree 123/2020/NĐ-CP cutover). Perform manual verification.";
+    reasonVi =
+      "OUT_OF_MODERN_EINVOICE_WINDOW: Ngày hóa đơn trước 01/07/2022 (mốc bắt buộc hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP). Cần kiểm tra thủ công.";
+  } else if (executionGateBlocked) {
+    decision = "HOLD";
+    gateAction = "HOLD";
+    degraded = true;
+    automatedTaxAdviceBlocked = true;
+    reasonEn =
+      "EXECUTION_GATE_BLOCKED: Tax rule is not Gate 4 human-approved — automated VAT/CIT evaluation halted fail-closed.";
+    reasonVi =
+      "EXECUTION_GATE_BLOCKED: Quy tắc thuế chưa được duyệt Gate 4 — dừng đánh giá tự động và chuyển chuyên gia thuế.";
+  } else if (
+    businessSummaryDegraded ||
+    verdict === "seller_not_found" ||
+    verdict === "issued_during_adverse_notice_window" ||
+    verdict === "seller_status_abnormal_date_unknown" ||
+    verdict === "seller_status_unverified" ||
+    verdict === "issued_before_notice"
+  ) {
+    decision = "HOLD";
+    gateAction = verdict === "seller_not_found" ? "REFUSE" : "HOLD";
+    degraded = degraded || verdict === "seller_status_unverified";
+    reasonEn =
+      verdict === "seller_not_found"
+        ? "Supplier MST not found — hold/refuse invoice until verified on GDT portals."
+        : `High supplier/invoice risk (${verdict}) — hold payment and compile explanatory dossier.`;
+    reasonVi =
+      verdict === "seller_not_found"
+        ? "Không tìm thấy MST người bán — tạm giữ/từ chối hóa đơn cho đến khi xác minh trên cổng Tổng cục Thuế."
+        : `Rủi ro hóa đơn/nhà cung cấp cao (${verdict}) — tạm giữ thanh toán (HOLD) và chuẩn bị hồ sơ giải trình.`;
+  } else if (verdict === "no_notice_recorded_verify_directly") {
+    if (cashlessProofRequired === "mandatory") {
+      decision = "WARN";
+      gateAction = "VERIFY_CASHLESS_AND_GDT";
+      const lawNameEn = isLaw48Effective ? "Law 48/2024/QH15" : "prior VAT Law (< 2025-07-01)";
+      const lawNameVi = isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025";
+      reasonEn = `No adverse notice indexed, but ${lawNameEn} non-cash payment proof is MANDATORY (>= ${effectiveThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
+      reasonVi = `Chưa ghi nhận cảnh báo rủi ro, nhưng BẮT BUỘC chứng từ thanh toán không dùng tiền mặt theo ${lawNameVi} (>= ${effectiveThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trên cổng Tổng cục Thuế.`;
+    } else {
+      decision = "ALLOW";
+      gateAction = "PROCEED_VERIFY_DIRECTLY";
+      reasonEn =
+        "No adverse notice indexed — verify invoice XML on https://tracuuhoadon.gdt.gov.vn/ and monitor same-day aggregate totals.";
+      reasonVi =
+        "Chưa ghi nhận cảnh báo rủi ro — vẫn cần đối chiếu mã hóa đơn trên https://tracuuhoadon.gdt.gov.vn/ và cộng dồn tổng hóa đơn cùng ngày.";
+    }
+  }
+
+  return {
+    decision,
+    gate_action: gateAction,
+    degraded,
+    automated_tax_advice_blocked: automatedTaxAdviceBlocked,
+    temporal_verdict: verdict,
+    reason_en: reasonEn,
+    reason_vi: reasonVi,
+    cashless_gate: {
+      law_reference: isLaw48Effective ? "Law 48/2024/QH15" : "Prior VAT Law (< 2025-07-01)",
+      effective_date: isLaw48Effective ? LAW_48_2024_EFFECTIVE_DATE : MODERN_EINVOICE_START_DATE,
+      threshold_vnd: effectiveThresholdVnd,
+      cashless_proof_required: cashlessProofRequired,
+      invoice_amount_vnd: invoiceAmountVnd ?? null,
+      same_day_total_vnd: sameDayTotalVnd ?? null,
+    },
+    official_deep_links: sanitizeOfficialDeepLinks(
+      data?.official_deep_links || data?.business_risk_summary?.official_deep_links
+    ),
+    statutory_citations: Array.isArray(data?.statutory_citations) ? data.statutory_citations : [],
+    explanatory_dossier_checklist: Array.isArray(data?.explanatory_dossier_checklist)
+      ? data.explanatory_dossier_checklist
+      : [],
+    warnings,
+  };
+}
+
+// ============================================================================
+// 3. Deterministic Offline Fixtures (#545 & Law 48/2024/QH15 Parity)
+// ============================================================================
+
+const BASE_DEEP_LINKS = Object.freeze({
+  gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+  gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+  gdt_public_disclosure: "https://www.gdt.gov.vn/",
+  court_judgments_search: "https://anle.toaan.gov.vn/",
+});
+
+export function getOfflineFixtureResponse(method, path, body = null, queryParams = null, defaultAsOfDate = "") {
+  const effectiveDate = isValidIsoDate(defaultAsOfDate)
+    ? defaultAsOfDate
+    : formatVietnamIsoDate();
+  const upperMethod = String(method || "GET").toUpperCase();
+
+  // POST /risk/lookup
+  if (upperMethod === "POST" && path === "/risk/lookup") {
+    const taxCode = String(body?.tax_code || "").trim();
+    if (taxCode === "0101234567" || taxCode === "001090012345") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          tax_code: taxCode,
+          evaluated_at: `${effectiveDate}T09:00:00+07:00`,
+          entity_profile: {
+            entity_kind: taxCode.length === 12 ? "household_business" : "enterprise",
+            official_name:
+              taxCode.length === 12
+                ? "HỘ KINH DOANH MINH ANH (OFFLINE FIXTURE)"
+                : "CÔNG TY TNHH CÔNG NGHỆ MINH ANH (OFFLINE FIXTURE)",
+            tax_status_code: "00",
+            tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+            degraded: false,
+          },
+          overall_status: "no_adverse_record",
+          confirmed_signals: [],
+          upcoming_notices: [],
+          official_deep_links: { ...BASE_DEEP_LINKS },
+          coverage_disclaimers: [BILINGUAL_DISCLAIMER.vi],
+        },
+      };
+    }
+
+    if (taxCode === "0309998888" || taxCode === "0309998888-001" || taxCode === "0312345678") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          tax_code: taxCode,
+          evaluated_at: `${effectiveDate}T09:00:00+07:00`,
+          entity_profile: {
+            entity_kind: taxCode.includes("-") ? "branch" : "enterprise",
+            official_name: "CÔNG TY TNHH THƯƠNG MẠI RỦI RO MẪU (OFFLINE FIXTURE)",
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+            degraded: false,
+          },
+          overall_status: "adverse_bulletin_recorded",
+          confirmed_signals: [
+            {
+              notice_type: "tax_abandoned_address",
+              notice_number: "TB-2025/CCT-Q1",
+              issuing_authority: "Chi cục Thuế khu vực II",
+              notice_date: "2025-07-15",
+              effective_from: "2025-07-15",
+              status_summary_verbatim:
+                "Thông báo người nộp thuế không hoạt động tại địa chỉ đã đăng ký.",
+              source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              is_active: true,
+            },
+          ],
+          upcoming_notices: [],
+          official_deep_links: { ...BASE_DEEP_LINKS },
+          coverage_disclaimers: [BILINGUAL_DISCLAIMER.vi],
+        },
+      };
+    }
+
+    if (taxCode === "0100000000") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          tax_code: taxCode,
+          evaluated_at: `${effectiveDate}T09:00:00+07:00`,
+          entity_profile: {
+            entity_kind: "enterprise",
+            official_name: null,
+            tax_status_code: "unknown",
+            tax_status_verbatim: "Không thể xác minh trạng thái từ cổng thuế",
+            degraded: true,
+          },
+          overall_status: "status_unverified",
+          confirmed_signals: [],
+          upcoming_notices: [],
+          official_deep_links: { ...BASE_DEEP_LINKS },
+          coverage_disclaimers: [BILINGUAL_DISCLAIMER.vi],
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        tax_code: taxCode,
+        evaluated_at: `${effectiveDate}T09:00:00+07:00`,
+        entity_profile: {
+          entity_kind: "unknown",
+          official_name: null,
+          tax_status_code: "not_found",
+          tax_status_verbatim: "Không tìm thấy mã số thuế trong tập dữ liệu offline",
+          degraded: false,
+        },
+        overall_status: "not_found",
+        confirmed_signals: [],
+        upcoming_notices: [],
+        official_deep_links: { ...BASE_DEEP_LINKS },
+        coverage_disclaimers: [BILINGUAL_DISCLAIMER.vi],
+      },
+    };
+  }
+
+  // POST /risk/invoice-check
+  if (upperMethod === "POST" && path === "/risk/invoice-check") {
+    const taxCode = String(body?.tax_code || "").trim();
+    const invoiceDate = isValidIsoDate(body?.invoice_date) ? body.invoice_date : effectiveDate;
+    const invoiceAmountVnd = typeof body?.invoice_amount_vnd === "number" ? body.invoice_amount_vnd : undefined;
+    const sameDayTotalVnd = typeof body?.same_day_total_vnd === "number" ? body.same_day_total_vnd : undefined;
+    const invoiceType = body?.invoice_type || "vat_einvoice";
+
+    const riskResp = getOfflineFixtureResponse("POST", "/risk/lookup", { tax_code: taxCode }, null, effectiveDate);
+    const businessRisk = riskResp.data;
+    const warnings = [];
+
+    if (invoiceDate < MODERN_EINVOICE_START_DATE) {
+      warnings.push(
+        "OUT_OF_MODERN_EINVOICE_WINDOW: Mandatory e-invoicing under Decree 123/2020/NĐ-CP took full effect on 2022-07-01."
+      );
+    }
+
+    const isLaw48 = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
+    const thresholdVnd = isLaw48 ? LAW_48_2024_CASHLESS_THRESHOLD_VND : PRE_2025_CASHLESS_THRESHOLD_VND;
+    const effectiveAmount = Math.max(
+      typeof invoiceAmountVnd === "number" ? invoiceAmountVnd : -1,
+      typeof sameDayTotalVnd === "number" ? sameDayTotalVnd : -1
+    );
+
+    let cashlessProofRequired = "unknown_amount";
+    if (effectiveAmount >= thresholdVnd) {
+      cashlessProofRequired = "mandatory";
+    } else if (effectiveAmount >= 0) {
+      cashlessProofRequired =
+        typeof sameDayTotalVnd === "number" ? "recommended" : "conditional_on_same_day_total";
+    }
+
+    let temporalVerdict = "no_notice_recorded_verify_directly";
+    if (businessRisk.overall_status === "not_found") {
+      temporalVerdict = "seller_not_found";
+    } else if (businessRisk.overall_status === "adverse_bulletin_recorded") {
+      temporalVerdict = invoiceDate >= "2025-07-15" ? "issued_during_adverse_notice_window" : "issued_before_notice";
+    } else if (businessRisk.overall_status === "status_unverified") {
+      temporalVerdict = "seller_status_unverified";
+    }
+
+    if (cashlessProofRequired === "mandatory" && isLaw48) {
+      warnings.push(
+        `Law 48/2024/QH15 non-cash payment proof is MANDATORY (amount/same-day total >= ${LAW_48_2024_CASHLESS_THRESHOLD_VND.toLocaleString("en-US")} VND effective 2025-07-01).`
+      );
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        tax_code: taxCode,
+        invoice_date: invoiceDate,
+        invoice_type: invoiceType,
+        temporal_verdict: temporalVerdict,
+        applicable_regime:
+          invoiceDate < MODERN_EINVOICE_START_DATE
+            ? null
+            : {
+                regime_label: isLaw48
+                  ? "Law 48/2024/QH15 (VAT Law 2024 — 5,000,000 VND cashless threshold effective 2025-07-01)"
+                  : "Pre-2025-07-01 VAT Law regime (20,000,000 VND cashless threshold)",
+                gate4_approved: true,
+                cashless_threshold_vnd: thresholdVnd,
+                cashless_proof_required: cashlessProofRequired,
+              },
+        statutory_citations: [
+          {
+            node_uri: "vn/luat/2024/48-2024-qh15",
+            doc_number: "48/2024/QH15",
+            luat_url: "https://luat.app/law/vn/luat/2024/48-2024-qh15",
+            heading: "Luật Thuế GTGT 2024 (ngưỡng không dùng tiền mặt 5.000.000 VNĐ từ 01/07/2025)",
+          },
+          {
+            node_uri: "vn/nd/2020/123-2020-nd-cp",
+            doc_number: "123/2020/NĐ-CP",
+            luat_url: "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
+            heading: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+          },
+        ],
+        explanatory_dossier_checklist: [
+          {
+            item_code: "CONTRACT_PO",
+            title_vi: "Hợp đồng kinh tế / Đơn đặt hàng (PO)",
+            required_level: "mandatory",
+            notes_vi: "Đối chiếu tên hàng hóa, số lượng, đơn giá khớp hóa đơn điện tử.",
+          },
+          {
+            item_code: "CASHLESS_PAYMENT_PROOF",
+            title_vi: "Chứng từ thanh toán không dùng tiền mặt (UNC ngân hàng)",
+            required_level: cashlessProofRequired === "mandatory" ? "mandatory" : "conditional",
+            notes_vi: "Bắt buộc từ 01/07/2025 đối với hóa đơn hoặc tổng cùng ngày >= 5.000.000 VNĐ theo Luật 48/2024/QH15.",
+          },
+        ],
+        warnings,
+        official_deep_links: { ...BASE_DEEP_LINKS },
+        business_risk_summary: businessRisk,
+      },
+    };
+  }
+
+  // POST /citations/verify
+  if (upperMethod === "POST" && path === "/citations/verify") {
+    const docNum = String(body?.cited_doc_number || "").trim();
+    const asOf = isValidIsoDate(body?.as_of_date) ? body.as_of_date : effectiveDate;
+    const upper = docNum.toUpperCase();
+
+    if (upper === "01/2021/NĐ-CP" || upper === "01/2021/ND-CP") {
+      const isExpired = asOf >= DECREE_168_2025_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: isExpired ? "expired" : "supported",
+          citation_exists: true,
+          effective_on_date: !isExpired,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                doc_number: "01/2021/NĐ-CP",
+                doc_type: "nd",
+                node_uri: "vn/nd/2021/01-2021-nd-cp",
+                title: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
+                effective_date: "2021-01-04",
+                effectiveness_at_date: isExpired ? "expired" : "effective",
+                replaced_by: "168/2025/NĐ-CP",
+                official_url: "https://luat.app/law/vn/nd/2021/01-2021-nd-cp",
+              },
+            ],
+            wiki_context: [],
+            warnings: isExpired
+              ? [
+                  "Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP có hiệu lực từ 2025-07-01.",
+                ]
+              : [],
+          },
+        },
+      };
+    }
+
+    if (upper === "168/2025/NĐ-CP" || upper === "168/2025/ND-CP") {
+      const isEffective = asOf >= DECREE_168_2025_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: isEffective ? "supported" : "expired",
+          citation_exists: true,
+          effective_on_date: isEffective,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                doc_number: "168/2025/NĐ-CP",
+                doc_type: "nd",
+                node_uri: "vn/nd/2025/168-2025-nd-cp",
+                title: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp",
+                effective_date: DECREE_168_2025_EFFECTIVE_DATE,
+                effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+                official_url: "https://luat.app/law/vn/nd/2025/168-2025-nd-cp",
+              },
+            ],
+            wiki_context: [],
+            warnings: isEffective ? [] : ["Nghị định 168/2025/NĐ-CP chưa có hiệu lực tại ngày tra cứu."],
+          },
+        },
+      };
+    }
+
+    if (upper === "59/2020/QH14") {
+      const isEffective = asOf >= "2021-01-01";
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: isEffective ? "supported" : "expired",
+          citation_exists: true,
+          effective_on_date: isEffective,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                doc_number: "59/2020/QH14",
+                doc_type: "luat",
+                node_uri: "vn/luat/2020/59-2020-qh14",
+                title: "Luật Doanh nghiệp 2020 (59/2020/QH14)",
+                effective_date: "2021-01-01",
+                effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+                official_url: "https://luat.app/law/vn/luat/2020/59-2020-qh14",
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          },
+        },
+      };
+    }
+
+    if (upper === "48/2024/QH15") {
+      const isEffective = asOf >= LAW_48_2024_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: isEffective ? "supported" : "expired",
+          citation_exists: true,
+          effective_on_date: isEffective,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                doc_number: "48/2024/QH15",
+                doc_type: "luat",
+                node_uri: "vn/luat/2024/48-2024-qh15",
+                title: "Luật Thuế giá trị gia tăng 2024 (48/2024/QH15)",
+                effective_date: LAW_48_2024_EFFECTIVE_DATE,
+                effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
+                official_url: "https://luat.app/law/vn/luat/2024/48-2024-qh15",
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          },
+        },
+      };
+    }
+
+    if (isConsolidatedVbhn(docNum)) {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "medium",
+            evidence: [
+              {
+                doc_number: docNum,
+                doc_type: "vbhn",
+                node_uri: "vn/vbhn/2024/01-vbhn-btc",
+                title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo — không thay thế văn bản gốc)`,
+                official_url: "https://luat.app/law/vn/vbhn/2024/01-vbhn-btc",
+              },
+              {
+                doc_number: "123/2020/NĐ-CP",
+                doc_type: "nd",
+                node_uri: "vn/nd/2020/123-2020-nd-cp",
+                title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ (văn bản gốc)",
+                official_url: "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
+              },
+            ],
+            wiki_context: [],
+            warnings: [VBHN_WARNING_TEXT.vi],
+          },
+        },
+      };
+    }
+
+    if (
+      upper === "123/2020/NĐ-CP" ||
+      upper === "123/2020/ND-CP" ||
+      upper === "70/2025/NĐ-CP" ||
+      upper === "70/2025/ND-CP"
+    ) {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                doc_number: docNum,
+                doc_type: "nd",
+                node_uri: upper.startsWith("70/")
+                  ? "vn/nd/2025/70-2025-nd-cp"
+                  : "vn/nd/2020/123-2020-nd-cp",
+                title: upper.startsWith("70/")
+                  ? "Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ"
+                  : "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+                official_url: upper.startsWith("70/")
+                  ? "https://luat.app/law/vn/nd/2025/70-2025-nd-cp"
+                  : "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          },
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        verdict: "not_found",
+        citation_exists: false,
+        effective_on_date: null,
+        evidence_pack: {
+          query_as_of_date: asOf,
+          answer_mode: "abstain",
+          confidence: "insufficient_evidence",
+          evidence: [],
+          wiki_context: [],
+          warnings: [`Không tìm thấy văn bản "${docNum}" trong tập dữ liệu offline.`],
+        },
+      },
+    };
+  }
+
+  // POST /effectiveness
+  if (upperMethod === "POST" && path === "/effectiveness") {
+    const uri = String(body?.doc_uri_or_node_uri || "").trim().toLowerCase();
+    const asOf = isValidIsoDate(body?.as_of_date) ? body.as_of_date : effectiveDate;
+
+    if (uri === "vn/nd/2021/01-2021-nd-cp" || uri === "vn/nd/2021/01-nd-cp") {
+      const expired = asOf >= DECREE_168_2025_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: expired ? "expired" : "effective",
+          valid_range: ["2021-01-04", DECREE_168_2025_EFFECTIVE_DATE],
+          modifying_edges: expired
+            ? [
+                {
+                  relation_type: "replaced_by",
+                  source_node_uri: "vn/nd/2025/168-2025-nd-cp",
+                  effective_from: DECREE_168_2025_EFFECTIVE_DATE,
+                },
+              ]
+            : [],
+          warnings: expired
+            ? ["Nghị định 01/2021/NĐ-CP hết hiệu lực từ 2025-07-01 (thay thế bởi Nghị định 168/2025/NĐ-CP)."]
+            : [],
+        },
+      };
+    }
+
+    if (uri === "vn/nd/2025/168-2025-nd-cp" || uri === "vn/nd/2025/168-nd-cp") {
+      const isEff = asOf >= DECREE_168_2025_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: isEff ? "effective" : "not_yet_effective",
+          valid_range: [DECREE_168_2025_EFFECTIVE_DATE, null],
+          modifying_edges: [],
+          warnings: isEff ? [] : ["Nghị định 168/2025/NĐ-CP chưa có hiệu lực (từ 2025-07-01)."],
+        },
+      };
+    }
+
+    if (isConsolidatedVbhn(uri)) {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: "effective",
+          valid_range: ["2024-01-01", null],
+          modifying_edges: [],
+          warnings: [VBHN_WARNING_TEXT.vi],
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        uri,
+        as_of_date: asOf,
+        effectiveness_status: "effective",
+        valid_range: ["2020-01-01", null],
+        modifying_edges: [],
+        warnings: [],
+      },
+    };
+  }
+
+  // GET /procedures/{code}
+  if (upperMethod === "GET" && path.startsWith("/procedures/")) {
+    const code = decodeURIComponent(path.slice("/procedures/".length));
+    const asOf = isValidIsoDate(queryParams?.as_of_date) ? queryParams.as_of_date : effectiveDate;
+    const postDecree168 = asOf >= DECREE_168_2025_EFFECTIVE_DATE;
+
+    if (code === "2.002043" || code.startsWith("2.002043.")) {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          procedure_code: code,
+          slug: "dang-ky-thanh-lap-doanh-nghiep",
+          name: "Đăng ký thành lập doanh nghiệp (mẫu cảnh báo trôi căn cứ pháp lý #545)",
+          promulgating_agency_name: "Bộ Tài chính",
+          executing_agencies: "Phòng Đăng ký kinh doanh - Sở Tài chính cấp tỉnh",
+          is_full_process: true,
+          has_drift_alert: postDecree168,
+          legal_basis_count: 2,
+          linked_legal_basis_count: 2,
+          as_of_date: asOf,
+          source_url: `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(code)}`,
+          legal_bases: [
+            {
+              doc_number: "59/2020/QH14",
+              doc_uri: "vn/luat/2020/59-2020-qh14",
+              drift_alert: false,
+              drift_severity: null,
+              drift_message: "",
+            },
+            {
+              doc_number: "01/2021/NĐ-CP",
+              doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              drift_alert: postDecree168,
+              drift_severity: postDecree168 ? "expired" : null,
+              drift_message: postDecree168
+                ? "Legal basis 01/2021/NĐ-CP expired (replaced by Decree 168/2025/NĐ-CP effective 2025-07-01)."
+                : "",
+              superseded_by: postDecree168
+                ? {
+                    doc_number: "168/2025/NĐ-CP",
+                    doc_uri: "vn/nd/2025/168-2025-nd-cp",
+                    effective_date: DECREE_168_2025_EFFECTIVE_DATE,
+                  }
+                : null,
+            },
+          ],
+        },
+      };
+    }
+
+    if (code === "1.001193") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          procedure_code: "1.001193",
+          slug: "dang-ky-thue-lan-dau",
+          name: "Đăng ký thuế lần đầu đối với tổ chức, doanh nghiệp",
+          promulgating_agency_name: "Bộ Tài chính",
+          executing_agencies: "Cơ quan thuế quản lý trực tiếp",
+          is_full_process: true,
+          has_drift_alert: false,
+          legal_basis_count: 1,
+          linked_legal_basis_count: 1,
+          as_of_date: asOf,
+          source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+          legal_bases: [
+            {
+              doc_number: "38/2019/QH14",
+              doc_uri: "vn/luat/2019/38-2019-qh14",
+              drift_alert: false,
+              drift_severity: null,
+              drift_message: "",
+            },
+          ],
+        },
+      };
+    }
+
+    if (code === "1.004602") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          procedure_code: "1.004602",
+          slug: "dang-ky-su-dung-hoa-don-dien-tu",
+          name: "Đăng ký, thay đổi thông tin sử dụng hóa đơn điện tử",
+          promulgating_agency_name: "Bộ Tài chính",
+          executing_agencies: "Cơ quan thuế quản lý trực tiếp",
+          is_full_process: true,
+          has_drift_alert: false,
+          legal_basis_count: 1,
+          linked_legal_basis_count: 1,
+          as_of_date: asOf,
+          source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+          legal_bases: [
+            {
+              doc_number: "123/2020/NĐ-CP",
+              doc_uri: "vn/nd/2020/123-2020-nd-cp",
+              drift_alert: false,
+              drift_severity: null,
+              drift_message: "",
+            },
+          ],
+        },
+      };
+    }
+
+    return { ok: false, status: 404, message: `Offline fixture not found for TTHC ${code}` };
+  }
+
+  // GET /hs-codes/{code}
+  if (upperMethod === "GET" && path.startsWith("/hs-codes/")) {
+    const code = decodeURIComponent(path.slice("/hs-codes/".length));
+    if (code === "85171300") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          code: "85171300",
+          code_formatted: "8517.13.00",
+          level: 8,
+          description_vi: "Điện thoại thông minh (Smartphones)",
+          description_en: "Smartphones",
+          mfn_rate_pct: 0,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+          source_url: "https://luat.app/law/vn/nd/2023/26-2023-nd-cp",
+          rates: [
+            { regime: "MFN", rate_pct: 0, rate_text: "0%", co_form: null },
+            { regime: "EVFTA", rate_pct: 0, rate_text: "0%", co_form: "EUR.1 / REX" },
+            { regime: "ATIGA", rate_pct: 0, rate_text: "0%", co_form: "Form D" },
+            { regime: "VAT", rate_pct: 10, rate_text: "10%", co_form: null },
+          ],
+        },
+      };
+    }
+    if (code === "09012110") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          code: "09012110",
+          code_formatted: "0901.21.10",
+          level: 8,
+          description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+          description_en: "Coffee, roasted, not decaffeinated, unground",
+          mfn_rate_pct: 15,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+          source_url: "https://luat.app/law/vn/nd/2023/26-2023-nd-cp",
+          rates: [
+            { regime: "MFN", rate_pct: 15, rate_text: "15%", co_form: null },
+            { regime: "EVFTA", rate_pct: 0, rate_text: "0%", co_form: "EUR.1 / REX" },
+            { regime: "CPTPP", rate_pct: 0, rate_text: "0%", co_form: "CPTPP C/O" },
+            { regime: "VAT", rate_pct: 10, rate_text: "10%", co_form: null },
+          ],
+        },
+      };
+    }
+    if (code === "33049930") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          code: "33049930",
+          code_formatted: "3304.99.30",
+          level: 8,
+          description_vi: "Kem dưỡng da mặt và kem dưỡng da khác",
+          description_en: "Other face and skin creams and lotions",
+          mfn_rate_pct: 20,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+          source_url: "https://luat.app/law/vn/nd/2023/26-2023-nd-cp",
+          rates: [
+            { regime: "MFN", rate_pct: 20, rate_text: "20%", co_form: null },
+            { regime: "AKFTA", rate_pct: 0, rate_text: "0%", co_form: "Form AK" },
+            { regime: "EVFTA", rate_pct: 0, rate_text: "0%", co_form: "EUR.1 / REX" },
+            { regime: "VAT", rate_pct: 10, rate_text: "10%", co_form: null },
+          ],
+        },
+      };
+    }
+    return { ok: false, status: 404, message: `Offline fixture not found for HS ${code}` };
+  }
+
+  return { ok: false, status: 404, message: `Unknown offline endpoint: ${upperMethod} ${path}` };
+}
+
+// ============================================================================
+// 4. Server-Side DOS Legal Core REST v1 Client + Email Compliance Orchestrator
+// ============================================================================
+
+export function createDosLawClient({
+  apiKey = "",
+  baseUrl = DEFAULT_DOS_LAW_BASE_URL,
+  allowLoopback = false,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+  fetchImpl = globalThis.fetch,
+  secretsToRedact = [],
+} = {}) {
+  const validatedBaseUrl = validateDosLawBaseUrl(baseUrl, { allowLoopback });
+  const cleanApiKey = typeof apiKey === "string" ? apiKey.trim() : "";
+  const allSecrets = [...(cleanApiKey ? [cleanApiKey] : []), ...secretsToRedact];
+
+  async function request(method, path, { body = undefined, queryParams = null } = {}) {
+    if (!cleanApiKey) {
+      const err = new Error("Server-side DOS_API_KEY is not configured for live BFF requests.");
+      err.code = "BFF_MISSING_API_KEY";
+      err.status = 503;
+      throw err;
+    }
+
+    let url = `${validatedBaseUrl}${path}`;
+    if (queryParams && typeof queryParams === "object") {
+      const qs = Object.entries(queryParams)
+        .filter(([, v]) => v !== undefined && v !== null && String(v) !== "")
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join("&");
+      if (qs) url += `?${qs}`;
+    }
+
+    return fetchJsonStrict(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${cleanApiKey}`,
+        "X-Request-Id": `outlook-addin-${crypto.randomUUID()}`,
+      },
+      body,
+      timeoutMs,
+      maxResponseBytes,
+      allowLoopback,
+      secretsToRedact: allSecrets,
+      fetchImpl,
+    });
+  }
+
+  return {
+    baseUrl: validatedBaseUrl,
+    request,
+    verifyCitation({ claimText, citedDocNumber, citedArticle = "", asOfDate }) {
+      const payload = {
+        claim_text: String(claimText || "").slice(0, 4000),
+        cited_doc_number: String(citedDocNumber || "").slice(0, 128),
+        as_of_date: validateIsoDate(asOfDate, "as_of_date"),
+      };
+      if (citedArticle && String(citedArticle).trim()) {
+        payload.cited_article = String(citedArticle).trim().slice(0, 128);
+      }
+      return request("POST", "/citations/verify", { body: payload });
+    },
+    checkEffectiveness(uri, asOfDate) {
+      return request("POST", "/effectiveness", {
+        body: {
+          doc_uri_or_node_uri: String(uri || "").trim().toLowerCase(),
+          as_of_date: validateIsoDate(asOfDate, "as_of_date"),
+        },
+      });
+    },
+    getProcedure(code, asOfDate) {
+      const validCode = validateProcedureCodeOrSlug(code);
+      return request("GET", `/procedures/${encodeURIComponent(validCode)}`, {
+        queryParams: { as_of_date: validateIsoDate(asOfDate, "as_of_date") },
+      });
+    },
+    getHsTariff(code, { regime = null, asOfDate = null } = {}) {
+      const digits = normalizeHsCode(code);
+      const validRegime = validateHsRegime(regime);
+      const queryParams = {};
+      if (validRegime) queryParams.regime = validRegime;
+      if (asOfDate) queryParams.as_of = validateIsoDate(asOfDate, "as_of");
+      return request("GET", `/hs-codes/${encodeURIComponent(digits)}`, { queryParams });
+    },
+    lookupVendorRisk(taxCode) {
+      const validMst = validateTaxCode(taxCode);
+      return request("POST", "/risk/lookup", { body: { tax_code: validMst } });
+    },
+    checkInvoiceRisk({ taxCode, invoiceDate, invoiceAmountVnd, sameDayTotalVnd, invoiceType = "vat_einvoice" }) {
+      const validMst = validateTaxCode(taxCode);
+      const validDate = validateIsoDate(invoiceDate, "invoice_date");
+      const validType = validateInvoiceType(invoiceType);
+      const body = {
+        tax_code: validMst,
+        invoice_date: validDate,
+        invoice_type: validType,
+      };
+      if (typeof invoiceAmountVnd === "number") body.invoice_amount_vnd = invoiceAmountVnd;
+      if (typeof sameDayTotalVnd === "number") body.same_day_total_vnd = sameDayTotalVnd;
+      return request("POST", "/risk/invoice-check", { body });
+    },
+  };
+}
+
+/**
+ * End-to-end Outlook email legal compliance audit orchestrator.
+ * Runs in deterministic offline mode (`offline: true`) or against live `https://api.dos.ai/v1/law`.
+ */
+export async function auditEmailCompliance(emailInput, options = {}) {
+  const lang = options.lang === "en" ? "en" : "vi";
+  const offline = options.offline === true;
+  const asOfDate = options.asOfDate
+    ? validateIsoDate(options.asOfDate, "as_of_date")
+    : formatVietnamIsoDate(options.now ? options.now() : new Date());
+  const invoiceDate = options.invoiceDate
+    ? validateIsoDate(options.invoiceDate, "invoice_date")
+    : asOfDate;
+
+  const client = offline
+    ? null
+    : options.client ||
+      createDosLawClient({
+        apiKey: options.apiKey,
+        baseUrl: options.baseUrl,
+        allowLoopback: options.allowLoopback === true,
+        timeoutMs: options.timeoutMs,
+        maxResponseBytes: options.maxResponseBytes,
+        fetchImpl: options.fetchImpl,
+        secretsToRedact: options.secretsToRedact,
+      });
+
+  const secretsToRedact = [
+    ...(typeof options.apiKey === "string" && options.apiKey.trim() ? [options.apiKey.trim()] : []),
+    ...(Array.isArray(options.secretsToRedact) ? options.secretsToRedact : []),
+  ];
+
+  const extracted = extractEmailEntities(emailInput);
+  const effectiveAmountVnd =
+    typeof options.invoiceAmountVnd === "number"
+      ? options.invoiceAmountVnd
+      : extracted.maxInvoiceAmountVnd ?? undefined;
+  const effectiveSameDayVnd =
+    typeof options.sameDayTotalVnd === "number"
+      ? options.sameDayTotalVnd
+      : effectiveAmountVnd;
+
+  let overallVerdict = "ALLOW";
+  const callErrors = [];
+
+  // 1. Audit statutory citations
+  const citationResults = [];
+  for (const cit of extracted.citations) {
+    try {
+      const resp = offline
+        ? getOfflineFixtureResponse(
+            "POST",
+            "/citations/verify",
+            {
+              claim_text: cit.claimText,
+              cited_doc_number: cit.citedDocNumber,
+              cited_article: cit.citedArticle,
+              as_of_date: asOfDate,
+            },
+            null,
+            asOfDate
+          )
+        : await client.verifyCitation({
+            claimText: cit.claimText,
+            citedDocNumber: cit.citedDocNumber,
+            citedArticle: cit.citedArticle,
+            asOfDate,
+          });
+      const classified = classifyCitationVerification(resp?.data, {
+        isVbhn: cit.isVbhn,
+        citedDocNumber: cit.citedDocNumber,
+        lang,
+      });
+      overallVerdict = maxVerdict(overallVerdict, classified.decision);
+      citationResults.push({
+        raw: cit.raw,
+        citedDocNumber: cit.citedDocNumber,
+        citedArticle: cit.citedArticle,
+        ...classified,
+      });
+    } catch (err) {
+      overallVerdict = maxVerdict(overallVerdict, "HOLD");
+      const safeMsg = redactSecrets(err, secretsToRedact);
+      callErrors.push({ scope: "citation", target: cit.citedDocNumber, message: safeMsg });
+      citationResults.push({
+        raw: cit.raw,
+        citedDocNumber: cit.citedDocNumber,
+        citedArticle: cit.citedArticle,
+        decision: "HOLD",
+        label: "ERROR",
+        is_vbhn: cit.isVbhn,
+        vbhn_warning: cit.isVbhn ? VBHN_WARNING_TEXT[lang] : "",
+        warnings: [safeMsg],
+      });
+    }
+  }
+
+  // 2. Audit Canonical ELI/AKN URIs via /effectiveness
+  const uriResults = [];
+  for (const uri of extracted.canonicalUris) {
+    try {
+      const resp = offline
+        ? getOfflineFixtureResponse(
+            "POST",
+            "/effectiveness",
+            { doc_uri_or_node_uri: uri, as_of_date: asOfDate },
+            null,
+            asOfDate
+          )
+        : await client.checkEffectiveness(uri, asOfDate);
+      const classified = classifyEffectivenessStatus(resp?.data, { canonicalUri: uri, lang });
+      overallVerdict = maxVerdict(overallVerdict, classified.decision);
+      uriResults.push({ uri, ...classified });
+    } catch (err) {
+      overallVerdict = maxVerdict(overallVerdict, "HOLD");
+      const safeMsg = redactSecrets(err, secretsToRedact);
+      callErrors.push({ scope: "effectiveness", target: uri, message: safeMsg });
+      uriResults.push({ uri, decision: "HOLD", effectiveness_status: "error", warnings: [safeMsg] });
+    }
+  }
+
+  // 3. Audit DVCQG TTHC Procedures
+  const procedureResults = [];
+  for (const code of extracted.procedureCodes) {
+    try {
+      const resp = offline
+        ? getOfflineFixtureResponse("GET", `/procedures/${encodeURIComponent(code)}`, null, { as_of_date: asOfDate }, asOfDate)
+        : await client.getProcedure(code, asOfDate);
+      const classified = resp?.ok
+        ? classifyProcedureDrift(resp.data)
+        : {
+            ok: false,
+            decision: "WARN",
+            procedure_code: code,
+            name: "",
+            has_drift_alert: false,
+            drift_alerts: [],
+            source_url: null,
+            message: resp?.message || `Procedure ${code} not found.`,
+          };
+      overallVerdict = maxVerdict(overallVerdict, classified.decision);
+      procedureResults.push(classified);
+    } catch (err) {
+      overallVerdict = maxVerdict(overallVerdict, "HOLD");
+      const safeMsg = redactSecrets(err, secretsToRedact);
+      callErrors.push({ scope: "procedure", target: code, message: safeMsg });
+      procedureResults.push({
+        ok: false,
+        decision: "HOLD",
+        procedure_code: code,
+        has_drift_alert: true,
+        drift_alerts: [],
+        source_url: null,
+        message: safeMsg,
+      });
+    }
+  }
+
+  // 4. Audit HS / FTA Tariff Codes
+  const hsResults = [];
+  const preferredFta = extracted.ftaRegimes[0] || null;
+  for (const hs of extracted.hsCodes) {
+    try {
+      const resp = offline
+        ? getOfflineFixtureResponse("GET", `/hs-codes/${encodeURIComponent(hs.code)}`, null, { as_of: asOfDate }, asOfDate)
+        : await client.getHsTariff(hs.code, { regime: preferredFta, asOfDate });
+      const normalized = resp?.ok
+        ? normalizeHsTariffDetail(resp.data, preferredFta)
+        : {
+            ok: false,
+            decision: "WARN",
+            code: hs.code,
+            code_formatted: hs.formatted,
+            rates: [],
+            source_url: null,
+            luat_url: null,
+            message: resp?.message || `HS code ${hs.formatted} not found.`,
+          };
+      overallVerdict = maxVerdict(overallVerdict, normalized.decision);
+      hsResults.push(normalized);
+    } catch (err) {
+      overallVerdict = maxVerdict(overallVerdict, "WARN");
+      const safeMsg = redactSecrets(err, secretsToRedact);
+      callErrors.push({ scope: "hs_code", target: hs.code, message: safeMsg });
+      hsResults.push({
+        ok: false,
+        decision: "WARN",
+        code: hs.code,
+        code_formatted: hs.formatted,
+        rates: [],
+        source_url: null,
+        luat_url: null,
+        message: safeMsg,
+      });
+    }
+  }
+
+  // 5. Audit Supplier MST Risk & Law 48/2024/QH15 5,000,000 VND Cashless Invoice Gate
+  const supplierResults = [];
+  const invoiceResults = [];
+  for (const taxCode of extracted.taxCodes) {
+    let businessDegraded = false;
+    try {
+      const riskResp = offline
+        ? getOfflineFixtureResponse("POST", "/risk/lookup", { tax_code: taxCode }, null, asOfDate)
+        : await client.lookupVendorRisk(taxCode);
+      const classifiedRisk = classifyVendorRisk(riskResp?.data);
+      businessDegraded = classifiedRisk.degraded === true;
+      overallVerdict = maxVerdict(overallVerdict, classifiedRisk.decision);
+      supplierResults.push(classifiedRisk);
+    } catch (err) {
+      businessDegraded = true;
+      overallVerdict = maxVerdict(overallVerdict, "HOLD");
+      const safeMsg = redactSecrets(err, secretsToRedact);
+      callErrors.push({ scope: "supplier_risk", target: taxCode, message: safeMsg });
+      supplierResults.push({
+        decision: "HOLD",
+        tax_code: taxCode,
+        overall_status: "error",
+        degraded: true,
+        confirmed_signals: [],
+        official_deep_links: {},
+        reason_en: safeMsg,
+        reason_vi: safeMsg,
+      });
+    }
+
+    // Run point-in-time invoice cashless gate whenever an invoice amount or explicit invoice date is present
+    if (effectiveAmountVnd !== undefined || options.invoiceDate) {
+      try {
+        const invResp = offline
+          ? getOfflineFixtureResponse(
+              "POST",
+              "/risk/invoice-check",
+              {
+                tax_code: taxCode,
+                invoice_date: invoiceDate,
+                invoice_amount_vnd: effectiveAmountVnd,
+                same_day_total_vnd: effectiveSameDayVnd,
+                invoice_type: options.invoiceType || "vat_einvoice",
+              },
+              null,
+              asOfDate
+            )
+          : await client.checkInvoiceRisk({
+              taxCode,
+              invoiceDate,
+              invoiceAmountVnd: effectiveAmountVnd,
+              sameDayTotalVnd: effectiveSameDayVnd,
+              invoiceType: options.invoiceType || "vat_einvoice",
+            });
+        const gate = evaluateInvoiceCashlessGate(invResp?.data, {
+          invoiceDate,
+          invoiceAmountVnd: effectiveAmountVnd,
+          sameDayTotalVnd: effectiveSameDayVnd,
+          businessSummaryDegraded: businessDegraded,
+        });
+        overallVerdict = maxVerdict(overallVerdict, gate.decision);
+        invoiceResults.push({
+          tax_code: taxCode,
+          invoice_date: invoiceDate,
+          ...gate,
+        });
+      } catch (err) {
+        overallVerdict = maxVerdict(overallVerdict, "HOLD");
+        const safeMsg = redactSecrets(err, secretsToRedact);
+        callErrors.push({ scope: "invoice_risk", target: taxCode, message: safeMsg });
+        invoiceResults.push({
+          tax_code: taxCode,
+          invoice_date: invoiceDate,
+          decision: "HOLD",
+          gate_action: "HOLD",
+          degraded: true,
+          reason_en: safeMsg,
+          reason_vi: safeMsg,
+          cashless_gate: {
+            law_reference: "Law 48/2024/QH15",
+            threshold_vnd: LAW_48_2024_CASHLESS_THRESHOLD_VND,
+            cashless_proof_required: "unknown_amount",
+            invoice_amount_vnd: effectiveAmountVnd ?? null,
+            same_day_total_vnd: effectiveSameDayVnd ?? null,
+          },
+        });
+      }
+    }
+  }
+
+  return redactSecrets(
+    {
+      ok: true,
+      mode: offline ? "offline" : "live",
+      as_of_date: asOfDate,
+      invoice_date: invoiceDate,
+      overall_verdict: overallVerdict,
+      extracted: {
+        tax_codes: extracted.taxCodes,
+        canonical_uris: extracted.canonicalUris,
+        citations_count: extracted.citations.length,
+        procedure_codes: extracted.procedureCodes,
+        hs_codes: extracted.hsCodes,
+        fta_regimes: extracted.ftaRegimes,
+        invoice_amounts_vnd: extracted.invoiceAmountsVnd,
+        truncated: extracted.truncated,
+        entities_truncated: extracted.entitiesTruncated,
+      },
+      citation_results: citationResults,
+      uri_results: uriResults,
+      procedure_results: procedureResults,
+      hs_results: hsResults,
+      supplier_results: supplierResults,
+      invoice_results: invoiceResults,
+      errors: callErrors,
+      disclaimer: BILINGUAL_DISCLAIMER,
+    },
+    secretsToRedact
+  );
+}
