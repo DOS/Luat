@@ -371,6 +371,16 @@ const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const ARTICLE_REF_RE = /((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const FOLLOWING_ARTICLE_RE = /^\s*[,(]?\s*((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/iu;
+const FOLLOWED_BY_STATUTE_RE =
+  /^\s*(?:(?:của|of)\s+)?(?:(?:luật|bộ\s+luật|nghị\s+định|thông\s+tư|quyết\s+định|nghị\s+quyết|law|decree|circular|code)\b|\d{1,4}\/\d{4}\/)/iu;
+
+function extractContextWindow(rawLine, matchIndex, matchLength, maxLen = 320) {
+  const trimmed = rawLine.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  const half = Math.floor((maxLen - matchLength) / 2);
+  const start = Math.max(0, Math.min(matchIndex - half, rawLine.length - maxLen));
+  return rawLine.slice(start, start + maxLen).trim();
+}
 const CANONICAL_URI_RE =
   /(?<![\w.-])(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
@@ -568,7 +578,6 @@ export function extractLegalCitations(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
-    const excerpt = rawLine.trim().slice(0, 320);
 
     CANONICAL_URI_RE.lastIndex = 0;
     let uriMatch;
@@ -585,7 +594,7 @@ export function extractLegalCitations(lines) {
         citedDocNumber: null,
         citedArticle: null,
         line: lineNum,
-        claimText: excerpt,
+        claimText: extractContextWindow(rawLine, uriMatch.index, uriMatch[0].length),
         invalidSyntax: Boolean(syntaxError),
         syntaxError,
         isVbhn: isConsolidatedVbhn(candidate),
@@ -599,7 +608,8 @@ export function extractLegalCitations(lines) {
       const docNumber = normalizeDocNumber(docMatch[1]);
       const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
-      lastDocEnd = docMatch.index + docMatch[0].length;
+      const docEnd = docMatch.index + docMatch[0].length;
+      lastDocEnd = docEnd;
       let citedArticle = null;
       ARTICLE_REF_RE.lastIndex = 0;
       let artMatch;
@@ -607,10 +617,14 @@ export function extractLegalCitations(lines) {
         citedArticle = artMatch[1];
       }
       if (!citedArticle) {
-        const suffixWindow = rawLine.slice(lastDocEnd, lastDocEnd + 28);
+        const suffixWindow = rawLine.slice(docEnd, docEnd + 72);
         const followMatch = FOLLOWING_ARTICLE_RE.exec(suffixWindow);
         if (followMatch) {
-          citedArticle = followMatch[1];
+          const afterArt = suffixWindow.slice(followMatch[0].length);
+          if (!FOLLOWED_BY_STATUTE_RE.test(afterArt)) {
+            citedArticle = followMatch[1];
+            lastDocEnd = docEnd + followMatch[0].length;
+          }
         }
       }
 
@@ -625,7 +639,7 @@ export function extractLegalCitations(lines) {
         citedArticle,
         canonicalUri: null,
         line: lineNum,
-        claimText: excerpt,
+        claimText: extractContextWindow(rawLine, docMatch.index, docMatch[0].length),
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(docNumber),
@@ -3170,6 +3184,8 @@ function auditPolicyClauses(text, asOfDate) {
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
     const mentionsHkdOrIndividualRe =
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
+    const universalSellerRe =
+      /(?:\b(?:any|all|every)\s+sellers?\b|(?:(?<!\p{L})(?:mọi|tất\s+cả(?:\s+các)?)\s+người\s+bán(?!\p{L})))/iu;
     let noWithholdHit = null;
     for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(
@@ -3178,7 +3194,11 @@ function auditPolicyClauses(text, asOfDate) {
       for (const clause of clauses) {
         if (!noWithholdRe.test(clause)) continue;
         if (nonPaymentPlatformRe.test(clause)) continue;
-        if (corporateExclusionRe.test(clause) && !mentionsHkdOrIndividualRe.test(clause)) {
+        if (
+          corporateExclusionRe.test(clause) &&
+          !mentionsHkdOrIndividualRe.test(clause) &&
+          !universalSellerRe.test(clause)
+        ) {
           continue;
         }
         noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
@@ -3214,10 +3234,10 @@ function auditPolicyClauses(text, asOfDate) {
   // Match cashless/VAT keyword on either side of 20,000,000 within the clause; guard against 120,000,000 and 20M->5M transition notes.
   if (asOfDate >= LAW_48_2024_EFFECTIVE_DATE) {
     const amount20mRe =
-      /(?<![\d.,])(?:20[.,]000[.,]000(?![.,]?\d)|20\s*(?:million|triệu)(?!\d))(?:\s*(?:vnd|vnđ|đồng))?/i;
+      /(?<![\d.,])(?:20[.,]000[.,]000(?![.,]?\d)|20000000(?![.,]?\d)|20\s*(?:million|triệu)(?!\d))(?:\s*(?:vnd|vnđ|đồng))?/i;
     const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|\bvat\b|\bgtgt\b)/i;
     const mentionsNew5mRe =
-      /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
+      /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5000000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
     let legacy20mHit = null;
     for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(/[;]+/);

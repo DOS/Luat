@@ -226,6 +226,12 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       { format: "csv" }
     );
     assert.ok(Number.isNaN(ambiguous.orders[0].gross_revenue_vnd));
+
+    // UTF-8 BOM-prefixed JSON settlement input parses cleanly
+    const bomJson = parseSettlementFeed(
+      '\uFEFF{"orders":[{"order_id":"BOM-1","seller_type":"corporate","gross_revenue_vnd":1000000}]}'
+    );
+    assert.equal(bomJson.orders[0].order_id, "BOM-1");
   });
 
   it("audits sample Shopee/TikTok CSV settlement batch with exact HOLD/WARN/ALLOW gates", async () => {
@@ -609,14 +615,32 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Compliant 20M->5M wording, 120,000,000 VND, and 'activation'/'private' must not trigger legacy 20M threshold HOLD"
     );
 
-    // Same-line multi-article deduplication + English trailing "Art. 52" extraction
+    // Same-line multi-article deduplication + trailing article boundary attribution + long-line centered claimText
     const multiArt = extractLegalCitations([
-      "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP; Law 108/2025/QH15 Art. 52.",
+      "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP; Law 108/2025/QH15 Art. 52 and Decree 254/2026/NĐ-CP.",
+      "Nghị định 117/2025/NĐ-CP, Điều 52 Luật 108/2025/QH15.",
+      `${"filler ".repeat(80)}Pursuant to Decree 117/2025/NĐ-CP withholding applies.`,
     ]);
-    assert.equal(multiArt.all.length, 3);
+    assert.equal(multiArt.all.length, 7);
     assert.equal(multiArt.all[0].citedArticle, "Điều 5");
     assert.equal(multiArt.all[1].citedArticle, "Điều 99");
+    assert.equal(multiArt.all[2].citedDocNumber, "108/2025/QH15");
     assert.equal(multiArt.all[2].citedArticle, "Art. 52");
+    assert.equal(multiArt.all[3].citedDocNumber, "254/2026/NĐ-CP");
+    assert.equal(multiArt.all[3].citedArticle, null); // Consumed Art. 52 must not bleed to Decree 254
+    assert.equal(multiArt.all[4].citedDocNumber, "117/2025/NĐ-CP");
+    assert.equal(multiArt.all[4].citedArticle, null); // Điều 52 belongs to following Luật 108/2025/QH15
+    assert.equal(multiArt.all[5].citedDocNumber, "108/2025/QH15");
+    assert.equal(multiArt.all[5].citedArticle, "Điều 52");
+    assert.ok(multiArt.all[6].claimText.includes("117/2025/NĐ-CP"));
+
+    // Unseparated 20000000 VND legacy cashless threshold must also be caught
+    const unsep20m = await auditPolicyDocument({
+      content: "Cashless VAT proof applies to invoices >= 20000000 VND.",
+      asOfDate: "2026-07-15",
+      offline: true,
+    });
+    assert.ok(unsep20m.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"));
 
     // Reversed word order & 5.000.000.000 (5 billion) must NOT suppress a real 20,000,000 VND legacy threshold HOLD
     const reversed20mPolicy = await auditPolicyDocument({
@@ -630,10 +654,11 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Legacy 20M cashless threshold must be caught when keyword precedes amount and not suppressed by 5 billion"
     );
 
-    // Ordinary EN & VI non-withholding phrasings must all trigger policy-decree-117-withholding-omitted
+    // Ordinary EN & VI non-withholding phrasings (including universal "any seller, including corporate") must trigger HOLD
     for (const badClause of [
       "The platform will not withhold VAT/PIT for household sellers.",
       "The marketplace does not deduct VAT/PIT for individual sellers.",
+      "The platform does not withhold VAT/PIT for any seller, including corporate sellers.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
     ]) {
       const res = await auditPolicyDocument({

@@ -622,7 +622,7 @@ export function parseJsonSettlements(
   let parsed = jsonInput;
   if (typeof jsonInput === "string") {
     try {
-      parsed = JSON.parse(jsonInput);
+      parsed = JSON.parse(jsonInput.replace(/^\uFEFF/, ""));
     } catch {
       throw new Error("Settlement JSON input is not valid JSON.");
     }
