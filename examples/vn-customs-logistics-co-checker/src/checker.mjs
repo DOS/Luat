@@ -518,7 +518,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
       makeRate("85171300", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with Form D."),
       makeRate("85171300", "ACFTA", 0, "Form E", "vn/nd/2022/118-nd-cp", VBPL_FTA, "0% ACFTA with Form E."),
       makeRate("85171300", "AKFTA", 0, "Form AK", "vn/nd/2022/119-nd-cp", VBPL_FTA, "0% AKFTA with Form AK."),
-      makeRate("85171300", "VKFTA", 0, "Form VK", "vn/nd/2022/120-nd-cp", VBPL_FTA, "0% VKFTA with Form VK."),
+      makeRate("85171300", "VKFTA", 0, "Form VK", null, VBPL_FTA, "0% VKFTA with Form VK."),
       makeRate("85171300", "EVFTA", 0, "EUR.1 / REX", "vn/nd/2022/116-nd-cp", VBPL_FTA, "0% EVFTA with EUR.1 or REX."),
       makeRate("85171300", "CPTPP", 0, "CPTPP C/O", "vn/nd/2022/115-nd-cp", VBPL_FTA, "0% CPTPP with CPTPP self-certification."),
       makeRate("85171300", "RCEP", 0, "Form RCEP", "vn/nd/2022/129-nd-cp", VBPL_FTA, "0% RCEP with Form RCEP."),
@@ -590,12 +590,12 @@ export const OFFLINE_HS_CODES = Object.freeze({
       makeRate("33049930", "SCT", 0, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "Not subject to SCT.", "2009-04-01", null),
       makeRate("33049930", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with Form D."),
       makeRate("33049930", "AKFTA", 0, "Form AK", "vn/nd/2022/119-nd-cp", VBPL_FTA, "0% AKFTA with Form AK."),
-      makeRate("33049930", "VKFTA", 0, "Form VK", "vn/nd/2022/120-nd-cp", VBPL_FTA, "0% VKFTA with Form VK."),
+      makeRate("33049930", "VKFTA", 0, "Form VK", null, VBPL_FTA, "0% VKFTA with Form VK."),
       makeRate("33049930", "EVFTA", 0, "EUR.1 / REX", "vn/nd/2022/116-nd-cp", VBPL_FTA, "0% EVFTA with EUR.1 or REX."),
       makeRate("33049930", "UKVFTA", 0, "EUR.1 UK", "vn/nd/2022/117-nd-cp", VBPL_FTA, "0% UKVFTA with UK origin declaration."),
       makeRate("33049930", "ACFTA", 0, "Form E", "vn/nd/2022/118-nd-cp", VBPL_FTA, "0% ACFTA with Form E."),
-      makeRate("33049930", "AJCEP", 0, "Form AJ", "vn/nd/2022/121-nd-cp", VBPL_FTA, "0% AJCEP with Form AJ."),
-      makeRate("33049930", "VJEPA", 0, "Form VJ", "vn/nd/2022/122-nd-cp", VBPL_FTA, "0% VJEPA with Form VJ."),
+      makeRate("33049930", "AJCEP", 0, "Form AJ", null, VBPL_FTA, "0% AJCEP with Form AJ."),
+      makeRate("33049930", "VJEPA", 0, "Form VJ", null, VBPL_FTA, "0% VJEPA with Form VJ."),
       makeRate("33049930", "CPTPP", 0, "CPTPP C/O", "vn/nd/2022/115-nd-cp", VBPL_FTA, "0% CPTPP with CPTPP self-certification."),
       makeRate("33049930", "RCEP", 10, "Form RCEP", "vn/nd/2022/129-nd-cp", VBPL_FTA, "10% RCEP with Form RCEP."),
     ],
@@ -2194,6 +2194,10 @@ export class VnCustomsCoChecker {
       }
     }
 
+    const savingsEligible =
+      coValidation.ok === true &&
+      !findings.some((f) => f.severity === "HOLD" && f.code === "TARIFF_QUOTA_UNRESOLVED");
+
     return {
       line_id: lineId,
       decision,
@@ -2213,6 +2217,7 @@ export class VnCustomsCoChecker {
       cif_value_vnd: cifValueVnd,
       mfn_calculation: mfnCalc,
       claimed_calculation: claimedCalc,
+      savings_eligible: savingsEligible,
       mfn_vs_claimed_savings_vnd: mfnVsClaimedSavingsVnd,
       best_eligible_fta: ftaComparison?.best_eligible_fta ?? null,
       additional_potential_savings_vnd: additionalPotentialSavingsVnd,
@@ -2271,11 +2276,11 @@ export class VnCustomsCoChecker {
       if (typeof lineResult.mfn_calculation?.total_tax_vnd === "number") {
         totalMfnTaxVnd += lineResult.mfn_calculation.total_tax_vnd;
       }
-      const coEligible = lineResult.co_validation?.ok === true;
-      if (coEligible && typeof lineResult.claimed_calculation?.total_tax_vnd === "number") {
+      const savingsEligible = lineResult.savings_eligible === true;
+      if (savingsEligible && typeof lineResult.claimed_calculation?.total_tax_vnd === "number") {
         totalClaimedTaxVnd += lineResult.claimed_calculation.total_tax_vnd;
         totalSavingsVnd += lineResult.mfn_vs_claimed_savings_vnd ?? 0;
-      } else if (!coEligible && typeof lineResult.mfn_calculation?.total_tax_vnd === "number") {
+      } else if (!savingsEligible && typeof lineResult.mfn_calculation?.total_tax_vnd === "number") {
         totalClaimedTaxVnd += lineResult.mfn_calculation.total_tax_vnd;
         totalHeldIneligibleSavingsVnd += Math.max(0, lineResult.mfn_vs_claimed_savings_vnd ?? 0);
       }

@@ -307,7 +307,7 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(report.totals.total_held_ineligible_savings_vnd, 67_320_000);
     assert.equal(report.totals.total_mfn_vs_claimed_savings_vnd, 863_984_000);
 
-    // Default FX fallback triggers WARN DEFAULT_FX_RATE_APPLIED
+    // Default FX fallback triggers WARN DEFAULT_FX_RATE_APPLIED, while explicit JSON envelope fx_rate_vnd stays ALLOW
     const defaultFxChecker = createVnCustomsCoChecker({ offline: true, defaultFxRateVnd: 25500 });
     const defaultFxLine = await defaultFxChecker.evaluateShipmentLine({
       line_id: "DEF-FX",
@@ -319,6 +319,16 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     });
     assert.equal(defaultFxLine.decision, "WARN");
     assert.ok(defaultFxLine.findings.some((f) => f.code === "DEFAULT_FX_RATE_APPLIED"));
+
+    const invoiceSample = readFileSync(join(STARTER_DIR, "samples/commercial-invoice-batch.json"), "utf8");
+    const invoiceReport = await checker.checkBatch(invoiceSample, {
+      nowMs: Date.parse("2026-07-15T09:00:00+07:00"),
+    });
+    const ci01 = invoiceReport.lines.find((l) => l.line_id === "CI-01");
+    const ci02 = invoiceReport.lines.find((l) => l.line_id === "CI-02");
+    assert.equal(ci01.decision, "ALLOW");
+    assert.equal(ci02.decision, "ALLOW");
+    assert.ok(!ci01.findings.some((f) => f.code === "DEFAULT_FX_RATE_APPLIED"));
 
     // Reporters
     const md = formatMarkdownReport(report);
@@ -723,14 +733,14 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
         return;
       }
       if (url.pathname === "/v1/law/hs-codes/17019910") {
-        // Tariff-rate-quota line (sugar): rate_pct=5%, out_quota_rate_pct=85% -> MUST HOLD TARIFF_QUOTA_UNRESOLVED!
+        // Tariff-rate-quota line (sugar): MFN 40% vs ATIGA 5% (out_quota=85%) -> MUST HOLD TARIFF_QUOTA_UNRESOLVED & quarantine savings!
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
             code: "17019910",
             code_formatted: "1701.99.10",
             rates: [
-              { regime: "MFN", rate_pct: 5, in_quota_rate_pct: 5, out_quota_rate_pct: 85 },
+              { regime: "MFN", rate_pct: 40, in_quota_rate_pct: 40, out_quota_rate_pct: 85 },
               { regime: "VAT", rate_pct: 5 },
               { regime: "ATIGA", rate_pct: 5, in_quota_rate_pct: 5, out_quota_rate_pct: 85, co_form: "Form D" },
             ],
@@ -975,19 +985,24 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
       assert.ok(nullSctOverridden.findings.some((f) => f.code === "TAX_RATE_OVERRIDE_UNVERIFIED"));
       assert.equal(nullSctOverridden.claimed_calculation.sct_vnd, 306_000_000);
 
-      // Tariff-rate-quota line with out_quota_rate_pct != rate_pct -> fail-closed HOLD TARIFF_QUOTA_UNRESOLVED
-      const quotaLine = await checker.evaluateShipmentLine({
-        line_id: "QUOTA-1",
-        hs_code: "1701.99.10",
-        origin_country: "TH",
-        cif_value_vnd: 100_000_000,
-        fta_claimed: "ATIGA",
-        co_form: "Form D",
-        co_number: "D-Q01",
-        declaration_date: "2026-07-15",
-      });
-      assert.equal(quotaLine.decision, "HOLD");
-      assert.ok(quotaLine.findings.some((f) => f.code === "TARIFF_QUOTA_UNRESOLVED"));
+      // Tariff-rate-quota line with out_quota_rate_pct != rate_pct -> fail-closed HOLD TARIFF_QUOTA_UNRESOLVED & quarantine savings in batch totals
+      const quotaBatch = await checker.checkBatch([
+        {
+          line_id: "QUOTA-1",
+          hs_code: "1701.99.10",
+          origin_country: "TH",
+          cif_value_vnd: 100_000_000,
+          fta_claimed: "ATIGA",
+          co_form: "Form D",
+          co_number: "D-Q01",
+          declaration_date: "2026-07-15",
+        },
+      ]);
+      assert.equal(quotaBatch.decision, "HOLD");
+      assert.ok(quotaBatch.lines[0].findings.some((f) => f.code === "TARIFF_QUOTA_UNRESOLVED"));
+      assert.equal(quotaBatch.lines[0].savings_eligible, false);
+      assert.equal(quotaBatch.totals.total_mfn_vs_claimed_savings_vnd, 0);
+      assert.ok(quotaBatch.totals.total_held_ineligible_savings_vnd > 0);
 
       // Live searchHsCodes sanitizes off-origin source_url
       const liveSearch = await checker.searchHsCodes({ q: "phone" });

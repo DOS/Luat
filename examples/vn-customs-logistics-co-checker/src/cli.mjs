@@ -99,12 +99,16 @@ function formatSummaryText(report) {
     `[${report.mode}_demo] vn-customs-logistics-co-checker v${PACKAGE_VERSION} (decision=${report.decision} | lines=${report.counts.total}: ALLOW=${report.counts.allow}, WARN=${report.counts.warn}, HOLD=${report.counts.hold})`,
   );
   out.push(
-    `Totals (VND): CIF=${report.totals.total_cif_vnd.toLocaleString("en-US")} | MFN_TAX=${report.totals.total_mfn_tax_vnd.toLocaleString("en-US")} | CLAIMED_TAX=${report.totals.total_claimed_tax_vnd.toLocaleString("en-US")} | SAVINGS=${report.totals.total_mfn_vs_claimed_savings_vnd.toLocaleString("en-US")} | EXTRA_FTA_SAVINGS=${report.totals.total_additional_potential_savings_vnd.toLocaleString("en-US")}`,
+    `Totals (VND): CIF=${report.totals.total_cif_vnd.toLocaleString("en-US")} | MFN_TAX=${report.totals.total_mfn_tax_vnd.toLocaleString("en-US")} | CLAIMED_TAX=${report.totals.total_claimed_tax_vnd.toLocaleString("en-US")} | ELIGIBLE_SAVINGS=${report.totals.total_mfn_vs_claimed_savings_vnd.toLocaleString("en-US")} | HELD_SAVINGS=${(report.totals.total_held_ineligible_savings_vnd ?? 0).toLocaleString("en-US")} | EXTRA_FTA_SAVINGS=${report.totals.total_additional_potential_savings_vnd.toLocaleString("en-US")}`,
   );
   for (const item of report.lines) {
     const codes = item.findings.map((f) => f.code).join(",") || "OK";
+    const savStr =
+      item.savings_eligible === false && (item.mfn_vs_claimed_savings_vnd ?? 0) > 0
+        ? `0 VND (held: ${item.mfn_vs_claimed_savings_vnd.toLocaleString("en-US")} VND)`
+        : `${(item.mfn_vs_claimed_savings_vnd ?? 0).toLocaleString("en-US")} VND`;
     out.push(
-      `- ${item.line_id} (${item.hs_code_formatted}, ${item.origin_country ?? "?"}): decision=${item.decision} | fta=${item.fta_claimed} | co=${item.co_form ?? "NONE"} | savings=${(item.mfn_vs_claimed_savings_vnd ?? 0).toLocaleString("en-US")} VND | findings=${codes}`,
+      `- ${item.line_id} (${item.hs_code_formatted}, ${item.origin_country ?? "?"}): decision=${item.decision} | fta=${item.fta_claimed} | co=${item.co_form ?? "NONE"} | savings=${savStr} | findings=${codes}`,
     );
   }
   out.push(`Disclaimer (EN): ${BILINGUAL_DISCLAIMER.en}`);

@@ -93,6 +93,8 @@ node --test test/*.test.mjs
 - `GET /v1/customs/procedures/:code?as_of_date=YYYY-MM-DD`
 - `POST /v1/customs/citations/verify`
 
-When `CHECKER_WEBHOOK_SECRET` is configured, all `/v1/customs/*` routes enforce constant-time HMAC-SHA256 verification (`X-Customs-Timestamp`, `X-Customs-Signature: v1=...`; `/healthz` remains open for liveness probes).
+When `CHECKER_WEBHOOK_SECRET` (`>= 32` bytes) is configured, all `/v1/customs/*` routes enforce constant-time HMAC-SHA256 verification (`/healthz` remains open for liveness probes):
+- `X-Customs-Timestamp`: Unix epoch timestamp in **seconds** (enforced within a `±300s` replay window).
+- `X-Customs-Signature`: `v1=<hex(HMAC_SHA256(secret, "<timestamp>.<UPPER_METHOD>.<path_with_query>.<raw_body>"))>` (for `GET` requests, `<raw_body>` is the empty string `""`).
 
 Copy `.env.example` to `.env`, set your server-side `DOS_API_KEY` (and optional `>= 32`-byte `CHECKER_WEBHOOK_SECRET`), and start with `node --env-file=.env src/cli.mjs --serve` before targeting live `https://api.dos.ai/v1/law`.

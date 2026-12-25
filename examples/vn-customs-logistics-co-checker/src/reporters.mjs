@@ -54,7 +54,7 @@ export function formatMarkdownReport(report, extraSecrets = []) {
     `- **Line Counts:** Total \`${counts.total}\` — ALLOW: \`${counts.allow}\` | WARN: \`${counts.warn}\` | HOLD: \`${counts.hold}\``,
   );
   out.push(
-    `- **Totals (VND):** CIF \`${formatVnd(totals.total_cif_vnd)}\` | MFN Tax \`${formatVnd(totals.total_mfn_tax_vnd)}\` | Claimed Tax \`${formatVnd(totals.total_claimed_tax_vnd)}\` | MFN vs Claimed Savings \`${formatVnd(totals.total_mfn_vs_claimed_savings_vnd)}\` | Additional Potential FTA Savings \`${formatVnd(totals.total_additional_potential_savings_vnd)}\``,
+    `- **Totals (VND):** CIF \`${formatVnd(totals.total_cif_vnd)}\` | MFN Tax \`${formatVnd(totals.total_mfn_tax_vnd)}\` | Claimed Tax \`${formatVnd(totals.total_claimed_tax_vnd)}\` | Eligible Savings \`${formatVnd(totals.total_mfn_vs_claimed_savings_vnd)}\` | Held/Ineligible Savings \`${formatVnd(totals.total_held_ineligible_savings_vnd ?? 0)}\` | Additional Potential FTA Savings \`${formatVnd(totals.total_additional_potential_savings_vnd)}\``,
   );
   out.push("");
   out.push(
@@ -72,8 +72,12 @@ export function formatMarkdownReport(report, extraSecrets = []) {
     const bestFtaLabel = item.best_eligible_fta
       ? `${item.best_eligible_fta.regime} (${item.best_eligible_fta.rate_pct}%, ${item.best_eligible_fta.co_form})`
       : "—";
+    const savingsLabel =
+      item.savings_eligible === false && (item.mfn_vs_claimed_savings_vnd ?? 0) > 0
+        ? `0 (held: ${formatVnd(item.mfn_vs_claimed_savings_vnd)})`
+        : formatVnd(item.mfn_vs_claimed_savings_vnd);
     out.push(
-      `| ${escapeMarkdownCell(item.line_id)} | **${escapeMarkdownCell(item.decision)}** | \`${escapeMarkdownCell(item.hs_code_formatted)}\` | ${escapeMarkdownCell(item.origin_country ?? "—")} | ${escapeMarkdownCell(item.fta_claimed)} | ${escapeMarkdownCell(item.co_form ?? "—")} | ${formatVnd(item.cif_value_vnd)} | ${formatVnd(item.mfn_calculation?.total_tax_vnd)} | ${formatVnd(item.claimed_calculation?.total_tax_vnd)} | ${formatVnd(item.mfn_vs_claimed_savings_vnd)} | ${escapeMarkdownCell(bestFtaLabel)} | ${escapeMarkdownCell(findingSummary)} |`,
+      `| ${escapeMarkdownCell(item.line_id)} | **${escapeMarkdownCell(item.decision)}** | \`${escapeMarkdownCell(item.hs_code_formatted)}\` | ${escapeMarkdownCell(item.origin_country ?? "—")} | ${escapeMarkdownCell(item.fta_claimed)} | ${escapeMarkdownCell(item.co_form ?? "—")} | ${formatVnd(item.cif_value_vnd)} | ${formatVnd(item.mfn_calculation?.total_tax_vnd)} | ${formatVnd(item.claimed_calculation?.total_tax_vnd)} | ${savingsLabel} | ${escapeMarkdownCell(bestFtaLabel)} | ${escapeMarkdownCell(findingSummary)} |`,
     );
   }
 
@@ -114,7 +118,9 @@ export function formatCsvReport(report, extraSecrets = []) {
     "claimed_vat_vnd",
     "claimed_total_tax_vnd",
     "claimed_landed_cost_vnd",
+    "savings_eligible",
     "mfn_vs_claimed_savings_vnd",
+    "held_ineligible_savings_vnd",
     "best_eligible_fta",
     "best_eligible_co_form",
     "additional_potential_savings_vnd",
@@ -142,7 +148,9 @@ export function formatCsvReport(report, extraSecrets = []) {
     item.claimed_calculation?.vat_vnd ?? "",
     item.claimed_calculation?.total_tax_vnd ?? "",
     item.claimed_calculation?.landed_cost_vnd ?? "",
-    item.mfn_vs_claimed_savings_vnd ?? 0,
+    item.savings_eligible === true ? "true" : "false",
+    item.savings_eligible === true ? (item.mfn_vs_claimed_savings_vnd ?? 0) : 0,
+    item.savings_eligible === false ? Math.max(0, item.mfn_vs_claimed_savings_vnd ?? 0) : 0,
     item.best_eligible_fta?.regime ?? "",
     item.best_eligible_fta?.co_form ?? "",
     item.additional_potential_savings_vnd ?? 0,

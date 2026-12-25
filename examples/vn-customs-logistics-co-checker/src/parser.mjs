@@ -267,7 +267,7 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
     cif_value_usd: cifUsd,
     cif_value_vnd: cifVnd,
     fx_rate_vnd: fxRate !== undefined ? fxRate : defaults.defaultFxRateVnd,
-    fx_rate_from_default: fxRate === undefined && defaults.defaultFxRateVnd !== undefined,
+    fx_rate_from_default: fxRate === undefined && Boolean(defaults.fxRateIsFallback),
     fta_claimed: cleanOptionalString(mapped.fta_claimed) ?? "MFN",
     co_form: cleanOptionalString(mapped.co_form),
     co_number: cleanOptionalString(mapped.co_number),
@@ -325,6 +325,7 @@ export function parseCsvShipments(
     lines.push(
       normalizeRawLineRecord(obj, lines.length, {
         defaultFxRateVnd,
+        fxRateIsFallback: defaultFxRateVnd !== undefined,
         defaultDeclarationDate,
       }),
     );
@@ -361,6 +362,7 @@ export function parseJsonShipments(
   let declarationId = null;
   let batchDeclarationDate = defaultDeclarationDate;
   let batchFxRate = defaultFxRateVnd;
+  let fxRateIsFallback = defaultFxRateVnd !== undefined;
 
   if (Array.isArray(parsed)) {
     rawItems = parsed;
@@ -374,7 +376,10 @@ export function parseJsonShipments(
     if (envelopeDate) batchDeclarationDate = envelopeDate;
 
     const envelopeFx = parseOptionalNumber(parsed.fx_rate_vnd ?? parsed.exchange_rate_vnd);
-    if (envelopeFx !== undefined) batchFxRate = envelopeFx;
+    if (envelopeFx !== undefined) {
+      batchFxRate = envelopeFx;
+      fxRateIsFallback = false;
+    }
 
     rawItems = parsed.items ?? parsed.lines ?? parsed.shipments ?? null;
     if (!Array.isArray(rawItems) && Object.hasOwn(parsed, "hs_code")) {
@@ -397,6 +402,7 @@ export function parseJsonShipments(
     }
     return normalizeRawLineRecord(item, idx, {
       defaultFxRateVnd: batchFxRate,
+      fxRateIsFallback,
       defaultDeclarationDate: batchDeclarationDate,
     });
   });
