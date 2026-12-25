@@ -329,6 +329,69 @@ export function extractEmailEntities(email, options = {}) {
   const matchedTaxDigitSpans = new Set();
   const matchedTaxRanges = [];
   let hasAmbiguousMstContinuation = false;
+
+  const isUnderUnclaimedBuyerHeading = (matchIndex, matchText) => {
+    const leadingSepLen = /^[\s([,;:|]/.test(matchText) ? 1 : 0;
+    const mstLabelStart = matchIndex + leadingSepLen;
+    const windowStart = Math.max(0, mstLabelStart - 1500);
+    const headingWindow = combined.slice(windowStart, mstLabelStart);
+    const blocks = headingWindow.split(/\r?\n[ \t]*\r?\n/);
+    const blockText = blocks[blocks.length - 1] || "";
+    const blockStartAbs = mstLabelStart - blockText.length;
+
+    const buyerHeadingRe =
+      /(?:^|\r?\n)[ \t]{0,4}(?:(?:[-•*+]|[0-9]{1,2}[.)]|[a-z][.)])[ \t]+)?(?:(?:bên|người|đơn[ \t]+vị)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng|buyer|customer|bill[ \t]+to|(?:bên|party)[ \t]+[A-Z][ \t]{0,4}(?:\([ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|đơn[ \t]+vị[ \t]+mua|khách[ \t]+hàng|buyer)[^)\r\n]{0,24}\)|-[ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|khách[ \t]+hàng|buyer)))(?:[ \t]{0,4}\([^)\r\n]{1,32}\))?[ \t]{0,4}(?::|(?=\r?\n|$))/gi;
+    let lastBuyerAbsPos = -1;
+    let lastBuyerEndInBlock = -1;
+    let hm;
+    while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
+      lastBuyerAbsPos = blockStartAbs + hm.index;
+      lastBuyerEndInBlock = hm.index + hm[0].length;
+    }
+    if (lastBuyerEndInBlock < 0 || claimedBuyerHeadingPositions.has(lastBuyerAbsPos)) {
+      return false;
+    }
+    const afterBuyer = blockText.slice(lastBuyerEndInBlock);
+    const sellerPhraseRe =
+      /(?:(?:bên|người|đơn[ \t]+vị)[ \t]+bán|(?:bên|nhà)[ \t]+cung[ \t]+cấp|\bncc\b|\bseller\b|\bsupplier\b|\bvendor\b|nhà[ \t]+thầu|đơn[ \t]+vị[ \t]+thụ[ \t]+hưởng|(?:công[ \t]+ty[ \t]+)?chúng[ \t]+tôi|\bour[ \t]+company\b)/i;
+    const hasLaterSellerMarker =
+      sellerPhraseRe.test(afterBuyer) ||
+      /(?:^|\r?\n)[ \t]{0,4}(?:bên|party)[ \t]+[A-Z]\b/i.test(afterBuyer);
+
+    const linesAfterBuyer = afterBuyer.split(/\r?\n/);
+    let allLinesValidSubfields = true;
+    if (linesAfterBuyer.length > 1) {
+      for (let li = 1; li < linesAfterBuyer.length - 1; li += 1) {
+        const line = linesAfterBuyer[li].trim();
+        if (!line) continue;
+        const colonIdx = line.indexOf(":");
+        if (colonIdx <= 0) {
+          allLinesValidSubfields = false;
+          break;
+        }
+        const labelPart = line.slice(0, colonIdx).trim().replace(bulletPrefixRe, "").trim();
+        const parts = labelPart.split("/").map((p) => p.trim()).filter(Boolean);
+        if (parts.length === 0 || !parts.every((p) => samePartySubfieldRe.test(p))) {
+          allLinesValidSubfields = false;
+          break;
+        }
+      }
+      const mstLinePrefix = linesAfterBuyer[linesAfterBuyer.length - 1]
+        .trim()
+        .replace(bulletPrefixRe, "")
+        .trim();
+      if (mstLinePrefix && !/^[-•*+,(;:|]+$/.test(mstLinePrefix)) {
+        allLinesValidSubfields = false;
+      }
+    }
+
+    if (!hasLaterSellerMarker && allLinesValidSubfields) {
+      claimedBuyerHeadingPositions.add(lastBuyerAbsPos);
+      return true;
+    }
+    return false;
+  };
+
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     const preRole = (m[1] || "").trim().toLowerCase();
@@ -370,67 +433,8 @@ export function extractEmailEntities(email, options = {}) {
       /^(?:buyer|customer)$/.test(preRole) ||
       /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(postRole);
 
-    if (!preRole && !postRole) {
-      const leadingSepLen = /^[\s([,;:|]/.test(m[0]) ? 1 : 0;
-      const mstLabelStart = m.index + leadingSepLen;
-      const windowStart = Math.max(0, mstLabelStart - 1500);
-      const headingWindow = combined.slice(windowStart, mstLabelStart);
-      const blocks = headingWindow.split(/\r?\n[ \t]*\r?\n/);
-      const blockText = blocks[blocks.length - 1] || "";
-      const blockStartAbs = mstLabelStart - blockText.length;
-
-      const buyerHeadingRe =
-        /(?:^|\r?\n)[ \t]{0,4}(?:(?:[-•*+]|[0-9]{1,2}[.)]|[a-z][.)])[ \t]+)?(?:(?:bên|người|đơn[ \t]+vị)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng|buyer|customer|bill[ \t]+to|(?:bên|party)[ \t]+[A-Z][ \t]{0,4}(?:\([ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|đơn[ \t]+vị[ \t]+mua|khách[ \t]+hàng|buyer)[^)\r\n]{0,24}\)|-[ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|khách[ \t]+hàng|buyer)))(?:[ \t]{0,4}\([^)\r\n]{1,32}\))?[ \t]{0,4}(?::|(?=\r?\n|$))/gi;
-      let lastBuyerAbsPos = -1;
-      let lastBuyerEndInBlock = -1;
-      let hm;
-      while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
-        lastBuyerAbsPos = blockStartAbs + hm.index;
-        lastBuyerEndInBlock = hm.index + hm[0].length;
-      }
-      if (lastBuyerEndInBlock >= 0 && !claimedBuyerHeadingPositions.has(lastBuyerAbsPos)) {
-        const afterBuyer = blockText.slice(lastBuyerEndInBlock);
-        const sellerPhraseRe =
-          /(?:(?:bên|người|đơn[ \t]+vị)[ \t]+bán|(?:bên|nhà)[ \t]+cung[ \t]+cấp|\bncc\b|\bseller\b|\bsupplier\b|\bvendor\b|nhà[ \t]+thầu|đơn[ \t]+vị[ \t]+thụ[ \t]+hưởng|(?:công[ \t]+ty[ \t]+)?chúng[ \t]+tôi|\bour[ \t]+company\b)/i;
-        const hasLaterSellerMarker =
-          sellerPhraseRe.test(afterBuyer) ||
-          /(?:^|\r?\n)[ \t]{0,4}(?:bên|party)[ \t]+[A-Z]\b/i.test(afterBuyer);
-
-        // Every intermediate line between the buyer heading and the MST line must be a known
-        // buyer subfield (`key: value`), and the MST line itself must not start with unrelated prose.
-        const linesAfterBuyer = afterBuyer.split(/\r?\n/);
-        let allLinesValidSubfields = true;
-        if (linesAfterBuyer.length > 1) {
-          for (let li = 1; li < linesAfterBuyer.length - 1; li += 1) {
-            const line = linesAfterBuyer[li].trim();
-            if (!line) continue;
-            const colonIdx = line.indexOf(":");
-            if (colonIdx <= 0) {
-              allLinesValidSubfields = false;
-              break;
-            }
-            const labelPart = line.slice(0, colonIdx).trim().replace(bulletPrefixRe, "").trim();
-            const parts = labelPart.split("/").map((p) => p.trim()).filter(Boolean);
-            if (parts.length === 0 || !parts.every((p) => samePartySubfieldRe.test(p))) {
-              allLinesValidSubfields = false;
-              break;
-            }
-          }
-          // Check prefix on the MST line itself (before the matched MST label)
-          const mstLinePrefix = linesAfterBuyer[linesAfterBuyer.length - 1]
-            .trim()
-            .replace(bulletPrefixRe, "")
-            .trim();
-          if (mstLinePrefix && !/^[-•*+,(;:|]+$/.test(mstLinePrefix)) {
-            allLinesValidSubfields = false;
-          }
-        }
-
-        if (!hasLaterSellerMarker && allLinesValidSubfields) {
-          isBuyer = true;
-          claimedBuyerHeadingPositions.add(lastBuyerAbsPos);
-        }
-      }
+    if (!preRole && !postRole && isUnderUnclaimedBuyerHeading(m.index, m[0])) {
+      isBuyer = true;
     }
 
     for (const validCode of validCodes) {
@@ -470,9 +474,12 @@ export function extractEmailEntities(email, options = {}) {
       /^(?:(?:bên|người)[ \t]+bán(?:[ \t]+hàng)?|ncc|nhà[ \t]+cung[ \t]+cấp|(?:(?:công[ \t]+ty|đơn[ \t]+vị)[ \t]+)?chúng[ \t]+tôi|our[ \t]+company)$/.test(
         postRole
       );
-    const isBuyer =
+    let isBuyer =
       /^(?:buyer|customer)$/.test(preRole) ||
       /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(postRole);
+    if (!preRole && !postRole && isUnderUnclaimedBuyerHeading(startIdx, m[0])) {
+      isBuyer = true;
+    }
     rawTaxCandidates.push({
       code: validCode,
       role: isExplicitSeller ? "seller" : isBuyer ? "buyer" : "unlabeled",
@@ -916,16 +923,29 @@ export function extractEmailEntities(email, options = {}) {
     if (u === "thousand" || u === "k") return 1_000;
     return 1_000_000;
   };
+  let maxAmbiguousScaledAmountVnd = null;
+  const recordAmbiguousDotThousands = (rawNum, mult) => {
+    if (mult >= 1_000_000 && /^\d{1,3}(?:\.\d{3}){1,5}$/.test(rawNum)) {
+      const vnVal = parseScaledVietnameseNumber(rawNum);
+      if (vnVal !== null) {
+        const upperVnd = Math.round(vnVal * mult);
+        if (maxAmbiguousScaledAmountVnd === null || upperVnd > maxAmbiguousScaledAmountVnd) {
+          maxAmbiguousScaledAmountVnd = upperVnd;
+        }
+      }
+    }
+  };
+
   while ((m = englishScaledVndRe.exec(textForAmountScan)) !== null) {
     const numRaw = m[1] || m[3];
     const unit = m[2] || m[4] || "";
+    const mult = scaleToMultiplier(unit);
     const val = parseScaledEnglishNumber(numRaw);
     if (val !== null) {
-      pushAmount(Math.round(val * scaleToMultiplier(unit)));
+      pushAmount(Math.round(val * mult));
     }
+    recordAmbiguousDotThousands(numRaw, mult);
   }
-
-  let maxAmbiguousScaledAmountVnd = null;
 
   // Currency-less labeled English-scaled totals (`Invoice total: 12 million`, `Invoice total: 12M`, `Tổng cộng: 6,5M`,
   // `Tổng cộng: 1.250M`, `Total: 1.2B`, `Total amount: 6,500 thousand`) — skips lowercase `m`/`b` (meters like `Tổng: 25 m`).
@@ -949,22 +969,12 @@ export function extractEmailEntities(email, options = {}) {
     if (isDotThousandsShape && isVietnameseLabel) {
       const vnVal = parseScaledVietnameseNumber(rawNum);
       if (vnVal !== null) pushAmount(Math.round(vnVal * mult));
-    } else if (/^\d{1,3}\.\d{3}$/.test(rawNum) && (scaleTok === "M" || scaleTok === "B" || scaleTok === "K")) {
-      // English label with ambiguous `1.250M` shape -> push English value AND fail-closed warn with dot-thousands upper bound
-      const engVal = parseScaledEnglishNumber(rawNum);
-      if (engVal !== null) pushAmount(Math.round(engVal * mult));
-      const vnVal = parseScaledVietnameseNumber(rawNum);
-      if (vnVal !== null) {
-        const upperVnd = Math.round(vnVal * mult);
-        if (maxAmbiguousScaledAmountVnd === null || upperVnd > maxAmbiguousScaledAmountVnd) {
-          maxAmbiguousScaledAmountVnd = upperVnd;
-        }
-      }
     } else {
       const val = parseScaledEnglishNumber(rawNum);
       if (val !== null) {
         pushAmount(Math.round(val * mult));
       }
+      recordAmbiguousDotThousands(rawNum, mult);
     }
   }
 
@@ -994,7 +1004,10 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 7d. Billion shorthand (`1,2 tỷ`, `1,2 ty`, `1.5 tỉ VNĐ`, `2tỷ đồng`, `1tỷ2`), excluding FX & non-money counts
+  // 7d. Billion shorthand (`1,2 tỷ`, `1,2 ty dong`, `1.5 tỉ VNĐ`, `2tỷ đồng`, `1tỷ2`), excluding FX & non-money counts.
+  // Unaccented `ty`/`ti` requires an explicit VND currency suffix so ordinary words like `2 ti vi` ("2 TVs") never false-positive.
+  const explicitVndRequiredSuffix =
+    "[ \\t]{0,4}(?:VNĐ|VND|đồng|dong|₫|đ(?!\\/c(?![A-Za-zÀ-ỹĐđ])))(?![A-Za-z0-9À-ỹĐđ])";
   const compactBillionVndRe = new RegExp(
     `(?:^|[^\\d.,])(\\d{1,4})(?:tỷ|tỉ)(\\d{1,3})${optionalVndOrNotCountSuffix}${fxLookahead}`,
     "gi"
@@ -1008,7 +1021,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const billionVndRe = new RegExp(
-    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,4})?|\\d{1,4}(?:[.,]\\d{1,4})?)[ \\t]{0,4}(?:tỷ|tỉ|ty|ti)${optionalVndOrNotCountSuffix}${fxLookahead}`,
+    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,4})?|\\d{1,4}(?:[.,]\\d{1,4})?)[ \\t]{0,4}(?:(?:tỷ|tỉ)${optionalVndOrNotCountSuffix}|(?:ty|ti)${explicitVndRequiredSuffix})${fxLookahead}`,
     "gi"
   );
   while ((m = billionVndRe.exec(textForAmountScan)) !== null) {
@@ -1056,7 +1069,7 @@ export function extractEmailEntities(email, options = {}) {
   // Fail-closed unclassified numeric fallback in invoice context (strictly linear `{2,5}` grouped OR ungrouped 7-12 digit figures):
   // catches novel/unlabeled large numbers >= threshold when no currency suffix or recognized total label is attached,
   // while excluding tax codes, phone numbers, bank accounts, and invoice/order/reference IDs.
-  let maxUnclassifiedGroupedAmountVnd = maxAmbiguousScaledAmountVnd;
+  let maxUnclassifiedGroupedAmountVnd = null;
   if (hasInvoiceContext) {
     const nonAmountIdPrefixRe =
       /(?:số[ \t]{1,4}hóa[ \t]{1,4}đơn|hóa[ \t]{1,4}đơn[ \t]{1,4}số|số[ \t]{1,4}hđ|\binvoice[ \t]{1,4}(?:no\.?|number|id|#)|mã[ \t]{1,4}đơn|\border[ \t]{1,4}(?:no\.?|id|#)|\bpo[ \t]{0,4}#?|\bref(?:erence)?|\bsđt\b|số[ \t]{1,4}điện[ \t]{1,4}thoại|điện[ \t]{1,4}thoại|\btel\b|\bphone\b|\bhotline\b|\bfax\b|mã[ \t]{1,4}tra[ \t]{1,4}cứu|mã[ \t]{1,4}cơ[ \t]{1,4}quan[ \t]{1,4}thuế|mã[ \t]{1,4}cqt|mã[ \t]{1,4}hs|\bhs(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}[:#—–-]?[ \t]{0,4}$/i;
@@ -1098,10 +1111,12 @@ export function extractEmailEntities(email, options = {}) {
       const baseVal = parseScaledEnglishNumber(m[1]);
       const scaleTok = m[2] || m[3] || "";
       if (baseVal !== null && scaleTok) {
-        const scaledVal = Math.round(baseVal * scaleToMultiplier(scaleTok));
+        const mult = scaleToMultiplier(scaleTok);
+        const scaledVal = Math.round(baseVal * mult);
         if (maxUnclassifiedGroupedAmountVnd === null || scaledVal > maxUnclassifiedGroupedAmountVnd) {
           maxUnclassifiedGroupedAmountVnd = scaledVal;
         }
+        recordAmbiguousDotThousands(m[1], mult);
       }
     }
   }
@@ -1160,6 +1175,7 @@ export function extractEmailEntities(email, options = {}) {
     invoiceAmountsVnd,
     maxInvoiceAmountVnd: runningMaxAmountVnd,
     maxUnclassifiedGroupedAmountVnd,
+    maxAmbiguousScaledAmountVnd,
     ambiguousTableUnitScale,
     hasUnparsedTaxCode,
     hasInvoiceContext,
@@ -2838,6 +2854,12 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     applicableThresholdVnd !== null &&
     extracted.maxUnclassifiedGroupedAmountVnd >= applicableThresholdVnd &&
     (effectiveAmountVnd === undefined || extracted.maxUnclassifiedGroupedAmountVnd > effectiveAmountVnd);
+  const hasAmbiguousScaledThresholdAmount =
+    options.invoiceAmountVnd === undefined &&
+    typeof extracted.maxAmbiguousScaledAmountVnd === "number" &&
+    applicableThresholdVnd !== null &&
+    extracted.maxAmbiguousScaledAmountVnd >= applicableThresholdVnd &&
+    (effectiveAmountVnd === undefined || extracted.maxAmbiguousScaledAmountVnd > effectiveAmountVnd);
   const hasAmbiguousUnitScale =
     options.invoiceAmountVnd === undefined && Boolean(extracted.ambiguousTableUnitScale);
   const hasUnparsedTaxCode = Boolean(extracted.hasUnparsedTaxCode);
@@ -2846,6 +2868,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     entitiesTruncated ||
     fxNeedsConversion ||
     hasUnclassifiedThresholdAmount ||
+    hasAmbiguousScaledThresholdAmount ||
     hasAmbiguousUnitScale ||
     hasUnparsedTaxCode
       ? "WARN"
@@ -3244,7 +3267,14 @@ export async function auditEmailCompliance(emailInput, options = {}) {
         en: `Unlabeled grouped numeric figure (${extracted.maxUnclassifiedGroupedAmountVnd.toLocaleString("en-US")}) >= ${applicableThresholdVnd.toLocaleString("en-US")} VND cashless threshold detected in invoice context. Confirm whether it is the invoice total and enter it explicitly to verify Law 48/2024/QH15 cashless proof.`,
         vi: `Phát hiện con số nhóm nghìn chưa gắn đơn vị tiền tệ (${extracted.maxUnclassifiedGroupedAmountVnd.toLocaleString("vi-VN")}) >= ngưỡng không dùng tiền mặt ${applicableThresholdVnd.toLocaleString("vi-VN")} VNĐ trong ngữ cảnh hóa đơn. Cần xác minh đây có phải tổng giá trị hóa đơn không và nhập rõ để kiểm tra chứng từ không dùng tiền mặt theo Luật 48/2024/QH15.`,
       }
-    : hasAmbiguousUnitScale
+    : hasAmbiguousScaledThresholdAmount
+      ? {
+          amount_vnd: extracted.maxAmbiguousScaledAmountVnd,
+          threshold_vnd: applicableThresholdVnd,
+          en: `Ambiguous dot-grouped scaled figure (up to ${extracted.maxAmbiguousScaledAmountVnd.toLocaleString("en-US")} VND if read as Vietnamese dot-thousands) >= ${applicableThresholdVnd.toLocaleString("en-US")} VND threshold. Enter the exact VND invoice total explicitly to verify Law 48/2024/QH15 cashless proof.`,
+          vi: `Phát hiện số có dấu chấm kèm đơn vị rút gọn dễ gây nhầm lẫn (tối đa ${extracted.maxAmbiguousScaledAmountVnd.toLocaleString("vi-VN")} VNĐ nếu hiểu theo dấu chấm phân nghìn tiếng Việt) >= ngưỡng ${applicableThresholdVnd.toLocaleString("vi-VN")} VNĐ. Cần nhập rõ tổng giá trị hóa đơn bằng VNĐ để kiểm tra chứng từ không dùng tiền mặt theo Luật 48/2024/QH15.`,
+        }
+      : hasAmbiguousUnitScale
       ? {
           amount_vnd: null,
           threshold_vnd: applicableThresholdVnd,

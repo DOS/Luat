@@ -2281,5 +2281,38 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(metersAudit.overall_verdict, "ALLOW");
     assert.equal(metersAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 3_200_000);
+
+    // 46. Ambiguous dot-thousands `1.250M VND` and `Total: 1.250M` (even without invoice keywords) fail closed to WARN
+    for (const ambigBody of [
+      "MST: 0101234567. Thanh toán 1.250M VND",
+      "MST: 0101234567. Total: 1.250M",
+    ]) {
+      const ambigAudit = await auditEmailCompliance(
+        { subject: "Summary", body: ambigBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(ambigAudit.overall_verdict, "WARN", `Expected ambiguous dot-thousands WARN for: ${ambigBody}`);
+      assert.equal(ambigAudit.unclassified_amount_warning?.amount_vnd, 1_250_000_000);
+    }
+
+    // 47. Unaccented `2 ti vi` ("2 TVs") must NOT be parsed as 2 billion VND
+    const tiviAudit = await auditEmailCompliance(
+      { subject: "Mua sắm", body: "Phòng họp cần mua 2 ti vi cho chi nhánh." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(tiviAudit.extracted.invoice_amounts_vnd, []);
+    assert.equal(tiviAudit.overall_verdict, "ALLOW");
+
+    // 48. Spaced MST under `Bên mua:` heading is classified as buyer (not screened as adverse supplier)
+    const spacedBuyerAudit = await auditEmailCompliance(
+      {
+        subject: "Hợp đồng",
+        body: "Bên mua:\nMST: 0309 998 888\n\nBên bán:\nMST: 0101234567",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(spacedBuyerAudit.extracted.buyer_tax_codes, ["0309998888"]);
+    assert.deepEqual(spacedBuyerAudit.extracted.tax_codes, ["0101234567"]);
+    assert.equal(spacedBuyerAudit.overall_verdict, "ALLOW");
   });
 });
