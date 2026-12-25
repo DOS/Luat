@@ -292,6 +292,10 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       scanProhibitedClaims("Sản phẩm không dùng để thay thế thuốc chữa bệnh và không phải là thuốc chữa bệnh."),
       [],
     );
+    assert.deepEqual(
+      scanProhibitedClaims("Sản phẩm không dùng thay thế thuốc chữa bệnh; áp dụng Luật Khám bệnh, chữa bệnh."),
+      [],
+    );
 
     assert.deepEqual(
       scanProhibitedClaims("This food is not a medicine and does not replace medicine."),
@@ -772,6 +776,15 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     );
     assert.equal(rxMedCopy.decision, "HOLD");
     assert.ok(rxMedCopy.allFindings.some((f) => f.ruleId === "pharmacy-prescription-advertising-prohibited"));
+
+    const chiDungTheoDon = await auditor.auditCopyText(
+      "Chỉ dùng theo đơn của bác sĩ (00123/2025/XNQC-QLD).",
+      { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(chiDungTheoDon.decision, "HOLD");
+    assert.ok(
+      chiDungTheoDon.allFindings.some((f) => f.ruleId === "pharmacy-prescription-advertising-prohibited"),
+    );
 
     // "Đang chờ cấp XNQC 2025" (bare year without number/year) must NOT satisfy XNQC gate
     const bareYearXnqc = await auditor.auditCopyText(
@@ -1610,6 +1623,22 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       assert.equal(badKeyRes.status, 400);
       const badKeyJson = await badKeyRes.json();
       assert.equal(badKeyJson.error.code, "UNKNOWN_PAYLOAD_FIELD");
+
+      // Wrong Content-Type (application/x-www-form-urlencoded) on /v1/healthcare/audit/copy returns 415
+      const wrongCtRes = await fetch(`${baseDef}/v1/healthcare/audit/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: JSON.stringify({ text: "Nội dung.", has_advertising: true }),
+      });
+      assert.equal(wrongCtRes.status, 415);
+
+      // Missing Content-Type with JSON body starting with '{' parses as JSON and blocks escaped dos_sk_
+      const noCtLeakRes = await fetch(`${baseDef}/v1/healthcare/audit/copy`, {
+        method: "POST",
+        body: '{"text":"dos\\u005fsk_mock_noct123","has_advertising":true}',
+      });
+      assert.equal(noCtLeakRes.status, 400);
+      assert.equal((await noCtLeakRes.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
     } finally {
       await new Promise((r) => serverWithDefault.close(r));
     }

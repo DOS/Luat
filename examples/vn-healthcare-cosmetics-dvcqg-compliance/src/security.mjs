@@ -681,6 +681,7 @@ export function assertSafeWorkspaceRoot(rawRoot) {
  * null bytes, and final/intermediate/dangling symlinks.
  */
 export function resolveSafeWorkspacePath(workspaceRoot, rawTargetPath, { mustExist = true } = {}) {
+  const lexicalRoot = resolve(workspaceRoot);
   const realRoot = assertSafeWorkspaceRoot(workspaceRoot);
   if (typeof rawTargetPath !== "string" || !rawTargetPath.trim() || rawTargetPath.includes("\0")) {
     throw new Error("Target file path must be a non-empty string without null bytes.");
@@ -688,9 +689,20 @@ export function resolveSafeWorkspacePath(workspaceRoot, rawTargetPath, { mustExi
   if (ASCII_CONTROL_RE.test(rawTargetPath)) {
     throw new Error("Target file path contains control characters.");
   }
-  const candidate = isAbsolute(rawTargetPath)
-    ? resolve(rawTargetPath)
-    : resolve(realRoot, rawTargetPath);
+  let candidate;
+  if (isAbsolute(rawTargetPath)) {
+    const absTarget = resolve(rawTargetPath);
+    if (isWithinRoot(realRoot, absTarget)) {
+      candidate = absTarget;
+    } else if (isWithinRoot(lexicalRoot, absTarget)) {
+      // Rebase lexical workspace root (e.g. macOS /tmp -> /private/tmp) onto realRoot while keeping per-segment symlink checks
+      candidate = resolve(realRoot, relative(lexicalRoot, absTarget));
+    } else {
+      candidate = absTarget;
+    }
+  } else {
+    candidate = resolve(realRoot, rawTargetPath);
+  }
 
   if (!isWithinRoot(realRoot, candidate) || candidate === realRoot) {
     throw new Error(

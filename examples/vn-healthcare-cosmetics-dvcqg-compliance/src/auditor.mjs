@@ -121,7 +121,7 @@ function daysBetweenIsoDates(fromIso, toIso) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_DISCLAIMER_RE =
-  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+(?:là\s+)?thuốc(?:\s+chữa\s+bệnh)?(?:\s+và\s+không\s+(?:có\s+tác\s+dụng|dùng\s+để|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)?|không\s+(?:có\s+tác\s+dụng|dùng\s+để|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)/giu;
+  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+(?:là\s+)?thuốc(?:\s+chữa\s+bệnh)?(?:\s+và\s+không\s+(?:có\s+tác\s+dụng|dùng(?:\s+để)?|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)?|không\s+(?:có\s+tác\s+dụng|dùng(?:\s+để)?|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)/giu;
 
 const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
 const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
@@ -435,10 +435,13 @@ const PATIENT_SAFETY_CAUTION_RE =
 const EN_NEGATED_DISCLAIMER_RE =
   /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+(?:replaces?\s+(?:medicines?|prescription\s+drugs?)|(?:diagnose|treat|cure|prevent)(?:,\s*(?:diagnose|treat|cure|prevent))*(?:(?:,\s*|\s+)(?:or|and)\s+(?:diagnose|treat|cure|prevent))?\s+(?:any\s+)?(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension))/giu;
 
+const STATUTORY_HEALTHCARE_TITLE_RE =
+  /khám\s+(?:bệnh(?:\s*,\s*|\s+)(?:và\s+)?)?chữa\s+bệnh/giu;
+
 /**
- * Strip the exact negated mandatory disclaimer phrase, negated English disclaimers, and
- * standard patient safety cautions ("Người đang điều trị bệnh cần hỏi ý kiến bác sĩ")
- * while preserving newline positions so compliant warnings never false-positive.
+ * Strip the exact negated mandatory disclaimer phrase, negated English disclaimers, statutory
+ * medical-examination titles ("Luật Khám bệnh, chữa bệnh"), and standard patient safety cautions
+ * while preserving newline positions so compliant references never false-positive.
  */
 function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = false } = {}) {
   const plain = stripMarkupPreservingLines(String(rawText ?? "").normalize("NFC"), {
@@ -447,6 +450,7 @@ function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = fals
   return plain
     .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(EN_NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
+    .replace(STATUTORY_HEALTHCARE_TITLE_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(PATIENT_CONSULT_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
 }
@@ -3390,10 +3394,10 @@ export class VnHealthcareDvcqgAuditor {
         ];
         const mentionsRx = rxVariants.some((variant) => {
           const maskedForRx = variant.replace(
-            /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|không\s+bán\s+theo\s+đơn|not\s+a\s+prescription[-\s]+(?:drug|medicine|medication)|non[-\s]?prescription[-\s]+(?:drugs?|medicines?|medications?))/giu,
+            /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|không\s+bán\s+theo\s+đơn|không\s+(?:cần\s+)?dùng(?:\s+thuốc)?(?:\s+này)?\s+theo\s+đơn|not\s+a\s+prescription[-\s]+(?:drug|medicine|medication)|non[-\s]?prescription[-\s]+(?:drugs?|medicines?|medications?))/giu,
             " ",
           );
-          return /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription[-\s]+(?:drugs?|medicines?|medications?))/iu.test(
+          return /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|(?:chỉ\s+)?dùng(?:\s+thuốc)?(?:\s+này)?\s+theo\s+đơn|prescription[-\s]+(?:drugs?|medicines?|medications?))/iu.test(
             maskedForRx,
           );
         });

@@ -461,6 +461,19 @@ export async function handleHealthcareHttpRequest(
       return;
     }
     const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+    const mediaType = contentType.split(";")[0].trim();
+    const ALLOWED_COPY_MEDIA_TYPES = new Set(["", "application/json", "text/plain", "text/markdown"]);
+    if (!ALLOWED_COPY_MEDIA_TYPES.has(mediaType)) {
+      sendJson(415, {
+        ok: false,
+        error: {
+          code: "UNSUPPORTED_MEDIA_TYPE",
+          message: `Unsupported Content-Type "${mediaType}" (expected application/json, text/plain, or text/markdown).`,
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
     const rawText = rawRes.buffer.toString("utf8");
     const cleanText = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
 
@@ -483,7 +496,10 @@ export async function handleHealthcareHttpRequest(
     }
     let bodyAsOfDate = null;
 
-    if (contentType.includes("application/json")) {
+    if (
+      mediaType === "application/json" ||
+      ((mediaType === "" || mediaType === "text/plain") && cleanText.trimStart().startsWith("{"))
+    ) {
       let body;
       try {
         body = JSON.parse(cleanText);
