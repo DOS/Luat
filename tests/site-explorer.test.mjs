@@ -6047,6 +6047,29 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ftAmlWarn.gate, "WARN");
       assert.equal(ftAmlWarn.aml_large_tx_triggered, true);
 
+      // Circular 09/2023/TT-NHNN Art. 9 EFT thresholds: cross-border >= USD 1,000 (~25M VND) & domestic >= 500M VND
+      const ftCrossBorderWarn = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 30_000_000,
+        dailyTotalVnd: 30_000_000,
+        channel: "cross_border",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftCrossBorderWarn.gate, "WARN");
+      assert.equal(ftCrossBorderWarn.cross_border_eft_triggered, true);
+      assert.equal(ftCrossBorderWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
+
+      const ftDomesticEftWarn = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 500_000_000,
+        dailyTotalVnd: 500_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftDomesticEftWarn.gate, "WARN");
+      assert.equal(ftDomesticEftWarn.domestic_eft_triggered, true);
+      assert.equal(ftDomesticEftWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
+
       const ftCashHold = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 3_000_000,
         dailyTotalVnd: 5_000_000,
@@ -6069,24 +6092,29 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         });
         assert.equal(res.gate, "ALLOW", `Expected ALLOW for clean ${catKey}`);
       }
-      // Comma-form VI disclaimer & standard EN disclaimer forms must NOT false-positive
-      for (const validCopy of [
-        "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
-        "Daily immune support. Not a medicine / not intended to replace medicine.",
-        "Daily immune support. Not a medicine and does not replace medicine.",
-        "This product is not a medicine. It does not replace medicine.",
+      // Comma-form VI disclaimer, negated non-treatment copy, ordinary food "treat" & standard EN disclaimer forms must NOT false-positive
+      for (const [cat, validCopy] of [
+        ["health_supplement", "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Sản phẩm không dùng để điều trị bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Daily immune support. Not a medicine / not intended to replace medicine."],
+        ["health_supplement", "Daily immune support. Not a medicine and does not replace medicine."],
+        ["health_supplement", "This product is not a medicine. It does not replace medicine."],
+        ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng."],
       ]) {
-        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: validCopy });
-        assert.equal(res.gate, "ALLOW", `Valid disclaimer must ALLOW: ${validCopy}`);
+        const res = portal.evaluateHealthcareCompliance({ category: cat, adCopy: validCopy });
+        assert.equal(res.gate, "ALLOW", `Valid copy must ALLOW (${cat}): ${validCopy}`);
         assert.equal(res.matched_claims.length, 0);
       }
-      // Regression: bypass attempts, plain curative claims & NFD decomposed Vietnamese must HOLD
+      // Regression: bypass attempts, common VI/EN curative phrasings & NFD decomposed Vietnamese must HOLD
       for (const bypassCopy of [
         "This product is not a medicine, it cures cancer, and does not replace medicine.",
         "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
         "Not a medicine, replaces medicine.",
         "Viên uống chữa bệnh tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Viên uống chữa tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Kem trị mụn và chữa viêm khớp, chữa lành nhanh chóng. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Cures diabetes. Not a medicine and does not replace medicine.",
+        "Treatment for diabetes and curing diabetes. Not a medicine and does not replace medicine.",
         "Hỗ trợ " + "chữa khỏi".normalize("NFD") + " viêm da. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
       ]) {
         const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: bypassCopy });

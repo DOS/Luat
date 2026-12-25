@@ -17807,6 +17807,8 @@
   const VN_IND_SNIPPET_TABS = Object.freeze(["cli", "rest", "mcp"]);
   const VN_IND_REAL_ESTATE_CUTOVER_DATE = "2024-08-01";
   const VN_IND_AML_LARGE_TX_VND = 400_000_000;
+  const VN_IND_AML_DOMESTIC_EFT_VND = 500_000_000;
+  const VN_IND_AML_CROSS_BORDER_EFT_VND = 25_000_000; // USD 1,000 equivalent per Art. 9 Circular 09/2023/TT-NHNN
   const VN_IND_SBV_BIOMETRIC_TX_VND = 10_000_000;
   const VN_IND_SBV_BIOMETRIC_DAILY_VND = 20_000_000;
   const VN_IND_VAT_CASHLESS_VND = 5_000_000;
@@ -17902,11 +17904,16 @@
   const VN_IND_HC_EN_DISCLAIMER_STRIP_RE =
     /(?:does\s+not|not\s+intended\s+to|cannot|not\s+meant\s+to)\s+replace\s+medicine/gi;
 
+  const VN_IND_HC_VI_NEGATED_CLAIM_RE =
+    /không\s+(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:\s+bệnh)?/gi;
+  const VN_IND_HC_EN_NEGATED_CLAIM_RE =
+    /(?:not\s+intended\s+to|does\s+not|cannot)\s+(?:diagnose|treat|cure|heal|prevent)(?:\s*(?:,|or)\s*(?:diagnose|treat|cure|heal|prevent))*(?:\s+any\s+(?:disease|illness|condition))?/gi;
+
   const VN_IND_HEALTHCARE_PROHIBITED_PATTERNS = Object.freeze([
     Object.freeze({
       id: "curative_vi",
       categories: Object.freeze(["cosmetics", "health_supplement", "ordinary_food"]),
-      re: /chữa\s+(?:khỏi|dứt\s+điểm|bệnh|trị)|đặc\s+trị|trị\s+dứt\s+điểm|điều\s+trị|khỏi\s+bệnh\s+hoàn\s+toàn|\b(?:cures?|treats?|heals?)\b/i,
+      re: /(?:^|[^a-zà-ỹ])(?:chữa\s+[a-zà-ỹ]+|đặc\s+trị|điều\s+trị|trị\s+(?:dứt\s+điểm|khỏi|tận\s+gốc|bệnh|tiểu\s+đường|viêm|mụn|nám|tàn\s+nhang|sẹo|rụng\s+tóc|hói|gout|gút|ung\s+thư|huyết\s+áp|gan|thận|dạ\s+dày|xương\s+khớp|khớp|trĩ|nấm|vẩy\s+nến|chàm|mất\s+ngủ|ho|cảm|sốt|đau|nhức)|khỏi\s+bệnh\s+hoàn\s+toàn)|\b(?:cures?|curing|cured|heals?|healing)\b|\b(?:treats?|treating|treatment(?:\s+(?:of|for))?)\s+(?:[a-z]+\s+){0,2}(?:disease|diabetes|cancer|acne|eczema|psoriasis|arthritis|hypertension|infection|inflammation|pain|insomnia|ulcer|asthma|hepatitis|gout|tumor|illness|disorder|condition|symptoms?)\b/i,
       label_vi: "Tuyên bố chữa bệnh / điều trị / đặc trị (cấm với mỹ phẩm & thực phẩm)",
       label_en: "Prohibited curative / disease-treatment claim (banned for cosmetics & foods)",
     }),
@@ -18461,6 +18468,14 @@
     const effectiveDailyVnd = Math.max(rawDailyVnd, txAmountVnd);
     const amlLargeTxTriggered =
       txAmountVnd >= VN_IND_AML_LARGE_TX_VND || effectiveDailyVnd >= VN_IND_AML_LARGE_TX_VND;
+    const domesticEftTriggered =
+      (channel === "online_transfer" || channel === "ewallet") &&
+      (txAmountVnd >= VN_IND_AML_DOMESTIC_EFT_VND || effectiveDailyVnd >= VN_IND_AML_DOMESTIC_EFT_VND);
+    const crossBorderEftTriggered =
+      channel === "cross_border" &&
+      (txAmountVnd >= VN_IND_AML_CROSS_BORDER_EFT_VND ||
+        effectiveDailyVnd >= VN_IND_AML_CROSS_BORDER_EFT_VND);
+    const amlReportingTriggered = amlLargeTxTriggered || domesticEftTriggered || crossBorderEftTriggered;
     const strRequired = suspicious !== "none";
     const isElectronicChannel = channel !== "cash";
     const biometricRequired =
@@ -18472,31 +18487,65 @@
       txAmountVnd >= VN_IND_VAT_CASHLESS_VND || effectiveDailyVnd >= VN_IND_VAT_CASHLESS_VND;
     const vatCashlessBreach = vatCashlessApplicable && channel === "cash";
 
+    const amlTitleVi = strRequired
+      ? "BẮT BUỘC BÁO CÁO STR (Điều 26 Luật 14/2022/QH15)"
+      : crossBorderEftTriggered
+        ? `Kích hoạt báo cáo chuyển tiền điện tử quốc tế ≥ 1.000 USD (~25M VND) — TT 09/2023/TT-NHNN (${formatVnIndVnd(effectiveDailyVnd)})`
+        : domesticEftTriggered
+          ? `Kích hoạt báo cáo chuyển tiền điện tử trong nước ≥ 500M VND (TT 09/2023) & AML ≥ 400M VND (${formatVnIndVnd(effectiveDailyVnd)})`
+          : amlLargeTxTriggered
+            ? `Kích hoạt báo cáo giao dịch giá trị lớn ≥ 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            : channel === "cross_border"
+              ? `Dưới ngưỡng báo cáo chuyển tiền quốc tế 1.000 USD / ~25M VND (${formatVnIndVnd(effectiveDailyVnd)})`
+              : `Dưới ngưỡng báo cáo AML 400M VND / EFT 500M VND (${formatVnIndVnd(effectiveDailyVnd)})`;
+
+    const amlTitleEn = strRequired
+      ? "MANDATORY STR FILING REQUIRED (Art. 26 Law 14/2022/QH15)"
+      : crossBorderEftTriggered
+        ? `Cross-Border EFT Report Triggered ≥ USD 1,000 (~25M VND) — Cir. 09/2023/TT-NHNN (${formatVnIndVnd(effectiveDailyVnd)})`
+        : domesticEftTriggered
+          ? `Domestic EFT Report ≥ 500M VND (Cir. 09/2023) & AML ≥ 400M VND Triggered (${formatVnIndVnd(effectiveDailyVnd)})`
+          : amlLargeTxTriggered
+            ? `Large-Value AML Report Triggered ≥ 400,000,000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            : channel === "cross_border"
+              ? `Below Cross-Border EFT Threshold USD 1,000 / ~25M VND (${formatVnIndVnd(effectiveDailyVnd)})`
+              : `Below 400M VND AML / 500M VND Domestic EFT Threshold (${formatVnIndVnd(effectiveDailyVnd)})`;
+
+    const amlDetailVi = strRequired
+      ? "Phát hiện dấu hiệu đáng ngờ (structuring/PEP) — lập báo cáo STR gửi Cục Phòng, chống rửa tiền (NHNN) theo Điều 26 Luật 14/2022/QH15 bất kể giá trị."
+      : crossBorderEftTriggered
+        ? "Giao dịch chuyển tiền điện tử xuyên biên giới từ 1.000 USD trở lên (tham chiếu ~25.000.000 VND) bắt buộc báo cáo Cục Phòng, chống rửa tiền (NHNN) theo Điều 9 Thông tư 09/2023/TT-NHNN."
+        : domesticEftTriggered
+          ? "Chuyển tiền điện tử trong nước từ 500.000.000 VND trở lên bắt buộc báo cáo EFT theo Điều 9 Thông tư 09/2023/TT-NHNN (đồng thời vượt ngưỡng tham chiếu 400M VND của QĐ 11/2023/QĐ-TTg)."
+          : amlLargeTxTriggered
+            ? "Đạt/vượt ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15 — phải báo cáo giao dịch có giá trị lớn cho NHNN và kiểm soát EDD/STR."
+            : "Chưa chạm ngưỡng báo cáo theo QĐ 11/2023/QĐ-TTg (400M VND) / TT 09/2023/TT-NHNN (500M nội địa, 1.000 USD quốc tế) và không có dấu hiệu STR.";
+
+    const amlDetailEn = strRequired
+      ? "Suspicious indicator detected (structuring/PEP) — file Suspicious Transaction Report (STR) with SBV AML Department under Art. 26 Law 14/2022/QH15 regardless of amount."
+      : crossBorderEftTriggered
+        ? "Cross-border electronic funds transfer ≥ USD 1,000 (~25,000,000 VND reference) requires mandatory EFT reporting to the SBV AML Department under Art. 9 Circular 09/2023/TT-NHNN."
+        : domesticEftTriggered
+          ? "Domestic electronic transfer ≥ 500,000,000 VND requires mandatory EFT reporting under Art. 9 Circular 09/2023/TT-NHNN (and exceeds the 400M VND Decision 11/2023/QĐ-TTg large-value benchmark)."
+          : amlLargeTxTriggered
+            ? "Meets/exceeds 400,000,000 VND threshold under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15 — report large-value transaction to SBV and screen for STR."
+            : "Below Decision 11/2023/QĐ-TTg (400M VND) and Circular 09/2023/TT-NHNN (500M domestic / USD 1,000 cross-border EFT) reporting thresholds with no STR flags.";
+
+    const amlUri = strRequired
+      ? "vn/luat/2022/14-2022-qh15/art-26"
+      : crossBorderEftTriggered || domesticEftTriggered
+        ? "vn/tt/2023/09-tt-nhnn/art-9"
+        : "vn/qd/2023/11-qd-ttg";
+
     const checks = [
       {
         id: "aml_400m_str",
-        status: strRequired ? "HOLD" : amlLargeTxTriggered ? "WARN" : "ALLOW",
-        title_vi: strRequired
-          ? "BẮT BUỘC BÁO CÁO STR (Điều 26 Luật 14/2022/QH15)"
-          : amlLargeTxTriggered
-            ? `Kích hoạt báo cáo giao dịch giá trị lớn ≥ 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
-            : `Dưới ngưỡng báo cáo AML 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`,
-        title_en: strRequired
-          ? "MANDATORY STR FILING REQUIRED (Art. 26 Law 14/2022/QH15)"
-          : amlLargeTxTriggered
-            ? `Large-Value AML Report Triggered ≥ 400,000,000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
-            : `Below 400,000,000 VND AML Threshold (${formatVnIndVnd(effectiveDailyVnd)})`,
-        detail_vi: strRequired
-          ? "Phát hiện dấu hiệu đáng ngờ (structuring/PEP) — lập báo cáo STR gửi Cục Phòng, chống rửa tiền (NHNN) theo Điều 26 Luật 14/2022/QH15 bất kể giá trị."
-          : amlLargeTxTriggered
-            ? "Đạt/vượt ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15 — phải báo cáo giao dịch có giá trị lớn cho NHNN và kiểm soát EDD/STR."
-            : "Chưa chạm ngưỡng 400.000.000 VND (QĐ 11/2023/QĐ-TTg) và không có dấu hiệu STR.",
-        detail_en: strRequired
-          ? "Suspicious indicator detected (structuring/PEP) — file Suspicious Transaction Report (STR) with SBV AML Department under Art. 26 Law 14/2022/QH15 regardless of amount."
-          : amlLargeTxTriggered
-            ? "Meets/exceeds 400,000,000 VND threshold under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15 — report large-value transaction to SBV and screen for STR."
-            : "Below 400,000,000 VND threshold (Decision 11/2023/QĐ-TTg) with no STR red flags.",
-        uri: strRequired ? "vn/luat/2022/14-2022-qh15/art-26" : "vn/qd/2023/11-qd-ttg",
+        status: strRequired ? "HOLD" : amlReportingTriggered ? "WARN" : "ALLOW",
+        title_vi: amlTitleVi,
+        title_en: amlTitleEn,
+        detail_vi: amlDetailVi,
+        detail_en: amlDetailEn,
+        uri: amlUri,
       },
       {
         id: "sbv_2345_biometric",
@@ -18583,16 +18632,26 @@
             : "Transaction passes AML (14/2022/QH15), SBV biometric (2345/QĐ-NHNN), and non-cash VAT (52/2024 & 48/2024) checks.",
       effective_daily_vnd: effectiveDailyVnd,
       aml_large_tx_triggered: amlLargeTxTriggered,
+      domestic_eft_triggered: domesticEftTriggered,
+      cross_border_eft_triggered: crossBorderEftTriggered,
       str_required: strRequired,
       biometric_required: biometricRequired,
       biometric_blocked: biometricBlocked,
       vat_cashless_breach: vatCashlessBreach,
       metrics: [
         {
-          label_vi: "Ngưỡng AML (400M)",
-          label_en: "AML Gate (400M)",
-          value: strRequired ? "STR HOLD" : amlLargeTxTriggered ? "≥ 400M REPORT" : "OK",
-          status: strRequired ? "HOLD" : amlLargeTxTriggered ? "WARN" : "ALLOW",
+          label_vi: "Ngưỡng AML / EFT",
+          label_en: "AML / EFT Gate",
+          value: strRequired
+            ? "STR HOLD"
+            : crossBorderEftTriggered
+              ? "≥ $1K EFT"
+              : domesticEftTriggered
+                ? "≥ 500M EFT"
+                : amlLargeTxTriggered
+                  ? "≥ 400M REPORT"
+                  : "OK",
+          status: strRequired ? "HOLD" : amlReportingTriggered ? "WARN" : "ALLOW",
         },
         {
           label_vi: "Sinh trắc 2345 (10M/20M)",
@@ -18618,13 +18677,14 @@
         "vn/luat/2022/14-2022-qh15/art-25",
         "vn/luat/2022/14-2022-qh15/art-26",
         "vn/qd/2023/11-qd-ttg",
+        "vn/tt/2023/09-tt-nhnn/art-9",
         "vn/nd/2024/52-nd-cp",
         "vn/qd/2023/2345-qd-nhnn",
         "vn/luat/2024/48-2024-qh15",
         "vn/nd/2025/181-nd-cp",
       ],
-      cutover_note_vi: "QĐ 11/2023/QĐ-TTg (400M VND, từ 2023-12-01) · NĐ 52/2024/NĐ-CP & QĐ 2345/QĐ-NHNN (từ 2024-07-01) · Luật Thuế GTGT 48/2024/QH15 & NĐ 181/2025/NĐ-CP (ngưỡng 5M VND từ 2025-07-01).",
-      cutover_note_en: "Decision 11/2023/QĐ-TTg (400M VND, eff. 2023-12-01) · Decree 52/2024/NĐ-CP & Decision 2345/QĐ-NHNN (eff. 2024-07-01) · VAT Law 48/2024/QH15 & Decree 181/2025/NĐ-CP (5M VND eff. 2025-07-01).",
+      cutover_note_vi: "QĐ 11/2023/QĐ-TTg (400M VND, từ 2023-12-01) · TT 09/2023/TT-NHNN Điều 9 (EFT nội địa ≥500M VND, quốc tế ≥1.000 USD) · NĐ 52/2024/NĐ-CP & QĐ 2345/QĐ-NHNN (từ 2024-07-01) · Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP (ngưỡng 5M VND từ 2025-07-01).",
+      cutover_note_en: "Decision 11/2023/QĐ-TTg (400M VND, eff. 2023-12-01) · Circular 09/2023/TT-NHNN Art. 9 (domestic EFT ≥500M VND, cross-border ≥USD 1,000) · Decree 52/2024/NĐ-CP & Decision 2345/QĐ-NHNN (eff. 2024-07-01) · Law 48/2024/QH15 & Decree 181/2025/NĐ-CP (5M VND eff. 2025-07-01).",
     };
   }
 
@@ -18641,12 +18701,14 @@
     const hasMandatoryDisclaimer = hasViDisclaimer || hasEnDisclaimer;
     const missingMandatoryDisclaimer = cat.requires_supplement_disclaimer && !hasMandatoryDisclaimer;
 
-    // Strip only tight negated disclaimer clauses (never wildcard across arbitrary copy)
+    // Strip only tight negated disclaimer/non-treatment clauses (never wildcard across arbitrary copy)
     const scanText = normalizedCopy
       .replace(VN_IND_HC_VI_DISCLAIMER_RE, " ")
       .replace(VN_IND_HC_VI_DISCLAIMER_STRIP_RE, " ")
+      .replace(VN_IND_HC_VI_NEGATED_CLAIM_RE, " ")
       .replace(VN_IND_HC_EN_DISCLAIMER_RE, " ")
-      .replace(VN_IND_HC_EN_DISCLAIMER_STRIP_RE, " ");
+      .replace(VN_IND_HC_EN_DISCLAIMER_STRIP_RE, " ")
+      .replace(VN_IND_HC_EN_NEGATED_CLAIM_RE, " ");
 
     const isFoodCat = categoryKey === "health_supplement" || categoryKey === "ordinary_food";
     const matchedClaims = [];
