@@ -298,7 +298,7 @@ module DosLawRails
       payment_action =
         if decision == "HOLD"
           "HOLD_PAYMENT"
-        elsif verdict == "issued_before_notice"
+        elsif verdict == "issued_before_notice" && cashless["decision"] == "ALLOW"
           "ALLOW_WITH_DOSSIER"
         elsif decision == "WARN"
           "VERIFY_BEFORE_PAYMENT"

@@ -40,6 +40,7 @@ module DosLawRails
       webhook_secret:,
       host: "127.0.0.1",
       port: 0,
+      webhook_path: RackWebhookMiddleware::DEFAULT_PATH,
       max_payload_bytes: Security::DEFAULT_MAX_PAYLOAD_BYTES,
       tolerance_seconds: DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS,
       replay_cache: nil,
@@ -56,6 +57,8 @@ module DosLawRails
 
       @host = host.to_s.strip
       @requested_port = Integer(port)
+      @webhook_path = webhook_path.to_s.sub(/\/+\z/, "")
+      @webhook_path = RackWebhookMiddleware::DEFAULT_PATH if @webhook_path.empty?
       @max_payload_bytes = max_payload_bytes
       @compliance_guard = compliance_guard || LegalComplianceGuard.new
       @webhook_handler = webhook_handler
@@ -64,7 +67,7 @@ module DosLawRails
       @rack_app = RackWebhookMiddleware.new(
         inner_app,
         webhook_secret: webhook_secret,
-        path: RackWebhookMiddleware::DEFAULT_PATH,
+        path: @webhook_path,
         replay_cache: replay_cache,
         tolerance_seconds: tolerance_seconds,
         max_payload_bytes: max_payload_bytes,
@@ -323,7 +326,7 @@ module DosLawRails
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         })
 
-      when RackWebhookMiddleware::DEFAULT_PATH
+      when @webhook_path
         event = env[RackWebhookMiddleware::ENV_EVENT_KEY]
         delivery_id = env[RackWebhookMiddleware::ENV_DELIVERY_ID_KEY]
         branch = env[RackWebhookMiddleware::ENV_BRANCH_KEY]

@@ -12,13 +12,23 @@ require_relative "../lib/dos_law_rails"
 host = ENV.fetch("DOS_DEMO_HOST", "127.0.0.1")
 port = Integer(ENV.fetch("DOS_DEMO_PORT", "4567"))
 secret = ENV["DOS_LEGAL_WEBHOOK_SECRET"]
+webhook_path = ENV.fetch("DOS_LEGAL_WEBHOOK_PATH", DosLawRails::RackWebhookMiddleware::DEFAULT_PATH)
 max_bytes = Integer(ENV.fetch("DOS_WEBHOOK_MAX_PAYLOAD_BYTES", DosLawRails::Security::DEFAULT_MAX_PAYLOAD_BYTES.to_s))
 tolerance = Integer(ENV.fetch("DOS_WEBHOOK_TOLERANCE_SECONDS", DosLawRails::DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS.to_s))
+replay_ttl = Integer(ENV.fetch("DOS_WEBHOOK_REPLAY_TTL_SECONDS", DosLawRails::WebhookReplayCache::DEFAULT_TTL_SECONDS.to_s))
+replay_max = Integer(ENV.fetch("DOS_WEBHOOK_REPLAY_MAX_ENTRIES", DosLawRails::WebhookReplayCache::DEFAULT_MAX_ENTRIES.to_s))
+
+replay_cache = DosLawRails::WebhookReplayCache.new(
+  ttl_seconds: replay_ttl,
+  max_entries: replay_max
+)
 
 server = DosLawRails::DemoServer.new(
   webhook_secret: secret,
   host: host,
   port: port,
+  webhook_path: webhook_path,
+  replay_cache: replay_cache,
   max_payload_bytes: max_bytes,
   tolerance_seconds: tolerance
 )
@@ -30,7 +40,7 @@ end
 
 server.start
 $stdout.puts "DosLawRails::DemoServer v#{DosLawRails::VERSION} listening on #{server.base_url}"
-$stdout.puts "Endpoints: GET /healthz | POST /webhooks/dos-legal | POST /compliance/evaluate"
+$stdout.puts "Endpoints: GET /healthz | POST #{webhook_path} | POST /compliance/evaluate"
 $stdout.flush
 
 sleep 0.2 until stop_requested

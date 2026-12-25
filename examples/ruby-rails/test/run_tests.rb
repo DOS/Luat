@@ -487,6 +487,22 @@ class DosLawRailsTest < Minitest::Test
     assert_equal ["signed_contract", "bank_voucher", "delivery_note"], dossier_res["explanatory_dossier_checklist"]
     assert_equal "2026-08-01", dossier_res["earliest_subsequent_adverse_notice_date"]
 
+    # issued_before_notice with unresolved cashless check (nil payment_method or nil amount) -> VERIFY_BEFORE_PAYMENT
+    [
+      { amount: 12_000_000, method: nil },
+      { amount: nil, method: "bank_transfer" }
+    ].each do |case_opts|
+      dossier_cashless_warn = guard.evaluate_invoice_vendor_risk(
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        invoice_amount_vnd: case_opts[:amount],
+        payment_method: case_opts[:method],
+        api_response: clean_resp_2026.merge("temporal_verdict" => "issued_before_notice")
+      )
+      assert_equal "WARN", dossier_cashless_warn["decision"]
+      assert_equal "VERIFY_BEFORE_PAYMENT", dossier_cashless_warn["payment_action"]
+    end
+
     # business_risk_summary missing, missing entity_profile/confirmed_signals, degraded, abnormal, or active confirmed signal -> HOLD
     [
       clean_resp_2026.reject { |k, _| k == "business_risk_summary" },
