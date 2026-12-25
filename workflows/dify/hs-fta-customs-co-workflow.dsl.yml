@@ -60,6 +60,12 @@ workflow:
         target: "1736000001009"
         targetHandle: target
         type: custom
+      - id: hs-e5-fail
+        source: "1736000001003"
+        sourceHandle: fail-branch
+        target: "1736000001011"
+        targetHandle: target
+        type: custom
       - id: hs-e6
         source: "1736000001009"
         sourceHandle: source
@@ -82,6 +88,12 @@ workflow:
         source: "1736000001004"
         sourceHandle: source
         target: "1736000001005"
+        targetHandle: target
+        type: custom
+      - id: hs-e9-fail
+        source: "1736000001004"
+        sourceHandle: fail-branch
+        target: "1736000001011"
         targetHandle: target
         type: custom
       - id: hs-e10
@@ -135,6 +147,7 @@ workflow:
       - data:
           code: |
             import datetime
+            import math
             import re
 
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
@@ -200,12 +213,30 @@ workflow:
                         "error_message": "Vui lòng nhập mã HS hoặc mô tả hàng hóa cần tra cứu.",
                     }
 
-                try:
-                    cif = float(cif_value_vnd or "1000000000")
-                    if cif <= 0 or cif > 1e15:
-                        cif = 1000000000.0
-                except Exception:
+                raw_cif = "" if cif_value_vnd is None else str(cif_value_vnd).strip()
+                if raw_cif == "":
                     cif = 1000000000.0
+                else:
+                    try:
+                        cif = float(raw_cif)
+                    except Exception:
+                        return {
+                            "valid_input": False,
+                            "hs_code": "",
+                            "search_query": "",
+                            "as_of": eff_date,
+                            "cif_value_vnd": 0.0,
+                            "error_message": "Trị giá CIF cif_value_vnd không hợp lệ (phải là số dương hữu hạn <= 1e15 VND).",
+                        }
+                    if not math.isfinite(cif) or cif <= 0 or cif > 1e15:
+                        return {
+                            "valid_input": False,
+                            "hs_code": "",
+                            "search_query": "",
+                            "as_of": eff_date,
+                            "cif_value_vnd": 0.0,
+                            "error_message": "Trị giá CIF cif_value_vnd phải là số dương hữu hạn <= 1e15 VND.",
+                        }
 
                 return {
                     "valid_input": True,
@@ -275,6 +306,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/hs-codes (tương ứng MCP search_hs_codes)
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -403,6 +435,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/hs-codes/{code} (tương ứng MCP get_hs_tariff)
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -547,7 +580,7 @@ workflow:
             - id: usr-hs-fta
               role: user
               text: |-
-                Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}}
+                Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}} | Trị giá CIF (VND): {{#1736000001002.cif_value_vnd#}}
                 Mã HS ứng viên khác: {{#1736000001009.alternative_candidates_text#}}
                 FTA tốt nhất: {{#1736000001005.best_fta#}}
 

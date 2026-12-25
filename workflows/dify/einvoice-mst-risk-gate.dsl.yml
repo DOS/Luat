@@ -438,6 +438,7 @@ workflow:
                 cashless_proof_mandatory: bool,
                 same_day_total_known: bool,
                 cashless_proof_provided: bool,
+                invoice_date: str = "2025-07-01",
             ) -> dict:
                 raw_invoice_json = raw_invoice_json_with_total if same_day_total_known else raw_invoice_json_no_total
                 try:
@@ -483,10 +484,11 @@ workflow:
                     or cashless_review_needed
                 ):
                     if cashless_review_needed:
+                        regime_suffix = "law_48_2024_qh15" if str(invoice_date or "") >= "2025-07-01" else "pre_2025_07_01_vat_regime"
                         reason = (
-                            f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_law_48_2024_qh15"
+                            f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_{regime_suffix}"
                             if (cashless_proof_mandatory or api_cashless == "mandatory")
-                            else f"same_day_total_unverified_cashless_check_law_48_2024_qh15:{api_cashless or 'unknown'}"
+                            else f"same_day_total_unverified_cashless_check_{regime_suffix}:{api_cashless or 'unknown'}"
                         )
                     else:
                         reason = f"review_required:{verdict}:{inv_overall}:{biz_overall}"
@@ -553,6 +555,10 @@ workflow:
                 - "1738000001002"
                 - cashless_proof_provided
               variable: cashless_proof_provided
+            - value_selector:
+                - "1738000001002"
+                - invoice_date
+              variable: invoice_date
         id: "1738000001006"
         position:
           x: 1460

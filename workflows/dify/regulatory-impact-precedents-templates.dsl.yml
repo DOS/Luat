@@ -62,6 +62,12 @@ workflow:
         target: "1739000001004"
         targetHandle: target
         type: custom
+      - id: imp-e5-fail
+        source: "1739000001003"
+        sourceHandle: fail-branch
+        target: "1739000001012"
+        targetHandle: target
+        type: custom
       - id: imp-e6
         source: "1739000001004"
         sourceHandle: source
@@ -326,6 +332,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/compliance/impact (MCP assess_regulatory_impact)
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -353,7 +360,12 @@ workflow:
           y: 160
         type: custom
       - data:
-          desc: Gọi GET https://api.dos.ai/v1/law/case-law (MCP search_precedents)
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi GET https://api.dos.ai/v1/law/case-law (MCP search_precedents, bổ trợ)
+          error_strategy: default-value
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -378,7 +390,12 @@ workflow:
           y: 160
         type: custom
       - data:
-          desc: Gọi GET https://api.dos.ai/v1/law/case-law/{slug} (MCP get_precedent)
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi GET https://api.dos.ai/v1/law/case-law/{slug} (MCP get_precedent, bổ trợ)
+          error_strategy: default-value
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -397,7 +414,12 @@ workflow:
           y: 160
         type: custom
       - data:
-          desc: Gọi GET https://api.dos.ai/v1/law/templates (MCP search_templates)
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi GET https://api.dos.ai/v1/law/templates (MCP search_templates, bổ trợ)
+          error_strategy: default-value
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -425,7 +447,12 @@ workflow:
           y: 160
         type: custom
       - data:
-          desc: Gọi GET https://api.dos.ai/v1/law/templates/{id} (MCP get_template)
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi GET https://api.dos.ai/v1/law/templates/{id} (MCP get_template, bổ trợ)
+          error_strategy: default-value
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -536,9 +563,13 @@ workflow:
                             "slug": prec_detail.get("slug"),
                             "precedent_number": prec_detail.get("precedent_number"),
                             "title": prec_detail.get("title"),
+                            "decision_number": prec_detail.get("decision_number"),
+                            "effective_date": prec_detail.get("effective_date"),
                             "status": prec_detail.get("status"),
                             "source_url": prec_detail.get("source_url"),
-                            "summary": prec_detail.get("summary") or prec_detail.get("holding") or "",
+                            "legal_issue": prec_detail.get("legal_issue") or "",
+                            "situation_summary": prec_detail.get("situation_summary") or "",
+                            "legal_solution": prec_detail.get("legal_solution") or "",
                         },
                         ensure_ascii=False,
                     )

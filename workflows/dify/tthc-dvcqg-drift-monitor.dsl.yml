@@ -70,6 +70,12 @@ workflow:
         target: "1737000001009"
         targetHandle: target
         type: custom
+      - id: tthc-e6-fail
+        source: "1737000001004"
+        sourceHandle: fail-branch
+        target: "1737000001006"
+        targetHandle: target
+        type: custom
       - id: tthc-e7
         source: "1737000001009"
         sourceHandle: source
@@ -79,7 +85,7 @@ workflow:
       - id: tthc-e8
         source: "1737000001011"
         sourceHandle: "true"
-        target: "1737000001005"
+        target: "1737000001013"
         targetHandle: target
         type: custom
       - id: tthc-e9
@@ -88,8 +94,17 @@ workflow:
         target: "1737000001006"
         targetHandle: target
         type: custom
+      - id: tthc-e10-iter-inner
+        data:
+          isInIteration: true
+          iteration_id: "1737000001013"
+        source: "1737000001014"
+        sourceHandle: source
+        target: "1737000001005"
+        targetHandle: target
+        type: custom
       - id: tthc-e10
-        source: "1737000001005"
+        source: "1737000001013"
         sourceHandle: source
         target: "1737000001006"
         targetHandle: target
@@ -232,7 +247,12 @@ workflow:
           y: 220
         type: custom
       - data:
-          desc: Gọi GET https://api.dos.ai/v1/law/procedures (tương ứng MCP search_procedures)
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi GET https://api.dos.ai/v1/law/procedures (tương ứng MCP search_procedures, tùy chọn)
+          error_strategy: default-value
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -255,6 +275,7 @@ workflow:
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/procedures/{codeOrSlug} (tương ứng MCP get_procedure)
+          error_strategy: fail-branch
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -278,29 +299,49 @@ workflow:
       - data:
           code: |
             import json
+            import re
+
+            DECREE_01_2021_RE = re.compile(r"(?<!\d)0?1/2021/NĐ-CP", re.IGNORECASE)
 
             def main(raw_proc_json: str) -> dict:
                 try:
                     data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
                 except Exception:
-                    return {"has_target_uri": False, "target_doc_uri": ""}
+                    return {"has_target_uri": False, "target_doc_uri": "", "target_doc_uris": []}
                 if not isinstance(data, dict) or data.get("error"):
-                    return {"has_target_uri": False, "target_doc_uri": ""}
-                bases = [lb for lb in (data.get("legal_bases") or []) if isinstance(lb, dict) and lb.get("doc_uri")]
-                for lb in bases:
-                    if "01/2021/NĐ-CP" in str(lb.get("doc_number") or ""):
-                        return {"has_target_uri": True, "target_doc_uri": str(lb["doc_uri"]).strip()}
-                if bases:
-                    return {"has_target_uri": True, "target_doc_uri": str(bases[0]["doc_uri"]).strip()}
-                return {"has_target_uri": False, "target_doc_uri": ""}
+                    return {"has_target_uri": False, "target_doc_uri": "", "target_doc_uris": []}
+                seen = set()
+                ordered_uris = []
+                prioritized = []
+                for lb in (data.get("legal_bases") or []):
+                    if not isinstance(lb, dict):
+                        continue
+                    uri = str(lb.get("doc_uri") or "").strip()
+                    if not uri or uri in seen:
+                        continue
+                    seen.add(uri)
+                    if DECREE_01_2021_RE.search(str(lb.get("doc_number") or "")):
+                        prioritized.append(uri)
+                    else:
+                        ordered_uris.append(uri)
+                all_uris = prioritized + ordered_uris
+                if all_uris:
+                    return {
+                        "has_target_uri": True,
+                        "target_doc_uri": all_uris[0],
+                        "target_doc_uris": all_uris,
+                    }
+                return {"has_target_uri": False, "target_doc_uri": "", "target_doc_uris": []}
           code_language: python3
-          desc: Lấy doc_uri căn cứ pháp lý thực sự thuộc về TTHC (chỉ gọi check_effectiveness khi có doc_uri)
+          desc: Thu thập toàn bộ doc_uri căn cứ pháp lý duy nhất thuộc TTHC để kiểm tra hiệu lực qua Iteration
           outputs:
             has_target_uri:
               type: boolean
             target_doc_uri:
               type: string
-          title: Select Procedure Legal Basis URI
+            target_doc_uris:
+              type: array[string]
+          title: Select Procedure Legal Basis URIs
           type: code
           variables:
             - value_selector:
@@ -332,7 +373,44 @@ workflow:
           y: 160
         type: custom
       - data:
-          desc: Gọi POST https://api.dos.ai/v1/law/effectiveness (tương ứng MCP check_effectiveness)
+          desc: Lặp qua từng doc_uri căn cứ pháp lý và gọi check_effectiveness (POST /v1/law/effectiveness)
+          error_handle_mode: continue-on-error
+          is_parallel: false
+          iterator_selector:
+            - "1737000001009"
+            - target_doc_uris
+          output_selector:
+            - "1737000001005"
+            - text
+          output_type: array[string]
+          start_node_id: "1737000001014"
+          title: Iterate All Linked Legal Basis URIs
+          type: iteration
+        id: "1737000001013"
+        position:
+          x: 1600
+          y: 40
+        type: custom
+      - data:
+          desc: Iteration Start
+          isInIteration: true
+          title: ""
+          type: iteration-start
+        id: "1737000001014"
+        parentId: "1737000001013"
+        position:
+          x: 24
+          y: 68
+        type: custom-iteration-start
+      - data:
+          default_value:
+            - key: text
+              type: string
+              value: ""
+          desc: Gọi POST https://api.dos.ai/v1/law/effectiveness (tương ứng MCP check_effectiveness) cho từng căn cứ
+          error_strategy: default-value
+          isInIteration: true
+          iteration_id: "1737000001013"
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
@@ -346,18 +424,22 @@ workflow:
               value: "{{#1737000001002.as_of_date#}}"
             doc_uri_or_node_uri:
               type: mixed
-              value: "{{#1737000001009.target_doc_uri#}}"
+              value: "{{#1737000001013.item#}}"
           type: tool
         id: "1737000001005"
+        parentId: "1737000001013"
         position:
-          x: 1640
-          y: 100
+          x: 180
+          y: 60
         type: custom
       - data:
           code: |
             import json
+            import re
 
-            def main(raw_proc_json: str, raw_eff_json: str, as_of_date: str) -> dict:
+            DECREE_01_2021_RE = re.compile(r"(?<!\d)0?1/2021/NĐ-CP", re.IGNORECASE)
+
+            def main(raw_proc_json: str, raw_eff_results, as_of_date: str) -> dict:
                 try:
                     data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else raw_proc_json
                 except Exception:
@@ -368,7 +450,7 @@ workflow:
                         "linked_bases_checked": 0,
                         "linked_bases_total": 0,
                         "source_url": "",
-                        "drift_summary": "Lỗi phân tích phản hồi TTHC (fail-closed).",
+                        "drift_summary": "Lỗi phân tích phản hồi TTHC hoặc API get_procedure lỗi (fail-closed).",
                     }
                 if not isinstance(data, dict) or data.get("error"):
                     return {
@@ -408,7 +490,7 @@ workflow:
                         proc_uris.add(uri)
                     doc_num = str(lb.get("doc_number") or lb.get("raw_code") or "")
                     eff_status = lb.get("effectiveness_status")
-                    is_01_2021 = ("01/2021/NĐ-CP" in doc_num) and (as_of_date >= "2025-07-01")
+                    is_01_2021 = bool(DECREE_01_2021_RE.search(doc_num)) and (as_of_date >= "2025-07-01")
                     if lb.get("drift_alert") is True or (isinstance(eff_status, str) and eff_status != "effective") or is_01_2021:
                         severity = "expired" if is_01_2021 else str(lb.get("drift_severity") or eff_status or "review")
                         msg = (
@@ -423,16 +505,29 @@ workflow:
                 effectiveness_verified = len(unverified) == 0
                 eff_drifted = False
                 linked_bases_total = len(proc_uris)
-                linked_bases_checked = 0
-                if raw_eff_json and str(raw_eff_json).strip():
-                    try:
-                        eff = json.loads(raw_eff_json) if isinstance(raw_eff_json, str) else raw_eff_json
-                    except Exception:
-                        eff = None
-                    if not isinstance(eff, dict) or eff.get("error"):
-                        effectiveness_verified = False
-                        unverified.append("- check_effectiveness [error]: Không thể xác minh hiệu lực từ /v1/law/effectiveness.")
-                    else:
+                checked_uris = set()
+
+                if isinstance(raw_eff_results, list):
+                    eff_entries = raw_eff_results
+                elif raw_eff_results is not None and str(raw_eff_results).strip():
+                    eff_entries = [raw_eff_results]
+                else:
+                    eff_entries = []
+
+                if eff_entries:
+                    for raw_item in eff_entries:
+                        if raw_item is None or (isinstance(raw_item, str) and not raw_item.strip()):
+                            effectiveness_verified = False
+                            unverified.append("- check_effectiveness [missing]: Một kết quả xác minh hiệu lực bị rỗng.")
+                            continue
+                        try:
+                            eff = json.loads(raw_item) if isinstance(raw_item, str) else raw_item
+                        except Exception:
+                            eff = None
+                        if not isinstance(eff, dict) or eff.get("error"):
+                            effectiveness_verified = False
+                            unverified.append("- check_effectiveness [error]: Không thể xác minh hiệu lực từ /v1/law/effectiveness.")
+                            continue
                         checked_uri = str(eff.get("uri") or "").strip()
                         eff_status_val = eff.get("effectiveness_status")
                         if not checked_uri or checked_uri not in proc_uris:
@@ -445,7 +540,7 @@ workflow:
                                 sev = str(eff_status_val or "unverified")
                                 drifted.append(f"- {checked_uri or 'unknown_uri'} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
                         else:
-                            linked_bases_checked = 1
+                            checked_uris.add(checked_uri)
                             if eff_status_val != "effective":
                                 eff_drifted = True
                                 sev = str(eff_status_val or "unverified")
@@ -455,6 +550,7 @@ workflow:
                     if proc_uris:
                         unverified.append("- check_effectiveness [missing]: Không nhận được phản hồi xác minh hiệu lực từ /v1/law/effectiveness.")
 
+                linked_bases_checked = len(checked_uris)
                 if linked_bases_total == 0 or linked_bases_checked < linked_bases_total:
                     effectiveness_verified = False
                     if linked_bases_total > linked_bases_checked and linked_bases_checked > 0:
@@ -480,7 +576,7 @@ workflow:
                     "drift_summary": "\n".join(all_notes) if all_notes else "Không phát hiện drift căn cứ pháp lý.",
                 }
           code_language: python3
-          desc: Kiểm toán quy tắc #545, tỷ lệ căn cứ đã xác minh (checked/total), căn cứ unverified và nguồn https://dichvucong.gov.vn/
+          desc: Kiểm toán quy tắc #545, toàn bộ kết quả Iteration check_effectiveness (checked/total), căn cứ unverified và nguồn https://dichvucong.gov.vn/
           outputs:
             drift_summary:
               type: string
@@ -504,9 +600,9 @@ workflow:
                 - text
               variable: raw_proc_json
             - value_selector:
-                - "1737000001005"
-                - text
-              variable: raw_eff_json
+                - "1737000001013"
+                - output
+              variable: raw_eff_results
             - value_selector:
                 - "1737000001002"
                 - as_of_date

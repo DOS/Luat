@@ -710,6 +710,48 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(auditTargets.includes("Notify Compliance Slack (Disabled by Default)"), false);
     const slackTargets = wf.connections["IF Has Drift Alert"].main[0].map((e) => e.node);
     assert.ok(slackTargets.includes("Notify Compliance Slack (Disabled by Default)"));
+
+    // 9. Regression: 101/2021/NĐ-CP must NOT falsely match Decree 01/2021/NĐ-CP (#545 anchored boundary)
+    const proc101 = {
+      statusCode: 200,
+      body: {
+        procedure_code: "1.001193",
+        name: "Đăng ký khai sinh",
+        as_of_date: "2026-07-01",
+        has_drift_alert: false,
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        legal_bases: [
+          { doc_number: "101/2021/NĐ-CP", doc_uri: "vn/nd/2021/101-2021-nd-cp", effectiveness_status: "effective", drift_alert: false },
+        ],
+      },
+    };
+    const [sel101] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json },
+      inputItem: { json: proc101 },
+    });
+    const [audit101] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc101,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel101.json,
+      },
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/101-2021-nd-cp", effectiveness_status: "effective" } } },
+    });
+    assert.equal(audit101.json.has_drift_alert, false);
+    assert.equal(audit101.json.drift_count, 0);
+
+    // 10. Procedures with >20 linked legal bases emit all URIs without silent 20-item truncation
+    const manyBases = Array.from({ length: 25 }, (_, i) => ({
+      doc_number: `${i + 1}/2022/NĐ-CP`,
+      doc_uri: `vn/nd/2022/${i + 1}-2022-nd-cp`,
+      effectiveness_status: "effective",
+      drift_alert: false,
+    }));
+    const selMany = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json },
+      inputItem: { json: { statusCode: 200, body: { legal_bases: manyBases } } },
+    });
+    assert.equal(selMany.length, 25);
   });
 
   it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
@@ -989,6 +1031,38 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
     });
     assert.equal(confirmedSmallAllow.json.decision, "ALLOW");
+
+    // 9. Pre-2025-07-01 invoice uses pre_2025_07_01_vat_regime suffix (never cites Law 48/2024/QH15 before effective date)
+    const [ctxPre2025] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2025-06-15",
+            invoice_amount_vnd: 25000000,
+            same_day_total_vnd: 25000000,
+            cashless_proof_provided: false,
+          },
+        },
+      },
+    });
+    const [pre2025Warn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxPre2025.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 20000000, cashless_proof_required: "mandatory" },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(pre2025Warn.json.decision, "WARN");
+    assert.ok(pre2025Warn.json.reasons.includes("cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime"));
+    assert.equal(pre2025Warn.json.reasons.some((r) => r.includes("law_48_2024_qh15")), false);
   });
 
   it("executes Regulatory Impact, Precedents & Templates Code nodes (22-tool parity, VBHN separation, upstream failure handling)", async () => {
@@ -1097,9 +1171,24 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           },
         },
         "Get Precedent Detail (GET /v1/law/case-law/{slug})": { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } },
-        "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [{ id: "curated:hdld-xac-dinh-thoi-han" }] } },
+        "Search Legal Templates (GET /v1/law/templates)": {
+          statusCode: 200,
+          body: {
+            items: [{ id: "curated:hdld-xac-dinh-thoi-han", title: "Hợp đồng lao động", form_code: "HDLD-01", domain: "labor" }],
+          },
+        },
       },
-      inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            id: "curated:hdld-xac-dinh-thoi-han",
+            title: "Hợp đồng lao động",
+            preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+            as_of_date: "2025-07-01",
+          },
+        },
+      },
     });
     assert.equal(agg.json.ok, true);
     assert.equal(agg.json.added_obligations.length, 1);
@@ -1113,7 +1202,50 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(agg.json.verified_precedents.length, 1);
     assert.equal(agg.json.rejected_non_canonical_precedents, 1);
     assert.equal(agg.json.source_errors.get_precedent.status, 503);
+    assert.equal(agg.json.matched_templates.length, 1);
+    assert.equal(agg.json.template_detail.preview_text, "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...");
     assert.equal(agg.json.human_review_required, true);
+
+    // 1b. Precedent detail returns allowlisted CaseLawPrecedentDetail fields when canonical and rejects spoofed source_url
+    const [aggCanonicalPrec] = await runN8nCodeNode(aggNode.parameters.jsCode, {
+      nodes: {
+        "Prepare Allowlisted Impact, Precedent & Template Payloads": prep.json,
+        "Assess Regulatory Impact (POST /v1/law/compliance/impact)": { statusCode: 200, body: { impact_level: "low", diff_summary: {} } },
+        "Search Precedents (GET /v1/law/case-law)": { statusCode: 200, body: { items: [] } },
+        "Get Precedent Detail (GET /v1/law/case-law/{slug})": {
+          statusCode: 200,
+          body: {
+            slug: "an-le-so-08-2016-al",
+            precedent_number: "Án lệ số 08/2016/AL",
+            title: "Về xác định lãi suất",
+            legal_issue: "Xác định lãi suất quá hạn trong hợp đồng tín dụng",
+            situation_summary: "Khách hàng vay không trả nợ đúng hạn",
+            legal_solution: "Tiếp tục tính lãi theo mức thỏa thuận trong hợp đồng tín dụng",
+            source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/08",
+          },
+        },
+        "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [] } },
+      },
+      inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
+    });
+    assert.equal(aggCanonicalPrec.json.precedent_detail.legal_issue, "Xác định lãi suất quá hạn trong hợp đồng tín dụng");
+    assert.ok(aggCanonicalPrec.json.precedent_detail.legal_solution.includes("hợp đồng tín dụng"));
+
+    const [aggSpoofPrec] = await runN8nCodeNode(aggNode.parameters.jsCode, {
+      nodes: {
+        "Prepare Allowlisted Impact, Precedent & Template Payloads": prep.json,
+        "Assess Regulatory Impact (POST /v1/law/compliance/impact)": { statusCode: 200, body: { impact_level: "low", diff_summary: {} } },
+        "Search Precedents (GET /v1/law/case-law)": { statusCode: 200, body: { items: [] } },
+        "Get Precedent Detail (GET /v1/law/case-law/{slug})": {
+          statusCode: 200,
+          body: { slug: "spoof", source_url: "https://evil.example.com/spoof" },
+        },
+        "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [] } },
+      },
+      inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
+    });
+    assert.equal(aggSpoofPrec.json.precedent_detail, null);
+    assert.equal(aggSpoofPrec.json.source_errors.get_precedent_provenance.code, "NON_CANONICAL_PRECEDENT_SOURCE_URL");
 
     // 2. Upstream failure on impact API (HTTP 402) fails closed with ok: false and upstream_status: 402
     const [impactFail] = await runN8nCodeNode(aggNode.parameters.jsCode, {
@@ -1162,6 +1294,27 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
         assert.ok(nodeIds.has(String(edge.source)), `${file} missing edge source ${edge.source}`);
         assert.ok(nodeIds.has(String(edge.target)), `${file} missing edge target ${edge.target}`);
       }
+
+      // Every tool node across ALL 4 Dify DSLs must define error_strategy (fail-branch with edge OR default-value)
+      for (const node of nodes) {
+        if (node.data?.type !== "tool") continue;
+        const strat = node.data.error_strategy;
+        assert.ok(
+          strat === "fail-branch" || strat === "default-value",
+          `${file} tool node ${node.id} (${node.data.tool_name}) must declare error_strategy: fail-branch or default-value`
+        );
+        if (strat === "fail-branch") {
+          const failEdge = edges.find(
+            (e) => String(e.source) === String(node.id) && String(e.sourceHandle) === "fail-branch"
+          );
+          assert.ok(failEdge, `${file} tool node ${node.id} with error_strategy: fail-branch must have a fail-branch edge`);
+        } else {
+          assert.ok(
+            Array.isArray(node.data.default_value) && node.data.default_value.length > 0,
+            `${file} tool node ${node.id} with error_strategy: default-value must declare default_value`
+          );
+        }
+      }
     }
 
     // Verify einvoice-mst-risk-gate invalid-input branch routes to dedicated End node selecting from 1738000001002
@@ -1198,12 +1351,14 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsStartVars.find((v) => v.variable === "hs_code").default, undefined, "hs_code Start field must not default to 09012110");
     assert.equal(hsStartVars.find((v) => v.variable === "as_of").default, undefined, "HS as_of Start field must default dynamically to today in Asia/Ho_Chi_Minh");
 
-    // Verify tthc-dvcqg-drift-monitor Start as_of_date has no stale hardcoded default
+    // Verify tthc-dvcqg-drift-monitor Start as_of_date has no stale hardcoded default and uses an Iteration node for check_effectiveness
     const tthcDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8"));
     const tthcDateVar = tthcDsl.workflow.graph.nodes
       .find((n) => String(n.id) === "1737000001001")
       .data.variables.find((v) => v.variable === "as_of_date");
     assert.equal(tthcDateVar.default, undefined, "TTHC as_of_date Start field must default dynamically to today in Asia/Ho_Chi_Minh");
+    const tthcIterNode = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001013");
+    assert.equal(tthcIterNode?.data?.type, "iteration", "Dify TTHC monitor must check all linked bases via an Iteration node");
   });
 
   it("executes embedded Python3 Code nodes across all 4 Dify DSL templates including edge & fail-closed cases", () => {
@@ -1247,6 +1402,13 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
+
+    // Invalid CIF value is rejected (never silently replaced with 1B VND), and LLM prompt surfaces CIF
+    const badCifNeg = runPythonFunction(hsNormCode, ["", "84713020", "2026-07-01", "-500"]);
+    assert.equal(badCifNeg.valid_input, false);
+    const badCifText = runPythonFunction(hsNormCode, ["", "84713020", "2026-07-01", "not-a-number"]);
+    assert.equal(badCifText.valid_input, false);
+    assert.ok(hsRaw.includes("1736000001002.cif_value_vnd"), "HS/FTA LLM prompt must surface CIF value used");
 
     const unresolvedSearch = runPythonFunction(hsResolveCode, ["", JSON.stringify({ items: [] })]);
     assert.equal(unresolvedSearch.resolved, false);
@@ -1384,7 +1546,53 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(tthcMismatchedEff.effectiveness_verified, false);
     assert.equal(tthcMismatchedEff.has_drift_alert, true);
 
-    // Partial coverage (only 1 of 2 linked legal bases checked) must set effectiveness_verified: false
+    // Multi-basis clean procedure: Iteration checks all 2/2 linked legal bases -> effectiveness_verified: true, has_drift_alert: false
+    const selMultiDify = runPythonFunction(tthcSelectCode, [
+      JSON.stringify({
+        legal_bases: [
+          { doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13" },
+          { doc_number: "123/2015/NĐ-CP", doc_uri: "vn/nd/2015/123-2015-nd-cp" },
+        ],
+      }),
+    ]);
+    assert.deepEqual(selMultiDify.target_doc_uris, ["vn/luat/2014/60-2014-qh13", "vn/nd/2015/123-2015-nd-cp"]);
+
+    const tthcMultiCleanDify = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        has_drift_alert: false,
+        legal_bases: [
+          { doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective", drift_alert: false },
+          { doc_number: "123/2015/NĐ-CP", doc_uri: "vn/nd/2015/123-2015-nd-cp", effectiveness_status: "effective", drift_alert: false },
+        ],
+      }),
+      [
+        JSON.stringify({ uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective" }),
+        JSON.stringify({ uri: "vn/nd/2015/123-2015-nd-cp", effectiveness_status: "effective" }),
+      ],
+      "2026-07-01",
+    ]);
+    assert.equal(tthcMultiCleanDify.linked_bases_checked, 2);
+    assert.equal(tthcMultiCleanDify.linked_bases_total, 2);
+    assert.equal(tthcMultiCleanDify.effectiveness_verified, true);
+    assert.equal(tthcMultiCleanDify.has_drift_alert, false);
+
+    // Regression: 101/2021/NĐ-CP must NOT falsely match Decree 01/2021/NĐ-CP (#545 anchored boundary)
+    const tthc101Dify = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        has_drift_alert: false,
+        legal_bases: [
+          { doc_number: "101/2021/NĐ-CP", doc_uri: "vn/nd/2021/101-2021-nd-cp", effectiveness_status: "effective", drift_alert: false },
+        ],
+      }),
+      [JSON.stringify({ uri: "vn/nd/2021/101-2021-nd-cp", effectiveness_status: "effective" })],
+      "2026-07-01",
+    ]);
+    assert.equal(tthc101Dify.has_drift_alert, false);
+    assert.equal(tthc101Dify.effectiveness_verified, true);
+
+    // Partial coverage (only 1 of 2 linked legal bases returned from Iteration) must set effectiveness_verified: false
     const tthcPartialDify = runPythonFunction(tthcAuditCode, [
       JSON.stringify({
         source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
@@ -1394,7 +1602,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
           { doc_number: "123/2015/NĐ-CP", doc_uri: "vn/nd/2015/123-2015-nd-cp", effectiveness_status: "effective", drift_alert: false },
         ],
       }),
-      JSON.stringify({ uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective" }),
+      [JSON.stringify({ uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective" })],
       "2026-07-01",
     ]);
     assert.equal(tthcPartialDify.linked_bases_checked, 1);
@@ -1536,6 +1744,24 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(allowDecision.decision, "ALLOW");
     assert.equal(allowDecision.block_payment, false);
 
+    // Pre-2025-07-01 Dify invoice uses pre_2025_07_01_vat_regime suffix (not law_48_2024_qh15)
+    const pre2025DifyWarn = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      20000000,
+      true,
+      true,
+      false,
+      "2025-06-15",
+    ]);
+    assert.equal(pre2025DifyWarn.decision, "WARN");
+    assert.equal(pre2025DifyWarn.reason, "cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime");
+
     // 4. Regulatory Impact: entity_profile + strict date range validation + VBHN separation
     const impRaw = readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8");
     const impNormCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001002");
@@ -1609,8 +1835,14 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         slug: "an-le-so-08-2016-al",
         precedent_number: "Án lệ số 08/2016/AL",
+        title: "Về xác định lãi suất",
+        decision_number: "12/2013/KDTM-GĐT",
+        effective_date: "2016-12-01",
+        status: "active",
+        legal_issue: "Xác định lãi suất quá hạn trong hợp đồng tín dụng",
+        situation_summary: "Khách hàng vay không trả nợ đúng hạn",
+        legal_solution: "Tiếp tục tính lãi theo mức thỏa thuận trong hợp đồng tín dụng",
         source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/08",
-        summary: "Lãi suất quá hạn",
       }),
       JSON.stringify({
         items: [{ id: "curated:hdld-xac-dinh-thoi-han", title: "Hợp đồng lao động xác định thời hạn" }],
@@ -1628,7 +1860,11 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(impOut.operative_acts_text, "70/2025/NĐ-CP");
     assert.equal(impOut.vbhn_refs_text, "01/VBHN-BTC");
     assert.equal(impOut.verified_precedents_text, "Án lệ số 08/2016/AL");
-    assert.ok(impOut.verified_precedent_detail_text.includes("https://anle.toaan.gov.vn/"));
+    const parsedDetail = JSON.parse(impOut.verified_precedent_detail_text);
+    assert.equal(parsedDetail.source_url, "https://anle.toaan.gov.vn/webcenter/portal/anle/08");
+    assert.equal(parsedDetail.legal_issue, "Xác định lãi suất quá hạn trong hợp đồng tín dụng");
+    assert.equal(parsedDetail.situation_summary, "Khách hàng vay không trả nợ đúng hạn");
+    assert.ok(parsedDetail.legal_solution.includes("hợp đồng tín dụng"));
     assert.equal(impOut.human_review_required, true);
 
     const spoofDetailOut = runPythonFunction(impSepCode, [
