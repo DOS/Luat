@@ -1,0 +1,876 @@
+/**
+ * Comprehensive unit & integration test suite for `examples/vn-fintech-aml-payments-compliance`.
+ * Zero external runtime dependencies — Node.js >= 20 built-in test runner only.
+ *
+ * @license Apache-2.0
+ */
+
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  auditComplianceDocument,
+  auditFintechTarget,
+  auditPaymentBatch,
+  DosLawFintechClient,
+  extractLegalCitations,
+  lookupCounterpartyRiskOffline,
+  verifyCitationOffline,
+} from "../src/auditor.mjs";
+import { parseCliArgs, runCli } from "../src/cli.mjs";
+import {
+  parseCsvRows,
+  parseCsvTransactions,
+  parseJsonTransactions,
+  parsePaymentBatch,
+  serializeCsv,
+} from "../src/parser.mjs";
+import {
+  buildSarifReport,
+  formatCsvReport,
+  formatJsonReport,
+  formatMarkdownReport,
+  SARIF_SCHEMA_URL,
+} from "../src/reporters.mjs";
+import {
+  BILINGUAL_DISCLAIMER,
+  containsDosApiKey,
+  fetchJsonStrict,
+  formatVietnamIsoDate,
+  isConsolidatedVbhn,
+  isSsrfBlockedHost,
+  neutralizeCsvFormula,
+  partitionOperativeAndVbhn,
+  redactObjectDeep,
+  redactSecrets,
+  resolveSafeWorkspacePath,
+  sanitizeOfficialLegalUrl,
+  validateCanonicalUriSyntax,
+  validateDosLawBaseUrl,
+  validateIsoDate,
+  validateTaxCode,
+} from "../src/security.mjs";
+import { createFintechComplianceServer } from "../src/server.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const STARTER_ROOT = resolve(__dirname, "..");
+
+async function startTempServer(handler) {
+  const server = http.createServer(handler);
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const { port } = server.address();
+  return {
+    server,
+    port,
+    baseUrl: `http://127.0.0.1:${port}`,
+    close: () => new Promise((resolveClose) => server.close(resolveClose)),
+  };
+}
+
+describe("security.mjs — SSRF, redirect, leak prevention, redaction, formula neutralization & workspace containment", () => {
+  it("enforces strict HTTPS allowlist & blocks private/metadata/loopback hosts by default", () => {
+    assert.equal(validateDosLawBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
+    assert.equal(
+      validateDosLawBaseUrl("https://beta-api.dos.ai/v1/law/"),
+      "https://beta-api.dos.ai/v1/law"
+    );
+    assert.throws(() => validateDosLawBaseUrl("http://api.dos.ai/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://evil.example.com/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://api.dos.ai:8443/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://api.dos.ai/v1/other"));
+    assert.throws(() => validateDosLawBaseUrl("https://user:pass@api.dos.ai/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("http://127.0.0.1:8080/v1/law"));
+    assert.equal(
+      validateDosLawBaseUrl("http://127.0.0.1:8080/v1/law", { allowLoopback: true }),
+      "http://127.0.0.1:8080/v1/law"
+    );
+
+    for (const host of [
+      "169.254.169.254",
+      "10.0.0.1",
+      "172.16.0.5",
+      "192.168.1.10",
+      "100.64.0.1",
+      "127.0.0.1",
+      "::1",
+      "fe80::1",
+      "fc00::1",
+      "::ffff:169.254.169.254",
+      "metadata.google.internal",
+      "service.internal",
+      "2130706433",
+    ]) {
+      assert.equal(isSsrfBlockedHost(host), true, `Expected SSRF block for ${host}`);
+    }
+    assert.equal(isSsrfBlockedHost("api.dos.ai"), false);
+  });
+
+  it("blocks 3xx redirects fail-closed and blocks pre-HTTP dos_sk_ leaks in URL or body", async () => {
+    const mock = await startTempServer((req, res) => {
+      if (req.url === "/v1/law/redirect") {
+        res.writeHead(302, { Location: "https://evil.example.com/steal" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    try {
+      await assert.rejects(
+        () =>
+          fetchJsonStrict(`${mock.baseUrl}/v1/law/redirect`, {
+            allowLoopback: true,
+            expectedOrigin: mock.baseUrl,
+          }),
+        /Redirect blocked fail-closed/
+      );
+      await assert.rejects(
+        () =>
+          fetchJsonStrict(`${mock.baseUrl}/v1/law/ok?k=dos_sk_mock_leak_1234`, {
+            allowLoopback: true,
+            expectedOrigin: mock.baseUrl,
+          }),
+        /CLIENT_API_KEY_FORBIDDEN/
+      );
+      await assert.rejects(
+        () =>
+          fetchJsonStrict(`${mock.baseUrl}/v1/law/ok`, {
+            method: "POST",
+            body: JSON.stringify({ nested: "dos_sk%5Fmock_leak_5678" }),
+            allowLoopback: true,
+            expectedOrigin: mock.baseUrl,
+          }),
+        /CLIENT_API_KEY_FORBIDDEN/
+      );
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects raw/percent-encoded dos_sk_ leaks, redacts secrets deeply, and neutralizes CSV formulas", () => {
+    assert.equal(containsDosApiKey("https://api.dos.ai/?token=dos_sk_test_999"), true);
+    assert.equal(containsDosApiKey({ a: ["%64%6f%73%5f%73%6b%5fmock"] }), true);
+    assert.equal(containsDosApiKey({ safe: "hello" }), false);
+
+    const redacted = redactObjectDeep(
+      {
+        msg: "Failed with Bearer dos_sk_mock_1234567890 and custom-secret-xyz",
+        apiKey: "super-secret-value",
+        nested: { x: "x-api-key=dos_sk_mock_987654321" },
+      },
+      ["custom-secret-xyz"]
+    );
+    assert.ok(!JSON.stringify(redacted).includes("dos_sk_mock_1234567890"));
+    assert.ok(!JSON.stringify(redacted).includes("dos_sk_mock_987654321"));
+    assert.ok(!JSON.stringify(redacted).includes("custom-secret-xyz"));
+    assert.equal(redacted.apiKey, "[REDACTED]");
+
+    assert.equal(neutralizeCsvFormula("=SUM(A1:A5)"), "'=SUM(A1:A5)");
+    assert.equal(neutralizeCsvFormula("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+    assert.equal(neutralizeCsvFormula("-1+1"), "'-1+1");
+    assert.equal(neutralizeCsvFormula("@HYPERLINK(\"http://evil\")"), "'@HYPERLINK(\"http://evil\")");
+    assert.equal(neutralizeCsvFormula("  =1+1"), "'  =1+1");
+    assert.equal(neutralizeCsvFormula(450000000), "450000000");
+    assert.equal(neutralizeCsvFormula("Normal text"), "Normal text");
+  });
+
+  it("validates dates (Asia/Ho_Chi_Minh), tax codes, canonical URIs, official URLs, VBHN, and workspace symlinks", () => {
+    assert.equal(formatVietnamIsoDate(new Date("2026-07-01T18:30:00Z")), "2026-07-02");
+    assert.equal(validateIsoDate("2026-01-01"), "2026-01-01");
+    assert.throws(() => validateIsoDate("2026-02-30"));
+    assert.throws(() => validateIsoDate("01/07/2026"));
+
+    assert.equal(validateTaxCode("0101234567"), "0101234567");
+    assert.equal(validateTaxCode("0101234567-001"), "0101234567-001");
+    assert.equal(validateTaxCode("079090012345"), "079090012345");
+    assert.throws(() => validateTaxCode("12345"));
+    assert.throws(() => validateTaxCode("0101234567; DROP TABLE"));
+
+    assert.equal(validateCanonicalUriSyntax("vn/nd/2024/52-nd-cp"), null);
+    assert.equal(validateCanonicalUriSyntax("vn/luat/2022/14-2022-qh15/art-25"), null);
+    assert.notEqual(validateCanonicalUriSyntax("vn/unknown/2024/52-nd-cp"), null);
+
+    assert.equal(sanitizeOfficialLegalUrl("https://www.sbv.gov.vn/webcenter/portal/vi"), "https://www.sbv.gov.vn/webcenter/portal/vi");
+    assert.equal(sanitizeOfficialLegalUrl("https://luat.app/law/vn/nd/2024/52-nd-cp"), "https://luat.app/law/vn/nd/2024/52-nd-cp");
+    assert.equal(sanitizeOfficialLegalUrl("https://evil.example.com/"), null);
+
+    assert.equal(isConsolidatedVbhn("05/VBHN-NHNN"), true);
+    assert.equal(isConsolidatedVbhn("vn/vbhn/2023/05-vbhn-nhnn"), true);
+    assert.equal(isConsolidatedVbhn("52/2024/NĐ-CP"), false);
+    const part = partitionOperativeAndVbhn(["52/2024/NĐ-CP", "05/VBHN-NHNN"]);
+    assert.equal(part.operative.length, 1);
+    assert.equal(part.consolidatedVbhn.length, 1);
+
+    const tmp = mkdtempSync(join(tmpdir(), "fintech-ws-"));
+    try {
+      const target = join(tmp, "policy.md");
+      writeFileSync(target, "# Test\n", "utf8");
+      const linkPath = join(tmp, "evil-link.md");
+      symlinkSync(target, linkPath);
+
+      const resolved = resolveSafeWorkspacePath(tmp, "policy.md");
+      assert.equal(resolved.relPath, "policy.md");
+      assert.throws(() => resolveSafeWorkspacePath(tmp, "../etc/passwd"), /Path traversal blocked/);
+      assert.throws(() => resolveSafeWorkspacePath(tmp, "evil-link.md"), /Symlink blocked/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("parser.mjs — RFC 4180 CSV, JSON & prototype-pollution safety", () => {
+  it("parses RFC 4180 CSV with BOM, CRLF, quoted commas/newlines, Vietnamese headers & rejects malformed inputs", () => {
+    const csv =
+      '\uFEFF"Mã giao dịch","Mã khách hàng","Ngày giao dịch","Số tiền","Kênh thanh toán","Nội dung"\r\n' +
+      '"TX-1","CUST-1","2026-07-01",15000000,"bank_transfer","Line 1, ""quoted""\nLine 2"\r\n';
+    const parsed = parseCsvTransactions(csv);
+    assert.equal(parsed.source_format, "csv");
+    assert.equal(parsed.transactions.length, 1);
+    assert.equal(parsed.transactions[0].tx_id, "TX-1");
+    assert.equal(parsed.transactions[0].customer_id, "CUST-1");
+    assert.equal(parsed.transactions[0].amount_vnd, 15000000);
+    assert.equal(parsed.transactions[0].notes, 'Line 1, "quoted"\nLine 2');
+
+    // Reject ambiguous Vietnamese dot-grouped thousands
+    const dotCsv = "tx_id,customer_id,amount_vnd\nTX-DOT,C1,400.000.000\n";
+    const dotParsed = parseCsvTransactions(dotCsv);
+    assert.ok(Number.isNaN(dotParsed.transactions[0].amount_vnd));
+
+    // Reject unclosed quotes & column mismatch
+    assert.throws(() => parseCsvRows('a,b\n"unclosed,1'));
+    assert.throws(() => parseCsvTransactions("tx_id,amount_vnd\nTX-1,1000,extra\n"));
+  });
+
+  it("blocks prototype pollution keys and enforces maxRows cap", () => {
+    const jsonPayload =
+      '{"transactions":[{"tx_id":"TX-PP","customer_id":"C1","amount_vnd":5000000,"__proto__":{"polluted":true},"constructor":{"bad":true}}]}';
+    const parsed = parseJsonTransactions(jsonPayload);
+    assert.equal(parsed.transactions.length, 1);
+    assert.equal(({}).polluted, undefined);
+
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      tx_id: `TX-${i}`,
+      customer_id: "C1",
+      amount_vnd: 1000000,
+    }));
+    assert.throws(() => parsePaymentBatch(many, { maxRows: 3 }), /exceeds maximum limit/);
+
+    const exported = serializeCsv(["tx_id", "note"], [["TX-1", "=HYPERLINK(\"http://evil\")"]]);
+    assert.ok(exported.includes('"\'=HYPERLINK(""http://evil"")"'));
+  });
+});
+
+describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PDPA 91/2025 & point-in-time rules", () => {
+  it("audits sample-payment-batch.csv and catches all statutory violations deterministically", async () => {
+    const report = await auditPaymentBatch({
+      filePath: "samples/sample-payment-batch.csv",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(report.decision, "HOLD");
+    assert.equal(report.batch.transactionCount, 11);
+    assert.equal(report.structuringClusters.length, 1);
+    assert.equal(report.structuringClusters[0].customer_id, "CUST-SPLIT-01");
+    assert.equal(report.structuringClusters[0].aggregate_amount_vnd, 450_000_000);
+
+    const rules = new Set(report.allFindings.map((f) => f.ruleId));
+    assert.ok(rules.has("aml-large-value-reporting-required"), "Missing AML >=400M LVR finding");
+    assert.ok(rules.has("aml-split-structuring-detected"), "Missing AML split-structuring finding");
+    assert.ok(rules.has("sbv-biometric-single-tx-required"), "Missing SBV >10M biometric finding");
+    assert.ok(
+      rules.has("sbv-biometric-daily-cumulative-required"),
+      "Missing SBV >20M cumulative daily biometric finding"
+    );
+    assert.ok(rules.has("vat-cashless-threshold-breach"), "Missing VAT 5M cashless finding");
+    assert.ok(rules.has("counterparty-tax-risk-adverse"), "Missing counterparty adverse risk finding");
+
+    // TX-001 should be ALLOW
+    const tx001 = report.transactions.find((t) => t.tx_id === "TX-001");
+    assert.equal(tx001.decision, "ALLOW");
+  });
+
+  it("allows compliant payment batch & compliant 2026 policy document", async () => {
+    const batchReport = await auditPaymentBatch({
+      filePath: "samples/sample-payment-batch-compliant.json",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(batchReport.decision, "ALLOW");
+    assert.equal(batchReport.summary.totalFindings, 0);
+
+    const policyReport = await auditComplianceDocument({
+      filePath: "samples/sample-fintech-policy-compliant.md",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(policyReport.decision, "ALLOW");
+    assert.equal(policyReport.summary.totalFindings, 0);
+    assert.ok(policyReport.citations.operativeCount >= 7);
+    assert.equal(policyReport.citations.vbhnCount, 0);
+  });
+
+  it("enforces exact point-in-time cutovers (101/2012->52/2024, 07/2012->14/2022, 13/2023->91/2025, VAT 48/2024 5M, SBV 2345)", async () => {
+    // 1. Decree 13/2023/NĐ-CP -> Law 91/2025/QH15 cutover on 2026-01-01
+    const dec13Before = verifyCitationOffline(
+      { kind: "doc_number", raw: "13/2023/NĐ-CP", citedDocNumber: "13/2023/NĐ-CP", line: 1 },
+      "2025-12-31"
+    );
+    assert.equal(dec13Before.status, "EFFECTIVE");
+
+    const dec13After = verifyCitationOffline(
+      { kind: "doc_number", raw: "13/2023/NĐ-CP", citedDocNumber: "13/2023/NĐ-CP", line: 1 },
+      "2026-01-01"
+    );
+    assert.equal(dec13After.status, "EXPIRED_SUPERSEDED");
+    assert.equal(dec13After.replacedByDocNumber, "91/2025/QH15");
+
+    const law91Before = verifyCitationOffline(
+      { kind: "doc_number", raw: "91/2025/QH15", citedDocNumber: "91/2025/QH15", line: 1 },
+      "2025-12-31"
+    );
+    assert.equal(law91Before.status, "NOT_YET_EFFECTIVE");
+
+    const law91After = verifyCitationOffline(
+      { kind: "doc_number", raw: "91/2025/QH15", citedDocNumber: "91/2025/QH15", line: 1 },
+      "2026-01-01"
+    );
+    assert.equal(law91After.status, "EFFECTIVE");
+
+    // 2. Decree 101/2012/NĐ-CP -> 52/2024/NĐ-CP cutover on 2024-07-01
+    assert.equal(
+      verifyCitationOffline(
+        { kind: "doc_number", raw: "101/2012/NĐ-CP", citedDocNumber: "101/2012/NĐ-CP", line: 1 },
+        "2024-06-30"
+      ).status,
+      "EFFECTIVE"
+    );
+    assert.equal(
+      verifyCitationOffline(
+        { kind: "doc_number", raw: "101/2012/NĐ-CP", citedDocNumber: "101/2012/NĐ-CP", line: 1 },
+        "2024-07-01"
+      ).replacedByDocNumber,
+      "52/2024/NĐ-CP"
+    );
+
+    // 3. AML Law 07/2012/QH13 -> 14/2022/QH15 cutover on 2023-03-01
+    assert.equal(
+      verifyCitationOffline(
+        { kind: "doc_number", raw: "07/2012/QH13", citedDocNumber: "07/2012/QH13", line: 1 },
+        "2023-02-28"
+      ).status,
+      "EFFECTIVE"
+    );
+    assert.equal(
+      verifyCitationOffline(
+        { kind: "doc_number", raw: "07/2012/QH13", citedDocNumber: "07/2012/QH13", line: 1 },
+        "2023-03-01"
+      ).replacedByDocNumber,
+      "14/2022/QH15"
+    );
+
+    // 4. VAT Law 48/2024/QH15 cashless threshold: 8,500,000 VND cash is ALLOW on 2025-06-30 (<20M) and HOLD on 2025-07-01 (>=5M)
+    const cashTx = [
+      {
+        tx_id: "TX-VAT-CUT",
+        customer_id: "CUST-1",
+        amount_vnd: 8_500_000,
+        payment_channel: "cash",
+        is_vat_deductible_expense: true,
+        counterparty_tax_code: "0101234567",
+      },
+    ];
+    const preVat = await auditPaymentBatch({
+      batch: cashTx,
+      asOfDate: "2025-06-30",
+      offline: true,
+    });
+    assert.equal(preVat.decision, "ALLOW");
+
+    const postVat = await auditPaymentBatch({
+      batch: cashTx,
+      asOfDate: "2025-07-01",
+      offline: true,
+    });
+    assert.equal(postVat.decision, "HOLD");
+    assert.ok(postVat.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    // 5. SBV biometric boundary: exactly 10,000,000 VND single transfer & 20,000,000 VND daily total -> ALLOW without biometric
+    const boundaryBatch = [
+      {
+        tx_id: "TX-B1",
+        customer_id: "CUST-BND",
+        tx_date: "2026-07-01",
+        amount_vnd: 10_000_000,
+        payment_channel: "bank_transfer",
+        auth_method: "otp_sms",
+      },
+      {
+        tx_id: "TX-B2",
+        customer_id: "CUST-BND",
+        tx_date: "2026-07-01",
+        amount_vnd: 10_000_000,
+        payment_channel: "bank_transfer",
+        auth_method: "otp_sms",
+      },
+    ];
+    const boundaryRes = await auditPaymentBatch({
+      batch: boundaryBatch,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(boundaryRes.decision, "ALLOW");
+
+    // Pre-cutover 2024-06-30 for >10M transfer without biometric -> WARN transition advisory (not HOLD)
+    const preBio = await auditPaymentBatch({
+      batch: [
+        {
+          tx_id: "TX-PREBIO",
+          customer_id: "CUST-P",
+          amount_vnd: 15_000_000,
+          payment_channel: "bank_transfer",
+          auth_method: "otp_sms",
+        },
+      ],
+      asOfDate: "2024-06-30",
+      offline: true,
+    });
+    assert.equal(preBio.decision, "WARN");
+  });
+
+  it("audits legacy FinTech policy doc with superseded statutes, stale thresholds, and VBHN separation", async () => {
+    const report = await auditComplianceDocument({
+      filePath: "samples/sample-fintech-policy-legacy.md",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(report.decision, "HOLD");
+    assert.equal(report.citations.vbhnCount, 1);
+    assert.ok(report.citations.expiredOrSupersededCount >= 4);
+
+    const ruleIds = new Set(report.allFindings.map((f) => f.ruleId));
+    assert.ok(ruleIds.has("citation-expired-superseded"));
+    assert.ok(ruleIds.has("citation-vbhn-non-operative"));
+    assert.ok(ruleIds.has("policy-stale-aml-threshold"));
+    assert.ok(ruleIds.has("policy-missing-sbv-biometric-gate"));
+    assert.ok(ruleIds.has("policy-stale-vat-cashless-threshold"));
+  });
+
+  it("integrates live DOS Legal Core REST v1 endpoints (/citations/verify, /effectiveness, /risk/lookup) and fails closed on errors", async () => {
+    const seenRequests = [];
+    const mock = await startTempServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const bodyStr = Buffer.concat(chunks).toString("utf8");
+      const body = bodyStr ? JSON.parse(bodyStr) : null;
+      seenRequests.push({
+        method: req.method,
+        url: req.url,
+        auth: req.headers.authorization,
+        body,
+      });
+
+      if (req.url === "/v1/law/citations/verify") {
+        assert.deepEqual(
+          Object.keys(body).sort(),
+          ["as_of_date", "cited_doc_number", "claim_text"],
+          "Request payload must strictly match OpenAPI v1 VerifyCitationRequest keys"
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            verdict: body.cited_doc_number === "101/2012/NĐ-CP" ? "expired" : "supported",
+            citation_exists: true,
+            effective_on_date: body.cited_doc_number !== "101/2012/NĐ-CP",
+            evidence_pack: {
+              evidence: [
+                {
+                  doc_uri: "vn/nd/2024/52-nd-cp",
+                  official_url: "https://luat.app/law/vn/nd/2024/52-nd-cp",
+                },
+              ],
+              warnings: [],
+            },
+          })
+        );
+        return;
+      }
+
+      if (req.url === "/v1/law/effectiveness") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            uri: body.doc_uri_or_node_uri,
+            as_of_date: body.as_of_date,
+            effectiveness_status: "effective",
+            valid_range: ["2024-07-01", null],
+            modifying_edges: [],
+            warnings: [],
+          })
+        );
+        return;
+      }
+
+      if (req.url === "/v1/law/risk/lookup") {
+        assert.equal(req.method, "POST", "risk/lookup must strictly be POST JSON");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            tax_code: body.tax_code,
+            evaluated_at: "2026-07-01T09:00:00Z",
+            overall_status:
+              body.tax_code === "0319999999" ? "adverse_bulletin_recorded" : "no_adverse_record",
+            entity_profile: {
+              entity_kind: "enterprise",
+              official_name: "LIVE TEST CORP",
+              tax_status_code: body.tax_code === "0319999999" ? "06" : "00",
+              degraded: false,
+            },
+            confirmed_signals:
+              body.tax_code === "0319999999"
+                ? [{ notice_type: "tax_abandoned_address", source_url: "https://tracuunnt.gdt.gov.vn/" }]
+                : [],
+            official_deep_links: {
+              gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+            },
+            coverage_disclaimers: ["Informational only."],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "Upstream failure with dos_sk_mock_leaked_key" } }));
+    });
+
+    try {
+      const apiKey = "dos_sk_mock_live_test_key_1234";
+      const docReport = await auditComplianceDocument({
+        content: "Reference 101/2012/NĐ-CP and vn/nd/2024/52-nd-cp.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(docReport.mode, "live");
+      assert.equal(docReport.decision, "HOLD");
+      assert.ok(seenRequests.some((r) => r.url === "/v1/law/citations/verify" && r.auth === `Bearer ${apiKey}`));
+      assert.ok(seenRequests.some((r) => r.url === "/v1/law/effectiveness"));
+
+      const batchReport = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "TX-LIVE-1",
+            customer_id: "C1",
+            amount_vnd: 5_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "biometric_chip_cccd",
+            counterparty_tax_code: "0319999999",
+          },
+        ],
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(batchReport.mode, "live");
+      assert.equal(batchReport.decision, "HOLD");
+      assert.ok(seenRequests.some((r) => r.url === "/v1/law/risk/lookup" && r.body.tax_code === "0319999999"));
+
+      // Fail-closed test on upstream 500 error & secret redaction
+      const failingClient = new DosLawFintechClient({
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ message: `Leak ${apiKey}` }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+      await assert.rejects(
+        () => failingClient.lookupCounterpartyRisk("0101234567"),
+        (err) => !err.message.includes(apiKey)
+      );
+
+      const failClosedBatch = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "TX-FC",
+            customer_id: "C1",
+            amount_vnd: 2_000_000,
+            payment_channel: "bank_transfer",
+            counterparty_tax_code: "0101234567",
+          },
+        ],
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async () => new Response("Service Unavailable", { status: 503 }),
+      });
+      assert.equal(failClosedBatch.decision, "HOLD");
+      assert.ok(failClosedBatch.allFindings.some((f) => f.ruleId === "counterparty-risk-upstream-error"));
+    } finally {
+      await mock.close();
+    }
+  });
+});
+
+describe("reporters.mjs — JSON, Markdown, SARIF 2.1.0 & formula-safe CSV", () => {
+  it("renders JSON, Markdown, valid SARIF 2.1.0, and formula-injection-safe CSV with disclaimers", async () => {
+    const report = await auditPaymentBatch({
+      batch: [
+        {
+          tx_id: "=TX-EVIL",
+          customer_id: "@CUST",
+          amount_vnd: 450_000_000,
+          payment_channel: "bank_transfer",
+          auth_method: "otp_sms",
+          counterparty_tax_code: "0319999999",
+        },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+
+    const jsonStr = formatJsonReport(report);
+    const parsedJson = JSON.parse(jsonStr);
+    assert.equal(parsedJson.decision, "HOLD");
+    assert.equal(parsedJson.disclaimer.en, BILINGUAL_DISCLAIMER.en);
+
+    const md = formatMarkdownReport(report);
+    assert.ok(md.includes("52/2024/NĐ-CP"));
+    assert.ok(md.includes("14/2022/QH15"));
+    assert.ok(md.includes("Not legal advice, not tax advice"));
+    assert.ok(md.includes("Không phải tư vấn pháp lý, không phải tư vấn thuế"));
+
+    const sarif = buildSarifReport(report);
+    assert.equal(sarif.$schema, SARIF_SCHEMA_URL);
+    assert.equal(sarif.version, "2.1.0");
+    assert.equal(sarif.runs[0].results.length, report.allFindings.length);
+    assert.ok(sarif.runs[0].tool.driver.rules.length >= 3);
+
+    const csv = formatCsvReport(report);
+    assert.ok(csv.includes("'=TX-EVIL"), "CSV export must neutralize leading '=' formula");
+    assert.ok(csv.includes("'@CUST"), "CSV export must neutralize leading '@' formula");
+  });
+});
+
+describe("server.mjs — hardened loopback HTTP server (413, dos_sk_ guard, security headers, routes)", () => {
+  it("handles /healthz, batch/doc audits, citation/effectiveness/risk proxies, 413 body cap & dos_sk_ rejection", async () => {
+    const server = createFintechComplianceServer({
+      offline: true,
+      maxBodyBytes: 1024,
+      defaultAsOfDate: "2026-07-01",
+    });
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Health check & security headers
+      const health = await fetch(`${base}/healthz`);
+      assert.equal(health.status, 200);
+      assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(health.headers.get("x-frame-options"), "DENY");
+      assert.equal(health.headers.get("cache-control"), "no-store");
+      assert.equal(health.headers.get("referrer-policy"), "no-referrer");
+
+      // 2. Pre-HTTP dos_sk_ leak rejection in URL, headers, body, and unicode-escaped JSON
+      const urlLeak = await fetch(`${base}/healthz?api_key=dos_sk_mock_leak`);
+      assert.equal(urlLeak.status, 400);
+      assert.equal((await urlLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      const headerLeak = await fetch(`${base}/healthz`, {
+        headers: { Authorization: "Bearer dos_sk_mock_header_leak" },
+      });
+      assert.equal(headerLeak.status, 400);
+
+      const escapedLeak = await fetch(`${base}/v1/fintech/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '{"content":"\\u0064os_sk_mock_escaped"}',
+      });
+      assert.equal(escapedLeak.status, 400);
+      assert.equal((await escapedLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // 3. 413 PAYLOAD_TOO_LARGE enforcement
+      const oversized = await fetch(`${base}/v1/fintech/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "A".repeat(2048) }),
+      });
+      assert.equal(oversized.status, 413);
+      assert.equal((await oversized.json()).error.code, "PAYLOAD_TOO_LARGE");
+
+      // 4. Batch CSV audit with SARIF & CSV response formats
+      const miniCsv =
+        "tx_id,customer_id,amount_vnd,payment_channel,auth_method\nTX-S1,C1,15000000,bank_transfer,otp_sms\n";
+      const batchRes = await fetch(`${base}/v1/fintech/audit/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "text/csv" },
+        body: miniCsv,
+      });
+      assert.equal(batchRes.status, 200);
+      const batchJson = await batchRes.json();
+      assert.equal(batchJson.decision, "HOLD");
+
+      const sarifRes = await fetch(`${base}/v1/fintech/audit/batch?format=sarif`, {
+        method: "POST",
+        headers: { "Content-Type": "text/csv" },
+        body: miniCsv,
+      });
+      assert.equal(sarifRes.status, 200);
+      assert.equal((await sarifRes.json()).version, "2.1.0");
+
+      const csvRes = await fetch(`${base}/v1/fintech/audit/batch?format=csv`, {
+        method: "POST",
+        headers: { "Content-Type": "text/csv" },
+        body: miniCsv,
+      });
+      assert.equal(csvRes.status, 200);
+      assert.ok((await csvRes.text()).includes("sbv-biometric-single-tx-required"));
+
+      // 5. Document, citation, effectiveness & risk lookup routes
+      const docRes = await fetch(`${base}/v1/fintech/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "Cites 101/2012/NĐ-CP and 13/2023/NĐ-CP." }),
+      });
+      assert.equal(docRes.status, 200);
+      assert.equal((await docRes.json()).decision, "HOLD");
+
+      const citRes = await fetch(`${base}/v1/fintech/citations/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cited_doc_number: "13/2023/NĐ-CP", as_of_date: "2026-07-01" }),
+      });
+      assert.equal(citRes.status, 200);
+      assert.equal((await citRes.json()).result.status, "EXPIRED_SUPERSEDED");
+
+      const effRes = await fetch(`${base}/v1/fintech/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_uri_or_node_uri: "vn/nd/2024/52-nd-cp", as_of_date: "2026-07-01" }),
+      });
+      assert.equal(effRes.status, 200);
+      assert.equal((await effRes.json()).result.status, "EFFECTIVE");
+
+      // Risk lookup must reject GET and accept POST JSON
+      const riskGet = await fetch(`${base}/v1/fintech/risk/lookup?tax_code=0319999999`);
+      assert.equal(riskGet.status, 405);
+
+      const riskPost = await fetch(`${base}/v1/fintech/risk/lookup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tax_code: "0319999999" }),
+      });
+      assert.equal(riskPost.status, 200);
+      assert.equal((await riskPost.json()).result.overall_status, "adverse_bulletin_recorded");
+    } finally {
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+  });
+});
+
+describe("cli.mjs — offline demo, --fail-on-severity exit code 2, --out containment & target auto-dispatch", () => {
+  it("runs --offline demo, enforces --fail-on-severity exit code 2, and writes safe --out reports", async () => {
+    const demo = await runCli(["--offline", "--as-of", "2026-07-01"]);
+    assert.equal(demo.exitCode, 0);
+    assert.ok(demo.stdout.includes("[offline_demo]"));
+    assert.ok(demo.stdout.includes("Disclaimer (EN):"));
+    assert.ok(demo.stdout.includes("Miễn trừ (VI):"));
+
+    // Breaching --fail-on-severity exits 2
+    const breached = await runCli([
+      "samples/sample-payment-batch.csv",
+      "--workspace",
+      STARTER_ROOT,
+      "--offline",
+      "--as-of",
+      "2026-07-01",
+      "--fail-on-severity",
+      "high",
+      "--format",
+      "json",
+    ]);
+    assert.equal(breached.exitCode, 2);
+    assert.equal(JSON.parse(breached.stdout).decision, "HOLD");
+
+    // Compliant batch exits 0 even with --fail-on-severity low
+    const clean = await runCli([
+      "samples/sample-payment-batch-compliant.json",
+      "--workspace",
+      STARTER_ROOT,
+      "--offline",
+      "--as-of",
+      "2026-07-01",
+      "--fail-on-severity",
+      "low",
+    ]);
+    assert.equal(clean.exitCode, 0);
+
+    // --out file inside workspace works; traversal outside workspace fails exitCode 1
+    const tmp = mkdtempSync(join(tmpdir(), "fintech-cli-"));
+    try {
+      const sampleCsv = readFileSync(join(STARTER_ROOT, "samples/sample-payment-batch.csv"), "utf8");
+      writeFileSync(join(tmp, "batch.csv"), sampleCsv, "utf8");
+
+      const outRun = await runCli([
+        "batch.csv",
+        "--workspace",
+        tmp,
+        "--offline",
+        "--as-of",
+        "2026-07-01",
+        "--format",
+        "sarif",
+        "--out",
+        "reports/result.sarif",
+      ]);
+      assert.equal(outRun.exitCode, 0);
+      const written = JSON.parse(readFileSync(join(tmp, "reports/result.sarif"), "utf8"));
+      assert.equal(written.version, "2.1.0");
+
+      const badOut = await runCli([
+        "batch.csv",
+        "--workspace",
+        tmp,
+        "--offline",
+        "--out",
+        "../escape.json",
+      ]);
+      assert.equal(badOut.exitCode, 1);
+      assert.ok(badOut.stderr.includes("Path traversal blocked"));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+
+    // parseCliArgs validation & auto-dispatch check
+    assert.throws(() => parseCliArgs(["--format", "xml"]));
+    assert.throws(() => parseCliArgs(["--fail-on-severity", "urgent"]));
+    assert.equal(extractLegalCitations(["Theo 2345/QĐ-NHNN và 11/2023/QĐ-TTg"]).all.length, 2);
+    assert.equal(lookupCounterpartyRiskOffline("0101234567").overall_status, "no_adverse_record");
+
+    const dispatched = await auditFintechTarget({
+      filePath: "samples/sample-fintech-policy-compliant.md",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(dispatched.kind, "fintech_policy_document");
+    assert.equal(dispatched.decision, "ALLOW");
+  });
+});
