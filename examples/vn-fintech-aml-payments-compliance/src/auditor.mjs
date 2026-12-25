@@ -89,6 +89,7 @@ export const VAT_CASHLESS_THRESHOLD_POST_2025_VND = 5_000_000;
 
 export const MAX_TX_AMOUNT_VND = 1e15;
 export const MAX_LIVE_REQUESTS_PER_AUDIT = 120;
+export const MAX_CONSECUTIVE_UPSTREAM_ERRORS = 3;
 
 export const SEVERITY_RANK = Object.freeze({
   critical: 4,
@@ -423,23 +424,61 @@ function normalizeCitationText(text) {
     .replace(/\u00F0/g, "đ");
 }
 
-const REPLACEMENT_CONTEXT_RE =
-  /(?:replaces?|replaced\s+by|superseded\s+by|supersedes?|repealed\s+by|thay\s+thế|bãi\s+bỏ)/i;
+const ACTIVE_REPLACEMENT_RE =
+  /\b(?:replaces?|supersedes?|superseded|repeals?|repealed)\b|thay\s+thế|bãi\s+bỏ/gi;
+const PASSIVE_REPLACEMENT_RE =
+  /\b(?:replaced\s+by|superseded\s+by|repealed\s+by)\b|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo)/gi;
 
-function isHistoricalReplacementContext(claimText, expiredIdentifier, knownReplacementDoc = null) {
-  const claimNorm = normalizeCitationText(claimText || "");
-  if (!REPLACEMENT_CONTEXT_RE.test(claimNorm)) {
+function findIdentifierIndex(textUpper, identifiers) {
+  let best = -1;
+  for (const id of identifiers) {
+    if (!id) continue;
+    const idx = textUpper.indexOf(id.toUpperCase());
+    if (idx >= 0 && (best === -1 || idx < best)) {
+      best = idx;
+    }
+  }
+  return best;
+}
+
+/**
+ * Verifies directional historical-replacement phrasing against a CONFIRMED successor statute:
+ * - Active voice: `<successor> ... (replaces|supersedes|superseded|thay thế|bãi bỏ) ... <expired>`
+ * - Passive voice: `<expired> ... (replaced by|superseded by|được thay thế bởi) ... <successor>`
+ * Fail-closed: returns false whenever no confirmed successor is known or direction is wrong.
+ */
+function isHistoricalReplacementContext(
+  claimText,
+  expiredIdentifiers,
+  confirmedSuccessorIdentifiers
+) {
+  const expiredIds = (Array.isArray(expiredIdentifiers) ? expiredIdentifiers : [expiredIdentifiers])
+    .filter(Boolean);
+  const successorIds = (
+    Array.isArray(confirmedSuccessorIdentifiers)
+      ? confirmedSuccessorIdentifiers
+      : [confirmedSuccessorIdentifiers]
+  ).filter(Boolean);
+  if (expiredIds.length === 0 || successorIds.length === 0) {
     return false;
   }
-  if (knownReplacementDoc) {
-    return claimNorm.toUpperCase().includes(knownReplacementDoc.toUpperCase());
+
+  const claimNorm = normalizeCitationText(claimText || "");
+  const claimUpper = claimNorm.toUpperCase();
+  const expiredIdx = findIdentifierIndex(claimUpper, expiredIds);
+  const successorIdx = findIdentifierIndex(claimUpper, successorIds);
+  if (expiredIdx < 0 || successorIdx < 0 || expiredIdx === successorIdx) {
+    return false;
   }
-  const normalizedExpired = normalizeDocNumber(expiredIdentifier || "").toUpperCase();
-  const extracted = extractLegalCitations([claimNorm]).all;
-  return extracted.some((c) => {
-    const id = normalizeDocNumber(c.citedDocNumber || c.canonicalUri || c.raw).toUpperCase();
-    return id && id !== normalizedExpired;
-  });
+
+  if (successorIdx < expiredIdx) {
+    const between = claimNorm.slice(successorIdx, expiredIdx);
+    ACTIVE_REPLACEMENT_RE.lastIndex = 0;
+    return ACTIVE_REPLACEMENT_RE.test(between);
+  }
+  const between = claimNorm.slice(expiredIdx, successorIdx);
+  PASSIVE_REPLACEMENT_RE.lastIndex = 0;
+  return PASSIVE_REPLACEMENT_RE.test(between);
 }
 function lookupOfflineFixture(citation) {
   if (citation.canonicalUri) {
@@ -563,7 +602,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         ruleId: "citation-invalid-uri",
         category: "citation_verification",
         severity: "high",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: citation.claimText || citation.raw,
@@ -621,7 +660,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         ruleId: "citation-vbhn-non-operative",
         category: "citation_verification",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: citation.claimText || citation.raw,
@@ -676,7 +715,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           ruleId: "citation-not-yet-effective",
           category: "citation_verification",
           severity: "high",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -705,8 +744,8 @@ export function verifyCitationOffline(citation, asOfDate) {
         Boolean(fixture.replaced_by_doc_number) &&
         isHistoricalReplacementContext(
           citation.claimText || "",
-          fixture.doc_number,
-          fixture.replaced_by_doc_number
+          [fixture.doc_number, fixture.canonical_uri],
+          [fixture.replaced_by_doc_number, fixture.replaced_by_uri]
         );
 
       if (citesReplacementInContext) {
@@ -761,7 +800,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           ruleId: "citation-expired-superseded",
           category: "citation_verification",
           severity: "critical",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -918,6 +957,7 @@ export class DosLawFintechClient {
       ? maxRequests
       : MAX_LIVE_REQUESTS_PER_AUDIT;
     this.requestCount = 0;
+    this.consecutiveFailures = 0;
   }
 
   getSecretsToRedact() {
@@ -925,6 +965,11 @@ export class DosLawFintechClient {
   }
 
   async #request(method, pathAndQuery, bodyObj = undefined) {
+    if (this.consecutiveFailures >= MAX_CONSECUTIVE_UPSTREAM_ERRORS) {
+      throw new Error(
+        `Circuit breaker open after ${this.consecutiveFailures} consecutive DOS Legal API failures (fail-closed HOLD)`
+      );
+    }
     this.requestCount += 1;
     if (this.requestCount > this.maxRequests) {
       throw new Error(
@@ -940,17 +985,28 @@ export class DosLawFintechClient {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(bodyObj);
     }
-    return fetchJsonStrict(`${this.baseUrl}${pathAndQuery}`, {
-      method,
-      headers,
-      body,
-      expectedOrigin: this.expectedOrigin,
-      allowLoopback: this.allowLoopback,
-      timeoutMs: this.timeoutMs,
-      maxResponseBytes: this.maxResponseBytes,
-      secretsToRedact: this.getSecretsToRedact(),
-      fetchImpl: this.fetchImpl,
-    });
+    try {
+      const res = await fetchJsonStrict(`${this.baseUrl}${pathAndQuery}`, {
+        method,
+        headers,
+        body,
+        expectedOrigin: this.expectedOrigin,
+        allowLoopback: this.allowLoopback,
+        timeoutMs: this.timeoutMs,
+        maxResponseBytes: this.maxResponseBytes,
+        secretsToRedact: this.getSecretsToRedact(),
+        fetchImpl: this.fetchImpl,
+      });
+      if (res.status >= 500) {
+        this.consecutiveFailures += 1;
+      } else {
+        this.consecutiveFailures = 0;
+      }
+      return res;
+    } catch (err) {
+      this.consecutiveFailures += 1;
+      throw err;
+    }
   }
 
   /**
@@ -1039,12 +1095,25 @@ export class DosLawFintechClient {
     let finding = null;
 
     if (verdict === "expired" || verdict === "contradicted") {
-      if (verdict === "expired" && isHistoricalReplacementContext(claimText, docNumber)) {
+      const knownFixture = lookupOfflineFixture(citation);
+      const confirmedSuccessors = [
+        knownFixture?.replaced_by_doc_number,
+        knownFixture?.replaced_by_uri,
+      ].filter(Boolean);
+      if (
+        verdict === "expired" &&
+        confirmedSuccessors.length > 0 &&
+        isHistoricalReplacementContext(
+          claimText,
+          [docNumber, knownFixture?.canonical_uri],
+          confirmedSuccessors
+        )
+      ) {
         status = "HISTORICAL_SUPERSEDED_REFERENCE";
         severity = null;
         finding = null;
         warnings.push(
-          `Historical replacement reference: ${docNumber} is acknowledged alongside its replacement statute.`
+          `Historical replacement reference: ${docNumber} is acknowledged as replaced by ${confirmedSuccessors[0]}.`
         );
       } else {
         status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
@@ -1054,7 +1123,7 @@ export class DosLawFintechClient {
           ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
           category: "citation_verification",
           severity: "critical",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: claimText,
@@ -1081,7 +1150,7 @@ export class DosLawFintechClient {
         ruleId: "citation-not-found",
         category: "citation_verification",
         severity: "high",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1106,7 +1175,7 @@ export class DosLawFintechClient {
         ruleId: "citation-not-yet-effective",
         category: "citation_verification",
         severity: "high",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1133,7 +1202,7 @@ export class DosLawFintechClient {
         ruleId: "citation-vbhn-non-operative",
         category: "citation_verification",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1158,7 +1227,7 @@ export class DosLawFintechClient {
         ruleId: "citation-effectiveness-unverified",
         category: "citation_verification",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1183,7 +1252,7 @@ export class DosLawFintechClient {
         ruleId: "citation-partially-supported",
         category: "citation_verification",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1208,7 +1277,7 @@ export class DosLawFintechClient {
         ruleId: "citation-vbhn-non-operative",
         category: "citation_verification",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         txId: citation.txId || null,
         customerId: citation.customerId || null,
         excerpt: claimText,
@@ -1306,9 +1375,28 @@ export class DosLawFintechClient {
       : [];
 
     if (eff === "expired") {
-      if (isHistoricalReplacementContext(citation.claimText || "", uri)) {
+      const knownFixture = lookupOfflineFixture({ canonicalUri: uri });
+      const edgeSuccessors = Array.isArray(apiData.modifying_edges)
+        ? apiData.modifying_edges
+            .filter((e) => /replace|repeal|supersede/i.test(String(e?.relation_type || "")))
+            .map((e) => e?.source_node_uri)
+            .filter(Boolean)
+        : [];
+      const confirmedSuccessors = [
+        knownFixture?.replaced_by_doc_number,
+        knownFixture?.replaced_by_uri,
+        ...edgeSuccessors,
+      ].filter(Boolean);
+      if (
+        confirmedSuccessors.length > 0 &&
+        isHistoricalReplacementContext(
+          citation.claimText || "",
+          [uri, knownFixture?.doc_number],
+          confirmedSuccessors
+        )
+      ) {
         warnings.push(
-          `Historical replacement reference: ${uri} is acknowledged alongside its replacement statute.`
+          `Historical replacement reference: ${uri} is acknowledged as replaced by ${confirmedSuccessors[0]}.`
         );
         return {
           ...citation,
@@ -1344,7 +1432,7 @@ export class DosLawFintechClient {
           ruleId: "citation-expired-superseded",
           category: "citation_verification",
           severity: "critical",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: citation.claimText || uri,
@@ -1384,7 +1472,7 @@ export class DosLawFintechClient {
           ruleId,
           category: "citation_verification",
           severity: "high",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: citation.claimText || uri,
@@ -1430,7 +1518,7 @@ export class DosLawFintechClient {
           ruleId: "citation-vbhn-non-operative",
           category: "citation_verification",
           severity: "medium",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           txId: citation.txId || null,
           customerId: citation.customerId || null,
           excerpt: citation.claimText || uri,
@@ -1637,7 +1725,8 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const waivedBioRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
   const bioProhibitionRe =
-    /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|cấm|không được phép|không chấp nhận)/i;
+    /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|block(?:ed)?|declin(?:ed|e)|deni(?:ed|es)|must\s+not|cannot|cấm|không được phép|không chấp nhận|từ\s+chối|bị\s+chặn|không\s+thực\s+hiện)/i;
+  const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/i;
   const below10mCapRe =
     /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
@@ -1711,7 +1800,10 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             continue;
           }
           if (below10mCapRe.test(clause)) {
-            if (!daily20mCapRe.test(clause) && !flaggedBioDailyOmitted) {
+            const lineHasDaily20mBio =
+              daily20mCapRe.test(clause) ||
+              clauses.some((other) => daily20mCapRe.test(other) && bioKeywordRe.test(other));
+            if (!lineHasDaily20mBio && !flaggedBioDailyOmitted) {
               flaggedBioDailyOmitted = true;
               findings.push({
                 source: "policy_clause",
@@ -1833,7 +1925,7 @@ async function verifyExtractedCitations(
           ruleId: "citation-upstream-verification-error",
           category: "citation_verification",
           severity: "critical",
-          line: cit.line || 1,
+          line: cit.line ?? null,
           txId: cit.txId || null,
           customerId: cit.customerId || null,
           excerpt: cit.claimText || cit.raw,
@@ -1882,7 +1974,7 @@ async function verifyExtractedCitations(
           ruleId: "citation-upstream-verification-error",
           category: "citation_verification",
           severity: "critical",
-          line: cit.line || 1,
+          line: cit.line ?? null,
           txId: cit.txId || null,
           customerId: cit.customerId || null,
           excerpt: cit.claimText || cit.raw,
@@ -1951,7 +2043,7 @@ export async function auditComplianceDocument({
     format = extname(safe.absPath).replace(/^\./, "").toLowerCase() || "txt";
   } else if (typeof content === "string") {
     byteSize = Buffer.byteLength(content, "utf8");
-    if (byteSize === 0) {
+    if (byteSize === 0 || content.trim().length === 0) {
       throw new Error("Document content must be a non-empty string");
     }
     if (byteSize > MAX_DOCUMENT_BYTES) {

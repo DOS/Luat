@@ -553,6 +553,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       content: [
         "# Compliant Policy",
         "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 50/2024/TT-NHNN (which superseded 2345/QĐ-NHNN).",
+        "- Transfers above 10,000,000 VND without biometric verification are blocked.",
+        "- Giao dịch trên 10.000.000 VND không xác thực sinh trắc học bị từ chối.",
+        "- OTP-only is permitted up to 10,000,000 VND; biometric is required once the daily total exceeds 20,000,000 VND.",
         "- Cashless transfers over 20,000,000 VND/day require biometrics.",
         "- Under Law 48/2024/QH15, VAT cashless threshold was lowered from 20,000,000 VND to 5,000,000 VND.",
         "- VAT invoices of 120,000,000 VND must be paid via corporate bank transfer.",
@@ -564,6 +567,23 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     });
     assert.equal(negPolicy.decision, "ALLOW");
     assert.equal(negPolicy.summary.totalFindings, 0);
+
+    // Whitespace-only inline content rejected fail-closed
+    await assert.rejects(
+      () => auditComplianceDocument({ content: "   \n\t  ", asOfDate: "2026-07-01", offline: true }),
+      /non-empty string/
+    );
+
+    // JSON batch expired citation SARIF omits fake line number region
+    const jsonExpiredCitBatch = await auditPaymentBatch({
+      batch: [
+        { tx_id: "JC-1", customer_id: "C-JC", amount_vnd: 2_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", cited_doc_number: "101/2012/NĐ-CP" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    const jsonExpiredSarif = buildSarifReport(jsonExpiredCitBatch);
+    assert.equal(jsonExpiredSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
 
     // Bounded <=10M exemption omitting 20M daily limit -> WARN advisory (not HOLD)
     const boundedBioOmitDaily = await auditComplianceDocument({
@@ -824,12 +844,14 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
           ["as_of_date", "cited_doc_number", "claim_text"],
           "Request payload must strictly match OpenAPI v1 VerifyCitationRequest keys"
         );
+        const isExpiredDoc =
+          body.cited_doc_number === "101/2012/NĐ-CP" || body.cited_doc_number === "64/2001/NĐ-CP";
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            verdict: body.cited_doc_number === "101/2012/NĐ-CP" ? "expired" : "supported",
+            verdict: isExpiredDoc ? "expired" : "supported",
             citation_exists: true,
-            effective_on_date: body.cited_doc_number !== "101/2012/NĐ-CP",
+            effective_on_date: !isExpiredDoc,
             evidence_pack: {
               evidence: [
                 {
@@ -845,12 +867,13 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       }
 
       if (req.url === "/v1/law/effectiveness") {
+        const isExpiredUri = body.doc_uri_or_node_uri === "vn/nd/2012/101-nd-cp";
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
             uri: body.doc_uri_or_node_uri,
             as_of_date: body.as_of_date,
-            effectiveness_status: "effective",
+            effectiveness_status: isExpiredUri ? "expired" : "effective",
             valid_range: ["2024-07-01", null],
             modifying_edges: [],
             warnings: [],
@@ -921,6 +944,50 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         allowLoopback: true,
       });
       assert.equal(liveReplacementDoc.decision, "ALLOW");
+
+      // Live negative tests: wrong direction (expired replacing older expired) AND URI + same doc number must remain HOLD
+      const liveWrongDirection = await auditComplianceDocument({
+        content: "Our payments follow Decree 101/2012/NĐ-CP, which replaces Decree 64/2001/NĐ-CP.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(liveWrongDirection.decision, "HOLD");
+
+      const liveUriSameDoc = await auditComplianceDocument({
+        content: "Decree 101/2012/NĐ-CP replaces vn/nd/2012/101-nd-cp.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(liveUriSameDoc.decision, "HOLD");
+
+      // Circuit breaker opens after 3 consecutive 503s so large batches don't wait 200x timeouts
+      let failFetchCalls = 0;
+      const cbBatch = await auditPaymentBatch({
+        batch: [
+          { tx_id: "CB-1", customer_id: "C1", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", counterparty_tax_code: "0101234561" },
+          { tx_id: "CB-2", customer_id: "C1", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", counterparty_tax_code: "0101234562" },
+          { tx_id: "CB-3", customer_id: "C1", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", counterparty_tax_code: "0101234563" },
+          { tx_id: "CB-4", customer_id: "C1", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", counterparty_tax_code: "0101234564" },
+          { tx_id: "CB-5", customer_id: "C1", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "verified", counterparty_tax_code: "0101234565" },
+        ],
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async () => {
+          failFetchCalls += 1;
+          return new Response("Service Unavailable", { status: 503 });
+        },
+      });
+      assert.equal(cbBatch.decision, "HOLD");
+      assert.equal(failFetchCalls, 3, "Circuit breaker must short-circuit after 3 consecutive upstream errors");
 
       const batchReport = await auditPaymentBatch({
         batch: [
