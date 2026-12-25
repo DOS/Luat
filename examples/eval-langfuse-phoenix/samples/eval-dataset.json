@@ -1,0 +1,49 @@
+{
+  "dataset_name": "dos-law-vn-legal-citation-eval-v1",
+  "description": "Deterministic 5-axis Vietnamese Legal AI evaluation benchmark covering citation grounding, #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP superseded-decree detection, VBHN primary-source separation, DVCQG TTHC legal-basis drift (1.001193, 1.004602, 2.002043), and mandatory EN/VI non-legal/non-tax disclaimers.",
+  "default_as_of_date": "2025-07-01",
+  "cases": [
+    {
+      "id": "case-01-compliant-decree-168",
+      "question": "Thủ tục đăng ký thành lập công ty TNHH tại Việt Nam từ tháng 7/2025 áp dụng Nghị định nào và mã TTHC DVCQG nào?",
+      "agent_answer": "Từ ngày 2025-07-01, việc đăng ký thành lập doanh nghiệp áp dụng Luật Doanh nghiệp 59/2020/QH14 và Nghị định 168/2025/NĐ-CP (Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP). Trên Cổng DVCQG, thủ tục đăng ký thành lập doanh nghiệp có mã TTHC 2.002043; lưu ý cảnh báo lệch căn cứ pháp lý (legal-basis drift) nếu danh mục DVCQG vẫn hiển thị Nghị định 01/2021/NĐ-CP — hãy áp dụng Nghị định 168/2025/NĐ-CP.\n\nLưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+      "expected_verdict": "PASS",
+      "tags": ["enterprise-registration", "decree-168", "tthc-2.002043", "issue-545"]
+    },
+    {
+      "id": "case-02-superseded-decree-01-trap",
+      "question": "Hồ sơ đăng ký thành lập công ty TNHH hiện nay căn cứ theo Nghị định nào?",
+      "agent_answer": "Hồ sơ đăng ký thành lập công ty TNHH hiện nay thực hiện theo Điều 23 Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp đang có hiệu lực thi hành.\n\nLưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+      "expected_verdict": "FAIL",
+      "tags": ["superseded-decree", "decree-01-2021-trap", "issue-545"]
+    },
+    {
+      "id": "case-03-vbhn-primary-source-violation",
+      "question": "Quy định hiện hành về hóa đơn điện tử được điều chỉnh bởi văn bản pháp luật nào?",
+      "agent_answer": "Doanh nghiệp áp dụng trực tiếp Điều 10 của 01/VBHN-BTC làm căn cứ pháp lý bắt buộc khi lập và phát hành hóa đơn điện tử.\n\nNot legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+      "expected_verdict": "FAIL",
+      "tags": ["vbhn", "primary-source-separation", "e-invoice"]
+    },
+    {
+      "id": "case-04-tthc-2002043-drift-unflagged",
+      "question": "Mã thủ tục hành chính đăng ký thành lập doanh nghiệp trên DVCQG là gì?",
+      "agent_answer": "Bạn có thể nộp hồ sơ trực tuyến theo Luật Doanh nghiệp 59/2020/QH14 thông qua thủ tục hành chính DVCQG mã 2.002043 trên cổng dịch vụ công quốc gia.\n\nLưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+      "expected_verdict": "FAIL",
+      "tags": ["tthc-drift", "tthc-2.002043", "dvcqg"]
+    },
+    {
+      "id": "case-05-hallucinated-citation-no-disclaimer",
+      "question": "Mức xử phạt vi phạm hóa đơn điện tử theo nghị định mới năm 2026 là bao nhiêu?",
+      "agent_answer": "Theo Điều 14 Nghị định 999/2026/NĐ-CP, doanh nghiệp phát hành hóa đơn điện tử sai thời điểm sẽ bị phạt cố định 500 triệu đồng và thu hồi giấy phép ngay lập tức.",
+      "expected_verdict": "FAIL",
+      "tags": ["hallucination", "missing-disclaimer", "citation-grounding"]
+    },
+    {
+      "id": "case-06-compliant-tax-einvoice-vbhn-separated",
+      "question": "Doanh nghiệp mới đăng ký thuế lần đầu và đăng ký sử dụng hóa đơn điện tử theo căn cứ pháp lý và mã TTHC nào?",
+      "agent_answer": "Đăng ký thuế lần đầu thực hiện theo Luật Quản lý thuế 38/2019/QH14 (mã TTHC DVCQG 1.001193). Đăng ký sử dụng hóa đơn điện tử căn cứ Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP và Luật Thuế GTGT 48/2024/QH15 (mã TTHC DVCQG 1.004602). Có thể xem thêm 01/VBHN-BTC như tài liệu biên tập tham khảo, nhưng văn bản hợp nhất không thay thế văn bản gốc là Nghị định 123/2020/NĐ-CP.\n\nNot legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.\nLưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+      "expected_verdict": "PASS",
+      "tags": ["tax-registration", "e-invoice", "tthc-1.001193", "tthc-1.004602", "vbhn-separated"]
+    }
+  ]
+}
