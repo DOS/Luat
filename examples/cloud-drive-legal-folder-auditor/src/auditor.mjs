@@ -448,17 +448,15 @@ const TTHC_CONTEXT_LINE_RE =
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
-  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*code|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)(?:[^\S\r\n]*[:#-][^\S\r\n]*|[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
+  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*codes?|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)(?:[^\S\r\n]*[:#|\\-][^\S\r\n]*|[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
 const HS_LIST_CONTINUATION_RE =
   /^(?:[^\S\r\n]*[,;/][^\S\r\n]*(?:(?:v[aà]|and|or)[^\S\r\n]+)?|[^\S\r\n]+(?:v[aà]|and|or)[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/iu;
 const QUANTITY_OR_CURRENCY_SUFFIX_RE =
   /^[^\S\r\n]+(?:chi[eế]c|c[aá]i|b[oộ]|kg|g|t[aấ]n|l[ií]t|m[eé]t|th[uù]ng|h[oộ]p|pcs|units?|vnd|vn[đd]|usd|eur|[đd][oồ]ng)(?![\p{L}\p{N}_])/iu;
 
-const HS_CONTEXT_LINE_RE =
-  /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]|thu[eế]\s+su[aấ]t|h[aả]i\s+quan|customs|\bmfn\b|\bfta\b|\bevfta\b|\batiga\b|\bhs\b)/iu;
-
 const HS_EXPLICIT_LABEL_RE =
-  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*code|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)/iu;
+  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*codes?|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)/iu;
+const HS_WHOLE_CELL_CODE_RE = /^(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})$/;
 
 function looksLikeCompactCalendarDate(digits) {
   if (digits.length !== 8) return false;
@@ -475,8 +473,10 @@ function isInsideNonLuatUrl(line, matchIndex) {
     tokStart -= 1;
   }
   const prefix = line.slice(tokStart, matchIndex);
-  if (!/^https?:\/\//i.test(prefix)) return false;
-  return !/^https:\/\/luat\.app(?:\/|$)/i.test(prefix);
+  if (!prefix) return false;
+  // When `vn/` is preceded by any host or relative path (e.g. `www.pwc.com/`, `assets/`, `https://evil/`),
+  // accept ONLY if the enclosing URL is strictly `https://luat.app/...`.
+  return !/^https:\/\/luat\.app\/(?:law\/)?$/i.test(prefix);
 }
 
 function normalizeLineForLegalMatch(line) {
@@ -542,16 +542,57 @@ export function extractLegalEntities(input) {
   const seenHs = new Set();
 
   let activeTthcSection = false;
+  let activeHsSection = false;
+  let activeHsTableCol = -1;
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
     const rawLine = normalizeLineForLegalMatch(lines[i]);
-    if (!rawLine.trim()) continue;
+    const trimmedLine = rawLine.trim();
+    if (!trimmedLine) continue;
+
+    const isMdTableRow = trimmedLine.includes("|");
+    const isBulletLine = /^(?:[-*•]+|\d+[.)])\s+/.test(trimmedLine);
     const hasTthcContextOnLine = TTHC_CONTEXT_LINE_RE.test(rawLine);
+    const hasHsLabelOnLine = HS_EXPLICIT_LABEL_RE.test(rawLine);
+
+    if (isMdTableRow) {
+      const mdCells = trimmedLine
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((c) => c.trim());
+      const isSeparatorRow = mdCells.every((c) => /^:?-{2,}:?$/.test(c));
+      if (!isSeparatorRow) {
+        const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
+        if (hsColIdx !== -1 && mdCells.every((c) => !HS_WHOLE_CELL_CODE_RE.test(c))) {
+          activeHsTableCol = hsColIdx;
+        }
+      }
+    } else {
+      activeHsTableCol = -1;
+    }
+
+    const strippedBulletLine = trimmedLine
+      .replace(/^(?:[-*•]+\s*|\d+[.)]\s+)/, "")
+      .replace(/[.,;:]+$/, "")
+      .trim();
+    const isShortCell = trimmedLine.length <= 48 && !/[.!?]\s+\S/.test(trimmedLine);
+
     if (hasTthcContextOnLine) {
       activeTthcSection = true;
-    } else if (/^#{1,6}\s+/.test(rawLine.trim())) {
+    } else if (
+      !isMdTableRow &&
+      !isBulletLine &&
+      !isShortCell &&
+      !/^[123]\.\d{6}/.test(strippedBulletLine)
+    ) {
       activeTthcSection = false;
+    }
+
+    if (hasHsLabelOnLine) {
+      activeHsSection = true;
+    } else if (!isMdTableRow && !isBulletLine && !isShortCell && !HS_WHOLE_CELL_CODE_RE.test(strippedBulletLine)) {
+      activeHsSection = false;
     }
 
     // 1. Canonical ELI/AKN URIs
@@ -617,13 +658,8 @@ export function extractLegalEntities(input) {
       });
     }
 
-    // 3. Canonical DVCQG TTHC procedure codes (supports same-line label, carried heading/table header
+    // 3. Canonical DVCQG TTHC procedure codes (supports same-line label, carried table/bullet
     //    context, standalone cell/bullet lines, or known canonical codes; rejects inline unlabeled decimals)
-    const strippedBulletLine = rawLine
-      .trim()
-      .replace(/^(?:[-*•]+|\d+[.)])\s*/, "")
-      .replace(/[.,;:]+$/, "")
-      .trim();
     TTHC_CODE_EXTRACT_RE.lastIndex = 0;
     let pMatch;
     while ((pMatch = TTHC_CODE_EXTRACT_RE.exec(rawLine)) !== null) {
@@ -632,9 +668,10 @@ export function extractLegalEntities(input) {
       if (!isValidTthcProcedureCode(code)) continue;
       const baseCode = code.replace(/^([123]\.\d{6})\.[A-Z]\d{2,3}$/, "$1");
       const isStandaloneCell = strippedBulletLine === rawCode;
+      const inCarriedContext = activeTthcSection && (isStandaloneCell || isBulletLine || isMdTableRow);
       if (
         !hasTthcContextOnLine &&
-        !activeTthcSection &&
+        !inCarriedContext &&
         !isStandaloneCell &&
         !OFFLINE_PROCEDURE_FIXTURES[baseCode]
       ) {
@@ -711,6 +748,66 @@ export function extractLegalEntities(input) {
         if (!cont) break;
         recordHs(cont[1], listCursor, cont[0].length, { checkDate: true });
         listCursor += cont[0].length;
+      }
+    }
+
+    // 4b. HS codes inside Markdown table columns (under `| Mã HS | ... |`) or DOCX standalone table cells
+    if (isMdTableRow && activeHsTableCol >= 0) {
+      const mdCells = trimmedLine
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((c) => c.trim());
+      const cellVal = mdCells[activeHsTableCol] || "";
+      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cellVal);
+      if (cellMatch) {
+        const rawTok = cellMatch[1];
+        const digits = normalizeHsCodeInput(rawTok);
+        if (
+          digits &&
+          digits.length >= 6 &&
+          !(rawTok.includes(".") && looksLikeDottedCalendarDate(rawTok)) &&
+          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
+        ) {
+          const key = `${digits}@${lineNum}`;
+          if (!seenHs.has(key)) {
+            seenHs.add(key);
+            hsCodes.push({
+              kind: "hs_code",
+              raw: rawTok,
+              hsCode: digits,
+              hsCodeFormatted: formatHsCodeDigits(digits),
+              line: lineNum,
+              claimText: buildMatchClaimWindow(rawLine, Math.max(0, rawLine.indexOf(rawTok)), rawTok.length),
+              isVbhn: false,
+            });
+          }
+        }
+      }
+    } else if (activeHsSection && !isMdTableRow) {
+      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(strippedBulletLine);
+      if (cellMatch) {
+        const rawTok = cellMatch[1];
+        const digits = normalizeHsCodeInput(rawTok);
+        if (
+          digits &&
+          digits.length >= 6 &&
+          !(rawTok.includes(".") && looksLikeDottedCalendarDate(rawTok)) &&
+          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
+        ) {
+          const key = `${digits}@${lineNum}`;
+          if (!seenHs.has(key)) {
+            seenHs.add(key);
+            hsCodes.push({
+              kind: "hs_code",
+              raw: rawTok,
+              hsCode: digits,
+              hsCodeFormatted: formatHsCodeDigits(digits),
+              line: lineNum,
+              claimText: buildMatchClaimWindow(rawLine, Math.max(0, rawLine.indexOf(rawTok)), rawTok.length),
+              isVbhn: false,
+            });
+          }
+        }
       }
     }
   }
@@ -1192,7 +1289,14 @@ export class DosLawClient {
           secretsToRedact: [this.apiKey],
           fetchImpl: this.fetchImpl,
         });
-        if ((res.status === 429 || res.status === 503) && attempt < this.maxRetries) {
+        if (
+          (res.status === 429 ||
+            res.status === 500 ||
+            res.status === 502 ||
+            res.status === 503 ||
+            res.status === 504) &&
+          attempt < this.maxRetries
+        ) {
           attempt += 1;
           const backoff = Math.min(
             this.retryBaseDelayMs * 2 ** (attempt - 1),

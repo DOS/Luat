@@ -1689,20 +1689,43 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     );
     assert.equal(dashEdge.procedureCodes.length, 0, "Unlabeled decimal `Hệ số 1.234567` must NOT match as TTHC");
 
-    // 11. Non-fixture TTHC codes in DOCX table cells and bulleted lists under a TTHC heading
+    // 11. Non-fixture TTHC codes in DOCX table cells and bulleted lists (prose resets carried context without needing `#`),
+    //     plus HS codes in Markdown tables, DOCX tables, `Mã HS | 84713020`, `HS codes: 84713020`, and scheme-less URL/path URI guards
     const tableDocx = buildDocxBuffer([
       "Mã TTHC",
       "1.002345",
       "Danh mục TTHC:",
       "- 2.009876",
-      "## Ghi chú khác",
+      "Đây là đoạn văn bản thông thường kết thúc phần danh mục để kiểm tra tự động ngắt ngữ cảnh.",
       "Hệ số 1.234567 trong bảng tính",
+      "Mã HS",
+      "Mô tả",
+      "84713020",
+      "Laptop",
     ]);
     const tableEntities = extractLegalEntities(parseDocxBuffer(tableDocx).paragraphs);
     assert.deepEqual(
       tableEntities.procedureCodes.map((p) => p.procedureCode),
       ["1.002345", "2.009876"]
     );
+    assert.deepEqual(
+      tableEntities.hsCodes.map((h) => h.hsCode),
+      ["84713020"]
+    );
+
+    const mdTableAndPaths = extractLegalEntities([
+      "| Mã HS | Mô tả |",
+      "| --- | --- |",
+      "| 09012110 | Cà phê rang |",
+      "Mã HS | 85171300",
+      "HS codes: 87032391",
+      "Ignore www.pwc.com/vn/en/2024/tax-guide and assets/vn/images/2024/logo.png",
+    ]);
+    assert.deepEqual(
+      mdTableAndPaths.hsCodes.map((h) => h.hsCode),
+      ["09012110", "85171300", "87032391"]
+    );
+    assert.equal(mdTableAndPaths.canonicalUris.length, 0);
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {
@@ -1801,9 +1824,16 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     assert.deepEqual(hs1901.hsCodes.map((h) => h.hsCode), ["19011020"]);
     assert.equal(verifyEntityOffline(hs1901.canonicalUris[0], "2026-07-01").status, "EFFECTIVE");
 
+    let procCalls = 0;
     const mockAbolishedDos = await startLoopbackServer((req, res) => {
       const u = new URL(req.url, "http://127.0.0.1");
       if (u.pathname === "/v1/law/procedures/1.001193") {
+        procCalls += 1;
+        if (procCalls === 1) {
+          res.writeHead(502, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "Bad Gateway" } }));
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -1833,8 +1863,10 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
           dosApiKey: "dos_sk_abolished_key_1234",
           dosBaseUrl: `${mockAbolishedDos.origin}/v1/law`,
           allowLoopback: true,
-          maxRetries: 0,
+          maxRetries: 1,
+          retryBaseDelayMs: 5,
         });
+        assert.equal(procCalls, 2, "Transient 502 must be retried and succeed");
         const exp = rep.allFindings.find((f) => f.ruleId === "tthc-procedure-expired");
         assert.ok(exp, "ABOLISHED procedure must emit tthc-procedure-expired finding");
         assert.equal(exp.severity, "critical");
