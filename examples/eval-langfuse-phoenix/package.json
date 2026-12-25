@@ -1,0 +1,35 @@
+{
+  "name": "dos-law-eval-langfuse-phoenix",
+  "version": "0.46.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM Vietnamese Legal AI citation evaluator and Langfuse / Arize Phoenix (OpenInference OTLP/HTTP JSON) exporter powered by DOS Legal Public API v1 (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "bin": {
+    "dos-law-eval": "./src/cli.mjs"
+  },
+  "scripts": {
+    "eval:offline": "node src/cli.mjs --offline",
+    "eval:json": "node src/cli.mjs --offline --json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dos-ai",
+    "vietnam-law",
+    "legal-ai",
+    "citation-eval",
+    "anti-hallucination",
+    "langfuse",
+    "arize-phoenix",
+    "openinference",
+    "otlp",
+    "observability",
+    "vbhn",
+    "tthc-dvcqg"
+  ]
+}
