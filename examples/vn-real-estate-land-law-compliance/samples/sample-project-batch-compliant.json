@@ -1,0 +1,68 @@
+{
+  "batch_id": "re-batch-2026-07-hn-clean",
+  "as_of_date": "2026-07-01",
+  "entity_profile": {
+    "entity_type": "jsc",
+    "region_code": "ha-noi"
+  },
+  "transactions": [
+    {
+      "transaction_id": "RE-101",
+      "project_name": "West Lake Green Residences",
+      "transaction_type": "off_plan_sale",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 4800000000,
+      "deposit_percent": 5,
+      "initial_payment_percent": 30,
+      "initial_payment_includes_deposit": true,
+      "pre_handover_cumulative_percent": 70,
+      "pre_lurc_cumulative_percent": 95,
+      "payment_method": "bank_transfer",
+      "has_sales_eligibility_notice": true,
+      "bank_guarantee_offered": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["31/2024/QH15", "27/2023/QH15", "29/2023/QH15", "96/2024/NĐ-CP", "168/2025/NĐ-CP"]
+    },
+    {
+      "transaction_id": "RE-102",
+      "project_name": "Saigon Marina Park (FDI)",
+      "transaction_type": "off_plan_sale",
+      "developer_type": "fdi",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 9200000000,
+      "deposit_percent": 5,
+      "initial_payment_percent": 25,
+      "initial_payment_includes_deposit": true,
+      "pre_handover_cumulative_percent": 50,
+      "pre_lurc_cumulative_percent": 95,
+      "payment_method": "bank_transfer",
+      "has_sales_eligibility_notice": true,
+      "bank_guarantee_offered": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["31/2024/QH15", "27/2023/QH15", "29/2023/QH15", "48/2024/QH15"]
+    },
+    {
+      "transaction_id": "RE-103",
+      "project_name": "Binh Duong Logistics Land Parcel",
+      "transaction_type": "land_use_right_transfer",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 12000000000,
+      "payment_method": "bank_transfer",
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["31/2024/QH15", "101/2024/NĐ-CP", "102/2024/NĐ-CP", "29/2023/QH15"]
+    },
+    {
+      "transaction_id": "RE-104",
+      "project_name": "District 1 Office Lease",
+      "transaction_type": "commercial_lease",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 600000000,
+      "payment_method": "bank_transfer",
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["29/2023/QH15", "48/2024/QH15", "181/2025/NĐ-CP", "91/2015/QH13"]
+    }
+  ]
+}

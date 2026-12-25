@@ -1,0 +1,857 @@
+/**
+ * Comprehensive Unit, Loopback API, HTTP Server, CLI & Security Test Suite for
+ * `examples/vn-real-estate-land-law-compliance` (Issue #660).
+ *
+ * @license Apache-2.0
+ */
+
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  auditProjectBatch,
+  auditRealEstateDocument,
+  buildOfflineRealEstateImpact,
+  evaluateRealEstateContractClauses,
+  evaluateTransactionCompliance,
+  extractLegalCitations,
+  OFFLINE_STATUTE_FIXTURES,
+  sanitizeEntityProfile,
+  verifyCitationOffline,
+} from "../src/auditor.mjs";
+import { parseCliArgs, runCli, shouldFailOnSeverity } from "../src/cli.mjs";
+import {
+  buildSarifReport,
+  formatJsonReport,
+  formatMarkdownReport,
+  SARIF_SCHEMA_URL,
+} from "../src/reporters.mjs";
+import {
+  BILINGUAL_DISCLAIMER,
+  containsDosApiKey,
+  fetchJsonStrict,
+  formatVietnamIsoDate,
+  isConsolidatedVbhn,
+  isSsrfBlockedHost,
+  partitionOperativeAndVbhn,
+  redactObjectDeep,
+  redactSecrets,
+  resolveSafeWorkspacePath,
+  sanitizeLuatAppUrl,
+  sanitizeOfficialLegalUrl,
+  validateDosLawBaseUrl,
+  validateIsoDate,
+} from "../src/security.mjs";
+import {
+  createRealEstateComplianceServer,
+  handleRealEstateHttpRequest,
+} from "../src/server.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const STARTER_DIR = resolve(__dirname, "..");
+
+async function withHttpServer(server, fn) {
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const { port } = server.address();
+  try {
+    return await fn(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise((resolveClose) => server.close(resolveClose));
+  }
+}
+
+describe("vn-real-estate-land-law-compliance: security controls", () => {
+  it("enforces strict DOS base URL allowlist and blocks SSRF/private/metadata hosts", () => {
+    assert.equal(validateDosLawBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
+    assert.equal(
+      validateDosLawBaseUrl("https://beta-api.dos.ai/v1/law/"),
+      "https://beta-api.dos.ai/v1/law"
+    );
+    assert.throws(() => validateDosLawBaseUrl("http://api.dos.ai/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://api.dos.ai:8443/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://evil.example.com/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://user:pass@api.dos.ai/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("https://api.dos.ai/v1/law?foo=1"));
+    assert.throws(() => validateDosLawBaseUrl("http://127.0.0.1:8791/v1/law"));
+    assert.equal(
+      validateDosLawBaseUrl("http://127.0.0.1:8791/v1/law", { allowLoopback: true }),
+      "http://127.0.0.1:8791/v1/law"
+    );
+    assert.throws(() =>
+      validateDosLawBaseUrl("http://169.254.169.254/v1/law", { allowLoopback: true })
+    );
+
+    for (const blocked of [
+      "169.254.169.254",
+      "10.0.0.1",
+      "172.16.5.4",
+      "192.168.1.1",
+      "127.0.0.1",
+      "0.0.0.0",
+      "100.64.0.1",
+      "2130706433",
+      "0x7f000001",
+      "::1",
+      "::",
+      "fc00::1",
+      "fd12::1",
+      "fe80::1",
+      "::ffff:127.0.0.1",
+      "::ffff:7f00:1",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "ff02::1",
+      "::ffff:0:7f00:1",
+      "64:ff9b::7f00:1",
+      "service.internal",
+      "printer.local",
+      "app.localhost",
+      "metadata.google.internal",
+    ]) {
+      assert.equal(isSsrfBlockedHost(blocked), true, `Expected SSRF block for ${blocked}`);
+    }
+    assert.equal(isSsrfBlockedHost("api.dos.ai"), false);
+  });
+
+  it("detects raw and percent-encoded dos_sk_ leaks and deeply redacts secrets", async () => {
+    assert.equal(containsDosApiKey("dos_sk_mock_leak_1234"), true);
+    assert.equal(containsDosApiKey("dos%5Fsk%5Fmock_leak"), true);
+    assert.equal(containsDosApiKey("dos%255Fsk%255Fmock_leak"), true);
+    assert.equal(containsDosApiKey({ nested: [Buffer.from("dos_sk_mock_buf")] }), true);
+    assert.equal(containsDosApiKey({ safe: "31/2024/QH15" }), false);
+
+    const redacted = redactSecrets(
+      "Authorization: Bearer dos_sk_mock_secret_123 whsec_mock_456 x-api-key=custom_secret_val",
+      ["custom_secret_val"]
+    );
+    assert.ok(!redacted.includes("dos_sk_mock_secret_123"));
+    assert.ok(!redacted.includes("whsec_mock_456"));
+    assert.ok(!redacted.includes("custom_secret_val"));
+
+    const deepObj = { apiKey: "my_secret_key", nested: { note: "Bearer dos_sk_mock_xyz" } };
+    deepObj.self = deepObj;
+    const safeObj = redactObjectDeep(deepObj, ["my_secret_key"]);
+    assert.equal(safeObj.apiKey, "[REDACTED]");
+    assert.ok(!safeObj.nested.note.includes("dos_sk_mock_xyz"));
+    assert.equal(safeObj.self, "[Circular]");
+
+    await assert.rejects(
+      () =>
+        fetchJsonStrict("http://127.0.0.1:8791/v1/law/citations/verify", {
+          method: "POST",
+          body: JSON.stringify({ claim_text: "leaked dos_sk_mock_outbound_1234" }),
+          expectedOrigin: "http://127.0.0.1:8791",
+          allowLoopback: true,
+        }),
+      /CLIENT_API_KEY_FORBIDDEN/
+    );
+  });
+
+  it("blocks 3xx redirects fail-closed in fetchJsonStrict", async () => {
+    const redirectServer = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: "https://evil.example.com/" });
+      res.end();
+    });
+    await withHttpServer(redirectServer, async (origin) => {
+      await assert.rejects(
+        () =>
+          fetchJsonStrict(`${origin}/v1/law/citations/verify`, {
+            method: "POST",
+            expectedOrigin: origin,
+            allowLoopback: true,
+          }),
+        /Redirect blocked fail-closed/
+      );
+    });
+  });
+
+  it("validates workspace containment, symlink rejection, Vietnam timezone, and official URLs", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "vn-re-sec-"));
+    try {
+      const okFile = join(tmp, "contract.md");
+      writeFileSync(okFile, "# test", "utf8");
+      const linkFile = join(tmp, "link.md");
+      symlinkSync(okFile, linkFile);
+
+      const safe = resolveSafeWorkspacePath(tmp, "contract.md");
+      assert.equal(safe.relPath, "contract.md");
+      assert.throws(() => resolveSafeWorkspacePath(tmp, "../outside.md"), /Path traversal/);
+      assert.throws(() => resolveSafeWorkspacePath(tmp, "link.md"), /Symlink blocked/);
+      assert.throws(() => resolveSafeWorkspacePath(tmp, "bad\u0000name.md"), /control\/NUL/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
+    assert.equal(validateIsoDate("2024-08-01"), "2024-08-01");
+    assert.throws(() => validateIsoDate("2026-02-30"), /not a valid calendar date/);
+
+    assert.equal(
+      sanitizeLuatAppUrl("https://luat.app/law/vn/luat/2024/31-2024-qh15"),
+      "https://luat.app/law/vn/luat/2024/31-2024-qh15"
+    );
+    assert.equal(sanitizeLuatAppUrl("https://evil.example.com/luat"), null);
+    assert.equal(
+      sanitizeOfficialLegalUrl("https://dichvucong.gov.vn/p/home/dvc.html"),
+      "https://dichvucong.gov.vn/p/home/dvc.html"
+    );
+    assert.equal(sanitizeOfficialLegalUrl("http://127.0.0.1/test"), null);
+    assert.equal(sanitizeOfficialLegalUrl("https://evil.example.com/doc"), null);
+
+    assert.equal(isConsolidatedVbhn("04/VBHN-VPQH"), true);
+    assert.equal(isConsolidatedVbhn("vn/vbhn/2020/04-vbhn-vpqh"), true);
+    assert.equal(isConsolidatedVbhn("31/2024/QH15"), false);
+    const part = partitionOperativeAndVbhn(["31/2024/QH15", "04/VBHN-VPQH"]);
+    assert.deepEqual(part.operative, ["31/2024/QH15"]);
+    assert.deepEqual(part.consolidatedVbhn, ["04/VBHN-VPQH"]);
+  });
+});
+
+describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cutovers", () => {
+  it("gates 2024-08-01 triple-law cutover and 2025-07-01 Decree 168 & VAT 48 accurately", () => {
+    // Pre-cutover 2024-07-31: 2013/2014 laws are still EFFECTIVE; 2023/2024 laws are NOT_YET_EFFECTIVE
+    for (const oldDoc of ["45/2013/QH13", "65/2014/QH13", "66/2014/QH13"]) {
+      const pre = verifyCitationOffline({ kind: "doc_number", raw: oldDoc, citedDocNumber: oldDoc }, "2024-07-31");
+      assert.equal(pre.status, "EFFECTIVE", `${oldDoc} should be EFFECTIVE on 2024-07-31`);
+      const post = verifyCitationOffline({ kind: "doc_number", raw: oldDoc, citedDocNumber: oldDoc }, "2024-08-01");
+      assert.equal(post.status, "EXPIRED_SUPERSEDED", `${oldDoc} should be EXPIRED on 2024-08-01`);
+      assert.equal(post.severity, "critical");
+    }
+
+    for (const newDoc of ["31/2024/QH15", "27/2023/QH15", "29/2023/QH15"]) {
+      const pre = verifyCitationOffline({ kind: "doc_number", raw: newDoc, citedDocNumber: newDoc }, "2024-07-31");
+      assert.equal(pre.status, "NOT_YET_EFFECTIVE", `${newDoc} should be NOT_YET_EFFECTIVE on 2024-07-31`);
+      const post = verifyCitationOffline({ kind: "doc_number", raw: newDoc, citedDocNumber: newDoc }, "2024-08-01");
+      assert.equal(post.status, "EFFECTIVE", `${newDoc} should be EFFECTIVE on 2024-08-01`);
+    }
+
+    // #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP and VAT 13/2008/QH12 -> 48/2024/QH15 on 2025-07-01
+    assert.equal(
+      verifyCitationOffline({ kind: "doc_number", raw: "01/2021/NĐ-CP", citedDocNumber: "01/2021/NĐ-CP" }, "2025-06-30").status,
+      "EFFECTIVE"
+    );
+    const dec01Post = verifyCitationOffline(
+      { kind: "doc_number", raw: "01/2021/NĐ-CP", citedDocNumber: "01/2021/NĐ-CP" },
+      "2025-07-01"
+    );
+    assert.equal(dec01Post.status, "EXPIRED_SUPERSEDED");
+    assert.equal(dec01Post.replacedByDocNumber, "168/2025/NĐ-CP");
+
+    const vatOldPost = verifyCitationOffline(
+      { kind: "doc_number", raw: "13/2008/QH12", citedDocNumber: "13/2008/QH12" },
+      "2025-07-01"
+    );
+    assert.equal(vatOldPost.status, "EXPIRED_SUPERSEDED");
+    assert.equal(vatOldPost.replacedByDocNumber, "48/2024/QH15");
+
+    // VBHN non-operative warning
+    const vbhnRes = verifyCitationOffline(
+      { kind: "doc_number", raw: "04/VBHN-VPQH", citedDocNumber: "04/VBHN-VPQH" },
+      "2026-07-01"
+    );
+    assert.equal(vbhnRes.status, "VBHN_NON_OPERATIVE");
+    assert.equal(vbhnRes.isVbhn, true);
+    assert.equal(vbhnRes.severity, "medium");
+  });
+
+  it("enforces all Law 29/2023/QH15 off-plan caps and Art. 48 / Law 48/2024/QH15 cashless rules", () => {
+    // 1. Additive deposit + initial installment (>30% when initial_payment_includes_deposit=false)
+    const additiveFindings = evaluateTransactionCompliance({
+      transaction_id: "TX-ADD",
+      project_name: "Test",
+      transaction_type: "off_plan_sale",
+      developer_type: "domestic",
+      is_real_estate_enterprise: true,
+      contract_value_vnd: 3_000_000_000,
+      deposit_percent: 5,
+      initial_payment_percent: 28,
+      initial_payment_includes_deposit: false,
+      pre_handover_cumulative_percent: 70,
+      pre_lurc_cumulative_percent: 95,
+      payment_method: "bank_transfer",
+      cash_amount_vnd: null,
+      has_sales_eligibility_notice: true,
+      deposit_before_eligibility: false,
+      bank_guarantee_offered: true,
+      as_of_date: "2026-07-01",
+      cited_documents: [],
+    });
+    assert.ok(additiveFindings.some((f) => f.ruleId === "re-offplan-initial-payment-cap"));
+
+    // 2. FDI pre-handover cap (<= 50%) vs domestic (<= 70%)
+    const fdiFindings = evaluateTransactionCompliance({
+      transaction_id: "TX-FDI",
+      project_name: "FDI Tower",
+      transaction_type: "off_plan_sale",
+      developer_type: "fdi",
+      is_real_estate_enterprise: true,
+      contract_value_vnd: 5_000_000_000,
+      deposit_percent: 5,
+      initial_payment_percent: 30,
+      initial_payment_includes_deposit: true,
+      pre_handover_cumulative_percent: 55,
+      pre_lurc_cumulative_percent: 95,
+      payment_method: "bank_transfer",
+      cash_amount_vnd: null,
+      has_sales_eligibility_notice: true,
+      deposit_before_eligibility: false,
+      bank_guarantee_offered: true,
+      as_of_date: "2026-07-01",
+      cited_documents: [],
+    });
+    assert.ok(fdiFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    // 3. VAT 5,000,000 VND threshold point-in-time (6M VND cash: WARN on 2025-06-30, HOLD high on 2025-07-01)
+    const baseCashTx = {
+      transaction_id: "TX-CASH",
+      project_name: "Individual Lease",
+      transaction_type: "commercial_lease",
+      developer_type: "individual",
+      is_real_estate_enterprise: false,
+      contract_value_vnd: 6_000_000,
+      deposit_percent: 0,
+      initial_payment_percent: 0,
+      initial_payment_includes_deposit: true,
+      pre_handover_cumulative_percent: 0,
+      pre_lurc_cumulative_percent: 0,
+      payment_method: "cash",
+      cash_amount_vnd: 6_000_000,
+      has_sales_eligibility_notice: null,
+      deposit_before_eligibility: false,
+      bank_guarantee_offered: null,
+      cited_documents: [],
+    };
+    const preVat = evaluateTransactionCompliance({ ...baseCashTx, as_of_date: "2025-06-30" });
+    assert.equal(preVat.length, 1);
+    assert.equal(preVat[0].ruleId, "vat-48-2024-cashless-threshold-transition");
+    assert.equal(preVat[0].severity, "medium");
+
+    const postVat = evaluateTransactionCompliance({ ...baseCashTx, as_of_date: "2025-07-01" });
+    assert.equal(postVat.length, 1);
+    assert.equal(postVat[0].ruleId, "vat-48-2024-cashless-threshold");
+    assert.equal(postVat[0].severity, "high");
+
+    // 4. Pre-2024-08-01 off-plan deposit > 5% is WARN transition advisory, not critical HOLD
+    const preCutoverDeposit = evaluateTransactionCompliance({
+      transaction_id: "TX-PRE24",
+      project_name: "Pre-cutover",
+      transaction_type: "deposit_off_plan",
+      developer_type: "domestic",
+      is_real_estate_enterprise: true,
+      contract_value_vnd: 2_000_000_000,
+      deposit_percent: 10,
+      initial_payment_percent: 0,
+      initial_payment_includes_deposit: true,
+      pre_handover_cumulative_percent: 0,
+      pre_lurc_cumulative_percent: 0,
+      payment_method: "bank_transfer",
+      cash_amount_vnd: null,
+      has_sales_eligibility_notice: true,
+      deposit_before_eligibility: false,
+      bank_guarantee_offered: true,
+      as_of_date: "2024-07-31",
+      cited_documents: [],
+    });
+    assert.equal(preCutoverDeposit.length, 1);
+    assert.equal(preCutoverDeposit[0].ruleId, "re-offplan-deposit-cap-transition");
+    assert.equal(preCutoverDeposit[0].severity, "medium");
+  });
+
+  it("audits legacy & compliant sample contracts and project batches accurately", async () => {
+    const legacyDoc = await auditRealEstateDocument({
+      filePath: "samples/sample-offplan-sale-contract-legacy.md",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2026-07-01",
+      offline: true,
+      includeImpact: true,
+      includeTemplates: true,
+    });
+    assert.equal(legacyDoc.decision, "HOLD");
+    const ruleIds = new Set(legacyDoc.allFindings.map((f) => f.ruleId));
+    for (const expected of [
+      "citation-expired-superseded",
+      "citation-vbhn-non-operative",
+      "re-offplan-deposit-cap",
+      "re-offplan-deposit-before-eligibility",
+      "re-offplan-initial-payment-cap",
+      "re-offplan-prehandover-cap",
+      "re-offplan-pre-lurc-cap",
+      "re-offplan-bank-guarantee",
+      "re-non-cash-bank-payment-required",
+      "vat-48-2024-cashless-threshold",
+    ]) {
+      assert.ok(ruleIds.has(expected), `Expected legacy contract finding: ${expected}`);
+    }
+    assert.equal(legacyDoc.citations.vbhnCount, 2); // doc number + canonical URI for 04/VBHN-VPQH
+    assert.equal(legacyDoc.complianceImpact.impact_level, "high");
+    assert.ok(legacyDoc.templates.items.length >= 2);
+
+    const compliantDoc = await auditRealEstateDocument({
+      filePath: "samples/sample-offplan-sale-contract-compliant.md",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(compliantDoc.decision, "ALLOW");
+    assert.equal(compliantDoc.allFindings.length, 0);
+
+    // Dual-price clause detector
+    const dualPriceFindings = evaluateRealEstateContractClauses(
+      ["Hai bên đồng ý lập hợp đồng hai giá để ghi giá thấp hơn thực tế."],
+      "2026-07-01"
+    );
+    assert.ok(dualPriceFindings.some((f) => f.ruleId === "re-dual-price-tax-evasion" && f.severity === "critical"));
+
+    // Legacy & compliant JSON project batches
+    const legacyBatch = await auditProjectBatch({
+      filePath: "samples/sample-project-batch-legacy.json",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2026-07-01",
+      offline: true,
+      includeImpact: true,
+      includeTemplates: true,
+    });
+    assert.equal(legacyBatch.decision, "HOLD");
+    assert.equal(legacyBatch.batch.transactionCount, 4);
+    assert.equal(legacyBatch.batch.decisionCounts.hold, 3);
+    assert.equal(legacyBatch.batch.decisionCounts.warn, 1);
+    assert.equal(legacyBatch.batch.decisionCounts.allow, 0);
+
+    const compliantBatch = await auditProjectBatch({
+      filePath: "samples/sample-project-batch-compliant.json",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(compliantBatch.decision, "ALLOW");
+    assert.equal(compliantBatch.allFindings.length, 0);
+    assert.equal(compliantBatch.batch.decisionCounts.allow, 4);
+
+    // Duplicate transaction_id rejected fail-closed
+    await assert.rejects(
+      () =>
+        auditProjectBatch({
+          batch: {
+            transactions: [
+              { transaction_id: "DUP-1", transaction_type: "commercial_lease", contract_value_vnd: 1000 },
+              { transaction_id: "DUP-1", transaction_type: "commercial_lease", contract_value_vnd: 2000 },
+            ],
+          },
+          offline: true,
+        }),
+      /Duplicate transaction_id/
+    );
+
+    // EntityProfile never forwards server-bound tenant org field
+    const forbiddenTenantKey = ["tenant", "org", "id"].join("_");
+    const sanitizedProfile = sanitizeEntityProfile({
+      entity_type: "fdi",
+      [forbiddenTenantKey]: "should-be-stripped",
+      region_code: "ho-chi-minh",
+    });
+    assert.equal(sanitizedProfile.entity_type, "fdi");
+    assert.equal(forbiddenTenantKey in sanitizedProfile, false);
+  });
+});
+
+describe("vn-real-estate-land-law-compliance: live DOS Legal Core REST v1 parity & fail-closed", () => {
+  it("calls canonical REST v1 endpoints with Bearer auth, zero server-bound tenant key, and fail-closed HOLD on upstream error", async () => {
+    const receivedRequests = [];
+    const mockApiServer = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const bodyStr = Buffer.concat(chunks).toString("utf8");
+      const parsedBody = bodyStr ? JSON.parse(bodyStr) : null;
+      receivedRequests.push({
+        method: req.method,
+        url: req.url,
+        auth: req.headers.authorization,
+        body: parsedBody,
+      });
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (req.url === "/v1/law/citations/verify") {
+        if (parsedBody.cited_doc_number === "66/2014/QH13") {
+          res.end(
+            JSON.stringify({
+              verdict: "expired",
+              citation_exists: true,
+              effective_on_date: false,
+              evidence_pack: {
+                evidence: [{ doc_uri: "vn/luat/2014/66-2014-qh13", doc_number: "66/2014/QH13" }],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            verdict: "supported",
+            citation_exists: true,
+            effective_on_date: true,
+            evidence_pack: {
+              evidence: [{ doc_uri: "vn/luat/2023/29-2023-qh15", doc_number: "29/2023/QH15" }],
+              warnings: [],
+            },
+          })
+        );
+        return;
+      }
+      if (req.url === "/v1/law/effectiveness") {
+        res.end(JSON.stringify({ effectiveness_status: "effective", warnings: [] }));
+        return;
+      }
+      if (req.url === "/v1/law/compliance/impact") {
+        res.end(
+          JSON.stringify({
+            target_uri: parsedBody.doc_uri,
+            date_a: parsedBody.date_a,
+            date_b: parsedBody.date_b,
+            impact_level: "high",
+            action_items: ["Update to 29/2023/QH15"],
+          })
+        );
+        return;
+      }
+      if (req.url?.startsWith("/v1/law/templates")) {
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                id: "tpl-1",
+                title: "Mẫu HĐMB căn hộ",
+                legal_basis_doc_number: "96/2024/NĐ-CP",
+                download_url: "https://luat.app/law/vn/nd/2024/96-nd-cp",
+              },
+              {
+                id: "tpl-evil",
+                title: "Untrusted URL",
+                legal_basis_doc_number: "96/2024/NĐ-CP",
+                download_url: "https://evil.example.com/payload.docx",
+              },
+            ],
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await withHttpServer(mockApiServer, async (origin) => {
+      const report = await auditRealEstateDocument({
+        content:
+          "Căn cứ Luật 66/2014/QH13 và Luật 29/2023/QH15 (`vn/luat/2023/29-2023-qh15`).",
+        asOfDate: "2026-07-01",
+        offline: false,
+        includeImpact: true,
+        includeTemplates: true,
+        apiKey: "dos_sk_mock_live_token_9999",
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+
+      assert.equal(report.mode, "live");
+      assert.equal(report.decision, "HOLD");
+      assert.ok(report.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
+      // Untrusted template download_url must be sanitized to null
+      assert.equal(report.templates.items[0].download_url, "https://luat.app/law/vn/nd/2024/96-nd-cp");
+      assert.equal(report.templates.items[1].download_url, null);
+      // Secret must never appear in serialized report
+      assert.ok(!JSON.stringify(report).includes("dos_sk_mock_live_token_9999"));
+
+      // Verify Bearer header and zero server-bound tenant key in outbound payloads
+      const forbiddenTenantKey = ["tenant", "org", "id"].join("_");
+      assert.ok(receivedRequests.length >= 4);
+      for (const req of receivedRequests) {
+        assert.equal(req.auth, "Bearer dos_sk_mock_live_token_9999");
+        if (req.body) {
+          assert.equal(forbiddenTenantKey in req.body, false);
+        }
+      }
+    });
+
+    // Upstream 500 -> fail-closed HOLD
+    const failingServer = http.createServer((_req, res) => {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "upstream outage with dos_sk_mock_secret_leak" } }));
+    });
+    await withHttpServer(failingServer, async (origin) => {
+      const failReport = await auditRealEstateDocument({
+        content: "Căn cứ Luật 31/2024/QH15.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey: "dos_sk_mock_secret_leak",
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(failReport.decision, "HOLD");
+      assert.equal(failReport.upstreamErrors.length, 1);
+      assert.ok(!JSON.stringify(failReport).includes("dos_sk_mock_secret_leak"));
+    });
+  });
+});
+
+describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & CLI", () => {
+  it("serves all compliance endpoints with security headers, 413 body cap, and pre-HTTP dos_sk_ rejection", async () => {
+    const server = createRealEstateComplianceServer({
+      offline: true,
+      maxBodyBytes: 2048,
+    });
+    await withHttpServer(server, async (origin) => {
+      // 1. /healthz + security headers
+      const health = await fetch(`${origin}/healthz`);
+      assert.equal(health.status, 200);
+      assert.equal(health.headers.get("cache-control"), "no-store");
+      assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(health.headers.get("x-frame-options"), "DENY");
+      const healthJson = await health.json();
+      assert.equal(healthJson.ok, true);
+      assert.equal(healthJson.service, "vn-real-estate-land-law-compliance");
+
+      // 2. Audit document (JSON, SARIF, Markdown)
+      const docText = readFileSync(
+        join(STARTER_DIR, "samples/sample-offplan-sale-contract-legacy.md"),
+        "utf8"
+      );
+      const docRes = await fetch(`${origin}/v1/real-estate/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: docText.slice(0, 800),
+          as_of_date: "2026-07-01",
+          format: "sarif",
+        }),
+      });
+      assert.equal(docRes.status, 200);
+      const sarifBody = await docRes.json();
+      assert.equal(sarifBody.$schema, SARIF_SCHEMA_URL);
+      assert.equal(sarifBody.version, "2.1.0");
+
+      // 3. Audit batch
+      const batchRes = await fetch(`${origin}/v1/real-estate/audit/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          as_of_date: "2026-07-01",
+          transactions: [
+            {
+              transaction_id: "HTTP-1",
+              transaction_type: "off_plan_sale",
+              developer_type: "fdi",
+              contract_value_vnd: 5000000000,
+              deposit_percent: 8,
+              initial_payment_percent: 30,
+              pre_handover_cumulative_percent: 55,
+              pre_lurc_cumulative_percent: 95,
+              payment_method: "bank_transfer",
+            },
+          ],
+        }),
+      });
+      assert.equal(batchRes.status, 200);
+      const batchJson = await batchRes.json();
+      assert.equal(batchJson.decision, "HOLD");
+
+      // 4. Direct citations/verify, effectiveness, compliance/impact, templates
+      const verifyRes = await fetch(`${origin}/v1/real-estate/citations/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cited_doc_number: "45/2013/QH13", as_of_date: "2026-07-01" }),
+      });
+      assert.equal(verifyRes.status, 200);
+      assert.equal((await verifyRes.json()).result.status, "EXPIRED_SUPERSEDED");
+
+      const effRes = await fetch(`${origin}/v1/real-estate/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doc_uri_or_node_uri: "vn/luat/2024/31-2024-qh15",
+          as_of_date: "2026-07-01",
+        }),
+      });
+      assert.equal(effRes.status, 200);
+      assert.equal((await effRes.json()).result.status, "EFFECTIVE");
+
+      const impactRes = await fetch(`${origin}/v1/real-estate/compliance/impact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doc_uri: "vn/luat/2023/29-2023-qh15",
+          date_a: "2024-07-31",
+          date_b: "2026-07-01",
+        }),
+      });
+      assert.equal(impactRes.status, 200);
+      assert.equal((await impactRes.json()).impact.impact_level, "high");
+
+      const tplRes = await fetch(`${origin}/v1/real-estate/templates?as_of_date=2026-07-01`);
+      assert.equal(tplRes.status, 200);
+      assert.ok((await tplRes.json()).items.length >= 2);
+
+      // 5. 413 PAYLOAD_TOO_LARGE
+      const bigRes = await fetch(`${origin}/v1/real-estate/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "A".repeat(4000) }),
+      });
+      assert.equal(bigRes.status, 413);
+      assert.equal((await bigRes.json()).error.code, "PAYLOAD_TOO_LARGE");
+
+      // 6. Pre-HTTP dos_sk_ rejection (URL, header, raw body, unicode-escaped JSON body)
+      const urlLeak = await fetch(`${origin}/healthz?k=dos_sk_mock_url_leak`);
+      assert.equal(urlLeak.status, 400);
+      assert.equal((await urlLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      const hdrLeak = await fetch(`${origin}/healthz`, {
+        headers: { "X-Custom": "dos_sk_mock_hdr_leak" },
+      });
+      assert.equal(hdrLeak.status, 400);
+      assert.equal((await hdrLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      const escLeak = await fetch(`${origin}/v1/real-estate/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '{"content":"\\u0064os_sk_mock_escaped_leak"}',
+      });
+      assert.equal(escLeak.status, 400);
+      assert.equal((await escLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // 7. 405 & 404
+      assert.equal((await fetch(`${origin}/healthz`, { method: "POST" })).status, 405);
+      assert.equal((await fetch(`${origin}/unknown-route`)).status, 404);
+    });
+  });
+
+  it("handles chunked streaming overflow safely with req.iterator fallback", async () => {
+    const fakeReq = Readable.from([Buffer.alloc(300, "x"), Buffer.alloc(300, "y")]);
+    fakeReq.url = "/v1/real-estate/audit/document";
+    fakeReq.method = "POST";
+    fakeReq.headers = {};
+    fakeReq.iterator = undefined; // force fallback branch
+
+    let statusCode = null;
+    let bodyOut = "";
+    const fakeRes = {
+      writableEnded: false,
+      headersSent: false,
+      once: (_ev, cb) => cb(),
+      writeHead(code) {
+        statusCode = code;
+        this.headersSent = true;
+      },
+      end(chunk) {
+        bodyOut += String(chunk ?? "");
+        this.writableEnded = true;
+      },
+    };
+
+    await handleRealEstateHttpRequest({ offline: true, maxBodyBytes: 400 }, fakeReq, fakeRes);
+    assert.equal(statusCode, 413);
+    assert.equal(JSON.parse(bodyOut).error.code, "PAYLOAD_TOO_LARGE");
+  });
+
+  it("runs CLI modes, SARIF/Markdown/JSON formatting, --fail-on-severity exit code 2, and workspace --out", async () => {
+    assert.equal(parseCliArgs(["--offline", "--format=sarif"]).format, "sarif");
+    assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
+    assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);
+
+    // Offline demo
+    const demo = await runCli(["--offline", "--as-of", "2026-07-01"]);
+    assert.equal(demo.exitCode, 0);
+    assert.ok(demo.stdout.includes("[offline_demo]"));
+    assert.ok(demo.stdout.includes("Disclaimer (EN):"));
+    assert.ok(demo.stdout.includes("Miễn trừ (VI):"));
+
+    // Fail-on-severity exit code 2 on legacy contract
+    const failRun = await runCli([
+      "samples/sample-offplan-sale-contract-legacy.md",
+      "--workspace",
+      STARTER_DIR,
+      "--offline",
+      "--as-of",
+      "2026-07-01",
+      "--format",
+      "sarif",
+      "--fail-on-severity",
+      "high",
+    ]);
+    assert.equal(failRun.exitCode, 2);
+    const parsedSarif = JSON.parse(failRun.stdout);
+    assert.equal(parsedSarif.version, "2.1.0");
+    assert.ok(parsedSarif.runs[0].results.length >= 10);
+
+    // Exit code 0 on compliant contract with --fail-on-severity low
+    const passRun = await runCli([
+      "samples/sample-offplan-sale-contract-compliant.md",
+      "--workspace",
+      STARTER_DIR,
+      "--offline",
+      "--as-of",
+      "2026-07-01",
+      "--format",
+      "markdown",
+      "--fail-on-severity",
+      "low",
+    ]);
+    assert.equal(passRun.exitCode, 0);
+    assert.ok(passRun.stdout.includes("`ALLOW`"));
+    assert.ok(passRun.stdout.includes(BILINGUAL_DISCLAIMER.en));
+    assert.ok(passRun.stdout.includes(BILINGUAL_DISCLAIMER.vi));
+
+    // --out inside workspace works; path traversal fails with exit code 1
+    const tmp = mkdtempSync(join(tmpdir(), "vn-re-cli-"));
+    try {
+      const sampleCopy = join(tmp, "batch.json");
+      writeFileSync(
+        sampleCopy,
+        readFileSync(join(STARTER_DIR, "samples/sample-project-batch-compliant.json"), "utf8"),
+        "utf8"
+      );
+      const outRun = await runCli([
+        "batch.json",
+        "--workspace",
+        tmp,
+        "--offline",
+        "--format",
+        "json",
+        "--out",
+        "reports/out.json",
+      ]);
+      assert.equal(outRun.exitCode, 0);
+      assert.equal(outRun.stdout, "");
+      const saved = JSON.parse(readFileSync(join(tmp, "reports/out.json"), "utf8"));
+      assert.equal(saved.decision, "ALLOW");
+
+      const escapeRun = await runCli([
+        "batch.json",
+        "--workspace",
+        tmp,
+        "--offline",
+        "--out",
+        "../escape.json",
+      ]);
+      assert.equal(escapeRun.exitCode, 1);
+      assert.match(escapeRun.stderr, /Path traversal blocked/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+
+    // Markdown & JSON reporter helpers
+    const md = formatMarkdownReport(passRun.report);
+    const js = formatJsonReport(passRun.report);
+    assert.ok(md.includes("DOS.AI Vietnam Real Estate"));
+    assert.equal(JSON.parse(js).decision, "ALLOW");
+    assert.ok(buildOfflineRealEstateImpact().added_obligations.length >= 3);
+    assert.ok(extractLegalCitations(["Luật 31/2024/QH15"]).operative.length === 1);
+    assert.equal(OFFLINE_STATUTE_FIXTURES["45/2013/QH13"].replaced_by_doc_number, "31/2024/QH15");
+  });
+});

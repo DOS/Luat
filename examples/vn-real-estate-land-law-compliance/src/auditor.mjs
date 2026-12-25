@@ -1,0 +1,3114 @@
+/**
+ * Zero-dependency Vietnam Real Estate, Land Law (31/2024/QH15), Housing Law (27/2023/QH15),
+ * Real Estate Business Law (29/2023/QH15) & VAT Cashless Compliance Engine
+ * (`examples/vn-real-estate-land-law-compliance/src/auditor.mjs`).
+ *
+ * Audits:
+ * 1. Real estate sale, off-plan sale, deposit, lease, and land-use-right transfer contracts (`.md`, `.txt`)
+ * 2. JSON project / transaction batches (`transaction_type`: `off_plan_sale` | `off_plan_lease_purchase` |
+ *    `deposit_off_plan` | `existing_property_sale` | `land_use_right_transfer` | `commercial_lease`)
+ *
+ * Canonical DOS Legal Core REST v1 endpoints (`https://api.dos.ai/v1/law`, per `docs/openapi-v1.yaml`):
+ * - `POST /v1/law/citations/verify`
+ * - `POST /v1/law/effectiveness`
+ * - `POST /v1/law/compliance/impact` (server-bound tenant identity via Bearer token only)
+ * - `GET  /v1/law/templates`
+ *
+ * Deterministic `--offline` mode provides point-in-time fixtures for:
+ * - `2024-08-01` triple-law cutover (accelerated by Law `43/2024/QH15`):
+ *   - Land Law `45/2013/QH13` -> `31/2024/QH15`
+ *   - Housing Law `65/2014/QH13` -> `27/2023/QH15`
+ *   - Real Estate Business Law `66/2014/QH13` -> `29/2023/QH15`
+ * - Off-plan housing statutory payment caps under Law `29/2023/QH15` (Art. 23(5), Art. 24, Art. 25, Art. 26)
+ * - Mandatory non-cash bank payment for real-estate business enterprises (Art. 48 Law `29/2023/QH15`)
+ * - VAT Law `48/2024/QH15` & Decree `181/2025/NĐ-CP` `5,000,000 VND` cashless threshold (`2025-07-01`)
+ * - `#545` Enterprise Registration Decree `01/2021/NĐ-CP` -> `168/2025/NĐ-CP` (`2025-07-01`)
+ * - Consolidated VBHN (*Văn bản hợp nhất*) non-operative primary-source separation
+ *
+ * @license Apache-2.0
+ */
+
+import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { extname } from "node:path";
+import {
+  assertSafeWorkspaceRoot,
+  BILINGUAL_DISCLAIMER,
+  buildLuatAppUriUrl,
+  DEFAULT_DOS_LAW_BASE_URL,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  fetchJsonStrict,
+  formatVietnamIsoDate,
+  isConsolidatedVbhn,
+  MAX_BATCH_TRANSACTIONS,
+  MAX_DOCUMENT_BYTES,
+  PACKAGE_VERSION,
+  partitionOperativeAndVbhn,
+  redactObjectDeep,
+  redactSecrets,
+  resolveSafeWorkspacePath,
+  sanitizeOfficialLegalUrl,
+  TOOL_NAME,
+  validateCanonicalUri,
+  validateCanonicalUriSyntax,
+  validateDosLawBaseUrl,
+  validateIsoDate,
+  VBHN_WARNING,
+} from "./security.mjs";
+
+export const TRIPLE_LAW_EFFECTIVE_DATE = "2024-08-01";
+export const VAT_48_2024_EFFECTIVE_DATE = "2025-07-01";
+export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01";
+
+export const OFFPLAN_DEPOSIT_CAP_PERCENT = 5; // Art. 23(5) Law 29/2023/QH15
+export const OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT = 30; // Art. 25(1) Law 29/2023/QH15 (including deposit)
+export const OFFPLAN_PREHANDOVER_CAP_DOMESTIC_PERCENT = 70; // Art. 25(1) Law 29/2023/QH15
+export const OFFPLAN_PREHANDOVER_CAP_FDI_PERCENT = 50; // Art. 25(2) Law 29/2023/QH15
+export const OFFPLAN_PREHANDOVER_CAP_LEASE_PURCHASE_PERCENT = 50; // Art. 25(2) Law 29/2023/QH15
+export const OFFPLAN_PRE_LURC_CAP_PERCENT = 95; // Art. 25(3) Law 29/2023/QH15
+
+export const VAT_CASHLESS_THRESHOLD_2025_VND = 5_000_000; // Law 48/2024/QH15 & Decree 181/2025/NĐ-CP
+export const VAT_CASHLESS_THRESHOLD_LEGACY_VND = 20_000_000; // Law 13/2008/QH12 & Decree 209/2013/NĐ-CP
+export const MAX_CONTRACT_VALUE_VND = 1e15;
+export const MAX_LIVE_CITATIONS_PER_AUDIT = 100;
+
+export const SEVERITY_RANK = Object.freeze({
+  critical: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+  none: 0,
+});
+
+export const TRANSACTION_TYPES = Object.freeze([
+  "off_plan_sale",
+  "off_plan_lease_purchase",
+  "deposit_off_plan",
+  "existing_property_sale",
+  "land_use_right_transfer",
+  "commercial_lease",
+]);
+const TRANSACTION_TYPE_SET = new Set(TRANSACTION_TYPES);
+
+export const DEVELOPER_TYPES = Object.freeze(["domestic", "fdi", "individual"]);
+const DEVELOPER_TYPE_SET = new Set(DEVELOPER_TYPES);
+
+export const PAYMENT_METHODS = Object.freeze(["bank_transfer", "cash", "mixed_cash_bank"]);
+const PAYMENT_METHOD_SET = new Set(PAYMENT_METHODS);
+
+const VALID_ENTITY_TYPES = new Set([
+  "sme",
+  "hkd",
+  "llc",
+  "jsc",
+  "fdi",
+  "individual",
+  "other",
+]);
+const VALID_VERIFY_VERDICTS = new Set([
+  "supported",
+  "partially_supported",
+  "contradicted",
+  "not_found",
+  "expired",
+]);
+const VALID_EFFECTIVENESS_STATUSES = new Set([
+  "effective",
+  "amended",
+  "expired",
+  "not_yet_effective",
+]);
+
+export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
+  "45/2013/QH13": Object.freeze({
+    doc_number: "45/2013/QH13",
+    canonical_uri: "vn/luat/2013/45-2013-qh13",
+    title: "Luật Đất đai 2013 (hết hiệu lực từ 01/08/2024)",
+    valid_from: "2014-07-01",
+    expired_on: "2024-08-01",
+    replaced_by_doc_number: "31/2024/QH15",
+    replaced_by_uri: "vn/luat/2024/31-2024-qh15",
+    is_vbhn: false,
+  }),
+  "31/2024/QH15": Object.freeze({
+    doc_number: "31/2024/QH15",
+    canonical_uri: "vn/luat/2024/31-2024-qh15",
+    title: "Luật Đất đai 2024 (hiệu lực từ 01/08/2024 theo Luật 43/2024/QH15)",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "65/2014/QH13": Object.freeze({
+    doc_number: "65/2014/QH13",
+    canonical_uri: "vn/luat/2014/65-2014-qh13",
+    title: "Luật Nhà ở 2014 (hết hiệu lực từ 01/08/2024)",
+    valid_from: "2015-07-01",
+    expired_on: "2024-08-01",
+    replaced_by_doc_number: "27/2023/QH15",
+    replaced_by_uri: "vn/luat/2023/27-2023-qh15",
+    is_vbhn: false,
+  }),
+  "27/2023/QH15": Object.freeze({
+    doc_number: "27/2023/QH15",
+    canonical_uri: "vn/luat/2023/27-2023-qh15",
+    title: "Luật Nhà ở 2023 (hiệu lực từ 01/08/2024 theo Luật 43/2024/QH15)",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "66/2014/QH13": Object.freeze({
+    doc_number: "66/2014/QH13",
+    canonical_uri: "vn/luat/2014/66-2014-qh13",
+    title: "Luật Kinh doanh bất động sản 2014 (hết hiệu lực từ 01/08/2024)",
+    valid_from: "2015-07-01",
+    expired_on: "2024-08-01",
+    replaced_by_doc_number: "29/2023/QH15",
+    replaced_by_uri: "vn/luat/2023/29-2023-qh15",
+    is_vbhn: false,
+  }),
+  "29/2023/QH15": Object.freeze({
+    doc_number: "29/2023/QH15",
+    canonical_uri: "vn/luat/2023/29-2023-qh15",
+    title: "Luật Kinh doanh bất động sản 2023 (hiệu lực từ 01/08/2024 theo Luật 43/2024/QH15)",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "43/2024/QH15": Object.freeze({
+    doc_number: "43/2024/QH15",
+    canonical_uri: "vn/luat/2024/43-2024-qh15",
+    title: "Luật sửa đổi, bổ sung một số điều của Luật Đất đai 31/2024/QH15, Luật Nhà ở 27/2023/QH15, Luật Kinh doanh bất động sản 29/2023/QH15",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "96/2024/NĐ-CP": Object.freeze({
+    doc_number: "96/2024/NĐ-CP",
+    canonical_uri: "vn/nd/2024/96-nd-cp",
+    title: "Nghị định quy định chi tiết một số điều của Luật Kinh doanh bất động sản",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "95/2024/NĐ-CP": Object.freeze({
+    doc_number: "95/2024/NĐ-CP",
+    canonical_uri: "vn/nd/2024/95-nd-cp",
+    title: "Nghị định quy định chi tiết một số điều của Luật Nhà ở",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "101/2024/NĐ-CP": Object.freeze({
+    doc_number: "101/2024/NĐ-CP",
+    canonical_uri: "vn/nd/2024/101-nd-cp",
+    title: "Nghị định quy định về điều tra cơ bản đất đai; đăng ký, cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "102/2024/NĐ-CP": Object.freeze({
+    doc_number: "102/2024/NĐ-CP",
+    canonical_uri: "vn/nd/2024/102-nd-cp",
+    title: "Nghị định quy định chi tiết thi hành một số điều của Luật Đất đai",
+    valid_from: "2024-08-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "01/2021/NĐ-CP": Object.freeze({
+    doc_number: "01/2021/NĐ-CP",
+    canonical_uri: "vn/nd/2021/01-nd-cp",
+    title: "Nghị định về đăng ký doanh nghiệp (hết hiệu lực từ 01/07/2025)",
+    valid_from: "2021-01-04",
+    expired_on: "2025-07-01",
+    replaced_by_doc_number: "168/2025/NĐ-CP",
+    replaced_by_uri: "vn/nd/2025/168-nd-cp",
+    is_vbhn: false,
+  }),
+  "168/2025/NĐ-CP": Object.freeze({
+    doc_number: "168/2025/NĐ-CP",
+    canonical_uri: "vn/nd/2025/168-nd-cp",
+    title: "Nghị định về đăng ký doanh nghiệp (thay thế NĐ 01/2021/NĐ-CP từ 01/07/2025)",
+    valid_from: "2025-07-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "13/2008/QH12": Object.freeze({
+    doc_number: "13/2008/QH12",
+    canonical_uri: "vn/luat/2008/13-2008-qh12",
+    title: "Luật Thuế giá trị gia tăng 2008 (hết hiệu lực từ 01/07/2025)",
+    valid_from: "2009-01-01",
+    expired_on: "2025-07-01",
+    replaced_by_doc_number: "48/2024/QH15",
+    replaced_by_uri: "vn/luat/2024/48-2024-qh15",
+    is_vbhn: false,
+  }),
+  "48/2024/QH15": Object.freeze({
+    doc_number: "48/2024/QH15",
+    canonical_uri: "vn/luat/2024/48-2024-qh15",
+    title: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025)",
+    valid_from: "2025-07-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "181/2025/NĐ-CP": Object.freeze({
+    doc_number: "181/2025/NĐ-CP",
+    canonical_uri: "vn/nd/2025/181-nd-cp",
+    title: "Nghị định quy định chi tiết thi hành một số điều của Luật Thuế giá trị gia tăng (ngưỡng 5.000.000 đồng không dùng tiền mặt)",
+    valid_from: "2025-07-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "91/2015/QH13": Object.freeze({
+    doc_number: "91/2015/QH13",
+    canonical_uri: "vn/bl/2015/91-2015-qh13",
+    uri_aliases: Object.freeze(["vn/luat/2015/91-2015-qh13"]),
+    title: "Bộ luật Dân sự 2015",
+    valid_from: "2017-01-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "59/2020/QH14": Object.freeze({
+    doc_number: "59/2020/QH14",
+    canonical_uri: "vn/luat/2020/59-2020-qh14",
+    title: "Luật Doanh nghiệp 2020",
+    valid_from: "2021-01-01",
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "04/VBHN-VPQH": Object.freeze({
+    doc_number: "04/VBHN-VPQH",
+    canonical_uri: "vn/vbhn/2020/04-vbhn-vpqh",
+    title: "Văn bản hợp nhất tham khảo (không phải văn bản quy phạm pháp luật gốc)",
+    valid_from: "2020-07-15",
+    expired_on: null,
+    is_vbhn: true,
+    primary_doc_number: "31/2024/QH15, 27/2023/QH15 & 29/2023/QH15",
+    primary_uri: "vn/luat/2023/29-2023-qh15",
+  }),
+  "21/VBHN-VPQH": Object.freeze({
+    doc_number: "21/VBHN-VPQH",
+    canonical_uri: "vn/vbhn/2022/21-vbhn-vpqh",
+    title: "Văn bản hợp nhất Luật Đất đai / Nhà ở (chỉ mang tính biên tập tham khảo)",
+    valid_from: "2022-05-01",
+    expired_on: null,
+    is_vbhn: true,
+    primary_doc_number: "31/2024/QH15 & 27/2023/QH15",
+    primary_uri: "vn/luat/2024/31-2024-qh15",
+  }),
+});
+
+export const OFFLINE_REAL_ESTATE_TEMPLATES = Object.freeze([
+  Object.freeze({
+    id: "decree96:mau-ia-mua-ban-can-ho",
+    title: "Mẫu Hợp đồng mua bán căn hộ chung cư (Mẫu số Ia, Phụ lục I Nghị định 96/2024/NĐ-CP)",
+    form_code: "MAU-IA-96-2024",
+    source_type: "official_decree_appendix",
+    domain: "real_estate",
+    issuing_body: "Chính phủ",
+    legal_basis_doc_uri: "vn/nd/2024/96-nd-cp",
+    legal_basis_doc_number: "96/2024/NĐ-CP",
+    effectiveness_status: "valid",
+    download_url: "https://luat.app/law/vn/nd/2024/96-nd-cp",
+    file_type: "docx",
+    reader_node_uri: "vn/luat/2023/29-2023-qh15/art-25",
+    procedure_code: null,
+    updated_at: "2024-08-01T00:00:00Z",
+  }),
+  Object.freeze({
+    id: "decree101:don-dang-ky-bien-dong-dat-dai",
+    title: "Đơn đăng ký biến động đất đai, tài sản gắn liền với đất (Mẫu số 11/ĐK — Nghị định 101/2024/NĐ-CP)",
+    form_code: "11/ĐK",
+    source_type: "official_decree_appendix",
+    domain: "land",
+    issuing_body: "Chính phủ",
+    legal_basis_doc_uri: "vn/nd/2024/101-nd-cp",
+    legal_basis_doc_number: "101/2024/NĐ-CP",
+    effectiveness_status: "valid",
+    download_url: "https://luat.app/law/vn/nd/2024/101-nd-cp",
+    file_type: "docx",
+    reader_node_uri: "vn/luat/2024/31-2024-qh15/art-133",
+    procedure_code: null,
+    updated_at: "2024-08-01T00:00:00Z",
+  }),
+]);
+
+const URI_TO_DOC_MAP = (() => {
+  const map = new Map();
+  for (const [docNum, fixture] of Object.entries(OFFLINE_STATUTE_FIXTURES)) {
+    map.set(fixture.canonical_uri, fixture);
+    if (Array.isArray(fixture.uri_aliases)) {
+      for (const alias of fixture.uri_aliases) {
+        map.set(alias.toLowerCase(), fixture);
+      }
+    }
+    if (fixture.canonical_uri.startsWith("vn/nd/")) {
+      const parts = fixture.canonical_uri.split("/");
+      if (parts.length === 4) {
+        const alias = `vn/nd/${parts[2]}/${parts[3].replace("-nd-cp", `-${parts[2]}-nd-cp`)}`;
+        if (alias !== fixture.canonical_uri) {
+          map.set(alias, fixture);
+        }
+      }
+    }
+    map.set(docNum.toUpperCase(), fixture);
+    map.set(docNum.toUpperCase().replace(/\/NĐ-CP$/, "/ND-CP"), fixture);
+  }
+  return map;
+})();
+
+const STATUTORY_NUMBER_RE =
+  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
+const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
+const CANONICAL_URI_RE =
+  /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+
+function normalizeDocNumber(raw) {
+  return String(raw ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/\/ND-CP$/, "/NĐ-CP")
+    .replace(/\/QD-/, "/QĐ-");
+}
+
+function normalizeCitationText(text) {
+  return String(text ?? "")
+    .normalize("NFC")
+    .replace(/[\u00AD\u001F]/g, "")
+    .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
+    .replace(/\u00D0/g, "Đ")
+    .replace(/\u00F0/g, "đ");
+}
+
+function normalizeForMatch(text) {
+  return normalizeCitationText(text).toLowerCase().replace(/\s+/g, " ");
+}
+
+function lookupOfflineFixture(citation) {
+  if (citation.canonicalUri) {
+    const uri = citation.canonicalUri.toLowerCase();
+    if (URI_TO_DOC_MAP.has(uri)) return URI_TO_DOC_MAP.get(uri);
+    for (const [baseUri, fixture] of URI_TO_DOC_MAP.entries()) {
+      if (baseUri.startsWith("vn/") && uri.startsWith(`${baseUri}/`)) {
+        return fixture;
+      }
+    }
+  }
+  if (citation.citedDocNumber) {
+    const key = normalizeDocNumber(citation.citedDocNumber);
+    if (OFFLINE_STATUTE_FIXTURES[key]) return OFFLINE_STATUTE_FIXTURES[key];
+    if (URI_TO_DOC_MAP.has(key)) return URI_TO_DOC_MAP.get(key);
+  }
+  return null;
+}
+
+/**
+ * Extracts Vietnamese statutory numbers and Canonical ELI/AKN URIs from lines of text.
+ * Linear-time and ReDoS-safe.
+ *
+ * @param {string[]} lines
+ * @returns {{ all: object[], operative: object[], consolidatedVbhn: object[] }}
+ */
+export function extractLegalCitations(lines) {
+  const all = [];
+  const seen = new Set();
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = normalizeCitationText(lines[i] ?? "");
+    const lineNum = i + 1;
+    const excerpt = rawLine.trim().slice(0, 320);
+
+    // 1. Canonical ELI/AKN URIs
+    CANONICAL_URI_RE.lastIndex = 0;
+    let uriMatch;
+    while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
+      const candidate = uriMatch[1].toLowerCase();
+      const dedupeKey = `uri:${lineNum}:${candidate}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const syntaxError = validateCanonicalUriSyntax(candidate);
+      all.push({
+        kind: "canonical_uri",
+        raw: uriMatch[1],
+        canonicalUri: candidate,
+        citedDocNumber: null,
+        citedArticle: null,
+        line: lineNum,
+        claimText: excerpt,
+        invalidSyntax: Boolean(syntaxError),
+        syntaxError,
+        isVbhn: isConsolidatedVbhn(candidate),
+      });
+    }
+
+    // 2. Vietnamese statutory document numbers
+    STATUTORY_NUMBER_RE.lastIndex = 0;
+    let docMatch;
+    let lastDocEnd = 0;
+    while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
+      const docNumber = normalizeDocNumber(docMatch[1]);
+      const dedupeKey = `doc:${lineNum}:${docNumber}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
+      const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
+      lastDocEnd = docMatch.index + docMatch[0].length;
+      let citedArticle = null;
+      PRECEDING_ARTICLE_RE.lastIndex = 0;
+      let artMatch;
+      while ((artMatch = PRECEDING_ARTICLE_RE.exec(prefixWindow)) !== null) {
+        citedArticle = artMatch[1];
+      }
+
+      all.push({
+        kind: "doc_number",
+        raw: docMatch[1],
+        citedDocNumber: docNumber,
+        citedArticle,
+        canonicalUri: null,
+        line: lineNum,
+        claimText: excerpt,
+        invalidSyntax: false,
+        syntaxError: null,
+        isVbhn: isConsolidatedVbhn(docNumber),
+      });
+    }
+  }
+
+  const partitioned = partitionOperativeAndVbhn(all);
+  return {
+    all,
+    operative: partitioned.operative,
+    consolidatedVbhn: partitioned.consolidatedVbhn,
+  };
+}
+
+/**
+ * Evaluates a single citation deterministically in `--offline` mode at `asOfDate`.
+ */
+export function verifyCitationOffline(citation, asOfDate) {
+  const validDate = validateIsoDate(asOfDate, "as_of_date");
+
+  if (citation.invalidSyntax) {
+    return {
+      ...citation,
+      mode: "offline",
+      asOfDate: validDate,
+      verdict: "invalid_syntax",
+      status: "INVALID_SYNTAX",
+      severity: "high",
+      verified: false,
+      superseded: false,
+      isVbhn: Boolean(citation.isVbhn),
+      resolvedUrl: null,
+      warnings: [citation.syntaxError || "Invalid canonical ELI/AKN URI syntax."],
+      finding: {
+        source: "citation",
+        ruleId: "citation-invalid-uri",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: citation.claimText || citation.raw,
+        title: {
+          en: `Invalid canonical legal URI: ${citation.raw}`,
+          vi: `Canonical URI pháp luật không hợp lệ: ${citation.raw}`,
+        },
+        riskSummary: {
+          en: citation.syntaxError || "Canonical URI does not conform to vn/{doc_type}/{year}/{slug}.",
+          vi: `Định dạng Canonical URI không hợp lệ (${citation.syntaxError || "sai cấu trúc ELI/AKN"}).`,
+        },
+        remediation: {
+          en: "Replace with a valid canonical URI (vn/{doc_type}/{year}/{slug}) verified via DOS Legal API.",
+          vi: "Sửa lại theo chuẩn Canonical URI (vn/{doc_type}/{year}/{slug}) đã xác minh trên https://luat.app/.",
+        },
+      },
+    };
+  }
+
+  const fixture = lookupOfflineFixture(citation);
+  const isVbhn = Boolean(citation.isVbhn || fixture?.is_vbhn || isConsolidatedVbhn(citation));
+
+  if (isVbhn) {
+    const resolvedUrl = fixture?.canonical_uri
+      ? buildLuatAppUriUrl(fixture.canonical_uri)
+      : citation.canonicalUri && !validateCanonicalUriSyntax(citation.canonicalUri)
+        ? buildLuatAppUriUrl(citation.canonicalUri)
+        : null;
+    const primaryHint = fixture?.primary_doc_number
+      ? ` Cite operative primary statute(s) ${fixture.primary_doc_number} instead.`
+      : "";
+    return {
+      ...citation,
+      mode: "offline",
+      asOfDate: validDate,
+      docNumber: citation.citedDocNumber || fixture?.doc_number || null,
+      canonicalUri: citation.canonicalUri || fixture?.canonical_uri || null,
+      title: fixture?.title || "Văn bản hợp nhất (VBHN)",
+      verdict: "vbhn_reference_only",
+      status: "VBHN_NON_OPERATIVE",
+      severity: "medium",
+      verified: Boolean(fixture),
+      superseded: false,
+      isVbhn: true,
+      operativeEvidence: [],
+      vbhnEvidence: fixture ? [fixture] : [],
+      resolvedUrl,
+      warnings: [`${VBHN_WARNING.en}${primaryHint}`],
+      finding: {
+        source: "citation",
+        ruleId: "citation-vbhn-non-operative",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: citation.claimText || citation.raw,
+        title: {
+          en: `Consolidated VBHN citation (${citation.citedDocNumber || citation.raw}) is a non-operative editorial reference`,
+          vi: `Trích dẫn Văn bản hợp nhất (${citation.citedDocNumber || citation.raw}) không thay thế văn bản quy phạm gốc`,
+        },
+        riskSummary: {
+          en: `${VBHN_WARNING.en}${primaryHint}`,
+          vi: `${VBHN_WARNING.vi}${fixture?.primary_doc_number ? ` Cần viện dẫn trực tiếp ${fixture.primary_doc_number}.` : ""}`,
+        },
+        remediation: {
+          en: fixture?.primary_doc_number
+            ? `Replace VBHN citation with operative primary statute(s): ${fixture.primary_doc_number}.`
+            : "Replace VBHN citation with the operative primary Law/Decree/Circular and amending statutes.",
+          vi: fixture?.primary_doc_number
+            ? `Thay trích dẫn VBHN bằng văn bản quy phạm gốc: ${fixture.primary_doc_number}.`
+            : "Thay trích dẫn VBHN bằng Luật/Nghị định/Thông tư gốc và các văn bản sửa đổi, bổ sung.",
+        },
+      },
+    };
+  }
+
+  if (fixture) {
+    const resolvedUrl = buildLuatAppUriUrl(fixture.canonical_uri);
+    const replacementUrl = fixture.replaced_by_uri
+      ? buildLuatAppUriUrl(fixture.replaced_by_uri)
+      : null;
+
+    if (fixture.valid_from && validDate < fixture.valid_from) {
+      return {
+        ...citation,
+        mode: "offline",
+        asOfDate: validDate,
+        docNumber: fixture.doc_number,
+        canonicalUri: citation.canonicalUri || fixture.canonical_uri,
+        title: fixture.title,
+        verdict: "not_yet_effective",
+        status: "NOT_YET_EFFECTIVE",
+        severity: "high",
+        verified: true,
+        superseded: false,
+        isVbhn: false,
+        operativeEvidence: [fixture],
+        vbhnEvidence: [],
+        resolvedUrl,
+        warnings: [
+          `${fixture.doc_number} is not yet effective on ${validDate} (effective from ${fixture.valid_from}).`,
+        ],
+        finding: {
+          source: "citation",
+          ruleId: "citation-not-yet-effective",
+          category: "citation_verification",
+          severity: "high",
+          line: citation.line || 1,
+          transactionId: citation.transactionId || null,
+          transactionIndex: citation.transactionIndex ?? null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Citation ${fixture.doc_number} is not yet effective as of ${validDate}`,
+            vi: `Văn bản ${fixture.doc_number} chưa có hiệu lực tại ngày ${validDate}`,
+          },
+          riskSummary: {
+            en: `${fixture.doc_number} (${fixture.title}) takes effect on ${fixture.valid_from}, after as_of_date ${validDate}.`,
+            vi: `${fixture.doc_number} (${fixture.title}) chỉ có hiệu lực từ ${fixture.valid_from} (sau ngày kiểm tra ${validDate}).`,
+          },
+          remediation: {
+            en: `Cite the statute operative on ${validDate} or align effective dates with ${fixture.valid_from}.`,
+            vi: `Trích dẫn văn bản đang có hiệu lực tại ${validDate} hoặc điều chỉnh ngày hiệu lực từ ${fixture.valid_from}.`,
+          },
+        },
+      };
+    }
+
+    if (fixture.expired_on && validDate >= fixture.expired_on) {
+      const replacementText = fixture.replaced_by_doc_number
+        ? ` (replaced by ${fixture.replaced_by_doc_number} effective ${fixture.expired_on})`
+        : ` (expired on ${fixture.expired_on})`;
+      return {
+        ...citation,
+        mode: "offline",
+        asOfDate: validDate,
+        docNumber: fixture.doc_number,
+        canonicalUri: citation.canonicalUri || fixture.canonical_uri,
+        title: fixture.title,
+        verdict: "expired",
+        status: "EXPIRED_SUPERSEDED",
+        severity: "critical",
+        verified: true,
+        superseded: Boolean(fixture.replaced_by_doc_number),
+        replacedByDocNumber: fixture.replaced_by_doc_number || null,
+        replacedByUri: fixture.replaced_by_uri || null,
+        replacementUrl,
+        isVbhn: false,
+        operativeEvidence: [fixture],
+        vbhnEvidence: [],
+        resolvedUrl,
+        warnings: [`${fixture.doc_number} is expired as of ${validDate}${replacementText}.`],
+        finding: {
+          source: "citation",
+          ruleId: "citation-expired-superseded",
+          category: "citation_verification",
+          severity: "critical",
+          line: citation.line || 1,
+          transactionId: citation.transactionId || null,
+          transactionIndex: citation.transactionIndex ?? null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Expired/superseded statute cited: ${fixture.doc_number}${fixture.replaced_by_doc_number ? ` -> ${fixture.replaced_by_doc_number}` : ""}`,
+            vi: `Trích dẫn văn bản đã hết hiệu lực/bị thay thế: ${fixture.doc_number}${fixture.replaced_by_doc_number ? ` -> ${fixture.replaced_by_doc_number}` : ""}`,
+          },
+          riskSummary: {
+            en: `${fixture.doc_number} expired on ${fixture.expired_on}${replacementText}.`,
+            vi: `${fixture.doc_number} đã hết hiệu lực từ ${fixture.expired_on}${fixture.replaced_by_doc_number ? ` (được thay thế bởi ${fixture.replaced_by_doc_number})` : ""}.`,
+          },
+          remediation: {
+            en: fixture.replaced_by_doc_number
+              ? `Update citation from ${fixture.doc_number} to ${fixture.replaced_by_doc_number} (${fixture.replaced_by_uri}).`
+              : `Remove expired citation ${fixture.doc_number} and cite the currently effective statute.`,
+            vi: fixture.replaced_by_doc_number
+              ? `Cập nhật trích dẫn từ ${fixture.doc_number} sang ${fixture.replaced_by_doc_number} (${fixture.replaced_by_uri}).`
+              : `Loại bỏ trích dẫn đã hết hiệu lực ${fixture.doc_number} và thay bằng văn bản đang có hiệu lực.`,
+          },
+        },
+      };
+    }
+
+    return {
+      ...citation,
+      mode: "offline",
+      asOfDate: validDate,
+      docNumber: fixture.doc_number,
+      canonicalUri: citation.canonicalUri || fixture.canonical_uri,
+      title: fixture.title,
+      verdict: "supported",
+      status: "EFFECTIVE",
+      severity: null,
+      verified: true,
+      superseded: false,
+      isVbhn: false,
+      operativeEvidence: [fixture],
+      vbhnEvidence: [],
+      resolvedUrl,
+      warnings: [],
+      finding: null,
+    };
+  }
+
+  return {
+    ...citation,
+    mode: "offline",
+    asOfDate: validDate,
+    docNumber: citation.citedDocNumber || citation.raw,
+    canonicalUri: citation.canonicalUri || null,
+    title: null,
+    verdict: "unverified_offline",
+    status: "UNVERIFIED_OFFLINE",
+    severity: "low",
+    verified: false,
+    superseded: false,
+    isVbhn: false,
+    operativeEvidence: [],
+    vbhnEvidence: [],
+    resolvedUrl:
+      citation.canonicalUri && !validateCanonicalUriSyntax(citation.canonicalUri)
+        ? buildLuatAppUriUrl(citation.canonicalUri)
+        : null,
+    warnings: [
+      `Citation ${citation.citedDocNumber || citation.raw} is not in the offline fixture set; run live verification against https://api.dos.ai/v1/law.`,
+    ],
+    finding: {
+      source: "citation",
+      ruleId: "citation-unverified-offline",
+      category: "citation_verification",
+      severity: "low",
+      line: citation.line || 1,
+      transactionId: citation.transactionId || null,
+      transactionIndex: citation.transactionIndex ?? null,
+      excerpt: citation.claimText || citation.raw,
+      title: {
+        en: `Citation ${citation.citedDocNumber || citation.raw} requires live DOS Legal API verification`,
+        vi: `Trích dẫn ${citation.citedDocNumber || citation.raw} cần xác minh trực tuyến qua DOS Legal API`,
+      },
+      riskSummary: {
+        en: "Offline fixture table does not cover this document number; run without --offline using DOS_API_KEY.",
+        vi: "Bộ dữ liệu ngoại tuyến chưa có văn bản này; hãy chạy chế độ trực tuyến với DOS_API_KEY để xác minh chính thức.",
+      },
+      remediation: {
+        en: "Verify statutory status via POST /v1/law/citations/verify on https://api.dos.ai/v1/law or https://luat.app/.",
+        vi: "Xác minh hiệu lực qua POST /v1/law/citations/verify tại https://api.dos.ai/v1/law hoặc trên https://luat.app/.",
+      },
+    },
+  };
+}
+
+/**
+ * Deterministic offline regulatory impact summary for the 2024-08-01 Vietnam Real Estate Triple-Law cutover
+ * (Land 31/2024/QH15, Housing 27/2023/QH15, Real Estate Business 29/2023/QH15) & 2025-07-01 VAT 48/2024/QH15.
+ */
+export function buildOfflineRealEstateImpact({
+  docUri = "vn/luat/2023/29-2023-qh15",
+  dateA = "2024-07-31",
+  dateB = "2026-07-01",
+  entityProfile = { entity_type: "jsc" },
+} = {}) {
+  const validUri = validateCanonicalUri(docUri);
+  const validA = validateIsoDate(dateA, "date_a");
+  const validB = validateIsoDate(dateB, "date_b");
+  if (validA > validB) {
+    throw new Error(`date_a (${validA}) must be <= date_b (${validB})`);
+  }
+  const crossesTripleLaw = validA < TRIPLE_LAW_EFFECTIVE_DATE && validB >= TRIPLE_LAW_EFFECTIVE_DATE;
+  const crossesVat2025 = validA < VAT_48_2024_EFFECTIVE_DATE && validB >= VAT_48_2024_EFFECTIVE_DATE;
+  const hasMaterialChange = crossesTripleLaw || crossesVat2025;
+
+  const addedObligations = [];
+  const modifiedObligations = [];
+  const affectedRuleCodes = [];
+  const actionItems = [];
+
+  if (crossesTripleLaw) {
+    addedObligations.push(
+      {
+        rule_code: "RE-29-2023-DEPOSIT-5PCT",
+        domain: "real_estate",
+        title: "Off-plan housing deposit capped at <= 5% and only after meeting statutory sales eligibility (Art. 23(5), Law 29/2023/QH15)",
+        effective_from: TRIPLE_LAW_EFFECTIVE_DATE,
+      },
+      {
+        rule_code: "RE-29-2023-NON-CASH-BANK",
+        domain: "real_estate",
+        title: "Real estate project developers and real estate business/service enterprises must receive payments via lawful bank accounts in Vietnam (Art. 48, Law 29/2023/QH15)",
+        effective_from: TRIPLE_LAW_EFFECTIVE_DATE,
+      },
+      {
+        rule_code: "RE-29-2023-ACTUAL-PRICE",
+        domain: "real_estate",
+        title: "Contracts must record actual transaction prices truthfully; dual-price under-declaration is prohibited (Art. 47, Law 29/2023/QH15)",
+        effective_from: TRIPLE_LAW_EFFECTIVE_DATE,
+      }
+    );
+    modifiedObligations.push(
+      {
+        rule_code: "RE-29-2023-INSTALLMENT-CAPS",
+        domain: "real_estate",
+        change_summary:
+          "First installment <= 30% explicitly includes deposit; pre-handover cap <= 70% (domestic) / <= 50% (FDI & lease-purchase); pre-LURC cap <= 95% (Art. 25, Law 29/2023/QH15).",
+      },
+      {
+        rule_code: "LAND-31-2024-SUPERSEDES-45-2013",
+        domain: "land",
+        change_summary:
+          "Land Law 31/2024/QH15 supersedes 45/2013/QH13 and Housing Law 27/2023/QH15 supersedes 65/2014/QH13 from 2024-08-01 under Law 43/2024/QH15.",
+      }
+    );
+    affectedRuleCodes.push(
+      "RE-29-2023-DEPOSIT-5PCT",
+      "RE-29-2023-INSTALLMENT-CAPS",
+      "RE-29-2023-NON-CASH-BANK",
+      "RE-29-2023-ACTUAL-PRICE",
+      "LAND-31-2024-SUPERSEDES-45-2013"
+    );
+    actionItems.push(
+      "Replace all contract citations of 45/2013/QH13, 65/2014/QH13, and 66/2014/QH13 with 31/2024/QH15, 27/2023/QH15, and 29/2023/QH15 (effective 2024-08-01).",
+      "Cap off-plan housing deposits at <= 5% (only post-eligibility), initial installment at <= 30% (including deposit), pre-handover at <= 70% (domestic) / <= 50% (FDI), and pre-LURC at <= 95%.",
+      "Route all real estate enterprise receipts through domestic bank accounts per Art. 48 Law 29/2023/QH15."
+    );
+  }
+
+  if (crossesVat2025) {
+    addedObligations.push({
+      rule_code: "VAT-48-2024-CASHLESS-5M",
+      domain: "tax",
+      title: "Non-cash payment vouchers required for input VAT credit on purchases >= 5,000,000 VND (Art. 14(2)(b) Law 48/2024/QH15 & Decree 181/2025/NĐ-CP)",
+      effective_from: VAT_48_2024_EFFECTIVE_DATE,
+    });
+    affectedRuleCodes.push("VAT-48-2024-CASHLESS-5M");
+    actionItems.push(
+      "Enforce non-cash payment vouchers for all VAT-creditable property/brokerage/lease payments >= 5,000,000 VND from 2025-07-01 (Law 48/2024/QH15).",
+      "Update enterprise registration references from Decree 01/2021/NĐ-CP to Decree 168/2025/NĐ-CP (#545)."
+    );
+  }
+
+  if (actionItems.length === 0) {
+    actionItems.push(
+      "Continue monitoring provincial land price tables and implementing decrees under Laws 31/2024/QH15, 27/2023/QH15, and 29/2023/QH15."
+    );
+  }
+
+  return {
+    mode: "offline_dry_run",
+    target_uri: validUri,
+    date_a: validA,
+    date_b: validB,
+    entity_profile: sanitizeEntityProfile(entityProfile),
+    impact_level: hasMaterialChange ? "high" : "low",
+    added_obligations: addedObligations,
+    modified_obligations: modifiedObligations,
+    removed_obligations: [],
+    affected_rule_codes: affectedRuleCodes,
+    action_items: actionItems,
+    transition_notes: [
+      "Laws 31/2024/QH15 (Land), 27/2023/QH15 (Housing), and 29/2023/QH15 (Real Estate Business) took effect on 2024-08-01 per Law 43/2024/QH15.",
+      "VAT Law 48/2024/QH15 (5,000,000 VND cashless threshold) and Enterprise Registration Decree 168/2025/NĐ-CP took effect on 2025-07-01.",
+    ],
+    diff_summary: {
+      operative_amending_acts: [
+        {
+          doc_uri: "vn/luat/2024/31-2024-qh15",
+          doc_number: "31/2024/QH15",
+          effective_date: TRIPLE_LAW_EFFECTIVE_DATE,
+        },
+        {
+          doc_uri: "vn/luat/2023/27-2023-qh15",
+          doc_number: "27/2023/QH15",
+          effective_date: TRIPLE_LAW_EFFECTIVE_DATE,
+        },
+        {
+          doc_uri: "vn/luat/2023/29-2023-qh15",
+          doc_number: "29/2023/QH15",
+          effective_date: TRIPLE_LAW_EFFECTIVE_DATE,
+        },
+      ],
+      consolidated_source_doc_uri: null,
+      consolidated_source_doc_number: null,
+    },
+    source_version_ids: [],
+    human_review_required: true,
+    warnings: [
+      "Offline deterministic fixture; verify live obligations via POST /v1/law/compliance/impact on https://api.dos.ai/v1/law.",
+    ],
+  };
+}
+
+/**
+ * Sanitizes an EntityProfile object strictly per OpenAPI v1 (server-bound tenant identity only).
+ */
+export function sanitizeEntityProfile(profile) {
+  const safe = { entity_type: "jsc" };
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+    return safe;
+  }
+  if (typeof profile.entity_type === "string" && VALID_ENTITY_TYPES.has(profile.entity_type.trim())) {
+    safe.entity_type = profile.entity_type.trim();
+  }
+  if (typeof profile.industry_code === "string" && profile.industry_code.trim()) {
+    safe.industry_code = profile.industry_code.trim().slice(0, 64);
+  }
+  if (
+    typeof profile.annual_revenue_vnd === "number" &&
+    Number.isFinite(profile.annual_revenue_vnd) &&
+    profile.annual_revenue_vnd >= 0
+  ) {
+    safe.annual_revenue_vnd = profile.annual_revenue_vnd;
+  }
+  if (
+    typeof profile.employee_count === "number" &&
+    Number.isInteger(profile.employee_count) &&
+    profile.employee_count >= 0
+  ) {
+    safe.employee_count = profile.employee_count;
+  }
+  if (typeof profile.region_code === "string" && profile.region_code.trim()) {
+    safe.region_code = profile.region_code.trim().slice(0, 64);
+  }
+  if (
+    typeof profile.tax_method === "string" &&
+    ["deduction", "direct", "presumptive"].includes(profile.tax_method.trim())
+  ) {
+    safe.tax_method = profile.tax_method.trim();
+  }
+  return safe;
+}
+
+/**
+ * Zero-dependency DOS Legal Core REST v1 client for Vietnam Real Estate / Land Law compliance checks.
+ * Tenant identity is strictly server-bound via the Bearer API key (never sent in request bodies).
+ */
+export class DosLawRealEstateClient {
+  constructor({
+    apiKey = "",
+    baseUrl = DEFAULT_DOS_LAW_BASE_URL,
+    allowLoopback = false,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    fetchImpl = globalThis.fetch,
+  } = {}) {
+    this.apiKey = typeof apiKey === "string" ? apiKey.trim() : "";
+    this.baseUrl = validateDosLawBaseUrl(baseUrl, { allowLoopback });
+    this.expectedOrigin = new URL(this.baseUrl).origin;
+    this.allowLoopback = Boolean(allowLoopback);
+    this.timeoutMs = timeoutMs;
+    this.maxResponseBytes = maxResponseBytes;
+    this.fetchImpl = fetchImpl;
+    this.cache = new Map();
+    this.maxRequests = MAX_LIVE_CITATIONS_PER_AUDIT + 10;
+    this.requestCount = 0;
+  }
+
+  getSecretsToRedact() {
+    return this.apiKey ? [this.apiKey] : [];
+  }
+
+  async #request(method, pathAndQuery, bodyObj = undefined) {
+    this.requestCount += 1;
+    if (this.requestCount > this.maxRequests) {
+      throw new Error(
+        `Live DOS Legal API request cap (${this.maxRequests}) exceeded for a single audit`
+      );
+    }
+    const headers = {};
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+    }
+    let body;
+    if (bodyObj !== undefined) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(bodyObj);
+    }
+    return fetchJsonStrict(`${this.baseUrl}${pathAndQuery}`, {
+      method,
+      headers,
+      body,
+      expectedOrigin: this.expectedOrigin,
+      allowLoopback: this.allowLoopback,
+      timeoutMs: this.timeoutMs,
+      maxResponseBytes: this.maxResponseBytes,
+      secretsToRedact: this.getSecretsToRedact(),
+      fetchImpl: this.fetchImpl,
+    });
+  }
+
+  /**
+   * Verifies a statutory document number via `POST /v1/law/citations/verify`.
+   */
+  async verifyCitation(citation, asOfDate) {
+    const validDate = validateIsoDate(asOfDate, "as_of_date");
+    const docNumber = normalizeDocNumber(citation.citedDocNumber || citation.raw);
+    if (!docNumber || docNumber.length > 128) {
+      throw new Error("cited_doc_number must be 1..128 characters");
+    }
+    const rawClaim =
+      String(citation.claimText || `Reference to ${docNumber}`).trim() || `Reference to ${docNumber}`;
+    const claimText = redactSecrets(rawClaim, this.getSecretsToRedact()).slice(0, 1000);
+    const cacheClaimKey = citation.batchDedupe
+      ? "batch"
+      : createHash("sha256").update(claimText).digest("hex").slice(0, 12);
+    const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${cacheClaimKey}`;
+
+    let apiData = this.cache.get(cacheKey);
+    if (!apiData) {
+      const payload = {
+        claim_text: claimText,
+        cited_doc_number: docNumber,
+        as_of_date: validDate,
+      };
+      if (citation.citedArticle) {
+        payload.cited_article = String(citation.citedArticle).slice(0, 128);
+      }
+      const res = await this.#request("POST", "/citations/verify", payload);
+      if (!res.ok) {
+        const msg =
+          res.data?.error?.message ||
+          res.data?.message ||
+          res.rawText.slice(0, 200) ||
+          `HTTP ${res.status}`;
+        throw new Error(
+          redactSecrets(
+            `Citation verify failed for ${docNumber} (HTTP ${res.status}): ${msg}`,
+            this.getSecretsToRedact()
+          )
+        );
+      }
+      if (
+        !res.data ||
+        typeof res.data !== "object" ||
+        Array.isArray(res.data) ||
+        typeof res.data.verdict !== "string" ||
+        !VALID_VERIFY_VERDICTS.has(res.data.verdict) ||
+        typeof res.data.citation_exists !== "boolean" ||
+        (res.data.effective_on_date !== null && typeof res.data.effective_on_date !== "boolean")
+      ) {
+        throw new Error(
+          redactSecrets(
+            `Malformed /citations/verify response for ${docNumber}: missing or invalid verdict/citation_exists/effective_on_date`,
+            this.getSecretsToRedact()
+          )
+        );
+      }
+      apiData = res.data;
+      this.cache.set(cacheKey, apiData);
+    }
+
+    const evidenceItems = Array.isArray(apiData.evidence_pack?.evidence)
+      ? apiData.evidence_pack.evidence
+      : [];
+    const partitioned = partitionOperativeAndVbhn(evidenceItems);
+    const citedIsVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(docNumber));
+    const evidenceOnlyVbhn = partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0;
+    const verdict = apiData.verdict;
+    const warnings = Array.isArray(apiData.evidence_pack?.warnings)
+      ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
+      : [];
+    if (evidenceOnlyVbhn && !citedIsVbhn) {
+      warnings.unshift(VBHN_WARNING.en);
+    }
+    const firstOp = partitioned.operative[0];
+    const firstUri = firstOp?.doc_uri || firstOp?.node_uri;
+    const resolvedUrl =
+      sanitizeOfficialLegalUrl(firstOp?.official_url || firstOp?.source_url) ||
+      (firstUri && !validateCanonicalUriSyntax(firstUri) ? buildLuatAppUriUrl(firstUri) : null);
+
+    let status = "EFFECTIVE";
+    let severity = null;
+    let finding = null;
+
+    if (verdict === "expired" || verdict === "contradicted") {
+      status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
+      severity = "critical";
+      finding = {
+        source: "citation",
+        ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
+        category: "citation_verification",
+        severity: "critical",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} verdict: ${verdict}`,
+          vi: `Trích dẫn ${docNumber} có kết luận: ${verdict}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported verdict "${verdict}" for ${docNumber} as of ${validDate}.`,
+          vi: `DOS Legal API xác định trích dẫn ${docNumber} có trạng thái "${verdict}" tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Update or remove citation ${docNumber} based on official primary text effective on ${validDate}.`,
+          vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
+        },
+      };
+    } else if (verdict === "not_found" || apiData.citation_exists === false) {
+      status = "NOT_FOUND";
+      severity = "high";
+      finding = {
+        source: "citation",
+        ruleId: "citation-not-found",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation not found in DOS Legal registry: ${docNumber}`,
+          vi: `Không tìm thấy văn bản trích dẫn trong hệ thống: ${docNumber}`,
+        },
+        riskSummary: {
+          en: `Citation ${docNumber} could not be matched to an official primary statute.`,
+          vi: `Không xác minh được số hiệu ${docNumber} trong cơ sở dữ liệu pháp luật chính thức.`,
+        },
+        remediation: {
+          en: `Verify exact statutory number and article for "${docNumber}" on https://luat.app/.`,
+          vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
+        },
+      };
+    } else if (apiData.effective_on_date === false) {
+      status = "NOT_EFFECTIVE_ON_DATE";
+      severity = "high";
+      finding = {
+        source: "citation",
+        ruleId: "citation-not-yet-effective",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} is not effective as of ${validDate}`,
+          vi: `Văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported effective_on_date=false for ${docNumber} as of ${validDate}.`,
+          vi: `DOS Legal API xác nhận văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Replace ${docNumber} with the operative statute effective on ${validDate}.`,
+          vi: `Thay thế ${docNumber} bằng văn bản đang có hiệu lực tại ngày ${validDate}.`,
+        },
+      };
+    } else if (citedIsVbhn) {
+      status = "VBHN_NON_OPERATIVE";
+      severity = "medium";
+      warnings.unshift(VBHN_WARNING.en);
+      finding = {
+        source: "citation",
+        ruleId: "citation-vbhn-non-operative",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Consolidated VBHN citation (${docNumber}) is a non-operative editorial reference`,
+          vi: `Trích dẫn Văn bản hợp nhất (${docNumber}) không thay thế văn bản quy phạm gốc`,
+        },
+        riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+        remediation: {
+          en: "Replace VBHN citation with the operative primary statute(s) and amending acts.",
+          vi: "Thay trích dẫn VBHN bằng văn bản quy phạm pháp luật gốc đang có hiệu lực.",
+        },
+      };
+    } else if (verdict === "supported" && apiData.effective_on_date === null) {
+      status = "EFFECTIVENESS_UNVERIFIED";
+      severity = "medium";
+      warnings.push(
+        `DOS Legal API returned effective_on_date=null for ${docNumber} as of ${validDate}; verify manually.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-effectiveness-unverified",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} point-in-time effectiveness is unverified (effective_on_date=null)`,
+          vi: `Chưa xác định được hiệu lực tại ngày ${validDate} của văn bản ${docNumber} (effective_on_date=null)`,
+        },
+        riskSummary: {
+          en: `DOS Legal API could not confirm point-in-time effectiveness for ${docNumber} on ${validDate}.`,
+          vi: `DOS Legal API không thể xác nhận trạng thái hiệu lực tại ngày ${validDate} của ${docNumber}.`,
+        },
+        remediation: {
+          en: `Verify point-in-time effectiveness of ${docNumber} via POST /v1/law/effectiveness or https://luat.app/.`,
+          vi: `Kiểm tra hiệu lực tại thời điểm áp dụng của ${docNumber} qua POST /v1/law/effectiveness hoặc https://luat.app/.`,
+        },
+      };
+    } else if (verdict === "partially_supported") {
+      status = "PARTIALLY_SUPPORTED";
+      severity = "medium";
+      finding = {
+        source: "citation",
+        ruleId: "citation-partially-supported",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        transactionId: citation.transactionId || null,
+        transactionIndex: citation.transactionIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} only partially supported by primary text`,
+          vi: `Trích dẫn ${docNumber} chỉ được xác minh một phần so với văn bản gốc`,
+        },
+        riskSummary: {
+          en: `Claim citing ${docNumber} requires legal review against official primary text.`,
+          vi: `Nội dung viện dẫn ${docNumber} cần đối chiếu thủ công với điều khoản gốc.`,
+        },
+        remediation: {
+          en: `Align contract clause wording with exact statutory provisions of ${docNumber}.`,
+          vi: `Đối chiếu và chỉnh sửa câu chữ theo đúng quy định của ${docNumber}.`,
+        },
+      };
+    }
+
+    return {
+      ...citation,
+      mode: "live",
+      asOfDate: validDate,
+      docNumber,
+      verdict,
+      status,
+      severity,
+      verified: apiData.citation_exists === true,
+      effectiveOnDate: apiData.effective_on_date ?? null,
+      superseded: verdict === "expired",
+      isVbhn: citedIsVbhn,
+      operativeEvidence: partitioned.operative,
+      vbhnEvidence: partitioned.consolidatedVbhn,
+      resolvedUrl,
+      warnings,
+      finding,
+    };
+  }
+
+  /**
+   * Checks point-in-time legal effectiveness via canonical `POST /v1/law/effectiveness`.
+   */
+  async checkEffectiveness(citation, asOfDate) {
+    if (citation.invalidSyntax) {
+      return { ...verifyCitationOffline(citation, asOfDate), mode: "live" };
+    }
+    const uri = validateCanonicalUri(citation.canonicalUri || citation.doc_uri_or_node_uri || citation.raw);
+    const validDate = validateIsoDate(asOfDate, "as_of_date");
+    const cacheKey = `eff:${uri}:${validDate}`;
+
+    let apiData = this.cache.get(cacheKey);
+    if (!apiData) {
+      const res = await this.#request("POST", "/effectiveness", {
+        doc_uri_or_node_uri: uri,
+        as_of_date: validDate,
+      });
+      if (res.status === 404) {
+        apiData = { effectiveness_status: "not_found", warnings: [] };
+      } else if (!res.ok) {
+        const msg =
+          res.data?.error?.message ||
+          res.data?.message ||
+          res.rawText.slice(0, 200) ||
+          `HTTP ${res.status}`;
+        throw new Error(
+          redactSecrets(
+            `Effectiveness check failed for ${uri} (HTTP ${res.status}): ${msg}`,
+            this.getSecretsToRedact()
+          )
+        );
+      } else {
+        if (
+          !res.data ||
+          typeof res.data !== "object" ||
+          typeof res.data.effectiveness_status !== "string" ||
+          !VALID_EFFECTIVENESS_STATUSES.has(res.data.effectiveness_status)
+        ) {
+          throw new Error(
+            redactSecrets(
+              `Malformed /effectiveness response for ${uri}: invalid effectiveness_status`,
+              this.getSecretsToRedact()
+            )
+          );
+        }
+        apiData = res.data;
+      }
+      this.cache.set(cacheKey, apiData);
+    }
+
+    const eff = apiData.effectiveness_status;
+    const isVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(uri) || isConsolidatedVbhn(apiData));
+    const resolvedUrl =
+      sanitizeOfficialLegalUrl(apiData?.official_url || apiData?.source_url) ||
+      buildLuatAppUriUrl(uri);
+    const warnings = Array.isArray(apiData?.warnings)
+      ? apiData.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
+      : [];
+
+    if (eff === "expired") {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        canonicalUri: uri,
+        verdict: "expired",
+        status: "EXPIRED_SUPERSEDED",
+        severity: "critical",
+        verified: true,
+        superseded: true,
+        isVbhn,
+        operativeEvidence: isVbhn ? [] : [apiData],
+        vbhnEvidence: isVbhn ? [apiData] : [],
+        resolvedUrl,
+        warnings,
+        finding: {
+          source: "citation",
+          ruleId: "citation-expired-superseded",
+          category: "citation_verification",
+          severity: "critical",
+          line: citation.line || 1,
+          transactionId: citation.transactionId || null,
+          transactionIndex: citation.transactionIndex ?? null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Expired legal URI cited: ${uri}`,
+            vi: `Canonical URI pháp luật đã hết hiệu lực: ${uri}`,
+          },
+          riskSummary: {
+            en: `${uri} is expired as of ${validDate}.`,
+            vi: `${uri} đã hết hiệu lực tại ngày ${validDate}.`,
+          },
+          remediation: {
+            en: `Replace ${uri} with the currently effective superseding statute.`,
+            vi: `Thay thế ${uri} bằng văn bản thay thế đang có hiệu lực.`,
+          },
+        },
+      };
+    }
+
+    if (eff === "not_found" || eff === "not_yet_effective") {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        canonicalUri: uri,
+        verdict: eff,
+        status: eff.toUpperCase(),
+        severity: "high",
+        verified: eff === "not_yet_effective",
+        superseded: false,
+        isVbhn,
+        operativeEvidence: !isVbhn && eff === "not_yet_effective" ? [apiData] : [],
+        vbhnEvidence: isVbhn && eff === "not_yet_effective" ? [apiData] : [],
+        resolvedUrl,
+        warnings,
+        finding: {
+          source: "citation",
+          ruleId: eff === "not_found" ? "citation-not-found" : "citation-not-yet-effective",
+          category: "citation_verification",
+          severity: "high",
+          line: citation.line || 1,
+          transactionId: citation.transactionId || null,
+          transactionIndex: citation.transactionIndex ?? null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Canonical URI ${uri} status: ${eff}`,
+            vi: `Canonical URI ${uri} trạng thái: ${eff}`,
+          },
+          riskSummary: {
+            en: `${uri} returned effectiveness status "${eff}" as of ${validDate}.`,
+            vi: `${uri} có trạng thái hiệu lực "${eff}" tại ngày ${validDate}.`,
+          },
+          remediation: {
+            en: `Confirm canonical URI and effective date for ${uri} on https://luat.app/.`,
+            vi: `Kiểm tra lại Canonical URI và ngày hiệu lực của ${uri} trên https://luat.app/.`,
+          },
+        },
+      };
+    }
+
+    if (isVbhn) {
+      warnings.unshift(VBHN_WARNING.en);
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        canonicalUri: uri,
+        verdict: "vbhn_reference_only",
+        status: "VBHN_NON_OPERATIVE",
+        severity: "medium",
+        verified: true,
+        superseded: false,
+        isVbhn: true,
+        operativeEvidence: [],
+        vbhnEvidence: [apiData],
+        resolvedUrl,
+        warnings,
+        finding: {
+          source: "citation",
+          ruleId: "citation-vbhn-non-operative",
+          category: "citation_verification",
+          severity: "medium",
+          line: citation.line || 1,
+          transactionId: citation.transactionId || null,
+          transactionIndex: citation.transactionIndex ?? null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Consolidated VBHN URI (${uri}) is a non-operative editorial reference`,
+            vi: `Canonical URI Văn bản hợp nhất (${uri}) chỉ mang tính biên tập tham khảo`,
+          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          remediation: {
+            en: "Cite the operative primary statute URI instead of vn/vbhn/...",
+            vi: "Trích dẫn Canonical URI của văn bản quy phạm gốc thay cho vn/vbhn/...",
+          },
+        },
+      };
+    }
+
+    return {
+      ...citation,
+      mode: "live",
+      asOfDate: validDate,
+      canonicalUri: uri,
+      verdict: "supported",
+      status: eff === "amended" ? "AMENDED" : "EFFECTIVE",
+      severity: null,
+      verified: true,
+      superseded: false,
+      isVbhn: false,
+      operativeEvidence: [apiData],
+      vbhnEvidence: [],
+      resolvedUrl,
+      warnings,
+      finding: null,
+    };
+  }
+
+  /**
+   * Calls `POST /v1/law/compliance/impact` using strict OpenAPI v1 properties (tenant identity is server-bound).
+   */
+  async assessComplianceImpact({
+    docUri = "vn/luat/2023/29-2023-qh15",
+    dateA = "2024-07-31",
+    dateB,
+    entityProfile = { entity_type: "jsc" },
+    domains = ["land", "real_estate", "housing"],
+  }) {
+    const validUri = validateCanonicalUri(docUri);
+    const validA = validateIsoDate(dateA, "date_a");
+    const validB = validateIsoDate(dateB, "date_b");
+    if (validA > validB) {
+      throw new Error(`date_a (${validA}) must be <= date_b (${validB})`);
+    }
+    const payload = {
+      doc_uri: validUri,
+      date_a: validA,
+      date_b: validB,
+      entity_profile: sanitizeEntityProfile(entityProfile),
+      domains: Array.isArray(domains)
+        ? domains.filter((d) => typeof d === "string" && d.trim()).slice(0, 20)
+        : ["land", "real_estate", "housing"],
+    };
+    const res = await this.#request("POST", "/compliance/impact", payload);
+    if (!res.ok) {
+      const msg =
+        res.data?.error?.message ||
+        res.data?.message ||
+        res.rawText.slice(0, 200) ||
+        `HTTP ${res.status}`;
+      throw new Error(
+        redactSecrets(
+          `Compliance impact assessment failed (HTTP ${res.status}): ${msg}`,
+          this.getSecretsToRedact()
+        )
+      );
+    }
+    if (!res.data || typeof res.data !== "object" || Array.isArray(res.data)) {
+      throw new Error("Malformed /compliance/impact response payload");
+    }
+    return redactObjectDeep(
+      {
+        mode: "live",
+        ...res.data,
+        human_review_required: true,
+      },
+      this.getSecretsToRedact()
+    );
+  }
+
+  /**
+   * Calls `GET /v1/law/templates` and strictly sanitizes official download URLs.
+   */
+  async listTemplates({
+    q = "hợp đồng mua bán nhà ở",
+    domain = "real_estate",
+    asOfDate,
+    limit = 10,
+  } = {}) {
+    const validDate = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : formatVietnamIsoDate();
+    const boundedLimit = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 10));
+    const params = new URLSearchParams();
+    if (typeof q === "string" && q.trim()) {
+      params.set("q", q.trim().slice(0, 200));
+    }
+    if (typeof domain === "string" && domain.trim()) {
+      params.set("domain", domain.trim().slice(0, 160));
+    }
+    params.set("as_of_date", validDate);
+    params.set("limit", String(boundedLimit));
+
+    const res = await this.#request("GET", `/templates?${params.toString()}`);
+    if (!res.ok) {
+      const msg =
+        res.data?.error?.message ||
+        res.data?.message ||
+        res.rawText.slice(0, 200) ||
+        `HTTP ${res.status}`;
+      throw new Error(
+        redactSecrets(
+          `Templates query failed (HTTP ${res.status}): ${msg}`,
+          this.getSecretsToRedact()
+        )
+      );
+    }
+    const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+    const items = rawItems.map((item) => ({
+      ...item,
+      download_url: sanitizeOfficialLegalUrl(item?.download_url),
+    }));
+    return redactObjectDeep(
+      {
+        mode: "live",
+        as_of_date: validDate,
+        items,
+      },
+      this.getSecretsToRedact()
+    );
+  }
+}
+
+/**
+ * Evaluates fail-closed Real Estate compliance decision (`HOLD` | `WARN` | `ALLOW`).
+ */
+export function computeDecision(findings, { hasUpstreamFailure = false } = {}) {
+  if (hasUpstreamFailure) return "HOLD";
+  for (const f of findings) {
+    if (f.severity === "critical" || f.severity === "high") {
+      return "HOLD";
+    }
+  }
+  for (const f of findings) {
+    if (f.severity === "medium" || f.severity === "low") {
+      return "WARN";
+    }
+  }
+  return "ALLOW";
+}
+
+function summarizeFindings(allFindings) {
+  return {
+    totalFindings: allFindings.length,
+    critical: allFindings.filter((f) => f.severity === "critical").length,
+    high: allFindings.filter((f) => f.severity === "high").length,
+    medium: allFindings.filter((f) => f.severity === "medium").length,
+    low: allFindings.filter((f) => f.severity === "low").length,
+  };
+}
+
+function sortFindings(findings) {
+  return [...findings].sort((a, b) => {
+    const rankDiff = (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0);
+    if (rankDiff !== 0) return rankDiff;
+    return (a.line || 0) - (b.line || 0);
+  });
+}
+
+function makeUpstreamFailureFinding(
+  label,
+  errMsg,
+  { line = 1, transactionId = null, transactionIndex = null } = {}
+) {
+  return {
+    source: "upstream",
+    ruleId: "upstream-verification-failed",
+    category: "upstream_fail_closed",
+    severity: "critical",
+    line,
+    transactionId,
+    transactionIndex,
+    excerpt: label,
+    title: {
+      en: `Fail-closed HOLD: DOS Legal API verification failed (${label})`,
+      vi: `Tạm dừng an toàn (HOLD): Không thể xác minh qua DOS Legal API (${label})`,
+    },
+    riskSummary: {
+      en: errMsg,
+      vi: `Xác minh trực tuyến thất bại (${errMsg}); hệ thống áp dụng nguyên tắc fail-closed (HOLD).`,
+    },
+    remediation: {
+      en: "Verify DOS_API_KEY and network connectivity to https://api.dos.ai/v1/law, then re-run the compliance audit.",
+      vi: "Kiểm tra DOS_API_KEY và kết nối tới https://api.dos.ai/v1/law, sau đó chạy lại kiểm tra tuân thủ.",
+    },
+  };
+}
+
+function parseVndAmountFromText(lineNorm) {
+  // Matches e.g. "20.000.000 đồng", "5,000,000 vnd", "15 triệu đồng", "2 tỷ đồng"
+  const mFull = /(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/iu.exec(
+    lineNorm
+  );
+  if (mFull) {
+    const digits = mFull[1].replace(/[.,]/g, "");
+    const val = Number(digits);
+    if (Number.isFinite(val)) return val;
+  }
+  const mTrieu = /(?<!\d)(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:triệu|million)\s*(?:đồng|vnd|vnđ)?/iu.exec(
+    lineNorm
+  );
+  if (mTrieu) {
+    const val = Number(mTrieu[1].replace(",", ".")) * 1_000_000;
+    if (Number.isFinite(val)) return Math.round(val);
+  }
+  const mTy = /(?<!\d)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:tỷ|tỉ|billion)\s*(?:đồng|vnd|vnđ)?/iu.exec(
+    lineNorm
+  );
+  if (mTy) {
+    const val = Number(mTy[1].replace(",", ".")) * 1_000_000_000;
+    if (Number.isFinite(val)) return Math.round(val);
+  }
+  return null;
+}
+
+/**
+ * Evaluates linear-time Vietnam Real Estate / Land Law / Housing Law / Real Estate Business Law
+ * & VAT cashless clause rules against lines of a `.md` or `.txt` contract.
+ */
+export function evaluateRealEstateContractClauses(lines, asOfDate) {
+  const findings = [];
+  const postTripleLaw = asOfDate >= TRIPLE_LAW_EFFECTIVE_DATE;
+  const postVat2025 = asOfDate >= VAT_48_2024_EFFECTIVE_DATE;
+
+  const fullDocNorm = normalizeForMatch(lines.join("\n"));
+
+  const isOffPlanContext =
+    /(?:hình\s+thành\s+trong\s+tương\s+lai|off[\s-]?plan|future[\s-]?formed\s+(?:housing|property|construction)|chưa\s+bàn\s+giao)/iu.test(
+      fullDocNorm
+    );
+  const isFdiDeveloper =
+    /(?:(?<!không\s+)(?:có\s+)?vốn\s+đầu\s+tư\s+nước\s+ngoài|doanh\s+nghiệp\s+fdi|chủ\s+đầu\s+tư\s+(?:nước\s+ngoài|fdi)|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu.test(
+      fullDocNorm
+    ) && !/không\s+có\s+vốn\s+đầu\s+tư\s+nước\s+ngoài/iu.test(fullDocNorm);
+  const isLeasePurchase =
+    /(?:thuê\s+mua\s+nhà\s+ở|thuê\s+mua\s+công\s+trình|lease[\s-]?purchase)/iu.test(fullDocNorm);
+  const isIndividualOnly =
+    /(?:cá\s+nhân\s+không\s+kinh\s+doanh\s+bất\s+động\s+sản|private\s+individual\s+seller\s+not\s+in\s+real\s+estate\s+business)/iu.test(
+      fullDocNorm
+    );
+
+  const DEPOSIT_LINE_RE =
+    /(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)[^.\n]{0,60}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/iu;
+  const INITIAL_PAYMENT_LINE_RE =
+    /(?:thanh\s+toán\s+(?:đợt\s*1|lần\s+đầu)|đợt\s*1|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/iu;
+  const EXCLUDING_DEPOSIT_RE =
+    /(?:chưa\s+bao\s+gồm\s+(?:tiền\s+)?đặt\s+cọc|không\s+bao\s+gồm\s+(?:tiền\s+)?đặt\s+cọc|excluding\s+deposit|in\s+addition\s+to\s+(?:the\s+)?deposit)/iu;
+  const PREHANDOVER_LINE_RE =
+    /(?:trước\s+khi\s+bàn\s+giao|prior\s+to\s+handover|before\s+handover)[^.\n]{0,60}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.\n]{0,60}?(?:trước\s+khi\s+bàn\s+giao|prior\s+to\s+handover|before\s+handover)/iu;
+  const PRE_LURC_LINE_RE =
+    /(?:trước\s+khi\s+(?:cấp|nhận)\s+(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|prior\s+to\s+(?:lurc|pink\s+book|certificate\s+issuance)|before\s+(?:lurc|pink\s+book|certificate\s+issuance))[^.\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.\n]{0,70}?(?:trước\s+khi\s+(?:cấp|nhận)\s+(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|prior\s+to\s+(?:lurc|pink\s+book|certificate\s+issuance)|before\s+(?:lurc|pink\s+book|certificate\s+issuance))/iu;
+
+  const PRE_ELIGIBILITY_DEPOSIT_RE =
+    /(?:đặt\s+cọc[^.\n]{0,80}?trước\s+khi[^.\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)|giữ\s+chỗ\s+không\s+hoàn\s+lại\s+trước\s+khi\s+đủ\s+điều\s+kiện|deposit\s+(?:collected\s+)?(?:prior\s+to|before)\s+(?:sales\s+)?eligibility)/iu;
+
+  const CASH_PAYMENT_RE =
+    /(?:thanh\s+toán\s+bằng\s+tiền\s+mặt|nộp\s+tiền\s+mặt|thu\s+tiền\s+mặt|trả\s+tiền\s+mặt|pay(?:ment)?\s+in\s+cash|cash\s+payment)/iu;
+  const CASH_NEGATION_RE =
+    /(?:không\s+(?:được\s+)?(?:thanh\s+toán|nộp|thu|trả|nhận|dùng|sử\s+dụng)\s*(?:bằng\s+)?tiền\s+mặt|nghiêm\s+cấm\s+[^.\n]{0,30}?tiền\s+mặt|cấm\s+[^.\n]{0,30}?tiền\s+mặt|non[\s-]?cash|cashless|no\s+cash\s+payment|must\s+not\s+pay\s+in\s+cash|shall\s+not\s+pay\s+in\s+cash)/iu;
+
+  const NO_BANK_GUARANTEE_RE =
+    /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|chủ\s+đầu\s+tư\s+không\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/iu;
+
+  const DUAL_PRICE_RE =
+    /(?:hợp\s+đồng\s+hai\s+giá|ghi\s+giá\s+thấp\s+hơn\s+(?:giá\s+)?(?:giao\s+dịch\s+)?thực\s+tế|kê\s+khai\s+giá\s+thấp\s+hơn\s+thực\s+tế|dual[\s-]?price\s+contract|under[\s-]?declare\s+(?:the\s+)?contract\s+price)/iu;
+
+  const PROHIBITION_PREFIX_RE =
+    /(?:nghiêm\s+cấm|cấm\s+hành\s+vi|không\s+được\s+phép|prohibited\s+from|strictly\s+prohibited)/iu;
+
+  // Pre-scan deposit percentage so out-of-order clauses (initial payment before deposit) still sum accurately
+  let detectedDepositPct = 0;
+  if (isOffPlanContext) {
+    for (const rawLine of lines) {
+      const norm = normalizeForMatch(rawLine);
+      if (!norm || PROHIBITION_PREFIX_RE.test(norm)) continue;
+      const depMatch = DEPOSIT_LINE_RE.exec(norm);
+      if (depMatch) {
+        const pct = Number(depMatch[1].replace(",", "."));
+        if (Number.isFinite(pct) && pct <= 100) {
+          detectedDepositPct = Math.max(detectedDepositPct, pct);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i] ?? "";
+    const lineNum = i + 1;
+    const excerpt = rawLine.trim().slice(0, 320);
+    const norm = normalizeForMatch(rawLine);
+    if (!norm) continue;
+
+    // 1. Pre-eligibility deposit collection (Art. 23(5) Law 29/2023/QH15)
+    if (PRE_ELIGIBILITY_DEPOSIT_RE.test(norm) && !PROHIBITION_PREFIX_RE.test(norm)) {
+      findings.push({
+        source: "clause",
+        ruleId: "re-offplan-deposit-before-eligibility",
+        category: "offplan_payment_caps",
+        severity: postTripleLaw ? "critical" : "medium",
+        line: lineNum,
+        excerpt,
+        statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5, Điều 24)"],
+        title: {
+          en: "Off-plan deposit collected prior to meeting statutory sales eligibility conditions",
+          vi: "Thu tiền đặt cọc nhà ở hình thành trong tương lai trước khi dự án đủ điều kiện đưa vào kinh doanh",
+        },
+        riskSummary: {
+          en: postTripleLaw
+            ? "Under Art. 23(5) Law 29/2023/QH15 (effective 2024-08-01), project developers may only collect a deposit after housing/construction works satisfy all Art. 24 conditions for putting into business."
+            : "Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 prohibits collecting off-plan deposits before the project meets Art. 24 eligibility conditions.",
+          vi: postTripleLaw
+            ? "Theo Khoản 5 Điều 23 Luật 29/2023/QH15 (hiệu lực từ 01/08/2024), chủ đầu tư dự án bất động sản chỉ được thu tiền đặt cọc khi nhà ở, công trình xây dựng đã có đủ các điều kiện đưa vào kinh doanh theo Điều 24."
+            : "Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 cấm thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh.",
+        },
+        remediation: {
+          en: "Remove pre-eligibility deposit collection and obtain written provincial housing authority eligibility notice under Art. 24(4) before collecting any deposit.",
+          vi: "Loại bỏ điều khoản thu cọc trước khi đủ điều kiện; chỉ thu cọc sau khi dự án có văn bản thông báo đủ điều kiện bán nhà ở hình thành trong tương lai của Sở Xây dựng.",
+        },
+      });
+    }
+
+    // 2. Off-plan deposit cap <= 5% (Art. 23(5) Law 29/2023/QH15)
+    if (isOffPlanContext && !PROHIBITION_PREFIX_RE.test(norm)) {
+      const depMatch = DEPOSIT_LINE_RE.exec(norm);
+      if (depMatch) {
+        const pct = Number(depMatch[1].replace(",", "."));
+        if (Number.isFinite(pct) && pct <= 100) {
+          if (pct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+            findings.push({
+              source: "clause",
+              ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
+              category: "offplan_payment_caps",
+              severity: postTripleLaw ? "critical" : "medium",
+              line: lineNum,
+              excerpt,
+              statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
+              title: {
+                en: `Off-plan housing deposit (${pct}%) exceeds statutory 5% ceiling`,
+                vi: `Tiền đặt cọc nhà ở hình thành trong tương lai (${pct}%) vượt trần luật định 5%`,
+              },
+              riskSummary: {
+                en: postTripleLaw
+                  ? `Art. 23(5) Law 29/2023/QH15 (effective 2024-08-01) caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`
+                  : `Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 caps off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
+                vi: postTripleLaw
+                  ? `Khoản 5 Điều 23 Luật Kinh doanh bất động sản 29/2023/QH15 (hiệu lực từ 01/08/2024) giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`
+                  : `Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc tối đa ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
+              },
+              remediation: {
+                en: `Reduce contract deposit percentage to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale price.`,
+                vi: `Điều chỉnh mức đặt cọc xuống không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán căn hộ/nhà ở.`,
+              },
+            });
+          }
+        }
+      }
+
+      // 3. Initial installment <= 30% including deposit (Art. 25(1) Law 29/2023/QH15)
+      const initMatch = INITIAL_PAYMENT_LINE_RE.exec(norm);
+      if (initMatch) {
+        const rawInitPct = Number(initMatch[1].replace(",", "."));
+        if (Number.isFinite(rawInitPct) && rawInitPct <= 100) {
+          const excludesDeposit = EXCLUDING_DEPOSIT_RE.test(norm);
+          const effectiveInitPct = excludesDeposit ? rawInitPct + detectedDepositPct : rawInitPct;
+          if (effectiveInitPct > OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT) {
+            findings.push({
+              source: "clause",
+              ruleId: "re-offplan-initial-payment-cap",
+              category: "offplan_payment_caps",
+              severity: postTripleLaw || rawInitPct > OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT ? "critical" : "medium",
+              line: lineNum,
+              excerpt,
+              statutoryRefs: postTripleLaw
+                ? ["29/2023/QH15 (Điều 25 Khoản 1)"]
+                : ["66/2014/QH13 (Điều 57)", "29/2023/QH15 (Điều 25 Khoản 1)"],
+              title: {
+                en: `Off-plan initial installment (${effectiveInitPct}%${excludesDeposit ? ` = ${rawInitPct}% + ${detectedDepositPct}% deposit` : ""}) exceeds 30% statutory cap`,
+                vi: `Thanh toán lần đầu (${effectiveInitPct}%${excludesDeposit ? ` = ${rawInitPct}% + ${detectedDepositPct}% đặt cọc` : ""}) vượt trần 30% giá trị hợp đồng`,
+              },
+              riskSummary: {
+                en: "Art. 25(1) Law 29/2023/QH15 strictly caps the first payment at <= 30% of contract value, explicitly including the deposit.",
+                vi: "Khoản 1 Điều 25 Luật 29/2023/QH15 giới hạn thanh toán lần đầu không quá 30% giá trị hợp đồng, đã bao gồm cả tiền đặt cọc.",
+              },
+              remediation: {
+                en: "Cap initial installment (inclusive of deposit) at <= 30% of total contract value.",
+                vi: "Điều chỉnh tỷ lệ thanh toán đợt 1 (bao gồm cả tiền đặt cọc) xuống không quá 30% giá trị hợp đồng.",
+              },
+            });
+          }
+        }
+      }
+
+      // 4. Pre-handover cumulative cap (<= 70% domestic / <= 50% FDI or lease-purchase)
+      const preHandoverMatch = PREHANDOVER_LINE_RE.exec(norm);
+      if (preHandoverMatch) {
+        const pctStr = preHandoverMatch[1] || preHandoverMatch[2];
+        const pct = Number(pctStr.replace(",", "."));
+        const cap =
+          isFdiDeveloper || isLeasePurchase
+            ? OFFPLAN_PREHANDOVER_CAP_FDI_PERCENT
+            : OFFPLAN_PREHANDOVER_CAP_DOMESTIC_PERCENT;
+        if (Number.isFinite(pct) && pct <= 100 && pct > cap) {
+          const basisLabel = isFdiDeveloper
+            ? "FDI developer (<= 50%)"
+            : isLeasePurchase
+              ? "off-plan lease-purchase (<= 50%)"
+              : "domestic developer (<= 70%)";
+          findings.push({
+            source: "clause",
+            ruleId: "re-offplan-prehandover-cap",
+            category: "offplan_payment_caps",
+            severity: "critical",
+            line: lineNum,
+            excerpt,
+            statutoryRefs: postTripleLaw
+              ? ["29/2023/QH15 (Điều 25 Khoản 1, Khoản 2)"]
+              : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+            title: {
+              en: `Pre-handover cumulative payment (${pct}%) exceeds ${cap}% cap for ${basisLabel}`,
+              vi: `Tổng thanh toán trước bàn giao (${pct}%) vượt trần ${cap}% (${isFdiDeveloper ? "chủ đầu tư FDI" : isLeasePurchase ? "thuê mua" : "chủ đầu tư trong nước"})`,
+            },
+            riskSummary: {
+              en: `Art. 25(1)-(2) Law 29/2023/QH15 caps cumulative pre-handover payments at <= 70% for domestic developers and <= 50% for foreign-invested (FDI) developers or off-plan lease-purchase contracts.`,
+              vi: `Khoản 1 & 2 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước bàn giao không quá 70% (chủ đầu tư trong nước) và không quá 50% (tổ chức kinh tế có vốn đầu tư nước ngoài hoặc hợp đồng thuê mua).`,
+            },
+            remediation: {
+              en: `Restructure pre-handover installment schedule so cumulative payments before handover do not exceed ${cap}%.`,
+              vi: `Cơ cấu lại tiến độ thanh toán trước bàn giao bảo đảm tổng tỷ lệ không vượt quá ${cap}%.`,
+            },
+          });
+        }
+      }
+
+      // 5. Pre-LURC / pink-book cap (<= 95%, Art. 25(3) Law 29/2023/QH15)
+      const preLurcMatch = PRE_LURC_LINE_RE.exec(norm);
+      if (preLurcMatch) {
+        const pctStr = preLurcMatch[1] || preLurcMatch[2];
+        const pct = Number(pctStr.replace(",", "."));
+        if (Number.isFinite(pct) && pct <= 100 && pct > OFFPLAN_PRE_LURC_CAP_PERCENT) {
+          findings.push({
+            source: "clause",
+            ruleId: "re-offplan-pre-lurc-cap",
+            category: "offplan_payment_caps",
+            severity: "critical",
+            line: lineNum,
+            excerpt,
+            statutoryRefs: postTripleLaw
+              ? ["29/2023/QH15 (Điều 25 Khoản 3)"]
+              : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+            title: {
+              en: `Pre-LURC/pink-book cumulative payment (${pct}%) exceeds 95% statutory cap`,
+              vi: `Tỷ lệ thanh toán trước khi cấp Giấy chứng nhận/sổ hồng (${pct}%) vượt trần luật định 95%`,
+            },
+            riskSummary: {
+              en: "Art. 25(3) Law 29/2023/QH15 prohibits collecting more than 95% of contract value before the buyer is issued the LURC/pink book; the remaining >= 5% is retained until issuance.",
+              vi: "Khoản 3 Điều 25 Luật 29/2023/QH15 quy định chưa được thu quá 95% giá trị hợp đồng khi bên mua chưa được cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (sổ hồng).",
+            },
+            remediation: {
+              en: "Retain at least 5% of contract value payable only upon issuance of the LURC / pink book.",
+              vi: "Điều chỉnh tiến độ thu tối đa 95% trước khi cấp sổ hồng và giữ lại ít nhất 5% thanh toán khi nhận Giấy chứng nhận.",
+            },
+          });
+        }
+      }
+
+      // 6. Bank guarantee exclusion (Art. 26 Law 29/2023/QH15)
+      if (NO_BANK_GUARANTEE_RE.test(norm) && !PROHIBITION_PREFIX_RE.test(norm)) {
+        findings.push({
+          source: "clause",
+          ruleId: "re-offplan-bank-guarantee",
+          category: "offplan_bank_guarantee",
+          severity: "high",
+          line: lineNum,
+          excerpt,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 26)"]
+            : ["66/2014/QH13 (Điều 56)"],
+          title: {
+            en: "Contract unlawfully eliminates developer's mandatory off-plan bank guarantee approval/offer",
+            vi: "Hợp đồng loại bỏ trái luật nghĩa vụ chấp thuận và cung cấp lựa chọn bảo lãnh ngân hàng của chủ đầu tư",
+          },
+          riskSummary: {
+            en: "Under Art. 26 Law 29/2023/QH15, off-plan housing developers must obtain bank guarantee approval from a domestic commercial bank and grant the buyer a written option to accept or decline the guarantee.",
+            vi: "Theo Điều 26 Luật 29/2023/QH15, chủ đầu tư nhà ở hình thành trong tương lai bắt buộc phải được ngân hàng thương mại chấp thuận cấp bảo lãnh và để bên mua lựa chọn bằng văn bản việc có hoặc không có bảo lãnh.",
+          },
+          remediation: {
+            en: "Attach the bank's guarantee approval letter and provide the buyer a documented written choice per Art. 26 Law 29/2023/QH15.",
+            vi: "Đính kèm văn bản chấp thuận cấp bảo lãnh của ngân hàng thương mại và điều khoản cho Bên Mua tự lựa chọn bằng văn bản theo Điều 26 Luật 29/2023/QH15.",
+          },
+        });
+      }
+    }
+
+    // 7. Cash payment clauses (Art. 48 Law 29/2023/QH15 & Law 48/2024/QH15 5M VND VAT cashless threshold)
+    if (CASH_PAYMENT_RE.test(norm) && !CASH_NEGATION_RE.test(norm)) {
+      if (!isIndividualOnly) {
+        findings.push({
+          source: "clause",
+          ruleId: "re-non-cash-bank-payment-required",
+          category: "non_cash_payment",
+          severity: postTripleLaw ? "critical" : "medium",
+          line: lineNum,
+          excerpt,
+          statutoryRefs: ["29/2023/QH15 (Điều 48)"],
+          title: {
+            en: "Cash payment clause violates mandatory bank-account payment rule for real estate enterprises (Art. 48 Law 29/2023/QH15)",
+            vi: "Điều khoản thanh toán tiền mặt vi phạm quy định bắt buộc chuyển khoản ngân hàng đối với doanh nghiệp kinh doanh BĐS (Điều 48 Luật 29/2023/QH15)",
+          },
+          riskSummary: {
+            en: postTripleLaw
+              ? "Art. 48(2) Law 29/2023/QH15 (effective 2024-08-01) mandates that real estate project investors, real estate business enterprises, and real estate service enterprises receive customer payments via accounts at lawful credit institutions or foreign bank branches in Vietnam."
+              : "Transition advisory: from 2024-08-01, Art. 48(2) Law 29/2023/QH15 requires non-cash bank-account payments for all real estate business enterprise receipts.",
+            vi: postTripleLaw
+              ? "Khoản 2 Điều 48 Luật 29/2023/QH15 (hiệu lực 01/08/2024) bắt buộc chủ đầu tư dự án, doanh nghiệp kinh doanh bất động sản, doanh nghiệp kinh doanh dịch vụ bất động sản nhận tiền thanh toán thông qua tài khoản mở tại tổ chức tín dụng trong nước hoặc chi nhánh ngân hàng nước ngoài hoạt động hợp pháp tại Việt Nam."
+              : "Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 2 Điều 48 Luật 29/2023/QH15 bắt buộc doanh nghiệp kinh doanh BĐS nhận thanh toán qua tài khoản ngân hàng.",
+          },
+          remediation: {
+            en: "Mandate bank transfer to the developer/enterprise's designated bank account in Vietnam and remove cash payment options.",
+            vi: "Bỏ phương thức thanh toán tiền mặt và quy định mọi khoản thanh toán thực hiện chuyển khoản qua tài khoản ngân hàng hợp pháp tại Việt Nam.",
+          },
+        });
+      }
+
+      const parsedVnd = parseVndAmountFromText(norm);
+      const activeVatThreshold = postVat2025
+        ? VAT_CASHLESS_THRESHOLD_2025_VND
+        : VAT_CASHLESS_THRESHOLD_LEGACY_VND;
+      if (parsedVnd === null || parsedVnd >= VAT_CASHLESS_THRESHOLD_2025_VND) {
+        const breachesActive = parsedVnd === null ? postVat2025 : parsedVnd >= activeVatThreshold;
+        const isPre2025Transition =
+          !postVat2025 && parsedVnd !== null && parsedVnd >= VAT_CASHLESS_THRESHOLD_2025_VND && parsedVnd < VAT_CASHLESS_THRESHOLD_LEGACY_VND;
+        if (breachesActive || isPre2025Transition) {
+          findings.push({
+            source: "clause",
+            ruleId: "vat-48-2024-cashless-threshold",
+            category: "tax_vat_cashless",
+            severity: breachesActive ? "high" : "medium",
+            line: lineNum,
+            excerpt,
+            statutoryRefs: postVat2025
+              ? ["48/2024/QH15 (Điều 14 Khoản 2 Điểm b)", "181/2025/NĐ-CP"]
+              : ["13/2008/QH12", "48/2024/QH15 (Điều 14 Khoản 2 Điểm b)"],
+            title: {
+              en: postVat2025
+                ? `Cash payment clause risks losing input VAT credit under Law 48/2024/QH15 (5,000,000 VND cashless threshold)`
+                : `Cash payment clause breaches or transitions into VAT cashless threshold (${activeVatThreshold.toLocaleString("en-US")} VND -> 5,000,000 VND from 2025-07-01)`,
+              vi: postVat2025
+                ? `Thanh toán tiền mặt có nguy cơ không được khấu trừ thuế GTGT đầu vào theo Luật 48/2024/QH15 (ngưỡng 5.000.000 đồng)`
+                : `Thanh toán tiền mặt chạm ngưỡng chứng từ không dùng tiền mặt thuế GTGT (${activeVatThreshold.toLocaleString("en-US")} đồng -> 5.000.000 đồng từ 01/07/2025)`,
+            },
+            riskSummary: {
+              en: postVat2025
+                ? "Effective 2025-07-01, Law 48/2024/QH15 Art. 14(2)(b) and Decree 181/2025/NĐ-CP require non-cash payment vouchers for input VAT deduction on purchases >= 5,000,000 VND (VAT-inclusive)."
+                : "Cash payments >= 20,000,000 VND fail VAT creditability under Law 13/2008/QH12, and from 2025-07-01 Law 48/2024/QH15 lowers the cashless threshold to 5,000,000 VND.",
+              vi: postVat2025
+                ? "Từ 01/07/2025, Điểm b Khoản 2 Điều 14 Luật Thuế GTGT 48/2024/QH15 và Nghị định 181/2025/NĐ-CP yêu cầu chứng từ thanh toán không dùng tiền mặt cho hàng hóa, dịch vụ mua vào có giá trị từ 5.000.000 đồng trở lên (đã gồm GTGT)."
+                : "Thanh toán tiền mặt từ 20.000.000 đồng không đủ điều kiện khấu trừ GTGT theo Luật 13/2008/QH12, và từ 01/07/2025 Luật 48/2024/QH15 hạ ngưỡng không dùng tiền mặt xuống 5.000.000 đồng.",
+            },
+            remediation: {
+              en: "Require non-cash bank payment vouchers for all contract installments, brokerage fees, and lease invoices >= 5,000,000 VND.",
+              vi: "Quy định bắt buộc chứng từ thanh toán không dùng tiền mặt qua ngân hàng cho mọi khoản thanh toán từ 5.000.000 đồng trở lên.",
+            },
+          });
+        }
+      }
+    }
+
+    // 8. Dual-price / under-declared contract price clause (Art. 47 Law 29/2023/QH15)
+    if (DUAL_PRICE_RE.test(norm) && !PROHIBITION_PREFIX_RE.test(norm)) {
+      findings.push({
+        source: "clause",
+        ruleId: "re-dual-price-tax-evasion",
+        category: "transaction_price_integrity",
+        severity: "critical",
+        line: lineNum,
+        excerpt,
+        statutoryRefs: ["29/2023/QH15 (Điều 47)"],
+        title: {
+          en: "Dual-price / under-declared contract price clause violates Art. 47 Law 29/2023/QH15",
+          vi: "Điều khoản hợp đồng hai giá / ghi giá thấp hơn thực tế vi phạm Điều 47 Luật 29/2023/QH15",
+        },
+        riskSummary: {
+          en: "Art. 47 Law 29/2023/QH15 requires parties to record the actual transaction price in real estate contracts; under-declaration exposes parties to contract invalidity and tax-evasion sanctions.",
+          vi: "Điều 47 Luật 29/2023/QH15 bắt buộc ghi đúng giá giao dịch thực tế trong hợp đồng kinh doanh bất động sản; hành vi hai giá đối mặt rủi ro vô hiệu và xử lý trốn thuế.",
+        },
+        remediation: {
+          en: "Remove any dual-price language and state the full actual transaction price truthfully in the notarized/executed contract.",
+          vi: "Loại bỏ hoàn toàn nội dung hai giá và ghi trung thực giá giao dịch thực tế trong hợp đồng.",
+        },
+      });
+    }
+  }
+
+  return findings;
+}
+
+function validatePercentField(value, fieldName, idx) {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw new Error(`transactions[${idx}].${fieldName} must be a finite number between 0 and 100`);
+  }
+  return value;
+}
+
+function validateTransactionRecord(raw, idx, batchAsOf, { overrideAsOfDate = null } = {}) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`transactions[${idx}] must be a JSON object`);
+  }
+  const transaction_id =
+    typeof raw.transaction_id === "string" && raw.transaction_id.trim()
+      ? raw.transaction_id.trim().slice(0, 128)
+      : null;
+  if (!transaction_id) {
+    throw new Error(`transactions[${idx}].transaction_id must be a non-empty string`);
+  }
+  const project_name =
+    typeof raw.project_name === "string" && raw.project_name.trim()
+      ? raw.project_name.trim().slice(0, 200)
+      : transaction_id;
+
+  const transaction_type =
+    typeof raw.transaction_type === "string" ? raw.transaction_type.trim() : "";
+  if (!TRANSACTION_TYPE_SET.has(transaction_type)) {
+    throw new Error(
+      `transactions[${idx}].transaction_type "${transaction_type}" is invalid (expected ${TRANSACTION_TYPES.join("|")})`
+    );
+  }
+
+  const developer_type =
+    raw.developer_type === undefined
+      ? "domestic"
+      : typeof raw.developer_type === "string"
+        ? raw.developer_type.trim()
+        : "";
+  if (!DEVELOPER_TYPE_SET.has(developer_type)) {
+    throw new Error(
+      `transactions[${idx}].developer_type "${developer_type}" is invalid (expected ${DEVELOPER_TYPES.join("|")})`
+    );
+  }
+
+  const is_real_estate_enterprise =
+    raw.is_real_estate_enterprise === undefined
+      ? developer_type !== "individual"
+      : typeof raw.is_real_estate_enterprise === "boolean"
+        ? raw.is_real_estate_enterprise
+        : (() => {
+            throw new Error(`transactions[${idx}].is_real_estate_enterprise must be a boolean`);
+          })();
+
+  if (
+    typeof raw.contract_value_vnd !== "number" ||
+    !Number.isFinite(raw.contract_value_vnd) ||
+    raw.contract_value_vnd < 0 ||
+    raw.contract_value_vnd > MAX_CONTRACT_VALUE_VND
+  ) {
+    throw new Error(
+      `transactions[${idx}].contract_value_vnd must be a finite number between 0 and ${MAX_CONTRACT_VALUE_VND}`
+    );
+  }
+
+  const deposit_percent = validatePercentField(raw.deposit_percent, "deposit_percent", idx);
+  const initial_payment_percent = validatePercentField(
+    raw.initial_payment_percent,
+    "initial_payment_percent",
+    idx
+  );
+  const initial_payment_includes_deposit =
+    raw.initial_payment_includes_deposit === undefined
+      ? true
+      : typeof raw.initial_payment_includes_deposit === "boolean"
+        ? raw.initial_payment_includes_deposit
+        : (() => {
+            throw new Error(
+              `transactions[${idx}].initial_payment_includes_deposit must be a boolean`
+            );
+          })();
+  const pre_handover_cumulative_percent = validatePercentField(
+    raw.pre_handover_cumulative_percent,
+    "pre_handover_cumulative_percent",
+    idx
+  );
+  const pre_lurc_cumulative_percent = validatePercentField(
+    raw.pre_lurc_cumulative_percent,
+    "pre_lurc_cumulative_percent",
+    idx
+  );
+
+  const payment_method =
+    raw.payment_method === undefined
+      ? "bank_transfer"
+      : typeof raw.payment_method === "string"
+        ? raw.payment_method.trim()
+        : "";
+  if (!PAYMENT_METHOD_SET.has(payment_method)) {
+    throw new Error(
+      `transactions[${idx}].payment_method "${payment_method}" is invalid (expected ${PAYMENT_METHODS.join("|")})`
+    );
+  }
+
+  let cash_amount_vnd = null;
+  if (raw.cash_amount_vnd !== undefined && raw.cash_amount_vnd !== null) {
+    if (
+      typeof raw.cash_amount_vnd !== "number" ||
+      !Number.isFinite(raw.cash_amount_vnd) ||
+      raw.cash_amount_vnd < 0 ||
+      raw.cash_amount_vnd > MAX_CONTRACT_VALUE_VND
+    ) {
+      throw new Error(
+        `transactions[${idx}].cash_amount_vnd must be a finite number between 0 and ${MAX_CONTRACT_VALUE_VND}`
+      );
+    }
+    cash_amount_vnd = raw.cash_amount_vnd;
+  }
+
+  const optionalNullableBool = (val, name) => {
+    if (val === undefined || val === null) return null;
+    if (typeof val !== "boolean") {
+      throw new Error(`transactions[${idx}].${name} must be a boolean or null`);
+    }
+    return val;
+  };
+  const has_sales_eligibility_notice = optionalNullableBool(
+    raw.has_sales_eligibility_notice,
+    "has_sales_eligibility_notice"
+  );
+  const bank_guarantee_offered = optionalNullableBool(
+    raw.bank_guarantee_offered,
+    "bank_guarantee_offered"
+  );
+  const deposit_before_eligibility =
+    raw.deposit_before_eligibility === undefined
+      ? false
+      : typeof raw.deposit_before_eligibility === "boolean"
+        ? raw.deposit_before_eligibility
+        : (() => {
+            throw new Error(`transactions[${idx}].deposit_before_eligibility must be a boolean`);
+          })();
+
+  const as_of_date = overrideAsOfDate
+    ? overrideAsOfDate
+    : raw.as_of_date
+      ? validateIsoDate(raw.as_of_date, `transactions[${idx}].as_of_date`)
+      : batchAsOf;
+
+  const cited_documents = [];
+  if (raw.cited_documents !== undefined) {
+    if (!Array.isArray(raw.cited_documents) || raw.cited_documents.length > 50) {
+      throw new Error(`transactions[${idx}].cited_documents must be an array of <= 50 strings`);
+    }
+    for (let j = 0; j < raw.cited_documents.length; j += 1) {
+      const entry = raw.cited_documents[j];
+      if (typeof entry !== "string" || !entry.trim() || entry.trim().length > 256) {
+        throw new Error(
+          `transactions[${idx}].cited_documents[${j}] must be a 1..256 character string`
+        );
+      }
+      cited_documents.push(entry.trim());
+    }
+  }
+
+  return {
+    transaction_id,
+    project_name,
+    transaction_type,
+    developer_type,
+    is_real_estate_enterprise,
+    contract_value_vnd: raw.contract_value_vnd,
+    deposit_percent,
+    initial_payment_percent,
+    initial_payment_includes_deposit,
+    pre_handover_cumulative_percent,
+    pre_lurc_cumulative_percent,
+    payment_method,
+    cash_amount_vnd,
+    has_sales_eligibility_notice,
+    deposit_before_eligibility,
+    bank_guarantee_offered,
+    as_of_date,
+    cited_documents,
+  };
+}
+
+/**
+ * Evaluates statutory Vietnam real estate & VAT cashless compliance rules for a single structured transaction.
+ */
+export function evaluateTransactionCompliance(tx) {
+  const findings = [];
+  const postTripleLaw = tx.as_of_date >= TRIPLE_LAW_EFFECTIVE_DATE;
+  const postVat2025 = tx.as_of_date >= VAT_48_2024_EFFECTIVE_DATE;
+  const isOffPlan =
+    tx.transaction_type === "off_plan_sale" ||
+    tx.transaction_type === "off_plan_lease_purchase" ||
+    tx.transaction_type === "deposit_off_plan";
+
+  if (isOffPlan) {
+    // 1. Pre-eligibility deposit or missing sales eligibility notice (Art. 23(5) & Art. 24 Law 29/2023/QH15)
+    if (tx.deposit_before_eligibility) {
+      findings.push({
+        source: "transaction",
+        ruleId: "re-offplan-deposit-before-eligibility",
+        category: "offplan_payment_caps",
+        severity: postTripleLaw ? "critical" : "medium",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: deposit_before_eligibility=true (as_of=${tx.as_of_date})`,
+        statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5, Điều 24)"],
+        title: {
+          en: `[${tx.transaction_id}] Deposit collected prior to off-plan sales eligibility`,
+          vi: `[${tx.transaction_id}] Thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh`,
+        },
+        riskSummary: {
+          en: postTripleLaw
+            ? "Art. 23(5) Law 29/2023/QH15 prohibits collecting off-plan deposits until housing satisfies all Art. 24 conditions."
+            : "Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 prohibits deposits prior to Art. 24 eligibility.",
+          vi: postTripleLaw
+            ? "Khoản 5 Điều 23 Luật 29/2023/QH15 chỉ cho phép thu tiền đặt cọc khi nhà ở, công trình đã đủ điều kiện đưa vào kinh doanh theo Điều 24."
+            : "Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 cấm thu cọc trước khi đủ điều kiện kinh doanh.",
+        },
+        remediation: {
+          en: "Suspend deposit collection until provincial housing authority confirms eligibility under Art. 24(4).",
+          vi: "Tạm dừng thu tiền đặt cọc cho đến khi có văn bản thông báo đủ điều kiện của Sở Xây dựng theo Khoản 4 Điều 24.",
+        },
+      });
+    }
+
+    if (tx.has_sales_eligibility_notice === false) {
+      findings.push({
+        source: "transaction",
+        ruleId: "re-offplan-eligibility-notice-missing",
+        category: "offplan_eligibility",
+        severity: "critical",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: has_sales_eligibility_notice=false`,
+        statutoryRefs: postTripleLaw
+          ? ["29/2023/QH15 (Điều 24 Khoản 4)"]
+          : ["66/2014/QH13 (Điều 55 Khoản 2)"],
+        title: {
+          en: `[${tx.transaction_id}] Missing provincial housing authority written notice of off-plan sales eligibility`,
+          vi: `[${tx.transaction_id}] Thiếu văn bản thông báo đủ điều kiện bán nhà ở hình thành trong tương lai của Sở Xây dựng`,
+        },
+        riskSummary: {
+          en: "Before selling or lease-purchasing off-plan housing, the developer must obtain a written notice of statutory eligibility from the provincial real estate business management authority.",
+          vi: "Trước khi bán, cho thuê mua nhà ở hình thành trong tương lai, chủ đầu tư phải có văn bản thông báo nhà ở đủ điều kiện được bán, cho thuê mua của cơ quan quản lý nhà nước về kinh doanh bất động sản cấp tỉnh.",
+        },
+        remediation: {
+          en: "Obtain and archive the provincial authority's written sales eligibility notice before executing the contract.",
+          vi: "Hoàn tất thủ tục xin văn bản thông báo đủ điều kiện của Sở Xây dựng trước khi ký hợp đồng.",
+        },
+      });
+    }
+
+    // 2. Deposit cap <= 5% (Art. 23(5) Law 29/2023/QH15)
+    if (tx.deposit_percent > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+      findings.push({
+        source: "transaction",
+        ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
+        category: "offplan_payment_caps",
+        severity: postTripleLaw ? "critical" : "medium",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: deposit_percent=${tx.deposit_percent}% > ${OFFPLAN_DEPOSIT_CAP_PERCENT}% (as_of=${tx.as_of_date})`,
+        statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
+        title: {
+          en: `[${tx.transaction_id}] Off-plan deposit (${tx.deposit_percent}%) exceeds 5% statutory ceiling`,
+          vi: `[${tx.transaction_id}] Tiền đặt cọc (${tx.deposit_percent}%) vượt trần luật định 5%`,
+        },
+        riskSummary: {
+          en: postTripleLaw
+            ? "Art. 23(5) Law 29/2023/QH15 caps developer off-plan deposits at <= 5% of sale/lease-purchase price from 2024-08-01."
+            : "Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 caps off-plan deposits at <= 5%.",
+          vi: postTripleLaw
+            ? "Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc không quá 5% giá bán, cho thuê mua từ ngày 01/08/2024."
+            : "Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc không quá 5%.",
+        },
+        remediation: {
+          en: "Reduce deposit_percent to <= 5%.",
+          vi: "Điều chỉnh tỷ lệ đặt cọc xuống <= 5%.",
+        },
+      });
+    }
+
+    // 3. Initial installment <= 30% including deposit (Art. 25(1) Law 29/2023/QH15)
+    if (tx.transaction_type !== "deposit_off_plan") {
+      const effectiveInitial = tx.initial_payment_includes_deposit
+        ? Math.max(tx.initial_payment_percent, tx.deposit_percent)
+        : tx.initial_payment_percent + tx.deposit_percent;
+      if (effectiveInitial > OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT) {
+        const isOnlyDepositAdditivePreCutover =
+          !postTripleLaw && tx.initial_payment_percent <= OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT;
+        findings.push({
+          source: "transaction",
+          ruleId: "re-offplan-initial-payment-cap",
+          category: "offplan_payment_caps",
+          severity: isOnlyDepositAdditivePreCutover ? "medium" : "critical",
+          line: 1,
+          transactionId: tx.transaction_id,
+          excerpt: `${tx.transaction_id}: initial_payment_percent=${tx.initial_payment_percent}%, deposit_percent=${tx.deposit_percent}%, includes_deposit=${tx.initial_payment_includes_deposit} => effective=${effectiveInitial}% > ${OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT}%`,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 25 Khoản 1)"]
+            : ["66/2014/QH13 (Điều 57)", "29/2023/QH15 (Điều 25 Khoản 1)"],
+          title: {
+            en: `[${tx.transaction_id}] Initial installment (${effectiveInitial}% incl. deposit) exceeds 30% statutory cap`,
+            vi: `[${tx.transaction_id}] Thanh toán lần đầu (${effectiveInitial}% bao gồm tiền đặt cọc) vượt trần 30%`,
+          },
+          riskSummary: {
+            en: "Art. 25(1) Law 29/2023/QH15 caps the first payment at <= 30% of contract value, explicitly including the deposit.",
+            vi: "Khoản 1 Điều 25 Luật 29/2023/QH15 quy định thanh toán lần đầu không quá 30% giá trị hợp đồng bao gồm cả tiền đặt cọc.",
+          },
+          remediation: {
+            en: "Ensure first payment (including deposit) stays <= 30% of contract value.",
+            vi: "Bảo đảm tổng thanh toán đợt 1 (đã gồm tiền đặt cọc) <= 30% giá trị hợp đồng.",
+          },
+        });
+      }
+
+      // 4. Pre-handover cumulative cap (<= 70% domestic / <= 50% FDI or lease-purchase)
+      const preHandoverCap =
+        tx.developer_type === "fdi" || tx.transaction_type === "off_plan_lease_purchase"
+          ? OFFPLAN_PREHANDOVER_CAP_FDI_PERCENT
+          : OFFPLAN_PREHANDOVER_CAP_DOMESTIC_PERCENT;
+      if (tx.pre_handover_cumulative_percent > preHandoverCap) {
+        findings.push({
+          source: "transaction",
+          ruleId: "re-offplan-prehandover-cap",
+          category: "offplan_payment_caps",
+          severity: "critical",
+          line: 1,
+          transactionId: tx.transaction_id,
+          excerpt: `${tx.transaction_id}: developer_type=${tx.developer_type}, transaction_type=${tx.transaction_type}, pre_handover_cumulative_percent=${tx.pre_handover_cumulative_percent}% > ${preHandoverCap}%`,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 25 Khoản 1, Khoản 2)"]
+            : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+          title: {
+            en: `[${tx.transaction_id}] Pre-handover cumulative payment (${tx.pre_handover_cumulative_percent}%) exceeds ${preHandoverCap}% statutory cap`,
+            vi: `[${tx.transaction_id}] Tổng thanh toán trước bàn giao (${tx.pre_handover_cumulative_percent}%) vượt trần luật định ${preHandoverCap}%`,
+          },
+          riskSummary: {
+            en: `Art. 25(1)-(2) Law 29/2023/QH15 caps pre-handover payments at <= 70% (domestic off-plan sale) and <= 50% (FDI developer or off-plan lease-purchase).`,
+            vi: `Khoản 1 & 2 Điều 25 Luật 29/2023/QH15 giới hạn tổng thanh toán trước bàn giao <= 70% (chủ đầu tư trong nước) và <= 50% (chủ đầu tư FDI hoặc hợp đồng thuê mua).`,
+          },
+          remediation: {
+            en: `Reduce pre_handover_cumulative_percent to <= ${preHandoverCap}%.`,
+            vi: `Điều chỉnh tỷ lệ thanh toán lũy kế trước bàn giao xuống <= ${preHandoverCap}%.`,
+          },
+        });
+      }
+
+      // 5. Pre-LURC / pink-book cap (<= 95%, Art. 25(3))
+      if (tx.pre_lurc_cumulative_percent > OFFPLAN_PRE_LURC_CAP_PERCENT) {
+        findings.push({
+          source: "transaction",
+          ruleId: "re-offplan-pre-lurc-cap",
+          category: "offplan_payment_caps",
+          severity: "critical",
+          line: 1,
+          transactionId: tx.transaction_id,
+          excerpt: `${tx.transaction_id}: pre_lurc_cumulative_percent=${tx.pre_lurc_cumulative_percent}% > ${OFFPLAN_PRE_LURC_CAP_PERCENT}%`,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 25 Khoản 3)"]
+            : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+          title: {
+            en: `[${tx.transaction_id}] Pre-LURC/pink-book cumulative payment (${tx.pre_lurc_cumulative_percent}%) exceeds 95% statutory cap`,
+            vi: `[${tx.transaction_id}] Tổng thanh toán trước khi cấp sổ hồng (${tx.pre_lurc_cumulative_percent}%) vượt trần 95%`,
+          },
+          riskSummary: {
+            en: "Art. 25(3) Law 29/2023/QH15 limits total collections prior to LURC/pink-book issuance to <= 95% of contract value.",
+            vi: "Khoản 3 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước khi cấp Giấy chứng nhận (sổ hồng) không quá 95% giá trị hợp đồng.",
+          },
+          remediation: {
+            en: "Cap pre_lurc_cumulative_percent at <= 95% and collect the final >= 5% upon LURC issuance.",
+            vi: "Giữ tỷ lệ thu trước khi cấp Giấy chứng nhận <= 95% và chỉ thu >= 5% còn lại khi bàn giao sổ hồng.",
+          },
+        });
+      }
+
+      // 6. Bank guarantee offer check (Art. 26 Law 29/2023/QH15)
+      if (tx.bank_guarantee_offered === false) {
+        findings.push({
+          source: "transaction",
+          ruleId: "re-offplan-bank-guarantee",
+          category: "offplan_bank_guarantee",
+          severity: "high",
+          line: 1,
+          transactionId: tx.transaction_id,
+          excerpt: `${tx.transaction_id}: bank_guarantee_offered=false`,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 26)"]
+            : ["66/2014/QH13 (Điều 56)"],
+          title: {
+            en: `[${tx.transaction_id}] Developer did not obtain/offer off-plan housing bank guarantee`,
+            vi: `[${tx.transaction_id}] Chủ đầu tư chưa có chấp thuận/cung cấp lựa chọn bảo lãnh ngân hàng`,
+          },
+          riskSummary: {
+            en: "Art. 26 Law 29/2023/QH15 requires developers of off-plan housing to secure commercial bank guarantee approval and provide buyers a written option to accept or waive the guarantee.",
+            vi: "Điều 26 Luật 29/2023/QH15 yêu cầu chủ đầu tư nhà ở hình thành trong tương lai có văn bản chấp thuận cấp bảo lãnh của ngân hàng và cung cấp quyền lựa chọn bằng văn bản cho bên mua.",
+          },
+          remediation: {
+            en: "Secure bank guarantee approval from an eligible commercial bank in Vietnam and record the buyer's written choice.",
+            vi: "Xin chấp thuận cấp bảo lãnh tại ngân hàng thương mại đủ điều kiện và lưu văn bản lựa chọn của bên mua.",
+          },
+        });
+      }
+    }
+  }
+
+  // 7. Non-cash bank payment checks (Art. 48 Law 29/2023/QH15 & Law 48/2024/QH15 5M VND VAT threshold)
+  const usesCash = tx.payment_method === "cash" || tx.payment_method === "mixed_cash_bank";
+  if (usesCash) {
+    if (tx.is_real_estate_enterprise) {
+      findings.push({
+        source: "transaction",
+        ruleId: "re-non-cash-bank-payment-required",
+        category: "non_cash_payment",
+        severity: postTripleLaw ? "critical" : "medium",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: is_real_estate_enterprise=true, payment_method=${tx.payment_method} (as_of=${tx.as_of_date})`,
+        statutoryRefs: ["29/2023/QH15 (Điều 48 Khoản 2)"],
+        title: {
+          en: `[${tx.transaction_id}] Real estate business enterprise transaction uses "${tx.payment_method}" instead of mandatory bank transfer`,
+          vi: `[${tx.transaction_id}] Giao dịch của doanh nghiệp kinh doanh BĐS dùng phương thức "${tx.payment_method}" trái quy định chuyển khoản bắt buộc`,
+        },
+        riskSummary: {
+          en: postTripleLaw
+            ? "Art. 48(2) Law 29/2023/QH15 (effective 2024-08-01) mandates that real estate project investors and real estate business/service enterprises receive all contract payments via lawful bank accounts in Vietnam."
+            : "Transition advisory: from 2024-08-01, Art. 48(2) Law 29/2023/QH15 mandates bank-account payment for real estate enterprise receipts.",
+          vi: postTripleLaw
+            ? "Khoản 2 Điều 48 Luật 29/2023/QH15 (hiệu lực 01/08/2024) bắt buộc chủ đầu tư dự án và doanh nghiệp kinh doanh BĐS nhận tiền thanh toán qua tài khoản ngân hàng hoạt động hợp pháp tại Việt Nam."
+            : "Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 2 Điều 48 Luật 29/2023/QH15 bắt buộc thanh toán qua tài khoản ngân hàng.",
+        },
+        remediation: {
+          en: "Switch payment_method to bank_transfer via a licensed credit institution or foreign bank branch in Vietnam.",
+          vi: "Chuyển phương thức thanh toán sang chuyển khoản ngân hàng (bank_transfer) qua tổ chức tín dụng hợp pháp tại Việt Nam.",
+        },
+      });
+    }
+
+    const cashAmount =
+      tx.cash_amount_vnd !== null ? tx.cash_amount_vnd : tx.contract_value_vnd;
+    const activeThreshold = postVat2025
+      ? VAT_CASHLESS_THRESHOLD_2025_VND
+      : VAT_CASHLESS_THRESHOLD_LEGACY_VND;
+    if (cashAmount >= activeThreshold) {
+      findings.push({
+        source: "transaction",
+        ruleId: "vat-48-2024-cashless-threshold",
+        category: "tax_vat_cashless",
+        severity: "high",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: payment_method=${tx.payment_method}, cash_amount_vnd=${cashAmount} >= ${activeThreshold} (as_of=${tx.as_of_date})`,
+        statutoryRefs: postVat2025
+          ? ["48/2024/QH15 (Điều 14 Khoản 2 Điểm b)", "181/2025/NĐ-CP"]
+          : ["13/2008/QH12", "48/2024/QH15 (Điều 14 Khoản 2 Điểm b)"],
+        title: {
+          en: `[${tx.transaction_id}] Cash payment (${cashAmount.toLocaleString("en-US")} VND) breaches ${activeThreshold.toLocaleString("en-US")} VND VAT cashless threshold`,
+          vi: `[${tx.transaction_id}] Thanh toán tiền mặt (${cashAmount.toLocaleString("en-US")} đồng) vi phạm ngưỡng ${activeThreshold.toLocaleString("en-US")} đồng để khấu trừ thuế GTGT`,
+        },
+        riskSummary: {
+          en: postVat2025
+            ? "Effective 2025-07-01, Law 48/2024/QH15 Art. 14(2)(b) and Decree 181/2025/NĐ-CP require non-cash payment vouchers for input VAT deduction on transactions >= 5,000,000 VND."
+            : "Under Law 13/2008/QH12, cash payments >= 20,000,000 VND disqualify input VAT deduction (lowered to 5,000,000 VND from 2025-07-01 under Law 48/2024/QH15).",
+          vi: postVat2025
+            ? "Từ 01/07/2025, Luật Thuế GTGT 48/2024/QH15 và Nghị định 181/2025/NĐ-CP yêu cầu chứng từ không dùng tiền mặt cho giao dịch từ 5.000.000 đồng trở lên để được khấu trừ thuế GTGT đầu vào."
+            : "Theo Luật 13/2008/QH12, thanh toán tiền mặt từ 20.000.000 đồng không được khấu trừ thuế GTGT (và từ 01/07/2025 Luật 48/2024/QH15 hạ ngưỡng xuống 5.000.000 đồng).",
+        },
+        remediation: {
+          en: "Settle via non-cash bank transfer and retain bank payment vouchers for VAT compliance.",
+          vi: "Thanh toán không dùng tiền mặt qua ngân hàng và lưu trữ chứng từ chuyển khoản để bảo toàn quyền khấu trừ thuế GTGT.",
+        },
+      });
+    } else if (!postVat2025 && cashAmount >= VAT_CASHLESS_THRESHOLD_2025_VND) {
+      findings.push({
+        source: "transaction",
+        ruleId: "vat-48-2024-cashless-threshold-transition",
+        category: "tax_vat_cashless",
+        severity: "medium",
+        line: 1,
+        transactionId: tx.transaction_id,
+        excerpt: `${tx.transaction_id}: payment_method=${tx.payment_method}, cash_amount_vnd=${cashAmount} (5M..20M pre-2025-07-01)`,
+        statutoryRefs: ["48/2024/QH15 (Điều 14 Khoản 2 Điểm b)", "181/2025/NĐ-CP"],
+        title: {
+          en: `[${tx.transaction_id}] Cash payment (${cashAmount.toLocaleString("en-US")} VND) will require non-cash vouchers from 2025-07-01 under Law 48/2024/QH15`,
+          vi: `[${tx.transaction_id}] Khoản tiền mặt (${cashAmount.toLocaleString("en-US")} đồng) sẽ thuộc diện bắt buộc không dùng tiền mặt từ 01/07/2025 theo Luật 48/2024/QH15`,
+        },
+        riskSummary: {
+          en: "Law 48/2024/QH15 lowers the VAT cashless threshold from 20,000,000 VND to 5,000,000 VND starting 2025-07-01.",
+          vi: "Luật Thuế GTGT 48/2024/QH15 hạ ngưỡng chứng từ không dùng tiền mặt từ 20.000.000 đồng xuống 5.000.000 đồng từ ngày 01/07/2025.",
+        },
+        remediation: {
+          en: "Transition contract payment terms to bank_transfer ahead of the 2025-07-01 effective date.",
+          vi: "Chuyển đổi điều khoản thanh toán sang chuyển khoản ngân hàng trước mốc hiệu lực 01/07/2025.",
+        },
+      });
+    }
+  }
+
+  return findings;
+}
+
+async function verifyCitationList(citations, { asOfDate, offline, client }) {
+  if (!offline) {
+    const uniqueRequestKeys = new Set(
+      citations.map((item) => {
+        const key = item.canonicalUri || item.citedDocNumber || item.raw;
+        const claimPart =
+          item.kind === "canonical_uri" || item.batchDedupe
+            ? "dedupe"
+            : createHash("sha256")
+                .update(String(item.claimText || "").slice(0, 1000))
+                .digest("hex")
+                .slice(0, 12);
+        return `${item.kind}:${String(key).toLowerCase()}:${item.citedArticle || ""}:${item.asOfDate || asOfDate}:${claimPart}`;
+      })
+    );
+    if (uniqueRequestKeys.size > MAX_LIVE_CITATIONS_PER_AUDIT) {
+      throw new Error(
+        `Too many unique live citation checks (${uniqueRequestKeys.size}) for a single audit (maximum ${MAX_LIVE_CITATIONS_PER_AUDIT})`
+      );
+    }
+  }
+  const results = [];
+  const upstreamErrors = [];
+
+  for (const item of citations) {
+    const itemDate = item.asOfDate || asOfDate;
+    if (offline) {
+      results.push(verifyCitationOffline(item, itemDate));
+      continue;
+    }
+    try {
+      if (item.kind === "canonical_uri") {
+        results.push(await client.checkEffectiveness(item, itemDate));
+      } else {
+        results.push(await client.verifyCitation(item, itemDate));
+      }
+    } catch (err) {
+      const msg = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+      upstreamErrors.push({
+        target: item.citedDocNumber || item.canonicalUri || item.raw,
+        message: msg,
+      });
+      results.push({
+        ...item,
+        mode: "live",
+        asOfDate: itemDate,
+        docNumber: item.citedDocNumber || null,
+        canonicalUri: item.canonicalUri || null,
+        verdict: "upstream_error",
+        status: "UPSTREAM_ERROR",
+        severity: "critical",
+        verified: false,
+        superseded: false,
+        isVbhn: Boolean(item.isVbhn),
+        operativeEvidence: [],
+        vbhnEvidence: [],
+        resolvedUrl: null,
+        warnings: [msg],
+        finding: makeUpstreamFailureFinding(item.citedDocNumber || item.canonicalUri || item.raw, msg, {
+          line: item.line || 1,
+          transactionId: item.transactionId || null,
+          transactionIndex: item.transactionIndex ?? null,
+        }),
+      });
+    }
+  }
+
+  const operative = [];
+  const consolidatedVbhn = [];
+  const findings = [];
+  for (const r of results) {
+    if (r.isVbhn) consolidatedVbhn.push(r);
+    else operative.push(r);
+    if (r.finding) findings.push(r.finding);
+  }
+
+  return {
+    mode: offline ? "offline_dry_run" : "live",
+    asOfDate,
+    totalCitations: results.length,
+    operativeCount: operative.length,
+    vbhnCount: consolidatedVbhn.length,
+    expiredOrSupersededCount: results.filter((r) => r.superseded || r.verdict === "expired").length,
+    operative,
+    consolidatedVbhn,
+    results,
+    findings,
+    upstreamErrors,
+  };
+}
+
+/**
+ * Audits a Vietnam real estate sale, deposit, lease, or land transfer contract (`.md` or `.txt`).
+ */
+export async function auditRealEstateDocument({
+  filePath = null,
+  content = null,
+  filename = "inline-real-estate-contract.md",
+  workspaceRoot = process.cwd(),
+  asOfDate = null,
+  offline = false,
+  includeImpact = false,
+  includeTemplates = false,
+  entityProfile = { entity_type: "jsc" },
+  apiKey = "",
+  baseUrl = DEFAULT_DOS_LAW_BASE_URL,
+  allowLoopback = false,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  nowImpl = () => new Date(),
+} = {}) {
+  const effectiveAsOf = asOfDate
+    ? validateIsoDate(asOfDate, "as_of_date")
+    : formatVietnamIsoDate(nowImpl());
+
+  let text;
+  let relPath = filename;
+  let format = extname(filename).replace(/^\./, "").toLowerCase() || "md";
+  let byteSize;
+
+  if (filePath !== null && filePath !== undefined) {
+    assertSafeWorkspaceRoot(workspaceRoot);
+    const resolved = resolveSafeWorkspacePath(workspaceRoot, filePath, { mustExist: true });
+    const ext = extname(resolved.absPath).toLowerCase();
+    if (ext !== ".md" && ext !== ".txt") {
+      throw new Error(`Unsupported real estate document format "${ext}" (expected .md or .txt)`);
+    }
+    const st = statSync(resolved.absPath);
+    if (!st.isFile()) {
+      throw new Error(`Document path is not a regular file: "${filePath}"`);
+    }
+    if (st.size > MAX_DOCUMENT_BYTES) {
+      throw new Error(
+        `Document size (${st.size} bytes) exceeds maximum allowed (${MAX_DOCUMENT_BYTES} bytes)`
+      );
+    }
+    text = readFileSync(resolved.absPath, "utf8");
+    relPath = resolved.relPath;
+    format = ext.slice(1);
+    byteSize = st.size;
+  } else if (typeof content === "string") {
+    byteSize = Buffer.byteLength(content, "utf8");
+    if (byteSize === 0) {
+      throw new Error("Document content must be a non-empty string");
+    }
+    if (byteSize > MAX_DOCUMENT_BYTES) {
+      throw new Error(
+        `Document content (${byteSize} bytes) exceeds maximum allowed (${MAX_DOCUMENT_BYTES} bytes)`
+      );
+    }
+    text = content;
+  } else {
+    throw new Error("Either filePath or content is required to audit a real estate document");
+  }
+
+  const lines = text.split(/\r?\n/);
+  const clauseFindings = evaluateRealEstateContractClauses(lines, effectiveAsOf);
+  const extracted = extractLegalCitations(lines);
+
+  const client = offline
+    ? null
+    : new DosLawRealEstateClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        timeoutMs,
+        fetchImpl,
+      });
+
+  const citationResult = await verifyCitationList(extracted.all, {
+    asOfDate: effectiveAsOf,
+    offline,
+    client,
+  });
+
+  const upstreamErrors = [...citationResult.upstreamErrors];
+  const extraFindings = [];
+
+  let complianceImpact = null;
+  if (includeImpact) {
+    const impactDateA = effectiveAsOf >= TRIPLE_LAW_EFFECTIVE_DATE ? "2024-07-31" : effectiveAsOf;
+    if (offline) {
+      complianceImpact = buildOfflineRealEstateImpact({
+        docUri: "vn/luat/2023/29-2023-qh15",
+        dateA: impactDateA,
+        dateB: effectiveAsOf,
+        entityProfile,
+      });
+    } else {
+      try {
+        complianceImpact = await client.assessComplianceImpact({
+          docUri: "vn/luat/2023/29-2023-qh15",
+          dateA: impactDateA,
+          dateB: effectiveAsOf,
+          entityProfile,
+          domains: ["land", "real_estate", "housing"],
+        });
+      } catch (err) {
+        const msg = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+        upstreamErrors.push({ target: "/compliance/impact", message: msg });
+        extraFindings.push(makeUpstreamFailureFinding("/compliance/impact", msg));
+      }
+    }
+  }
+
+  let templates = null;
+  if (includeTemplates) {
+    if (offline) {
+      templates = {
+        mode: "offline_dry_run",
+        as_of_date: effectiveAsOf,
+        items: OFFLINE_REAL_ESTATE_TEMPLATES,
+      };
+    } else {
+      try {
+        templates = await client.listTemplates({
+          q: "hợp đồng mua bán nhà ở",
+          domain: "real_estate",
+          asOfDate: effectiveAsOf,
+        });
+      } catch (err) {
+        const msg = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+        upstreamErrors.push({ target: "/templates", message: msg });
+        extraFindings.push(makeUpstreamFailureFinding("/templates", msg));
+      }
+    }
+  }
+
+  const allFindings = sortFindings([
+    ...clauseFindings,
+    ...citationResult.findings,
+    ...extraFindings,
+  ]);
+  const decision = computeDecision(allFindings, {
+    hasUpstreamFailure: upstreamErrors.length > 0,
+  });
+
+  const secretsToRedact = apiKey ? [apiKey] : [];
+  return redactObjectDeep(
+    {
+      tool: { name: TOOL_NAME, version: PACKAGE_VERSION },
+      kind: "real_estate_document",
+      mode: offline ? "offline_dry_run" : "live",
+      asOfDate: effectiveAsOf,
+      decision,
+      document: {
+        relPath,
+        format,
+        byteSize,
+        lineCount: lines.length,
+      },
+      clauseFindings,
+      citations: citationResult,
+      complianceImpact,
+      templates,
+      upstreamErrors,
+      allFindings,
+      summary: summarizeFindings(allFindings),
+      disclaimer: BILINGUAL_DISCLAIMER,
+    },
+    secretsToRedact
+  );
+}
+
+/**
+ * Audits a JSON real estate project / transaction batch against Vietnam Land Law 31/2024/QH15,
+ * Housing Law 27/2023/QH15, Real Estate Business Law 29/2023/QH15, and VAT Law 48/2024/QH15.
+ */
+export async function auditProjectBatch({
+  filePath = null,
+  batch = null,
+  workspaceRoot = process.cwd(),
+  asOfDate = null,
+  offline = false,
+  includeImpact = false,
+  includeTemplates = false,
+  apiKey = "",
+  baseUrl = DEFAULT_DOS_LAW_BASE_URL,
+  allowLoopback = false,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  nowImpl = () => new Date(),
+} = {}) {
+  let rawBatch;
+  let relPath = "inline-project-batch.json";
+
+  if (filePath !== null && filePath !== undefined) {
+    assertSafeWorkspaceRoot(workspaceRoot);
+    const resolved = resolveSafeWorkspacePath(workspaceRoot, filePath, { mustExist: true });
+    const ext = extname(resolved.absPath).toLowerCase();
+    if (ext !== ".json") {
+      throw new Error(`Unsupported project batch format "${ext}" (expected .json)`);
+    }
+    const st = statSync(resolved.absPath);
+    if (!st.isFile()) {
+      throw new Error(`Project batch path is not a regular file: "${filePath}"`);
+    }
+    if (st.size > MAX_DOCUMENT_BYTES) {
+      throw new Error(
+        `Batch file size (${st.size} bytes) exceeds maximum allowed (${MAX_DOCUMENT_BYTES} bytes)`
+      );
+    }
+    try {
+      rawBatch = JSON.parse(readFileSync(resolved.absPath, "utf8"));
+    } catch {
+      throw new Error(`Invalid JSON in project batch file "${filePath}"`);
+    }
+    relPath = resolved.relPath;
+  } else if (batch !== null && batch !== undefined) {
+    rawBatch = batch;
+  } else {
+    throw new Error("Either filePath or batch is required to audit a project batch");
+  }
+
+  const rawTransactions = Array.isArray(rawBatch)
+    ? rawBatch
+    : rawBatch && typeof rawBatch === "object" && Array.isArray(rawBatch.transactions)
+      ? rawBatch.transactions
+      : rawBatch && typeof rawBatch === "object" && Array.isArray(rawBatch.projects)
+        ? rawBatch.projects
+        : null;
+
+  if (!rawTransactions || rawTransactions.length === 0) {
+    throw new Error("Project batch must provide a non-empty transactions array");
+  }
+  if (rawTransactions.length > MAX_BATCH_TRANSACTIONS) {
+    throw new Error(
+      `Project batch size (${rawTransactions.length}) exceeds maximum allowed (${MAX_BATCH_TRANSACTIONS})`
+    );
+  }
+
+  const explicitOverrideAsOf = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : null;
+  const batchAsOf = explicitOverrideAsOf
+    ? explicitOverrideAsOf
+    : rawBatch && typeof rawBatch === "object" && rawBatch.as_of_date
+      ? validateIsoDate(rawBatch.as_of_date, "batch.as_of_date")
+      : formatVietnamIsoDate(nowImpl());
+
+  const batchId =
+    rawBatch && typeof rawBatch === "object" && typeof rawBatch.batch_id === "string" && rawBatch.batch_id.trim()
+      ? rawBatch.batch_id.trim().slice(0, 128)
+      : "real-estate-batch";
+  const entityProfile = sanitizeEntityProfile(
+    rawBatch && typeof rawBatch === "object" ? rawBatch.entity_profile : null
+  );
+
+  const normalizedTransactions = rawTransactions.map((tx, idx) =>
+    validateTransactionRecord(tx, idx, batchAsOf, {
+      overrideAsOfDate: explicitOverrideAsOf,
+    })
+  );
+
+  const seenIds = new Set();
+  for (let idx = 0; idx < normalizedTransactions.length; idx += 1) {
+    const id = normalizedTransactions[idx].transaction_id;
+    if (seenIds.has(id)) {
+      throw new Error(
+        `Duplicate transaction_id "${id}" at transactions[${idx}]; transaction_id values must be unique`
+      );
+    }
+    seenIds.add(id);
+  }
+
+  const client = offline
+    ? null
+    : new DosLawRealEstateClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        timeoutMs,
+        fetchImpl,
+      });
+
+  const transactionReports = [];
+  const allCitationInputs = [];
+  const ruleFindingsByIndex = new Map();
+
+  for (let idx = 0; idx < normalizedTransactions.length; idx += 1) {
+    const tx = normalizedTransactions[idx];
+    const txFindings = evaluateTransactionCompliance(tx);
+    ruleFindingsByIndex.set(idx, txFindings);
+
+    for (const rawDoc of tx.cited_documents) {
+      const normalizedEntry = normalizeCitationText(rawDoc).trim();
+      const extractedEntry = extractLegalCitations([normalizedEntry]);
+      if (extractedEntry.all.length > 0) {
+        for (const item of extractedEntry.all) {
+          allCitationInputs.push({
+            ...item,
+            line: 1,
+            transactionId: tx.transaction_id,
+            transactionIndex: idx,
+            batchDedupe: true,
+            asOfDate: tx.as_of_date,
+            claimText: `Transaction ${tx.transaction_id} (${tx.transaction_type}) cites ${item.citedDocNumber || item.canonicalUri || rawDoc}`,
+          });
+        }
+      } else {
+        const lower = normalizedEntry.toLowerCase();
+        if (lower.startsWith("vn/")) {
+          const syntaxError = validateCanonicalUriSyntax(lower);
+          allCitationInputs.push({
+            kind: "canonical_uri",
+            raw: normalizedEntry,
+            canonicalUri: lower,
+            citedDocNumber: null,
+            citedArticle: null,
+            line: 1,
+            transactionId: tx.transaction_id,
+            transactionIndex: idx,
+            batchDedupe: true,
+            asOfDate: tx.as_of_date,
+            claimText: `Transaction ${tx.transaction_id} (${tx.transaction_type}) cites ${normalizedEntry}`,
+            invalidSyntax: Boolean(syntaxError),
+            syntaxError,
+            isVbhn: isConsolidatedVbhn(lower),
+          });
+        } else {
+          const normalizedNum = normalizeDocNumber(normalizedEntry);
+          allCitationInputs.push({
+            kind: "doc_number",
+            raw: normalizedEntry,
+            citedDocNumber: normalizedNum,
+            citedArticle: null,
+            canonicalUri: null,
+            line: 1,
+            transactionId: tx.transaction_id,
+            transactionIndex: idx,
+            batchDedupe: true,
+            asOfDate: tx.as_of_date,
+            claimText: `Transaction ${tx.transaction_id} (${tx.transaction_type}) cites ${normalizedNum}`,
+            invalidSyntax: false,
+            syntaxError: null,
+            isVbhn: isConsolidatedVbhn(normalizedNum),
+          });
+        }
+      }
+    }
+  }
+
+  const citationResult = await verifyCitationList(allCitationInputs, {
+    asOfDate: batchAsOf,
+    offline,
+    client,
+  });
+
+  const upstreamErrors = [...citationResult.upstreamErrors];
+  const extraFindings = [];
+
+  for (let idx = 0; idx < normalizedTransactions.length; idx += 1) {
+    const tx = normalizedTransactions[idx];
+    const ruleFindings = ruleFindingsByIndex.get(idx) || [];
+    const txCitationFindings = citationResult.findings.filter(
+      (f) => f.transactionIndex === idx || (f.transactionIndex === undefined && f.transactionId === tx.transaction_id)
+    );
+    const txAllFindings = sortFindings([...ruleFindings, ...txCitationFindings]);
+    const txHasUpstreamErr = txCitationFindings.some(
+      (f) => f.ruleId === "upstream-verification-failed"
+    );
+    transactionReports.push({
+      transaction_id: tx.transaction_id,
+      project_name: tx.project_name,
+      transaction_type: tx.transaction_type,
+      developer_type: tx.developer_type,
+      is_real_estate_enterprise: tx.is_real_estate_enterprise,
+      contract_value_vnd: tx.contract_value_vnd,
+      deposit_percent: tx.deposit_percent,
+      initial_payment_percent: tx.initial_payment_percent,
+      pre_handover_cumulative_percent: tx.pre_handover_cumulative_percent,
+      pre_lurc_cumulative_percent: tx.pre_lurc_cumulative_percent,
+      payment_method: tx.payment_method,
+      as_of_date: tx.as_of_date,
+      decision: computeDecision(txAllFindings, { hasUpstreamFailure: txHasUpstreamErr }),
+      findings: txAllFindings,
+      summary: summarizeFindings(txAllFindings),
+    });
+  }
+
+  let complianceImpact = null;
+  if (includeImpact) {
+    const impactDateA = batchAsOf >= TRIPLE_LAW_EFFECTIVE_DATE ? "2024-07-31" : batchAsOf;
+    if (offline) {
+      complianceImpact = buildOfflineRealEstateImpact({
+        docUri: "vn/luat/2023/29-2023-qh15",
+        dateA: impactDateA,
+        dateB: batchAsOf,
+        entityProfile,
+      });
+    } else {
+      try {
+        complianceImpact = await client.assessComplianceImpact({
+          docUri: "vn/luat/2023/29-2023-qh15",
+          dateA: impactDateA,
+          dateB: batchAsOf,
+          entityProfile,
+          domains: ["land", "real_estate", "housing"],
+        });
+      } catch (err) {
+        const msg = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+        upstreamErrors.push({ target: "/compliance/impact", message: msg });
+        extraFindings.push(makeUpstreamFailureFinding("/compliance/impact", msg));
+      }
+    }
+  }
+
+  let templates = null;
+  if (includeTemplates) {
+    if (offline) {
+      templates = {
+        mode: "offline_dry_run",
+        as_of_date: batchAsOf,
+        items: OFFLINE_REAL_ESTATE_TEMPLATES,
+      };
+    } else {
+      try {
+        templates = await client.listTemplates({
+          q: "hợp đồng mua bán nhà ở",
+          domain: "real_estate",
+          asOfDate: batchAsOf,
+        });
+      } catch (err) {
+        const msg = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+        upstreamErrors.push({ target: "/templates", message: msg });
+        extraFindings.push(makeUpstreamFailureFinding("/templates", msg));
+      }
+    }
+  }
+
+  const allFindings = sortFindings([
+    ...transactionReports.flatMap((t) => t.findings),
+    ...extraFindings,
+  ]);
+  const decision = computeDecision(allFindings, {
+    hasUpstreamFailure: upstreamErrors.length > 0,
+  });
+
+  const decisionCounts = {
+    allow: transactionReports.filter((t) => t.decision === "ALLOW").length,
+    warn: transactionReports.filter((t) => t.decision === "WARN").length,
+    hold: transactionReports.filter((t) => t.decision === "HOLD").length,
+  };
+
+  const secretsToRedact = apiKey ? [apiKey] : [];
+  return redactObjectDeep(
+    {
+      tool: { name: TOOL_NAME, version: PACKAGE_VERSION },
+      kind: "project_batch",
+      mode: offline ? "offline_dry_run" : "live",
+      asOfDate: batchAsOf,
+      decision,
+      batch: {
+        batchId,
+        relPath,
+        entityProfile,
+        transactionCount: transactionReports.length,
+        decisionCounts,
+      },
+      transactions: transactionReports,
+      citations: citationResult,
+      complianceImpact,
+      templates,
+      upstreamErrors,
+      allFindings,
+      summary: summarizeFindings(allFindings),
+      disclaimer: BILINGUAL_DISCLAIMER,
+    },
+    secretsToRedact
+  );
+}
+
+/**
+ * Unified auto-detecting target auditor (`.json` -> project batch, `.md`/`.txt` -> real estate document).
+ */
+export async function auditRealEstateTarget(options) {
+  const ext = extname(String(options?.filePath || "")).toLowerCase();
+  if (ext === ".json") {
+    return auditProjectBatch(options);
+  }
+  return auditRealEstateDocument(options);
+}

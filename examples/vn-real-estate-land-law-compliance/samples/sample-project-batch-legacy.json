@@ -1,0 +1,80 @@
+{
+  "batch_id": "re-batch-2026-07-hcm-legacy",
+  "as_of_date": "2026-07-01",
+  "entity_profile": {
+    "entity_type": "jsc",
+    "region_code": "ho-chi-minh"
+  },
+  "transactions": [
+    {
+      "transaction_id": "RE-001",
+      "project_name": "Saigon Riverside Residences",
+      "transaction_type": "off_plan_sale",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 4200000000,
+      "deposit_percent": 10,
+      "initial_payment_percent": 35,
+      "initial_payment_includes_deposit": true,
+      "pre_handover_cumulative_percent": 75,
+      "pre_lurc_cumulative_percent": 98,
+      "payment_method": "bank_transfer",
+      "has_sales_eligibility_notice": true,
+      "bank_guarantee_offered": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["66/2014/QH13", "65/2014/QH13", "45/2013/QH13"]
+    },
+    {
+      "transaction_id": "RE-002",
+      "project_name": "Thu Thiem Grand Tower (FDI)",
+      "transaction_type": "off_plan_sale",
+      "developer_type": "fdi",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 8500000000,
+      "deposit_percent": 5,
+      "initial_payment_percent": 30,
+      "initial_payment_includes_deposit": true,
+      "pre_handover_cumulative_percent": 60,
+      "pre_lurc_cumulative_percent": 95,
+      "payment_method": "bank_transfer",
+      "has_sales_eligibility_notice": true,
+      "bank_guarantee_offered": false,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["29/2023/QH15", "27/2023/QH15", "31/2024/QH15"]
+    },
+    {
+      "transaction_id": "RE-003",
+      "project_name": "Hanoi Commercial Shophouse",
+      "transaction_type": "existing_property_sale",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 6500000000,
+      "deposit_percent": 0,
+      "initial_payment_percent": 0,
+      "pre_handover_cumulative_percent": 0,
+      "pre_lurc_cumulative_percent": 0,
+      "payment_method": "cash",
+      "cash_amount_vnd": 15000000,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["01/2021/NĐ-CP", "29/2023/QH15", "48/2024/QH15"]
+    },
+    {
+      "transaction_id": "RE-004",
+      "project_name": "Da Nang Coastal Villas",
+      "transaction_type": "off_plan_lease_purchase",
+      "developer_type": "domestic",
+      "is_real_estate_enterprise": true,
+      "contract_value_vnd": 5000000000,
+      "deposit_percent": 5,
+      "initial_payment_percent": 30,
+      "initial_payment_includes_deposit": true,
+      "pre_handover_cumulative_percent": 50,
+      "pre_lurc_cumulative_percent": 95,
+      "payment_method": "bank_transfer",
+      "has_sales_eligibility_notice": true,
+      "bank_guarantee_offered": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["31/2024/QH15", "29/2023/QH15", "04/VBHN-VPQH"]
+    }
+  ]
+}
