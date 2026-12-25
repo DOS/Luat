@@ -32,7 +32,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { extname } from "node:path";
-import { parsePaymentBatch } from "./parser.mjs";
+import {
+  normalizePaymentChannel,
+  parsePaymentBatch,
+} from "./parser.mjs";
 import {
   assertSafeWorkspaceRoot,
   BILINGUAL_DISCLAIMER,
@@ -65,6 +68,9 @@ export const AML_LAW_14_2022_EFFECTIVE_DATE = "2023-03-01";
 export const DECISION_11_2023_EFFECTIVE_DATE = "2023-12-01";
 export const DECREE_52_2024_EFFECTIVE_DATE = "2024-07-01";
 export const SBV_BIOMETRIC_EFFECTIVE_DATE = "2024-07-01";
+// Circular 17/2024/TT-NHNN Art. 23: general effective date 2024-07-01; eKYC/account-opening (Art. 12-16, 19) 2024-10-01;
+// personal biometric matching 2025-01-01; corporate representative biometric matching 2025-07-01.
+export const CIRCULAR_17_2024_EFFECTIVE_DATE = "2024-07-01";
 export const VAT_LAW_48_2024_EFFECTIVE_DATE = "2025-07-01";
 export const PDPL_91_2025_EFFECTIVE_DATE = "2026-01-01";
 
@@ -86,17 +92,13 @@ export const SEVERITY_RANK = Object.freeze({
   none: 0,
 });
 
-const BIOMETRIC_AUTH_METHODS = new Set([
-  "biometric",
-  "biometric_chip_cccd",
-  "biometric_vneid",
-  "biometric_face",
-  "biometric_fido",
-  "chip_cccd",
-  "vneid_l2",
+const VERIFIED_EKYC_STATUSES = new Set([
+  "verified",
+  "chip_cccd_verified",
+  "vneid_l2_verified",
+  "da_xac_thuc",
+  "passed",
 ]);
-
-const NON_ELECTRONIC_CHANNELS = new Set(["cash", "tien_mat", "counter_cash"]);
 
 const VALID_VERIFY_VERDICTS = new Set([
   "supported",
@@ -187,8 +189,8 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "17/2024/TT-NHNN": Object.freeze({
     doc_number: "17/2024/TT-NHNN",
     canonical_uri: "vn/tt/2024/17-2024-tt-nhnn",
-    title: "Thông tư quy định việc mở và sử dụng tài khoản thanh toán tại tổ chức cung ứng dịch vụ thanh toán (hiệu lực từ 01/07/2024)",
-    valid_from: SBV_BIOMETRIC_EFFECTIVE_DATE,
+    title: "Thông tư quy định việc mở và sử dụng tài khoản thanh toán tại tổ chức cung ứng dịch vụ thanh toán (hiệu lực chung 01/07/2024; lộ trình Điều 23: 01/10/2024, 01/01/2025, 01/07/2025)",
+    valid_from: CIRCULAR_17_2024_EFFECTIVE_DATE,
     expired_on: null,
     is_vbhn: false,
   }),
@@ -826,6 +828,7 @@ export class DosLawFintechClient {
     allowLoopback = false,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    maxRequests = MAX_LIVE_REQUESTS_PER_AUDIT,
     fetchImpl = globalThis.fetch,
   } = {}) {
     this.apiKey = typeof apiKey === "string" ? apiKey.trim() : "";
@@ -836,7 +839,9 @@ export class DosLawFintechClient {
     this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = fetchImpl;
     this.cache = new Map();
-    this.maxRequests = MAX_LIVE_REQUESTS_PER_AUDIT;
+    this.maxRequests = Number.isInteger(maxRequests) && maxRequests > 0
+      ? maxRequests
+      : MAX_LIVE_REQUESTS_PER_AUDIT;
     this.requestCount = 0;
   }
 
@@ -1433,13 +1438,16 @@ function formatVnd(amount) {
   return `${Math.round(amount).toLocaleString("en-US")} VND`;
 }
 
+export function isCashChannel(channel) {
+  return normalizePaymentChannel(channel) === "cash";
+}
+
 function isElectronicChannel(channel) {
-  const norm = String(channel || "bank_transfer").trim().toLowerCase();
-  return !NON_ELECTRONIC_CHANNELS.has(norm);
+  return !isCashChannel(channel);
 }
 
 function hasBiometricAuthentication(tx) {
-  return Boolean(tx.biometric_verified) || BIOMETRIC_AUTH_METHODS.has(String(tx.auth_method || "").toLowerCase());
+  return tx.biometric_verified === true;
 }
 
 function getAmlLargeValueThreshold(isoDate) {
@@ -1454,35 +1462,54 @@ function getVatCashlessThreshold(isoDate) {
     : VAT_CASHLESS_THRESHOLD_PRE_2025_VND;
 }
 
+const MAX_HEURISTIC_LINE_CHARS = 2000;
+
 /**
  * Policy document heuristic checks for FinTech, AML, cashless payment, and privacy SOPs.
+ * Linear-time per line (no backtracking `A.*B` patterns).
  */
 function runPolicyClauseHeuristics(lines, asOfDate) {
   const findings = [];
-  const fullText = lines.join("\n");
 
-  const findMatchingLine = (re) => {
-    for (let i = 0; i < lines.length; i += 1) {
-      if (re.test(lines[i])) return i + 1;
-    }
-    return 1;
-  };
+  const aml300Re = /(?:300[\s.,]?000[\s.,]?000|300\s*(?:triệu|trieu|million))/i;
+  const amlContextRe = /(?:báo cáo|giao dịch(?:\s+có)?\s+giá trị lớn|giao dịch lớn|rửa tiền|\bAML\b|large[- ]value|reporting)/i;
+  const amlHistoricalRe = /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
 
-  // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01 (Decision 11/2023/QĐ-TTg -> 400M VND)
-  if (asOfDate >= DECISION_11_2023_EFFECTIVE_DATE) {
-    const staleAmlRe =
-      /(?:300[\s.,]?000[\s.,]?000|300\s*(?:triệu|trieu|million|M\b)).*(?:báo cáo|giao dịch lớn|rửa tiền|AML|large[- ]value|reporting)/i;
-    const staleAmlReAlt =
-      /(?:báo cáo|giao dịch.*giá trị lớn|rửa tiền|AML|large[- ]value|reporting).*(?:300[\s.,]?000[\s.,]?000|300\s*(?:triệu|trieu|million|M\b))/i;
-    if (staleAmlRe.test(fullText) || staleAmlReAlt.test(fullText)) {
-      const line = findMatchingLine(new RegExp(`${staleAmlRe.source}|${staleAmlReAlt.source}`, "i"));
+  const waivedBioRe =
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|không\s*(?:yêu cầu|bắt buộc)\s*(?:xác thực\s*)?sinh trắc học|biometric\s*(?:is\s*)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
+  const bioProhibitionRe =
+    /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|cấm|không được phép|không chấp nhận)/i;
+
+  const vat20mRe = /(?:20[\s.,]?000[\s.,]?000|20\s*(?:triệu|trieu|million))/i;
+  const vatContextRe = /(?:GTGT|\bVAT\b|khấu trừ|input\s*tax|hóa đơn|invoice|deductible)/i;
+  const vatHistoricalRe =
+    /(?:previously|trước đây|trước\s*01\/07\/2025|giảm từ|lowered from|sinh trắc học|biometric|2345\/QĐ-NHNN)/i;
+
+  let flaggedStaleAml = false;
+  let flaggedWaivedBio = false;
+  let flaggedStaleVat = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = String(lines[i] ?? "");
+    const lineNum = i + 1;
+    const sample = rawLine.slice(0, MAX_HEURISTIC_LINE_CHARS);
+
+    // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01
+    if (
+      !flaggedStaleAml &&
+      asOfDate >= DECISION_11_2023_EFFECTIVE_DATE &&
+      aml300Re.test(sample) &&
+      amlContextRe.test(sample) &&
+      !amlHistoricalRe.test(sample)
+    ) {
+      flaggedStaleAml = true;
       findings.push({
         source: "policy_clause",
         ruleId: "policy-stale-aml-threshold",
         category: "aml_reporting",
         severity: "high",
-        line,
-        excerpt: (lines[line - 1] || "").trim().slice(0, 280),
+        line: lineNum,
+        excerpt: rawLine.trim().slice(0, 280),
         title: {
           en: "Stale 300,000,000 VND AML large-value threshold referenced (current threshold is 400,000,000 VND)",
           vi: "Chính sách nêu ngưỡng báo cáo giao dịch lớn cũ 300.000.000 VND (ngưỡng hiện hành là 400.000.000 VND)",
@@ -1498,21 +1525,22 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
       });
     }
-  }
 
-  // 2. Missing / waived SBV biometric authentication gate for >10M/tx or >20M/day after 2024-07-01
-  if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
-    const waivedBioRe =
-      /(?:sms\s*otp|otp[- ]?only|chỉ\s*cần\s*otp|không\s*(?:yêu cầu|bắt buộc)\s*(?:xác thực\s*)?sinh trắc học|biometric\s*(?:optional|not\s*required|waived))/i;
-    if (waivedBioRe.test(fullText)) {
-      const line = findMatchingLine(waivedBioRe);
+    // 2. Missing / waived SBV biometric authentication gate after 2024-07-01
+    if (
+      !flaggedWaivedBio &&
+      asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE &&
+      waivedBioRe.test(sample) &&
+      !bioProhibitionRe.test(sample)
+    ) {
+      flaggedWaivedBio = true;
       findings.push({
         source: "policy_clause",
         ruleId: "policy-missing-sbv-biometric-gate",
         category: "sbv_biometric_auth",
         severity: "high",
-        line,
-        excerpt: (lines[line - 1] || "").trim().slice(0, 280),
+        line: lineNum,
+        excerpt: rawLine.trim().slice(0, 280),
         title: {
           en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
           vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
@@ -1528,23 +1556,23 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
       });
     }
-  }
 
-  // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
-  if (asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE) {
-    const staleVatRe =
-      /(?:20[\s.,]?000[\s.,]?000|20\s*(?:triệu|trieu|million)).*(?:GTGT|VAT|khấu trừ|không dùng tiền mặt|cashless)/i;
-    const staleVatReAlt =
-      /(?:GTGT|VAT|khấu trừ|chứng từ thanh toán không dùng tiền mặt|cashless).*(?:20[\s.,]?000[\s.,]?000|20\s*(?:triệu|trieu|million))/i;
-    if (staleVatRe.test(fullText) || staleVatReAlt.test(fullText)) {
-      const line = findMatchingLine(new RegExp(`${staleVatRe.source}|${staleVatReAlt.source}`, "i"));
+    // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
+    if (
+      !flaggedStaleVat &&
+      asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE &&
+      vat20mRe.test(sample) &&
+      vatContextRe.test(sample) &&
+      !vatHistoricalRe.test(sample)
+    ) {
+      flaggedStaleVat = true;
       findings.push({
         source: "policy_clause",
         ruleId: "policy-stale-vat-cashless-threshold",
         category: "vat_cashless_proof",
         severity: "high",
-        line,
-        excerpt: (lines[line - 1] || "").trim().slice(0, 280),
+        line: lineNum,
+        excerpt: rawLine.trim().slice(0, 280),
         title: {
           en: "Stale 20,000,000 VND VAT cashless payment threshold cited (lowered to 5,000,000 VND from 2025-07-01)",
           vi: "Chính sách nêu ngưỡng thanh toán không dùng tiền mặt để khấu trừ GTGT cũ 20.000.000 VND (đã giảm xuống 5.000.000 VND từ 01/07/2025)",
@@ -1777,7 +1805,7 @@ export async function auditPaymentBatch({
 
   const parsedBatch = parsePaymentBatch(rawPayload, {
     format: resolvedFormat,
-    defaultTxDate: explicitAsOfOverride ?? null,
+    defaultTxDate: null,
     maxRows: MAX_BATCH_TRANSACTIONS,
   });
 
@@ -1787,20 +1815,32 @@ export async function auditPaymentBatch({
       ? validateIsoDate(parsedBatch.as_of_date, "as_of_date")
       : fallbackToday;
 
+  const liveRequestCap = Math.max(
+    MAX_LIVE_REQUESTS_PER_AUDIT,
+    parsedBatch.transactions.length * 2 + 20
+  );
   const client = offline
     ? null
-    : new DosLawFintechClient({ apiKey, baseUrl, allowLoopback, fetchImpl });
+    : new DosLawFintechClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        maxRequests: liveRequestCap,
+        fetchImpl,
+      });
 
   const allFindings = [];
   const transactionResults = [];
   const riskLookups = new Map();
   const extractedCitations = [];
+  const seenTxIds = new Set();
 
   // Normalize per-transaction dates & basic field integrity
   const normalizedTxs = parsedBatch.transactions.map((tx) => {
     const txFindings = [];
+    const findingLine = tx.source_line;
     let effectiveDate = batchAsOfDate;
-    if (tx.tx_date && !explicitAsOfOverride) {
+    if (tx.tx_date) {
       try {
         effectiveDate = validateIsoDate(tx.tx_date, "tx_date");
       } catch (err) {
@@ -1809,7 +1849,7 @@ export async function auditPaymentBatch({
           ruleId: "tx-invalid-date",
           category: "data_integrity",
           severity: "high",
-          line: tx.row_index,
+          line: findingLine,
           txId: tx.tx_id,
           customerId: tx.customer_id || null,
           excerpt: `tx_date="${tx.tx_date}"`,
@@ -1829,6 +1869,60 @@ export async function auditPaymentBatch({
       }
     }
 
+    if (seenTxIds.has(tx.tx_id)) {
+      txFindings.push({
+        source: "payment_rule",
+        ruleId: "tx-duplicate-id",
+        category: "data_integrity",
+        severity: "medium",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `duplicate tx_id="${tx.tx_id}" (row ${tx.row_index})`,
+        title: {
+          en: `Duplicate transaction ID "${tx.tx_id}" detected on row ${tx.row_index}`,
+          vi: `Phát hiện mã giao dịch trùng lặp "${tx.tx_id}" tại dòng ${tx.row_index}`,
+        },
+        riskSummary: {
+          en: "Duplicate tx_id values risk double-disbursement and ambiguous audit trails.",
+          vi: "Mã giao dịch trùng lặp có nguy cơ giải ngân hai lần và làm sai lệch dấu vết kiểm toán.",
+        },
+        remediation: {
+          en: "Assign a unique idempotency transaction ID to every payment row.",
+          vi: "Cấp mã giao dịch duy nhất cho từng dòng thanh toán trước khi giải ngân.",
+        },
+      });
+    } else {
+      seenTxIds.add(tx.tx_id);
+    }
+
+    if (Array.isArray(tx.invalid_boolean_fields) && tx.invalid_boolean_fields.length > 0) {
+      for (const bad of tx.invalid_boolean_fields) {
+        txFindings.push({
+          source: "payment_rule",
+          ruleId: "tx-invalid-boolean",
+          category: "data_integrity",
+          severity: "high",
+          line: findingLine,
+          txId: tx.tx_id,
+          customerId: tx.customer_id || null,
+          excerpt: `${bad.field}="${bad.raw}"`,
+          title: {
+            en: `Transaction ${tx.tx_id} has unrecognized boolean value for "${bad.field}": "${bad.raw}"`,
+            vi: `Giao dịch ${tx.tx_id} có giá trị boolean không hợp lệ cho "${bad.field}": "${bad.raw}"`,
+          },
+          riskSummary: {
+            en: `Boolean field "${bad.field}" only accepts true/false, 1/0, yes/no, or có/không.`,
+            vi: `Trường "${bad.field}" chỉ chấp nhận true/false, 1/0, yes/no hoặc có/không.`,
+          },
+          remediation: {
+            en: `Normalize "${bad.field}" to explicit boolean true or false.`,
+            vi: `Chuẩn hóa trường "${bad.field}" về true hoặc false.`,
+          },
+        });
+      }
+    }
+
     const validAmount =
       typeof tx.amount_vnd === "number" &&
       Number.isFinite(tx.amount_vnd) &&
@@ -1840,7 +1934,7 @@ export async function auditPaymentBatch({
         ruleId: "tx-invalid-amount",
         category: "data_integrity",
         severity: "high",
-        line: tx.row_index,
+        line: findingLine,
         txId: tx.tx_id,
         customerId: tx.customer_id || null,
         excerpt: `amount_vnd=${String(tx.amount_vnd)}`,
@@ -1865,7 +1959,7 @@ export async function auditPaymentBatch({
         ruleId: "tx-missing-customer-id",
         category: "aml_cdd",
         severity: "high",
-        line: tx.row_index,
+        line: findingLine,
         txId: tx.tx_id,
         customerId: null,
         excerpt: `tx_id=${tx.tx_id}`,
@@ -1909,7 +2003,7 @@ export async function auditPaymentBatch({
       }
       customerDayGroups.get(custKey).push(tx);
     }
-    if (tx.payment_channel === "cash" && tx.counterparty_tax_code) {
+    if (isCashChannel(tx.payment_channel) && tx.counterparty_tax_code) {
       const cashKey = `${tx.counterparty_tax_code}::${tx.effective_date}`;
       cashCounterpartyDayTotals.set(
         cashKey,
@@ -1931,20 +2025,18 @@ export async function auditPaymentBatch({
       tx.same_day_customer_total_vnd = groupTotal;
     }
 
-    // AML Split-Structuring: >= 2 transfers on same day summing >= 400M VND with at least one < 400M VND
-    if (
-      group.length >= 2 &&
-      groupTotal >= amlThreshold &&
-      group.some((t) => t.amount_vnd < amlThreshold)
-    ) {
-      const allReported = group.every((t) => t.str_filed === true);
-      const txIds = group.map((t) => t.tx_id);
+    // AML Split-Structuring: >= 2 sub-threshold (< 400M VND) transfers on same day whose own sum >= 400M VND
+    const subThresholdTxs = group.filter((t) => t.amount_vnd < amlThreshold);
+    const subThresholdTotal = subThresholdTxs.reduce((acc, t) => acc + t.amount_vnd, 0);
+    if (subThresholdTxs.length >= 2 && subThresholdTotal >= amlThreshold) {
+      const allReported = subThresholdTxs.every((t) => t.str_filed === true);
+      const txIds = subThresholdTxs.map((t) => t.tx_id);
       structuringClusters.push({
         customer_id: customerId,
         date: sampleDate,
-        transaction_count: group.length,
+        transaction_count: subThresholdTxs.length,
         tx_ids: txIds,
-        aggregate_amount_vnd: groupTotal,
+        aggregate_amount_vnd: subThresholdTotal,
         threshold_vnd: amlThreshold,
         all_reported: allReported,
       });
@@ -1955,21 +2047,21 @@ export async function auditPaymentBatch({
         ruleId: "aml-split-structuring-detected",
         category: "aml_reporting",
         severity,
-        line: group[0].row_index,
+        line: subThresholdTxs[0].source_line,
         txId: txIds.join(", "),
         customerId,
-        excerpt: `customer=${customerId}, date=${sampleDate}, txs=[${txIds.join(",")}], sum=${formatVnd(groupTotal)}`,
+        excerpt: `customer=${customerId}, date=${sampleDate}, txs=[${txIds.join(",")}], sum=${formatVnd(subThresholdTotal)}`,
         title: {
-          en: `Possible AML split-structuring detected for ${customerId} on ${sampleDate}: ${group.length} transfers summing ${formatVnd(groupTotal)} (>= ${formatVnd(amlThreshold)})`,
-          vi: `Phát hiện dấu hiệu chia nhỏ giao dịch (structuring) của ${customerId} ngày ${sampleDate}: ${group.length} giao dịch tổng ${formatVnd(groupTotal)} (>= ${formatVnd(amlThreshold)})`,
+          en: `Possible AML split-structuring detected for ${customerId} on ${sampleDate}: ${subThresholdTxs.length} transfers summing ${formatVnd(subThresholdTotal)} (>= ${formatVnd(amlThreshold)})`,
+          vi: `Phát hiện dấu hiệu chia nhỏ giao dịch (structuring) của ${customerId} ngày ${sampleDate}: ${subThresholdTxs.length} giao dịch tổng ${formatVnd(subThresholdTotal)} (>= ${formatVnd(amlThreshold)})`,
         },
         riskSummary: {
           en: allReported
-            ? `Multiple same-day transfers below ${formatVnd(amlThreshold)} sum to ${formatVnd(groupTotal)}. Although marked reported, structuring patterns require Suspicious Transaction Report (STR) review under AML Law 14/2022/QH15 Art. 26.`
-            : `Multiple same-day transfers below ${formatVnd(amlThreshold)} aggregate to ${formatVnd(groupTotal)} without large-value/STR reporting — classic structuring indicator under AML Law 14/2022/QH15 Art. 25–26 and Decision 11/2023/QĐ-TTg.`,
+            ? `Multiple same-day transfers below ${formatVnd(amlThreshold)} sum to ${formatVnd(subThresholdTotal)}. Although marked reported, structuring patterns require Suspicious Transaction Report (STR) review under AML Law 14/2022/QH15 Art. 26.`
+            : `Multiple same-day transfers below ${formatVnd(amlThreshold)} aggregate to ${formatVnd(subThresholdTotal)} without large-value/STR reporting — classic structuring indicator under AML Law 14/2022/QH15 Art. 25–26 and Decision 11/2023/QĐ-TTg.`,
           vi: allReported
-            ? `Nhiều giao dịch trong ngày dưới ${formatVnd(amlThreshold)} cộng dồn đạt ${formatVnd(groupTotal)}. Dù đã đánh dấu báo cáo, cần rà soát báo cáo giao dịch đáng ngờ (STR) theo Điều 26 Luật 14/2022/QH15.`
-            : `Nhiều giao dịch trong ngày của cùng khách hàng có tổng giá trị ${formatVnd(groupTotal)} (vượt ngưỡng ${formatVnd(amlThreshold)}) nhưng chưa báo cáo — dấu hiệu chia nhỏ né ngưỡng báo cáo theo Điều 25–26 Luật 14/2022/QH15 và QĐ 11/2023/QĐ-TTg.`,
+            ? `Nhiều giao dịch trong ngày dưới ${formatVnd(amlThreshold)} cộng dồn đạt ${formatVnd(subThresholdTotal)}. Dù đã đánh dấu báo cáo, cần rà soát báo cáo giao dịch đáng ngờ (STR) theo Điều 26 Luật 14/2022/QH15.`
+            : `Nhiều giao dịch trong ngày của cùng khách hàng có tổng giá trị ${formatVnd(subThresholdTotal)} (vượt ngưỡng ${formatVnd(amlThreshold)}) nhưng chưa báo cáo — dấu hiệu chia nhỏ né ngưỡng báo cáo theo Điều 25–26 Luật 14/2022/QH15 và QĐ 11/2023/QĐ-TTg.`,
         },
         remediation: {
           en: "Hold batch settlement, perform Enhanced Due Diligence (EDD), and file LVR/STR with the SBV Anti-Money Laundering Department under AML Law 14/2022/QH15 Art. 25–26.",
@@ -1978,7 +2070,7 @@ export async function auditPaymentBatch({
         statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
       };
       allFindings.push(clusterFinding);
-      for (const tx of group) {
+      for (const tx of subThresholdTxs) {
         tx.findings.push(clusterFinding);
       }
     }
@@ -2001,7 +2093,7 @@ export async function auditPaymentBatch({
           ruleId: "sbv-biometric-daily-cumulative-required",
           category: "sbv_biometric_auth",
           severity: postCutover ? "high" : "medium",
-          line: tx.row_index,
+          line: tx.source_line,
           txId: tx.tx_id,
           customerId: tx.customer_id,
           excerpt: `tx=${tx.tx_id}, amount=${formatVnd(tx.amount_vnd)}, daily_cumulative=${formatVnd(runningElectronicVnd)}, auth=${tx.auth_method}`,
@@ -2030,6 +2122,7 @@ export async function auditPaymentBatch({
 
   // Per-transaction checks (AML single large-value, SBV > 10M single biometric, eKYC, VAT cashless, counterparty risk, citations)
   for (const tx of normalizedTxs) {
+    const findingLine = tx.source_line;
     if (tx.valid_amount) {
       // 1. AML single large-value transaction >= 400,000,000 VND
       const amlThreshold = getAmlLargeValueThreshold(tx.effective_date);
@@ -2039,7 +2132,7 @@ export async function auditPaymentBatch({
           ruleId: "aml-large-value-reporting-required",
           category: "aml_reporting",
           severity: "critical",
-          line: tx.row_index,
+          line: findingLine,
           txId: tx.tx_id,
           customerId: tx.customer_id || null,
           excerpt: `tx=${tx.tx_id}, amount=${formatVnd(tx.amount_vnd)}, str_filed=false`,
@@ -2071,7 +2164,7 @@ export async function auditPaymentBatch({
           ruleId: "sbv-biometric-single-tx-required",
           category: "sbv_biometric_auth",
           severity: postCutover ? "high" : "medium",
-          line: tx.row_index,
+          line: findingLine,
           txId: tx.tx_id,
           customerId: tx.customer_id || null,
           excerpt: `tx=${tx.tx_id}, amount=${formatVnd(tx.amount_vnd)}, channel=${tx.payment_channel}, auth=${tx.auth_method}`,
@@ -2084,19 +2177,19 @@ export async function auditPaymentBatch({
               : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND, hiệu lực từ 01/07/2024)`,
           },
           riskSummary: {
-            en: `Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}").`,
-            vi: `Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}").`,
+            en: `Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
+            vi: `Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
           },
           remediation: {
-            en: "Reject OTP-only execution and step up the transaction to chip CCCD / VNeID L2 biometric authentication.",
-            vi: "Từ chối thực thi nếu chỉ xác thực OTP và yêu cầu xác thực sinh trắc học CCCD gắn chip / VNeID mức 2.",
+            en: "Reject OTP-only or unverified execution and step up the transaction to chip CCCD / VNeID L2 biometric authentication.",
+            vi: "Từ chối thực thi nếu chỉ xác thực OTP hoặc sinh trắc học chưa khớp và yêu cầu xác thực sinh trắc học CCCD gắn chip / VNeID mức 2.",
           },
           statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
         });
       }
 
       // 3. VAT Cashless Payment Threshold (Law 48/2024/QH15: 5M VND from 2025-07-01 vs 20M VND before)
-      if (tx.payment_channel === "cash") {
+      if (isCashChannel(tx.payment_channel)) {
         const vatThreshold = getVatCashlessThreshold(tx.effective_date);
         const cashEligibleCheck =
           tx.is_vat_deductible_expense === true ||
@@ -2113,10 +2206,10 @@ export async function auditPaymentBatch({
             ruleId: "vat-cashless-threshold-breach",
             category: "vat_cashless_proof",
             severity: "high",
-            line: tx.row_index,
+            line: findingLine,
             txId: tx.tx_id,
             customerId: tx.customer_id || null,
-            excerpt: `tx=${tx.tx_id}, channel=cash, amount=${formatVnd(tx.amount_vnd)}, same_day_cash=${formatVnd(sameDayCashTotal)}, threshold=${formatVnd(vatThreshold)}`,
+            excerpt: `tx=${tx.tx_id}, channel=${tx.payment_channel}, amount=${formatVnd(tx.amount_vnd)}, same_day_cash=${formatVnd(sameDayCashTotal)}, threshold=${formatVnd(vatThreshold)}`,
             title: {
               en: `Cash payment ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) breaches ${formatVnd(vatThreshold)} VAT cashless proof threshold`,
               vi: `Thanh toán tiền mặt ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) vi phạm ngưỡng chứng từ không dùng tiền mặt ${formatVnd(vatThreshold)}`,
@@ -2139,55 +2232,81 @@ export async function auditPaymentBatch({
       }
     }
 
-    // 4. eKYC / Customer Due Diligence check
-    if (["unverified", "failed", "expired", "rejected"].includes(tx.ekyc_status)) {
-      tx.findings.push({
-        source: "payment_rule",
-        ruleId: "ekyc-unverified-payment",
-        category: "aml_cdd",
-        severity: "high",
-        line: tx.row_index,
-        txId: tx.tx_id,
-        customerId: tx.customer_id || null,
-        excerpt: `tx=${tx.tx_id}, ekyc_status=${tx.ekyc_status}`,
-        title: {
-          en: `Transaction ${tx.tx_id} blocked: customer eKYC/biometric profile is "${tx.ekyc_status}"`,
-          vi: `Chặn giao dịch ${tx.tx_id}: trạng thái eKYC/xác thực khách hàng là "${tx.ekyc_status}"`,
-        },
-        riskSummary: {
-          en: "Circular 17/2024/TT-NHNN, Decree 52/2024/NĐ-CP, and AML Law 14/2022/QH15 prohibit electronic payment execution for accounts with unverified or expired identity documents.",
-          vi: "Thông tư 17/2024/TT-NHNN, Nghị định 52/2024/NĐ-CP và Luật 14/2022/QH15 không cho phép thực hiện giao dịch điện tử khi giấy tờ tùy thân/eKYC chưa xác thực hoặc hết hiệu lực.",
-        },
-        remediation: {
-          en: "Complete chip-based CCCD / VNeID eKYC verification before releasing funds.",
-          vi: "Hoàn tất xác thực eKYC bằng CCCD gắn chip / VNeID trước khi cho phép giao dịch.",
-        },
-        statutoryRefs: ["17/2024/TT-NHNN", "52/2024/NĐ-CP", "14/2022/QH15"],
-      });
-    } else if (tx.ekyc_status === "pending") {
-      tx.findings.push({
-        source: "payment_rule",
-        ruleId: "ekyc-pending-review",
-        category: "aml_cdd",
-        severity: "medium",
-        line: tx.row_index,
-        txId: tx.tx_id,
-        customerId: tx.customer_id || null,
-        excerpt: `tx=${tx.tx_id}, ekyc_status=pending`,
-        title: {
-          en: `Transaction ${tx.tx_id} has pending eKYC verification`,
-          vi: `Giao dịch ${tx.tx_id} đang chờ hoàn tất xác minh eKYC`,
-        },
-        riskSummary: {
-          en: "Customer eKYC review is pending; confirm completion before releasing electronic settlement.",
-          vi: "Hồ sơ eKYC khách hàng đang chờ duyệt; cần xác nhận hoàn tất trước khi giải ngân.",
-        },
-        remediation: {
-          en: "Finalize eKYC verification per Circular 17/2024/TT-NHNN before settlement.",
-          vi: "Hoàn tất thẩm định eKYC theo Thông tư 17/2024/TT-NHNN trước khi thanh toán.",
-        },
-        statutoryRefs: ["17/2024/TT-NHNN"],
-      });
+    // 4. eKYC / Customer Due Diligence check (strict allowlist — fail-closed)
+    if (!VERIFIED_EKYC_STATUSES.has(tx.ekyc_status)) {
+      if (tx.ekyc_status === "unknown") {
+        tx.findings.push({
+          source: "payment_rule",
+          ruleId: "ekyc-status-missing",
+          category: "aml_cdd",
+          severity: "medium",
+          line: findingLine,
+          txId: tx.tx_id,
+          customerId: tx.customer_id || null,
+          excerpt: `tx=${tx.tx_id}, ekyc_status=unknown`,
+          title: {
+            en: `Transaction ${tx.tx_id} is missing ekyc_status verification evidence`,
+            vi: `Giao dịch ${tx.tx_id} thiếu thông tin trạng thái xác thực eKYC`,
+          },
+          riskSummary: {
+            en: "Omitting ekyc_status prevents automated CDD confirmation under Circular 17/2024/TT-NHNN and AML Law 14/2022/QH15.",
+            vi: "Thiếu trường ekyc_status khiến hệ thống không thể xác nhận hoàn tất nhận biết khách hàng theo Thông tư 17/2024/TT-NHNN và Luật 14/2022/QH15.",
+          },
+          remediation: {
+            en: 'Supply explicit ekyc_status="verified" (or chip_cccd_verified / vneid_l2_verified) after identity confirmation.',
+            vi: 'Bổ sung trạng thái ekyc_status="verified" sau khi đã hoàn tất xác minh danh tính khách hàng.',
+          },
+          statutoryRefs: ["17/2024/TT-NHNN", "14/2022/QH15"],
+        });
+      } else if (tx.ekyc_status === "pending") {
+        tx.findings.push({
+          source: "payment_rule",
+          ruleId: "ekyc-pending-review",
+          category: "aml_cdd",
+          severity: "medium",
+          line: findingLine,
+          txId: tx.tx_id,
+          customerId: tx.customer_id || null,
+          excerpt: `tx=${tx.tx_id}, ekyc_status=pending`,
+          title: {
+            en: `Transaction ${tx.tx_id} has pending eKYC verification`,
+            vi: `Giao dịch ${tx.tx_id} đang chờ hoàn tất xác minh eKYC`,
+          },
+          riskSummary: {
+            en: "Customer eKYC review is pending; confirm completion before releasing electronic settlement.",
+            vi: "Hồ sơ eKYC khách hàng đang chờ duyệt; cần xác nhận hoàn tất trước khi giải ngân.",
+          },
+          remediation: {
+            en: "Finalize eKYC verification per Circular 17/2024/TT-NHNN before settlement.",
+            vi: "Hoàn tất thẩm định eKYC theo Thông tư 17/2024/TT-NHNN trước khi thanh toán.",
+          },
+          statutoryRefs: ["17/2024/TT-NHNN"],
+        });
+      } else {
+        tx.findings.push({
+          source: "payment_rule",
+          ruleId: "ekyc-unverified-payment",
+          category: "aml_cdd",
+          severity: "high",
+          line: findingLine,
+          txId: tx.tx_id,
+          customerId: tx.customer_id || null,
+          excerpt: `tx=${tx.tx_id}, ekyc_status=${tx.ekyc_status}`,
+          title: {
+            en: `Transaction ${tx.tx_id} blocked: customer eKYC/biometric status is "${tx.ekyc_status}" (not verified)`,
+            vi: `Chặn giao dịch ${tx.tx_id}: trạng thái eKYC/xác thực khách hàng là "${tx.ekyc_status}" (chưa được xác thực)`,
+          },
+          riskSummary: {
+            en: "Circular 17/2024/TT-NHNN, Decree 52/2024/NĐ-CP, and AML Law 14/2022/QH15 prohibit electronic payment execution for accounts with unverified, expired, suspended, or unrecognized identity status.",
+            vi: "Thông tư 17/2024/TT-NHNN, Nghị định 52/2024/NĐ-CP và Luật 14/2022/QH15 không cho phép thực hiện giao dịch điện tử khi giấy tờ tùy thân/eKYC chưa xác thực, hết hiệu lực hoặc không hợp lệ.",
+          },
+          remediation: {
+            en: "Complete chip-based CCCD / VNeID eKYC verification before releasing funds.",
+            vi: "Hoàn tất xác thực eKYC bằng CCCD gắn chip / VNeID trước khi cho phép giao dịch.",
+          },
+          statutoryRefs: ["17/2024/TT-NHNN", "52/2024/NĐ-CP", "14/2022/QH15"],
+        });
+      }
     }
 
     // 5. Counterparty tax code & business risk screening (POST /v1/law/risk/lookup or offline fixture)
@@ -2198,7 +2317,7 @@ export async function auditPaymentBatch({
           ruleId: "counterparty-tax-code-invalid",
           category: "counterparty_screening",
           severity: "high",
-          line: tx.row_index,
+          line: findingLine,
           txId: tx.tx_id,
           customerId: tx.customer_id || null,
           excerpt: `counterparty_tax_code="${tx.counterparty_tax_code}"`,
@@ -2247,7 +2366,7 @@ export async function auditPaymentBatch({
             ruleId: "counterparty-tax-risk-adverse",
             category: "counterparty_screening",
             severity: "critical",
-            line: tx.row_index,
+            line: findingLine,
             txId: tx.tx_id,
             customerId: tx.customer_id || null,
             excerpt: `mst=${tx.counterparty_tax_code}, overall_status=${status}`,
@@ -2270,7 +2389,7 @@ export async function auditPaymentBatch({
             ruleId: "counterparty-tax-risk-not-found",
             category: "counterparty_screening",
             severity: "high",
-            line: tx.row_index,
+            line: findingLine,
             txId: tx.tx_id,
             customerId: tx.customer_id || null,
             excerpt: `mst=${tx.counterparty_tax_code}, overall_status=not_found`,
@@ -2293,7 +2412,7 @@ export async function auditPaymentBatch({
             ruleId: "counterparty-risk-upstream-error",
             category: "counterparty_screening",
             severity: "critical",
-            line: tx.row_index,
+            line: findingLine,
             txId: tx.tx_id,
             customerId: tx.customer_id || null,
             excerpt: `mst=${tx.counterparty_tax_code}, error=${riskResult.error}`,
@@ -2316,7 +2435,7 @@ export async function auditPaymentBatch({
             ruleId: "counterparty-tax-risk-unverified",
             category: "counterparty_screening",
             severity: "low",
-            line: tx.row_index,
+            line: findingLine,
             txId: tx.tx_id,
             customerId: tx.customer_id || null,
             excerpt: `mst=${tx.counterparty_tax_code}, overall_status=status_unverified`,
@@ -2340,15 +2459,41 @@ export async function auditPaymentBatch({
     // 6. Collect citations from transaction rows
     if (tx.cited_doc_number) {
       const txCits = extractLegalCitations([tx.cited_doc_number]).all;
-      for (const cit of txCits) {
-        extractedCitations.push({
-          ...cit,
-          line: tx.row_index,
+      if (txCits.length === 0) {
+        tx.findings.push({
+          source: "citation",
+          ruleId: "citation-unparseable",
+          category: "citation_verification",
+          severity: "medium",
+          line: findingLine,
           txId: tx.tx_id,
           customerId: tx.customer_id || null,
-          asOfDate: tx.effective_date,
-          batchDedupe: true,
+          excerpt: `cited_doc_number="${tx.cited_doc_number}"`,
+          title: {
+            en: `Unparseable statutory citation on ${tx.tx_id}: "${tx.cited_doc_number}"`,
+            vi: `Không thể phân tích số hiệu văn bản trích dẫn ở ${tx.tx_id}: "${tx.cited_doc_number}"`,
+          },
+          riskSummary: {
+            en: "cited_doc_number did not match a valid Vietnamese statutory number (e.g. 52/2024/NĐ-CP) or Canonical ELI/AKN URI.",
+            vi: "Trường cited_doc_number không khớp định dạng số hiệu văn bản pháp luật Việt Nam (VD: 52/2024/NĐ-CP) hoặc Canonical URI.",
+          },
+          remediation: {
+            en: "Provide a complete official statutory number or canonical URI so point-in-time validity can be verified.",
+            vi: "Nhập đầy đủ số hiệu văn bản quy phạm pháp luật hoặc Canonical URI để kiểm tra hiệu lực.",
+          },
         });
+      } else {
+        for (const cit of txCits) {
+          extractedCitations.push({
+            ...cit,
+            line: findingLine,
+            rowIndex: tx.row_index,
+            txId: tx.tx_id,
+            customerId: tx.customer_id || null,
+            asOfDate: tx.effective_date,
+            batchDedupe: true,
+          });
+        }
       }
     }
 
@@ -2371,7 +2516,7 @@ export async function auditPaymentBatch({
     verifiedCitations.push(res);
     if (res.finding) {
       allFindings.push(res.finding);
-      const targetTx = normalizedTxs.find((t) => t.tx_id === cit.txId);
+      const targetTx = normalizedTxs.find((t) => t.row_index === cit.rowIndex);
       if (targetTx) {
         targetTx.findings.push(res.finding);
       }

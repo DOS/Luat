@@ -4,6 +4,7 @@
  *
  * Supports:
  * - Strict RFC 4180 CSV (UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, `""` escapes)
+ * - Physical 1-based line number tracking for accurate CSV SARIF annotations
  * - English & Vietnamese column aliases for payment/disbursement feeds
  * - JSON arrays or envelope objects (`transactions`, `payments`, `items`, `records`)
  * - Prototype-pollution-safe key handling (`Object.hasOwn`, `Object.create(null)`) & bounded row counts
@@ -24,7 +25,6 @@ const HEADER_ALIASES = Object.freeze({
   transaction_id: "tx_id",
   payment_id: "tx_id",
   id: "tx_id",
-  stt: "tx_id",
   ref_id: "tx_id",
   ma_giao_dich: "tx_id",
 
@@ -105,8 +105,19 @@ const HEADER_ALIASES = Object.freeze({
   noi_dung: "notes",
 });
 
-function normalizeHeaderName(rawHeader) {
-  const key = String(rawHeader ?? "")
+const CASH_CHANNEL_ALIASES = new Set(["cash", "tien_mat", "counter_cash", "cash_counter"]);
+const BIOMETRIC_AUTH_INFER_METHODS = new Set([
+  "biometric",
+  "biometric_chip_cccd",
+  "biometric_vneid",
+  "biometric_face",
+  "biometric_fido",
+  "chip_cccd",
+  "vneid_l2",
+]);
+
+export function normalizeAsciiSlug(raw) {
+  return String(raw ?? "")
     .replace(/^\uFEFF/, "")
     .trim()
     .toLowerCase()
@@ -115,6 +126,22 @@ function normalizeHeaderName(rawHeader) {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[\s-]+/g, "_")
     .replace(/[^a-z0-9_]/g, "");
+}
+
+export function normalizePaymentChannel(raw) {
+  const slug = normalizeAsciiSlug(raw);
+  if (!slug) return "bank_transfer";
+  if (CASH_CHANNEL_ALIASES.has(slug)) return "cash";
+  return slug;
+}
+
+export function normalizeEkycStatus(raw) {
+  const slug = normalizeAsciiSlug(raw);
+  return slug || "unknown";
+}
+
+function normalizeHeaderName(rawHeader) {
+  const key = normalizeAsciiSlug(rawHeader);
   if (!key || FORBIDDEN_KEYS.has(key)) {
     return null;
   }
@@ -122,10 +149,10 @@ function normalizeHeaderName(rawHeader) {
 }
 
 /**
- * Parse strict RFC 4180 CSV text into an array of row arrays.
+ * Parse strict RFC 4180 CSV text into rows with exact 1-based physical start line numbers.
  * Handles UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, and `""` quote escapes.
  */
-export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } = {}) {
+export function parseCsvRowsWithLines(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } = {}) {
   if (typeof csvText !== "string") {
     throw new Error("CSV input must be a string.");
   }
@@ -135,17 +162,21 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
   let field = "";
   let inQuotes = false;
   let fieldJustClosedQuote = false;
+  let currentLine = 1;
+  let rowStartLine = 1;
 
   const pushRow = () => {
     if (row.length === 1 && row[0] === "" && rows.length > 0) {
       row = [];
+      rowStartLine = currentLine;
       return;
     }
-    rows.push(row);
+    rows.push({ cells: row, startLine: rowStartLine });
     if (rows.length > maxRows) {
       throw new Error(`CSV batch exceeds maximum limit of ${maxRows - 1} transactions.`);
     }
     row = [];
+    rowStartLine = currentLine;
   };
 
   for (let i = 0; i < text.length; i += 1) {
@@ -161,6 +192,16 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
           fieldJustClosedQuote = true;
         }
       } else {
+        if (ch === "\r") {
+          currentLine += 1;
+          if (text[i + 1] === "\n") {
+            field += "\r\n";
+            i += 1;
+            continue;
+          }
+        } else if (ch === "\n") {
+          currentLine += 1;
+        }
         field += ch;
       }
       continue;
@@ -175,6 +216,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
       }
       if (ch === "\r") {
         if (text[i + 1] === "\n") i += 1;
+        currentLine += 1;
         row.push(field);
         field = "";
         fieldJustClosedQuote = false;
@@ -182,6 +224,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
         continue;
       }
       if (ch === "\n") {
+        currentLine += 1;
         row.push(field);
         field = "";
         fieldJustClosedQuote = false;
@@ -208,12 +251,14 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
     }
     if (ch === "\r") {
       if (text[i + 1] === "\n") i += 1;
+      currentLine += 1;
       row.push(field);
       field = "";
       pushRow();
       continue;
     }
     if (ch === "\n") {
+      currentLine += 1;
       row.push(field);
       field = "";
       pushRow();
@@ -234,6 +279,13 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_TRANSACTIONS + 1 } =
   return rows;
 }
 
+/**
+ * Parse strict RFC 4180 CSV text into an array of row arrays.
+ */
+export function parseCsvRows(csvText, options = {}) {
+  return parseCsvRowsWithLines(csvText, options).map((r) => r.cells);
+}
+
 const VN_DOT_THOUSANDS_RE = /^-?[1-9]\d{0,2}(?:\.\d{3})+$/;
 
 function parseStrictMoneyVnd(raw) {
@@ -252,14 +304,19 @@ function parseStrictMoneyVnd(raw) {
   return Number(str);
 }
 
-function parseOptionalBoolean(raw) {
-  if (raw === undefined || raw === null) return null;
-  if (typeof raw === "boolean") return raw;
-  const str = String(raw).trim().toLowerCase();
-  if (!str) return null;
-  if (str === "true" || str === "1" || str === "yes" || str === "y" || str === "co") return true;
-  if (str === "false" || str === "0" || str === "no" || str === "n" || str === "khong") return false;
-  return null;
+function parseStrictOptionalBoolean(raw) {
+  if (raw === undefined || raw === null) return { value: null, invalid: false };
+  if (typeof raw === "boolean") return { value: raw, invalid: false };
+  const trimmed = String(raw).trim();
+  if (!trimmed) return { value: null, invalid: false };
+  const norm = normalizeAsciiSlug(trimmed);
+  if (norm === "true" || norm === "1" || norm === "yes" || norm === "y" || norm === "co") {
+    return { value: true, invalid: false };
+  }
+  if (norm === "false" || norm === "0" || norm === "no" || norm === "n" || norm === "khong") {
+    return { value: false, invalid: false };
+  }
+  return { value: null, invalid: true, rawValue: trimmed };
 }
 
 function cleanOptionalString(raw) {
@@ -268,7 +325,7 @@ function cleanOptionalString(raw) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeRawTransactionRecord(rawObj, index, defaults = {}) {
+function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, sourceLine = null } = {}) {
   const mapped = Object.create(null);
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
     const key = normalizeHeaderName(rawKey);
@@ -284,30 +341,47 @@ function normalizeRawTransactionRecord(rawObj, index, defaults = {}) {
   const txId = cleanOptionalString(mapped.tx_id) ?? `TX-${String(index + 1).padStart(3, "0")}`;
   const amountVnd = parseStrictMoneyVnd(mapped.amount_vnd);
   const explicitDate = cleanOptionalString(mapped.tx_date);
-  const authMethod = (cleanOptionalString(mapped.auth_method) ?? "none").toLowerCase();
-  const parsedBio = parseOptionalBoolean(mapped.biometric_verified);
+  const authMethod = normalizeAsciiSlug(mapped.auth_method) || "none";
+
+  const invalidBooleanFields = [];
+  const parsedBio = parseStrictOptionalBoolean(mapped.biometric_verified);
+  if (parsedBio.invalid) {
+    invalidBooleanFields.push({ field: "biometric_verified", raw: parsedBio.rawValue });
+  }
+  const parsedStr = parseStrictOptionalBoolean(mapped.str_filed);
+  if (parsedStr.invalid) {
+    invalidBooleanFields.push({ field: "str_filed", raw: parsedStr.rawValue });
+  }
+  const parsedVat = parseStrictOptionalBoolean(mapped.is_vat_deductible_expense);
+  if (parsedVat.invalid) {
+    invalidBooleanFields.push({ field: "is_vat_deductible_expense", raw: parsedVat.rawValue });
+  }
+
+  // Only infer biometric_verified from auth_method when the explicit flag was omitted (not false or invalid)
   const biometricVerified =
-    parsedBio !== null
-      ? parsedBio
-      : authMethod.startsWith("biometric") || authMethod === "chip_cccd" || authMethod === "vneid_l2";
-  const strFiled = parseOptionalBoolean(mapped.str_filed) ?? false;
-  const isVatDeductible = parseOptionalBoolean(mapped.is_vat_deductible_expense);
+    parsedBio.value !== null
+      ? parsedBio.value
+      : parsedBio.invalid
+        ? false
+        : BIOMETRIC_AUTH_INFER_METHODS.has(authMethod);
 
   return {
     row_index: index + 1,
+    source_line: sourceLine,
     tx_id: txId,
     customer_id: cleanOptionalString(mapped.customer_id) ?? "",
     customer_name: cleanOptionalString(mapped.customer_name),
     counterparty_tax_code: cleanOptionalString(mapped.counterparty_tax_code),
     counterparty_name: cleanOptionalString(mapped.counterparty_name),
-    tx_date: explicitDate ?? defaults.defaultTxDate ?? null,
+    tx_date: explicitDate ?? defaultTxDate ?? null,
     amount_vnd: amountVnd,
-    payment_channel: (cleanOptionalString(mapped.payment_channel) ?? "bank_transfer").toLowerCase(),
+    payment_channel: normalizePaymentChannel(mapped.payment_channel),
     auth_method: authMethod,
     biometric_verified: biometricVerified,
-    ekyc_status: (cleanOptionalString(mapped.ekyc_status) ?? "verified").toLowerCase(),
-    str_filed: strFiled,
-    is_vat_deductible_expense: isVatDeductible,
+    ekyc_status: normalizeEkycStatus(mapped.ekyc_status),
+    str_filed: parsedStr.value ?? false,
+    is_vat_deductible_expense: parsedVat.value,
+    invalid_boolean_fields: invalidBooleanFields,
     cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
     notes: cleanOptionalString(mapped.notes),
   };
@@ -320,12 +394,12 @@ export function parseCsvTransactions(
   csvText,
   { defaultTxDate = null, maxRows = MAX_BATCH_TRANSACTIONS } = {}
 ) {
-  const rows = parseCsvRows(csvText, { maxRows: maxRows + 1 });
+  const rows = parseCsvRowsWithLines(csvText, { maxRows: maxRows + 1 });
   if (rows.length < 2) {
     throw new Error("CSV payment batch must include a header row and at least one transaction.");
   }
 
-  const headers = rows[0].map((h) => normalizeHeaderName(h));
+  const headers = rows[0].cells.map((h) => normalizeHeaderName(h));
   const seenHeaders = new Set();
   for (const h of headers) {
     if (!h) continue;
@@ -340,13 +414,13 @@ export function parseCsvTransactions(
 
   const transactions = [];
   for (let i = 1; i < rows.length; i += 1) {
-    const row = rows[i];
+    const { cells: row, startLine } = rows[i];
     if (row.every((cell) => String(cell ?? "").trim() === "")) {
       continue;
     }
     if (row.length !== headers.length) {
       throw new Error(
-        `Malformed CSV at row ${i + 1}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas in numeric or text fields).`
+        `Malformed CSV at line ${startLine}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas in numeric or text fields).`
       );
     }
     const obj = Object.create(null);
@@ -355,7 +429,12 @@ export function parseCsvTransactions(
       if (!header) continue;
       obj[header] = row[col] ?? "";
     }
-    transactions.push(normalizeRawTransactionRecord(obj, transactions.length, { defaultTxDate }));
+    transactions.push(
+      normalizeRawTransactionRecord(obj, transactions.length, {
+        defaultTxDate,
+        sourceLine: startLine,
+      })
+    );
   }
 
   if (transactions.length === 0) {
@@ -417,7 +496,10 @@ export function parseJsonTransactions(
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error(`Transaction item at index ${idx} must be a JSON object.`);
     }
-    return normalizeRawTransactionRecord(item, idx, { defaultTxDate: batchDate });
+    return normalizeRawTransactionRecord(item, idx, {
+      defaultTxDate: batchDate,
+      sourceLine: null,
+    });
   });
 
   return {

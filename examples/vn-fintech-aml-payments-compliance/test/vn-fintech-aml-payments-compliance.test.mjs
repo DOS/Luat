@@ -383,6 +383,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         customer_id: "CUST-1",
         amount_vnd: 8_500_000,
         payment_channel: "cash",
+        ekyc_status: "verified",
         is_vat_deductible_expense: true,
         counterparty_tax_code: "0101234567",
       },
@@ -411,6 +412,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         amount_vnd: 10_000_000,
         payment_channel: "bank_transfer",
         auth_method: "otp_sms",
+        ekyc_status: "verified",
       },
       {
         tx_id: "TX-B2",
@@ -419,6 +421,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         amount_vnd: 10_000_000,
         payment_channel: "bank_transfer",
         auth_method: "otp_sms",
+        ekyc_status: "verified",
       },
     ];
     const boundaryRes = await auditPaymentBatch({
@@ -437,12 +440,127 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
           amount_vnd: 15_000_000,
           payment_channel: "bank_transfer",
           auth_method: "otp_sms",
+          ekyc_status: "verified",
         },
       ],
       asOfDate: "2024-06-30",
       offline: true,
     });
     assert.equal(preBio.decision, "WARN");
+  });
+
+  it("preserves per-row tx_date with explicit asOfDate, enforces fail-closed biometric/eKYC/cash/structuring & policy edge cases", async () => {
+    // 1. Multi-day transfers with explicit asOfDate must keep their own tx_date & NOT collapse into same-day structuring
+    const multiDay = await auditPaymentBatch({
+      batch: [
+        { tx_id: "MD-1", customer_id: "C-MD", tx_date: "2026-06-29", amount_vnd: 150_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: true, ekyc_status: "verified" },
+        { tx_id: "MD-2", customer_id: "C-MD", tx_date: "2026-06-30", amount_vnd: 150_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: true, ekyc_status: "verified" },
+        { tx_id: "MD-3", customer_id: "C-MD", tx_date: "2026-07-01", amount_vnd: 150_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: true, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-15",
+      offline: true,
+    });
+    assert.equal(multiDay.decision, "ALLOW");
+    assert.equal(multiDay.structuringClusters.length, 0);
+    assert.deepEqual(
+      multiDay.transactions.map((t) => t.tx_date),
+      ["2026-06-29", "2026-06-30", "2026-07-01"]
+    );
+
+    // 2. Explicit biometric_verified=false must override biometric auth_method (failed biometric check -> HOLD)
+    const failedBio = await auditPaymentBatch({
+      batch: [
+        { tx_id: "BIO-FAIL", customer_id: "C-BIO", tx_date: "2026-07-01", amount_vnd: 15_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: false, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(failedBio.decision, "HOLD");
+    assert.equal(failedBio.transactions[0].biometric_verified, false);
+    assert.ok(failedBio.allFindings.some((f) => f.ruleId === "sbv-biometric-single-tx-required"));
+
+    // 3. Fail-closed eKYC allowlist: missing -> WARN, unrecognized/chưa xác thực -> HOLD, đã xác thực -> ALLOW
+    const missingEkyc = await auditPaymentBatch({
+      batch: [{ tx_id: "E-MISS", customer_id: "C-E1", amount_vnd: 1_000_000, payment_channel: "bank_transfer" }],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(missingEkyc.decision, "WARN");
+    assert.ok(missingEkyc.allFindings.some((f) => f.ruleId === "ekyc-status-missing"));
+
+    const badEkyc = await auditPaymentBatch({
+      batch: [{ tx_id: "E-BAD", customer_id: "C-E2", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "chưa xác thực" }],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(badEkyc.decision, "HOLD");
+    assert.ok(badEkyc.allFindings.some((f) => f.ruleId === "ekyc-unverified-payment"));
+
+    const vnOkEkyc = await auditPaymentBatch({
+      batch: [{ tx_id: "E-VNOK", customer_id: "C-E3", amount_vnd: 1_000_000, payment_channel: "bank_transfer", ekyc_status: "đã xác thực" }],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(vnOkEkyc.decision, "ALLOW");
+
+    // 4. Cash channel normalization: "tiền mặt" & "tien_mat" 50M VND deductible -> HOLD VAT cashless
+    const vnCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "CASH-VN", customer_id: "C-CASH", amount_vnd: 50_000_000, payment_channel: "tiền mặt", ekyc_status: "verified", is_vat_deductible_expense: "có" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(vnCash.decision, "HOLD");
+    assert.equal(vnCash.transactions[0].payment_channel, "cash");
+    assert.ok(vnCash.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    // 5. Structuring subset check: reported 450M + unrelated 1M same-day (both biometric verified) -> ALLOW (no false structuring HOLD)
+    const nonStructuring = await auditPaymentBatch({
+      batch: [
+        { tx_id: "NS-1", customer_id: "C-NS", tx_date: "2026-07-01", amount_vnd: 450_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: true, str_filed: true, ekyc_status: "verified" },
+        { tx_id: "NS-2", customer_id: "C-NS", tx_date: "2026-07-01", amount_vnd: 1_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", biometric_verified: true, str_filed: false, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(nonStructuring.decision, "ALLOW");
+    assert.equal(nonStructuring.structuringClusters.length, 0);
+
+    // 6. Vietnamese STT + Mã giao dịch CSV, diacritic booleans, duplicate tx_id, row_index citation & unparseable citation
+    const sttCsv = [
+      "STT,Mã giao dịch,Mã khách hàng,Số tiền,Xác thực sinh trắc học,Trạng thái eKYC,Văn bản dẫn chiếu",
+      "1,DUP-1,C1,2000000,không,verified,52/2024/NĐ-CP",
+      "2,DUP-1,C2,2000000,có,verified,101/2012/NĐ-CP",
+      "3,BAD-CIT,C3,2000000,maybe,verified,not-a-valid-statute",
+    ].join("\n");
+    const sttRes = await auditPaymentBatch({ input: sttCsv, format: "csv", asOfDate: "2026-07-01", offline: true });
+    assert.equal(sttRes.decision, "HOLD");
+    assert.equal(sttRes.transactions[0].decision, "ALLOW");
+    assert.equal(sttRes.transactions[1].decision, "HOLD"); // expired citation attaches to row 2, not row 1
+    assert.ok(sttRes.allFindings.some((f) => f.ruleId === "tx-duplicate-id"));
+    assert.ok(sttRes.allFindings.some((f) => f.ruleId === "tx-invalid-boolean"));
+    assert.ok(sttRes.allFindings.some((f) => f.ruleId === "citation-unparseable"));
+    const csvSarif = buildSarifReport(sttRes);
+    assert.ok(csvSarif.runs[0].results.every((r) => r.locations[0].physicalLocation.region.startLine >= 2));
+
+    // JSON batch SARIF omits physical region (no fake line numbers)
+    const jsonSarif = buildSarifReport(failedBio);
+    assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
+
+    // 7. Policy heuristic negative tests: compliant phrasing must not false-positive
+    const negPolicy = await auditComplianceDocument({
+      content: [
+        "# Compliant Policy",
+        "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 2345/QĐ-NHNN.",
+        "- Cashless transfers over 20,000,000 VND/day require biometrics.",
+        "- Under Law 48/2024/QH15, VAT cashless threshold was lowered from 20,000,000 VND to 5,000,000 VND.",
+      ].join("\n"),
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(negPolicy.decision, "ALLOW");
+    assert.equal(negPolicy.summary.totalFindings, 0);
   });
 
   it("audits legacy FinTech policy doc with superseded statutes, stale thresholds, and VBHN separation", async () => {
@@ -633,11 +751,12 @@ describe("reporters.mjs — JSON, Markdown, SARIF 2.1.0 & formula-safe CSV", () 
     const report = await auditPaymentBatch({
       batch: [
         {
-          tx_id: "=TX-EVIL",
+          tx_id: "=TX-EVIL[click](https://evil.example)",
           customer_id: "@CUST",
           amount_vnd: 450_000_000,
           payment_channel: "bank_transfer",
           auth_method: "otp_sms",
+          ekyc_status: "verified",
           counterparty_tax_code: "0319999999",
         },
       ],
@@ -655,6 +774,16 @@ describe("reporters.mjs — JSON, Markdown, SARIF 2.1.0 & formula-safe CSV", () 
     assert.ok(md.includes("14/2022/QH15"));
     assert.ok(md.includes("Not legal advice, not tax advice"));
     assert.ok(md.includes("Không phải tư vấn pháp lý, không phải tư vấn thuế"));
+    assert.ok(
+      md.includes("\\[click\\]\\(https://evil.example\\)"),
+      "Markdown prose must escape link injection in batch fields"
+    );
+    // Verify no unescaped Markdown link outside inline code spans
+    const mdWithoutCodeSpans = md.replace(/`[^`]*`/g, "");
+    assert.ok(
+      !mdWithoutCodeSpans.includes("[click](https://evil.example)"),
+      "Markdown outside code spans must not contain unescaped batch-derived links"
+    );
 
     const sarif = buildSarifReport(report);
     assert.equal(sarif.$schema, SARIF_SCHEMA_URL);

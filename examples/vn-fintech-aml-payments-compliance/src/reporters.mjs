@@ -156,17 +156,17 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
       });
     }
 
-    const startLine = Number.isInteger(finding.line) && finding.line >= 1 ? finding.line : 1;
-    const location = {
-      physicalLocation: {
-        artifactLocation: {
-          uri: artifactUri,
-        },
-        region: {
-          startLine,
-        },
+    const physicalLocation = {
+      artifactLocation: {
+        uri: artifactUri,
       },
     };
+    if (Number.isInteger(finding.line) && finding.line >= 1) {
+      physicalLocation.region = {
+        startLine: finding.line,
+      };
+    }
+    const location = { physicalLocation };
     if (finding.txId) {
       location.logicalLocations = [
         {
@@ -321,6 +321,23 @@ function escapeMdCell(raw) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/\|/g, "\\|")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)")
+    .replace(/`/g, "'");
+}
+
+function escapeMdInline(raw) {
+  return String(raw ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)")
     .replace(/`/g, "'");
 }
 
@@ -400,17 +417,21 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push("");
   } else {
     for (const f of safe.allFindings) {
-      const targetMeta = f.txId ? `Tx ${formatMdCodeSpan(f.txId)}` : `Line ${f.line || 1}`;
+      const targetMeta = f.txId
+        ? `Tx ${formatMdCodeSpan(f.txId)}`
+        : Number.isInteger(f.line) && f.line >= 1
+          ? `Line ${f.line}`
+          : "Batch";
       lines.push(
         `### [${String(f.severity || "medium").toUpperCase()}] \`${escapeMdCell(f.ruleId)}\` (${targetMeta}, category: \`${escapeMdCell(f.category)}\`)`
       );
       lines.push("");
-      lines.push(`- **Issue:** ${pickLocalizedText(f.title, lang)}`);
+      lines.push(`- **Issue:** ${escapeMdInline(pickLocalizedText(f.title, lang))}`);
       if (f.excerpt) {
         lines.push(`- **Evidence / Excerpt:** ${formatMdCodeSpan(f.excerpt)}`);
       }
-      lines.push(`- **Risk Summary:** ${pickLocalizedText(f.riskSummary, lang)}`);
-      lines.push(`- **Remediation:** ${pickLocalizedText(f.remediation, lang)}`);
+      lines.push(`- **Risk Summary:** ${escapeMdInline(pickLocalizedText(f.riskSummary, lang))}`);
+      lines.push(`- **Remediation:** ${escapeMdInline(pickLocalizedText(f.remediation, lang))}`);
       if (Array.isArray(f.statutoryRefs) && f.statutoryRefs.length > 0) {
         lines.push(`- **Statutory Basis:** ${f.statutoryRefs.join(", ")}`);
       }
