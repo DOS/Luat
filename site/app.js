@@ -10047,7 +10047,7 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)(?:\s*(?:,|\/|or|and)\s*(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
@@ -10060,8 +10060,10 @@
     /(?:^|[^\p{L}\p{N}])(?:bị|được|was|were|been|being|is|are)\s+(?:đã\s+)?$/iu;
   const CITE_EVAL_PASSIVE_PREP_AFTER_RE =
     /^\s*(?:bởi|bằng|theo|by|tư\s+vấn|chuyên\s+môn)(?![\p{L}\p{N}])/iu;
-  const CITE_EVAL_PASSIVE_VERB_RE =
-    /(?:(?:bị|được)\s+(?:thay\s+thế|bãi\s+bỏ)|thay\s+thế\s+(?:bởi|bằng)|bãi\s+bỏ\s+(?:bởi|theo)|hết\s+hiệu\s+lực[^.!?\n;]{0,40}(?:thay\s+thế|theo)|(?:superseded|replaced|repealed)(?:[^.!?\n;]{0,40})\s+by(?![\p{L}\p{N}]))/iu;
+  const CITE_EVAL_PASSIVE_AGENT_RE =
+    /(?:(?:bị|được)\s+)?(?:thay\s+thế|bãi\s+bỏ|hết\s+hiệu\s+lực|superseded|replaced|repealed)[^.!?\n;]{0,40}?(?:bởi|bằng|theo|by)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_DOC_LIST_TAIL_RE =
+    /^(?:\s*(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|the|của|với|,|&|và|and|Nghị\s+định|Bộ\s+luật|Luật|Thông\s+tư|Quyết\s+định|Nghị\s+quyết|Chỉ\s+thị|Decree|Law|Code|Circular|Decision|Resolution|số|No\.?|\([^)]{1,80}\)|\d{1,5}[a-zA-Z]?\/(?:(?:19|20)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+))*\s*$/iu;
 
   function buildDocLabelPattern(docLabel) {
     const escaped = String(docLabel || "")
@@ -10080,12 +10082,17 @@
       !CITE_EVAL_NEGATION_RE.test(beforeVerb.slice(-30)) &&
       !CITE_EVAL_NEGATION_RE.test(afterVerb.slice(0, 25)) &&
       !CITE_EVAL_PASSIVE_AUX_BEFORE_RE.test(beforeVerb) &&
-      !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb)
+      !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb) &&
+      CITE_EVAL_DOC_LIST_TAIL_RE.test(afterVerb)
     );
   }
 
   function isPassiveReplacementConnector(conn) {
-    return CITE_EVAL_PASSIVE_VERB_RE.test(conn) && !CITE_EVAL_NEGATION_RE.test(conn);
+    if (CITE_EVAL_NEGATION_RE.test(conn)) return false;
+    const m = conn.match(CITE_EVAL_PASSIVE_AGENT_RE);
+    if (!m || m.index === undefined) return false;
+    const afterAgent = conn.slice(m.index + m[0].length);
+    return CITE_EVAL_DOC_LIST_TAIL_RE.test(afterAgent);
   }
 
   function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = []) {
@@ -10257,12 +10264,13 @@
       });
     }
 
-    // 3. Canonical ELI/AKN URIs (e.g. vn/nd/2025/168-nd-cp, vn/vbhn/2025/08-vbhn-btc)
-    const eliRe = /\b(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)\b/gi;
+    // 3. Canonical ELI/AKN URIs (excluding hostnames like https://example.vn/tin/2025/bai-viet & non-canonical doc_types)
+    const eliRe = /(?<![\p{L}\p{N}_./-])(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)(?![\p{L}\p{N}_-])/giu;
     for (const match of raw.matchAll(eliRe)) {
       const uri = match[1].toLowerCase();
       const uriCheck = parseAndValidateCanonicalUri(uri);
-      const docUri = uriCheck.valid ? uriCheck.parsed?.docUri || uri : uri;
+      if (!uriCheck.valid) continue;
+      const docUri = uriCheck.parsed?.docUri || uri;
       if (seenKeys.has(`uri:${docUri}`) || seenKeys.has(`uri:${uri}`)) continue;
       if (uriCheck.valid && uriCheck.parsed?.docType === "vbhn") {
         const alreadyVbhn = items.some((it) => it.kind === "vbhn" && it.canonicalUri === docUri);

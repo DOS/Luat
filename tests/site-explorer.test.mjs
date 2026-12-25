@@ -3433,6 +3433,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree 01/2021/ND-CP wasn't superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế quy định cũ, nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP, doanh nghiệp vẫn áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
       ]) {
@@ -3474,15 +3477,25 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(docAndShortUriPreRepeal.citations.length, 1, "Doc number + short URI alias must deduplicate to 1 citation");
       assert.equal(docAndShortUriPreRepeal.verdict, "PASS");
 
-      // Common VI/EN disclaimer phrasings ("không phải là tư vấn pháp lý", "does not constitute legal advice")
+      // Common VI/EN disclaimer phrasings (incl. combined "not legal or tax advice")
       for (const discText of [
         "Theo Nghị định 168/2025/NĐ-CP. Nội dung này không phải là tư vấn pháp lý.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
+        "Under Decree 168/2025/ND-CP. This is not legal or tax advice.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
       ]) {
         const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
         assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
         assert.equal(discRes.verdict, "PASS");
       }
+
+      // Ordinary .vn web links (https://example.vn/tin/2025/bai-viet) MUST NOT be mis-extracted as ELI URIs
+      const vnUrlRes = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Nghị định 168/2025/NĐ-CP (xem thêm https://example.vn/tin/2025/bai-viet). Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(vnUrlRes.citations.length, 1);
+      assert.equal(vnUrlRes.verdict, "PASS");
 
       // Canonical URI mapping for CT-, Nghị quyết (nq hint), and unknown-year VBHN (empty URI, never fabricated year)
       const uriEdgeRes = portal.evaluateCitationFaithfulness({
