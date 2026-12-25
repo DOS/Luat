@@ -75,7 +75,7 @@ module DosLawRails
       }.freeze
     }.freeze
 
-    DECREE_01_2021_RE = /(?:\b01\/2021\/N[ĐD]-CP\b|\bvn\/nd\/2021\/01-nd-cp\b)/i
+    DECREE_01_2021_RE = /(?:\b01\/2021\/N[ĐD]-CP\b|\bvn\/nd\/2021\/01(?:-2021)?-nd-cp\b)/i
 
     # Vietnamese e-invoice & accounting cash payment method aliases (always HOLD >= threshold).
     CASH_PAYMENT_METHODS = [
@@ -745,6 +745,22 @@ module DosLawRails
       end
 
       norm_regime = nil
+      if !regime.nil? && !regime.is_a?(String)
+        return {
+          "decision" => "HOLD",
+          "allowed" => false,
+          "fail_closed" => true,
+          "normalized_hs_code" => normalized,
+          "regime" => nil,
+          "is_fta_regime" => false,
+          "fta_co_verification_required" => false,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "reasons" => ["INVALID_HS_REGIME"],
+          "warnings" => ["HS tariff/FTA regime must be a String; blocked pre-HTTP."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
       if regime.is_a?(String) && !regime.strip.empty?
         norm_regime = regime.strip.upcase
         unless Security::HS_TARIFF_REGIMES.include?(norm_regime)
@@ -930,17 +946,46 @@ module DosLawRails
       is_post_law_48 = invoice_date >= LAW_48_2024_EFFECTIVE_DATE
       threshold = is_post_law_48 ? LAW_48_2024_CASHLESS_THRESHOLD_VND : PRE_2025_CASHLESS_THRESHOLD_VND
       legal_basis = is_post_law_48 ? "48/2024/QH15" : "13/2008/QH12"
+
+      if !payment_method.nil? && !payment_method.is_a?(String)
+        return {
+          "decision" => "HOLD",
+          "threshold_vnd" => threshold,
+          "legal_basis" => legal_basis,
+          "cashless_proof_required" => true,
+          "cashless_proof_requirement" => "mandatory",
+          "reasons" => ["UNVERIFIED_CASHLESS_PAYMENT_METHOD"],
+          "warnings" => ["payment_method must be a String; fail-closed HOLD."]
+        }
+      end
+
       method_norm = payment_method.is_a?(String) ? payment_method.strip.downcase.gsub(/\s+/, " ") : nil
 
       if invoice_amount_vnd.nil?
+        if method_norm && CASH_PAYMENT_METHODS.include?(method_norm)
+          return {
+            "decision" => "HOLD",
+            "threshold_vnd" => threshold,
+            "legal_basis" => legal_basis,
+            "cashless_proof_required" => true,
+            "cashless_proof_requirement" => "unknown_amount",
+            "reasons" => ["CASHLESS_PROOF_REQUIRED_LAW_48_2024", "INVOICE_AMOUNT_REQUIRED"],
+            "warnings" => [
+              "Invoice amount is missing while payment_method is cash ('#{payment_method}'); cannot verify #{threshold} VND threshold under Law #{legal_basis} (fail-closed HOLD)."
+            ]
+          }
+        end
+
         return {
-          "decision" => "ALLOW",
+          "decision" => "WARN",
           "threshold_vnd" => threshold,
           "legal_basis" => legal_basis,
-          "cashless_proof_required" => false,
+          "cashless_proof_required" => true,
           "cashless_proof_requirement" => "unknown_amount",
-          "reasons" => [],
-          "warnings" => []
+          "reasons" => ["INVOICE_AMOUNT_REQUIRED"],
+          "warnings" => [
+            "Invoice amount is missing; verify invoice total against the #{threshold} VND cashless threshold under Law #{legal_basis} before allowing VAT deduction."
+          ]
         }
       end
 

@@ -387,6 +387,43 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "ALLOW", clean_bank["decision"]
     refute clean_bank["fail_closed"]
 
+    # Missing invoice_amount_vnd NEVER fails open to ALLOW!
+    # nil amount + nil/bank_transfer -> WARN (INVOICE_AMOUNT_REQUIRED); nil amount + cash -> HOLD
+    clean_resp = { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+    [nil, "bank_transfer"].each do |pm|
+      missing_amt = guard.evaluate_invoice_vendor_risk(
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        invoice_amount_vnd: nil,
+        payment_method: pm,
+        api_response: clean_resp
+      )
+      assert_equal "WARN", missing_amt["decision"], "Missing amount with payment_method=#{pm.inspect} must WARN"
+      assert_includes missing_amt["reasons"], "INVOICE_AMOUNT_REQUIRED"
+      assert_equal true, missing_amt["human_review_required"]
+    end
+
+    missing_amt_cash = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: nil,
+      payment_method: "TM",
+      api_response: clean_resp
+    )
+    assert_equal "HOLD", missing_amt_cash["decision"]
+    assert_includes missing_amt_cash["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
+
+    # Malformed non-String payment_method -> fail-closed HOLD
+    non_str_pm = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 6_000_000,
+      payment_method: 123,
+      api_response: clean_resp
+    )
+    assert_equal "HOLD", non_str_pm["decision"]
+    assert_includes non_str_pm["reasons"], "UNVERIFIED_CASHLESS_PAYMENT_METHOD"
+
     # Non-finite Float::INFINITY amount fails closed -> HOLD
     inf_amount = guard.evaluate_invoice_vendor_risk(
       tax_code: "0101234567",
@@ -454,15 +491,17 @@ class DosLawRailsTest < Minitest::Test
     assert_equal true, vbhn_cite["is_consolidated_vbhn"]
     assert_equal "reference_only_vbhn", vbhn_cite["binding_authority"]
 
-    # #545 Decree 01/2021/NĐ-CP post-2025-07-01 -> HOLD recommending 168/2025/NĐ-CP
-    stale_545 = guard.evaluate_citation(
-      cited_doc_number: "01/2021/NĐ-CP",
-      doc_uri: "vn/nd/2021/01-nd-cp",
-      as_of_date: "2026-07-15"
-    )
-    assert_equal "HOLD", stale_545["decision"]
-    assert_equal true, stale_545["superseded_decree_545"]
-    assert_equal "168/2025/NĐ-CP", stale_545["replacement_decree"]
+    # #545 Decree 01/2021/NĐ-CP post-2025-07-01 -> HOLD recommending 168/2025/NĐ-CP (both URI forms!)
+    ["vn/nd/2021/01-nd-cp", "vn/nd/2021/01-2021-nd-cp"].each do |uri_form|
+      stale_545 = guard.evaluate_citation(
+        cited_doc_number: "unknown-ref",
+        doc_uri: uri_form,
+        as_of_date: "2026-07-15"
+      )
+      assert_equal "HOLD", stale_545["decision"], "Expected HOLD for #545 URI #{uri_form}"
+      assert_equal true, stale_545["superseded_decree_545"]
+      assert_equal "168/2025/NĐ-CP", stale_545["replacement_decree"]
+    end
 
     # Canonical DVCQG TTHC codes — verify exact non-swapped titles!
     assert_equal "Đăng ký thành lập doanh nghiệp", DosLawRails::LegalComplianceGuard::CANONICAL_TTHC_PROCEDURES["2.002043"]["title_vi"]
@@ -574,6 +613,15 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "WARN", hs_evfta["decision"]
     assert_equal true, hs_evfta["fta_co_verification_required"]
     assert_equal "84713020", hs_evfta["normalized_hs_code"]
+
+    # Malformed non-String HS regime fails closed -> HOLD
+    bad_regime_type = guard.evaluate_hs_tariff(
+      hs_code: "8471.30.20",
+      regime: ["EVFTA"],
+      hs_response: { "rates" => [{ "regime" => "EVFTA", "rate" => "0%" }] }
+    )
+    assert_equal "HOLD", bad_regime_type["decision"]
+    assert_includes bad_regime_type["reasons"], "INVALID_HS_REGIME"
   end
 
   # ---------------------------------------------------------------------------
