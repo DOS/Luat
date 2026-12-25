@@ -421,13 +421,13 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push("## 5. Regulatory Impact Summary (2024-08-01 Triple-Law Cutover & VAT 48/2024/QH15)");
     lines.push("");
     lines.push(
-      `- **Target URI:** \`${safe.complianceImpact.target_uri}\` (${safe.complianceImpact.date_a} -> ${safe.complianceImpact.date_b})`
+      `- **Target URI:** ${formatMdCodeSpan(safe.complianceImpact.target_uri)} (${escapeMdInline(safe.complianceImpact.date_a)} -> ${escapeMdInline(safe.complianceImpact.date_b)})`
     );
     lines.push(
-      `- **Impact Level:** \`${safe.complianceImpact.impact_level}\` | **Human Review Required:** \`${Boolean(safe.complianceImpact.human_review_required)}\``
+      `- **Impact Level:** ${formatMdCodeSpan(safe.complianceImpact.impact_level)} | **Human Review Required:** ${formatMdCodeSpan(String(Boolean(safe.complianceImpact.human_review_required)))}`
     );
     for (const item of safe.complianceImpact.action_items || []) {
-      lines.push(`  - ${item}`);
+      lines.push(`  - ${escapeMdInline(item)}`);
     }
     lines.push("");
   }
@@ -438,7 +438,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     for (const tpl of safe.templates.items) {
       const link = tpl.download_url ? ` — [Official Source](${tpl.download_url})` : "";
       lines.push(
-        `- \`${tpl.id}\` — ${tpl.title} (Basis: \`${tpl.legal_basis_doc_number || "N/A"}\`)${link}`
+        `- ${formatMdCodeSpan(tpl.id)} — ${escapeMdInline(tpl.title)} (Basis: ${formatMdCodeSpan(tpl.legal_basis_doc_number || "N/A")})${link}`
       );
     }
     lines.push("");

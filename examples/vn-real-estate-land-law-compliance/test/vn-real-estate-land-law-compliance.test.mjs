@@ -1279,6 +1279,166 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       "Outside-seller-block FDI wording with 65% pre-handover should emit fail-closed WARN"
     );
 
+    // 2l. Regression tests for unnumbered handover/pre-LURC summation, under-retained LURC, "lần 1", "lần đầu trước khi bàn giao", c)/d) seller sub-items, "khi ... chưa được cấp sổ hồng", and VND price-anchor bounding
+    const unnumberedHandover98Breach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Thanh toán 28% khi bàn giao căn hộ.",
+        "Thanh toán 2% khi nhận sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      unnumberedHandover98Breach.some((f) => f.ruleId === "re-offplan-pre-lurc-cap" && f.severity === "critical"),
+      "30% + 40% + unnumbered 28% at handover = 98% > 95%"
+    );
+
+    const unnumberedPreLurc100Breach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Đợt 3: 25% khi bàn giao căn hộ.",
+        "Thanh toán 5% trước khi cấp sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      unnumberedPreLurc100Breach.some((f) => f.ruleId === "re-offplan-pre-lurc-cap" && f.severity === "critical"),
+      "30% + 40% + 25% + unnumbered 5% before LURC = 100% > 95%"
+    );
+
+    const underRetainedLurcWarn = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Đợt 3: 25% khi bàn giao căn hộ.",
+        "Đợt 4: 2% khi nhận sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      underRetainedLurcWarn.some((f) => f.ruleId === "re-offplan-insufficient-data" && f.severity === "medium"),
+      "95% pre-LURC + only 2% at LURC (97% total, <5% retained) must fail-closed WARN"
+    );
+
+    const validItemizedLurcAllow = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Đợt 3: 25% khi bàn giao căn hộ.",
+        "Đợt 4: 5% khi nhận sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(validItemizedLurcAllow.length, 0, "Compliant itemized 30+40+25+5=100% schedule should ALLOW");
+
+    const lan1InitialAndExclDeposit = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Tiền đặt cọc: 5%.",
+        "Lần 1: 30% giá trị hợp đồng (chưa bao gồm tiền đặt cọc).",
+        "Lần 2: 40% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      lan1InitialAndExclDeposit.some((f) => f.ruleId === "re-offplan-initial-payment-cap" && f.severity === "critical"),
+      "Lần 1: 30% excluding 5% deposit = 35% > 30%"
+    );
+    assert.ok(
+      lan1InitialAndExclDeposit.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "5% deposit + Lần 1 (30%) + Lần 2 (40%) = 75% > 70%"
+    );
+
+    const lanDauSingleBeforeHandoverWarn = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Thanh toán lần đầu: 30% trước khi bàn giao (đã bao gồm tiền đặt cọc).",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      lanDauSingleBeforeHandoverWarn.some(
+        (f) => f.ruleId === "re-offplan-insufficient-data" && f.excerpt.includes("pre_handover_cumulative_percent")
+      ),
+      "Single lần đầu clause mentioning trước khi bàn giao must NOT satisfy cumulative pre-handover cap"
+    );
+
+    const subItemCdSellerFdiHold = evaluateRealEstateContractClauses(
+      [
+        "I. BÊN BÁN:",
+        "a) Tên: Công ty TNHH X.",
+        "b) Địa chỉ: Quận 1, TP.HCM.",
+        "c) Mã số doanh nghiệp: 0312345678.",
+        "d) Tư cách pháp lý: Doanh nghiệp 100% vốn đầu tư nước ngoài (FDI).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      subItemCdSellerFdiHold.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Lowercase c)/d) sub-items inside I. BÊN BÁN must not close inSellerBlock"
+    );
+
+    const khiChuaCapSoHongBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Đợt 3: 25% khi bàn giao căn hộ.",
+        "Đợt 4: 5% khi bên mua chưa được cấp sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      khiChuaCapSoHongBreach.some((f) => f.ruleId === "re-offplan-pre-lurc-cap" && f.severity === "critical"),
+      "'khi bên mua chưa được cấp sổ hồng' is pre-LURC (100% > 95%)"
+    );
+
+    const vndInstWithInlinePriceNoFalseHold = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Giá bán căn hộ là 5.000.000.000 đồng.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 1.500.000.000 đồng trên giá bán 5.000.000.000 đồng.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      vndInstWithInlinePriceNoFalseHold.length,
+      0,
+      `30% + 1.5B/5B (30%) = 60% <= 70% must not false-HOLD on inline price; got: ${JSON.stringify(vndInstWithInlinePriceNoFalseHold.map((f) => f.ruleId))}`
+    );
+
     const omittedDevTypeBatch = await auditProjectBatch({
       batch: {
         as_of_date: "2026-07-01",

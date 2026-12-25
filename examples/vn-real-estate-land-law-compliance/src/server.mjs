@@ -127,7 +127,17 @@ function isAllowedRequestHost(rawHostHeader, allowedHosts = null) {
   const trimmed = rawHostHeader.trim().toLowerCase();
   let hostname;
   try {
-    hostname = new URL(`http://${trimmed}`).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const parsed = new URL(`http://${trimmed}`);
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return false;
+    }
+    hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   } catch {
     return false;
   }
@@ -644,7 +654,7 @@ export async function handleRealEstateHttpRequest(config, req, res) {
     if (!body) return;
     let dateA;
     let dateB;
-    const docUri = body.doc_uri || "vn/luat/2023/29-2023-qh15";
+    let docUri;
     try {
       dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : "2024-07-31";
       const effectiveDateB = body.date_b ?? defaultAsOfDate;
@@ -654,10 +664,12 @@ export async function handleRealEstateHttpRequest(config, req, res) {
       if (dateA > dateB) {
         throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
       }
-      const uriErr = validateCanonicalUriSyntax(docUri);
+      const rawDocUri = body.doc_uri || "vn/luat/2023/29-2023-qh15";
+      const uriErr = validateCanonicalUriSyntax(rawDocUri);
       if (uriErr) {
         throw new Error(uriErr);
       }
+      docUri = validateCanonicalUri(rawDocUri);
     } catch (err) {
       sendJson(400, {
         ok: false,
