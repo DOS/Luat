@@ -452,6 +452,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Không được phép thanh toán bằng tiền mặt.",
         "Payment shall not be made in cash.",
+        "Các bên không được thanh toán, đặt cọc bằng tiền mặt.",
         "Các đợt thanh toán thực hiện thanh toán không bằng tiền mặt.",
         "Mọi giao dịch áp dụng thanh toán không tiền mặt.",
       ],
@@ -1201,6 +1202,111 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       "30% + 20% + 1.5B/5B (30%) = 80% > 70%"
     );
 
+    // 2k. Regression tests for "lần đầu" + "lần N" summation, pre-LURC summation, Roman/dự án FDI headings, and omitted developer_type in batch
+    const lanDauScheduleBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Thanh toán lần đầu: 30% giá trị hợp đồng (đã bao gồm tiền đặt cọc).",
+        "Lần 2: 25% giá trị hợp đồng.",
+        "Đợt 3: 25% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      lanDauScheduleBreach.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Lần đầu (30%) + Lần 2 (25%) + Đợt 3 (25%) = 80% > 70%"
+    );
+
+    const preLurcSumBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Đợt 2: 40%.",
+        "Đợt 3: 25% khi bàn giao căn hộ.",
+        "Đợt 4: 5% trước khi cấp sổ hồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      preLurcSumBreach.some((f) => f.ruleId === "re-offplan-pre-lurc-cap" && f.severity === "critical"),
+      "30% + 40% + 25% at handover + 5% before LURC = 100% > 95%"
+    );
+
+    const romanAndProjectDevFdi = evaluateRealEstateContractClauses(
+      [
+        "I. BÊN BÁN: Công ty TNHH X (FDI).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      romanAndProjectDevFdi.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical")
+    );
+
+    const cdtDuAnFdi = evaluateRealEstateContractClauses(
+      [
+        "Chủ đầu tư dự án: Công ty TNHH Y (100% vốn nước ngoài).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      cdtDuAnFdi.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical")
+    );
+
+    const outsideFdiMentionWarn = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án Khu đô thị ABC do Công ty TNHH ABC (100% vốn nước ngoài) làm chủ đầu tư.",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng thương mại chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Tổng thanh toán trước khi bàn giao: 65%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      outsideFdiMentionWarn.some(
+        (f) => f.ruleId === "re-offplan-fdi-developer-unconfirmed" && f.severity === "medium"
+      ),
+      "Outside-seller-block FDI wording with 65% pre-handover should emit fail-closed WARN"
+    );
+
+    const omittedDevTypeBatch = await auditProjectBatch({
+      batch: {
+        as_of_date: "2026-07-01",
+        transactions: [
+          {
+            transaction_id: "RE-NO-DEV-TYPE",
+            transaction_type: "off_plan_sale",
+            contract_value_vnd: 5_000_000_000,
+            deposit_percent: 5,
+            initial_payment_percent: 30,
+            initial_payment_includes_deposit: true,
+            pre_handover_cumulative_percent: 60,
+            pre_lurc_cumulative_percent: 95,
+            payment_method: "bank_transfer",
+            has_sales_eligibility_notice: true,
+            bank_guarantee_offered: true,
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(omittedDevTypeBatch.decision, "WARN");
+    assert.ok(
+      omittedDevTypeBatch.allFindings.some(
+        (f) => f.ruleId === "re-offplan-insufficient-data" && f.excerpt.includes("developer_type")
+      )
+    );
+
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
@@ -1224,6 +1330,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Các bên không được miễn nghĩa vụ bảo lãnh ngân hàng của chủ đầu tư.",
         "Hai bên cam kết không ghi giá thấp hơn thực tế.",
         "Không chấp nhận thanh toán bằng tiền mặt.",
+        "Các bên không được thanh toán, đặt cọc bằng tiền mặt.",
       ],
       "2026-07-01"
     );

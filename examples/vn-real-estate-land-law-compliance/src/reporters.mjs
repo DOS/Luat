@@ -342,7 +342,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     const fmtPct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
     for (const tx of safe.transactions) {
       lines.push(
-        `| \`${escapeMdCell(tx.transaction_id)}\` | \`${escapeMdCell(tx.transaction_type)}\` | \`${escapeMdCell(tx.developer_type)}\` | ${fmtPct(tx.deposit_percent)} | ${fmtPct(tx.initial_payment_percent)} | ${fmtPct(tx.pre_handover_cumulative_percent)} | ${fmtPct(tx.pre_lurc_cumulative_percent)} | \`${escapeMdCell(tx.payment_method)}\` | **${tx.decision}** | ${tx.findings.length} |`
+        `| \`${escapeMdCell(tx.transaction_id)}\` | \`${escapeMdCell(tx.transaction_type)}\` | \`${escapeMdCell(tx.developer_type || "—")}\` | ${fmtPct(tx.deposit_percent)} | ${fmtPct(tx.initial_payment_percent)} | ${fmtPct(tx.pre_handover_cumulative_percent)} | ${fmtPct(tx.pre_lurc_cumulative_percent)} | \`${escapeMdCell(tx.payment_method || "—")}\` | **${tx.decision}** | ${tx.findings.length} |`
       );
     }
     lines.push("");
