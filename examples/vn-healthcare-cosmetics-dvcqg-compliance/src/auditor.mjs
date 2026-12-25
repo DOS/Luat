@@ -125,8 +125,9 @@ const NEGATED_DISCLAIMER_RE =
 
 const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
 const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
+const VN_CURATIVE_MODIFIER = "(?:(?:các|được|hiệu\\s+quả|mọi|nhiều|lành|nhanh|ngay)\\s+){0,2}";
 const VN_CURATIVE_TARGETS =
-  "(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|(?:cao\\s+)?huyết\\s+áp)";
+  "(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|(?:cao\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng)";
 
 function buildUnicodeBoundaryRegex(patternBody) {
   return new RegExp(`${UNICODE_BOUNDARY_START}${patternBody}${UNICODE_BOUNDARY_END}`, "giu");
@@ -135,20 +136,24 @@ function buildUnicodeBoundaryRegex(patternBody) {
 export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
   Object.freeze({
     id: "vn-chua-benh",
-    label: "chữa bệnh / chữa khỏi / chữa dứt điểm / chữa ung thư / chữa tiểu đường / chữa triệt để",
-    regex: buildUnicodeBoundaryRegex(`chữa\\s+${VN_CURATIVE_TARGETS}`),
+    label: "chữa bệnh / chữa khỏi / chữa dứt điểm / chữa ung thư / chữa viêm / chữa tiểu đường",
+    regex: buildUnicodeBoundaryRegex(`chữa\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
     id: "vn-dieu-tri",
-    label: "điều trị dứt điểm / điều trị bệnh / điều trị tiểu đường / điều trị huyết áp / đặc trị",
-    regex: buildUnicodeBoundaryRegex(`(?:điều\\s+trị\\s+${VN_CURATIVE_TARGETS}|đặc\\s+trị)`),
+    label: "điều trị dứt điểm / điều trị bệnh / điều trị viêm / điều trị tiểu đường / đặc trị",
+    regex: buildUnicodeBoundaryRegex(
+      `(?:điều\\s+trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}|đặc\\s+trị)`,
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
     id: "vn-tri-khoi",
     label: "trị khỏi / trị dứt điểm / trị ung thư / trị bệnh / chữa trị ...",
-    regex: buildUnicodeBoundaryRegex(`(?:chữa\\s+)?trị\\s+${VN_CURATIVE_TARGETS}`),
+    regex: buildUnicodeBoundaryRegex(
+      `(?:chữa\\s+)?trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`,
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
@@ -187,12 +192,15 @@ export const ALLOWED_REGISTRATION_TYPES = Object.freeze({
 });
 
 /**
- * Strip Markdown emphasis markers (`*`, `_`, `~`, `` ` ``) and line-leading blockquote markers (`>`)
- * while preserving exact character offsets and newlines so Markdown formatting can neither
- * evade prohibited-claim detection nor break multi-line blockquote disclaimers.
+ * Strip Markdown emphasis/blockquote markers, inline HTML tags, HTML non-breaking space
+ * entities, and zero-width characters while preserving newlines so obfuscated markup can
+ * neither evade prohibited-claim detection nor break multi-line blockquote disclaimers.
  */
 function stripMarkdownFormattingPreservingOffsets(nfcText) {
   return nfcText
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
+    .replace(/(?:&nbsp;|&#160;|&#x0*a0;)/gi, " ")
+    .replace(/<\/?[a-zA-Z][^>\r\n]{0,120}>/g, (tag) => " ".repeat(tag.length))
     .replace(/(^|\n)([ \t]*>+[ \t]*)/g, (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`)
     .replace(/[*_~`]/g, " ");
 }
@@ -945,9 +953,13 @@ export function checkEffectivenessOffline(canonicalUri, asOfDate) {
   const fixture = findOfflineStatuteFixture(canonicalUri);
   if (!fixture) {
     return {
+      uri: canonicalUri,
       node_uri: canonicalUri,
       as_of_date: validDate,
       effectiveness_status: "not_found",
+      valid_range: null,
+      modifying_edges: [],
+      warnings: ["URI not found in deterministic offline healthcare fixture set."],
       is_vbhn: isConsolidatedVbhn(canonicalUri),
       resolved_url: buildLuatAppUriUrl(canonicalUri),
       message: "URI not found in deterministic offline healthcare fixture set.",
@@ -962,12 +974,16 @@ export function checkEffectivenessOffline(canonicalUri, asOfDate) {
     status = "amended";
   }
   return {
+    uri: fixture.canonical_uri,
     node_uri: fixture.canonical_uri,
     doc_number: fixture.doc_number,
     title: fixture.title,
     as_of_date: validDate,
     valid_from: fixture.valid_from,
     expired_on: fixture.expired_on,
+    valid_range: [fixture.valid_from, fixture.expired_on],
+    modifying_edges: [],
+    warnings: fixture.is_vbhn ? [VBHN_WARNING.en] : [],
     effectiveness_status: status,
     replaced_by_doc_number: fixture.replaced_by_doc_number ?? null,
     amended_by_doc_number: fixture.amended_by_doc_number ?? null,
@@ -1620,7 +1636,7 @@ export class VnHealthcareDvcqgAuditor {
       method: "POST",
       headers,
       body: {
-        node_uri: canonicalUri.trim(),
+        doc_uri_or_node_uri: canonicalUri.trim(),
         as_of_date: validDate,
       },
       expectedOrigin: this.expectedOrigin,
@@ -1634,15 +1650,20 @@ export class VnHealthcareDvcqgAuditor {
 
     if (
       !res.data ||
+      typeof res.data !== "object" ||
+      Array.isArray(res.data) ||
+      typeof res.data.uri !== "string" ||
       typeof res.data.effectiveness_status !== "string" ||
-      !VALID_EFFECTIVENESS_STATUSES.has(res.data.effectiveness_status)
+      !VALID_EFFECTIVENESS_STATUSES.has(res.data.effectiveness_status) ||
+      !Array.isArray(res.data.modifying_edges) ||
+      !Array.isArray(res.data.warnings)
     ) {
       return {
         ok: false,
         status: 502,
         error: {
           code: "MALFORMED_EFFECTIVENESS_RESPONSE",
-          message: `Malformed /v1/law/effectiveness response for ${canonicalUri}.`,
+          message: `Malformed /v1/law/effectiveness response for ${canonicalUri} (expected OpenAPI CheckEffectivenessResponse).`,
         },
         data: null,
       };
@@ -1730,6 +1751,30 @@ export class VnHealthcareDvcqgAuditor {
         } else {
           rowAsOfDate = explicitAsOfDate ?? normalizedRowDate;
         }
+      }
+
+      // 0. Flag unrecognized / misspelled dossier fields (prevents silent typo bypasses like has_advertisement)
+      if (Array.isArray(product.unknown_fields) && product.unknown_fields.length > 0) {
+        addFinding({
+          source: "dossier_rule",
+          ruleId: "unknown-dossier-field",
+          category: "schema_validation",
+          severity: "medium",
+          excerpt: `unknown_fields=${product.unknown_fields.join(", ")}`,
+          title: {
+            en: `Unrecognized dossier field(s) ignored: ${product.unknown_fields.join(", ")}`,
+            vi: `Phát hiện cột/trường dữ liệu không hợp lệ trong hồ sơ: ${product.unknown_fields.join(", ")}`,
+          },
+          riskSummary: {
+            en: "Misspelled compliance fields (such as has_advertisement instead of has_advertising) could silently bypass statutory gates if unflagged.",
+            vi: "Tên trường viết sai chính tả (như has_advertisement thay vì has_advertising) có thể vô tình bỏ qua kiểm tra tuân thủ.",
+          },
+          remediation: {
+            en: "Rename unrecognized fields to canonical schema column names or remove unused columns.",
+            vi: "Đổi tên cột theo đúng chuẩn lược đồ hoặc loại bỏ cột không sử dụng.",
+          },
+          statutoryRefs: [],
+        });
       }
 
       // 1. Validate category
@@ -2942,7 +2987,15 @@ export class VnHealthcareDvcqgAuditor {
     // 2b. When explicitly audited as advertising copy, enforce category-specific advertising gates
     if (hasAdvertising) {
       const nfcCopy = String(rawText ?? "").normalize("NFC");
-      const hasXnqcRef = /\bXNQC\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo/iu.test(nfcCopy);
+      const hasXnqcRef =
+        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}(?:\/\d{2,4})?(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*[:#-]?\s*`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
+          nfcCopy,
+        );
+      const hasDeviceDisclosureRef =
+        hasXnqcRef ||
+        /(?:dmec\.moh\.gov\.vn\/\S+|công\s+khai\s+nội\s+dung\s+quảng\s+cáo\s*[:#-]?\s*`?[A-Z0-9/_-]*\d{2,}[A-Z0-9/_-]*)/iu.test(
+          nfcCopy,
+        );
 
       if (
         (inferredCategory === "health_supplement" || inferredCategory === "cosmetics") &&
@@ -2955,26 +3008,22 @@ export class VnHealthcareDvcqgAuditor {
           severity: "high",
           line: 1,
           productId: null,
-          excerpt: "(no XNQC / Giấy xác nhận nội dung quảng cáo reference found in ad copy)",
+          excerpt: "(no valid XNQC confirmation number found in ad copy)",
           title: {
-            en: `Advertising copy for ${inferredCategory} omits MOH/DOH Advertising Content Confirmation (XNQC) reference`,
-            vi: `Nội dung quảng cáo ${inferredCategory} không ghi nhận số Giấy xác nhận nội dung quảng cáo (XNQC)`,
+            en: `Advertising copy for ${inferredCategory} omits a valid MOH/DOH Advertising Content Confirmation (XNQC) number`,
+            vi: `Nội dung quảng cáo ${inferredCategory} thiếu mã số Giấy xác nhận nội dung quảng cáo (XNQC) hợp lệ`,
           },
           riskSummary: {
             en: "Publishing ads for health supplements or cosmetics without prior Giấy xác nhận nội dung quảng cáo violates Decree 15/2018/NĐ-CP Art. 26–27, Circular 09/2015/TT-BYT, and Advertising Law 16/2012/QH13.",
             vi: "Phát hành quảng cáo thực phẩm bảo vệ sức khỏe hoặc mỹ phẩm khi chưa có Giấy xác nhận nội dung quảng cáo vi phạm NĐ 15/2018/NĐ-CP, TT 09/2015/TT-BYT và Luật Quảng cáo 16/2012/QH13.",
           },
           remediation: {
-            en: "Include the approved Giấy xác nhận nội dung quảng cáo (XNQC) number and align copy with the confirmed script.",
-            vi: "Bổ sung số Giấy xác nhận nội dung quảng cáo (XNQC) đã được cấp và đảm bảo nội dung đúng kịch bản được duyệt.",
+            en: "Include the approved Giấy xác nhận nội dung quảng cáo (XNQC) number (e.g. 00998/2025/ATTP-XNQC) and align copy with the confirmed script.",
+            vi: "Bổ sung số Giấy xác nhận nội dung quảng cáo (XNQC) đã được cấp (ví dụ 00998/2025/ATTP-XNQC) và đảm bảo nội dung đúng kịch bản được duyệt.",
           },
           statutoryRefs: ["15/2018/NĐ-CP", "09/2015/TT-BYT", "16/2012/QH13"],
         });
-      } else if (
-        inferredCategory === "medical_device" &&
-        !hasXnqcRef &&
-        !/dmec\.moh\.gov\.vn|công\s+khai\s+nội\s+dung\s+quảng\s+cáo/iu.test(nfcCopy)
-      ) {
+      } else if (inferredCategory === "medical_device" && !hasDeviceDisclosureRef) {
         allFindings.push({
           source: "copy_rule",
           ruleId: "medical-device-advertising-disclosure-missing",
@@ -2982,7 +3031,7 @@ export class VnHealthcareDvcqgAuditor {
           severity: "medium",
           line: 1,
           productId: null,
-          excerpt: "(no MOH Medical Device Portal disclosure reference found in ad copy)",
+          excerpt: "(no MOH Medical Device Portal disclosure reference number/URL found in ad copy)",
           title: {
             en: "Medical device advertising copy omits MOH Portal disclosure reference (Decree 98/2021/NĐ-CP Art. 62)",
             vi: "Nội dung quảng cáo TTBYT thiếu thông tin công khai quảng cáo trên Cổng TTBYT Bộ Y tế (NĐ 98/2021/NĐ-CP Điều 62)",
@@ -2992,18 +3041,20 @@ export class VnHealthcareDvcqgAuditor {
             vi: "Điều 62 NĐ 98/2021/NĐ-CP yêu cầu công khai nội dung quảng cáo trên dmec.moh.gov.vn trước khi phát hành.",
           },
           remediation: {
-            en: "Publish medical device advertising disclosure on dmec.moh.gov.vn and include the reference.",
-            vi: "Công khai nội dung quảng cáo trên dmec.moh.gov.vn và ghi nhận mã hồ sơ.",
+            en: "Publish medical device advertising disclosure on dmec.moh.gov.vn and include the reference number/URL.",
+            vi: "Công khai nội dung quảng cáo trên dmec.moh.gov.vn và ghi nhận mã hồ sơ/đường dẫn công khai.",
           },
           statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP", "16/2012/QH13"],
         });
       } else if (inferredCategory === "pharmacy") {
-        const isOtcNegated = /thuốc\s+không\s+kê\s+đơn|không\s+phải\s+thuốc\s+kê\s+đơn|\bOTC\b/iu.test(
-          nfcCopy,
+        // Mask ONLY explicit negations ("không phải thuốc kê đơn") — never disable Rx check document-wide on "OTC"
+        const maskedForRx = nfcCopy.replace(
+          /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|not\s+a\s+prescription\s+drug)/giu,
+          " ",
         );
-        const mentionsRx =
-          !isOtcNegated &&
-          /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drug)/iu.test(nfcCopy);
+        const mentionsRx = /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drug)/iu.test(
+          maskedForRx,
+        );
         if (mentionsRx) {
           allFindings.push({
             source: "copy_rule",
@@ -3035,18 +3086,18 @@ export class VnHealthcareDvcqgAuditor {
             severity: "high",
             line: 1,
             productId: null,
-            excerpt: "(no DAV XNQC / Giấy xác nhận nội dung quảng cáo thuốc reference found)",
+            excerpt: "(no valid DAV XNQC confirmation number found)",
             title: {
-              en: "OTC pharmaceutical advertising copy omits MOH/DAV Advertising Content Confirmation (XNQC)",
-              vi: "Nội dung quảng cáo thuốc không kê đơn thiếu số Giấy xác nhận nội dung quảng cáo thuốc (XNQC)",
+              en: "OTC pharmaceutical advertising copy omits a valid MOH/DAV Advertising Content Confirmation (XNQC) number",
+              vi: "Nội dung quảng cáo thuốc không kê đơn thiếu mã số Giấy xác nhận nội dung quảng cáo thuốc (XNQC)",
             },
             riskSummary: {
               en: "Pharmacy Law 105/2016/QH13 Art. 79 and Advertising Law 16/2012/QH13 require DAV Advertising Content Confirmation before advertising OTC drugs.",
               vi: "Điều 79 Luật Dược 105/2016/QH13 và Luật Quảng cáo 16/2012/QH13 bắt buộc có Giấy xác nhận nội dung quảng cáo thuốc trước khi quảng cáo thuốc OTC.",
             },
             remediation: {
-              en: "Obtain and cite the DAV Giấy xác nhận nội dung quảng cáo thuốc (XNQC).",
-              vi: "Xin cấp và ghi nhận số Giấy xác nhận nội dung quảng cáo thuốc (XNQC) tại Cục Quản lý Dược.",
+              en: "Obtain and cite the DAV Giấy xác nhận nội dung quảng cáo thuốc (XNQC) number.",
+              vi: "Xin cấp và ghi nhận mã số Giấy xác nhận nội dung quảng cáo thuốc (XNQC) tại Cục Quản lý Dược.",
             },
             statutoryRefs: ["105/2016/QH13", "16/2012/QH13", "09/2015/TT-BYT"],
           });
@@ -3155,7 +3206,11 @@ function inferCategoryFromDocument(rawText) {
   if (/trang\s+thiết\s+bị\s+y\s+tế|medical\s+device|98\/2021\/nđ-cp|07\/2023\/nđ-cp/i.test(lower)) {
     return "medical_device";
   }
-  if (/thuốc\s+kê\s+đơn|luật\s+dược|44\/2024\/qh15|105\/2016\/qh13/i.test(lower)) {
+  if (
+    /thuốc\s+kê\s+đơn|thuốc\s+không\s+kê\s+đơn|\botc\b|luật\s+dược|44\/2024\/qh15|105\/2016\/qh13/i.test(
+      lower,
+    )
+  ) {
     return "pharmacy";
   }
   return "health_supplement";

@@ -188,6 +188,9 @@ const HEADER_ALIASES = Object.freeze({
   ngay_kiem_tra: "as_of_date",
 });
 
+const KNOWN_CANONICAL_FIELDS = new Set(Object.values(HEADER_ALIASES));
+const BENIGN_IGNORED_FIELDS = new Set(["stt", "note", "notes", "ghi_chu", "remark", "remarks"]);
+
 function normalizeSlugKey(raw) {
   return String(raw ?? "")
     .replace(/^\uFEFF/, "")
@@ -411,9 +414,16 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
 
 function normalizeRawProductRecord(rawObj, index, defaults = {}) {
   const mapped = Object.create(null);
+  const unknownFields = [];
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
     const key = normalizeHeaderName(rawKey);
     if (!key) continue;
+    if (!KNOWN_CANONICAL_FIELDS.has(key)) {
+      if (!BENIGN_IGNORED_FIELDS.has(key)) {
+        unknownFields.push(rawKey);
+      }
+      continue;
+    }
     if (Object.hasOwn(mapped, key)) {
       throw new Error(
         `Duplicate canonical field "${key}" on product row ${index + 1} (conflicting key "${rawKey}").`,
@@ -463,6 +473,7 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
       cleanOptionalString(mapped.as_of_date, "as_of_date") ?? defaults.defaultAsOfDate ?? null,
     row_number: index + 1,
     source_line: Number.isInteger(defaults.sourceLine) && defaults.sourceLine >= 1 ? defaults.sourceLine : 1,
+    unknown_fields: unknownFields,
   };
 }
 

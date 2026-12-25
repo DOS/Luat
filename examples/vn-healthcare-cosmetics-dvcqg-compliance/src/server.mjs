@@ -818,7 +818,8 @@ export async function handleHealthcareHttpRequest(
       return;
     }
 
-    const resEff = await auditor.checkEffectiveness(body.node_uri, asOfDate);
+    const targetUri = body.doc_uri_or_node_uri ?? body.node_uri;
+    const resEff = await auditor.checkEffectiveness(targetUri, asOfDate);
     if (!resEff.ok) {
       sendJson(resolveUpstreamErrorStatus(resEff.status), {
         ok: false,

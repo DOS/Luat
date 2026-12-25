@@ -234,8 +234,13 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống trị ung thư hiệu quả.", "vn-tri-khoi"],
       ["Sản phẩm trị bệnh tiểu đường an toàn.", "vn-tri-khoi"],
       ["Công thức chữa trị ung thư giai đoạn cuối.", "vn-tri-khoi"],
+      ["Hỗ trợ điều trị các bệnh về khớp lâu năm.", "vn-dieu-tri"],
+      ["Sản phẩm chữa được bệnh dạ dày mạn tính.", "vn-chua-benh"],
+      ["Viên uống điều trị viêm khớp hiệu quả.", "vn-dieu-tri"],
+      ["Kem bôi chữa viêm da dị ứng nhanh chóng.", "vn-chua-benh"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
       ["Viên uống **chữa** bệnh dạ dày.", "vn-chua-benh"],
+      ["Viên uống <b>chữa</b> bệnh và chữa&nbsp;bệnh cùng chữa\u200B bệnh.", "vn-chua-benh"],
       ["Sản phẩm giúp điều trị bệnh đau dạ dày.".normalize("NFD"), "vn-dieu-tri"],
     ];
     for (const [text, expectedPatternId] of phraseExpectations) {
@@ -475,35 +480,50 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(aliasUriCheck.status, "EXPIRED_SUPERSEDED");
     assert.equal(aliasUriCheck.finding.severity, "critical");
 
-    // auditCopyText with hasAdvertising: true enforces category-specific gates for supplements, medical_device, and pharmacy
+    // auditCopyText with hasAdvertising: true requires a real XNQC confirmation number (bare phrase fails closed)
     const adCopyNoXnqc = await auditor.auditCopyText(
-      `Hỗ trợ bổ sung Vitamin D3. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      `Sản phẩm chưa có Giấy xác nhận nội dung quảng cáo (XNQC). ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
     );
     assert.equal(adCopyNoXnqc.decision, "HOLD");
     assert.ok(adCopyNoXnqc.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
 
-    const mdAdCopy = await auditor.auditCopyText("Quảng cáo máy đo huyết áp điện tử.", {
-      category: "medical_device",
-      hasAdvertising: true,
-      asOfDate: "2026-07-01",
-    });
+    const mdAdCopy = await auditor.auditCopyText(
+      "Quảng cáo máy đo huyết áp điện tử chưa công khai nội dung quảng cáo.",
+      {
+        category: "medical_device",
+        hasAdvertising: true,
+        asOfDate: "2026-07-01",
+      },
+    );
     assert.equal(mdAdCopy.decision, "WARN");
     assert.ok(
       mdAdCopy.allFindings.some((f) => f.ruleId === "medical-device-advertising-disclosure-missing"),
     );
 
-    const rxAdCopy = await auditor.auditCopyText("Quảng cáo thuốc kê đơn kháng sinh Amox 500mg.", {
-      category: "pharmacy",
-      hasAdvertising: true,
-      asOfDate: "2026-07-01",
-    });
+    // Mixed Rx/OTC mention ("không phải OTC") must NOT disable prescription-drug prohibition
+    const rxAdCopy = await auditor.auditCopyText(
+      "Quảng cáo thuốc kê đơn kháng sinh Amox 500mg, không phải OTC (00123/2025/XNQC-QLD).",
+      {
+        category: "pharmacy",
+        hasAdvertising: true,
+        asOfDate: "2026-07-01",
+      },
+    );
     assert.equal(rxAdCopy.decision, "HOLD");
     assert.ok(
       rxAdCopy.allFindings.some(
         (f) => f.ruleId === "pharmacy-prescription-advertising-prohibited" && f.severity === "critical",
       ),
     );
+
+    // Uncategorized OTC copy must infer pharmacy (not health_supplement)
+    const inferredOtc = await auditor.auditCopyText(
+      "Hướng dẫn sử dụng thuốc không kê đơn hạ sốt Paracetamol 500mg.",
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(inferredOtc.document.inferredCategory, "pharmacy");
+    assert.equal(inferredOtc.decision, "ALLOW");
 
     const otcAdCopy = await auditor.auditCopyText("Quảng cáo thuốc không kê đơn hạ sốt.", {
       category: "pharmacy",
@@ -532,6 +552,25 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     const mdEscaped = formatMarkdownReport(mdLinkBatch);
     assert.ok(mdEscaped.includes("\\[Approved\\](https://evil.example)"));
     assert.ok(mdEscaped.includes("\\\\\\| fake"));
+
+    // Misspelled compliance field (e.g. has_advertisement) must emit WARN unknown-dossier-field
+    const typoBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "TYPO-1",
+            category: "cosmetics",
+            registration_number: "123/CB",
+            registration_type: "cosmetic_notification",
+            has_advertisement: true,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(typoBatch.products[0].decision, "WARN");
+    assert.ok(typoBatch.products[0].findings.some((f) => f.ruleId === "unknown-dossier-field"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -788,10 +827,23 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
         }
         if (req.url === "/v1/law/effectiveness") {
           const parsed = JSON.parse(bodyText);
+          if (!parsed.doc_uri_or_node_uri || !parsed.as_of_date) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: { code: "INVALID_REQUEST", message: "doc_uri_or_node_uri is required" },
+              }),
+            );
+            return;
+          }
           res.end(
             JSON.stringify({
-              node_uri: parsed.node_uri,
+              uri: parsed.doc_uri_or_node_uri,
+              as_of_date: parsed.as_of_date,
               effectiveness_status: "effective",
+              valid_range: ["2018-02-02", null],
+              modifying_edges: [],
+              warnings: [],
             }),
           );
           return;
@@ -855,7 +907,7 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
         calls.some(
           (c) =>
             c.url === "/v1/law/effectiveness" &&
-            c.bodyText.includes('"node_uri":"vn/nd/2018/15-2018-nd-cp"'),
+            c.bodyText.includes('"doc_uri_or_node_uri":"vn/nd/2018/15-2018-nd-cp"'),
         ),
       );
       assert.ok(!calls.some((c) => c.url === "/v1/law/citations/verify" && c.bodyText.includes("VN/ND")));
@@ -961,10 +1013,10 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       const bigJson = await bigRes.json();
       assert.equal(bigJson.error.code, "PAYLOAD_TOO_LARGE");
 
-      // 7. Signed POST /v1/healthcare/effectiveness
+      // 7. Signed POST /v1/healthcare/effectiveness (using canonical doc_uri_or_node_uri)
       const effPath = "/v1/healthcare/effectiveness";
       const effBody = JSON.stringify({
-        node_uri: "vn/nd/2021/01-nd-cp",
+        doc_uri_or_node_uri: "vn/nd/2021/01-nd-cp",
         as_of_date: "2026-07-01",
       });
       const effSig = signWebhookPayload(webhookSecret, ts, effBody, {
