@@ -4992,6 +4992,112 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(p4Unmapped.response.removed_obligations.length, 0);
       assert.ok(p4Unmapped.response.warnings.some((w) => w.includes("unmapped_text_change")));
 
+      // Regression (P1): per-obligation domain filtering on partial overlap (tax,vat on e-invoice & tax,e-invoices on VAT)
+      const p4PartialDomain = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-06-30",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,vat",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4PartialDomain, "e-invoice partial-overlap domains=tax,vat");
+      assert.equal(p4PartialDomain.response.impact_basis, "mapped_obligations");
+      assert.equal(p4PartialDomain.response.added_obligations.length, 0);
+      assert.equal(p4PartialDomain.response.removed_obligations.length, 0);
+      assert.deepEqual(p4PartialDomain.response.affected_rule_codes, ["EINVOICE_SCHEMA_AND_TRANSMISSION"]);
+
+      const p2PartialDomain = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "vat_cashless_5m",
+          targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p2PartialDomain, "VAT partial-overlap domains=tax,e-invoices");
+      assert.equal(p2PartialDomain.response.added_obligations.length, 0);
+      assert.equal(p2PartialDomain.response.removed_obligations.length, 0);
+      assert.deepEqual(p2PartialDomain.response.affected_rule_codes, ["VAT_CASHLESS_DEDUCTION_THRESHOLD"]);
+
+      // Regression (P1): tax_method filtering on VAT input-deduction rules (direct/presumptive -> unmapped_text_change; omitted -> mapped)
+      for (const nonDedMethod of ["direct", "presumptive"]) {
+        const vatNonDed = portal.evaluateRegulatoryImpact(
+          {
+            presetId: "vat_cashless_5m",
+            targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+            dateA: "2025-06-30",
+            dateB: "2025-07-01",
+            entityType: "sme",
+            taxMethod: nonDedMethod,
+            domains: "tax,vat",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(vatNonDed, `VAT tax_method=${nonDedMethod}`);
+        assert.equal(vatNonDed.response.impact_basis, "unmapped_text_change");
+        assert.equal(vatNonDed.response.affected_rule_codes.length, 0);
+      }
+      const vatOmittedTax = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "vat_cashless_5m",
+          targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "",
+          domains: "tax,vat",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(vatOmittedTax, "VAT omitted tax_method");
+      assert.equal(vatOmittedTax.response.impact_basis, "mapped_obligations");
+      assert.equal("tax_method" in vatOmittedTax.requestPayload.entity_profile, false);
+
+      // Regression (P2): date-aware per-regime version_a_id / version_b_id and VBHN effective_date gating
+      const p4PostCutover = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-08-01",
+          dateB: "2026-09-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4PostCutover, "e-invoice post-cutover no_change");
+      assert.equal(p4PostCutover.response.impact_basis, "no_change");
+      assert.equal(p4PostCutover.response.diff_summary.version_a_id, "01950000-0000-7000-8000-000000002542");
+      assert.equal(p4PostCutover.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002542");
+
+      const p4BetweenCutovers = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2025-01-01",
+          dateB: "2025-06-30",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4BetweenCutovers, "e-invoice between-cutovers (Decree 70 only, before 12/VBHN-BTC)");
+      assert.equal(p4BetweenCutovers.response.diff_summary.version_a_id, "01950000-0000-7000-8000-000000002540");
+      assert.equal(p4BetweenCutovers.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002541");
+      assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_number, null);
+      assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_uri, null);
+
       // #11148 VBHN separation guard: strips misclassified VBHN from operative_amending_acts
       assert.equal(portal.isConsolidatedLegalDocRef("vn/vbhn/2025/12-vbhn-btc", "12/VBHN-BTC"), true);
       assert.equal(portal.isConsolidatedLegalDocRef("vn/nd/2026/254-nd-cp", "254/2026/NĐ-CP"), false);
@@ -5109,10 +5215,21 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.ok(deltasOut.textContent.includes(expectedDelta), `${presetKey} deltas missing ${expectedDelta}`);
       }
 
-      // Quick-test button: no_change
+      // Quick-test button: no_change (both on preset and on custom non-preset URI)
       document.getElementById("reg-impact-test-no-change-btn").click();
       assert.ok(summaryOut.textContent.includes("no_change"));
       assert.ok(summaryOut.textContent.includes("NONE"));
+
+      const uriInput = document.getElementById("reg-impact-uri-input");
+      uriInput.value = "vn/luat/2025/91-2025-qh15";
+      uriInput.dispatchEvent({ type: "input", target: uriInput });
+      document.getElementById("reg-impact-test-no-change-btn").click();
+      assert.equal(dateAInput.value, dateBInput.value);
+      assert.ok(summaryOut.textContent.includes("no_change"));
+      assert.ok(summaryOut.textContent.includes("NONE"));
+
+      // Restore preset before testing unmapped_text_change
+      document.getElementById("reg-impact-reset-btn").click();
 
       // Quick-test button: unmapped_text_change (#11148)
       document.getElementById("reg-impact-test-unmapped-btn").click();

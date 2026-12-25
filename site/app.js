@@ -14560,9 +14560,11 @@
       }),
       versionAId: "01950000-0000-7000-8000-000000005451",
       versionBId: "01950000-0000-7000-8000-000000005452",
+      baseVersionId: "01950000-0000-7000-8000-000000005451",
       cutovers: Object.freeze([
         Object.freeze({
           effectiveDate: "2025-07-01",
+          versionId: "01950000-0000-7000-8000-000000005452",
           addedHunks: 4,
           deletedHunks: 2,
           replacedHunks: 5,
@@ -14702,6 +14704,7 @@
       domains: Object.freeze(["tax", "vat"]),
       mappedDomains: Object.freeze(["tax", "vat"]),
       applicableEntityTypes: Object.freeze(["sme", "llc", "jsc", "fdi", "hkd", "other"]),
+      applicableTaxMethods: Object.freeze(["deduction"]),
       consolidatedRef: Object.freeze({
         doc_number: "01/VBHN-VPQH",
         doc_uri: "vn/vbhn/2016/01-vbhn-vpqh",
@@ -14709,9 +14712,11 @@
       }),
       versionAId: "01950000-0000-7000-8000-000000004801",
       versionBId: "01950000-0000-7000-8000-000000004802",
+      baseVersionId: "01950000-0000-7000-8000-000000004801",
       cutovers: Object.freeze([
         Object.freeze({
           effectiveDate: "2025-07-01",
+          versionId: "01950000-0000-7000-8000-000000004802",
           addedHunks: 3,
           deletedHunks: 1,
           replacedHunks: 3,
@@ -14840,9 +14845,11 @@
       }),
       versionAId: "01950000-0000-7000-8000-000000004101",
       versionBId: "01950000-0000-7000-8000-000000004102",
+      baseVersionId: "01950000-0000-7000-8000-000000004101",
       cutovers: Object.freeze([
         Object.freeze({
           effectiveDate: "2025-07-01",
+          versionId: "01950000-0000-7000-8000-000000004102",
           addedHunks: 5,
           deletedHunks: 1,
           replacedHunks: 4,
@@ -14978,9 +14985,11 @@
       }),
       versionAId: "01950000-0000-7000-8000-000000002541",
       versionBId: "01950000-0000-7000-8000-000000002542",
+      baseVersionId: "01950000-0000-7000-8000-000000002540",
       cutovers: Object.freeze([
         Object.freeze({
           effectiveDate: "2025-06-01",
+          versionId: "01950000-0000-7000-8000-000000002541",
           addedHunks: 2,
           deletedHunks: 0,
           replacedHunks: 2,
@@ -15023,6 +15032,7 @@
         }),
         Object.freeze({
           effectiveDate: "2026-07-01",
+          versionId: "01950000-0000-7000-8000-000000002542",
           addedHunks: 4,
           deletedHunks: 2,
           replacedHunks: 4,
@@ -15140,6 +15150,16 @@
     return null;
   }
 
+  function resolvePresetVersionIdAtDate(preset, isoDate) {
+    let verId = preset.baseVersionId || preset.versionAId;
+    for (const cut of preset.cutovers) {
+      if (isoDate >= cut.effectiveDate && cut.versionId) {
+        verId = cut.versionId;
+      }
+    }
+    return verId;
+  }
+
   function parseRegImpactDomains(rawDomains) {
     if (Array.isArray(rawDomains)) {
       return rawDomains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);
@@ -15253,13 +15273,19 @@
     let consolidatedRef = null;
 
     if (matchedPreset) {
-      versionAId = matchedPreset.versionAId;
-      consolidatedRef = matchedPreset.consolidatedRef;
+      versionAId = resolvePresetVersionIdAtDate(matchedPreset, dateARaw);
+      versionBId = resolvePresetVersionIdAtDate(matchedPreset, dateBRaw);
+      if (
+        matchedPreset.consolidatedRef &&
+        (!matchedPreset.consolidatedRef.effective_date ||
+          dateBRaw >= matchedPreset.consolidatedRef.effective_date)
+      ) {
+        consolidatedRef = matchedPreset.consolidatedRef;
+      }
       activeCutovers = matchedPreset.cutovers.filter(
         (c) => dateARaw < c.effectiveDate && dateBRaw >= c.effectiveDate
       );
       hasTextChange = activeCutovers.length > 0;
-      versionBId = hasTextChange ? matchedPreset.versionBId : matchedPreset.versionAId;
     } else {
       // Custom Canonical URI outside the 4 offline presets:
       // same-day window => no_change; wider window => unmapped_text_change (fail-closed #11148).
@@ -15287,10 +15313,15 @@
     let replacedHunks = 0;
 
     if (hasTextChange && matchedPreset) {
-      const domainMatches =
-        domains.length === 0 ||
-        domains.some((d) => matchedPreset.mappedDomains.includes(d.toLowerCase()));
+      const normalizedDomains = domains.map((d) => d.toLowerCase());
+      const matchesObligationDomain = (obDomain) =>
+        normalizedDomains.length === 0 ||
+        normalizedDomains.includes(String(obDomain ?? "").toLowerCase());
       const entityMatches = matchedPreset.applicableEntityTypes.includes(entityTypeRaw);
+      const taxMethodMatches =
+        !Array.isArray(matchedPreset.applicableTaxMethods) ||
+        !taxMethodRaw ||
+        matchedPreset.applicableTaxMethods.includes(taxMethodRaw);
 
       for (const cut of activeCutovers) {
         addedHunks += cut.addedHunks;
@@ -15302,8 +15333,11 @@
         for (const note of isEn ? cut.transitionNotesEn : cut.transitionNotesVi) {
           transitionNotes.push(note);
         }
-        if (domainMatches && entityMatches) {
+        let cutMatchedCount = 0;
+        if (entityMatches && taxMethodMatches) {
           for (const ob of cut.addedObligations) {
+            if (!matchesObligationDomain(ob.domain)) continue;
+            cutMatchedCount += 1;
             addedObligations.push({
               rule_id: ob.rule_id,
               rule_code: ob.rule_code,
@@ -15316,6 +15350,8 @@
             });
           }
           for (const ob of cut.modifiedObligations) {
+            if (!matchesObligationDomain(ob.domain)) continue;
+            cutMatchedCount += 1;
             modifiedObligations.push({
               rule_code: ob.rule_code,
               domain: ob.domain,
@@ -15335,6 +15371,8 @@
             });
           }
           for (const ob of cut.removedObligations) {
+            if (!matchesObligationDomain(ob.domain)) continue;
+            cutMatchedCount += 1;
             removedObligations.push({
               rule_id: ob.rule_id,
               rule_code: ob.rule_code,
@@ -15346,8 +15384,10 @@
               details_jsonb: { ...ob.details_jsonb },
             });
           }
-          for (const item of isEn ? cut.actionItemsEn : cut.actionItemsVi) {
-            actionItems.push(item);
+          if (cutMatchedCount > 0) {
+            for (const item of isEn ? cut.actionItemsEn : cut.actionItemsVi) {
+              actionItems.push(item);
+            }
           }
         }
       }
@@ -22217,9 +22257,20 @@
   if (regImpactTestNoChangeBtn) {
     regImpactTestNoChangeBtn.addEventListener("click", () => {
       const preset = REG_IMPACT_PRESETS[state.regImpactPreset] || REG_IMPACT_PRESETS.enterprise_545;
+      const matched = resolveRegImpactPresetForUri(
+        regImpactUriEl ? regImpactUriEl.value : "",
+        state.regImpactPreset
+      );
       state.regImpactDirty = true;
-      if (regImpactDateAEl) regImpactDateAEl.value = preset.noChangeWindow.dateA;
-      if (regImpactDateBEl) regImpactDateBEl.value = preset.noChangeWindow.dateB;
+      if (matched) {
+        if (regImpactDateAEl) regImpactDateAEl.value = matched.noChangeWindow.dateA;
+        if (regImpactDateBEl) regImpactDateBEl.value = matched.noChangeWindow.dateB;
+      } else {
+        // Custom URI outside offline presets: set date_a === date_b so it deterministically evaluates to no_change.
+        const sameDate = preset.noChangeWindow.dateB;
+        if (regImpactDateAEl) regImpactDateAEl.value = sameDate;
+        if (regImpactDateBEl) regImpactDateBEl.value = sameDate;
+      }
       renderRegulatoryImpactPlayground();
     });
   }
