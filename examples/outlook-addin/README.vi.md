@@ -60,7 +60,7 @@ Microsoft Outlook yêu cầu taskpane chạy qua **HTTPS** (`https://localhost:3
 
 ### Outlook Windows / macOS & Triển khai Toàn doanh nghiệp M365
 - **Outlook mới (Windows / macOS):** Tiện ích sideload qua `https://aka.ms/olksideload` sẽ tự đồng bộ về ứng dụng desktop.
-- **Triển khai qua M365 Admin Center:** Vào **Microsoft 365 Admin Center** -> **Settings** -> **Integrated apps** -> **Upload custom apps**, tải `manifest.xml` (đã thay `https://localhost:3443` bằng tên miền HTTPS BFF nội bộ) và phân quyền cho nhóm Pháp chế, Kế toán, Mua hàng.
+- **Triển khai qua M365 Admin Center:** Vào **Microsoft 365 Admin Center** -> **Settings** -> **Integrated apps** -> **Upload custom apps**, tải `manifest.xml` (đã thay `https://localhost:3443` bằng tên miền HTTPS BFF nội bộ, **bắt buộc** cấu hình `BFF_SESSION_TOKEN` hoặc proxy xác thực Entra ID khi mở ngoài loopback) và phân quyền cho nhóm Pháp chế, Kế toán, Mua hàng.
 
 ## Cổng Tra cứu Chính thức
 

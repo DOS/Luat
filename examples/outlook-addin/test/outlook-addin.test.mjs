@@ -369,6 +369,17 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(cappedAmounts.entitiesTruncated, true);
     assert.equal(cappedAmounts.maxInvoiceAmountVnd, 50_000_000);
     assert.ok(cappedAmounts.invoiceAmountsVnd.every((v) => v !== 125_000_000));
+
+    // Regression (P1): typographic dashes (`–`/`—`) in branch MST & decree numbers, plus `1.250 triệu`, `1tỷ2`, `6.500k`, `6.500 nghìn`
+    const typoAndScaled = extractEmailEntities({
+      subject: "MST: 0309998888–001",
+      body: "Nghị định 01/2021/NĐ–CP, hợp đồng 1.250 triệu, đặt cọc 1tỷ2, phí 6.500k và 6.500 nghìn.",
+    });
+    assert.deepEqual(typoAndScaled.taxCodes, ["0309998888-001"]);
+    assert.equal(typoAndScaled.citations[0].citedDocNumber, "01/2021/NĐ-CP");
+    assert.ok(typoAndScaled.invoiceAmountsVnd.includes(1_250_000_000));
+    assert.ok(typoAndScaled.invoiceAmountsVnd.includes(1_200_000_000));
+    assert.ok(typoAndScaled.invoiceAmountsVnd.includes(6_500_000));
   });
 
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
@@ -457,6 +468,23 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(blockedGate.decision, "HOLD");
     assert.equal(blockedGate.automated_tax_advice_blocked, true);
+
+    // Regression: dot-thousands `1.250 triệu` (1.25B VND) triggers mandatory cashless proof (never ALLOW)
+    const bigMillionAudit = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: "MST: 0101234567, giá trị 1.250 triệu." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(bigMillionAudit.overall_verdict, "WARN");
+    assert.equal(bigMillionAudit.invoice_results[0].cashless_gate.invoice_amount_vnd, 1_250_000_000);
+    assert.equal(bigMillionAudit.invoice_results[0].cashless_gate.cashless_proof_required, "mandatory");
+
+    // Regression: unknown_amount on clean MST returns WARN (never ALLOW without evaluating 5M VND gate)
+    const unknownAmtGate = evaluateInvoiceCashlessGate(
+      { temporal_verdict: "no_notice_recorded_verify_directly", applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5_000_000 } },
+      { invoiceDate: "2026-02-01" }
+    );
+    assert.equal(unknownAmtGate.decision, "WARN");
+    assert.equal(unknownAmtGate.cashless_gate.cashless_proof_required, "unknown_amount");
 
     // Fail-closed malformed classifier inputs + unknown URI + not_yet_effective URI
     assert.equal(classifyCitationVerification(null).decision, "HOLD");

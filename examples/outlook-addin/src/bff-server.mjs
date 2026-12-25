@@ -39,6 +39,7 @@ import {
   DEFAULT_MAX_RESPONSE_BYTES,
   DEFAULT_TIMEOUT_MS,
   formatVietnamIsoDate,
+  LOOPBACK_HOSTS,
   MAX_EMAIL_BODY_CHARS,
   MAX_REQUEST_BODY_BYTES,
   MAX_SENDER_CHARS,
@@ -1151,10 +1152,24 @@ if (isMainModule) {
   loadLocalEnvFile();
   const args = process.argv.slice(2);
   const offline = args.includes("--offline") || process.env.BFF_OFFLINE === "true";
-  const host = process.env.BFF_HOST || "127.0.0.1";
+  const host = (process.env.BFF_HOST || "127.0.0.1").trim();
   const port = Number(process.env.BFF_PORT || 3443);
   const tlsCert = process.env.BFF_TLS_CERT || "";
   const tlsKey = process.env.BFF_TLS_KEY || "";
+  const hasSessionToken = Boolean((process.env.BFF_SESSION_TOKEN || "").trim());
+  const allowProxyAuth = process.env.BFF_ALLOW_UNAUTHENTICATED_PROXY === "true";
+  const isLoopback = LOOPBACK_HOSTS.has(host.toLowerCase());
+
+  if (!offline && !hasSessionToken && !allowProxyAuth) {
+    if (!isLoopback) {
+      throw new Error(
+        `Refusing to start live BFF on non-loopback host "${host}" without BFF_SESSION_TOKEN (or explicit BFF_ALLOW_UNAUTHENTICATED_PROXY=true behind an authenticating reverse proxy).`
+      );
+    }
+    console.warn(
+      "[dos-law-outlook-addin] WARNING: Live BFF started on loopback without BFF_SESSION_TOKEN. Configure BFF_SESSION_TOKEN or an authenticating reverse proxy before exposing this service."
+    );
+  }
 
   const server = createBffServer({
     offline,

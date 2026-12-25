@@ -147,6 +147,23 @@ function parseVndAmountNumber(rawDigits) {
 }
 
 /**
+ * Parses a Vietnamese scaled numeric prefix (e.g., before `triệu`, `tỷ`, `k`, `nghìn`):
+ * - `1.250` / `6.500` (dot-thousands grouping `^\d{1,3}(?:\.\d{3})+$`) -> integer `1250` / `6500`
+ * - `4,125` / `6,5` (comma decimal) -> float `4.125` / `6.5`
+ * - `6.5` / `1.25` (1–2 digit dot decimal) -> float `6.5` / `1.25`
+ */
+function parseScaledVietnameseNumber(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(s)) {
+    const intVal = Number(s.replaceAll(".", ""));
+    return Number.isFinite(intVal) && intVal > 0 ? intVal : null;
+  }
+  const floatVal = Number(s.replace(",", "."));
+  return Number.isFinite(floatVal) && floatVal > 0 ? floatVal : null;
+}
+
+/**
  * Extracts Vietnamese legal, procedural, customs, and tax entities from an Outlook email.
  * Uses strictly linear-time patterns with ZERO regex lookbehinds (Safari <16.4-safe).
  */
@@ -411,21 +428,41 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const millionVndRe =
-    /(?:^|[^\d.,])(\d{1,5}(?:[.,]\d{1,3})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,5}(?:[.,]\d{1,3})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = millionVndRe.exec(combined)) !== null) {
-    const normalizedFloat = Number(m[1].replace(",", "."));
-    if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
-      pushAmount(Math.round(normalizedFloat * 1_000_000));
+    const val = parseScaledVietnameseNumber(m[1]);
+    if (val !== null) {
+      pushAmount(Math.round(val * 1_000_000));
     }
   }
 
-  // 7d. Billion shorthand (`1,2 tỷ`, `1.5 tỉ VNĐ`, `2tỷ đồng`)
+  // 7d. Billion shorthand (`1,2 tỷ`, `1.5 tỉ VNĐ`, `2tỷ đồng`, and compact `1tỷ2` / `1tỉ5`)
+  const compactBillionVndRe =
+    /(?:^|[^\d.,])(\d{1,4})(?:tỷ|tỉ)(\d{1,3})(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+  while ((m = compactBillionVndRe.exec(combined)) !== null) {
+    const whole = Number(m[1]);
+    const frac = Number(`0.${m[2]}`);
+    if (Number.isFinite(whole) && Number.isFinite(frac) && whole + frac > 0) {
+      pushAmount(Math.round((whole + frac) * 1_000_000_000));
+    }
+  }
+
   const billionVndRe =
-    /(?:^|[^\d.,])(\d{1,4}(?:[.,]\d{1,4})?)[ \t]{0,4}(?:tỷ|tỉ)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,4}(?:[.,]\d{1,4})?)[ \t]{0,4}(?:tỷ|tỉ)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = billionVndRe.exec(combined)) !== null) {
-    const normalizedFloat = Number(m[1].replace(",", "."));
-    if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
-      pushAmount(Math.round(normalizedFloat * 1_000_000_000));
+    const val = parseScaledVietnameseNumber(m[1]);
+    if (val !== null) {
+      pushAmount(Math.round(val * 1_000_000_000));
+    }
+  }
+
+  // 7e. Thousand shorthand (`6.500k`, `6.500 nghìn`, `6.500 ngàn VNĐ`)
+  const thousandVndRe =
+    /(?:^|[^\d.,])(\d{1,3}(?:\.\d{3})+|\d{4,7})[ \t]{0,4}(?:nghìn|ngàn|k)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+  while ((m = thousandVndRe.exec(combined)) !== null) {
+    const val = parseScaledVietnameseNumber(m[1]);
+    if (val !== null) {
+      pushAmount(Math.round(val * 1_000));
     }
   }
 
@@ -994,6 +1031,13 @@ export function evaluateInvoiceCashlessGate(
       const lawNameVi = isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025";
       reasonEn = `No adverse notice indexed, but ${lawNameEn} non-cash payment proof is MANDATORY (>= ${effectiveThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
       reasonVi = `Chưa ghi nhận cảnh báo rủi ro, nhưng BẮT BUỘC chứng từ thanh toán không dùng tiền mặt theo ${lawNameVi} (>= ${effectiveThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trên cổng Tổng cục Thuế.`;
+    } else if (cashlessProofRequired === "unknown_amount") {
+      decision = "WARN";
+      gateAction = "VERIFY_AMOUNT_AND_GDT";
+      const lawNameEn = isLaw48Effective ? "Law 48/2024/QH15" : "prior VAT Law (< 2025-07-01)";
+      const lawNameVi = isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025";
+      reasonEn = `No adverse notice indexed, but invoice_amount_vnd is missing — provide invoice amount to evaluate the ${lawNameEn} ${effectiveThresholdVnd.toLocaleString("en-US")} VND cashless threshold and verify XML on GDT portal.`;
+      reasonVi = `Chưa ghi nhận cảnh báo rủi ro, nhưng thiếu giá trị hóa đơn (invoice_amount_vnd) — cần nhập số tiền để đánh giá ngưỡng không dùng tiền mặt ${effectiveThresholdVnd.toLocaleString("vi-VN")} VNĐ theo ${lawNameVi} và đối chiếu trên cổng Tổng cục Thuế.`;
     } else {
       decision = "ALLOW";
       gateAction = "PROCEED_VERIFY_DIRECTLY";

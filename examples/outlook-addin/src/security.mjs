@@ -611,15 +611,16 @@ export function sanitizeOfficialDeepLinks(rawLinks) {
 }
 
 /**
- * Strips unsafe ASCII control characters and normalizes Unicode non-breaking/narrow spaces
- * (e.g. U+00A0 from HTML `&nbsp;` / `Intl.NumberFormat` and U+202F) into regular spaces.
+ * Strips unsafe ASCII control characters, normalizes Unicode non-breaking/narrow spaces
+ * (`&nbsp;` / `Intl.NumberFormat`), and normalizes typographic dashes (`–`, `—`, `−`) to ASCII `-`.
  */
 export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
   if (typeof value !== "string") return "";
   const cleaned = value
     .normalize("NFC")
     .replace(ASCII_CONTROL_RE, "")
-    .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ");
+    .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
   return cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
 }
 
