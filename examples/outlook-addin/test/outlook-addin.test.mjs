@@ -2757,5 +2757,44 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(lowerGiaTriAudit.overall_verdict, "WARN");
     assert.equal(lowerGiaTriAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 72. Scaled amounts followed by nouns in invoice/payment context (`12 triệu gói`, `đặt cọc 500 triệu căn hộ`) fail closed to WARN
+    for (const [nounPayBody, expectedUpper] of [
+      ["MST: 0101234567. Ngày hóa đơn: 10/02/2026. Thanh toán 12 triệu gói bảo trì. Phí 200.000 VNĐ.", 12_000_000],
+      ["MST: 0101234567. Ngày hóa đơn: 10/02/2026. Đề nghị đặt cọc 500 triệu căn hộ A12.", 500_000_000],
+    ]) {
+      const audit = await auditEmailCompliance(
+        { subject: "Thanh toán", body: nounPayBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected WARN for: ${nounPayBody}`);
+      assert.equal(audit.unclassified_amount_warning?.amount_vnd, expectedUpper);
+    }
+
+    // 73. Short ungrouped VND amount after `tài khoản` (`vào tài khoản 12000000 VND`) fails closed to WARN
+    const shortTkVndAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: "MST: 0101234567. Vui lòng thanh toán vào tài khoản 12000000 VND. Phí 200.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(shortTkVndAudit.overall_verdict, "WARN");
+    assert.equal(shortTkVndAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 74. Citation followed directly by en-dash or hyphen (`01/2021/NĐ-CP– hướng dẫn…`, `59/2020/QH14- Luật…`) is extracted & audited
+    const dashCitAudit = await auditEmailCompliance(
+      { subject: "Hướng dẫn", body: "Áp dụng 01/2021/NĐ-CP\u2013 hướng dẫn đăng ký và 59/2020/QH14- Luật Doanh nghiệp." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(dashCitAudit.overall_verdict, "HOLD");
+    assert.ok(dashCitAudit.citation_results.some((c) => c.citedDocNumber === "01/2021/NĐ-CP"));
+    assert.ok(dashCitAudit.citation_results.some((c) => c.citedDocNumber === "59/2020/QH14"));
+
+    // 75. `xăng RON 95`, `phần mềm CAD 2025`, and `Danh mục HS 2022` produce zero false FX or HS warnings
+    const benignTechAudit = await auditEmailCompliance(
+      { subject: "Kỹ thuật", body: "Định mức xăng RON 95, phần mềm CAD 2025 và Danh mục HS 2022." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(benignTechAudit.foreign_currency_warning, null);
+    assert.deepEqual(benignTechAudit.extracted.hs_codes, []);
+    assert.equal(benignTechAudit.overall_verdict, "ALLOW");
   });
 });
