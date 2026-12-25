@@ -1590,4 +1590,66 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       await mockFailClosedDos.close();
     }
   });
+
+  it("completes adversarial ReDoS inputs in linear time (<200ms) and covers headers, multi-HS lines, date-aware VBHN & --cache --offline rejection", () => {
+    // 1. Timed adversarial HS whitespace backtracking
+    const t0 = performance.now();
+    const hsAdversarial = `hs${" ".repeat(80_000)}not-a-digit`;
+    const hsRes = extractLegalEntities([hsAdversarial]);
+    assert.equal(hsRes.hsCodes.length, 0);
+    assert.ok(performance.now() - t0 < 200, "HS_CONTEXTUAL_RE must run in linear time");
+
+    // 2. Timed adversarial Canonical URI repeated path
+    const t1 = performance.now();
+    const uriAdversarial = `${"vn/a/2020/a/".repeat(5_000)}//`;
+    extractLegalEntities([uriAdversarial]);
+    assert.ok(performance.now() - t1 < 200, "CANONICAL_URI_RE must run in linear time");
+
+    // 3. Timed adversarial stored DOCX XML with 50,000 unclosed `<w:p ` tags
+    const t2 = performance.now();
+    const unclosedXml = `<w:document><w:body>${"<w:p ".repeat(50_000)}<w:p><w:r><w:t>OK 01/2021/NĐ-CP</w:t></w:r></w:p></w:body></w:document>`;
+    const storedBomb = buildZipBuffer([
+      { name: "word/document.xml", data: unclosedXml, method: 0 },
+    ]);
+    const parsedBomb = parseDocxBuffer(storedBomb);
+    assert.ok(parsedBomb.text.includes("01/2021/NĐ-CP"));
+    assert.ok(performance.now() - t2 < 200, "DOCX tagRe must run in linear time");
+
+    // 4. DOCX word/header1.xml & word/footer1.xml extraction
+    const hfDocx = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: `<w:document><w:body><w:p><w:r><w:t>Body text.</w:t></w:r></w:p></w:body></w:document>`,
+      },
+      {
+        name: "word/header1.xml",
+        data: `<w:hdr><w:p><w:r><w:t>Header cites 58/2014/QH13</w:t></w:r></w:p></w:hdr>`,
+      },
+      {
+        name: "word/footer1.xml",
+        data: `<w:ftr><w:p><w:r><w:t>Footer cites 13/2008/QH12</w:t></w:r></w:p></w:ftr>`,
+      },
+    ]);
+    const hfParsed = parseDocxBuffer(hfDocx);
+    assert.match(hfParsed.text, /58\/2014\/QH13/);
+    assert.match(hfParsed.text, /13\/2008\/QH12/);
+
+    // 5. Multiple undotted HS codes on one HS-context line
+    const multiHs = extractLegalEntities(["Mã HS: 84713020, 09012110 và 85171300"]);
+    assert.deepEqual(
+      multiHs.hsCodes.map((h) => h.hsCode).sort(),
+      ["09012110", "84713020", "85171300"]
+    );
+
+    // 6. Date-aware 05/VBHN-BTC primary statute recommendation
+    const vbhnEntity = extractLegalEntities(["05/VBHN-BTC"]).statuteCitations[0];
+    const vbhnBefore = verifyEntityOffline(vbhnEntity, "2025-10-01");
+    assert.match(vbhnBefore.finding.recommendation.en, /123\/2020\/NĐ-CP & 70\/2025\/NĐ-CP/);
+    assert.ok(!vbhnBefore.finding.recommendation.en.includes("254/2026/NĐ-CP"));
+    const vbhnAfter = verifyEntityOffline(vbhnEntity, "2026-07-01");
+    assert.match(vbhnAfter.finding.recommendation.en, /254\/2026\/NĐ-CP/);
+
+    // 7. Reject `--cache --offline` missing flag value
+    assert.throws(() => parseCliArgs(["--cache", "--offline"]), /Missing value for --cache/i);
+  });
 });

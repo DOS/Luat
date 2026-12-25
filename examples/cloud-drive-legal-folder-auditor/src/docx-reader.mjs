@@ -239,7 +239,7 @@ export function extractParagraphsFromDocumentXml(xml) {
 
   const prefix = resolveWordprocessingMlPrefix(xml);
   const tagPrefix = prefix ? `${escapeRegExp(prefix)}:` : "";
-  const rootCheckRe = new RegExp(`<${tagPrefix}(?:document|body|footnotes|endnotes)(?=[\\s/>])`);
+  const rootCheckRe = new RegExp(`<${tagPrefix}(?:document|body|footnotes|endnotes|hdr|ftr)(?=[\\s/>])`);
   if (!rootCheckRe.test(xml)) {
     throw new DocxSecurityError(
       `Invalid OOXML WordprocessingML root element (expected <${prefix ? `${prefix}:` : ""}document|footnotes|endnotes>)`,
@@ -264,7 +264,7 @@ export function extractParagraphsFromDocumentXml(xml) {
   };
 
   const tagRe = new RegExp(
-    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen)(?=[\\s/>])([^>]*)>`,
+    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen)(?=[\\s/>])([^<>]*)>`,
     "g"
   );
   let m;
@@ -371,6 +371,8 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   let documentEntry = null;
   let footnotesEntry = null;
   let endnotesEntry = null;
+  const headerFooterEntries = [];
+  const seenExtraNames = new Set();
 
   for (let i = 0; i < totalEntries; i += 1) {
     if (cursor + 46 > cdOffset + cdSize) {
@@ -439,14 +441,18 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
         uncompressedSize,
         localHeaderOffset,
       };
-    } else if (safeName === "word/footnotes.xml" || safeName === "word/endnotes.xml") {
-      const existing = safeName === "word/footnotes.xml" ? footnotesEntry : endnotesEntry;
-      if (existing !== null) {
+    } else if (
+      safeName === "word/footnotes.xml" ||
+      safeName === "word/endnotes.xml" ||
+      /^word\/(?:header|footer)\d*\.xml$/.test(safeName)
+    ) {
+      if (seenExtraNames.has(safeName)) {
         throw new DocxSecurityError(
           `Ambiguous DOCX archive: duplicate ${safeName} entry`,
           "DUPLICATE_DOCUMENT_XML"
         );
       }
+      seenExtraNames.add(safeName);
       if (uncompressedSize > limits.maxUncompressedXmlBytes) {
         throw new DocxSecurityError(
           `${safeName} declared size (${uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
@@ -463,7 +469,8 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
         localHeaderOffset,
       };
       if (safeName === "word/footnotes.xml") footnotesEntry = noteEntry;
-      else endnotesEntry = noteEntry;
+      else if (safeName === "word/endnotes.xml") endnotesEntry = noteEntry;
+      else headerFooterEntries.push(noteEntry);
     }
 
     cursor = headerEnd;
@@ -589,7 +596,8 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   let totalXmlCompressed = documentEntry.compressedSize;
   let totalXmlUncompressed = docXmlBuf.length;
 
-  for (const extraEntry of [footnotesEntry, endnotesEntry]) {
+  headerFooterEntries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const extraEntry of [...headerFooterEntries, footnotesEntry, endnotesEntry]) {
     if (!extraEntry) continue;
     const extraBuf = readValidatedXmlEntry(extraEntry, Math.max(0, remainingXmlBudget));
     remainingXmlBudget -= extraBuf.length;

@@ -47,6 +47,29 @@ export const DEFAULT_EXCLUDE_DIRS = Object.freeze(
 export const DEFAULT_MAX_FILES = 500;
 export const DEFAULT_MAX_DEPTH = 16;
 export const DEFAULT_MAX_PAGES = 50;
+export const DEFAULT_MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100 MiB cumulative memory budget
+
+async function fetchJsonWithRetry(
+  url,
+  opts,
+  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 2_000 } = {}
+) {
+  let attempt = 0;
+  while (true) {
+    const res = await fetchJsonStrict(url, opts);
+    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
+      attempt += 1;
+      const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+      const delayMs =
+        typeof res.retryAfterMs === "number" ? Math.min(res.retryAfterMs, maxRetryDelayMs) : backoff;
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      continue;
+    }
+    return res;
+  }
+}
 
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 
@@ -96,6 +119,7 @@ export class LocalFolderProvider {
     excludeDirs = DEFAULT_EXCLUDE_DIRS,
     maxFiles = DEFAULT_MAX_FILES,
     maxDepth = DEFAULT_MAX_DEPTH,
+    maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
     limits = DOCX_LIMITS,
   }) {
     this.source = "local";
@@ -103,6 +127,7 @@ export class LocalFolderProvider {
     this.excludeDirs = excludeDirs instanceof Set ? excludeDirs : new Set(excludeDirs);
     this.maxFiles = maxFiles;
     this.maxDepth = maxDepth;
+    this.maxTotalBytes = maxTotalBytes;
     this.limits = { ...DOCX_LIMITS, ...limits };
   }
 
@@ -113,6 +138,7 @@ export class LocalFolderProvider {
     const skippedUnsupported = [];
     const skippedUnreadable = [];
     const visitedRealFiles = new Set();
+    let totalBytesLoaded = 0;
 
     const readLocalFile = (realTarget, relPath, format) => {
       if (visitedRealFiles.has(realTarget)) return;
@@ -131,7 +157,17 @@ export class LocalFolderProvider {
           skippedOversized.push({ relPath, bytes: st.size, maxBytes });
           return;
         }
+        if (totalBytesLoaded + st.size > this.maxTotalBytes) {
+          skippedOversized.push({
+            relPath,
+            bytes: st.size,
+            maxBytes: this.maxTotalBytes,
+            reason: `Total folder memory budget (${this.maxTotalBytes} bytes) exceeded`,
+          });
+          return;
+        }
         const buffer = readFileSync(fd);
+        totalBytesLoaded += buffer.length;
         visitedRealFiles.add(realTarget);
         documents.push({
           id: relPath,
@@ -285,6 +321,7 @@ export class GoogleDriveProvider {
     maxFiles = DEFAULT_MAX_FILES,
     maxDepth = DEFAULT_MAX_DEPTH,
     maxPages = DEFAULT_MAX_PAGES,
+    maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
     pageSize = 100,
     limits = DOCX_LIMITS,
     fetchImpl = globalThis.fetch,
@@ -310,6 +347,7 @@ export class GoogleDriveProvider {
     this.maxFiles = maxFiles;
     this.maxDepth = maxDepth;
     this.maxPages = maxPages;
+    this.maxTotalBytes = maxTotalBytes;
     this.pageSize = Math.min(Math.max(1, Number(pageSize) || 100), 1000);
     this.limits = { ...DOCX_LIMITS, ...limits };
     this.fetchImpl = fetchImpl;
@@ -340,7 +378,7 @@ export class GoogleDriveProvider {
       }
 
       const url = `${this.apiOrigin}/drive/v3/files?${params.toString()}`;
-      const res = await fetchJsonStrict(url, {
+      const res = await fetchJsonWithRetry(url, {
         method: "GET",
         headers: this.#authHeaders(),
         expectedOrigin: this.apiOrigin,
@@ -427,6 +465,7 @@ export class GoogleDriveProvider {
     const skippedUnsupported = [];
     const skippedUnreadable = [];
     const visitedFolders = new Set();
+    let totalBytesLoaded = 0;
 
     const traverse = async (folderId, relPrefix, depth) => {
       if (visitedFolders.has(folderId)) return;
@@ -436,7 +475,17 @@ export class GoogleDriveProvider {
       }
       visitedFolders.add(folderId);
 
-      const children = await this.#listFolderChildren(folderId);
+      let children;
+      try {
+        children = await this.#listFolderChildren(folderId);
+      } catch (err) {
+        if (depth === 0) throw err;
+        skippedUnreadable.push({
+          relPath: relPrefix || folderId,
+          reason: redactSecrets(err?.message || String(err), [this.accessToken]),
+        });
+        return;
+      }
       children.sort((a, b) => deterministicCompare(String(a?.name || ""), String(b?.name || "")));
 
       for (const item of children) {
@@ -490,6 +539,16 @@ export class GoogleDriveProvider {
 
         try {
           const buffer = await this.#downloadFile(item, format);
+          if (totalBytesLoaded + buffer.length > this.maxTotalBytes) {
+            skippedOversized.push({
+              relPath: virtualRelPath,
+              bytes: buffer.length,
+              maxBytes: this.maxTotalBytes,
+              reason: `Total folder memory budget (${this.maxTotalBytes} bytes) exceeded`,
+            });
+            continue;
+          }
+          totalBytesLoaded += buffer.length;
           documents.push({
             id: String(item.id),
             provider: "gdrive",
@@ -545,6 +604,7 @@ export class SharePointProvider {
     maxFiles = DEFAULT_MAX_FILES,
     maxDepth = DEFAULT_MAX_DEPTH,
     maxPages = DEFAULT_MAX_PAGES,
+    maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
     limits = DOCX_LIMITS,
     fetchImpl = globalThis.fetch,
   }) {
@@ -575,6 +635,7 @@ export class SharePointProvider {
     this.maxFiles = maxFiles;
     this.maxDepth = maxDepth;
     this.maxPages = maxPages;
+    this.maxTotalBytes = maxTotalBytes;
     this.limits = { ...DOCX_LIMITS, ...limits };
     this.fetchImpl = fetchImpl;
   }
@@ -596,7 +657,7 @@ export class SharePointProvider {
     let pages = 0;
     while (nextUrl && pages < this.maxPages) {
       pages += 1;
-      const res = await fetchJsonStrict(nextUrl, {
+      const res = await fetchJsonWithRetry(nextUrl, {
         method: "GET",
         headers: this.#graphAuthHeaders(),
         expectedOrigin: this.graphOrigin,
@@ -716,6 +777,7 @@ export class SharePointProvider {
     const skippedUnsupported = [];
     const skippedUnreadable = [];
     const visitedFolders = new Set();
+    let totalBytesLoaded = 0;
 
     const traverse = async (itemId, relPrefix, depth) => {
       if (visitedFolders.has(itemId)) return;
@@ -725,7 +787,17 @@ export class SharePointProvider {
       }
       visitedFolders.add(itemId);
 
-      const children = await this.#listChildren(itemId);
+      let children;
+      try {
+        children = await this.#listChildren(itemId);
+      } catch (err) {
+        if (depth === 0) throw err;
+        skippedUnreadable.push({
+          relPath: relPrefix || itemId,
+          reason: redactSecrets(err?.message || String(err), [this.accessToken]),
+        });
+        return;
+      }
       children.sort((a, b) => deterministicCompare(String(a?.name || ""), String(b?.name || "")));
 
       for (const item of children) {
@@ -774,6 +846,16 @@ export class SharePointProvider {
 
         try {
           const buffer = await this.#downloadItem(item, format);
+          if (totalBytesLoaded + buffer.length > this.maxTotalBytes) {
+            skippedOversized.push({
+              relPath,
+              bytes: buffer.length,
+              maxBytes: this.maxTotalBytes,
+              reason: `Total folder memory budget (${this.maxTotalBytes} bytes) exceeded`,
+            });
+            continue;
+          }
+          totalBytesLoaded += buffer.length;
           documents.push({
             id: String(item.id),
             provider: "sharepoint",

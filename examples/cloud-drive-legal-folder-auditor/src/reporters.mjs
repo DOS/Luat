@@ -301,7 +301,7 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
   const emittedFileIds = new Set();
 
   for (const f of safe.allFindings || []) {
-    const fileMeta = (f.fileId && fileById.get(f.fileId)) || fileByPath.get(f.relPath);
+    const fileMeta = f.fileId ? fileById.get(f.fileId) : fileByPath.get(f.relPath);
     if (fileMeta?.id) emittedFileIds.add(fileMeta.id);
     const cells = [
       f.provider || safe.source,
@@ -356,6 +356,13 @@ function escapeMdCell(value) {
   return String(value ?? "")
     .replace(/[\r\n]+/g, " ")
     .replace(/\|/g, "\\|");
+}
+
+function escapeMdText(value) {
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replaceAll("\\", "\\\\")
+    .replace(/([|[\]<>`*])/g, "\\$1");
 }
 
 /**
@@ -432,7 +439,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     for (const f of safe.allFindings) {
       const detail = `${pickLocalizedText(f.title, lang)} — ${pickLocalizedText(f.recommendation, lang)}`;
       lines.push(
-        `| **${String(f.severity || "").toUpperCase()}** | ${formatMdCodeSpan(f.relPath)} | ${f.line || 1} | ${formatMdCodeSpan(f.ruleId)} | ${formatMdCodeSpan(f.citation)} | ${escapeMdCell(detail)} |`
+        `| **${String(f.severity || "").toUpperCase()}** | ${formatMdCodeSpan(f.relPath)} | ${f.line || 1} | ${formatMdCodeSpan(f.ruleId)} | ${formatMdCodeSpan(f.citation)} | ${escapeMdText(detail)} |`
       );
     }
     lines.push("");

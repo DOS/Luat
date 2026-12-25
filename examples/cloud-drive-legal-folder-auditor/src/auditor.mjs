@@ -408,9 +408,9 @@ function lookupOfflineStatuteFixture(entity) {
   return null;
 }
 
-// Linear-time entity extraction regexes (ReDoS-safe)
+// Linear-time entity extraction regexes (ReDoS-safe: bounded quantifiers, no overlapping \s*)
 const CANONICAL_URI_RE =
-  /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\/?(?![A-Za-z0-9._/-])/gi;
+  /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]{1,16}\/\d{4}\/[a-z0-9._-]{1,64}(?:\/[a-z0-9._-]{1,48}){0,8})\/?(?![A-Za-z0-9._/-])/gi;
 const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
@@ -419,7 +419,9 @@ const TTHC_CODE_EXTRACT_RE =
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
-  /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]\s+hs|\bhs\b)\s*[:#-]?\s*(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
+  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*code|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)(?:[^\S\r\n]*[:#-][^\S\r\n]*|[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
+const HS_UNDOTTED_IN_CONTEXT_RE =
+  /(?<![\p{L}\p{N}._-])(\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 
 const HS_CONTEXT_LINE_RE =
   /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]|thu[eế]\s+su[aấ]t|h[aả]i\s+quan|customs|\bmfn\b|\bfta\b|\bevfta\b|\batiga\b|\bhs\b)/iu;
@@ -619,6 +621,27 @@ export function extractLegalEntities(input) {
         isVbhn: false,
       });
     }
+
+    if (hasHsContext) {
+      HS_UNDOTTED_IN_CONTEXT_RE.lastIndex = 0;
+      while ((hMatch = HS_UNDOTTED_IN_CONTEXT_RE.exec(rawLine)) !== null) {
+        const digits = normalizeHsCodeInput(hMatch[1]);
+        if (!digits || digits.length < 6) continue;
+        const key = `${digits}@${lineNum}`;
+        if (seenHs.has(key)) continue;
+        seenHs.add(key);
+
+        hsCodes.push({
+          kind: "hs_code",
+          raw: hMatch[1],
+          hsCode: digits,
+          hsCodeFormatted: formatHsCodeDigits(digits),
+          line: lineNum,
+          claimText: buildMatchClaimWindow(rawLine, hMatch.index, hMatch[1].length),
+          isVbhn: false,
+        });
+      }
+    }
   }
 
   return {
@@ -812,8 +835,17 @@ export function verifyEntityOffline(entity, asOfDate) {
       : entity.canonicalUri
         ? buildLuatAppUriUrl(entity.canonicalUri)
         : null;
-    const primaryHint = fixture?.primary_doc_number
-      ? ` Cite operative primary statute(s) ${fixture.primary_doc_number} instead.`
+    let primaryDocForDate = fixture?.primary_doc_number || null;
+    if (fixture?.doc_number === "05/VBHN-BTC") {
+      primaryDocForDate =
+        validDate >= "2026-07-01"
+          ? "254/2026/NĐ-CP"
+          : validDate >= "2025-06-01"
+            ? "123/2020/NĐ-CP & 70/2025/NĐ-CP"
+            : "123/2020/NĐ-CP";
+    }
+    const primaryHint = primaryDocForDate
+      ? ` Cite operative primary statute(s) ${primaryDocForDate} instead.`
       : "";
     return {
       ...entity,
@@ -844,14 +876,14 @@ export function verifyEntityOffline(entity, asOfDate) {
         },
         riskSummary: {
           en: `${VBHN_WARNING.en}${primaryHint}`,
-          vi: `${VBHN_WARNING.vi}${fixture?.primary_doc_number ? ` Cần trích dẫn trực tiếp ${fixture.primary_doc_number}.` : ""}`,
+          vi: `${VBHN_WARNING.vi}${primaryDocForDate ? ` Cần trích dẫn trực tiếp ${primaryDocForDate}.` : ""}`,
         },
         recommendation: {
-          en: fixture?.primary_doc_number
-            ? `Replace VBHN reference with operative primary statute(s): ${fixture.primary_doc_number}.`
+          en: primaryDocForDate
+            ? `Replace VBHN reference with operative primary statute(s): ${primaryDocForDate}.`
             : "Replace VBHN reference with the operative primary Law/Decree/Circular and amending statutes.",
-          vi: fixture?.primary_doc_number
-            ? `Thay trích dẫn VBHN bằng văn bản quy phạm gốc: ${fixture.primary_doc_number}.`
+          vi: primaryDocForDate
+            ? `Thay trích dẫn VBHN bằng văn bản quy phạm gốc: ${primaryDocForDate}.`
             : "Thay trích dẫn VBHN bằng Luật/Nghị định/Thông tư gốc và các văn bản sửa đổi, bổ sung.",
         },
       },
@@ -1365,6 +1397,30 @@ export class DosLawClient {
           vi: `Kiểm tra trực tiếp tình trạng hiệu lực của ${docNumber} trên https://luat.app/.`,
         },
       };
+    } else if (firstEffectivenessAtDate === "amended") {
+      status = "AMENDED";
+      severity = "low";
+      finding = {
+        source: "citation",
+        ruleId: "citation-amended-statute",
+        category: "amended_statute",
+        severity: "low",
+        line: entity.line,
+        citation: docNumber,
+        excerpt: entity.claimText,
+        title: {
+          en: `Amended statute cited: ${docNumber}`,
+          vi: `Văn bản đã được sửa đổi, bổ sung: ${docNumber}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported ${docNumber} as amended as of ${validDate}; confirm latest clause wording.`,
+          vi: `DOS Legal API xác định ${docNumber} đã được sửa đổi, bổ sung tại ${validDate}; cần đối chiếu điều khoản.`,
+        },
+        recommendation: {
+          en: `Review latest amendments for ${docNumber} on https://luat.app/.`,
+          vi: `Kiểm tra các sửa đổi mới nhất của ${docNumber} trên https://luat.app/.`,
+        },
+      };
     }
 
     return {
@@ -1375,7 +1431,7 @@ export class DosLawClient {
       verdict,
       status,
       severity,
-      verified: citationExists && status === "EFFECTIVE",
+      verified: citationExists && (status === "EFFECTIVE" || status === "AMENDED"),
       effectiveOnDate,
       confidence,
       superseded: verdict === "expired" || (effectiveOnDate === false && firstEffectivenessAtDate !== "not_yet_effective"),

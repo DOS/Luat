@@ -80,7 +80,11 @@ export function parseCliArgs(argv, env = process.env) {
     if (idx + 1 >= argv.length) {
       throw new Error(`Missing value for ${flag}`);
     }
-    return argv[idx + 1];
+    const val = argv[idx + 1];
+    if (typeof val === "string" && val.startsWith("--")) {
+      throw new Error(`Missing value for ${flag} (got flag "${val}")`);
+    }
+    return val;
   };
   const requireNonEmpty = (val, flag) => {
     if (typeof val !== "string" || val.trim().length === 0) {
