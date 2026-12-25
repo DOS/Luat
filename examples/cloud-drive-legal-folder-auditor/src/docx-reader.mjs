@@ -665,7 +665,8 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
     let rm;
     while ((rm = relTagRe.exec(relsXml)) !== null) {
       const attrs = rm[1] || "";
-      if (!/officeDocument/i.test(attrs)) continue;
+      const relType = /\bType\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+      if (!relType || !/\/relationships\/officeDocument$/i.test(relType)) continue;
       const targetMatch = /\bTarget\s*=\s*["']([^"']+)["']/i.exec(attrs);
       if (!targetMatch) continue;
       const normalizedTarget = validateZipEntryName(targetMatch[1].replace(/^\/+/, ""));

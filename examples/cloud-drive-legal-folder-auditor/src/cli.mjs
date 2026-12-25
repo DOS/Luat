@@ -314,11 +314,21 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     const resolvedFolderDir =
       opts.source === "local" ? resolve(opts.workspaceRoot, opts.folderDir) : null;
     const excludedLocalPaths = [];
+    let resolvedOutAbs = null;
     if (opts.outPath) {
       const safeOutPreview = resolveSafeWorkspacePath(opts.workspaceRoot, opts.outPath, {
         mustExist: false,
       });
+      resolvedOutAbs = safeOutPreview.absPath;
       excludedLocalPaths.push(safeOutPreview.absPath);
+    }
+    if (opts.cachePath && resolvedOutAbs) {
+      const safeCachePreview = resolveSafeWorkspacePath(opts.workspaceRoot, opts.cachePath, {
+        mustExist: false,
+      });
+      if (safeCachePreview.absPath === resolvedOutAbs) {
+        throw new Error("--out and --cache must not resolve to the same file path");
+      }
     }
 
     const report = await auditFolder({
