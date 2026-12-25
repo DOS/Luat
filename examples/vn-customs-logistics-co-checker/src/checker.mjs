@@ -59,7 +59,7 @@ const SCT_LIABLE_HEADINGS = Object.freeze(
     "2402", "2403",
     "2710",
     "8415",
-    "8703", "8711",
+    "8703", "8704", "8711",
     "8802", "8903",
     "9504",
   ]),
@@ -1723,6 +1723,8 @@ export class VnCustomsCoChecker {
     const coForm = line?.co_form ? String(line.co_form).trim() : null;
     const coNumber = line?.co_number ? String(line.co_number).trim() : null;
 
+    const usedDefaultDate =
+      Boolean(line?.declaration_date_from_default) || line?.declaration_date == null;
     const rawDate = line?.declaration_date ?? formatVietnamIsoDate(nowMs);
     const declarationDate = normalizeIsoDate(rawDate);
     const vatRegime = resolveVatStatutoryRegime(declarationDate);
@@ -1743,6 +1745,13 @@ export class VnCustomsCoChecker {
         "INVALID_DECLARATION_DATE",
         `Invalid declaration_date "${String(rawDate)}". Expected YYYY-MM-DD or DD/MM/YYYY.`,
         `Ngày tờ khai "${String(rawDate)}" không hợp lệ. Yêu cầu định dạng YYYY-MM-DD hoặc DD/MM/YYYY.`,
+      );
+    } else if (usedDefaultDate) {
+      addFinding(
+        "WARN",
+        "DEFAULT_DECLARATION_DATE_APPLIED",
+        `WARN — declaration_date was omitted; defaulted to ${declarationDate}. Provide explicit declaration_date to lock point-in-time tariff & VAT rules.`,
+        `CẢNH BÁO (WARN) — Thiếu ngày tờ khai (declaration_date); tạm áp dụng ngày ${declarationDate}. Cần cung cấp ngày tờ khai chính xác để đối chiếu biểu thuế và Luật GTGT theo thời điểm.`,
       );
     }
 
@@ -2363,7 +2372,16 @@ export class VnCustomsCoChecker {
         totalClaimedTaxVnd += lineResult.mfn_calculation.total_tax_vnd;
         totalHeldIneligibleSavingsVnd += Math.max(0, lineResult.mfn_vs_claimed_savings_vnd ?? 0);
       }
-      totalAdditionalSavingsVnd += lineResult.additional_potential_savings_vnd ?? 0;
+      const hasUnreliableCif = lineResult.findings.some(
+        (f) =>
+          f.severity === "HOLD" &&
+          (f.code === "CIF_CURRENCY_MISMATCH" ||
+            f.code === "INVALID_CIF_VALUE" ||
+            f.code === "MISSING_OR_INVALID_FX_RATE"),
+      );
+      if (!hasUnreliableCif) {
+        totalAdditionalSavingsVnd += lineResult.additional_potential_savings_vnd ?? 0;
+      }
     }
 
     return {

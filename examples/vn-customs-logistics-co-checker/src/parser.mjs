@@ -222,13 +222,19 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_LINES + 1 } = {}) {
   return rows;
 }
 
-function parseOptionalNumber(raw) {
+const VN_DOT_THOUSANDS_RE = /^-?[1-9]\d{0,2}(?:\.\d{3})+$/;
+
+function parseOptionalNumber(raw, { rejectDotGroupedThousands = false } = {}) {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw === "number") {
     return Number.isFinite(raw) ? raw : NaN;
   }
   const str = String(raw).trim();
   if (!str) return undefined;
+  // Reject ambiguous Vietnamese dot-grouped thousands (e.g. "25.500", "500.000") on money/FX strings
+  if (rejectDotGroupedThousands && VN_DOT_THOUSANDS_RE.test(str)) {
+    return NaN;
+  }
   // Reject comma-ambiguous or non-numeric strings unless strict decimal
   if (!/^-?\d+(?:\.\d+)?$/.test(str)) {
     return NaN;
@@ -256,11 +262,12 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
   }
 
   const lineId = cleanOptionalString(mapped.line_id) ?? `LINE-${String(index + 1).padStart(3, "0")}`;
-  const cifUsd = parseOptionalNumber(mapped.cif_value_usd);
-  const cifVnd = parseOptionalNumber(mapped.cif_value_vnd);
-  const fxRate = parseOptionalNumber(mapped.fx_rate_vnd);
+  const cifUsd = parseOptionalNumber(mapped.cif_value_usd, { rejectDotGroupedThousands: true });
+  const cifVnd = parseOptionalNumber(mapped.cif_value_vnd, { rejectDotGroupedThousands: true });
+  const fxRate = parseOptionalNumber(mapped.fx_rate_vnd, { rejectDotGroupedThousands: true });
   const sctOverride = parseOptionalNumber(mapped.sct_rate_pct);
   const vatOverride = parseOptionalNumber(mapped.vat_rate_pct);
+  const explicitDate = cleanOptionalString(mapped.declaration_date);
 
   return {
     line_id: lineId,
@@ -274,8 +281,8 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
     fta_claimed: cleanOptionalString(mapped.fta_claimed) ?? "MFN",
     co_form: cleanOptionalString(mapped.co_form),
     co_number: cleanOptionalString(mapped.co_number),
-    declaration_date:
-      cleanOptionalString(mapped.declaration_date) ?? defaults.defaultDeclarationDate ?? null,
+    declaration_date: explicitDate ?? defaults.defaultDeclarationDate ?? null,
+    declaration_date_from_default: explicitDate === null && Boolean(defaults.declarationDateIsFallback),
     procedure_code: cleanOptionalString(mapped.procedure_code),
     cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
     sct_rate_pct: sctOverride,
@@ -330,6 +337,7 @@ export function parseCsvShipments(
         defaultFxRateVnd,
         fxRateIsFallback: defaultFxRateVnd !== undefined,
         defaultDeclarationDate,
+        declarationDateIsFallback: defaultDeclarationDate !== null,
       }),
     );
   }
@@ -364,6 +372,7 @@ export function parseJsonShipments(
   let rawItems;
   let declarationId = null;
   let batchDeclarationDate = defaultDeclarationDate;
+  let declarationDateIsFallback = defaultDeclarationDate !== null;
   let batchFxRate = defaultFxRateVnd;
   let fxRateIsFallback = defaultFxRateVnd !== undefined;
 
@@ -376,9 +385,14 @@ export function parseJsonShipments(
     const envelopeDate = cleanOptionalString(
       parsed.declaration_date ?? parsed.as_of_date ?? parsed.as_of,
     );
-    if (envelopeDate) batchDeclarationDate = envelopeDate;
+    if (envelopeDate) {
+      batchDeclarationDate = envelopeDate;
+      declarationDateIsFallback = false;
+    }
 
-    const envelopeFx = parseOptionalNumber(parsed.fx_rate_vnd ?? parsed.exchange_rate_vnd);
+    const envelopeFx = parseOptionalNumber(parsed.fx_rate_vnd ?? parsed.exchange_rate_vnd, {
+      rejectDotGroupedThousands: true,
+    });
     if (envelopeFx !== undefined) {
       batchFxRate = envelopeFx;
       fxRateIsFallback = false;
@@ -407,6 +421,7 @@ export function parseJsonShipments(
       defaultFxRateVnd: batchFxRate,
       fxRateIsFallback,
       defaultDeclarationDate: batchDeclarationDate,
+      declarationDateIsFallback,
     });
   });
 

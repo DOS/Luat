@@ -502,6 +502,32 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(unavailableFta.decision, "HOLD");
     assert.ok(unavailableFta.findings.some((f) => f.code === "CLAIMED_FTA_RATE_UNAVAILABLE"));
 
+    // Vietnamese dot-grouped thousands strings (e.g. "25.500" FX, "500.000" VND) must fail closed (HOLD), never parse as 25.5 / 500
+    const dotGroupedFx = await checker.checkBatch(
+      "line_id,hs_code,origin_country,cif_value_usd,fx_rate_vnd,fta_claimed,declaration_date\n" +
+        "DOT-FX,8517.13.00,CN,40000,25.500,MFN,2026-07-15\n",
+      { format: "csv" },
+    );
+    assert.equal(dotGroupedFx.decision, "HOLD");
+    assert.ok(dotGroupedFx.lines[0].findings.some((f) => f.code === "MISSING_OR_INVALID_FX_RATE"));
+
+    const dotGroupedVnd = await checker.checkBatch(
+      "line_id,hs_code,origin_country,cif_value_vnd,fta_claimed,declaration_date\n" +
+        "DOT-VND,8517.13.00,CN,500.000,MFN,2026-07-15\n",
+      { format: "csv" },
+    );
+    assert.equal(dotGroupedVnd.decision, "HOLD");
+    assert.ok(dotGroupedVnd.lines[0].findings.some((f) => f.code === "INVALID_CIF_VALUE"));
+
+    // Omitting declaration_date must WARN DEFAULT_DECLARATION_DATE_APPLIED
+    const undatedBatch = await checker.checkBatch(
+      "line_id,hs_code,origin_country,cif_value_vnd,fta_claimed\n" +
+        "NO-DATE,8517.13.00,CN,50000000,MFN\n",
+      { format: "csv", nowMs: Date.parse("2026-07-15T09:00:00+07:00") },
+    );
+    assert.equal(undatedBatch.decision, "WARN");
+    assert.ok(undatedBatch.lines[0].findings.some((f) => f.code === "DEFAULT_DECLARATION_DATE_APPLIED"));
+
     // Conflicting CIF USD vs CIF VND -> fail-closed HOLD (valid FX, missing FX, AND NaN FX)
     const conflictingCif = await checker.evaluateShipmentLine({
       line_id: "BAD-CIF-MIX",
