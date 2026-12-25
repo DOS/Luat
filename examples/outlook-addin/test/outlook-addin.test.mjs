@@ -452,13 +452,30 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     const colonlessSeller = extractEmailEntities({
       body:
         "Bên mua: Công ty A\nMST: 0101234567\n" +
-        "Bên B: Công ty B\nMã số thuế/Tax code:\n0309998888\n" +
-        "Mã HS 8517 12 chiếc. Phí 500.000 VNĐ. Tổng số tiền thanh toán: 12.000.000.",
+        "Bên B: Công ty B\nMã số thuế/Tax code:\n0309998888 - 001\n" +
+        "Mã HS 8517 12 chiếc. Phí 500.000 VNĐ. Tổng số tiền thanh toán: 12.000.000. " +
+        "Tổng cộng 12.000 sản phẩm. Contract value 6.5 million VND.",
     });
     assert.deepEqual(colonlessSeller.buyerTaxCodes, ["0101234567"]);
-    assert.deepEqual(colonlessSeller.taxCodes, ["0309998888"]);
+    assert.deepEqual(colonlessSeller.taxCodes, ["0309998888-001"]);
     assert.deepEqual(colonlessSeller.hsCodes, [{ code: "8517", formatted: "8517" }]);
     assert.equal(colonlessSeller.maxInvoiceAmountVnd, 12_000_000);
+    assert.ok(colonlessSeller.invoiceAmountsVnd.includes(6_500_000));
+    assert.ok(!colonlessSeller.invoiceAmountsVnd.includes(12_000));
+
+    // Regression (P1/P2): zero-width space in MST, `Đơn vị phát hành:` ending buyer block, and repeated buyer MST not reclassified as supplier
+    const zeroWidthAndIssuer = extractEmailEntities({
+      body:
+        "Khách hàng: Công ty A\nĐơn vị phát hành: Công ty B\nMST:\u200B0309998888\n" +
+        "MST/MSDN: 0101234567",
+    });
+    assert.deepEqual(zeroWidthAndIssuer.taxCodes, ["0309998888", "0101234567"]);
+
+    const repeatedBuyer = extractEmailEntities({
+      body: "Bên mua: Công ty A\nMST: 0101234567\nXuất hóa đơn theo MST: 0101234567, thanh toán 12.000.000 VNĐ.",
+    });
+    assert.deepEqual(repeatedBuyer.buyerTaxCodes, ["0101234567"]);
+    assert.deepEqual(repeatedBuyer.taxCodes, []);
 
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
@@ -596,6 +613,25 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(buyerOnlyLow.overall_verdict, "WARN");
     assert.equal(buyerOnlyLow.invoice_results[0].tax_code, null);
+
+    // Regression (P1): invoice email with neither MST nor amount returns WARN (never ALLOW)
+    const bareInvoiceAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn GTGT", body: "Vui lòng thanh toán theo file đính kèm." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(bareInvoiceAudit.overall_verdict, "WARN");
+    assert.equal(bareInvoiceAudit.invoice_results[0].tax_code, null);
+
+    // Regression (P1): repeated buyer MST still triggers missing-supplier HOLD at >= 5M VND
+    const repeatedBuyerAudit = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "Bên mua: Công ty A\nMST: 0101234567\nXuất hóa đơn theo MST: 0101234567, thanh toán 12.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(repeatedBuyerAudit.overall_verdict, "HOLD");
+    assert.deepEqual(repeatedBuyerAudit.extracted.tax_codes, []);
 
     // Regression (P1): `BÊN A (BÊN MUA):` buyer-only contract yields HOLD >= 5M and WARN < 5M; `Bên B:` vendor yields HOLD
     const benABuyerHigh = await auditEmailCompliance(
