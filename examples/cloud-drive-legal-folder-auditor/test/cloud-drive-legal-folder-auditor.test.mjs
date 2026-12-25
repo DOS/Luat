@@ -1061,3 +1061,218 @@ describe("7. Reporters (JSON, Markdown, SARIF 2.1.0, formula-safe CSV) & CLI sev
     });
   });
 });
+
+describe("8. Review hardening: fail-closed skips, pagination cap, HS negative cases, Google Doc titles, 429/503 retries & P2 fixes", () => {
+  it("extracts <w:noBreakHyphen/> and U+2011 hyphens in statutory numbers and rejects non-HS decimals/dates", () => {
+    const extraXml =
+      `<w:p><w:r><w:t>Nghị định 01/2021/NĐ</w:t><w:noBreakHyphen/><w:t>CP và 123/2020/NĐ\u2011CP</w:t></w:r></w:p>`;
+    const buf = buildDocxBuffer(["Invoice total: 1500.00 USD, amount 1234.56, date 2025.07.01"], {
+      extraXml,
+    });
+    const parsed = parseDocxBuffer(buf);
+    const extracted = extractLegalEntities(parsed.paragraphs);
+
+    assert.ok(extracted.statuteCitations.some((c) => c.citedDocNumber === "01/2021/NĐ-CP"));
+    assert.ok(extracted.statuteCitations.some((c) => c.citedDocNumber === "123/2020/NĐ-CP"));
+    assert.equal(
+      extracted.hsCodes.length,
+      0,
+      "Ordinary decimals (1500.00, 1234.56) and dotted dates (2025.07.01) without HS context must NOT match as HS codes"
+    );
+
+    const withContext = extractLegalEntities([
+      "Mã HS: 8471.30 và ngày 2025.07.01 không phải HS, nhưng HS 8471.30.20 hợp lệ.",
+    ]);
+    assert.ok(withContext.hsCodes.some((h) => h.hsCode === "847130"));
+    assert.ok(withContext.hsCodes.some((h) => h.hsCode === "84713020"));
+  });
+
+  it("exports native Google Docs titled *.txt as .docx, fails pagination at maxPages, and fails closed on 403 downloads", async () => {
+    const docxPayload = buildDocxBuffer(["Google Doc titled .txt citing 01/2021/NĐ-CP"]);
+    const mockGoogle = await startLoopbackServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/drive/v3/files") {
+        const q = u.searchParams.get("q") || "";
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (q.includes("'folder-trunc'")) {
+          res.end(JSON.stringify({ nextPageToken: "still-more", files: [] }));
+          return;
+        }
+        if (q.includes("'folder-403'")) {
+          res.end(
+            JSON.stringify({
+              files: [{ id: "f-403", name: "secret.txt", mimeType: "text/plain" }],
+            })
+          );
+          return;
+        }
+        if (q.includes("'folder-gdoc-txt'")) {
+          res.end(
+            JSON.stringify({
+              files: [
+                {
+                  id: "gdoc-txt-1",
+                  name: "policy.txt",
+                  mimeType: "application/vnd.google-apps.document",
+                },
+              ],
+            })
+          );
+          return;
+        }
+      }
+      if (u.pathname === "/drive/v3/files/gdoc-txt-1/export") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(docxPayload);
+        return;
+      }
+      if (u.pathname === "/drive/v3/files/f-403") {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Forbidden" } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      // 1. Native Google Doc titled `policy.txt` parsed as `.docx`
+      const gdocReport = await auditFolder({
+        source: "gdrive",
+        folderId: "folder-gdoc-txt",
+        asOfDate: "2026-07-01",
+        offline: true,
+        googleAccessToken: "ya29.mock_token_123456",
+        googleApiBaseUrl: mockGoogle.origin,
+        allowLoopback: true,
+      });
+      assert.equal(gdocReport.summary.filesScanned, 1);
+      assert.equal(gdocReport.files[0].format, "docx");
+      assert.equal(gdocReport.files[0].relPath, "policy.txt.docx");
+      assert.equal(gdocReport.summary.critical, 1);
+
+      // 2. Pagination truncation throws when nextPageToken remains at maxPages
+      const truncProvider = new GoogleDriveProvider({
+        folderId: "folder-trunc",
+        accessToken: "ya29.mock_token_123456",
+        apiBaseUrl: mockGoogle.origin,
+        allowLoopback: true,
+        maxPages: 2,
+      });
+      await assert.rejects(
+        () => truncProvider.listAndLoadDocuments(),
+        /pagination truncated.*exceeded maxPages/i
+      );
+
+      // 3. 403 download failure emits high `document-not-audited` finding & exits 2 under --fail-on-severity high
+      const cliRes = await runCli(
+        [
+          "--source",
+          "gdrive",
+          "--folder-id",
+          "folder-403",
+          "--offline",
+          "--as-of",
+          "2026-07-01",
+          "--google-api-base-url",
+          mockGoogle.origin,
+          "--allow-loopback",
+          "--fail-on-severity",
+          "high",
+          "--format",
+          "markdown",
+        ],
+        { GOOGLE_DRIVE_ACCESS_TOKEN: "ya29.mock_token_403_123456" }
+      );
+      assert.equal(cliRes.exitCode, 2);
+      assert.match(cliRes.stdout, /document-not-audited/);
+      assert.match(cliRes.stdout, /Unreadable\/Download failures: \*\*1\*\*/);
+    } finally {
+      await mockGoogle.close();
+    }
+  });
+
+  it("retries transient DOS 429 with Retry-After, isolates persistent 503 per-file, preserves cache, and handles clean CSV + workspace SARIF paths", async () => {
+    await withTempDirAsync(async (dir) => {
+      const subDir = join(dir, "docs", "legal");
+      mkdirSync(subDir, { recursive: true });
+      writeFileSync(join(subDir, "01-retry.md"), "Citing Decree 168/2025/NĐ-CP.\n", "utf8");
+      writeFileSync(join(subDir, "02-fail503.md"), "Citing Law 58/2014/QH13.\n", "utf8");
+      writeFileSync(join(subDir, "03-clean.md"), "General meeting minutes without citations.\n", "utf8");
+
+      let retryAttempts = 0;
+      const mockDos = await startLoopbackServer((req, res) => {
+        let body = "";
+        req.on("data", (c) => {
+          body += c;
+        });
+        req.on("end", () => {
+          const parsed = body ? JSON.parse(body) : {};
+          if (parsed.cited_doc_number === "168/2025/NĐ-CP") {
+            retryAttempts += 1;
+            if (retryAttempts === 1) {
+              res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "0" });
+              res.end(JSON.stringify({ error: { message: "Rate limited" } }));
+              return;
+            }
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                verdict: "supported",
+                citation_exists: true,
+                evidence_pack: { evidence: [], warnings: [] },
+              })
+            );
+            return;
+          }
+          res.writeHead(503, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "Upstream unavailable" } }));
+        });
+      });
+
+      try {
+        const report = await auditFolder({
+          source: "local",
+          folderDir: subDir,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: false,
+          dosApiKey: "dos_sk_retry_test_key_1234",
+          dosBaseUrl: `${mockDos.origin}/v1/law`,
+          cachePath: ".retry-cache.json",
+          allowLoopback: true,
+          maxRetries: 1,
+          retryBaseDelayMs: 5,
+        });
+
+        assert.equal(retryAttempts, 2, "429 response should be retried once and succeed");
+        assert.equal(report.summary.filesScanned, 3, "Persistent 503 on one file must NOT discard the batch");
+        assert.equal(report.files.find((f) => f.relPath === "01-retry.md")?.status, "clean");
+        assert.equal(report.files.find((f) => f.relPath === "02-fail503.md")?.status, "api_error");
+        assert.equal(report.files.find((f) => f.relPath === "03-clean.md")?.status, "clean");
+        assert.ok(report.allFindings.some((f) => f.ruleId === "dos-api-verification-failed"));
+
+        // Cache persisted healthy files (01-retry.md & 03-clean.md) and did NOT cache failed 02-fail503.md
+        const cacheDisk = JSON.parse(readFileSync(join(dir, ".retry-cache.json"), "utf8"));
+        assert.equal(Object.keys(cacheDisk.entries).length, 2);
+
+        // CSV always includes clean files alongside findings
+        const csv = formatCsvReport(report);
+        assert.ok(csv.includes("01-retry.md"));
+        assert.ok(csv.includes("02-fail503.md"));
+        assert.ok(csv.includes("03-clean.md"));
+
+        // SARIF emits workspace-relative paths (`docs/legal/02-fail503.md`)
+        const sarif = buildSarifReport(report);
+        assert.equal(
+          sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+          "docs/legal/02-fail503.md"
+        );
+      } finally {
+        await mockDos.close();
+      }
+    });
+  });
+});

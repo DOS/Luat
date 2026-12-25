@@ -117,6 +117,16 @@ const RULE_METADATA = Object.freeze({
     full: "Document failed pure Node.js OOXML/UTF-8 safety checks (zip-bomb, CRC-32, XXE, or encoding guard).",
     help: "Inspect the source document before including it in automated compliance workflows.",
   },
+  "document-not-audited": {
+    short: "Document or folder skipped (download failure, oversized, or depth-limited) and not audited",
+    full: "A file or subfolder could not be read or downloaded, so compliance coverage is incomplete.",
+    help: "Resolve permissions, download errors, size caps, or folder depth limits and re-run the audit.",
+  },
+  "dos-api-verification-failed": {
+    short: "Live DOS Legal API verification failed after bounded retries",
+    full: "A citation, procedure, or HS code could not be verified due to a persistent DOS Legal API error.",
+    help: "Re-run once DOS Legal API availability or rate limits recover.",
+  },
 });
 
 /**
@@ -187,7 +197,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
         {
           physicalLocation: {
             artifactLocation: {
-              uri: encodeSarifArtifactUri(finding.relPath || "document"),
+              uri: encodeSarifArtifactUri(finding.sarifPath || finding.relPath || "document"),
             },
             region: {
               startLine,
@@ -223,6 +233,12 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
             source: safeReport.source,
             mode: safeReport.mode,
             asOfDate: safeReport.asOfDate,
+            skippedSummary: {
+              symlinks: safeReport.summary?.skippedSymlinks ?? 0,
+              oversized: safeReport.summary?.skippedOversized ?? 0,
+              unsupported: safeReport.summary?.skippedUnsupported ?? 0,
+              unreadable: safeReport.summary?.skippedUnreadable ?? 0,
+            },
             disclaimer: BILINGUAL_DISCLAIMER,
           },
           results,
@@ -258,6 +274,7 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
   const safe = redactObjectDeep(report, secretsToRedact);
   const headers = [
     "provider",
+    "file_id",
     "file_path",
     "format",
     "file_status",
@@ -274,49 +291,54 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
   ];
 
   const rows = [headers.join(",")];
+  const fileById = new Map((safe.files || []).map((f) => [f.id, f]));
   const fileByPath = new Map((safe.files || []).map((f) => [f.relPath, f]));
+  const emittedFileIds = new Set();
 
-  if ((safe.allFindings || []).length === 0) {
-    for (const file of safe.files || []) {
-      const cells = [
-        file.provider,
-        file.relPath,
-        file.format,
-        file.status,
-        "none",
-        "",
-        "clean",
-        "",
-        "",
-        "No legal drift or obsolete citations detected",
-        "",
-        safe.asOfDate,
-        file.contentHash,
-        file.sync_hash,
-      ];
-      rows.push(cells.map((c) => escapeCsvCell(c, secretsToRedact)).join(","));
-    }
-  } else {
-    for (const f of safe.allFindings || []) {
-      const fileMeta = fileByPath.get(f.relPath);
-      const cells = [
-        f.provider || safe.source,
-        f.relPath || "",
-        fileMeta?.format || "",
-        fileMeta?.status || "",
-        f.severity || "",
-        f.ruleId || "",
-        f.category || "",
-        f.line ?? "",
-        f.citation || "",
-        pickLocalizedText(f.title, lang),
-        pickLocalizedText(f.recommendation, lang),
-        safe.asOfDate,
-        fileMeta?.contentHash || "",
-        fileMeta?.sync_hash || "",
-      ];
-      rows.push(cells.map((c) => escapeCsvCell(c, secretsToRedact)).join(","));
-    }
+  for (const f of safe.allFindings || []) {
+    const fileMeta = (f.fileId && fileById.get(f.fileId)) || fileByPath.get(f.relPath);
+    if (fileMeta?.id) emittedFileIds.add(fileMeta.id);
+    const cells = [
+      f.provider || safe.source,
+      f.fileId || fileMeta?.id || "",
+      f.relPath || "",
+      fileMeta?.format || "",
+      fileMeta?.status || "not_audited",
+      f.severity || "",
+      f.ruleId || "",
+      f.category || "",
+      f.line ?? "",
+      f.citation || "",
+      pickLocalizedText(f.title, lang),
+      pickLocalizedText(f.recommendation, lang),
+      safe.asOfDate,
+      fileMeta?.contentHash || "",
+      fileMeta?.sync_hash || "",
+    ];
+    rows.push(cells.map((c) => escapeCsvCell(c, secretsToRedact)).join(","));
+  }
+
+  // Always emit a register row for every clean file (even when other files have findings)
+  for (const file of safe.files || []) {
+    if (emittedFileIds.has(file.id)) continue;
+    const cells = [
+      file.provider,
+      file.id || "",
+      file.relPath,
+      file.format,
+      file.status,
+      "none",
+      "",
+      "clean",
+      "",
+      "",
+      "No legal drift or obsolete citations detected",
+      "",
+      safe.asOfDate,
+      file.contentHash,
+      file.sync_hash,
+    ];
+    rows.push(cells.map((c) => escapeCsvCell(c, secretsToRedact)).join(","));
   }
 
   return `${rows.join("\n")}\n`;
@@ -349,6 +371,12 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   lines.push(
     `- **Entities Audited:** **${safe.summary.totalEntities}** total (Expired/Superseded: **${safe.summary.expiredOrSupersededCount}**, VBHN warnings: **${safe.summary.vbhnCount}**, DVCQG TTHC: **${safe.summary.tthcCount}** [${safe.summary.tthcDriftCount} drift], HS Codes: **${safe.summary.hsCodeCount}**)`
   );
+  lines.push(
+    `- **Skipped / Unaudited Items:** Unreadable/Download failures: **${safe.summary.skippedUnreadable}** | Oversized: **${safe.summary.skippedOversized}** | Blocked symlinks: **${safe.summary.skippedSymlinks}** | Unsupported formats: **${safe.summary.skippedUnsupported}**`
+  );
+  if (safe.cacheWarning) {
+    lines.push(`- **Cache Notice:** ${safe.cacheWarning}`);
+  }
   lines.push("");
 
   // Section 1: File Summary Table

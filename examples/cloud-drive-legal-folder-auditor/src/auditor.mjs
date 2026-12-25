@@ -35,10 +35,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { extractTextFromBuffer } from "./docx-reader.mjs";
 import { createSourceProvider } from "./providers.mjs";
 import {
+  assertSafeWorkspaceRoot,
   BILINGUAL_DISCLAIMER,
   buildLuatAppUriUrl,
   DEFAULT_DOS_LAW_BASE_URL,
@@ -49,6 +50,7 @@ import {
   formatVietnamIsoDate,
   isConsolidatedVbhn,
   isValidTthcProcedureCode,
+  isWithinRoot,
   normalizeHsCodeInput,
   partitionOperativeAndVbhn,
   redactObjectDeep,
@@ -417,6 +419,26 @@ const HS_DOTTED_RE =
 const HS_CONTEXTUAL_RE =
   /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]\s+hs|\bhs\b)\s*[:#-]?\s*(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
 
+const HS_CONTEXT_LINE_RE =
+  /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]|thu[eế]\s+su[aấ]t|h[aả]i\s+quan|customs|\bmfn\b|\bfta\b|\bevfta\b|\batiga\b|\bhs\b)/iu;
+
+function normalizeLineForLegalMatch(line) {
+  return String(line ?? "")
+    .normalize("NFC")
+    .replace(/[\u2010\u2011\u2012\u2212]/g, "-")
+    .replace(/\u00D0/g, "Đ")
+    .replace(/\u00F0/g, "đ");
+}
+
+function looksLikeDottedCalendarDate(rawToken) {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawToken);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  return year >= 1900 && year <= 2199 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
 /**
  * Extracts Canonical ELI/AKN URIs, Vietnamese statutory numbers, DVCQG TTHC procedure codes,
  * and Vietnam HS codes from document lines with 1-based line numbers.
@@ -440,9 +462,10 @@ export function extractLegalEntities(input) {
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
-    const rawLine = lines[i];
+    const rawLine = normalizeLineForLegalMatch(lines[i]);
     if (!rawLine.trim()) continue;
     const claimText = rawLine.trim().slice(0, 320);
+    const hasHsContext = HS_CONTEXT_LINE_RE.test(rawLine);
 
     // 1. Canonical ELI/AKN URIs
     CANONICAL_URI_RE.lastIndex = 0;
@@ -522,19 +545,24 @@ export function extractLegalEntities(input) {
       });
     }
 
-    // 4. Vietnam HS tariff codes (dotted 6/8-digit OR explicit HS context)
+    // 4. Vietnam HS tariff codes
+    //    - 6-digit dotted values (e.g. 8471.30 vs currency 1500.00) REQUIRE HS context on the line.
+    //    - 8-digit dotted values that parse as YYYY.MM.DD dates REQUIRE HS context on the line.
     HS_DOTTED_RE.lastIndex = 0;
     let hMatch;
     while ((hMatch = HS_DOTTED_RE.exec(rawLine)) !== null) {
-      const digits = normalizeHsCodeInput(hMatch[1]);
+      const token = hMatch[1];
+      const digits = normalizeHsCodeInput(token);
       if (!digits || digits.length < 6) continue;
+      if (digits.length === 6 && !hasHsContext) continue;
+      if (digits.length === 8 && looksLikeDottedCalendarDate(token) && !hasHsContext) continue;
       const key = `${digits}@${lineNum}`;
       if (seenHs.has(key)) continue;
       seenHs.add(key);
 
       hsCodes.push({
         kind: "hs_code",
-        raw: hMatch[1],
+        raw: token,
         hsCode: digits,
         hsCodeFormatted: formatHsCodeDigits(digits),
         line: lineNum,
@@ -986,6 +1014,10 @@ export class DosLawClient {
     allowLoopback = false,
     fetchImpl = globalThis.fetch,
     cache = new Map(),
+    maxRetries = 2,
+    retryBaseDelayMs = 200,
+    maxRetryDelayMs = 2_000,
+    sleepImpl = (ms) => new Promise((r) => setTimeout(r, ms)),
   } = {}) {
     const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";
     if (!cleanKey) {
@@ -1001,24 +1033,66 @@ export class DosLawClient {
     this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = fetchImpl;
     this.cache = cache;
+    this.maxRetries = Math.max(0, Math.min(5, Number(maxRetries) || 0));
+    this.retryBaseDelayMs = Math.max(0, Number(retryBaseDelayMs) || 0);
+    this.maxRetryDelayMs = Math.max(0, Number(maxRetryDelayMs) || 0);
+    this.sleepImpl = sleepImpl;
     this.requestCount = 0;
   }
 
   async #request(method, path, body) {
-    this.requestCount += 1;
-    return fetchJsonStrict(`${this.baseUrl}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body,
-      expectedOrigin: this.expectedOrigin,
-      allowLoopback: this.allowLoopback,
-      timeoutMs: this.timeoutMs,
-      maxResponseBytes: this.maxResponseBytes,
-      secretsToRedact: [this.apiKey],
-      fetchImpl: this.fetchImpl,
-    });
+    let attempt = 0;
+    while (true) {
+      this.requestCount += 1;
+      try {
+        const res = await fetchJsonStrict(`${this.baseUrl}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${this.apiKey}`,
+          },
+          body,
+          expectedOrigin: this.expectedOrigin,
+          allowLoopback: this.allowLoopback,
+          timeoutMs: this.timeoutMs,
+          maxResponseBytes: this.maxResponseBytes,
+          secretsToRedact: [this.apiKey],
+          fetchImpl: this.fetchImpl,
+        });
+        if ((res.status === 429 || res.status === 503) && attempt < this.maxRetries) {
+          attempt += 1;
+          const backoff = Math.min(
+            this.retryBaseDelayMs * 2 ** (attempt - 1),
+            this.maxRetryDelayMs
+          );
+          const delayMs =
+            typeof res.retryAfterMs === "number"
+              ? Math.min(res.retryAfterMs, this.maxRetryDelayMs)
+              : backoff;
+          if (delayMs > 0) {
+            await this.sleepImpl(delayMs);
+          }
+          continue;
+        }
+        return res;
+      } catch (err) {
+        const msg = String(err?.message || "");
+        const isTransientNetwork =
+          /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg) &&
+          !/blocked|SSRF|redirect|413 guard/i.test(msg);
+        if (isTransientNetwork && attempt < this.maxRetries) {
+          attempt += 1;
+          const backoff = Math.min(
+            this.retryBaseDelayMs * 2 ** (attempt - 1),
+            this.maxRetryDelayMs
+          );
+          if (backoff > 0) {
+            await this.sleepImpl(backoff);
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   async verifyStatute(entity, asOfDate) {
@@ -1697,22 +1771,38 @@ export function computeSyncHash(fileResult) {
   return createHash("sha256").update(JSON.stringify(canonicalPayload)).digest("hex");
 }
 
+const MAX_CACHE_ENTRIES = 1000;
+
 /**
  * Loads an incremental SHA-256 audit cache JSON file strictly inside `workspaceRoot`.
+ * Records a non-fatal `_warning` when an existing cache file is rejected (oversized or corrupt).
  */
 export function loadAuditCache(workspaceRoot, cachePath) {
   if (!cachePath) {
-    return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {} };
+    return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
   }
-  const { absPath } = resolveSafeWorkspacePath(workspaceRoot, cachePath, { mustExist: false });
+  const { absPath, relPath } = resolveSafeWorkspacePath(workspaceRoot, cachePath, {
+    mustExist: false,
+  });
   if (!existsSync(absPath)) {
-    return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {} };
+    return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
   }
   const fd = openSync(absPath, fsConstants.O_RDONLY | O_NOFOLLOW);
   try {
     const st = fstatSync(fd);
-    if (!st.isFile() || st.size > MAX_CACHE_FILE_BYTES) {
-      return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {} };
+    if (!st.isFile()) {
+      return {
+        schemaVersion: CACHE_SCHEMA_VERSION,
+        entries: {},
+        _warning: `Audit cache "${relPath}" is not a regular file; starting with empty cache.`,
+      };
+    }
+    if (st.size > MAX_CACHE_FILE_BYTES) {
+      return {
+        schemaVersion: CACHE_SCHEMA_VERSION,
+        entries: {},
+        _warning: `Audit cache "${relPath}" (${st.size} bytes) exceeded ${MAX_CACHE_FILE_BYTES} bytes cap; starting with pruned empty cache.`,
+      };
     }
     const raw = readFileSync(fd, "utf8");
     const parsed = JSON.parse(raw);
@@ -1724,20 +1814,57 @@ export function loadAuditCache(workspaceRoot, cachePath) {
       typeof parsed.entries === "object" &&
       !Array.isArray(parsed.entries)
     ) {
-      return parsed;
+      return { ...parsed, _warning: null };
     }
-  } catch {
-    // Corrupt or incompatible cache resets cleanly
+    return {
+      schemaVersion: CACHE_SCHEMA_VERSION,
+      entries: {},
+      _warning: `Audit cache "${relPath}" schema mismatch; starting with empty cache.`,
+    };
+  } catch (err) {
+    return {
+      schemaVersion: CACHE_SCHEMA_VERSION,
+      entries: {},
+      _warning: `Audit cache "${relPath}" could not be parsed (${err?.message || "invalid JSON"}); starting with empty cache.`,
+    };
   } finally {
     closeSync(fd);
   }
-  return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {} };
+}
+
+function pruneCacheEntries(entriesObj, { activeKeys = null, maxEntries = MAX_CACHE_ENTRIES } = {}) {
+  const keys = Object.keys(entriesObj || {});
+  if (keys.length <= maxEntries) {
+    return { ...entriesObj };
+  }
+  const activeSet = activeKeys instanceof Set ? activeKeys : new Set(activeKeys || []);
+  const kept = {};
+  // Always keep active keys from the current run first
+  for (const k of keys) {
+    if (activeSet.has(k)) {
+      kept[k] = entriesObj[k];
+    }
+  }
+  // Fill remaining capacity with most recently inserted entries
+  const inactive = keys.filter((k) => !activeSet.has(k));
+  const remainingSlots = Math.max(0, maxEntries - Object.keys(kept).length);
+  for (const k of inactive.slice(-remainingSlots)) {
+    kept[k] = entriesObj[k];
+  }
+  return kept;
 }
 
 /**
- * Atomically saves the incremental audit cache strictly inside `workspaceRoot` via `O_NOFOLLOW`.
+ * Atomically saves the incremental audit cache strictly inside `workspaceRoot` via `O_NOFOLLOW`,
+ * pruning stale entries so the persisted file always stays well under `MAX_CACHE_FILE_BYTES`.
  */
-export function saveAuditCache(workspaceRoot, cachePath, cacheData, secretsToRedact = []) {
+export function saveAuditCache(
+  workspaceRoot,
+  cachePath,
+  cacheData,
+  secretsToRedact = [],
+  { activeKeys = null, maxEntries = MAX_CACHE_ENTRIES } = {}
+) {
   if (!cachePath) return null;
   const { absPath, relPath } = resolveSafeWorkspacePath(workspaceRoot, cachePath, {
     mustExist: false,
@@ -1745,14 +1872,30 @@ export function saveAuditCache(workspaceRoot, cachePath, cacheData, secretsToRed
   const dir = dirname(absPath);
   mkdirSync(dir, { recursive: true });
 
-  const safeCache = redactObjectDeep(
+  let prunedEntries = pruneCacheEntries(cacheData?.entries || {}, { activeKeys, maxEntries });
+  let safeCache = redactObjectDeep(
     {
       schemaVersion: CACHE_SCHEMA_VERSION,
-      entries: cacheData?.entries || {},
+      entries: prunedEntries,
     },
     secretsToRedact
   );
-  const serialized = `${JSON.stringify(safeCache, null, 2)}\n`;
+  let serialized = `${JSON.stringify(safeCache, null, 2)}\n`;
+
+  // Enforce hard byte cap by evicting oldest inactive entries if needed
+  if (Buffer.byteLength(serialized, "utf8") > MAX_CACHE_FILE_BYTES) {
+    const activeSet = activeKeys instanceof Set ? activeKeys : new Set(activeKeys || []);
+    const onlyActive = {};
+    for (const [k, v] of Object.entries(prunedEntries)) {
+      if (activeSet.has(k)) onlyActive[k] = v;
+    }
+    prunedEntries = onlyActive;
+    safeCache = redactObjectDeep(
+      { schemaVersion: CACHE_SCHEMA_VERSION, entries: prunedEntries },
+      secretsToRedact
+    );
+    serialized = `${JSON.stringify(safeCache, null, 2)}\n`;
+  }
 
   const tmpPath = join(dir, `.dos-audit-cache-${process.pid}-${randomBytes(6).toString("hex")}.tmp`);
   let fd;
@@ -1806,6 +1949,8 @@ export async function auditFolder({
   cacheStore = null,
   allowLoopback = false,
   maxFiles = undefined,
+  maxRetries = undefined,
+  retryBaseDelayMs = undefined,
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   nowImpl = () => new Date(),
@@ -1843,6 +1988,8 @@ export async function auditFolder({
         allowLoopback,
         timeoutMs,
         fetchImpl,
+        ...(maxRetries !== undefined ? { maxRetries } : {}),
+        ...(retryBaseDelayMs !== undefined ? { retryBaseDelayMs } : {}),
       });
 
   const loadedCache =
@@ -1850,192 +1997,334 @@ export async function auditFolder({
       ? cacheStore
       : cachePath
         ? loadAuditCache(workspaceRoot, cachePath)
-        : { schemaVersion: CACHE_SCHEMA_VERSION, entries: {} };
+        : { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
   if (!loadedCache.entries || typeof loadedCache.entries !== "object") {
     loadedCache.entries = {};
   }
+  const cacheWarning = typeof loadedCache._warning === "string" ? loadedCache._warning : null;
+
+  // Compute workspace-relative prefix for local SARIF artifact URIs (GitHub Code Scanning)
+  let localWorkspacePrefix = "";
+  if (source === "local") {
+    try {
+      const realWorkspace = assertSafeWorkspaceRoot(workspaceRoot);
+      if (isWithinRoot(realWorkspace, provider.rootDir)) {
+        localWorkspacePrefix = relative(realWorkspace, provider.rootDir).replace(/\\/g, "/");
+      }
+    } catch {
+      localWorkspacePrefix = "";
+    }
+  }
+  const toSarifUriPath = (relPath) =>
+    localWorkspacePrefix ? `${localWorkspacePrefix}/${relPath}` : relPath;
 
   const scan = await provider.listAndLoadDocuments();
 
   const files = [];
   const allFindings = [];
+  const activeCacheKeys = new Set();
   let cacheHits = 0;
   let cacheMisses = 0;
 
-  for (const doc of scan.documents) {
-    const contentHash = computeContentHash(doc.buffer);
-    const cacheKey = buildAuditCacheKey({
-      provider: doc.provider,
-      relPath: doc.relPath,
-      contentHash,
-      asOfDate: effectiveAsOf,
-      mode,
-    });
+  try {
+    for (const doc of scan.documents) {
+      const contentHash = computeContentHash(doc.buffer);
+      const sarifPath = toSarifUriPath(doc.relPath);
+      const cacheKey = buildAuditCacheKey({
+        provider: doc.provider,
+        relPath: `${doc.id}:${doc.relPath}`,
+        contentHash,
+        asOfDate: effectiveAsOf,
+        mode,
+      });
+      activeCacheKeys.add(cacheKey);
 
-    const cached = loadedCache.entries[cacheKey];
-    if (cached && cached.contentHash === contentHash && cached.asOfDate === effectiveAsOf) {
-      cacheHits += 1;
-      const hydrated = {
-        ...cached,
-        cacheHit: true,
-      };
-      files.push(hydrated);
-      for (const f of hydrated.findings || []) {
-        allFindings.push({ ...f, relPath: hydrated.relPath, provider: hydrated.provider });
+      const cached = loadedCache.entries[cacheKey];
+      if (cached && cached.contentHash === contentHash && cached.asOfDate === effectiveAsOf) {
+        cacheHits += 1;
+        const hydrated = {
+          ...cached,
+          sarifPath,
+          cacheHit: true,
+        };
+        files.push(hydrated);
+        for (const f of hydrated.findings || []) {
+          allFindings.push({
+            ...f,
+            fileId: hydrated.id,
+            relPath: hydrated.relPath,
+            sarifPath,
+            provider: hydrated.provider,
+          });
+        }
+        continue;
       }
-      continue;
-    }
 
-    cacheMisses += 1;
-    let extracted;
-    try {
-      extracted = extractTextFromBuffer(doc.buffer, doc.format);
-    } catch (err) {
-      const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
-      const parseFinding = {
-        source: "extractor",
-        ruleId: "document-extraction-blocked",
-        category: "document_security",
-        severity: "high",
-        line: 1,
-        citation: doc.relPath,
-        excerpt: safeMsg,
-        title: {
-          en: `Document extraction blocked or failed: ${doc.relPath}`,
-          vi: `Không thể đọc hoặc đã chặn tài liệu: ${doc.relPath}`,
-        },
-        riskSummary: { en: safeMsg, vi: safeMsg },
-        recommendation: {
-          en: "Inspect the file for corruption, invalid UTF-8, zip-bomb ratios, or XXE payloads.",
-          vi: "Kiểm tra tệp bị hỏng, sai mã hóa UTF-8, tỷ lệ nén bất thường hoặc khai báo XXE.",
-        },
-      };
-      const failedRecord = {
+      cacheMisses += 1;
+      let extracted;
+      try {
+        extracted = extractTextFromBuffer(doc.buffer, doc.format);
+      } catch (err) {
+        const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
+        const parseFinding = {
+          source: "extractor",
+          ruleId: "document-extraction-blocked",
+          category: "document_security",
+          severity: "high",
+          line: 1,
+          citation: doc.relPath,
+          excerpt: safeMsg,
+          fileId: doc.id,
+          relPath: doc.relPath,
+          sarifPath,
+          provider: doc.provider,
+          title: {
+            en: `Document extraction blocked or failed: ${doc.relPath}`,
+            vi: `Không thể đọc hoặc đã chặn tài liệu: ${doc.relPath}`,
+          },
+          riskSummary: { en: safeMsg, vi: safeMsg },
+          recommendation: {
+            en: "Inspect the file for corruption, invalid UTF-8, zip-bomb ratios, or XXE payloads.",
+            vi: "Kiểm tra tệp bị hỏng, sai mã hóa UTF-8, tỷ lệ nén bất thường hoặc khai báo XXE.",
+          },
+        };
+        const failedRecord = {
+          id: doc.id,
+          provider: doc.provider,
+          relPath: doc.relPath,
+          sarifPath,
+          name: doc.name,
+          format: doc.format,
+          byteSize: doc.byteSize,
+          lineCount: 0,
+          modifiedTime: doc.modifiedTime || null,
+          contentHash,
+          asOfDate: effectiveAsOf,
+          mode,
+          cacheHit: false,
+          status: "extraction_error",
+          error: safeMsg,
+          entities: [],
+          findings: [parseFinding],
+          counts: {
+            totalEntities: 0,
+            operativeCount: 0,
+            vbhnCount: 0,
+            expiredOrSupersededCount: 0,
+            tthcCount: 0,
+            tthcDriftCount: 0,
+            hsCodeCount: 0,
+            critical: 0,
+            high: 1,
+            medium: 0,
+            low: 0,
+          },
+        };
+        failedRecord.sync_hash = computeSyncHash(failedRecord);
+        files.push(failedRecord);
+        allFindings.push(parseFinding);
+        continue;
+      }
+
+      const entitiesRaw = extractLegalEntities(extracted.lines);
+      const verifiedEntities = [];
+      const fileFindings = [];
+      let hadApiError = false;
+
+      for (const entity of entitiesRaw.all) {
+        let verified = null;
+        try {
+          if (offline) {
+            verified = verifyEntityOffline(entity, effectiveAsOf);
+          } else if (entity.kind === "canonical_uri") {
+            verified = await dosClient.verifyCanonicalUri(entity, effectiveAsOf);
+          } else if (entity.kind === "statute") {
+            verified = await dosClient.verifyStatute(entity, effectiveAsOf);
+          } else if (entity.kind === "tthc_procedure") {
+            verified = await dosClient.verifyProcedure(entity, effectiveAsOf);
+          } else if (entity.kind === "hs_code") {
+            verified = await dosClient.verifyHsCode(entity, effectiveAsOf);
+          }
+        } catch (err) {
+          hadApiError = true;
+          const safeMsg = redactSecrets(err?.message || String(err), secretsToRedact);
+          const apiFinding = {
+            source: "dos_api",
+            ruleId: "dos-api-verification-failed",
+            category: "api_error",
+            severity: "high",
+            line: entity.line || 1,
+            citation: entity.citedDocNumber || entity.canonicalUri || entity.procedureCode || entity.hsCode || entity.raw,
+            excerpt: safeMsg,
+            fileId: doc.id,
+            relPath: doc.relPath,
+            sarifPath,
+            provider: doc.provider,
+            title: {
+              en: `Live DOS Legal API verification failed for ${entity.raw}`,
+              vi: `Xác minh trực tiếp qua DOS Legal API thất bại cho ${entity.raw}`,
+            },
+            riskSummary: { en: safeMsg, vi: safeMsg },
+            recommendation: {
+              en: "Re-run once DOS Legal API availability or rate limits recover; cached files will be skipped automatically.",
+              vi: "Chạy lại sau khi DOS Legal API ổn định hoặc hết giới hạn tần suất; các tệp đã đệm sẽ tự động bỏ qua.",
+            },
+          };
+          fileFindings.push(apiFinding);
+          verifiedEntities.push({
+            ...entity,
+            mode: "live",
+            asOfDate: effectiveAsOf,
+            status: "API_ERROR",
+            verdict: "api_error",
+            severity: "high",
+            verified: false,
+            superseded: false,
+            warnings: [safeMsg],
+          });
+          continue;
+        }
+
+        if (verified) {
+          verifiedEntities.push(verified);
+          if (verified.finding) {
+            fileFindings.push({
+              ...verified.finding,
+              fileId: doc.id,
+              relPath: doc.relPath,
+              sarifPath,
+              provider: doc.provider,
+            });
+          }
+        }
+      }
+
+      fileFindings.sort((a, b) => {
+        const rankDiff = (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0);
+        if (rankDiff !== 0) return rankDiff;
+        if ((a.line || 0) !== (b.line || 0)) return (a.line || 0) - (b.line || 0);
+        return String(a.ruleId || "").localeCompare(String(b.ruleId || ""));
+      });
+
+      const critical = fileFindings.filter((f) => f.severity === "critical").length;
+      const high = fileFindings.filter((f) => f.severity === "high").length;
+      const medium = fileFindings.filter((f) => f.severity === "medium").length;
+      const low = fileFindings.filter((f) => f.severity === "low").length;
+
+      const status = hadApiError
+        ? "api_error"
+        : critical > 0 || high > 0
+          ? "action_required"
+          : medium > 0 || low > 0
+            ? "review_recommended"
+            : "clean";
+
+      const fileRecord = {
         id: doc.id,
         provider: doc.provider,
         relPath: doc.relPath,
+        sarifPath,
         name: doc.name,
         format: doc.format,
         byteSize: doc.byteSize,
-        lineCount: 0,
+        lineCount: extracted.lines.length,
         modifiedTime: doc.modifiedTime || null,
         contentHash,
         asOfDate: effectiveAsOf,
         mode,
         cacheHit: false,
-        status: "extraction_error",
-        error: safeMsg,
-        entities: [],
-        findings: [parseFinding],
+        status,
+        entities: verifiedEntities.map(({ finding: _omit, ...rest }) => rest),
+        findings: fileFindings,
         counts: {
-          totalEntities: 0,
-          operativeCount: 0,
-          vbhnCount: 0,
-          expiredOrSupersededCount: 0,
-          tthcCount: 0,
-          tthcDriftCount: 0,
-          hsCodeCount: 0,
-          critical: 0,
-          high: 1,
-          medium: 0,
-          low: 0,
+          totalEntities: verifiedEntities.length,
+          operativeCount: verifiedEntities.filter(
+            (e) => (e.kind === "statute" || e.kind === "canonical_uri") && !e.isVbhn
+          ).length,
+          vbhnCount: verifiedEntities.filter((e) => e.isVbhn).length,
+          expiredOrSupersededCount: verifiedEntities.filter(
+            (e) => e.superseded || e.verdict === "expired"
+          ).length,
+          tthcCount: verifiedEntities.filter((e) => e.kind === "tthc_procedure").length,
+          tthcDriftCount: verifiedEntities.filter(
+            (e) => e.kind === "tthc_procedure" && e.hasDriftAlert
+          ).length,
+          hsCodeCount: verifiedEntities.filter((e) => e.kind === "hs_code").length,
+          critical,
+          high,
+          medium,
+          low,
         },
       };
-      failedRecord.sync_hash = computeSyncHash(failedRecord);
-      files.push(failedRecord);
-      allFindings.push({ ...parseFinding, relPath: doc.relPath, provider: doc.provider });
-      continue;
+      fileRecord.sync_hash = computeSyncHash(fileRecord);
+
+      // Never cache files that encountered transient API errors
+      if (!hadApiError) {
+        loadedCache.entries[cacheKey] = redactObjectDeep(fileRecord, secretsToRedact);
+      }
+      files.push(fileRecord);
+      allFindings.push(...fileFindings);
     }
 
-    const entitiesRaw = extractLegalEntities(extracted.lines);
-    const verifiedEntities = [];
-    const fileFindings = [];
-
-    for (const entity of entitiesRaw.all) {
-      let verified;
-      if (offline) {
-        verified = verifyEntityOffline(entity, effectiveAsOf);
-      } else if (entity.kind === "canonical_uri") {
-        verified = await dosClient.verifyCanonicalUri(entity, effectiveAsOf);
-      } else if (entity.kind === "statute") {
-        verified = await dosClient.verifyStatute(entity, effectiveAsOf);
-      } else if (entity.kind === "tthc_procedure") {
-        verified = await dosClient.verifyProcedure(entity, effectiveAsOf);
-      } else if (entity.kind === "hs_code") {
-        verified = await dosClient.verifyHsCode(entity, effectiveAsOf);
-      }
-      if (verified) {
-        verifiedEntities.push(verified);
-        if (verified.finding) {
-          fileFindings.push({
-            ...verified.finding,
-            relPath: doc.relPath,
-            provider: doc.provider,
-          });
-        }
-      }
+    // Fail-closed CI coverage: emit a gate-visible `high` finding for every unreadable,
+    // download-failed, oversized, or depth-limited item that could not be audited!
+    for (const item of scan.skippedOversized) {
+      const reason = item.reason || `exceeded max allowed size (${item.bytes ?? "?"} > ${item.maxBytes ?? "?"} bytes)`;
+      allFindings.push({
+        source: "provider",
+        ruleId: "document-not-audited",
+        category: "audit_coverage",
+        severity: "high",
+        line: 1,
+        citation: item.relPath,
+        excerpt: reason,
+        fileId: `skipped:oversized:${item.relPath}`,
+        relPath: item.relPath,
+        sarifPath: toSarifUriPath(item.relPath),
+        provider: scan.source,
+        title: {
+          en: `Document skipped (oversized) and not audited: ${item.relPath}`,
+          vi: `Tài liệu bị bỏ qua (vượt dung lượng) và chưa được kiểm toán: ${item.relPath}`,
+        },
+        riskSummary: { en: reason, vi: reason },
+        recommendation: {
+          en: "Split or review the oversized document manually before certifying folder compliance.",
+          vi: "Tách nhỏ hoặc rà soát thủ công tài liệu vượt giới hạn dung lượng trước khi xác nhận tuân thủ.",
+        },
+      });
     }
 
-    fileFindings.sort((a, b) => {
-      const rankDiff = (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0);
-      if (rankDiff !== 0) return rankDiff;
-      if ((a.line || 0) !== (b.line || 0)) return (a.line || 0) - (b.line || 0);
-      return String(a.ruleId || "").localeCompare(String(b.ruleId || ""));
-    });
-
-    const critical = fileFindings.filter((f) => f.severity === "critical").length;
-    const high = fileFindings.filter((f) => f.severity === "high").length;
-    const medium = fileFindings.filter((f) => f.severity === "medium").length;
-    const low = fileFindings.filter((f) => f.severity === "low").length;
-
-    const status =
-      critical > 0 || high > 0
-        ? "action_required"
-        : medium > 0 || low > 0
-          ? "review_recommended"
-          : "clean";
-
-    const fileRecord = {
-      id: doc.id,
-      provider: doc.provider,
-      relPath: doc.relPath,
-      name: doc.name,
-      format: doc.format,
-      byteSize: doc.byteSize,
-      lineCount: extracted.lines.length,
-      modifiedTime: doc.modifiedTime || null,
-      contentHash,
-      asOfDate: effectiveAsOf,
-      mode,
-      cacheHit: false,
-      status,
-      entities: verifiedEntities.map(({ finding: _omit, ...rest }) => rest),
-      findings: fileFindings,
-      counts: {
-        totalEntities: verifiedEntities.length,
-        operativeCount: verifiedEntities.filter(
-          (e) => (e.kind === "statute" || e.kind === "canonical_uri") && !e.isVbhn
-        ).length,
-        vbhnCount: verifiedEntities.filter((e) => e.isVbhn).length,
-        expiredOrSupersededCount: verifiedEntities.filter(
-          (e) => e.superseded || e.verdict === "expired"
-        ).length,
-        tthcCount: verifiedEntities.filter((e) => e.kind === "tthc_procedure").length,
-        tthcDriftCount: verifiedEntities.filter(
-          (e) => e.kind === "tthc_procedure" && e.hasDriftAlert
-        ).length,
-        hsCodeCount: verifiedEntities.filter((e) => e.kind === "hs_code").length,
-        critical,
-        high,
-        medium,
-        low,
-      },
-    };
-    fileRecord.sync_hash = computeSyncHash(fileRecord);
-
-    loadedCache.entries[cacheKey] = redactObjectDeep(fileRecord, secretsToRedact);
-    files.push(fileRecord);
-    allFindings.push(...fileFindings);
+    for (const item of scan.skippedUnreadable) {
+      const reason = redactSecrets(item.reason || "unreadable", secretsToRedact);
+      allFindings.push({
+        source: "provider",
+        ruleId: "document-not-audited",
+        category: "audit_coverage",
+        severity: "high",
+        line: 1,
+        citation: item.relPath,
+        excerpt: reason,
+        fileId: `skipped:unreadable:${item.relPath}`,
+        relPath: item.relPath,
+        sarifPath: toSarifUriPath(item.relPath),
+        provider: scan.source,
+        title: {
+          en: `Document or folder could not be read/downloaded and was not audited: ${item.relPath}`,
+          vi: `Không thể đọc/tải tài liệu hoặc thư mục (chưa được kiểm toán): ${item.relPath}`,
+        },
+        riskSummary: { en: reason, vi: reason },
+        recommendation: {
+          en: "Fix permissions, network/download errors, or folder depth limits and re-run the audit.",
+          vi: "Khắc phục quyền truy cập, lỗi tải tệp hoặc giới hạn độ sâu thư mục và chạy lại kiểm toán.",
+        },
+      });
+    }
+  } finally {
+    if (cachePath) {
+      saveAuditCache(workspaceRoot, cachePath, loadedCache, secretsToRedact, {
+        activeKeys: activeCacheKeys,
+      });
+    }
   }
 
   allFindings.sort((a, b) => {
@@ -2045,13 +2334,11 @@ export async function auditFolder({
     return (a.line || 0) - (b.line || 0);
   });
 
-  if (cachePath) {
-    saveAuditCache(workspaceRoot, cachePath, loadedCache, secretsToRedact);
-  }
-
   const summary = {
     filesScanned: files.length,
-    filesActionRequired: files.filter((f) => f.status === "action_required" || f.status === "extraction_error").length,
+    filesActionRequired: files.filter(
+      (f) => f.status === "action_required" || f.status === "extraction_error" || f.status === "api_error"
+    ).length,
     filesReviewRecommended: files.filter((f) => f.status === "review_recommended").length,
     filesClean: files.filter((f) => f.status === "clean").length,
     cacheHits,
@@ -2084,6 +2371,7 @@ export async function auditFolder({
       rootLabel: scan.rootLabel,
       mode: offline ? "offline_dry_run" : "live",
       asOfDate: effectiveAsOf,
+      ...(cacheWarning ? { cacheWarning } : {}),
       summary,
       files,
       allFindings,

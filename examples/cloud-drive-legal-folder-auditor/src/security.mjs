@@ -1042,6 +1042,23 @@ function assertValidRequestUrl(url, { expectedOrigin = null, allowLoopback = fal
   return parsed;
 }
 
+function parseRetryAfterMs(headerVal, maxMs = 5_000) {
+  if (typeof headerVal !== "string" || !headerVal.trim()) return null;
+  const trimmed = headerVal.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const secs = Number(trimmed);
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.min(Math.round(secs * 1000), maxMs);
+    }
+  }
+  const ts = Date.parse(trimmed);
+  if (Number.isFinite(ts)) {
+    const delta = ts - Date.now();
+    return Math.min(Math.max(0, delta), maxMs);
+  }
+  return null;
+}
+
 /**
  * Executes a strict JSON HTTP request with:
  * - expected-origin pin & SSRF host check
@@ -1137,7 +1154,13 @@ export async function fetchJsonStrict(
     }
   }
 
-  return { status: response.status, ok: response.ok, data, rawText };
+  return {
+    status: response.status,
+    ok: response.ok,
+    data,
+    rawText,
+    retryAfterMs: parseRetryAfterMs(response.headers?.get?.("retry-after")),
+  };
 }
 
 /**

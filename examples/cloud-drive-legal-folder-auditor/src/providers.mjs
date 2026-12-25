@@ -70,12 +70,14 @@ function hasExcludedSegment(rootDir, realTarget, excludeDirs) {
 }
 
 function inferFormatFromNameAndMime(name, mimeType = "") {
+  const mime = String(mimeType || "").toLowerCase();
+  // Native Google Docs are always exported to .docx regardless of document title (e.g. "policy.txt")
+  if (mime === GDRIVE_DOC_MIME) return "docx";
   const ext = extname(String(name || "")).toLowerCase();
   if (ext === ".docx") return "docx";
   if (ext === ".md") return "md";
   if (ext === ".txt") return "txt";
-  const mime = String(mimeType || "").toLowerCase();
-  if (mime === GDRIVE_DOC_MIME || mime === DOCX_MIME) return "docx";
+  if (mime === DOCX_MIME) return "docx";
   if (mime === "text/markdown" || mime === "text/x-markdown") return "md";
   if (mime === "text/plain") return "txt";
   return null;
@@ -370,7 +372,13 @@ export class GoogleDriveProvider {
 
       if (typeof res.data.nextPageToken === "string" && res.data.nextPageToken.trim()) {
         pageToken = res.data.nextPageToken.trim();
+        if (pages >= this.maxPages) {
+          throw new Error(
+            `Google Drive pagination truncated for folder ${folderId}: exceeded maxPages (${this.maxPages}) with remaining nextPageToken`
+          );
+        }
       } else {
+        pageToken = null;
         break;
       }
     }
@@ -630,6 +638,11 @@ export class SharePointProvider {
           );
         }
         nextUrl = parsedNext.toString();
+        if (pages >= this.maxPages) {
+          throw new Error(
+            `Microsoft Graph pagination truncated for item ${itemId}: exceeded maxPages (${this.maxPages}) with remaining @odata.nextLink`
+          );
+        }
       } else {
         nextUrl = null;
       }

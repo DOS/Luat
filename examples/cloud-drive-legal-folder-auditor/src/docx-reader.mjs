@@ -235,7 +235,7 @@ export function extractParagraphsFromDocumentXml(xml) {
     }
   };
 
-  const tagRe = /<(\/?)w:(p|t|tab|br|cr)(?=[\s/>])([^>]*)>/g;
+  const tagRe = /<(\/?)w:(p|t|tab|br|cr|noBreakHyphen)(?=[\s/>])([^>]*)>/g;
   let m;
   while ((m = tagRe.exec(xml)) !== null) {
     const isClosing = m[1] === "/";
@@ -275,6 +275,10 @@ export function extractParagraphsFromDocumentXml(xml) {
     } else if (tagName === "br" || tagName === "cr") {
       if (!isClosing && pStack.length > 0) {
         pStack[pStack.length - 1].push("\n");
+      }
+    } else if (tagName === "noBreakHyphen") {
+      if (!isClosing && pStack.length > 0) {
+        pStack[pStack.length - 1].push("-");
       }
     }
   }

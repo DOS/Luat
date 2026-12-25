@@ -168,6 +168,6 @@ describe("examples/cloud-drive-legal-folder-auditor repo-level contract (Issue #
     assert.equal(sarif.runs[0].results.length, report.allFindings.length);
 
     const csv = formatCsvReport(report);
-    assert.ok(csv.startsWith("provider,file_path,format,file_status,severity,rule_id"));
+    assert.ok(csv.startsWith("provider,file_id,file_path,format,file_status,severity,rule_id"));
   });
 });
