@@ -14,6 +14,7 @@
   },
   "scripts": {
     "start": "node src/cli.mjs --serve",
+    "start:env": "node --env-file=.env src/cli.mjs --serve",
     "start:offline": "node src/cli.mjs --serve --offline --audit-only",
     "demo:offline": "node src/cli.mjs --offline",
     "demo:json": "node src/cli.mjs --offline --json",

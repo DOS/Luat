@@ -252,7 +252,8 @@ export function evaluateCashlessPaymentGate({
     };
   }
 
-  const isLaw48 = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
+  const normalizedDate = timeline.invoice_date;
+  const isLaw48 = normalizedDate >= LAW_48_2024_EFFECTIVE_DATE;
   const statutoryThreshold = isLaw48
     ? LAW_48_2024_CASHLESS_THRESHOLD_VND
     : PRE_2025_CASHLESS_THRESHOLD_VND;
@@ -339,7 +340,7 @@ export function evaluateCashlessPaymentGate({
     };
   }
 
-  if (paymentMethod === "cash" && sameDayTotalVnd === undefined) {
+  if (!cashlessVerified && sameDayTotalVnd === undefined) {
     return {
       applicable: true,
       statutory_basis: statutoryBasis,
@@ -350,8 +351,8 @@ export function evaluateCashlessPaymentGate({
       cashless_verified: false,
       gate_decision: "WARN",
       code: "CHECK_SAME_DAY_AGGREGATE",
-      reason_en: `Cash invoice (${effectiveAmount.toLocaleString("en-US")} VND) is below ${effectiveThreshold.toLocaleString("en-US")} VND, but same_day_total_vnd was omitted — verify cumulative same-day invoices from this supplier do not reach ${effectiveThreshold.toLocaleString("en-US")} VND (${statutoryBasis}).`,
-      reason_vi: `Hóa đơn tiền mặt (${effectiveAmount.toLocaleString("vi-VN")} VNĐ) dưới ngưỡng ${effectiveThreshold.toLocaleString("vi-VN")} VNĐ nhưng chưa cung cấp tổng mua cùng ngày — cần kiểm tra tổng các hóa đơn cùng ngày của nhà cung cấp này không đạt ${effectiveThreshold.toLocaleString("vi-VN")} VNĐ (${statutoryBasis}).`,
+      reason_en: `Unverified/cash invoice (${paymentMethod}, ${effectiveAmount.toLocaleString("en-US")} VND) is below ${effectiveThreshold.toLocaleString("en-US")} VND, but same_day_total_vnd was omitted — verify cumulative same-day invoices from this supplier do not reach ${effectiveThreshold.toLocaleString("en-US")} VND (${statutoryBasis}).`,
+      reason_vi: `Hóa đơn tiền mặt/chưa xác minh không dùng tiền mặt (${paymentMethod}, ${effectiveAmount.toLocaleString("vi-VN")} VNĐ) dưới ngưỡng ${effectiveThreshold.toLocaleString("vi-VN")} VNĐ nhưng chưa cung cấp tổng mua cùng ngày — cần kiểm tra tổng các hóa đơn cùng ngày của nhà cung cấp này không đạt ${effectiveThreshold.toLocaleString("vi-VN")} VNĐ (${statutoryBasis}).`,
     };
   }
 
@@ -1555,6 +1556,14 @@ export class VnAccountingComplianceBridge {
         );
         reasonsEn.push(
           `HOLD — Legal citation "${cData.cited_doc_number}" failed verification (${cData.verdict}).`,
+        );
+      } else if (cData.verdict !== "supported") {
+        decision = raiseDecision(decision, "WARN");
+        reasonsVi.push(
+          `CẢNH BÁO TRÍCH DẪN (WARN) — Văn bản viện dẫn "${cData.cited_doc_number}" chỉ được xác minh một phần hoặc chưa rõ ràng (${cData.verdict ?? "unknown"}).`,
+        );
+        reasonsEn.push(
+          `CITATION WARNING (WARN) — Cited document "${cData.cited_doc_number}" returned non-supported verdict (${cData.verdict ?? "unknown"}).`,
         );
       }
     }

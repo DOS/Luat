@@ -158,6 +158,43 @@ describe("Statutory E-Invoice Timeline & Law 48/2024/QH15 Cashless Gate", () => 
       cashlessVerified: false,
     });
     assert.equal(cashBelowAllow.gate_decision, "ALLOW");
+
+    // Unverified TM/CK and unknown payment methods < 5M without same_day_total_vnd ALSO emit WARN
+    for (const unverifiedMethod of ["cash_or_transfer_unverified", "unknown"]) {
+      const unverifiedWarn = evaluateCashlessPaymentGate({
+        invoiceDate: "2026-07-15",
+        totalAmountVnd: 4_900_000,
+        paymentMethod: unverifiedMethod,
+        cashlessVerified: false,
+      });
+      assert.equal(unverifiedWarn.gate_decision, "WARN");
+      assert.equal(unverifiedWarn.code, "CHECK_SAME_DAY_AGGREGATE");
+    }
+
+    // Direct caller with DD/MM/YYYY date gets normalized 5M threshold (not 20M)
+    const slashDateHold = evaluateCashlessPaymentGate({
+      invoiceDate: "15/07/2026",
+      totalAmountVnd: 6_000_000,
+      paymentMethod: "cash",
+      cashlessVerified: false,
+    });
+    assert.equal(slashDateHold.threshold_vnd, 5_000_000);
+    assert.equal(slashDateHold.gate_decision, "HOLD");
+
+    // Mixed and negated Vietnamese payment labels MUST fail closed (never cashless_verified: true)
+    for (const riskyLabel of [
+      "TM/Chuyển khoản",
+      "Chưa chuyển khoản",
+      "Không chuyển khoản",
+      "Tiền mặt/Bù trừ",
+      "TM/CK",
+      "Tiền mặt + Ví điện tử",
+    ]) {
+      const parsed = normalizePaymentMethod(riskyLabel);
+      assert.equal(parsed.cashless_verified, false, `Expected fail-closed for "${riskyLabel}"`);
+    }
+    assert.equal(normalizePaymentMethod("Không dùng tiền mặt").cashless_verified, true);
+    assert.equal(normalizePaymentMethod("Chuyển khoản").cashless_verified, true);
   });
 
   it("flags VBHN consolidated texts as non-operative editorial references", () => {
@@ -203,6 +240,25 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     assert.equal(normalized.invoice_date, "2026-07-15");
     assert.equal(normalized.payment_method, "bank_transfer");
     assert.equal(normalized.cashless_verified, true);
+
+    // P1 regression: TotalAmountOC (foreign currency) without VND amount & missing invoice_date (only posted_date) must fail closed
+    const misaForeign = normalizeMisaAmisPayload({
+      tax_code: "0101234567",
+      TotalAmountOC: 10_000,
+      CurrencyCode: "USD",
+      posted_date: "2026-07-15",
+      payment_method: "Tiền mặt",
+    });
+    assert.ok(misaForeign.validation_errors.includes("FOREIGN_CURRENCY_MISSING_VND_AMOUNT"));
+    assert.ok(misaForeign.validation_errors.includes("MISSING_INVOICE_DATE"));
+    const misaForeignEval = await bridge.handlePlatformEvent("misa_amis", {
+      tax_code: "0101234567",
+      TotalAmountOC: 10_000,
+      CurrencyCode: "USD",
+      posted_date: "2026-07-15",
+    });
+    assert.equal(misaForeignEval.decision, "HOLD");
+    assert.equal(misaForeignEval.block_posting, true);
   });
 
   it("evaluates Fast Accounting batch with ALLOW + WARN (VBHN & issued_before_notice) + HOLD (adverse MST)", async () => {
@@ -230,6 +286,17 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     );
     assert.equal(mstOnly.decision, "ALLOW");
     assert.equal(mstOnly.results[0].record_kind, "supplier_mst");
+
+    // P1 regression: Fast voucher carrying stt_rec/ma_ct or inside vouchers[] MUST NOT downgrade to supplier_mst;
+    // t_tt_nt (foreign currency) and missing ngay_hd (only ngay_ct) MUST fail closed to HOLD.
+    const incompleteFastVoucher = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      { stt_rec: "AP999", ma_ct: "PN1", ma_so_thue: "0101234567", ngay_ct: "2026-07-15", t_tt_nt: 10_000, ma_nt: "USD" },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(incompleteFastVoucher.decision, "HOLD");
+    assert.equal(incompleteFastVoucher.block_posting, true);
+    assert.equal(incompleteFastVoucher.results[0].record_kind, "invoice");
 
     const hugeBatch = normalizeFastAccountingPayload({
       vouchers: Array.from({ length: 55 }, () => ({ ma_so_thue: "0101234567" })),
@@ -312,15 +379,21 @@ describe("Security Guards: SSRF, Redirects, Secret Redaction, Pre-HTTP dos_sk_ &
     assert.equal(blocked.ok, false);
     assert.equal(blocked.error.code, "PRE_HTTP_SECRET_LEAK_BLOCKED");
 
-    // Deep secret redaction (including circular object safety)
+    // Deep secret redaction (shared non-circular refs preserved, true circular refs -> [Circular])
+    const shared = { tag: "shared-ok", token: "secret_should_redact" };
     const circular = {
       authorization: "Bearer dos_sk_mock_secret_value_123",
       msg: `Error with ${TEST_MISA_SECRET} and v1=${"a".repeat(64)}`,
+      refA: shared,
+      refB: shared,
     };
     circular.self = circular;
     const clean = redactSecrets(circular, [TEST_MISA_SECRET]);
     assert.equal(clean.authorization, "[REDACTED]");
     assert.equal(clean.self, "[Circular]");
+    assert.equal(clean.refA.tag, "shared-ok");
+    assert.equal(clean.refB.tag, "shared-ok");
+    assert.equal(clean.refB.token, "[REDACTED]");
     assert.ok(!clean.msg.includes(TEST_MISA_SECRET));
     assert.ok(!clean.msg.includes("a".repeat(64)));
 
@@ -533,6 +606,19 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
       const misaJson = await misaRes.json();
       assert.equal(misaJson.decision, "HOLD");
       assert.equal(misaJson.cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+
+      // 2b. Unsigned-timestamp platform webhook rejected by default (strict ±300s replay guard)
+      const noTsRes = await fetch(`${baseUrl}/v1/bridge/misa-amis/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MISA-Signature": signPlatformWebhookPayload(TEST_MISA_SECRET, misaRaw),
+        },
+        body: misaRaw,
+      });
+      assert.equal(noTsRes.status, 401);
+      const noTsJson = await noTsRes.json();
+      assert.equal(noTsJson.error.code, "PLATFORM_TIMESTAMP_MISSING");
 
       // 3. Rejects client dos_sk_ API key in header pre-HTTP
       const leakRes = await fetch(`${baseUrl}/v1/bridge/procedures/1.001193`, {

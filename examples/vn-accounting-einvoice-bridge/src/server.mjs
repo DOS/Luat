@@ -113,6 +113,10 @@ const PLATFORM_ROUTES = Object.freeze({
   "/v1/bridge/base-vn/webhook": "base_vn",
 });
 
+function resolveUpstreamErrorStatus(rawStatus) {
+  return typeof rawStatus === "number" && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 502;
+}
+
 /**
  * Dispatch an HTTP request against a `VnAccountingComplianceBridge` instance.
  */
@@ -122,6 +126,7 @@ export async function handleBridgeHttpRequest(
   res,
   {
     requireLegalWatchActionHandler,
+    requirePlatformTimestamp = true,
     maxBodyBytes = MAX_HTTP_BODY_BYTES,
     nowMs = () => Date.now(),
   } = {},
@@ -235,6 +240,7 @@ export async function handleBridgeHttpRequest(
       replayCache: bridge.replayCache,
       nowMs: currentNowMs,
       toleranceSeconds: bridge.replayToleranceSeconds,
+      requireTimestamp: requirePlatformTimestamp,
       markInFlight: true,
     });
 
@@ -367,7 +373,7 @@ export async function handleBridgeHttpRequest(
     }
     const result = await bridge.verifyCitation(body);
     if (!result.ok) {
-      sendJson(result.status ?? 502, {
+      sendJson(resolveUpstreamErrorStatus(result.status), {
         ok: false,
         error: result.error,
         disclaimer: BILINGUAL_DISCLAIMER,
@@ -399,7 +405,7 @@ export async function handleBridgeHttpRequest(
     }
     const result = await bridge.searchProcedures(params, { nowMs: currentNowMs });
     if (!result.ok) {
-      sendJson(result.status ?? 502, {
+      sendJson(resolveUpstreamErrorStatus(result.status), {
         ok: false,
         error: result.error,
         disclaimer: BILINGUAL_DISCLAIMER,
@@ -461,7 +467,7 @@ export async function handleBridgeHttpRequest(
       nowMs: currentNowMs,
     });
     if (!result.ok) {
-      sendJson(result.status ?? 502, {
+      sendJson(resolveUpstreamErrorStatus(result.status), {
         ok: false,
         error: result.error,
         disclaimer: BILINGUAL_DISCLAIMER,
@@ -495,12 +501,17 @@ export function createBridgeHttpServer(bridgeOrConfig = {}, serverOptions = {}) 
         ...bridgeOrConfig,
       });
   const requireLegalWatchActionHandler = resolveServerRequireActionHandler(bridge, serverOptions);
+  const requirePlatformTimestamp =
+    serverOptions.requirePlatformTimestamp !== undefined
+      ? Boolean(serverOptions.requirePlatformTimestamp)
+      : true;
   const maxBodyBytes = serverOptions.maxBodyBytes ?? MAX_HTTP_BODY_BYTES;
   const nowMs = serverOptions.nowMs ?? (() => Date.now());
 
   return http.createServer((req, res) => {
     void handleBridgeHttpRequest(bridge, req, res, {
       requireLegalWatchActionHandler,
+      requirePlatformTimestamp,
       maxBodyBytes,
       nowMs,
     }).catch((err) => {

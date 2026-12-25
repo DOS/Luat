@@ -75,4 +75,4 @@ node src/cli.mjs --serve --offline --audit-only --host 127.0.0.1 --port 8788
 node --test test/*.test.mjs
 ```
 
-Configure `.env` from `.env.example` with strong random `>= 32`-byte webhook secrets and your server-side `DOS_API_KEY` before running against live `https://api.dos.ai/v1/law`.
+Configure `.env` from `.env.example` with strong random `>= 32`-byte webhook secrets and your server-side `DOS_API_KEY`, then launch with `node --env-file=.env src/cli.mjs --serve` (or `npm run start:env`) before running against live `https://api.dos.ai/v1/law`.

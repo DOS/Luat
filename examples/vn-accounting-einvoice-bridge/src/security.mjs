@@ -258,7 +258,7 @@ export function containsDosApiKey(value, seen = new WeakSet()) {
  * Redact API keys, Bearer/Basic tokens, HMAC signatures, secret fields, and
  * caller-supplied secret literals deeply across strings, Errors, and objects.
  */
-export function redactSecrets(input, extraSecrets = [], seen = new WeakMap()) {
+export function redactSecrets(input, extraSecrets = [], memo = new WeakMap(), ancestors = new Set()) {
   const literals = Array.from(
     new Set(
       (Array.isArray(extraSecrets) ? extraSecrets : [])
@@ -292,37 +292,45 @@ export function redactSecrets(input, extraSecrets = [], seen = new WeakMap()) {
   if (input === null || input === undefined || typeof input !== "object") {
     return input;
   }
-  if (seen.has(input)) {
+  if (ancestors.has(input)) {
     return "[Circular]";
   }
-
-  if (input instanceof Error) {
-    const errOut = {
-      name: input.name,
-      message: redactSecrets(input.message, literals, seen),
-    };
-    seen.set(input, errOut);
-    return errOut;
-  }
-  if (Array.isArray(input)) {
-    const outArr = [];
-    seen.set(input, outArr);
-    for (const item of input) {
-      outArr.push(redactSecrets(item, literals, seen));
-    }
-    return outArr;
+  if (memo.has(input)) {
+    return memo.get(input);
   }
 
-  const outObj = {};
-  seen.set(input, outObj);
-  for (const [key, value] of Object.entries(input)) {
-    if (SENSITIVE_KEY_PATTERN.test(key.trim())) {
-      outObj[key] = "[REDACTED]";
-    } else {
-      outObj[key] = redactSecrets(value, literals, seen);
+  ancestors.add(input);
+  try {
+    if (input instanceof Error) {
+      const errOut = {
+        name: input.name,
+        message: redactSecrets(input.message, literals, memo, ancestors),
+      };
+      memo.set(input, errOut);
+      return errOut;
     }
+    if (Array.isArray(input)) {
+      const outArr = [];
+      memo.set(input, outArr);
+      for (const item of input) {
+        outArr.push(redactSecrets(item, literals, memo, ancestors));
+      }
+      return outArr;
+    }
+
+    const outObj = {};
+    memo.set(input, outObj);
+    for (const [key, value] of Object.entries(input)) {
+      if (SENSITIVE_KEY_PATTERN.test(key.trim())) {
+        outObj[key] = "[REDACTED]";
+      } else {
+        outObj[key] = redactSecrets(value, literals, memo, ancestors);
+      }
+    }
+    return outObj;
+  } finally {
+    ancestors.delete(input);
   }
-  return outObj;
 }
 
 // ---------------------------------------------------------------------------

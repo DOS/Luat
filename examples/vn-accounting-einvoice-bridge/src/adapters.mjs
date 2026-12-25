@@ -51,6 +51,10 @@ function stripDiacritics(value) {
 /**
  * Normalize Vietnamese & English payment method labels from MISA AMIS, meInvoice,
  * Fast Accounting, and Base.vn into canonical cashless verification categories.
+ *
+ * Fail-closed: mixed cash/transfer labels (e.g. "TM/CK", "TM/Chuyển khoản",
+ * "Tiền mặt/Bù trừ") and negated/unpaid labels (e.g. "Chưa chuyển khoản",
+ * "Không chuyển khoản") NEVER receive `cashless_verified: true`.
  */
 export function normalizePaymentMethod(raw) {
   if (!isPresent(raw)) {
@@ -60,15 +64,63 @@ export function normalizePaymentMethod(raw) {
   const normalized = stripDiacritics(rawStr).replace(/\s+/g, " ");
   const compact = normalized.replace(/[\s_-]+/g, "_");
 
-  if (
-    normalized === "tm/ck" ||
-    normalized === "ck/tm" ||
-    normalized.includes("tm/ck") ||
-    normalized.includes("ck/tm") ||
-    (normalized.includes("tien mat") && normalized.includes("chuyen khoan")) ||
-    compact === "cash_or_bank" ||
-    compact === "cash_or_transfer_unverified"
-  ) {
+  // Exact affirmative statutory cashless phrases
+  if (compact === "cashless" || compact === "khong_dung_tien_mat" || normalized === "khong dung tien mat") {
+    return { method: "bank_transfer", cashless_verified: true, raw: rawStr };
+  }
+
+  // Fail closed on negated / unpaid / pending payment phrases (e.g. "Chưa chuyển khoản", "Không chuyển khoản")
+  if (/\b(?:chua|khong|not|unpaid|pending|none|no)\b/.test(normalized)) {
+    return { method: "unknown", cashless_verified: false, raw: rawStr };
+  }
+
+  // Tokenize across common mixed-method separators ("/", "+", "&", ",", ";", "|", "va", "hoac", "or")
+  const segments = normalized
+    .split(/(?:[/+&;,|]|\b(?:va|hoac|or)\b)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const classifySingleSegment = (seg) => {
+    const c = seg.replace(/[\s_-]+/g, "_");
+    if (c === "cash" || c === "tm" || c === "tien_mat" || c === "petty_cash") {
+      return "cash";
+    }
+    if (
+      c === "bank_transfer" ||
+      c === "ck" ||
+      c === "chuyen_khoan" ||
+      c === "bank" ||
+      c === "wire" ||
+      c === "unc" ||
+      c === "uy_nhiem_chi" ||
+      c === "chuyen_khoan_ngan_hang"
+    ) {
+      return "bank_transfer";
+    }
+    if (c === "card" || c === "the" || c === "credit_card" || c === "debit_card" || c === "the_ngan_hang") {
+      return "card";
+    }
+    if (c === "ewallet" || c === "vi_dien_tu") {
+      return "ewallet";
+    }
+    if (c === "offset" || c === "bu_tru" || c === "clearing" || c === "bu_tru_cong_no") {
+      return "offset";
+    }
+    return "unknown";
+  };
+
+  if (segments.length === 0) {
+    return { method: "unknown", cashless_verified: false, raw: rawStr };
+  }
+
+  const kinds = segments.map(classifySingleSegment);
+  const hasCash = kinds.includes("cash");
+  const hasCashless = kinds.some(
+    (k) => k === "bank_transfer" || k === "card" || k === "ewallet" || k === "offset",
+  );
+
+  // Any mixture of cash + cashless (e.g. "TM/CK", "TM/Chuyển khoản", "Tiền mặt/Bù trừ") fails closed
+  if (hasCash && hasCashless) {
     return {
       method: "cash_or_transfer_unverified",
       cashless_verified: false,
@@ -76,73 +128,68 @@ export function normalizePaymentMethod(raw) {
     };
   }
 
-  if (
-    compact === "cash" ||
-    compact === "tm" ||
-    compact === "tien_mat" ||
-    compact === "petty_cash" ||
-    normalized === "tien mat"
-  ) {
+  // Multiple segments without cash: only allow if every segment is recognized & identical
+  if (segments.length > 1) {
+    const unique = new Set(kinds);
+    if (unique.size === 1 && !unique.has("unknown") && !unique.has("cash")) {
+      const only = kinds[0];
+      return { method: only, cashless_verified: true, raw: rawStr };
+    }
+    return {
+      method: hasCash ? "cash_or_transfer_unverified" : "unknown",
+      cashless_verified: false,
+      raw: rawStr,
+    };
+  }
+
+  const single = kinds[0];
+  if (single === "cash") {
     return { method: "cash", cashless_verified: false, raw: rawStr };
   }
-
-  if (
-    compact === "bank_transfer" ||
-    compact === "ck" ||
-    compact === "chuyen_khoan" ||
-    compact === "bank" ||
-    compact === "wire" ||
-    compact === "unc" ||
-    compact === "uy_nhiem_chi" ||
-    compact === "cashless" ||
-    compact === "khong_dung_tien_mat" ||
-    normalized.includes("chuyen khoan") ||
-    normalized.includes("uy nhiem chi")
-  ) {
-    return { method: "bank_transfer", cashless_verified: true, raw: rawStr };
+  if (single === "bank_transfer" || single === "card" || single === "ewallet" || single === "offset") {
+    return { method: single, cashless_verified: true, raw: rawStr };
   }
-
-  if (compact === "card" || compact === "the" || compact === "credit_card" || compact === "debit_card") {
-    return { method: "card", cashless_verified: true, raw: rawStr };
-  }
-
-  if (compact === "ewallet" || compact === "vi_dien_tu" || normalized.includes("vi dien tu")) {
-    return { method: "ewallet", cashless_verified: true, raw: rawStr };
-  }
-
-  if (compact === "offset" || compact === "bu_tru" || compact === "clearing" || normalized.includes("bu tru")) {
-    return { method: "offset", cashless_verified: true, raw: rawStr };
-  }
-
   return { method: "unknown", cashless_verified: false, raw: rawStr };
 }
 
-function normalizeCitedDocuments(rawCitations) {
-  if (!Array.isArray(rawCitations)) return [];
+function normalizeCitedDocuments(rawCitations, validationErrors) {
+  if (rawCitations === undefined || rawCitations === null) return [];
+  if (!Array.isArray(rawCitations)) {
+    validationErrors.push("INVALID_CITATIONS_FORMAT");
+    return [];
+  }
+  if (rawCitations.length > 10) {
+    validationErrors.push("TOO_MANY_CITATIONS");
+    return [];
+  }
   const results = [];
-  for (const item of rawCitations.slice(0, 10)) {
+  for (const item of rawCitations) {
     if (typeof item === "string" && item.trim()) {
       results.push({
-        cited_doc_number: item.trim(),
+        cited_doc_number: item.trim().slice(0, 128),
         cited_article: undefined,
         claim_text: `Legal basis referenced on voucher: ${item.trim()}`,
       });
     } else if (item && typeof item === "object" && !Array.isArray(item)) {
       const docNumber = firstPresent(item.cited_doc_number, item.doc_number, item.document_number);
-      if (typeof docNumber === "string" && docNumber.trim()) {
-        const article = firstPresent(item.cited_article, item.article);
-        const claim = firstPresent(
-          item.claim_text,
-          item.claim,
-          `Legal basis referenced on voucher: ${docNumber.trim()}`,
-        );
-        results.push({
-          cited_doc_number: docNumber.trim().slice(0, 128),
-          cited_article:
-            typeof article === "string" && article.trim() ? article.trim().slice(0, 128) : undefined,
-          claim_text: String(claim).trim().slice(0, 4000),
-        });
+      if (typeof docNumber !== "string" || !docNumber.trim()) {
+        validationErrors.push("INVALID_CITATIONS_FORMAT");
+        continue;
       }
+      const article = firstPresent(item.cited_article, item.article);
+      const claim = firstPresent(
+        item.claim_text,
+        item.claim,
+        `Legal basis referenced on voucher: ${docNumber.trim()}`,
+      );
+      results.push({
+        cited_doc_number: docNumber.trim().slice(0, 128),
+        cited_article:
+          typeof article === "string" && article.trim() ? article.trim().slice(0, 128) : undefined,
+        claim_text: String(claim).trim().slice(0, 4000),
+      });
+    } else {
+      validationErrors.push("INVALID_CITATIONS_FORMAT");
     }
   }
   return results;
@@ -151,9 +198,16 @@ function normalizeCitedDocuments(rawCitations) {
 function normalizeTthcCodes(rawCodes, validationErrors) {
   if (rawCodes === undefined || rawCodes === null) return [];
   const list = Array.isArray(rawCodes) ? rawCodes : [rawCodes];
+  if (list.length > 10) {
+    validationErrors.push("TOO_MANY_TTHC_CODES");
+    return [];
+  }
   const valid = [];
-  for (const entry of list.slice(0, 10)) {
-    if (!isPresent(entry)) continue;
+  for (const entry of list) {
+    if (!isPresent(entry)) {
+      validationErrors.push("INVALID_TTHC_CODE");
+      continue;
+    }
     const check = validateProcedureCodeOrSlug(String(entry));
     if (!check.valid) {
       validationErrors.push("INVALID_TTHC_CODE");
@@ -170,6 +224,8 @@ function buildCanonicalVoucher({
   rawInvoiceNumber,
   rawInvoiceSeries,
   rawTotalAmountVnd,
+  rawForeignAmount = undefined,
+  rawCurrency = undefined,
   rawSameDayTotalVnd,
   rawPaymentMethod,
   rawInvoiceDate,
@@ -188,12 +244,18 @@ function buildCanonicalVoucher({
     validationErrors.push(taxRes.reason);
   }
 
+  const normalizedCurrency = isPresent(rawCurrency)
+    ? String(rawCurrency).trim().toUpperCase().replace("VNĐ", "VND")
+    : null;
+  const isExplicitVndCurrency = normalizedCurrency === null || normalizedCurrency === "VND";
+
   const hasInvoiceFields =
     forceInvoiceKind ||
     isPresent(rawInvoiceNumber) ||
     isPresent(rawInvoiceSeries) ||
     isPresent(rawInvoiceDate) ||
     isPresent(rawTotalAmountVnd) ||
+    isPresent(rawForeignAmount) ||
     isPresent(rawSameDayTotalVnd) ||
     isPresent(rawPaymentMethod) ||
     isPresent(rawInvoiceType);
@@ -210,7 +272,20 @@ function buildCanonicalVoucher({
     validationErrors.push("MISSING_INVOICE_DATE");
   }
 
-  const amountRes = parseStrictNonNegativeAmount(rawTotalAmountVnd, "total_amount_vnd");
+  // Never treat foreign-currency amounts (TotalAmountOC / t_tt_nt) as VND unless currency is explicitly VND
+  let effectiveRawVndAmount = rawTotalAmountVnd;
+  if (!isPresent(effectiveRawVndAmount) && isPresent(rawForeignAmount)) {
+    if (normalizedCurrency === "VND") {
+      effectiveRawVndAmount = rawForeignAmount;
+    } else {
+      validationErrors.push("FOREIGN_CURRENCY_MISSING_VND_AMOUNT");
+    }
+  } else if (isPresent(effectiveRawVndAmount) && !isExplicitVndCurrency) {
+    // Explicit non-VND currency with generic amount key is ambiguous unless converted to VND
+    validationErrors.push("FOREIGN_CURRENCY_MISSING_VND_AMOUNT");
+  }
+
+  const amountRes = parseStrictNonNegativeAmount(effectiveRawVndAmount, "total_amount_vnd");
   if (!amountRes.valid) {
     validationErrors.push("INVALID_TOTAL_AMOUNT_VND");
   }
@@ -230,7 +305,7 @@ function buildCanonicalVoucher({
   }
 
   const payment = normalizePaymentMethod(rawPaymentMethod);
-  const citedDocuments = normalizeCitedDocuments(rawCitations);
+  const citedDocuments = normalizeCitedDocuments(rawCitations, validationErrors);
   const tthcCodes = normalizeTthcCodes(rawTthcCodes, validationErrors);
 
   return {
@@ -302,9 +377,10 @@ export function normalizeMisaAmisPayload(payload) {
       inv.total_amount_vnd,
       inv.total_amount,
       inv.TotalAmount,
-      inv.TotalAmountOC,
       inv.invoice_amount_vnd,
     ),
+    rawForeignAmount: firstPresent(inv.TotalAmountOC, inv.total_amount_oc),
+    rawCurrency: firstPresent(inv.currency, inv.CurrencyCode, payload.currency, payload.CurrencyCode),
     rawSameDayTotalVnd: firstPresent(
       inv.same_day_total_vnd,
       inv.SameDayTotalVnd,
@@ -316,7 +392,7 @@ export function normalizeMisaAmisPayload(payload) {
       inv.PaymentMethodName,
       payload.payment_method,
     ),
-    rawInvoiceDate: firstPresent(inv.invoice_date, inv.inv_date, inv.InvDate, payload.posted_date),
+    rawInvoiceDate: firstPresent(inv.invoice_date, inv.inv_date, inv.InvDate),
     rawInvoiceType: firstPresent(inv.invoice_type, inv.InvoiceType, inv.inv_type),
     rawOrgRefId: firstPresent(
       payload.org_ref_id,
@@ -386,7 +462,7 @@ export function renderMisaAmisResponse(evaluation) {
 // 2. Fast Accounting Adapter (Single AP Voucher, Supplier MST, or Pre-Posting Batch)
 // ---------------------------------------------------------------------------
 
-function normalizeSingleFastVoucher(item, parentOrgRefId = null) {
+function normalizeSingleFastVoucher(item, parentOrgRefId = null, { isBatchItem = false } = {}) {
   if (!item || typeof item !== "object" || Array.isArray(item)) {
     return {
       platform: "fast_accounting",
@@ -399,9 +475,18 @@ function normalizeSingleFastVoucher(item, parentOrgRefId = null) {
     };
   }
 
+  const hasVoucherMarker =
+    isBatchItem ||
+    isPresent(item.stt_rec) ||
+    isPresent(item.ma_ct) ||
+    isPresent(item.voucher_id) ||
+    isPresent(item.voucher_code) ||
+    isPresent(item.so_ct) ||
+    isPresent(item.ngay_ct);
+
   return buildCanonicalVoucher({
     platform: "fast_accounting",
-    forceInvoiceKind: false,
+    forceInvoiceKind: hasVoucherMarker,
     rawTaxCode: firstPresent(item.tax_code, item.ma_so_thue, item.mst_ncc, item.mst),
     rawInvoiceNumber: firstPresent(item.invoice_number, item.so_hd, item.so_hoa_don, item.so_ct),
     rawInvoiceSeries: firstPresent(item.invoice_series, item.ky_hieu, item.mau_so_ky_hieu),
@@ -409,12 +494,13 @@ function normalizeSingleFastVoucher(item, parentOrgRefId = null) {
       item.total_amount_vnd,
       item.tong_tien,
       item.t_tt,
-      item.t_tt_nt,
       item.invoice_amount_vnd,
     ),
+    rawForeignAmount: firstPresent(item.t_tt_nt),
+    rawCurrency: firstPresent(item.currency, item.ma_nt),
     rawSameDayTotalVnd: firstPresent(item.same_day_total_vnd, item.tong_tien_trong_ngay),
     rawPaymentMethod: firstPresent(item.payment_method, item.ht_tt, item.hinh_thuc_tt),
-    rawInvoiceDate: firstPresent(item.invoice_date, item.ngay_hd, item.ngay_ct),
+    rawInvoiceDate: firstPresent(item.invoice_date, item.ngay_hd),
     rawInvoiceType: firstPresent(item.invoice_type, item.loai_hd),
     rawOrgRefId: firstPresent(item.org_ref_id, item.ma_dvcs, parentOrgRefId),
     rawSupplierName: firstPresent(item.supplier_name, item.ten_kh, item.ten_ncc),
@@ -472,7 +558,9 @@ export function normalizeFastAccountingPayload(payload) {
       is_batch: true,
       batch_id: firstPresent(payload.batch_id, payload.ma_lo) ?? null,
       org_ref_id: parentOrgRefId,
-      items: rawBatch.map((entry) => normalizeSingleFastVoucher(entry, parentOrgRefId)),
+      items: rawBatch.map((entry) =>
+        normalizeSingleFastVoucher(entry, parentOrgRefId, { isBatchItem: true }),
+      ),
       validation_errors: [],
     };
   }

@@ -75,4 +75,4 @@ node src/cli.mjs --serve --offline --audit-only --host 127.0.0.1 --port 8788
 node --test test/*.test.mjs
 ```
 
-Sao chép `.env.example` thành `.env`, điền khóa bí mật ngẫu nhiên `>= 32` byte và `DOS_API_KEY` phía server trước khi kết nối `https://api.dos.ai/v1/law`.
+Sao chép `.env.example` thành `.env`, điền khóa bí mật ngẫu nhiên `>= 32` byte và `DOS_API_KEY` phía server, sau đó chạy `node --env-file=.env src/cli.mjs --serve` (hoặc `npm run start:env`) trước khi kết nối `https://api.dos.ai/v1/law`.
