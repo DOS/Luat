@@ -3313,6 +3313,63 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(reversedReplacementTrap.verdict, "FAIL", "Reversed replacement claim must FAIL");
       assert.ok(reversedReplacementTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
 
+      // Reversed passive & negated forms in VI and EN MUST also FAIL
+      for (const badReplacementText of [
+        "Nghị định 168/2025/NĐ-CP đã bị thay thế bởi Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 168/2025/ND-CP was superseded by Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Nghị định 168/2025/NĐ-CP không thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 01/2021/ND-CP was not superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+      ]) {
+        const resBad = portal.evaluateCitationFaithfulness({
+          answerText: badReplacementText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated replacement: ${badReplacementText}`);
+      }
+
+      // Common VI/EN disclaimer phrasings ("không phải là tư vấn pháp lý", "does not constitute legal advice")
+      for (const discText of [
+        "Theo Nghị định 168/2025/NĐ-CP. Nội dung này không phải là tư vấn pháp lý.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
+      ]) {
+        const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
+        assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
+        assert.equal(discRes.verdict, "PASS");
+      }
+
+      // Canonical URI mapping for CT-, Nghị quyết (nq hint), and unknown-year VBHN (empty URI, never fabricated year)
+      const uriEdgeRes = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Chỉ thị 17/2025/CT-TTg, Nghị quyết 43/2022/QH15 và 08/VBHN-BTC.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "17/2025/CT-TTG")?.canonicalUri,
+        "vn/ct/2025/17-2025-ct-ttg"
+      );
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "43/2022/QH15")?.canonicalUri,
+        "vn/nq/2022/43-2022-qh15"
+      );
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "08/VBHN-BTC")?.canonicalUri,
+        ""
+      );
+
+      // Long answer (>4000 chars) with superseded citation past char 4000: CLI & eval pipe FULL answer without truncation,
+      // while MCP claim_text stays <=4000 chars and centers around the late citation
+      const longAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp. ".repeat(110)}Theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.`;
+      assert.ok(longAnswer.length > 4100);
+      const longRes = portal.evaluateCitationFaithfulness({ answerText: longAnswer, asOfDate: "2026-12-24" });
+      assert.equal(longRes.verdict, "FAIL");
+      const longSnips = portal.buildCitationEvalSnippets(longRes, { env: "prod" });
+      assert.ok(longSnips.snippets.cli.includes("01/2021/NĐ-CP"), "CLI audit-citations stdin must include citations past 4000 chars");
+      assert.ok(longSnips.snippets.eval.includes("01/2021/NĐ-CP"), "Eval audit-citations stdin must include citations past 4000 chars");
+      assert.ok(longSnips.snippets.eval.includes("except DosLawHttpError:") && longSnips.snippets.eval.includes("finally:\n    wrapper.flush()"));
+      assertMcpPayloadsMatchSchema(longSnips.snippets.mcp, ["verify_citation"]);
+      const longMcpPayloads = extractJsonRpcPayloads(longSnips.snippets.mcp);
+      assert.ok(longMcpPayloads[0].params.arguments.claim_text.includes("01/2021/NĐ-CP"));
+      assert.ok(longMcpPayloads[0].params.arguments.claim_text.length <= 4000);
+
       // Regression: Decree 70/2025/NĐ-CP is valid on 2026-06-30 and superseded by 254/2026/NĐ-CP on 2026-07-01
       const dec70Pre = portal.evaluateCitationFaithfulness({
         answerText: "Áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",

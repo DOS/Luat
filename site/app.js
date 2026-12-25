@@ -4871,6 +4871,7 @@
     else if (suffix.startsWith("TT")) docType = "tt";
     else if (suffix.startsWith("QĐ")) docType = "qd";
     else if (suffix.startsWith("NQ")) docType = "nq";
+    else if (suffix.startsWith("CT")) docType = "ct";
     const normNum = docType === "nd"
       ? normalizeDocNumber(`${num}-${suffix}`)
       : normalizeDocNumber(`${num}-${year}-${suffix}`);
@@ -10033,10 +10034,19 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+tư\s+vấn\s+pháp\s+lý|không\s+phải\s+tư\s+vấn\s+thuế|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|miễn\s+trừ\s+trách\s+nhiệm|not\s+legal\s+advice|not\s+tax\s+advice|not\s+professional\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes|qualified\s+(?:legal\s+)?counsel|disclaimer)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|miễn\s+trừ\s+trách\s+nhiệm|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes|qualified\s+(?:legal\s+)?counsel|disclaimer)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
+
+  const CITE_EVAL_NEGATION_RE =
+    /(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|n't|cannot|can't)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_ACTIVE_PASSIVE_MARKER_RE =
+    /(?:^|[^\p{L}\p{N}])(?:bị|được|bởi|bằng|theo|was|were|is|are|been|being|by)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_ACTIVE_VERB_RE =
+    /(?:thay\s+thế|bãi\s+bỏ|supersedes?|replaces?|repeals?)/iu;
+  const CITE_EVAL_PASSIVE_VERB_RE =
+    /(?:(?:bị|được)\s+(?:thay\s+thế|bãi\s+bỏ)|thay\s+thế\s+(?:bởi|bằng)|bãi\s+bỏ\s+(?:bởi|theo)|hết\s+hiệu\s+lực[^.!?\n;]{0,40}(?:thay\s+thế|theo)|(?:superseded|replaced|repealed)\s+by)/iu;
 
   function buildDocLabelPattern(docLabel) {
     const escaped = String(docLabel || "")
@@ -10054,19 +10064,45 @@
     const oldPat = buildDocLabelPattern(oldLabel);
     for (const newLabel of newLabels) {
       const newPat = buildDocLabelPattern(newLabel);
-      const activeRe = new RegExp(
-        `${newPat}[^.!?\n;]{0,80}(?:thay\\s+thế|bãi\\s+bỏ|supersedes?|replaces?|repeals?)(?!\\s+(?:tư\\s+vấn|chuyên\\s+môn))[^.!?\n;]{0,80}${oldPat}`,
-        "iu"
-      );
-      const passiveRe = new RegExp(
-        `${oldPat}[^.!?\n;]{0,80}(?:(?:đã\\s+)?(?:bị\\s+|được\\s+)?(?:thay\\s+thế\\s+(?:bởi|bằng)|bãi\\s+bỏ\\s+(?:bởi|theo))|hết\\s+hiệu\\s+lực[^.!?\n;]{0,40}(?:thay\\s+thế|theo)|superseded\\s+by|replaced\\s+by|repealed\\s+by)[^.!?\n;]{0,80}${newPat}`,
-        "iu"
-      );
-      if (sentences.some((sent) => activeRe.test(sent) || passiveRe.test(sent))) {
-        return true;
+      const activePairRe = new RegExp(`${newPat}([^.!?\n;]{0,100})${oldPat}`, "giu");
+      const passivePairRe = new RegExp(`${oldPat}([^.!?\n;]{0,100})${newPat}`, "giu");
+      for (const sent of sentences) {
+        for (const m of sent.matchAll(activePairRe)) {
+          const conn = m[1] || "";
+          if (
+            CITE_EVAL_ACTIVE_VERB_RE.test(conn) &&
+            !CITE_EVAL_NEGATION_RE.test(conn) &&
+            !CITE_EVAL_ACTIVE_PASSIVE_MARKER_RE.test(conn) &&
+            !/(?:tư\s+vấn|chuyên\s+môn)/iu.test(conn)
+          ) {
+            return true;
+          }
+        }
+        for (const m of sent.matchAll(passivePairRe)) {
+          const conn = m[1] || "";
+          if (CITE_EVAL_PASSIVE_VERB_RE.test(conn) && !CITE_EVAL_NEGATION_RE.test(conn)) {
+            return true;
+          }
+        }
       }
     }
     return false;
+  }
+
+  function extractClaimWindow(fullText, citationLabel, maxLen = 4000) {
+    const text = String(fullText || "");
+    if (text.length <= maxLen) return text;
+    const lowerText = text.toLowerCase();
+    const target = String(citationLabel || "").toLowerCase();
+    const altTarget = target.replace(/nđ-cp/g, "nd-cp").replace(/qđ-/g, "qd-");
+    let pos = target ? lowerText.indexOf(target) : -1;
+    if (pos === -1 && altTarget !== target) {
+      pos = lowerText.indexOf(altTarget);
+    }
+    if (pos === -1) return text.slice(0, maxLen);
+    const half = Math.floor(maxLen / 2);
+    const start = Math.max(0, Math.min(text.length - maxLen, pos - half));
+    return text.slice(start, start + maxLen);
   }
 
   function extractCitationEvalItems(text, asOfDate = CITATION_EVAL_DEFAULT_DATE) {
@@ -10086,11 +10122,11 @@
       const yearMatch = raw
         .slice(Math.max(0, (match.index || 0) - 20), (match.index || 0) + match[0].length + 40)
         .match(/vn\/vbhn\/(\d{4})\//i);
-      const yr = explicitYear || (yearMatch ? yearMatch[1] : asOfDate.slice(0, 4));
+      const yr = explicitYear || (yearMatch ? yearMatch[1] : null);
       items.push({
         kind: "vbhn",
         label,
-        canonicalUri: `vn/vbhn/${yr}/${slug}`,
+        canonicalUri: yr ? `vn/vbhn/${yr}/${slug}` : "",
         status: "vbhn_warning",
         replacedBy: null,
         replacedByUri: null,
@@ -10104,6 +10140,8 @@
     // 2. Normative Vietnamese statute numbers (supports year-qualified and year-optional QĐ/TT/TTLT/NQ/CT forms)
     const docNumRe =
       /\b(\d{1,5}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)))\b/gi;
+    const instrumentKwRe =
+      /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|luật|law|code|resolution)(?![\p{L}\p{N}])/giu;
     for (const match of raw.matchAll(docNumRe)) {
       const upper = match[1]
         .normalize("NFC")
@@ -10111,8 +10149,19 @@
         .toUpperCase()
         .replace(/ND-CP/g, "NĐ-CP")
         .replace(/QD-/g, "QĐ-");
+      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
+      let lastKw = null;
+      for (const kwMatch of prefixWindow.matchAll(instrumentKwRe)) {
+        lastKw = kwMatch[1].replace(/\s+/g, " ");
+      }
+      let hintDocType = null;
+      if (lastKw === "nghị quyết" || lastKw === "resolution") {
+        hintDocType = "nq";
+      } else if (lastKw === "bộ luật" || lastKw === "code") {
+        hintDocType = "bl";
+      }
       const known = CITATION_EVAL_STATUTES[upper] || null;
-      const fallbackMapped = known ? null : normalizeDocNumberToCanonicalUri(upper);
+      const fallbackMapped = known ? null : normalizeDocNumberToCanonicalUri(upper, hintDocType);
       const canonicalUri = known ? known.uri : fallbackMapped ? fallbackMapped.uri : "";
       const key = `uri:${canonicalUri || upper}`;
       if (seenKeys.has(key)) continue;
@@ -10421,7 +10470,7 @@
     const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
     const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
 
-    const fullClaimText = evalResult.answerText.replace(/\s+/g, " ").trim().slice(0, 4000);
+    const fullAnswerSingleLine = evalResult.answerText.replace(/\s+/g, " ").trim();
     const docCitations = evalResult.citations.filter((c) => c.kind === "normative" || c.kind === "vbhn");
     const tthcCitations = evalResult.citations.filter((c) => c.kind === "tthc");
     const tthcLookupCodes = [];
@@ -10445,7 +10494,7 @@
     if (docCitations.length > 0) {
       cliLines.push(
         `# Audit all extracted legal citations via stdin against ${baseUrl} (as_of_date=${evalResult.asOfDate})`,
-        `printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - \\`,
+        `printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - \\`,
         `  --as-of ${q(evalResult.asOfDate)} \\`,
         `  --base-url ${q(baseUrl)} \\`,
         `  --json --fail-on-invalid`,
@@ -10480,8 +10529,8 @@
     if (docCitations.length > 0 || citedTthcCodes.length > 0) {
       if (docCitations.length > 0) {
         evalLines.push(
-          "# Step 1: Run live citation audit via dos-law-check (JSON report on stdout)",
-          `AUDIT_JSON="$(printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`
+          "# Step 1: Run live citation audit via dos-law-check (full answer piped via stdin; JSON report on stdout)",
+          `AUDIT_JSON="$(printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`
         );
       } else {
         evalLines.push(`AUDIT_JSON='{"summary":{"total":0,"invalid":0}}'`);
@@ -10527,21 +10576,29 @@
 
       const pyExportLines = [
         "import os",
-        "from otel_law_wrapper import OtelDosLawWrapper, OtlpHttpJsonExporter",
+        "from otel_law_wrapper import DosLawHttpError, OtelDosLawWrapper, OtlpHttpJsonExporter",
         `exporter = OtlpHttpJsonExporter(endpoint=os.environ.get("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006"))`,
         `wrapper = OtelDosLawWrapper(api_key=os.environ["DOS_API_KEY"], rest_base_url=${JSON.stringify(baseUrl)}, exporter=exporter)`,
+        "try:",
       ];
       for (const cit of docCitations) {
+        const claimWindow = extractClaimWindow(fullAnswerSingleLine, cit.label, 4000);
         pyExportLines.push(
-          `wrapper.verify_citation(claim_text=${JSON.stringify(fullClaimText)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`
+          "    try:",
+          `        wrapper.verify_citation(claim_text=${JSON.stringify(claimWindow)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
+          "    except DosLawHttpError:",
+          "        pass"
         );
       }
       for (const code of citedTthcCodes) {
         pyExportLines.push(
-          `wrapper.request_rest("get_procedure", "GET", ${JSON.stringify(`/procedures/${encodeURIComponent(code)}`)}, query={"as_of_date": ${JSON.stringify(evalResult.asOfDate)}})`
+          "    try:",
+          `        wrapper.request_rest("get_procedure", "GET", ${JSON.stringify(`/procedures/${encodeURIComponent(code)}`)}, query={"as_of_date": ${JSON.stringify(evalResult.asOfDate)}})`,
+          "    except DosLawHttpError:",
+          "        pass"
         );
       }
-      pyExportLines.push("wrapper.flush()");
+      pyExportLines.push("finally:", "    wrapper.flush()");
 
       evalLines.push(
         "",
@@ -10557,7 +10614,7 @@
     }
     const evalSnippet = evalLines.join("\n");
 
-    // 3. MCP 2025-03-26 JSON-RPC (one verify_citation per normative/VBHN citation; get_procedure with code_or_slug for TTHC)
+    // 3. MCP 2025-03-26 JSON-RPC (one verify_citation per normative/VBHN citation with <=4000-char centered claim window; get_procedure with code_or_slug for TTHC)
     const mcpLines = [];
     docCitations.forEach((cit, idx) => {
       const mcpPayload = {
@@ -10567,7 +10624,7 @@
         params: {
           name: "verify_citation",
           arguments: {
-            claim_text: fullClaimText,
+            claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
             cited_doc_number: cit.label,
             as_of_date: evalResult.asOfDate,
           },
@@ -10619,7 +10676,7 @@
     const restLines = [];
     for (const cit of docCitations) {
       const restVerifyPayload = {
-        claim_text: fullClaimText,
+        claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
         cited_doc_number: cit.label,
         as_of_date: evalResult.asOfDate,
       };
