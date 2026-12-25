@@ -41,6 +41,10 @@
     font: inherit;
     color: inherit;
   }
+
+  [hidden] {
+    display: none !important;
+  }
 }
 
 @layer base {

@@ -17898,16 +17898,16 @@
   const VN_IND_HC_VI_DISCLAIMER_RE =
     /thực\s+phẩm\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;]\s*|\s+và\s+|\s+)không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
   const VN_IND_HC_VI_DISCLAIMER_STRIP_RE =
-    /(?:(?:thực\s+phẩm|sản\s+phẩm)\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;.]\s*|\s+và\s+|\s+))?không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?/gi;
+    /(?:(?:thực\s+phẩm|sản\s+phẩm)\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;.]\s*|\s+và\s+|\s+))?không\s+(?:có\s+tác\s+dụng\s+)?thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?/gi;
   const VN_IND_HC_EN_DISCLAIMER_RE =
     /(?:this\s+product\s+is\s+)?not\s+(?:a\s+)?medicine(?:\s*(?:,|;|\/|\.)\s*(?:it\s+)?(?:is\s+)?|\s+and\s+(?:it\s+)?(?:is\s+)?|\s+)(?:does\s+not|not\s+intended\s+to|cannot|not\s+meant\s+to)\s+replace\s+medicine/gi;
   const VN_IND_HC_EN_DISCLAIMER_STRIP_RE =
     /(?:does\s+not|not\s+intended\s+to|cannot|not\s+meant\s+to)\s+replace\s+medicine/gi;
 
   const VN_IND_HC_VI_NEGATED_CLAIM_RE =
-    /không\s+(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:\s+bệnh)?/gi;
+    /không\s+(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:(?:\s*,\s*(?:hoặc\s+|và\s+)?|\s+(?:hoặc|và)\s+)(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa))*(?:\s+bệnh)?/gi;
   const VN_IND_HC_EN_NEGATED_CLAIM_RE =
-    /(?:not\s+intended\s+to|does\s+not|cannot)\s+(?:diagnose|treat|cure|heal|prevent)(?:\s*(?:,|or)\s*(?:diagnose|treat|cure|heal|prevent))*(?:\s+any\s+(?:disease|illness|condition))?/gi;
+    /(?:not\s+intended\s+to|does\s+not|cannot)\s+(?:diagnose|treat|cure|heal|prevent)(?:(?:\s*,\s*(?:or\s+)?|\s+or\s+)(?:diagnose|treat|cure|heal|prevent))*(?:\s+any\s+(?:disease|illness|condition))?/gi;
 
   const VN_IND_HEALTHCARE_PROHIBITED_PATTERNS = Object.freeze([
     Object.freeze({
@@ -18615,6 +18615,17 @@
     const hasWarn = checks.some((c) => c.status === "WARN");
     const gate = hasHold ? "HOLD" : hasWarn ? "WARN" : "ALLOW";
 
+    const warnSummaryVi = crossBorderEftTriggered
+      ? "Giao dịch chuyển tiền xuyên biên giới chạm ngưỡng báo cáo EFT quốc tế ≥ 1.000 USD (~25M VND) theo Điều 9 Thông tư 09/2023/TT-NHNN — báo cáo NHNN và lưu hồ sơ KYC/EDD."
+      : domesticEftTriggered
+        ? "Giao dịch chuyển tiền điện tử trong nước chạm ngưỡng báo cáo EFT ≥ 500.000.000 VND theo Điều 9 Thông tư 09/2023/TT-NHNN — báo cáo NHNN và lưu hồ sơ KYC/EDD."
+        : "Giao dịch chạm ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg (báo cáo giao dịch giá trị lớn bằng tiền mặt / kiểm soát EDD) — rà soát nghĩa vụ báo cáo NHNN.";
+    const warnSummaryEn = crossBorderEftTriggered
+      ? "Cross-border transfer triggers mandatory EFT reporting ≥ USD 1,000 (~25M VND) under Art. 9 Circular 09/2023/TT-NHNN — report to SBV & retain KYC/EDD records."
+      : domesticEftTriggered
+        ? "Domestic electronic transfer triggers mandatory EFT reporting ≥ 500,000,000 VND under Art. 9 Circular 09/2023/TT-NHNN — report to SBV & retain KYC/EDD records."
+        : "Transaction hits the 400,000,000 VND Decision 11/2023/QĐ-TTg large-value AML threshold (cash reporting / EDD watch) — verify SBV reporting obligation.";
+
     return {
       domain: "fintech_aml",
       gate,
@@ -18622,13 +18633,13 @@
         gate === "HOLD"
           ? "Giao dịch bị CHẶN do vi phạm sinh trắc học 2345/QĐ-NHNN, có dấu hiệu STR Điều 26 hoặc thanh toán tiền mặt ≥ 5M VND."
           : gate === "WARN"
-            ? "Giao dịch chạm ngưỡng báo cáo giá trị lớn 400.000.000 VND (11/2023/QĐ-TTg) — yêu cầu báo cáo NHNN và lưu hồ sơ KYC/EDD."
+            ? warnSummaryVi
             : "Giao dịch đạt ngưỡng AML (14/2022/QH15), sinh trắc học NHNN (2345/QĐ-NHNN) và thanh toán không tiền mặt (52/2024 & 48/2024).",
       summary_en:
         gate === "HOLD"
           ? "Transaction BLOCKED due to SBV 2345/QĐ-NHNN biometric failure, Art. 26 STR red flag, or ≥ 5M VND cash VAT breach."
           : gate === "WARN"
-            ? "Transaction hits the 400,000,000 VND AML large-value reporting threshold (Decision 11/2023/QĐ-TTg) — report to SBV & retain EDD records."
+            ? warnSummaryEn
             : "Transaction passes AML (14/2022/QH15), SBV biometric (2345/QĐ-NHNN), and non-cash VAT (52/2024 & 48/2024) checks.",
       effective_daily_vnd: effectiveDailyVnd,
       aml_large_tx_triggered: amlLargeTxTriggered,
@@ -18698,8 +18709,8 @@
 
     const hasViDisclaimer = new RegExp(VN_IND_HC_VI_DISCLAIMER_RE.source, "i").test(normalizedCopy);
     const hasEnDisclaimer = new RegExp(VN_IND_HC_EN_DISCLAIMER_RE.source, "i").test(normalizedCopy);
-    const hasMandatoryDisclaimer = hasViDisclaimer || hasEnDisclaimer;
-    const missingMandatoryDisclaimer = cat.requires_supplement_disclaimer && !hasMandatoryDisclaimer;
+    const englishOnlyDisclaimer = cat.requires_supplement_disclaimer && !hasViDisclaimer && hasEnDisclaimer;
+    const missingMandatoryDisclaimer = cat.requires_supplement_disclaimer && !hasViDisclaimer && !hasEnDisclaimer;
 
     // Strip only tight negated disclaimer/non-treatment clauses (never wildcard across arbitrary copy)
     const scanText = normalizedCopy
@@ -18769,19 +18780,27 @@
     if (cat.requires_supplement_disclaimer) {
       checks.push({
         id: "mandatory_tpbvsk_disclaimer",
-        status: missingMandatoryDisclaimer ? "HOLD" : "ALLOW",
+        status: missingMandatoryDisclaimer ? "HOLD" : englishOnlyDisclaimer ? "WARN" : "ALLOW",
         title_vi: missingMandatoryDisclaimer
           ? "THIẾU khuyến cáo bắt buộc TPBVSK (Điều 27 Nghị định 15/2018/NĐ-CP)"
-          : "Đủ câu khuyến cáo bắt buộc TPBVSK (Điều 27 NĐ 15/2018/NĐ-CP)",
+          : englishOnlyDisclaimer
+            ? "Cảnh báo: Chỉ có khuyến cáo tiếng Anh — lưu hành tại VN bắt buộc câu tiếng Việt (Điều 27 NĐ 15/2018)"
+            : "Đủ câu khuyến cáo tiếng Việt bắt buộc TPBVSK (Điều 27 NĐ 15/2018/NĐ-CP)",
         title_en: missingMandatoryDisclaimer
           ? "MISSING Mandatory Health Supplement Disclaimer (Art. 27 Decree 15/2018/NĐ-CP)"
-          : "Mandatory Health Supplement Disclaimer Present (Art. 27 Decree 15/2018/NĐ-CP)",
+          : englishOnlyDisclaimer
+            ? "Warning: English-Only Disclaimer — Vietnam Market Requires Exact Vietnamese Wording (Art. 27 Decree 15/2018)"
+            : "Mandatory Vietnamese Health Supplement Disclaimer Present (Art. 27 Decree 15/2018/NĐ-CP)",
         detail_vi: missingMandatoryDisclaimer
           ? 'Bắt buộc ghi rõ: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".'
-          : "Đã phát hiện đầy đủ câu khuyến cáo bắt buộc cho Thực phẩm bảo vệ sức khỏe.",
+          : englishOnlyDisclaimer
+            ? 'Đã có bản tiếng Anh nhưng khi lưu hành/quảng cáo tại Việt Nam phải ghi nguyên văn tiếng Việt: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".'
+            : "Đã phát hiện đầy đủ câu khuyến cáo tiếng Việt bắt buộc cho Thực phẩm bảo vệ sức khỏe.",
         detail_en: missingMandatoryDisclaimer
-          ? 'Must include: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh" (Not a medicine / not intended to replace medicine).'
-          : "Required Art. 27 Decree 15/2018/NĐ-CP health supplement disclaimer verified.",
+          ? 'Must include: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".'
+          : englishOnlyDisclaimer
+            ? 'English equivalent detected, but Vietnam distribution/advertising requires the exact Vietnamese text: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".'
+            : "Required Art. 27 Decree 15/2018/NĐ-CP Vietnamese health supplement disclaimer verified.",
         uri: "vn/nd/2018/15-nd-cp/art-27",
       });
     }
@@ -18827,9 +18846,11 @@
           value: cat.requires_supplement_disclaimer
             ? missingMandatoryDisclaimer
               ? "MISSING"
-              : "PRESENT"
+              : englishOnlyDisclaimer
+                ? "EN ONLY — WARN"
+                : "PRESENT (VI)"
             : "N/A",
-          status: missingMandatoryDisclaimer ? "HOLD" : "ALLOW",
+          status: missingMandatoryDisclaimer ? "HOLD" : englishOnlyDisclaimer ? "WARN" : "ALLOW",
         },
       ],
       checks,

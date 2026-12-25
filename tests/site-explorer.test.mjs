@@ -5884,8 +5884,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         css.includes(".vn-ind-controls-grid") &&
           css.includes("minmax(min(100%, 13.5rem), 1fr)") &&
           css.includes(".vn-ind-metrics-grid") &&
-          css.includes("minmax(min(100%, 8.5rem), 1fr)"),
-        "site/styles.css must use responsive minmax(min(100%, ...), 1fr) grids on #vn-industry-compliance-playground"
+          css.includes("minmax(min(100%, 8.5rem), 1fr)") &&
+          /\[hidden\]\s*\{\s*display:\s*none\s*!important;/.test(css),
+        "site/styles.css must use responsive minmax(min(100%, ...), 1fr) grids and [hidden] { display: none !important; }"
       );
 
       const { document, portal } = bootPortalInVm(html, appJs);
@@ -6058,6 +6059,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ftCrossBorderWarn.gate, "WARN");
       assert.equal(ftCrossBorderWarn.cross_border_eft_triggered, true);
       assert.equal(ftCrossBorderWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
+      assert.ok(ftCrossBorderWarn.summary_en.includes("USD 1,000") && ftCrossBorderWarn.summary_en.includes("09/2023/TT-NHNN"));
+      assert.equal(ftCrossBorderWarn.summary_en.includes("400,000,000"), false);
+      assert.ok(ftCrossBorderWarn.summary_vi.includes("1.000 USD") && ftCrossBorderWarn.summary_vi.includes("09/2023/TT-NHNN"));
 
       const ftDomesticEftWarn = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 500_000_000,
@@ -6092,17 +6096,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         });
         assert.equal(res.gate, "ALLOW", `Expected ALLOW for clean ${catKey}`);
       }
-      // Comma-form VI disclaimer, negated non-treatment copy, ordinary food "treat" & standard EN disclaimer forms must NOT false-positive
+      // Comma-form VI disclaimer, negated non-treatment copy (incl. chẩn đoán & Oxford comma), ordinary food "treat" must ALLOW
       for (const [cat, validCopy] of [
         ["health_supplement", "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh."],
-        ["health_supplement", "Sản phẩm không dùng để điều trị bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
-        ["health_supplement", "Daily immune support. Not a medicine / not intended to replace medicine."],
-        ["health_supplement", "Daily immune support. Not a medicine and does not replace medicine."],
-        ["health_supplement", "This product is not a medicine. It does not replace medicine."],
+        ["health_supplement", "Sản phẩm không dùng để chẩn đoán, điều trị bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Sản phẩm không thay thế thuốc chữa bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Not intended to diagnose, treat, or cure any disease. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
         ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng."],
       ]) {
         const res = portal.evaluateHealthcareCompliance({ category: cat, adCopy: validCopy });
         assert.equal(res.gate, "ALLOW", `Valid copy must ALLOW (${cat}): ${validCopy}`);
+        assert.equal(res.matched_claims.length, 0);
+      }
+      // English-only TPBVSK disclaimer (no prohibited claims) returns WARN requiring Vietnamese Art. 27 wording (not HOLD, not ALLOW)
+      for (const enOnlyCopy of [
+        "Daily immune support. Not a medicine / not intended to replace medicine.",
+        "Daily immune support. Not a medicine and does not replace medicine.",
+        "This product is not a medicine. It does not replace medicine.",
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: enOnlyCopy });
+        assert.equal(res.gate, "WARN", `English-only TPBVSK disclaimer must WARN: ${enOnlyCopy}`);
         assert.equal(res.matched_claims.length, 0);
       }
       // Regression: bypass attempts, common VI/EN curative phrasings & NFD decomposed Vietnamese must HOLD
@@ -6293,13 +6306,20 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const resultOut = document.getElementById("vn-ind-result-output");
       const snippetsOut = document.getElementById("vn-ind-snippets-output");
 
-      for (const domainKey of ["real_estate", "fintech_aml", "healthcare", "ecommerce_tax"]) {
+      const allDomainKeys = ["real_estate", "fintech_aml", "healthcare", "ecommerce_tax"];
+      for (const domainKey of allDomainKeys) {
         const tabBtn = document.getElementById(`vn-ind-tab-${domainKey}`);
         assert.equal(tabBtn.getAttribute("aria-controls"), "vn-ind-domain-panel");
         tabBtn.click();
         assert.equal(tabBtn.getAttribute("aria-selected"), "true");
         assert.equal(domainPanel.getAttribute("aria-labelledby"), `vn-ind-tab-${domainKey}`);
         assert.equal(document.getElementById(`vn-ind-fields-${domainKey}`).hidden, false);
+        for (const otherKey of allDomainKeys) {
+          if (otherKey === domainKey) continue;
+          const otherGroup = document.getElementById(`vn-ind-fields-${otherKey}`);
+          assert.equal(otherGroup.hidden, true, `Inactive domain group #vn-ind-fields-${otherKey} must be hidden`);
+          assert.equal(otherGroup.hasAttribute("hidden"), true);
+        }
         assert.ok(resultOut.textContent.length > 0);
       }
 
