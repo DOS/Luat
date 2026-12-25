@@ -1,0 +1,866 @@
+app:
+  description: >-
+    Dify 22-Tool MCP Parity Workflow — E-Invoice & Supplier MST Pre-Posting Risk
+    Gate calling check_business_risk (POST /v1/law/risk/lookup) and
+    check_invoice_vendor_risk (POST /v1/law/risk/invoice-check) via
+    https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
+    (MCP-Protocol-Version: 2025-03-26). Enforces Law 48/2024/QH15 5,000,000 VND
+    cashless payment threshold from 2025-07-01 and HOLD / WARN / ALLOW routing.
+    Import note: provider_id 'dos-law-api-22tools' is a placeholder — rebind
+    Tool nodes in Dify Studio to your workspace's persisted Custom Tool
+    provider (ApiToolProvider.id) after import.
+    Not legal or tax advice. Không phải tư vấn pháp lý hoặc thuế.
+  icon: "🛡️"
+  icon_background: "#FFEBEE"
+  mode: workflow
+  name: DOS Law — E-Invoice & Supplier MST Pre-Posting Risk Gate (22-Tool MCP)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables:
+    - description: Unified DOS.AI API key stored as a Dify secret environment variable (never hardcode)
+      id: env-dos-api-key
+      name: DOS_API_KEY
+      value: ""
+      value_type: secret
+  features: {}
+  graph:
+    edges:
+      - id: risk-e1
+        source: "1738000001001"
+        sourceHandle: source
+        target: "1738000001002"
+        targetHandle: target
+        type: custom
+      - id: risk-e2
+        source: "1738000001002"
+        sourceHandle: source
+        target: "1738000001003"
+        targetHandle: target
+        type: custom
+      - id: risk-e3
+        source: "1738000001003"
+        sourceHandle: "true"
+        target: "1738000001012"
+        targetHandle: target
+        type: custom
+      - id: risk-e4
+        source: "1738000001003"
+        sourceHandle: "false"
+        target: "1738000001011"
+        targetHandle: target
+        type: custom
+      - id: risk-e4b
+        source: "1738000001012"
+        sourceHandle: "true"
+        target: "1738000001004"
+        targetHandle: target
+        type: custom
+      - id: risk-e4c
+        source: "1738000001012"
+        sourceHandle: "false"
+        target: "1738000001013"
+        targetHandle: target
+        type: custom
+      - id: risk-e5
+        source: "1738000001004"
+        sourceHandle: source
+        target: "1738000001005"
+        targetHandle: target
+        type: custom
+      - id: risk-e5b
+        source: "1738000001013"
+        sourceHandle: source
+        target: "1738000001005"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-1
+        source: "1738000001004"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-2
+        source: "1738000001013"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-3
+        source: "1738000001005"
+        sourceHandle: fail-branch
+        target: "1738000001014"
+        targetHandle: target
+        type: custom
+      - id: risk-e-fail-end
+        source: "1738000001014"
+        sourceHandle: source
+        target: "1738000001015"
+        targetHandle: target
+        type: custom
+      - id: risk-e6
+        source: "1738000001005"
+        sourceHandle: source
+        target: "1738000001006"
+        targetHandle: target
+        type: custom
+      - id: risk-e7
+        source: "1738000001006"
+        sourceHandle: source
+        target: "1738000001007"
+        targetHandle: target
+        type: custom
+      - id: risk-e8
+        source: "1738000001007"
+        sourceHandle: hold
+        target: "1738000001008"
+        targetHandle: target
+        type: custom
+      - id: risk-e9
+        source: "1738000001007"
+        sourceHandle: warn
+        target: "1738000001009"
+        targetHandle: target
+        type: custom
+      - id: risk-e10
+        source: "1738000001007"
+        sourceHandle: "false"
+        target: "1738000001010"
+        targetHandle: target
+        type: custom
+    nodes:
+      - data:
+          desc: Nhận MST người bán, ngày hóa đơn, giá trị hóa đơn (VND) và trạng thái chứng từ không dùng tiền mặt
+          title: Start
+          type: start
+          variables:
+            - label: Mã số thuế người bán (10 số, 10-3 hoặc 12 số CCCD)
+              required: true
+              type: text-input
+              variable: tax_code
+            - label: Ngày lập hóa đơn (YYYY-MM-DD)
+              required: true
+              type: text-input
+              variable: invoice_date
+            - label: Tổng giá trị thanh toán hóa đơn (VND)
+              required: true
+              type: number
+              variable: invoice_amount_vnd
+            - label: Tổng giá trị các hóa đơn cùng ngày từ cùng người bán (VND, để trống nếu chưa kiểm tổng)
+              required: false
+              type: text-input
+              variable: same_day_total_vnd
+            - default: vat_einvoice
+              label: Loại hóa đơn (vat_einvoice / sales_einvoice / pos_cash_register)
+              options:
+                - vat_einvoice
+                - sales_einvoice
+                - pos_cash_register
+              required: false
+              type: select
+              variable: invoice_type
+            - default: "false"
+              label: Đã có chứng từ thanh toán không dùng tiền mặt (true/false)
+              options:
+                - "true"
+                - "false"
+              required: false
+              type: select
+              variable: cashless_proof_provided
+        id: "1738000001001"
+        position:
+          x: 60
+          y: 240
+        type: custom
+      - data:
+          code: |
+            import datetime
+            import math
+            import re
+
+            MST_RE = re.compile(r"^(?:\d{10}(?:-\d{3})?|\d{12})$")
+            ALLOWED_INVOICE_TYPES = {"vat_einvoice", "sales_einvoice", "pos_cash_register"}
+            DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
+            DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
+
+            def is_valid_date(iso: str) -> bool:
+                try:
+                    datetime.date.fromisoformat(iso)
+                    return True
+                except Exception:
+                    return False
+
+            def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, same_day_total_vnd: str, cashless_proof_provided: str, invoice_type: str = "vat_einvoice") -> dict:
+                tc = (tax_code or "").strip()
+                dt = (invoice_date or "").strip()
+                inv_type = (invoice_type or "vat_einvoice").strip()
+                inv_type_valid = inv_type in ALLOWED_INVOICE_TYPES
+                try:
+                    amt = float(invoice_amount_vnd if invoice_amount_vnd is not None else -1)
+                    if not math.isfinite(amt):
+                        amt = -1.0
+                except Exception:
+                    amt = -1.0
+
+                raw_sdt = "" if same_day_total_vnd is None else str(same_day_total_vnd).strip()
+                sdt = None
+                sdt_valid = True
+                if raw_sdt != "":
+                    try:
+                        parsed_sdt = float(raw_sdt)
+                        if not math.isfinite(parsed_sdt) or parsed_sdt < 0 or (amt >= 0 and parsed_sdt < amt):
+                            sdt_valid = False
+                        else:
+                            sdt = parsed_sdt
+                    except Exception:
+                        sdt_valid = False
+
+                base_valid = bool(MST_RE.fullmatch(tc)) and is_valid_date(dt) and amt >= 0
+                valid = base_valid and sdt_valid and inv_type_valid
+                threshold = 5000000 if (is_valid_date(dt) and dt >= "2025-07-01") else 20000000
+                effective_amount = max(amt, sdt) if (amt >= 0 and sdt is not None) else amt
+                cashless_mandatory = (effective_amount >= threshold) if valid else True
+                cashless_ok = str(cashless_proof_provided).strip().lower() == "true"
+                reason = ""
+                if not base_valid:
+                    reason = "invalid_mst_or_invoice_date"
+                elif not sdt_valid:
+                    reason = "invalid_same_day_total_vnd"
+                elif not inv_type_valid:
+                    reason = "invalid_invoice_type"
+                return {
+                    "valid_input": valid,
+                    "tax_code": tc,
+                    "invoice_date": dt,
+                    "invoice_type": inv_type if inv_type_valid else "vat_einvoice",
+                    "invoice_amount_vnd": amt,
+                    "same_day_total_vnd": sdt if sdt is not None else 0.0,
+                    "same_day_total_known": sdt is not None,
+                    "statutory_threshold_vnd": threshold,
+                    "cashless_proof_mandatory": cashless_mandatory,
+                    "cashless_proof_provided": cashless_ok,
+                    "decision": "PENDING" if valid else "HOLD",
+                    "block_payment": not valid,
+                    "reason": reason,
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                }
+          code_language: python3
+          desc: Kiểm tra MST Việt Nam, loại hóa đơn, tổng cùng ngày (same_day_total_vnd) & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
+          outputs:
+            block_payment:
+              type: boolean
+            cashless_proof_mandatory:
+              type: boolean
+            cashless_proof_provided:
+              type: boolean
+            decision:
+              type: string
+            disclaimer_en:
+              type: string
+            disclaimer_vi:
+              type: string
+            invoice_amount_vnd:
+              type: number
+            invoice_date:
+              type: string
+            invoice_type:
+              type: string
+            reason:
+              type: string
+            same_day_total_known:
+              type: boolean
+            same_day_total_vnd:
+              type: number
+            statutory_threshold_vnd:
+              type: number
+            tax_code:
+              type: string
+            valid_input:
+              type: boolean
+          title: Validate MST & Law 48/2024 5M VND Rule
+          type: code
+          variables:
+            - value_selector:
+                - "1738000001001"
+                - tax_code
+              variable: tax_code
+            - value_selector:
+                - "1738000001001"
+                - invoice_date
+              variable: invoice_date
+            - value_selector:
+                - "1738000001001"
+                - invoice_amount_vnd
+              variable: invoice_amount_vnd
+            - value_selector:
+                - "1738000001001"
+                - same_day_total_vnd
+              variable: same_day_total_vnd
+            - value_selector:
+                - "1738000001001"
+                - cashless_proof_provided
+              variable: cashless_proof_provided
+            - value_selector:
+                - "1738000001001"
+                - invoice_type
+              variable: invoice_type
+        id: "1738000001002"
+        position:
+          x: 340
+          y: 240
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-valid-mst
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1738000001002"
+                    - valid_input
+              logical_operator: and
+          title: Valid MST & Date?
+          type: if-else
+        id: "1738000001003"
+        position:
+          x: 620
+          y: 240
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-has-same-day-total
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1738000001002"
+                    - same_day_total_known
+              logical_operator: and
+          title: Has Same-Day Total?
+          type: if-else
+        id: "1738000001012"
+        position:
+          x: 840
+          y: 160
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) kèm same_day_total_vnd
+          error_strategy: fail-branch
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Check Invoice Vendor Risk With Same-Day Total (check_invoice_vendor_risk)
+          tool_configurations: {}
+          tool_label: check_invoice_vendor_risk
+          tool_name: check_invoice_vendor_risk
+          tool_parameters:
+            invoice_amount_vnd:
+              type: mixed
+              value: "{{#1738000001002.invoice_amount_vnd#}}"
+            invoice_date:
+              type: mixed
+              value: "{{#1738000001002.invoice_date#}}"
+            invoice_type:
+              type: mixed
+              value: "{{#1738000001002.invoice_type#}}"
+            same_day_total_vnd:
+              type: mixed
+              value: "{{#1738000001002.same_day_total_vnd#}}"
+            tax_code:
+              type: mixed
+              value: "{{#1738000001002.tax_code#}}"
+          type: tool
+        id: "1738000001004"
+        position:
+          x: 1080
+          y: 80
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) khi chưa có same_day_total_vnd
+          error_strategy: fail-branch
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Check Invoice Vendor Risk Without Same-Day Total (check_invoice_vendor_risk)
+          tool_configurations: {}
+          tool_label: check_invoice_vendor_risk
+          tool_name: check_invoice_vendor_risk
+          tool_parameters:
+            invoice_amount_vnd:
+              type: mixed
+              value: "{{#1738000001002.invoice_amount_vnd#}}"
+            invoice_date:
+              type: mixed
+              value: "{{#1738000001002.invoice_date#}}"
+            invoice_type:
+              type: mixed
+              value: "{{#1738000001002.invoice_type#}}"
+            tax_code:
+              type: mixed
+              value: "{{#1738000001002.tax_code#}}"
+          type: tool
+        id: "1738000001013"
+        position:
+          x: 1080
+          y: 240
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/risk/lookup (MCP check_business_risk)
+          error_strategy: fail-branch
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Check Business Risk (check_business_risk)
+          tool_configurations: {}
+          tool_label: check_business_risk
+          tool_name: check_business_risk
+          tool_parameters:
+            tax_code:
+              type: mixed
+              value: "{{#1738000001002.tax_code#}}"
+          type: tool
+        id: "1738000001005"
+        position:
+          x: 1180
+          y: 160
+        type: custom
+      - data:
+          code: |
+            import json
+
+            ALLOWED_NON_HOLD_VERDICTS = {
+                "no_notice_recorded_verify_directly",
+                "issued_before_notice",
+            }
+            NON_HOLD_STATUSES = {"no_adverse_record", "adverse_bulletin_recorded"}
+            NON_ADVERSE_NOTICE_TYPES = {"tax_invoice_suspension_lifted"}
+            DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
+            DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
+            VBHN_WARNING = "VBHN (Văn bản hợp nhất) chỉ để tham khảo — luôn viện dẫn Luật Thuế GTGT 48/2024/QH15 và Nghị định 125/2020/NĐ-CP gốc."
+
+            def is_adverse_notice(item) -> bool:
+                if not isinstance(item, dict):
+                    return True
+                return str(item.get("notice_type") or "").strip() not in NON_ADVERSE_NOTICE_TYPES
+
+            def has_adverse_triggering(notices) -> bool:
+                return isinstance(notices, list) and any(is_adverse_notice(n) for n in notices)
+
+            def has_active_adverse_signal(signals) -> bool:
+                return isinstance(signals, list) and any(
+                    isinstance(s, dict) and s.get("is_active") is not False and is_adverse_notice(s)
+                    for s in signals
+                )
+
+            def fail_hold(reason: str) -> dict:
+                return {
+                    "decision": "HOLD",
+                    "block_payment": True,
+                    "reason": reason,
+                    "earliest_subsequent_adverse_notice_date": "",
+                    "explanatory_dossier_checklist_json": "[]",
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                    "vbhn_warning": VBHN_WARNING,
+                }
+
+            def main(
+                raw_invoice_json_with_total: str,
+                raw_invoice_json_no_total: str,
+                raw_biz_json: str,
+                statutory_threshold_vnd: float,
+                cashless_proof_mandatory: bool,
+                same_day_total_known: bool,
+                cashless_proof_provided: bool,
+                invoice_date: str = "2025-07-01",
+            ) -> dict:
+                raw_invoice_json = raw_invoice_json_with_total if same_day_total_known else raw_invoice_json_no_total
+                try:
+                    inv = json.loads(raw_invoice_json) if isinstance(raw_invoice_json, str) else raw_invoice_json
+                except Exception:
+                    return fail_hold("invoice_check_malformed_json")
+                try:
+                    biz = json.loads(raw_biz_json) if isinstance(raw_biz_json, str) else raw_biz_json
+                except Exception:
+                    return fail_hold("business_lookup_malformed_json")
+
+                if not isinstance(inv, dict) or inv.get("error"):
+                    return fail_hold("invoice_check_upstream_error")
+                if not isinstance(biz, dict) or biz.get("error"):
+                    return fail_hold("business_lookup_upstream_error")
+
+                verdict = str(inv.get("temporal_verdict") or "unknown_verdict")
+                inv_summary = inv.get("business_risk_summary") if isinstance(inv.get("business_risk_summary"), dict) else {}
+                inv_overall = str(inv_summary.get("overall_status") or "status_unverified")
+                biz_overall = str(biz.get("overall_status") or "status_unverified")
+                regime = inv.get("applicable_regime")
+                gate4_approved = isinstance(regime, dict) and regime.get("gate4_approved") is True
+                api_cashless = str(regime.get("cashless_proof_required") or "") if isinstance(regime, dict) else ""
+                inv_ep = inv_summary.get("entity_profile") if isinstance(inv_summary.get("entity_profile"), dict) else {}
+                biz_ep = biz.get("entity_profile") if isinstance(biz.get("entity_profile"), dict) else {}
+                is_degraded = (
+                    inv_ep.get("degraded") is not False
+                    or inv_summary.get("degraded") is True
+                    or biz_ep.get("degraded") is not False
+                    or biz.get("degraded") is True
+                )
+                has_triggering = has_adverse_triggering(inv.get("triggering_notices"))
+                has_active_signals = has_active_adverse_signal(inv_summary.get("confirmed_signals")) or has_active_adverse_signal(biz.get("confirmed_signals"))
+                has_upcoming = (
+                    (isinstance(inv_summary.get("upcoming_notices"), list) and len(inv_summary["upcoming_notices"]) > 0)
+                    or (isinstance(biz.get("upcoming_notices"), list) and len(biz["upcoming_notices"]) > 0)
+                )
+                is_pre_notice = verdict == "issued_before_notice"
+                earliest_subsequent = str(inv.get("earliest_subsequent_adverse_notice_date") or "")
+                dossier_checklist = inv.get("explanatory_dossier_checklist") if isinstance(inv.get("explanatory_dossier_checklist"), list) else []
+                dossier_json = json.dumps(dossier_checklist, ensure_ascii=False)
+
+                allowed_statuses = (
+                    {"no_adverse_record", "adverse_bulletin_recorded", "tax_status_abnormal"}
+                    if is_pre_notice
+                    else NON_HOLD_STATUSES
+                )
+
+                if (
+                    verdict not in ALLOWED_NON_HOLD_VERDICTS
+                    or not gate4_approved
+                    or is_degraded
+                    or has_triggering
+                    or ((not is_pre_notice) and has_active_signals)
+                    or inv_overall not in allowed_statuses
+                    or biz_overall not in allowed_statuses
+                ):
+                    return fail_hold(
+                        f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:notices={has_triggering}:signals={has_active_signals}"
+                    )
+
+                cashless_review_needed = (not cashless_proof_provided) and (
+                    cashless_proof_mandatory
+                    or (not same_day_total_known)
+                    or api_cashless in {"mandatory", "conditional_on_same_day_total", "unknown_amount"}
+                )
+
+                warn_reasons = []
+                if is_pre_notice:
+                    warn_reasons.append("temporal_verdict=issued_before_notice")
+                if inv_overall == "adverse_bulletin_recorded":
+                    warn_reasons.append("invoice_summary=adverse_bulletin_recorded")
+                if biz_overall == "adverse_bulletin_recorded":
+                    warn_reasons.append("business_lookup=adverse_bulletin_recorded")
+                if has_upcoming:
+                    warn_reasons.append("upcoming_notices_present")
+                if cashless_review_needed:
+                    regime_suffix = "law_48_2024_qh15" if str(invoice_date or "") >= "2025-07-01" else "pre_2025_07_01_vat_regime"
+                    if cashless_proof_mandatory or api_cashless == "mandatory":
+                        warn_reasons.append(f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_{regime_suffix}")
+                    else:
+                        warn_reasons.append(f"same_day_total_unverified_cashless_check_{regime_suffix}:{api_cashless or 'unknown'}")
+
+                if warn_reasons:
+                    return {
+                        "decision": "WARN",
+                        "block_payment": False,
+                        "reason": "; ".join(warn_reasons),
+                        "earliest_subsequent_adverse_notice_date": earliest_subsequent,
+                        "explanatory_dossier_checklist_json": dossier_json,
+                        "disclaimer_en": DISCLAIMER_EN,
+                        "disclaimer_vi": DISCLAIMER_VI,
+                        "vbhn_warning": VBHN_WARNING,
+                    }
+
+                return {
+                    "decision": "ALLOW",
+                    "block_payment": False,
+                    "reason": "clean_verified_vendor",
+                    "earliest_subsequent_adverse_notice_date": earliest_subsequent,
+                    "explanatory_dossier_checklist_json": dossier_json,
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                    "vbhn_warning": VBHN_WARNING,
+                }
+          code_language: python3
+          desc: Quyết định cổng hạch toán fail-closed HOLD / WARN / ALLOW
+          outputs:
+            block_payment:
+              type: boolean
+            decision:
+              type: string
+            disclaimer_en:
+              type: string
+            disclaimer_vi:
+              type: string
+            earliest_subsequent_adverse_notice_date:
+              type: string
+            explanatory_dossier_checklist_json:
+              type: string
+            reason:
+              type: string
+            vbhn_warning:
+              type: string
+          title: Evaluate HOLD / WARN / ALLOW Gate
+          type: code
+          variables:
+            - value_selector:
+                - "1738000001004"
+                - text
+              variable: raw_invoice_json_with_total
+            - value_selector:
+                - "1738000001013"
+                - text
+              variable: raw_invoice_json_no_total
+            - value_selector:
+                - "1738000001005"
+                - text
+              variable: raw_biz_json
+            - value_selector:
+                - "1738000001002"
+                - statutory_threshold_vnd
+              variable: statutory_threshold_vnd
+            - value_selector:
+                - "1738000001002"
+                - cashless_proof_mandatory
+              variable: cashless_proof_mandatory
+            - value_selector:
+                - "1738000001002"
+                - same_day_total_known
+              variable: same_day_total_known
+            - value_selector:
+                - "1738000001002"
+                - cashless_proof_provided
+              variable: cashless_proof_provided
+            - value_selector:
+                - "1738000001002"
+                - invoice_date
+              variable: invoice_date
+        id: "1738000001006"
+        position:
+          x: 1460
+          y: 160
+        type: custom
+      - data:
+          cases:
+            - case_id: hold
+              conditions:
+                - comparison_operator: is
+                  id: cond-hold
+                  value: HOLD
+                  varType: string
+                  variable_selector:
+                    - "1738000001006"
+                    - decision
+              logical_operator: and
+            - case_id: warn
+              conditions:
+                - comparison_operator: is
+                  id: cond-warn
+                  value: WARN
+                  varType: string
+                  variable_selector:
+                    - "1738000001006"
+                    - decision
+              logical_operator: and
+          title: Route HOLD / WARN / ALLOW
+          type: if-else
+        id: "1738000001007"
+        position:
+          x: 1740
+          y: 160
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001006"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001006"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001006"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — HOLD Payment
+          type: end
+        id: "1738000001008"
+        position:
+          x: 2040
+          y: 60
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001006"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001006"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001006"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001006"
+                - earliest_subsequent_adverse_notice_date
+              variable: earliest_subsequent_adverse_notice_date
+            - value_selector:
+                - "1738000001006"
+                - explanatory_dossier_checklist_json
+              variable: explanatory_dossier_checklist_json
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — WARN Manual Accounting Review
+          type: end
+        id: "1738000001009"
+        position:
+          x: 2040
+          y: 200
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001006"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001006"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001006"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001006"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — ALLOW ERP Posting
+          type: end
+        id: "1738000001010"
+        position:
+          x: 2040
+          y: 340
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001002"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001002"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001002"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001002"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001002"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — HOLD Invalid Input
+          type: end
+        id: "1738000001011"
+        position:
+          x: 900
+          y: 400
+        type: custom
+      - data:
+          code: |
+            DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
+            DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
+
+            def main(tax_code: str) -> dict:
+                return {
+                    "decision": "HOLD",
+                    "block_payment": True,
+                    "reason": f"upstream_api_http_error_fail_closed:{(tax_code or '').strip()}",
+                    "disclaimer_en": DISCLAIMER_EN,
+                    "disclaimer_vi": DISCLAIMER_VI,
+                }
+          code_language: python3
+          desc: Xử lý fail-branch khi API risk trả về lỗi non-2xx (402/429/503) — luôn chặn thanh toán HOLD
+          outputs:
+            block_payment:
+              type: boolean
+            decision:
+              type: string
+            disclaimer_en:
+              type: string
+            disclaimer_vi:
+              type: string
+            reason:
+              type: string
+          title: Build Fail-Closed HOLD On Upstream Error
+          type: code
+          variables:
+            - value_selector:
+                - "1738000001002"
+                - tax_code
+              variable: tax_code
+        id: "1738000001014"
+        position:
+          x: 1460
+          y: 400
+        type: custom
+      - data:
+          outputs:
+            - value_selector:
+                - "1738000001014"
+                - decision
+              variable: decision
+            - value_selector:
+                - "1738000001014"
+                - block_payment
+              variable: block_payment
+            - value_selector:
+                - "1738000001014"
+                - reason
+              variable: reason
+            - value_selector:
+                - "1738000001014"
+                - disclaimer_en
+              variable: disclaimer_en
+            - value_selector:
+                - "1738000001014"
+                - disclaimer_vi
+              variable: disclaimer_vi
+          title: End — HOLD Upstream API Error
+          type: end
+        id: "1738000001015"
+        position:
+          x: 1760
+          y: 400
+        type: custom

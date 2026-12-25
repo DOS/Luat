@@ -1,0 +1,252 @@
+{
+  "name": "DOS Law 22-Tool MCP — E-Invoice & Supplier MST Pre-Posting Risk Gate (5M VND Law 48/2024)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "93000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 220]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-mcp-einvoice-mst-risk-gate",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "93000000-0000-4000-8000-000000000002",
+      "name": "ERP Pre-Posting Invoice Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 420],
+      "webhookId": "dos-mcp-einvoice-mst-risk-gate-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const MST_RE = /^(?:\\d{10}(?:-\\d{3})?|\\d{12})$/;\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst ALLOWED_INVOICE_TYPES = new Set(['vat_einvoice', 'sales_einvoice', 'pos_cash_register']);\nconst LAW_48_2024_EFFECTIVE_DATE = '2025-07-01';\nconst CASHLESS_THRESHOLD_POST_2025_07_01 = 5000000;\nconst CASHLESS_THRESHOLD_PRE_2025_07_01 = 20000000;\n\nconst DISCLAIMER_EN = 'Not legal or tax advice. Always verify seller tax registration on https://tracuunnt.gdt.gov.vn/ and bank transfer vouchers under Law 48/2024/QH15 before VAT deduction or payment posting.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu tình trạng người nộp thuế trên https://tracuunnt.gdt.gov.vn/ và chứng từ thanh toán không dùng tiền mặt theo Luật 48/2024/QH15 trước khi khấu trừ thuế GTGT hoặc hạch toán thanh toán.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always cite the primary operative VAT Law 48/2024/QH15 and Decree 125/2020/ND-CP.';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn viện dẫn Luật Thuế GTGT 48/2024/QH15 và Nghị định 125/2020/NĐ-CP gốc.';\n\nfunction isValidDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nfunction failHold(code, messageVi, taxCode = null) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      tax_code: taxCode,\n      decision: 'HOLD',\n      block_payment: true,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n      vbhn_warning_en: VBHN_WARNING_EN,\n      vbhn_warning_vi: VBHN_WARNING_VI,\n    },\n  }];\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst taxCode = String(payload.tax_code ?? payload.mst ?? '').trim();\nif (!MST_RE.test(taxCode)) {\n  return failHold('INVALID_TAX_CODE', 'Mã số thuế Việt Nam không hợp lệ (10 số, 10-3 chi nhánh hoặc 12 số CCCD HKD).');\n}\n\nif (typeof payload.invoice_date !== 'string' || !payload.invoice_date.trim()) {\n  return failHold('MISSING_INVOICE_DATE', 'Bắt buộc cung cấp ngày lập hóa đơn invoice_date (YYYY-MM-DD).', taxCode);\n}\nconst invoiceDate = payload.invoice_date.trim();\nif (!isValidDate(invoiceDate)) {\n  return failHold('INVALID_INVOICE_DATE', 'Ngày hóa đơn invoice_date phải đúng định dạng lịch YYYY-MM-DD.', taxCode);\n}\n\nif (payload.invoice_amount_vnd === undefined || payload.invoice_amount_vnd === null || String(payload.invoice_amount_vnd).trim() === '') {\n  return failHold('MISSING_INVOICE_AMOUNT', 'Bắt buộc cung cấp giá trị hóa đơn invoice_amount_vnd để áp dụng ngưỡng thanh toán không dùng tiền mặt.', taxCode);\n}\nconst invoiceAmountVnd = Number(payload.invoice_amount_vnd);\nif (!Number.isFinite(invoiceAmountVnd) || invoiceAmountVnd < 0) {\n  return failHold('INVALID_INVOICE_AMOUNT', 'invoice_amount_vnd phải là số không âm.', taxCode);\n}\n\nconst hasSameDayTotal = payload.same_day_total_vnd !== undefined && payload.same_day_total_vnd !== null && String(payload.same_day_total_vnd).trim() !== '';\nlet sameDayTotalVnd = null;\nif (hasSameDayTotal) {\n  const parsedTotal = Number(payload.same_day_total_vnd);\n  if (!Number.isFinite(parsedTotal) || parsedTotal < 0 || parsedTotal < invoiceAmountVnd) {\n    return failHold('INVALID_SAME_DAY_TOTAL', 'same_day_total_vnd phải là số không âm và >= invoice_amount_vnd.', taxCode);\n  }\n  sameDayTotalVnd = parsedTotal;\n}\n\nconst invoiceType = typeof payload.invoice_type === 'string' && payload.invoice_type.trim()\n  ? payload.invoice_type.trim()\n  : 'vat_einvoice';\nif (!ALLOWED_INVOICE_TYPES.has(invoiceType)) {\n  return failHold('INVALID_INVOICE_TYPE', 'invoice_type chỉ chấp nhận vat_einvoice, sales_einvoice hoặc pos_cash_register.', taxCode);\n}\n\nconst statutoryThresholdVnd = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE\n  ? CASHLESS_THRESHOLD_POST_2025_07_01\n  : CASHLESS_THRESHOLD_PRE_2025_07_01;\nconst effectiveAmountVnd = hasSameDayTotal ? Math.max(invoiceAmountVnd, sameDayTotalVnd) : invoiceAmountVnd;\nconst cashlessProofProvided = payload.cashless_proof_provided === true;\nconst cashlessProofMandatory = effectiveAmountVnd >= statutoryThresholdVnd;\n\nconst invoiceCheckRequest = {\n  tax_code: taxCode,\n  invoice_date: invoiceDate,\n  invoice_amount_vnd: invoiceAmountVnd,\n  invoice_type: invoiceType,\n};\nif (hasSameDayTotal) {\n  invoiceCheckRequest.same_day_total_vnd = sameDayTotalVnd;\n}\n\nreturn [{\n  json: {\n    valid_input: true,\n    tax_code: taxCode,\n    invoice_date: invoiceDate,\n    invoice_amount_vnd: invoiceAmountVnd,\n    same_day_total_known: hasSameDayTotal,\n    same_day_total_vnd: sameDayTotalVnd,\n    invoice_type: invoiceType,\n    statutory_threshold_vnd: statutoryThresholdVnd,\n    statutory_basis: invoiceDate >= LAW_48_2024_EFFECTIVE_DATE ? 'Law 48/2024/QH15 (effective 2025-07-01, 5,000,000 VND)' : 'Pre-2025-07-01 VAT regime (20,000,000 VND)',\n    cashless_proof_mandatory: cashlessProofMandatory,\n    cashless_proof_provided: cashlessProofProvided,\n    invoice_check_request: invoiceCheckRequest,\n    business_risk_request: {\n      tax_code: taxCode,\n      include_industries: false,\n      include_fuzzy_matches: false,\n    },\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n    vbhn_warning_en: VBHN_WARNING_EN,\n    vbhn_warning_vi: VBHN_WARNING_VI,\n  },\n}];"
+      },
+      "id": "93000000-0000-4000-8000-000000000003",
+      "name": "Validate MST & Law 48/2024 5M VND Threshold",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-risk-valid",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "93000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, decision: 'HOLD', block_payment: true, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi }, vbhn_warning: { en: $json.vbhn_warning_en, vi: $json.vbhn_warning_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "93000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Fail-Closed HOLD",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 520]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/risk/invoice-check",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "value": "2025-03-26"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.invoice_check_request) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "93000000-0000-4000-8000-000000000006",
+      "name": "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/risk/lookup",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Validate MST & Law 48/2024 5M VND Threshold').first().json.business_risk_request) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "93000000-0000-4000-8000-000000000007",
+      "name": "Check Business Risk (POST /v1/law/risk/lookup)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal or tax advice. Always verify seller tax registration on https://tracuunnt.gdt.gov.vn/ and bank transfer vouchers under Law 48/2024/QH15 before VAT deduction or payment posting.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu tình trạng người nộp thuế trên https://tracuunnt.gdt.gov.vn/ và chứng từ thanh toán không dùng tiền mặt theo Luật 48/2024/QH15 trước khi khấu trừ thuế GTGT hoặc hạch toán thanh toán.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always cite the primary operative VAT Law 48/2024/QH15 and Decree 125/2020/ND-CP.';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn viện dẫn Luật Thuế GTGT 48/2024/QH15 và Nghị định 125/2020/NĐ-CP gốc.';\n\nconst HOLD_STATUSES = new Set(['tax_status_abnormal', 'status_unverified', 'not_found']);\nconst ALLOWED_NON_HOLD_VERDICTS = new Set(['no_notice_recorded_verify_directly', 'issued_before_notice']);\nconst CASHLESS_WARN_API_MODES = new Set(['mandatory', 'conditional_on_same_day_total', 'unknown_amount']);\nconst NON_ADVERSE_NOTICE_TYPES = new Set(['tax_invoice_suspension_lifted']);\n\nfunction isAdverseNotice(item) {\n  if (!item || typeof item !== 'object') return true;\n  const nt = String(item.notice_type || '').trim();\n  return !NON_ADVERSE_NOTICE_TYPES.has(nt);\n}\n\nfunction hasActiveAdverseSignal(signals) {\n  if (!Array.isArray(signals)) return false;\n  return signals.some((s) => s && typeof s === 'object' && s.is_active !== false && isAdverseNotice(s));\n}\n\nfunction hasAdverseTriggeringNotice(notices) {\n  if (!Array.isArray(notices)) return false;\n  return notices.some((n) => isAdverseNotice(n));\n}\n\nconst ctx = $('Validate MST & Law 48/2024 5M VND Threshold').first()?.json ?? {};\nconst invResp = $('Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)').first()?.json ?? {};\nconst bizResp = $input.first()?.json ?? {};\n\nconst invStatus = typeof invResp.statusCode === 'number' ? invResp.statusCode : (invResp.error ? 502 : 200);\nconst invBody = typeof invResp.statusCode === 'number' ? invResp.body : invResp;\nconst bizStatus = typeof bizResp.statusCode === 'number' ? bizResp.statusCode : (bizResp.error ? 502 : 200);\nconst bizBody = typeof bizResp.statusCode === 'number' ? bizResp.body : bizResp;\n\nconst invOk = invStatus >= 200 && invStatus < 300 && Boolean(invBody && typeof invBody === 'object' && !invBody.error);\nconst bizOk = bizStatus >= 200 && bizStatus < 300 && Boolean(bizBody && typeof bizBody === 'object' && !bizBody.error);\n\nif (!invOk || !bizOk) {\n  const failReason = !invOk ? `invoice_check_http_${invStatus}` : `business_lookup_http_${bizStatus}`;\n  return [{\n    json: {\n      ok: false,\n      upstream_status: !invOk ? invStatus : bizStatus,\n      decision: 'HOLD',\n      block_payment: true,\n      risk_level: 'CRITICAL',\n      fail_closed_reason: failReason,\n      business_lookup_ok: bizOk,\n      invoice_check_ok: invOk,\n      tax_code: ctx.tax_code,\n      statutory_threshold_vnd: ctx.statutory_threshold_vnd,\n      human_review_required: true,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n    },\n  }];\n}\n\nconst verdict = typeof invBody.temporal_verdict === 'string' ? invBody.temporal_verdict : 'unknown_verdict';\nconst invSummary = invBody.business_risk_summary && typeof invBody.business_risk_summary === 'object' ? invBody.business_risk_summary : {};\nconst invOverallStatus = typeof invSummary.overall_status === 'string'\n  ? invSummary.overall_status\n  : 'status_unverified';\nconst bizOverallStatus = typeof bizBody.overall_status === 'string'\n  ? bizBody.overall_status\n  : 'status_unverified';\nconst regime = invBody.applicable_regime;\nconst gate4Approved = Boolean(regime && typeof regime === 'object' && regime.gate4_approved === true);\nconst apiCashlessMode = typeof regime?.cashless_proof_required === 'string' ? regime.cashless_proof_required : null;\nconst isDegraded =\n  invSummary.entity_profile?.degraded !== false ||\n  invSummary.degraded === true ||\n  bizBody.entity_profile?.degraded !== false ||\n  bizBody.degraded === true;\nconst hasTriggeringNotices = hasAdverseTriggeringNotice(invBody.triggering_notices);\nconst hasActiveSignals =\n  hasActiveAdverseSignal(invSummary.confirmed_signals) ||\n  hasActiveAdverseSignal(bizBody.confirmed_signals);\nconst hasUpcomingNotices =\n  (Array.isArray(invSummary.upcoming_notices) && invSummary.upcoming_notices.length > 0) ||\n  (Array.isArray(bizBody.upcoming_notices) && bizBody.upcoming_notices.length > 0);\nconst isPreNotice = verdict === 'issued_before_notice';\nconst earliestSubsequentDate = typeof invBody.earliest_subsequent_adverse_notice_date === 'string'\n  ? invBody.earliest_subsequent_adverse_notice_date\n  : null;\nconst dossierChecklist = Array.isArray(invBody.explanatory_dossier_checklist)\n  ? invBody.explanatory_dossier_checklist\n  : [];\n\nconst reasons = [];\nlet decision;\nlet riskLevel;\n\nconst allowedStatuses = isPreNotice\n  ? new Set(['no_adverse_record', 'adverse_bulletin_recorded', 'tax_status_abnormal'])\n  : new Set(['no_adverse_record', 'adverse_bulletin_recorded']);\n\nconst isHardHold =\n  !ALLOWED_NON_HOLD_VERDICTS.has(verdict) ||\n  !gate4Approved ||\n  isDegraded ||\n  hasTriggeringNotices ||\n  (!isPreNotice && hasActiveSignals) ||\n  !allowedStatuses.has(invOverallStatus) ||\n  !allowedStatuses.has(bizOverallStatus);\n\nconst cashlessReviewRequired = !ctx.cashless_proof_provided && (\n  ctx.cashless_proof_mandatory ||\n  !ctx.same_day_total_known ||\n  CASHLESS_WARN_API_MODES.has(apiCashlessMode)\n);\n\nif (isHardHold) {\n  decision = 'HOLD';\n  riskLevel = 'CRITICAL';\n  if (!ALLOWED_NON_HOLD_VERDICTS.has(verdict)) reasons.push(`temporal_verdict=${verdict}`);\n  if (!gate4Approved) reasons.push('applicable_regime_null_or_gate4_unapproved');\n  if (isDegraded) reasons.push('entity_profile_degraded');\n  if (hasTriggeringNotices) reasons.push('adverse_triggering_notices_present');\n  if (!isPreNotice && hasActiveSignals) reasons.push('active_confirmed_signals_present');\n  if (!allowedStatuses.has(invOverallStatus)) reasons.push(`invoice_overall_status=${invOverallStatus}`);\n  if (!allowedStatuses.has(bizOverallStatus)) reasons.push(`lookup_overall_status=${bizOverallStatus}`);\n} else if (\n  isPreNotice ||\n  invOverallStatus === 'adverse_bulletin_recorded' ||\n  bizOverallStatus === 'adverse_bulletin_recorded' ||\n  hasUpcomingNotices ||\n  cashlessReviewRequired\n) {\n  decision = 'WARN';\n  riskLevel = 'MEDIUM';\n  if (isPreNotice) reasons.push('temporal_verdict=issued_before_notice');\n  if (invOverallStatus === 'adverse_bulletin_recorded') reasons.push('invoice_summary=adverse_bulletin_recorded');\n  if (bizOverallStatus === 'adverse_bulletin_recorded') reasons.push('business_lookup=adverse_bulletin_recorded');\n  if (hasUpcomingNotices) reasons.push('upcoming_notices_present');\n  const regimeSuffix = (ctx.invoice_date || '') >= '2025-07-01' ? 'law_48_2024_qh15' : 'pre_2025_07_01_vat_regime';\n  if (ctx.cashless_proof_mandatory && !ctx.cashless_proof_provided) {\n    reasons.push(`cashless_proof_required_gte_${ctx.statutory_threshold_vnd}_vnd_${regimeSuffix}`);\n  }\n  if (!ctx.same_day_total_known && !ctx.cashless_proof_provided) {\n    reasons.push('same_day_total_vnd_unknown_verify_split_invoice_threshold');\n  }\n  if (CASHLESS_WARN_API_MODES.has(apiCashlessMode) && !ctx.cashless_proof_provided) {\n    reasons.push(`api_cashless_proof_required=${apiCashlessMode}`);\n  }\n} else {\n  decision = 'ALLOW';\n  riskLevel = 'LOW';\n}\n\nreturn [{\n  json: {\n    ok: true,\n    mcp_tools_used: ['check_business_risk', 'check_invoice_vendor_risk'],\n    rest_endpoints_used: ['POST /v1/law/risk/invoice-check', 'POST /v1/law/risk/lookup'],\n    tax_code: ctx.tax_code,\n    invoice_date: ctx.invoice_date,\n    invoice_amount_vnd: ctx.invoice_amount_vnd,\n    same_day_total_known: ctx.same_day_total_known,\n    same_day_total_vnd: ctx.same_day_total_vnd,\n    statutory_threshold_vnd: ctx.statutory_threshold_vnd,\n    statutory_basis: ctx.statutory_basis,\n    cashless_proof_mandatory: ctx.cashless_proof_mandatory,\n    cashless_proof_provided: ctx.cashless_proof_provided,\n    api_cashless_proof_required: apiCashlessMode,\n    temporal_verdict: verdict,\n    earliest_subsequent_adverse_notice_date: earliestSubsequentDate,\n    explanatory_dossier_checklist: dossierChecklist,\n    invoice_overall_status: invOverallStatus,\n    lookup_overall_status: bizOverallStatus,\n    gate4_approved: gate4Approved,\n    decision,\n    block_payment: decision === 'HOLD',\n    risk_level: riskLevel,\n    reasons,\n    business_lookup_ok: bizOk,\n    invoice_check_ok: invOk,\n    human_review_required: decision !== 'ALLOW',\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n  },\n}];"
+      },
+      "id": "93000000-0000-4000-8000-000000000008",
+      "name": "Evaluate HOLD / WARN / ALLOW Pre-Posting Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status >= 400 ? $json.upstream_status : 503) }}"
+        }
+      },
+      "id": "93000000-0000-4000-8000-000000000009",
+      "name": "Respond Pre-Posting Decision",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1740, 220]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [{ "node": "Validate MST & Law 48/2024 5M VND Threshold", "type": "main", "index": 0 }]
+      ]
+    },
+    "ERP Pre-Posting Invoice Webhook": {
+      "main": [
+        [{ "node": "Validate MST & Law 48/2024 5M VND Threshold", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate MST & Law 48/2024 5M VND Threshold": {
+      "main": [
+        [{ "node": "IF Valid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [{ "node": "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Fail-Closed HOLD", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+      "main": [
+        [{ "node": "Check Business Risk (POST /v1/law/risk/lookup)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Business Risk (POST /v1/law/risk/lookup)": {
+      "main": [
+        [{ "node": "Evaluate HOLD / WARN / ALLOW Pre-Posting Gate", "type": "main", "index": 0 }]
+      ]
+    },
+    "Evaluate HOLD / WARN / ALLOW Pre-Posting Gate": {
+      "main": [
+        [{ "node": "Respond Pre-Posting Decision", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "dos-law-n8n-22tools-einvoice-risk-v1"
+  },
+  "tags": [
+    { "name": "dos-law" },
+    { "name": "mcp-2025-03-26" },
+    { "name": "business-risk" }
+  ]
+}

@@ -19,26 +19,44 @@ Bộ mẫu workflow **n8n** sẵn sàng nhập (import) để kết nối trực
 
 ---
 
+## Bộ mẫu Chuẩn 22 Công cụ MCP 2025-03-26 (`mcp-22tools/`)
+
+Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Miễn phí + 5 Trả phí)** kết nối Streamable HTTP (`https://api.dos.ai/mcp/law`) và REST v1 (`https://api.dos.ai/v1/law`) với biến môi trường `Bearer {{$env.DOS_API_KEY}}`:
+
+| Tệp mẫu | Công cụ MCP / Endpoint REST | Điểm nổi bật |
+|---|---|---|
+| [`mcp-22tools/dos-law-mcp-22tools-connector.json`](./mcp-22tools/dos-law-mcp-22tools-connector.json) | Đủ **22 công cụ MCP** (`17 Free` + `5 Paid`, `https://api.dos.ai/mcp/law`) | Cấu hình connector Streamable HTTP `MCP-Protocol-Version: 2025-03-26` dùng placeholder `{{$env.DOS_API_KEY}}`, bảng ánh xạ REST v1 chuẩn và cảnh báo nguồn gốc VBHN. |
+| [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | So sánh thuế nhập khẩu **MFN với EVFTA / ATIGA / CPTPP / RCEP**, mẫu C/O (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`) và mức tiết kiệm thuế. |
+| [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Mã DVCQG chuẩn **`1.001193`**, **`1.004602`**, **`2.002043`** và quy tắc kiểm toán **`#545`** phát hiện Nghị định **`01/2021/NĐ-CP`** đã hết hiệu lực (`expired`), bị thay thế bởi Nghị định **`168/2025/NĐ-CP`** từ **`2025-07-01`**. |
+| [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Thực thi ngưỡng thanh toán không dùng tiền mặt **`5.000.000 VND`** theo **Luật `48/2024/QH15`** từ **`2025-07-01`** cùng định tuyến kiểm soát trước hạch toán **`HOLD` / `WARN` / `ALLOW`**. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` (allowlist 5 công cụ; node MCP tắt mặc định) | Tách bạch Văn bản hợp nhất (`VBHN`) khỏi văn bản sửa đổi gốc, lọc nguồn Án lệ `https://anle.toaan.gov.vn/`, tra cứu biểu mẫu chuẩn `proc:`/`app:`/`curated:` và cô lập tenant hoàn toàn phía máy chủ. |
+
+> **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.
+>
+> **Disclaimer (EN):** Not legal or tax advice. VBHN (consolidated text) is reference-only — always verify primary operative Vietnamese Laws, Decrees, and Circulars on official portals (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) and consult a licensed lawyer or certified tax adviser.
+
+---
+
 ## Hướng dẫn cấu hình
 
-### 1. Thông tin xác thực Header Auth (`DOS Law API Key (Bearer)`)
+### 1. Xác thực API Key (`DOS Law API Key (Bearer)` & `DOS_API_KEY`)
 
-Tất cả các node HTTP Request gọi tới `https://api.dos.ai/v1/law/*` dùng **Header Auth** (`httpHeaderAuth`) có sẵn của n8n:
-
-1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
-2. Đặt tên là **`DOS Law API Key (Bearer)`**.
-3. Điền:
-   - **Name:** `Authorization`
-   - **Value:** `Bearer dos_sk_<your_key>`
-4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
+- **6 workflow gốc (`workflows/n8n/*.workflow.json`):** Các node HTTP Request gọi tới `https://api.dos.ai/v1/law/*` dùng **Header Auth** (`httpHeaderAuth`) có sẵn của n8n:
+  1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
+  2. Đặt tên là **`DOS Law API Key (Bearer)`**.
+  3. Điền **Name:** `Authorization` và **Value:** `Bearer dos_sk_<your_key>`.
+  4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
+- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các tệp mẫu đi kèm tham số header `Authorization: =Bearer {{$env.DOS_API_KEY}}` làm chuỗi giữ chỗ không chứa bí mật cho môi trường đơn người dùng (single-tenant) cô lập. **Khuyến nghị cho production & n8n 2.x** (giữ nguyên cơ chế bảo vệ mặc định `N8N_BLOCK_ENV_ACCESS_IN_NODE` — không tắt chặn `$env` trên n8n dùng chung nhiều người dùng để tránh lộ `$env.DOS_API_KEY` cho mọi người tạo workflow): trên **từng node HTTP Request gọi DOS Legal** sau khi import:
+  1. Đặt **Authentication** thành **Generic Credential Type → Header Auth (`httpHeaderAuth`)** và chọn **`DOS Law API Key (Bearer)`**.
+  2. **Xóa dòng `Authorization` (`=Bearer {{$env.DOS_API_KEY}}`) trong Header Parameters** — n8n vẫn đánh giá biểu thức trong Header Parameters ngay cả khi đã gán credential, nên nếu giữ lại `{{$env.DOS_API_KEY}}` sẽ bị báo lỗi khi `N8N_BLOCK_ENV_ACCESS_IN_NODE` đang bật.
 
 ### 2. Xác thực Webhook đầu vào từ ERP (`ERP Webhook Inbound Secret (Header Auth)`)
 
-Với [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), node **ERP / E-Invoice Webhook** bật sẵn **Header Auth** (`authentication: "headerAuth"`) để ngăn truy cập trái phép làm tiêu hao hạn mức `/risk/*` trả phí hoặc dò MST:
+Với [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) và cả 4 mẫu webhook trong `mcp-22tools/` ([`hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json), [`tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json), [`einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json), và [`regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json)), node Webhook đầu vào bật sẵn **Header Auth** (`authentication: "headerAuth"`, gắn ID giữ chỗ `ERP_WEBHOOK_HEADER_AUTH`) để ngăn truy cập trái phép làm tiêu hao hạn mức `/risk/*` trả phí hoặc dò MST:
 
 1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
 2. Đặt tên là **`ERP Webhook Inbound Secret (Header Auth)`**.
-3. Cấu hình header bí mật (ví dụ **Name:** `X-ERP-Webhook-Secret`, **Value:** chuỗi ngẫu nhiên ≥ 32 ký tự) và gửi kèm header tương ứng từ hệ thống ERP/hóa đơn điện tử.
+3. Cấu hình header bí mật (ví dụ **Name:** `X-ERP-Webhook-Secret`, **Value:** chuỗi ngẫu nhiên ≥ 32 ký tự), **chọn lại credential này trên node Webhook đầu vào sau khi import** (thay cho ID giữ chỗ `ERP_WEBHOOK_HEADER_AUTH`), và gửi kèm header tương ứng từ hệ thống ERP/hóa đơn điện tử.
 
 ### 3. Khóa ký Webhook (`DOS_WEBHOOK_SECRET`)
 
@@ -48,10 +66,11 @@ Dành cho [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-aler
 - **Cơ chế chặn cứng secret lỗi:** Secret rỗng, ngắn hơn `16` ký tự, hoặc chứa chuỗi giữ chỗ (ví dụ `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) sẽ bị từ chối với HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
 - Giữ nguyên tùy chọn **Options → Raw Body (`rawBody: true`)** trên node Webhook để tính HMAC-SHA256 trên đúng byte thô (`<timestamp>.<raw_body>`).
 
-### 4. Biến môi trường tùy chọn
+### 4. Biến môi trường
 
 | Biến môi trường | Workflow sử dụng | Mục đích |
 |---|---|---|
+| `DOS_API_KEY` | Bộ mẫu `mcp-22tools/` trên runtime single-tenant cô lập | Chuỗi giữ chỗ (`=Bearer {{$env.DOS_API_KEY}}`) cho môi trường single-tenant cô lập; trên **production / n8n 2.x dùng chung**, giữ bật `N8N_BLOCK_ENV_ACCESS_IN_NODE`, chuyển sang credential **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`), và **xóa dòng `Authorization` khỏi Header Parameters**. |
 | `DOS_ENTITY_PROFILE_ID` hoặc `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | UUID hồ sơ doanh nghiệp hoặc dự án tuân thủ đã lưu; mặc định dùng `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Các workflow cảnh báo | Incoming Webhook URL của Slack (bật node Slack khi sẵn sàng). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Các workflow cảnh báo | Bot token và Chat ID của Telegram (bật node Telegram khi sẵn sàng). |

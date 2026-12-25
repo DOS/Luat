@@ -19,26 +19,44 @@ Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Co
 
 ---
 
+## 22-Tool MCP 2025-03-26 Parity Suite (`mcp-22tools/`)
+
+Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Streamable HTTP (`https://api.dos.ai/mcp/law`) and REST v1 (`https://api.dos.ai/v1/law`) templates using `Bearer {{$env.DOS_API_KEY}}`:
+
+| Asset | MCP Tools / REST Endpoints | Highlights |
+|---|---|---|
+| [`mcp-22tools/dos-law-mcp-22tools-connector.json`](./mcp-22tools/dos-law-mcp-22tools-connector.json) | All **22 MCP tools** (`17 Free` + `5 Paid`, `https://api.dos.ai/mcp/law`) | Streamable HTTP `MCP-Protocol-Version: 2025-03-26` connector manifest with `{{$env.DOS_API_KEY}}` placeholder, canonical REST v1 parity map, and VBHN primary-source warnings. |
+| [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | Compares **MFN vs EVFTA / ATIGA / CPTPP / RCEP** import duties, C/O forms (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`), and savings vs MFN. |
+| [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Canonical DVCQG codes **`1.001193`**, **`1.004602`**, **`2.002043`** and **`#545`** drift audit flagging Decree **`01/2021/NĐ-CP`** as `expired` and replaced by Decree **`168/2025/NĐ-CP`** effective **`2025-07-01`**. |
+| [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Enforces **Law `48/2024/QH15`** **`5,000,000 VND`** cashless payment threshold effective **`2025-07-01`** with deterministic **`HOLD` / `WARN` / `ALLOW`** ERP pre-posting routing. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` (5-tool allowlist; optional disabled MCP node) | Strict VBHN vs primary operative act separation, `https://anle.toaan.gov.vn/` precedent provenance filter, canonical `proc:`/`app:`/`curated:` template lookup, and server-bound tenant isolation. |
+
+> **Disclaimer (EN):** Not legal or tax advice. VBHN (Văn bản hợp nhất / consolidated text) is for reference only — always verify primary operative Vietnamese Laws, Decrees, and Circulars on official portals (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) and consult a licensed lawyer or certified tax adviser.
+>
+> **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.
+
+---
+
 ## Setup: Credentials & Environment Variables
 
-### 1. HTTP Header Auth Credential (`DOS Law API Key (Bearer)`)
+### 1. API Key Authentication (`DOS Law API Key (Bearer)` & `DOS_API_KEY`)
 
-All outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's built-in **Header Auth** (`httpHeaderAuth`):
-
-1. In n8n, go to **Credentials → Add Credential → Header Auth**.
-2. Name it **`DOS Law API Key (Bearer)`**.
-3. Set:
-   - **Name:** `Authorization`
-   - **Value:** `Bearer dos_sk_<your_key>`
-4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
+- **Root 6 workflows (`workflows/n8n/*.workflow.json`):** Outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's built-in **Header Auth** (`httpHeaderAuth`):
+  1. In n8n, go to **Credentials → Add Credential → Header Auth**.
+  2. Name it **`DOS Law API Key (Bearer)`**.
+  3. Set **Name:** `Authorization` and **Value:** `Bearer dos_sk_<your_key>`.
+  4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
+- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Shipped templates include an `Authorization: =Bearer {{$env.DOS_API_KEY}}` header parameter as a secret-free placeholder for isolated single-tenant runtimes only. **Recommended production & n8n 2.x setup** (keep `N8N_BLOCK_ENV_ACCESS_IN_NODE` enabled — never disable `$env` blocking on shared or multi-user instances, as doing so exposes `$env.DOS_API_KEY` to every workflow author): on **each outbound DOS Legal HTTP Request node** after import:
+  1. Set **Authentication** to **Generic Credential Type → Header Auth (`httpHeaderAuth`)** and select **`DOS Law API Key (Bearer)`**.
+  2. **Delete the `Authorization` row (`=Bearer {{$env.DOS_API_KEY}}`) from Header Parameters** — n8n still evaluates header parameter expressions even when a credential is attached, so leaving `{{$env.DOS_API_KEY}}` in place will throw under `N8N_BLOCK_ENV_ACCESS_IN_NODE`.
 
 ### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
 
-For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), the **ERP / E-Invoice Webhook** node requires n8n **Header Auth** (`authentication: "headerAuth"`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
+For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) and all 4 `mcp-22tools/` webhook templates ([`hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json), [`tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json), [`einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json), and [`regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json)), the inbound Webhook node requires n8n **Header Auth** (`authentication: "headerAuth"`, shipped with placeholder credential ID `ERP_WEBHOOK_HEADER_AUTH`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
 
 1. In n8n, go to **Credentials → Add Credential → Header Auth**.
 2. Name it **`ERP Webhook Inbound Secret (Header Auth)`**.
-3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars) and configure your ERP/e-invoice caller to send the same header.
+3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars), **select this credential on the inbound Webhook node after import** (replacing the `ERP_WEBHOOK_HEADER_AUTH` placeholder), and configure your ERP/e-invoice caller to send the same header.
 
 ### 3. Webhook Signing Secret (`DOS_WEBHOOK_SECRET`)
 
@@ -48,10 +66,11 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 - **Fail-closed secret guard:** Missing, short (`< 16` characters), or placeholder values (such as `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) are rejected with HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
 - Keep **Options → Raw Body (`rawBody: true`)** enabled on the Webhook node so HMAC-SHA256 is computed over the exact raw request bytes (`<timestamp>.<raw_body>`).
 
-### 4. Optional Environment Variables
+### 4. Environment Variables
 
 | Variable | Used By | Purpose |
 |---|---|---|
+| `DOS_API_KEY` | Isolated single-tenant `mcp-22tools/` templates | Portable placeholder (`=Bearer {{$env.DOS_API_KEY}}`) for isolated single-tenant runtimes only; on **production / shared / n8n 2.x** instances keep `N8N_BLOCK_ENV_ACCESS_IN_NODE` enabled, switch outbound nodes to **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`), and **delete the `Authorization` row from Header Parameters**. |
 | `DOS_ENTITY_PROFILE_ID` or `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | Optional UUID for saved compliance entity profile or project; falls back to inline `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Alert workflows | Incoming Slack webhook URL (enable the disabled Slack node when ready). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alert workflows | Telegram Bot API token and target chat ID (enable the disabled Telegram node when ready). |

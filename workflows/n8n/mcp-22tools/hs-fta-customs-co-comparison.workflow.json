@@ -1,0 +1,318 @@
+{
+  "name": "DOS Law 22-Tool MCP — HS/FTA Customs Duty & C/O Comparison (MFN vs EVFTA/ATIGA/CPTPP/RCEP)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "91000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 220]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-mcp-hs-fta-co-compare",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "91000000-0000-4000-8000-000000000002",
+      "name": "HS/FTA Customs Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 420],
+      "webhookId": "dos-mcp-hs-fta-co-compare-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const CANONICAL_REGIMES = new Set([\n  'MFN', 'NORMAL', 'EXPORT', 'VAT', 'SCT',\n  'ATIGA', 'ACFTA', 'AJCEP', 'VJEPA', 'AKFTA', 'AANZFTA', 'AIFTA',\n  'VKFTA', 'VCFTA', 'VN_EAEU', 'CPTPP', 'EVFTA', 'UKVFTA', 'RCEP', 'AHKFTA', 'VIFTA',\n]);\nconst DEFAULT_COMPARE_REGIMES = ['MFN', 'EVFTA', 'ATIGA', 'CPTPP', 'RCEP'];\nconst HS_RAW_RE = /^[0-9. ]+$/;\nconst HS_DIGITS_RE = /^(?:\\d{2}|\\d{4}|\\d{6}|\\d{8})$/;\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst CONTROL_RE = /[\\x00-\\x1f\\x7f]/;\n\nconst DISCLAIMER_EN = 'Not legal or tax advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation against primary Vietnamese decrees and Vietnam Customs before filing.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan theo nghị định gốc với cơ quan Hải quan Việt Nam trước khi khai báo.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always verify the primary operative tariff Decree (e.g., Decree 26/2023/ND-CP and FTA schedule Decrees).';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn kiểm tra Nghị định biểu thuế gốc đang có hiệu lực.';\n\nfunction isValidDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nfunction fail(code, messageVi) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n      vbhn_warning_en: VBHN_WARNING_EN,\n      vbhn_warning_vi: VBHN_WARNING_VI,\n    },\n  }];\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst todayVn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());\nconst asOfRaw = typeof payload.as_of === 'string' && payload.as_of.trim()\n  ? payload.as_of.trim()\n  : (typeof payload.as_of_date === 'string' && payload.as_of_date.trim() ? payload.as_of_date.trim() : todayVn);\nif (!isValidDate(asOfRaw)) {\n  return fail('INVALID_AS_OF_DATE', 'Ngày hiệu lực as_of phải là ngày lịch hợp lệ YYYY-MM-DD.');\n}\n\nconst compareRegimesRaw = Array.isArray(payload.compare_regimes) && payload.compare_regimes.length > 0\n  ? payload.compare_regimes.map((r) => String(r).trim().toUpperCase())\n  : DEFAULT_COMPARE_REGIMES;\nfor (const r of compareRegimesRaw) {\n  if (!CANONICAL_REGIMES.has(r)) {\n    return fail('INVALID_HS_REGIME', `Biểu thuế/FTA không hợp lệ: ${r}.`);\n  }\n}\n\nconst rawHs = payload.hs_code ?? payload.code;\nconst hasHs = rawHs !== undefined && rawHs !== null && String(rawHs).trim() !== '';\nconst rawQuery = payload.query ?? payload.q;\nconst hasQuery = rawQuery !== undefined && rawQuery !== null && String(rawQuery).trim() !== '';\n\nif (!hasHs && !hasQuery) {\n  return fail('MISSING_HS_INPUT', 'Vui lòng cung cấp hs_code (2/4/6/8 chữ số) hoặc query mô tả hàng hóa.');\n}\n\nlet hsCode = null;\nif (hasHs) {\n  const s = String(rawHs).trim();\n  if (CONTROL_RE.test(s) || !HS_RAW_RE.test(s) || s.includes('..')) {\n    return fail('INVALID_HS_CODE', 'Mã HS phải là 2, 4, 6 hoặc 8 chữ số.');\n  }\n  const digits = s.replace(/[. ]+/g, '');\n  if (!HS_DIGITS_RE.test(digits)) {\n    return fail('INVALID_HS_CODE', 'Mã HS phải có đúng 2, 4, 6 hoặc 8 chữ số (vd: 09012110).');\n  }\n  hsCode = digits;\n}\n\nconst query = hasQuery ? String(rawQuery).trim() : hsCode;\nif (!query || CONTROL_RE.test(query) || query.length > 200) {\n  return fail('INVALID_HS_QUERY', 'Từ khóa tìm kiếm HS tối đa 200 ký tự và không chứa ký tự điều khiển.');\n}\n\nconst cifVndRaw = payload.cif_value_vnd !== undefined ? Number(payload.cif_value_vnd) : 1000000000;\nif (!Number.isFinite(cifVndRaw) || cifVndRaw <= 0 || cifVndRaw > 1e15) {\n  return fail('INVALID_CIF_VALUE', 'cif_value_vnd phải là số dương hữu hạn <= 1e15.');\n}\n\nconst mode = hsCode ? 'tariff_compare' : 'search_then_compare';\nconst restSearchQuery = { q: query, as_of: asOfRaw, limit: 5 };\nif (!hsCode) {\n  restSearchQuery.level = 8;\n}\nconst mcpSearchRpc = {\n  jsonrpc: '2.0',\n  id: 'hs-search-1',\n  method: 'tools/call',\n  params: {\n    name: 'search_hs_codes',\n    arguments: {\n      query,\n      as_of: asOfRaw,\n      limit: 5,\n    },\n  },\n};\nconst mcpTariffRpc = hsCode\n  ? {\n      jsonrpc: '2.0',\n      id: 'hs-tariff-1',\n      method: 'tools/call',\n      params: {\n        name: 'get_hs_tariff',\n        arguments: {\n          hs_code: hsCode,\n          as_of: asOfRaw,\n        },\n      },\n    }\n  : null;\n\nreturn [{\n  json: {\n    valid_input: true,\n    mode,\n    hs_code: hsCode,\n    query,\n    as_of: asOfRaw,\n    cif_value_vnd: cifVndRaw,\n    compare_regimes: compareRegimesRaw,\n    rest_search_query: restSearchQuery,\n    mcp_search_rpc: mcpSearchRpc,\n    mcp_tariff_rpc: mcpTariffRpc,\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n    vbhn_warning_en: VBHN_WARNING_EN,\n    vbhn_warning_vi: VBHN_WARNING_VI,\n  },\n}];"
+      },
+      "id": "91000000-0000-4000-8000-000000000003",
+      "name": "Validate HS Input & Build MCP/REST Payloads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-valid-hs",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "91000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi }, vbhn_warning: { en: $json.vbhn_warning_en, vi: $json.vbhn_warning_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "91000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Invalid Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 520]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/hs-codes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "value": "2025-03-26"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($json.rest_search_query) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "91000000-0000-4000-8000-000000000006",
+      "name": "REST Search HS Codes (GET /v1/law/hs-codes)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const HS_DIGITS_RE = /^(?:\\d{2}|\\d{4}|\\d{6}|\\d{8})$/;\nconst ctx = $('Validate HS Input & Build MCP/REST Payloads').first()?.json ?? {};\nconst searchResp = $input.first()?.json ?? {};\nconst statusCode = typeof searchResp.statusCode === 'number' ? searchResp.statusCode : (searchResp.error ? 502 : 200);\nconst body = typeof searchResp.statusCode === 'number' ? (searchResp.body ?? searchResp.data) : searchResp;\n\nfunction extractItemsFromObject(obj) {\n  if (!obj || typeof obj !== 'object') return [];\n  if (Array.isArray(obj.items)) return obj.items;\n  const res = obj.result;\n  if (res && typeof res === 'object') {\n    if (Array.isArray(res.structuredContent?.items)) return res.structuredContent.items;\n    if (Array.isArray(res.items)) return res.items;\n    const txt = res.content?.[0]?.text;\n    if (typeof txt === 'string') {\n      try {\n        const parsed = JSON.parse(txt);\n        if (Array.isArray(parsed?.items)) return parsed.items;\n      } catch {\n        return [];\n      }\n    }\n  }\n  return [];\n}\n\nfunction extractItems(rawBody) {\n  if (typeof rawBody === 'string') {\n    const trimmed = rawBody.trim();\n    if (!trimmed) return [];\n    try {\n      return extractItemsFromObject(JSON.parse(trimmed));\n    } catch {\n      const lines = trimmed.split(/\\r?\\n/);\n      for (const line of lines) {\n        if (!line.startsWith('data:')) continue;\n        const dataStr = line.slice(5).trim();\n        if (!dataStr || dataStr === '[DONE]') continue;\n        try {\n          const found = extractItemsFromObject(JSON.parse(dataStr));\n          if (found.length > 0) return found;\n        } catch {\n          continue;\n        }\n      }\n      return [];\n    }\n  }\n  return extractItemsFromObject(rawBody);\n}\n\nconst items = statusCode >= 200 && statusCode < 300 ? extractItems(body) : [];\nconst candidates = items\n  .filter((it) => it && typeof it.code === 'string' && HS_DIGITS_RE.test(it.code.replace(/[. ]+/g, '')))\n  .map((it) => ({\n    code: it.code.replace(/[. ]+/g, ''),\n    code_formatted: it.code_formatted || it.code,\n    description_vi: it.description_vi || null,\n  }));\n\nconst preferredCandidate = candidates.find((c) => c.code.length === 8) || candidates[0] || null;\nconst resolvedCode = ctx.hs_code || (preferredCandidate?.code ?? null);\nconst alternativeCandidates = candidates.filter((c) => c.code !== resolvedCode);\n\nif (!resolvedCode) {\n  return [{\n    json: {\n      resolved: false,\n      ok: false,\n      upstream_status: statusCode >= 400 ? statusCode : 404,\n      error_code: statusCode >= 400 ? `upstream_http_${statusCode}` : 'HS_CODE_NOT_RESOLVED',\n      message_vi: `Không tìm thấy mã HS phù hợp cho truy vấn \"${ctx.query || ''}\". Vui lòng cung cấp mã HS cụ thể (2/4/6/8 chữ số).`,\n      candidates,\n      alternative_candidates: [],\n      human_review_required: true,\n      disclaimer: { en: ctx.disclaimer_en, vi: ctx.disclaimer_vi },\n      vbhn_warning: { en: ctx.vbhn_warning_en, vi: ctx.vbhn_warning_vi },\n    },\n  }];\n}\n\nreturn [{\n  json: {\n    resolved: true,\n    hs_code: resolvedCode,\n    resolved_from: ctx.hs_code ? 'explicit_input' : 'search_hs_codes',\n    candidates,\n    alternative_candidates: alternativeCandidates,\n    as_of: ctx.as_of,\n    cif_value_vnd: ctx.cif_value_vnd,\n    compare_regimes: ctx.compare_regimes,\n  },\n}];"
+      },
+      "id": "91000000-0000-4000-8000-000000000010",
+      "name": "Resolve HS Code From Search Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-hs-resolved",
+              "leftValue": "={{ $json.resolved }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "91000000-0000-4000-8000-000000000011",
+      "name": "IF HS Code Resolved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1400, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.upstream_status >= 400 ? $json.upstream_status : 404 }}"
+        }
+      },
+      "id": "91000000-0000-4000-8000-000000000012",
+      "name": "Respond Unresolved HS Code",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1640, 420]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/hs-codes/{{ $json.hs_code }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ as_of: $json.as_of }) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "91000000-0000-4000-8000-000000000007",
+      "name": "REST Get HS Tariff Detail (GET /v1/law/hs-codes/{code})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal or tax advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation against primary Vietnamese decrees and Vietnam Customs before filing.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu phân loại mã HS, quy tắc xuất xứ FTA (C/O) và trị giá hải quan theo nghị định gốc với cơ quan Hải quan Việt Nam trước khi khai báo.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always verify the primary operative tariff Decree (e.g., Decree 26/2023/ND-CP and FTA schedule Decrees).';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn kiểm tra Nghị định biểu thuế gốc đang có hiệu lực.';\n\nconst FTA_REGIMES = new Set([\n  'ATIGA', 'ACFTA', 'AJCEP', 'VJEPA', 'AKFTA', 'AANZFTA', 'AIFTA',\n  'VKFTA', 'VCFTA', 'VN_EAEU', 'CPTPP', 'EVFTA', 'UKVFTA', 'RCEP', 'AHKFTA', 'VIFTA',\n]);\nconst IMPORT_DUTY_REGIMES = new Set(['MFN', 'NORMAL', ...FTA_REGIMES]);\n\nconst DEFAULT_CO_FORMS = {\n  MFN: 'None (Standard MFN)',\n  EVFTA: 'EUR.1 / REX self-certification',\n  ATIGA: 'Form D (e-Form D / AWSC)',\n  CPTPP: 'CPTPP Self-Certification of Origin',\n  RCEP: 'Form RCEP / Approved Exporter Declaration',\n};\n\nconst ctx = $('Resolve HS Code From Search Result').first()?.json ?? {};\nconst resp = $input.first()?.json ?? {};\nconst statusCode = typeof resp.statusCode === 'number' ? resp.statusCode : (resp.error ? 502 : 200);\nconst body = typeof resp.statusCode === 'number' ? resp.body : resp;\n\nif (statusCode < 200 || statusCode >= 300 || !body || typeof body !== 'object' || body.error) {\n  return [{\n    json: {\n      ok: false,\n      upstream_status: statusCode,\n      error_code: statusCode >= 400 ? `upstream_http_${statusCode}` : 'UPSTREAM_ERROR',\n      human_review_required: true,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n    },\n  }];\n}\n\nconst rates = Array.isArray(body.rates) ? body.rates : [];\nif (rates.length === 0) {\n  return [{\n    json: {\n      ok: false,\n      upstream_status: 404,\n      error_code: 'NO_TARIFF_RATES',\n      hs_code: body.code || ctx.hs_code || null,\n      message_vi: 'Mã HS này không có biểu thuế chi tiết ở cấp phân nhóm hiện tại (vui lòng chọn mã HS 8 chữ số).',\n      human_review_required: true,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n    },\n  }];\n}\n\nconst targetRegimes = Array.isArray(ctx.compare_regimes) ? ctx.compare_regimes : ['MFN', 'EVFTA', 'ATIGA', 'CPTPP', 'RCEP'];\nconst cifVnd = Number(ctx.cif_value_vnd || 1000000000);\nconst mfnEntry = rates.find((r) => String(r?.regime || '').toUpperCase() === 'MFN');\nconst mfnRatePct = typeof mfnEntry?.rate_pct === 'number' ? mfnEntry.rate_pct : null;\n\nconst comparison = [];\nlet bestOption = null;\nfor (const regime of targetRegimes) {\n  const found = rates.find((r) => String(r?.regime || '').toUpperCase() === regime);\n  const ratePct = typeof found?.rate_pct === 'number' ? found.rate_pct : null;\n  const isImportDuty = IMPORT_DUTY_REGIMES.has(regime);\n  const isFta = FTA_REGIMES.has(regime);\n  const dutyVnd = (isImportDuty && ratePct !== null) ? Math.round((cifVnd * ratePct) / 100) : null;\n  const savingsVsMfnVnd = (isImportDuty && ratePct !== null && mfnRatePct !== null)\n    ? Math.round((cifVnd * (mfnRatePct - ratePct)) / 100)\n    : null;\n  const isVbhnSource = typeof found?.source_doc_uri === 'string' && /\\/vbhn\\//i.test(found.source_doc_uri);\n  const row = {\n    regime,\n    is_fta: isFta,\n    is_import_duty_regime: isImportDuty,\n    rate_pct: ratePct,\n    rate_text: found?.rate_text ?? (ratePct !== null ? `${ratePct}%` : 'N/A'),\n    in_quota_rate_pct: typeof found?.in_quota_rate_pct === 'number' ? found.in_quota_rate_pct : null,\n    out_quota_rate_pct: typeof found?.out_quota_rate_pct === 'number' ? found.out_quota_rate_pct : null,\n    co_form: found?.co_form ?? DEFAULT_CO_FORMS[regime] ?? null,\n    estimated_import_duty_vnd: dutyVnd,\n    savings_vs_mfn_vnd: savingsVsMfnVnd,\n    source_doc_uri: found?.source_doc_uri ?? null,\n    source_is_vbhn_reference_only: isVbhnSource,\n  };\n  comparison.push(row);\n  if (isFta && ratePct !== null && mfnRatePct !== null && ratePct < mfnRatePct) {\n    if (!bestOption || ratePct < bestOption.rate_pct) {\n      bestOption = row;\n    }\n  }\n}\n\nconst bestFtaNote = mfnRatePct === null\n  ? 'MFN rate unavailable — cannot verify whether any FTA improves over MFN.'\n  : (bestOption ? null : 'No compared FTA offers a lower rate than MFN.');\n\nreturn [{\n  json: {\n    ok: true,\n    mcp_tools_used: ['search_hs_codes', 'get_hs_tariff'],\n    rest_endpoints_used: ['GET /v1/law/hs-codes', 'GET /v1/law/hs-codes/{code}'],\n    hs_code: body.code || ctx.hs_code || null,\n    resolved_from: ctx.resolved_from || 'explicit_input',\n    code_formatted: body.code_formatted || null,\n    description_vi: body.description_vi || null,\n    as_of: body.as_of || ctx.as_of,\n    cif_value_vnd: cifVnd,\n    mfn_rate_pct: mfnRatePct,\n    best_fta_option: bestOption,\n    best_fta_note: bestFtaNote,\n    alternative_candidates: Array.isArray(ctx.alternative_candidates) ? ctx.alternative_candidates : [],\n    regime_comparison: comparison,\n    human_review_required: true,\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n  },\n}];"
+      },
+      "id": "91000000-0000-4000-8000-000000000008",
+      "name": "Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP & C/O",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1900, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status >= 400 ? $json.upstream_status : 502) }}"
+        }
+      },
+      "id": "91000000-0000-4000-8000-000000000009",
+      "name": "Respond HS/FTA Comparison",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2160, 140]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [{ "node": "Validate HS Input & Build MCP/REST Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "HS/FTA Customs Webhook": {
+      "main": [
+        [{ "node": "Validate HS Input & Build MCP/REST Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate HS Input & Build MCP/REST Payloads": {
+      "main": [
+        [{ "node": "IF Valid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [{ "node": "REST Search HS Codes (GET /v1/law/hs-codes)", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Invalid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "REST Search HS Codes (GET /v1/law/hs-codes)": {
+      "main": [
+        [{ "node": "Resolve HS Code From Search Result", "type": "main", "index": 0 }]
+      ]
+    },
+    "Resolve HS Code From Search Result": {
+      "main": [
+        [{ "node": "IF HS Code Resolved", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF HS Code Resolved": {
+      "main": [
+        [{ "node": "REST Get HS Tariff Detail (GET /v1/law/hs-codes/{code})", "type": "main", "index": 0 }],
+        [{ "node": "Respond Unresolved HS Code", "type": "main", "index": 0 }]
+      ]
+    },
+    "REST Get HS Tariff Detail (GET /v1/law/hs-codes/{code})": {
+      "main": [
+        [{ "node": "Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP & C/O", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP & C/O": {
+      "main": [
+        [{ "node": "Respond HS/FTA Comparison", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "dos-law-n8n-22tools-hs-fta-v1"
+  },
+  "tags": [
+    { "name": "dos-law" },
+    { "name": "mcp-2025-03-26" },
+    { "name": "hs-fta" }
+  ]
+}

@@ -1,0 +1,805 @@
+app:
+  description: >-
+    Dify 22-Tool MCP Parity Workflow — Vietnam HS Code & FTA Customs Duty / C/O
+    Comparison (MFN vs EVFTA, ATIGA, CPTPP, RCEP) calling search_hs_codes and
+    get_hs_tariff via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
+    (MCP-Protocol-Version: 2025-03-26). Import note: provider_id
+    'dos-law-api-22tools' is a placeholder — rebind Tool nodes in Dify Studio
+    to your workspace's persisted Custom Tool provider (ApiToolProvider.id)
+    after import. Not legal or tax advice. Không phải tư
+    vấn pháp lý hoặc thuế.
+  icon: "🚢"
+  icon_background: "#E8F5E9"
+  mode: advanced-chat
+  name: DOS Law — HS/FTA Customs Duty & C/O Comparison (22-Tool MCP)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables:
+    - description: Unified DOS.AI API key stored as a Dify secret environment variable (never hardcode)
+      id: env-dos-api-key
+      name: DOS_API_KEY
+      value: ""
+      value_type: secret
+  features:
+    opening_statement: >-
+      Xin chào! Trợ lý so sánh thuế suất XNK Việt Nam (MFN vs EVFTA, ATIGA, CPTPP,
+      RCEP) và mẫu C/O sử dụng DOS Legal Core (MCP 2025-03-26 — search_hs_codes,
+      get_hs_tariff). Không phải tư vấn pháp lý hoặc thuế (Not legal or tax advice).
+    suggested_questions:
+      - So sánh thuế suất MFN, EVFTA, ATIGA, CPTPP, RCEP và mẫu C/O cho mã HS 09012110 tại ngày 2026-07-01
+      - Tra cứu mã HS 84713020 máy tính xách tay và ưu đãi thuế nhập khẩu FTA
+  graph:
+    edges:
+      - id: hs-e1
+        source: "1736000001001"
+        sourceHandle: source
+        target: "1736000001002"
+        targetHandle: target
+        type: custom
+      - id: hs-e2
+        source: "1736000001002"
+        sourceHandle: source
+        target: "1736000001008"
+        targetHandle: target
+        type: custom
+      - id: hs-e3
+        source: "1736000001008"
+        sourceHandle: "true"
+        target: "1736000001003"
+        targetHandle: target
+        type: custom
+      - id: hs-e4
+        source: "1736000001008"
+        sourceHandle: "false"
+        target: "1736000001013"
+        targetHandle: target
+        type: custom
+      - id: hs-e5
+        source: "1736000001003"
+        sourceHandle: source
+        target: "1736000001009"
+        targetHandle: target
+        type: custom
+      - id: hs-e5-fail
+        source: "1736000001003"
+        sourceHandle: fail-branch
+        target: "1736000001009"
+        targetHandle: target
+        type: custom
+      - id: hs-e6
+        source: "1736000001009"
+        sourceHandle: source
+        target: "1736000001010"
+        targetHandle: target
+        type: custom
+      - id: hs-e7
+        source: "1736000001010"
+        sourceHandle: "true"
+        target: "1736000001004"
+        targetHandle: target
+        type: custom
+      - id: hs-e8
+        source: "1736000001010"
+        sourceHandle: upstream_error
+        target: "1736000001014"
+        targetHandle: target
+        type: custom
+      - id: hs-e8b
+        source: "1736000001010"
+        sourceHandle: "false"
+        target: "1736000001011"
+        targetHandle: target
+        type: custom
+      - id: hs-e9
+        source: "1736000001004"
+        sourceHandle: source
+        target: "1736000001005"
+        targetHandle: target
+        type: custom
+      - id: hs-e9-fail
+        source: "1736000001004"
+        sourceHandle: fail-branch
+        target: "1736000001014"
+        targetHandle: target
+        type: custom
+      - id: hs-e10
+        source: "1736000001005"
+        sourceHandle: source
+        target: "1736000001012"
+        targetHandle: target
+        type: custom
+      - id: hs-e11
+        source: "1736000001012"
+        sourceHandle: "true"
+        target: "1736000001006"
+        targetHandle: target
+        type: custom
+      - id: hs-e12
+        source: "1736000001012"
+        sourceHandle: "false"
+        target: "1736000001011"
+        targetHandle: target
+        type: custom
+      - id: hs-e13
+        source: "1736000001006"
+        sourceHandle: source
+        target: "1736000001007"
+        targetHandle: target
+        type: custom
+    nodes:
+      - data:
+          desc: Nhận mã HS (tùy chọn) hoặc mô tả hàng hóa qua chat, mốc ngày as_of và trị giá CIF (VND)
+          title: Start
+          type: start
+          variables:
+            - label: Mã HS (2/4/6/8 chữ số, để trống nếu nhập trong câu hỏi)
+              required: false
+              type: text-input
+              variable: hs_code
+            - label: Ngày áp dụng thuế suất (YYYY-MM-DD, để trống = hôm nay theo giờ Việt Nam)
+              required: false
+              type: text-input
+              variable: as_of
+            - default: "1000000000"
+              label: Trị giá CIF ước tính (VND)
+              required: false
+              type: text-input
+              variable: cif_value_vnd
+        id: "1736000001001"
+        position:
+          x: 60
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import datetime
+            import math
+            import re
+
+            HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
+            QUERY_EXPLICIT_LABEL_HS_RE = re.compile(
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?!\.?\d)"
+            )
+            QUERY_SHORT_HS_RE = re.compile(
+                r"(?i)\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})(?!\.?\d)"
+            )
+            QUERY_MALFORMED_LABELED_HS_RE = re.compile(
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+(?:\.\d+)*)"
+            )
+            QUERY_CHAIN_HS_RE = re.compile(
+                r"(?i)^\s*(?:,|;|\/|\bvà\b|\bvới\b|\bhoặc\b|\band\b|\bor\b)\s*(?:(?:(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8}))|(?:(?:\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})))(?!\.?\d|[/-])(?!\s*(?:USD|VND|VNĐ|EUR|đồng|triệu|tỷ|chiếc|cái|bộ|kg|tấn|hộp|thùng)\b)"
+            )
+            QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?!\.?\d)")
+            DATE_CUE_BEFORE_RE = re.compile(r"(?i)(?:ngày|tại|tính\s*đến|as\s*of|date)\s*[:#-]?\s*$")
+            QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+            QUERY_DOTTED_YMD_RE = re.compile(r"\b((?:19|20)\d{2})\.(\d{2})\.(\d{2})\b")
+            QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
+
+            def today_vn_iso() -> str:
+                return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
+
+            def is_valid_date(iso: str) -> bool:
+                try:
+                    datetime.date.fromisoformat(iso)
+                    return True
+                except Exception:
+                    return False
+
+            def is_dotted_calendar_date(dotted: str) -> bool:
+                parts = dotted.split(".")
+                if len(parts) != 3:
+                    return False
+                y, m, d = parts
+                return y[:2] in {"19", "20"} and is_valid_date(f"{y}-{m}-{d}")
+
+            def extract_query_dates(q_str: str):
+                found = []
+                for m in QUERY_ISO_DATE_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)} (yêu cầu ngày lịch hợp lệ)."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DOTTED_YMD_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DMY_DATE_RE.finditer(q_str):
+                    d_i, mo_i, y_i = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                    iso = f"{y_i:04d}-{mo_i:02d}-{d_i:02d}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                return found, ""
+
+            def extract_query_hs(q_str: str):
+                matches = []
+                used_spans = []
+                def overlaps(s: int, e: int) -> bool:
+                    return any(not (e <= us or s >= ue) for us, ue in used_spans)
+
+                for pat in (QUERY_EXPLICIT_LABEL_HS_RE, QUERY_SHORT_HS_RE):
+                    for m in pat.finditer(q_str):
+                        if overlaps(m.start(), m.end()):
+                            continue
+                        candidate = re.sub(r"[.\s]+", "", m.group(1))
+                        if HS_DIGITS_RE.fullmatch(candidate):
+                            used_spans.append((m.start(), m.end()))
+                            matches.append((m.start(), candidate))
+                            pos = m.end()
+                            while True:
+                                cm = QUERY_CHAIN_HS_RE.match(q_str[pos:])
+                                if not cm:
+                                    break
+                                raw_c = cm.group(1) or cm.group(2) or ""
+                                c_cand = re.sub(r"[.\s]+", "", raw_c)
+                                if HS_DIGITS_RE.fullmatch(c_cand):
+                                    c_start = pos + cm.start()
+                                    c_end = pos + cm.end()
+                                    used_spans.append((c_start, c_end))
+                                    matches.append((c_start, c_cand))
+                                    pos = c_end
+                                else:
+                                    break
+
+                for mm in QUERY_MALFORMED_LABELED_HS_RE.finditer(q_str):
+                    if not overlaps(mm.start(), mm.end()):
+                        return None, q_str, f"Mã HS trong câu hỏi không đúng định dạng phân nhóm ({mm.group(1)}). Vui lòng dùng 8 chữ số (vd: 84713020 hoặc 8471.30.20)."
+
+                for dm in QUERY_DOTTED_8_RE.finditer(q_str):
+                    if overlaps(dm.start(), dm.end()):
+                        continue
+                    token = dm.group(1)
+                    if is_dotted_calendar_date(token):
+                        prefix = q_str[:dm.start()]
+                        if not DATE_CUE_BEFORE_RE.search(prefix):
+                            return None, q_str, f"Chuỗi {token} có thể là mã HS hoặc ngày. Vui lòng ghi rõ 'mã HS {token}' hoặc 'ngày {token.replace('.', '-')}'."
+                    else:
+                        used_spans.append((dm.start(), dm.end()))
+                        matches.append((dm.start(), token.replace(".", "")))
+
+                matches.sort(key=lambda x: x[0])
+                distinct_codes = list(dict.fromkeys(c for _, c in matches))
+                chars = list(q_str)
+                for s, e in used_spans:
+                    for idx in range(s, e):
+                        chars[idx] = " "
+                cleaned_q = "".join(chars)
+                return distinct_codes, cleaned_q, ""
+
+            def fail_hs(msg: str, eff_date: str = "") -> dict:
+                return {
+                    "valid_input": False,
+                    "hs_code": "",
+                    "search_query": "",
+                    "as_of": eff_date,
+                    "cif_value_vnd": 0.0,
+                    "error_message": msg,
+                }
+
+            def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
+                q_str = (query or "").strip()
+                field_hs = (hs_code or "").strip()
+                query_hs_list, q_without_hs, hs_err = extract_query_hs(q_str)
+                if hs_err:
+                    return fail_hs(hs_err)
+                if len(query_hs_list) > 1:
+                    return fail_hs(f"Phát hiện nhiều mã HS ({', '.join(query_hs_list)}). Mỗi lượt đối chiếu chỉ hỗ trợ 01 mã HS.")
+                query_hs = query_hs_list[0] if query_hs_list else ""
+
+                explicit_hs = ""
+                if field_hs:
+                    cleaned = re.sub(r"[.\s]+", "", field_hs)
+                    if not HS_DIGITS_RE.fullmatch(cleaned):
+                        return fail_hs("Mã HS không hợp lệ. Vui lòng nhập đúng 2, 4, 6 hoặc 8 chữ số (vd: 09012110 hoặc 84713020).")
+                    if query_hs and query_hs != cleaned:
+                        return fail_hs(f"Xung đột mã HS: trường biểu mẫu ({cleaned}) khác với mã HS trong câu hỏi ({query_hs}).")
+                    explicit_hs = cleaned
+                elif query_hs:
+                    explicit_hs = query_hs
+
+                field_date = (as_of or "").strip()
+                raw_q_dates, date_err = extract_query_dates(q_without_hs)
+                if date_err:
+                    return fail_hs(date_err)
+                if len(raw_q_dates) > 1:
+                    return fail_hs("Phát hiện nhiều mốc ngày khác nhau trong câu hỏi. Vui lòng chỉ định duy nhất một ngày as_of (YYYY-MM-DD).")
+                query_date = raw_q_dates[0] if raw_q_dates else ""
+                if field_date and not is_valid_date(field_date):
+                    return fail_hs("Ngày áp dụng as_of không hợp lệ (yêu cầu YYYY-MM-DD).")
+                if field_date and query_date and field_date != query_date:
+                    return fail_hs(f"Xung đột mốc ngày: trường as_of ({field_date}) khác với ngày trong câu hỏi ({query_date}).")
+                eff_date = field_date or query_date or today_vn_iso()
+
+                search_query = explicit_hs or q_str[:200]
+                if not search_query:
+                    return {
+                        "valid_input": False,
+                        "hs_code": "",
+                        "search_query": "",
+                        "as_of": eff_date,
+                        "cif_value_vnd": 0.0,
+                        "error_message": "Vui lòng nhập mã HS hoặc mô tả hàng hóa cần tra cứu.",
+                    }
+
+                raw_cif = "" if cif_value_vnd is None else str(cif_value_vnd).strip()
+                if raw_cif == "":
+                    cif = 1000000000.0
+                else:
+                    try:
+                        cif = float(raw_cif)
+                    except Exception:
+                        return {
+                            "valid_input": False,
+                            "hs_code": "",
+                            "search_query": "",
+                            "as_of": eff_date,
+                            "cif_value_vnd": 0.0,
+                            "error_message": "Trị giá CIF cif_value_vnd không hợp lệ (phải là số dương hữu hạn <= 1e15 VND).",
+                        }
+                    if not math.isfinite(cif) or cif <= 0 or cif > 1e15:
+                        return {
+                            "valid_input": False,
+                            "hs_code": "",
+                            "search_query": "",
+                            "as_of": eff_date,
+                            "cif_value_vnd": 0.0,
+                            "error_message": "Trị giá CIF cif_value_vnd phải là số dương hữu hạn <= 1e15 VND.",
+                        }
+
+                return {
+                    "valid_input": True,
+                    "hs_code": explicit_hs,
+                    "search_query": search_query,
+                    "as_of": eff_date,
+                    "cif_value_vnd": cif,
+                    "error_message": "",
+                }
+          code_language: python3
+          desc: Ưu tiên mã HS trong sys.query, kiểm tra chặt định dạng và từ chối an toàn khi sai mã
+          outputs:
+            as_of:
+              type: string
+            cif_value_vnd:
+              type: number
+            error_message:
+              type: string
+            hs_code:
+              type: string
+            search_query:
+              type: string
+            valid_input:
+              type: boolean
+          title: Normalize HS & FTA Parameters
+          type: code
+          variables:
+            - value_selector:
+                - sys
+                - query
+              variable: query
+            - value_selector:
+                - "1736000001001"
+                - hs_code
+              variable: hs_code
+            - value_selector:
+                - "1736000001001"
+                - as_of
+              variable: as_of
+            - value_selector:
+                - "1736000001001"
+                - cif_value_vnd
+              variable: cif_value_vnd
+        id: "1736000001002"
+        position:
+          x: 340
+          y: 220
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-hs-input-valid
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001002"
+                    - valid_input
+              logical_operator: and
+          title: Valid HS Input?
+          type: if-else
+        id: "1736000001008"
+        position:
+          x: 560
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes (tương ứng MCP search_hs_codes)
+          error_strategy: fail-branch
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Search HS Codes (search_hs_codes)
+          tool_configurations: {}
+          tool_label: search_hs_codes
+          tool_name: search_hs_codes
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1736000001002.as_of#}}"
+            level:
+              type: constant
+              value: 8
+            limit:
+              type: constant
+              value: 5
+            q:
+              type: mixed
+              value: "{{#1736000001002.search_query#}}"
+          type: tool
+        id: "1736000001003"
+        position:
+          x: 780
+          y: 160
+        type: custom
+      - data:
+          code: |
+            import json
+            import re
+
+            HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
+
+            def main(explicit_hs: str, raw_search_json: str) -> dict:
+                candidates = []
+                try:
+                    data = json.loads(raw_search_json) if isinstance(raw_search_json, str) else raw_search_json
+                except Exception:
+                    data = None
+                if isinstance(data, dict):
+                    for item in (data.get("items") or []):
+                        if not isinstance(item, dict):
+                            continue
+                        code = re.sub(r"[.\s]+", "", str(item.get("code") or ""))
+                        if HS_DIGITS_RE.fullmatch(code):
+                            desc = str(item.get("description_vi") or "").strip()
+                            candidates.append((code, desc))
+
+                if explicit_hs and HS_DIGITS_RE.fullmatch(explicit_hs.strip()):
+                    chosen = explicit_hs.strip()
+                    alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
+                    return {
+                        "resolved": True,
+                        "upstream_error": False,
+                        "resolved_hs_code": chosen,
+                        "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
+                        "error_message": "",
+                    }
+                if data is None or not isinstance(data, dict) or data.get("error"):
+                    return {
+                        "resolved": False,
+                        "upstream_error": True,
+                        "resolved_hs_code": "",
+                        "alternative_candidates_text": "None",
+                        "error_message": "Lỗi kết nối hoặc phân tích phản hồi từ API search_hs_codes.",
+                    }
+                if not candidates:
+                    return {
+                        "resolved": False,
+                        "upstream_error": False,
+                        "resolved_hs_code": "",
+                        "alternative_candidates_text": "None",
+                        "error_message": "Không tìm thấy mã HS phù hợp từ truy vấn. Vui lòng cung cấp mã HS cụ thể (2/4/6/8 chữ số).",
+                    }
+                eight_digit = [c for c in candidates if len(c[0]) == 8]
+                chosen = eight_digit[0][0] if eight_digit else candidates[0][0]
+                alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
+                return {
+                    "resolved": True,
+                    "upstream_error": False,
+                    "resolved_hs_code": chosen,
+                    "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
+                    "error_message": "",
+                }
+          code_language: python3
+          desc: Xác định mã HS ưu tiên cấp 8 chữ số từ câu hỏi hoặc kết quả search_hs_codes kèm mã thay thế (tuyệt đối không gán mặc định cứng)
+          outputs:
+            alternative_candidates_text:
+              type: string
+            error_message:
+              type: string
+            resolved:
+              type: boolean
+            resolved_hs_code:
+              type: string
+            upstream_error:
+              type: boolean
+          title: Resolve HS Code From Search
+          type: code
+          variables:
+            - value_selector:
+                - "1736000001002"
+                - hs_code
+              variable: explicit_hs
+            - value_selector:
+                - "1736000001003"
+                - text
+              variable: raw_search_json
+        id: "1736000001009"
+        position:
+          x: 1000
+          y: 160
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-hs-resolved
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001009"
+                    - resolved
+              logical_operator: and
+            - case_id: upstream_error
+              conditions:
+                - comparison_operator: is
+                  id: cond-hs-upstream-err
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001009"
+                    - upstream_error
+              logical_operator: and
+          title: HS Code Resolved?
+          type: if-else
+        id: "1736000001010"
+        position:
+          x: 1220
+          y: 160
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes/{code} (tương ứng MCP get_hs_tariff)
+          error_strategy: fail-branch
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Get HS Tariff & FTA Schedules (get_hs_tariff)
+          tool_configurations: {}
+          tool_label: get_hs_tariff
+          tool_name: get_hs_tariff
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1736000001002.as_of#}}"
+            code:
+              type: mixed
+              value: "{{#1736000001009.resolved_hs_code#}}"
+          type: tool
+        id: "1736000001004"
+        position:
+          x: 1440
+          y: 120
+        type: custom
+      - data:
+          code: |
+            import json
+
+            DEFAULT_CO = {
+                "MFN": "None (Standard MFN)",
+                "EVFTA": "EUR.1 / REX self-certification",
+                "ATIGA": "Form D (e-Form D / AWSC)",
+                "CPTPP": "CPTPP Self-Certification of Origin",
+                "RCEP": "Form RCEP / Approved Exporter",
+            }
+            FTA_REGIMES = {"EVFTA", "ATIGA", "CPTPP", "RCEP"}
+            REGIMES = ["MFN", "EVFTA", "ATIGA", "CPTPP", "RCEP"]
+
+            def main(raw_tariff_json: str, cif_value_vnd: float) -> dict:
+                try:
+                    data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else raw_tariff_json
+                except Exception:
+                    return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": "", "best_fta_note": ""}
+                if not isinstance(data, dict) or data.get("error"):
+                    return {"ok": False, "comparison_markdown": "Lỗi API get_hs_tariff.", "best_fta": "", "best_fta_note": ""}
+                rates = data.get("rates") or []
+                if not rates:
+                    return {"ok": False, "comparison_markdown": "Không có biểu thuế chi tiết cho mã HS này (vui lòng dùng mã 8 chữ số).", "best_fta": "", "best_fta_note": ""}
+                mfn_rate = None
+                for r in rates:
+                    if str(r.get("regime", "")).upper() == "MFN" and isinstance(r.get("rate_pct"), (int, float)):
+                        mfn_rate = float(r["rate_pct"])
+                lines = ["| Biểu thuế | Thuế suất | Mẫu C/O | Thuế NK ước tính (VND) | Tiết kiệm so với MFN |", "|---|---|---|---|---|"]
+                best_fta = ""
+                best_pct = None
+                for reg in REGIMES:
+                    found = next((r for r in rates if str(r.get("regime", "")).upper() == reg), None)
+                    pct = found.get("rate_pct") if isinstance(found, dict) and isinstance(found.get("rate_pct"), (int, float)) else None
+                    co = (found.get("co_form") if isinstance(found, dict) else None) or DEFAULT_CO[reg]
+                    if pct is not None:
+                        rate_display = f"{pct}%"
+                    elif isinstance(found, dict):
+                        parts = []
+                        if found.get("rate_text"):
+                            parts.append(str(found["rate_text"]))
+                        if isinstance(found.get("in_quota_rate_pct"), (int, float)):
+                            parts.append(f"trong hạn ngạch {found['in_quota_rate_pct']}%")
+                        if isinstance(found.get("out_quota_rate_pct"), (int, float)):
+                            parts.append(f"ngoài hạn ngạch {found['out_quota_rate_pct']}%")
+                        rate_display = " / ".join(parts) if parts else "N/A"
+                    else:
+                        rate_display = "N/A"
+                    duty = round(cif_value_vnd * pct / 100.0) if pct is not None else None
+                    save = round(cif_value_vnd * (mfn_rate - pct) / 100.0) if (pct is not None and mfn_rate is not None) else None
+                    lines.append(f"| {reg} | {rate_display} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
+                    if (
+                        reg in FTA_REGIMES
+                        and pct is not None
+                        and mfn_rate is not None
+                        and pct < mfn_rate
+                        and (best_pct is None or pct < best_pct)
+                    ):
+                        best_pct = pct
+                        best_fta = f"{reg} ({pct}%, {co})"
+                best_fta_note = (
+                    "MFN unavailable — không thể xác minh FTA nào ưu đãi hơn MFN."
+                    if mfn_rate is None
+                    else ("" if best_fta else "Không có FTA nào trong nhóm đối chiếu thấp hơn thuế suất MFN.")
+                )
+                return {
+                    "ok": True,
+                    "comparison_markdown": "\n".join(lines),
+                    "best_fta": best_fta,
+                    "best_fta_note": best_fta_note,
+                }
+          code_language: python3
+          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O (chỉ khuyến nghị FTA khi có MFN hợp lệ và FTA < MFN)
+          outputs:
+            best_fta:
+              type: string
+            best_fta_note:
+              type: string
+            comparison_markdown:
+              type: string
+            ok:
+              type: boolean
+          title: Compare MFN vs FTA & C/O Forms
+          type: code
+          variables:
+            - value_selector:
+                - "1736000001004"
+                - text
+              variable: raw_tariff_json
+            - value_selector:
+                - "1736000001002"
+                - cif_value_vnd
+              variable: cif_value_vnd
+        id: "1736000001005"
+        position:
+          x: 1680
+          y: 120
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-tariff-ok
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001005"
+                    - ok
+              logical_operator: and
+          title: Tariff Rates Available?
+          type: if-else
+        id: "1736000001012"
+        position:
+          x: 1900
+          y: 120
+        type: custom
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Trình bày bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP và cảnh báo VBHN + miễn trừ trách nhiệm
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-hs-fta
+              role: system
+              text: >-
+                Bạn là trợ lý tra cứu mã HS và biểu thuế XNK Việt Nam dùng dữ liệu
+                từ https://api.dos.ai/v1/law và https://api.dos.ai/mcp/law
+                (MCP-Protocol-Version: 2025-03-26; tools: search_hs_codes, get_hs_tariff).
+                Chỉ trình bày số liệu từ bảng so sánh MFN, EVFTA, ATIGA, CPTPP, RCEP
+                và mẫu C/O được cung cấp.
+                Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo — luôn
+                đối chiếu Nghị định biểu thuế gốc (như Nghị định 26/2023/NĐ-CP và các
+                Nghị định biểu thuế FTA hiện hành).
+                BẮT BUỘC đính kèm cuối câu trả lời:
+                - VI: Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu phân loại mã HS và quy tắc xuất xứ (C/O) với cơ quan Hải quan Việt Nam trước khi khai báo.
+                - EN: Not legal or tax advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs before filing.
+            - id: usr-hs-fta
+              role: user
+              text: |-
+                Câu hỏi người dùng: {{#sys.query#}}
+                Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}} | Trị giá CIF (VND): {{#1736000001002.cif_value_vnd#}}
+                Mã HS ứng viên khác: {{#1736000001009.alternative_candidates_text#}}
+                FTA tốt nhất: {{#1736000001005.best_fta#}}
+                Ghi chú đối chiếu MFN/FTA: {{#1736000001005.best_fta_note#}}
+
+                Bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP:
+                {{#1736000001005.comparison_markdown#}}
+          title: Synthesize HS/FTA Report (LLM)
+          type: llm
+          variables: []
+        id: "1736000001006"
+        position:
+          x: 2140
+          y: 80
+        type: custom
+      - data:
+          answer: "{{#1736000001006.text#}}"
+          title: Answer
+          type: answer
+          variables: []
+        id: "1736000001007"
+        position:
+          x: 2380
+          y: 80
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ Không thể xác định mã HS hoặc biểu thuế hợp lệ để đối chiếu. Vui lòng nhập
+            đúng mã HS 8 chữ số (ví dụ 09012110 hoặc 84713020) hoặc mô tả hàng hóa rõ ràng hơn.
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid, Unresolved, or Empty HS Tariff
+          type: answer
+          variables: []
+        id: "1736000001011"
+        position:
+          x: 1900
+          y: 360
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ {{#1736000001002.error_message#}}
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid HS Input Parameters
+          type: answer
+          variables: []
+        id: "1736000001013"
+        position:
+          x: 780
+          y: 380
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ Lỗi kết nối tới DOS Legal Core API (https://api.dos.ai/v1/law) khi tra cứu mã HS hoặc biểu thuế.
+            Vui lòng thử lại sau hoặc kiểm tra khóa API DOS_API_KEY / hạn mức sử dụng.
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Upstream API Error
+          type: answer
+          variables: []
+        id: "1736000001014"
+        position:
+          x: 1640
+          y: 380
+        type: custom

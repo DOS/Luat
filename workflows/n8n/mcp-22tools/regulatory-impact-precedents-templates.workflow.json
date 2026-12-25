@@ -1,0 +1,510 @@
+{
+  "name": "DOS Law 22-Tool MCP — Regulatory Impact, Precedents & Legal Templates Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "94000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 220]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-mcp-impact-precedents-templates",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "94000000-0000-4000-8000-000000000002",
+      "name": "Legal Impact & Research Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 420],
+      "webhookId": "dos-mcp-impact-precedents-templates-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ALL_22_MCP_TOOLS = [\n  'search_laws', 'get_article', 'get_law_as_of', 'check_effectiveness', 'compare_versions',\n  'get_related_laws', 'get_recent_changes', 'get_wiki_topic', 'verify_citation',\n  'check_obligations', 'subscribe_changes', 'assess_regulatory_impact',\n  'search_precedents', 'get_precedent', 'search_templates', 'get_template',\n  'check_business_risk', 'check_invoice_vendor_risk',\n  'search_hs_codes', 'get_hs_tariff', 'search_procedures', 'get_procedure',\n];\nconst WORKFLOW_MCP_TOOLS = new Set([\n  'assess_regulatory_impact', 'search_precedents', 'get_precedent', 'search_templates', 'get_template',\n]);\nconst PAID_TOOLS = new Set([\n  'check_obligations', 'subscribe_changes', 'assess_regulatory_impact',\n  'check_business_risk', 'check_invoice_vendor_risk',\n]);\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;\nconst TEMPLATE_ID_RE = /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;\nconst ENTITY_TYPES = new Set(['sme', 'hkd', 'llc', 'jsc', 'fdi', 'individual', 'other']);\n\nconst DISCLAIMER_EN = 'Not legal or tax advice. Regulatory impact assessments, Supreme Court Precedents (An le), and legal templates require review by a licensed Vietnamese lawyer before operational or contractual use.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Kết quả đánh giá tác động pháp lý, Án lệ TANDTC và biểu mẫu hợp đồng cần được luật sư Việt Nam có chứng chỉ hành nghề rà soát trước khi áp dụng.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is for reference only — always separate consolidated_source_doc_* from operative amending/replacing Laws and Decrees.';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn tách bạch văn bản hợp nhất khỏi Luật/Nghị định/Thông tư sửa đổi, thay thế gốc.';\n\nfunction isValidDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nfunction fail(code, messageVi) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n      vbhn_warning_en: VBHN_WARNING_EN,\n      vbhn_warning_vi: VBHN_WARNING_VI,\n    },\n  }];\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nif (typeof payload.doc_uri !== 'string' || !payload.doc_uri.trim()) {\n  return fail('MISSING_DOC_URI', 'Bắt buộc cung cấp doc_uri hợp lệ (vd: vn/nd/2020/123-2020-nd-cp).');\n}\nconst docUri = payload.doc_uri.trim();\nif (docUri.includes('..') || !/^[a-z0-9][a-z0-9/_-]{5,255}$/i.test(docUri)) {\n  return fail('INVALID_DOC_URI', 'doc_uri không đúng định dạng URI văn bản chuẩn (vd: vn/nd/2020/123-2020-nd-cp).');\n}\nif (typeof payload.date_a !== 'string' || !payload.date_a.trim() || typeof payload.date_b !== 'string' || !payload.date_b.trim()) {\n  return fail('MISSING_DATE_RANGE', 'Bắt buộc cung cấp cả date_a và date_b (YYYY-MM-DD).');\n}\nconst dateA = payload.date_a.trim();\nconst dateB = payload.date_b.trim();\nif (!isValidDate(dateA) || !isValidDate(dateB) || dateA > dateB) {\n  return fail('INVALID_DATE_RANGE', 'date_a và date_b phải hợp lệ (YYYY-MM-DD) và date_a <= date_b.');\n}\n\nlet entityType = 'sme';\nif (payload.entity_type !== undefined && payload.entity_type !== null && String(payload.entity_type).trim() !== '') {\n  const et = String(payload.entity_type).trim().toLowerCase();\n  if (!ENTITY_TYPES.has(et)) {\n    return fail('INVALID_ENTITY_TYPE', 'Loại hình tổ chức entity_type không hợp lệ (chấp nhận: sme, hkd, llc, jsc, fdi, individual, other).');\n  }\n  entityType = et;\n}\n\n// Strict allowlist: never forward any client-supplied tenant identifier\nconst impactRequest = {\n  doc_uri: docUri,\n  date_a: dateA,\n  date_b: dateB,\n  entity_profile: { entity_type: entityType },\n};\nif (Array.isArray(payload.domains) && payload.domains.length > 0) {\n  impactRequest.domains = payload.domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);\n}\n\nlet precedentSlug = null;\nif (payload.precedent_slug !== undefined && payload.precedent_slug !== null && String(payload.precedent_slug).trim() !== '') {\n  const s = String(payload.precedent_slug).trim();\n  if (!SLUG_RE.test(s)) {\n    return fail('INVALID_PRECEDENT_SLUG', 'precedent_slug không hợp lệ (chỉ chấp nhận kebab-case ASCII thường, vd: an-le-so-08-2016-al).');\n  }\n  precedentSlug = s;\n}\nlet templateId = null;\nif (payload.template_id !== undefined && payload.template_id !== null && String(payload.template_id).trim() !== '') {\n  const tid = String(payload.template_id).trim();\n  if (!TEMPLATE_ID_RE.test(tid)) {\n    return fail('INVALID_TEMPLATE_ID', 'template_id không hợp lệ (phải có tiền tố proc:, app: hoặc curated:).');\n  }\n  templateId = tid;\n}\nconst templateQuery = typeof payload.template_query === 'string' && payload.template_query.trim()\n  ? payload.template_query.trim().slice(0, 200)\n  : 'hợp đồng lao động';\n\nlet requestedTool = 'assess_regulatory_impact';\nif (payload.mcp_tool !== undefined && payload.mcp_tool !== null && String(payload.mcp_tool).trim() !== '') {\n  const candidateTool = String(payload.mcp_tool).trim();\n  if (!WORKFLOW_MCP_TOOLS.has(candidateTool)) {\n    return fail('UNSUPPORTED_MCP_TOOL', `mcp_tool không được hỗ trợ trong workflow này (chỉ chấp nhận: ${[...WORKFLOW_MCP_TOOLS].join(', ')}).`);\n  }\n  requestedTool = candidateTool;\n}\nif (requestedTool === 'get_precedent' && !precedentSlug) {\n  return fail('MISSING_PRECEDENT_SLUG', 'Cần cung cấp precedent_slug khi gọi mcp_tool=get_precedent.');\n}\nif (requestedTool === 'get_template' && !templateId) {\n  return fail('MISSING_TEMPLATE_ID', 'Cần cung cấp template_id khi gọi mcp_tool=get_template.');\n}\n\nconst precedentQuery = { doc_uri: docUri, status: 'active', limit: 5 };\nconst templateQueryObj = { q: templateQuery, status: 'valid', as_of_date: dateB, limit: 5 };\nconst mcpArgumentsByTool = {\n  assess_regulatory_impact: impactRequest,\n  search_precedents: precedentQuery,\n  get_precedent: { slug: precedentSlug },\n  search_templates: templateQueryObj,\n  get_template: { id: templateId, as_of_date: dateB },\n};\n\nreturn [{\n  json: {\n    valid_input: true,\n    supported_mcp_tools: ALL_22_MCP_TOOLS,\n    supported_tool_count: ALL_22_MCP_TOOLS.length,\n    requested_mcp_tool: requestedTool,\n    requested_tool_tier: PAID_TOOLS.has(requestedTool) ? 'paid' : 'free',\n    impact_request: impactRequest,\n    precedent_query: precedentQuery,\n    has_precedent_slug: Boolean(precedentSlug),\n    precedent_slug: precedentSlug,\n    template_query: templateQueryObj,\n    has_template_id: Boolean(templateId),\n    template_id: templateId,\n    mcp_rpc_payload: {\n      jsonrpc: '2.0',\n      id: 'dos-mcp-impact-1',\n      method: 'tools/call',\n      params: {\n        name: requestedTool,\n        arguments: mcpArgumentsByTool[requestedTool],\n      },\n    },\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n    vbhn_warning_en: VBHN_WARNING_EN,\n    vbhn_warning_vi: VBHN_WARNING_VI,\n  },\n}];"
+      },
+      "id": "94000000-0000-4000-8000-000000000003",
+      "name": "Prepare Allowlisted Impact, Precedent & Template Payloads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-impact-valid",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "94000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi }, vbhn_warning: { en: $json.vbhn_warning_en, vi: $json.vbhn_warning_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Invalid Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 520]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/compliance/impact",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.impact_request) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000006",
+      "name": "Assess Regulatory Impact (POST /v1/law/compliance/impact)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/case-law",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.precedent_query) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000007",
+      "name": "Search Precedents (GET /v1/law/case-law)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-prec-slug",
+              "leftValue": "={{ $('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.has_precedent_slug }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "94000000-0000-4000-8000-000000000014",
+      "name": "IF Has Precedent Slug",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1320, 140]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/case-law/{{ $('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.precedent_slug }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000008",
+      "name": "Get Precedent Detail (GET /v1/law/case-law/{slug})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1440, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/templates",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify($('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.template_query) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000009",
+      "name": "Search Legal Templates (GET /v1/law/templates)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1680, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-tpl-id",
+              "leftValue": "={{ $('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.has_template_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "94000000-0000-4000-8000-000000000015",
+      "name": "IF Has Template ID",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1800, 140]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/templates/{{ $('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.template_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ as_of_date: $('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.impact_request.date_b }) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000010",
+      "name": "Get Legal Template Detail (GET /v1/law/templates/{id})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1920, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/mcp/law",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "value": "2025-03-26"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Prepare Allowlisted Impact, Precedent & Template Payloads').first().json.mcp_rpc_payload) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000011",
+      "name": "Streamable HTTP MCP 2025-03-26 Call (api.dos.ai/mcp/law)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1920, 340],
+      "disabled": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal or tax advice. Regulatory impact assessments, Supreme Court Precedents (An le), and legal templates require review by a licensed Vietnamese lawyer before operational or contractual use.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Kết quả đánh giá tác động pháp lý, Án lệ TANDTC và biểu mẫu hợp đồng cần được luật sư Việt Nam có chứng chỉ hành nghề rà soát trước khi áp dụng.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is for reference only — always separate consolidated_source_doc_* from operative amending/replacing Laws and Decrees.';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn tách bạch văn bản hợp nhất khỏi Luật/Nghị định/Thông tư sửa đổi, thay thế gốc.';\n\nfunction unwrapResponse(resp) {\n  const hasStatus = typeof resp?.statusCode === 'number';\n  const statusCode = hasStatus ? resp.statusCode : (resp?.error ? 502 : 200);\n  const body = hasStatus ? resp.body : resp;\n  const ok = statusCode >= 200 && statusCode < 300 && Boolean(body && typeof body === 'object' && !body.error);\n  return {\n    ok,\n    statusCode,\n    body: ok ? body : null,\n    errorCode: !ok ? (body?.error?.code || `upstream_http_${statusCode}`) : null,\n  };\n}\n\nfunction safeNodeJson(name) {\n  try {\n    return $(name).first()?.json ?? null;\n  } catch {\n    return null;\n  }\n}\n\nconst ctx = $('Prepare Allowlisted Impact, Precedent & Template Payloads').first()?.json ?? {};\nconst impact = unwrapResponse($('Assess Regulatory Impact (POST /v1/law/compliance/impact)').first()?.json ?? {});\nconst precList = unwrapResponse($('Search Precedents (GET /v1/law/case-law)').first()?.json ?? {});\nconst precDetRaw = ctx.has_precedent_slug ? safeNodeJson('Get Precedent Detail (GET /v1/law/case-law/{slug})') : null;\nconst precDet = ctx.has_precedent_slug ? unwrapResponse(precDetRaw ?? {}) : { ok: false, skipped: true, statusCode: 0, body: null, errorCode: null };\nconst tmplList = unwrapResponse($('Search Legal Templates (GET /v1/law/templates)').first()?.json ?? {});\nconst tmplDetRaw = ctx.has_template_id ? (safeNodeJson('Get Legal Template Detail (GET /v1/law/templates/{id})') ?? $input.first()?.json ?? {}) : null;\nconst tmplDet = ctx.has_template_id ? unwrapResponse(tmplDetRaw) : { ok: false, skipped: true, statusCode: 0, body: null, errorCode: null };\n\nconst sourceErrors = {};\nif (!impact.ok) sourceErrors.assess_regulatory_impact = { status: impact.statusCode, code: impact.errorCode };\nif (!precList.ok) sourceErrors.search_precedents = { status: precList.statusCode, code: precList.errorCode };\nif (ctx.has_precedent_slug && !precDet.ok) sourceErrors.get_precedent = { status: precDet.statusCode, code: precDet.errorCode };\nif (!tmplList.ok) sourceErrors.search_templates = { status: tmplList.statusCode, code: tmplList.errorCode };\nif (ctx.has_template_id && !tmplDet.ok) sourceErrors.get_template = { status: tmplDet.statusCode, code: tmplDet.errorCode };\n\nif (!impact.ok) {\n  return [{\n    json: {\n      ok: false,\n      upstream_status: impact.statusCode >= 400 ? impact.statusCode : 502,\n      error_code: impact.errorCode,\n      source_errors: sourceErrors,\n      human_review_required: true,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n    },\n  }];\n}\n\nconst impactBody = impact.body;\nconst precItems = Array.isArray(precList.body?.items) ? precList.body.items : [];\nconst tmplItems = Array.isArray(tmplList.body?.items) ? tmplList.body.items : [];\n\nconst diffSummary = impactBody?.diff_summary && typeof impactBody.diff_summary === 'object' ? impactBody.diff_summary : {};\nlet rawActs = Array.isArray(diffSummary.operative_amending_acts) ? diffSummary.operative_amending_acts : [];\nif (rawActs.length === 0 && (diffSummary.amending_doc_uri || diffSummary.amending_doc_number)) {\n  rawActs = [{ doc_uri: diffSummary.amending_doc_uri || null, doc_number: diffSummary.amending_doc_number || null }];\n}\nconst operativeActs = [];\nconst vbhnRefs = [];\nfor (const act of rawActs) {\n  if (!act || typeof act !== 'object') continue;\n  const isVbhn = /\\/vbhn\\//i.test(String(act.doc_uri || '')) || /vbhn/i.test(String(act.doc_number || ''));\n  if (isVbhn) vbhnRefs.push(act);\n  else operativeActs.push(act);\n}\nif (diffSummary.consolidated_source_doc_uri || diffSummary.consolidated_source_doc_number) {\n  const consUri = diffSummary.consolidated_source_doc_uri || null;\n  const consNum = diffSummary.consolidated_source_doc_number || null;\n  const already = vbhnRefs.some((r) => (consUri && r.doc_uri === consUri) || (consNum && r.doc_number === consNum));\n  if (!already) {\n    vbhnRefs.push({ doc_uri: consUri, doc_number: consNum });\n  }\n}\n\nconst verifiedPrecedents = [];\nlet rejectedPrecedents = 0;\nfor (const item of precItems) {\n  if (typeof item?.source_url === 'string' && item.source_url.startsWith('https://anle.toaan.gov.vn/')) {\n    verifiedPrecedents.push(item);\n  } else {\n    rejectedPrecedents += 1;\n  }\n}\n\nlet verifiedPrecedentDetail = null;\nif (precDet.ok && precDet.body) {\n  if (typeof precDet.body.source_url === 'string' && precDet.body.source_url.startsWith('https://anle.toaan.gov.vn/')) {\n    verifiedPrecedentDetail = {\n      slug: precDet.body.slug || null,\n      precedent_number: precDet.body.precedent_number || null,\n      title: precDet.body.title || null,\n      status: precDet.body.status || null,\n      decision_number: precDet.body.decision_number || null,\n      effective_date: precDet.body.effective_date || null,\n      legal_issue: precDet.body.legal_issue || null,\n      situation_summary: precDet.body.situation_summary || null,\n      legal_solution: precDet.body.legal_solution || null,\n      source_url: precDet.body.source_url,\n    };\n  } else {\n    rejectedPrecedents += 1;\n    sourceErrors.get_precedent_provenance = { status: 422, code: 'NON_CANONICAL_PRECEDENT_SOURCE_URL' };\n  }\n}\n\nconst matchedTemplates = tmplItems\n  .filter((it) => it && typeof it === 'object' && it.id)\n  .map((it) => ({\n    id: it.id,\n    title: it.title || null,\n    form_code: it.form_code || null,\n    domain: it.domain || null,\n    effectiveness_status: it.effectiveness_status || null,\n    source_url: it.source_url || null,\n  }));\n\nconst templateDetail = tmplDet.ok && tmplDet.body\n  ? {\n      id: tmplDet.body.id || null,\n      title: tmplDet.body.title || null,\n      form_code: tmplDet.body.form_code || null,\n      source_type: tmplDet.body.source_type || null,\n      domain: tmplDet.body.domain || null,\n      issuing_body: tmplDet.body.issuing_body || null,\n      legal_basis_doc_uri: tmplDet.body.legal_basis_doc_uri || null,\n      legal_basis_doc_number: tmplDet.body.legal_basis_doc_number || null,\n      effectiveness_status: tmplDet.body.effectiveness_status || null,\n      as_of_date: tmplDet.body.as_of_date || null,\n      download_url: tmplDet.body.download_url || null,\n      preview_text: tmplDet.body.preview_text || null,\n      source_url: tmplDet.body.source_url || null,\n    }\n  : null;\n\nconst mcpToolsUsed = ['assess_regulatory_impact', 'search_precedents'];\nif (ctx.has_precedent_slug) mcpToolsUsed.push('get_precedent');\nmcpToolsUsed.push('search_templates');\nif (ctx.has_template_id) mcpToolsUsed.push('get_template');\n\nreturn [{\n  json: {\n    ok: true,\n    upstream_status: 200,\n    mcp_tools_used: mcpToolsUsed,\n    supported_mcp_tool_count: ctx.supported_tool_count || 22,\n    target_uri: impactBody?.target_uri || ctx.impact_request?.doc_uri || null,\n    date_a: impactBody?.date_a || ctx.impact_request?.date_a || null,\n    date_b: impactBody?.date_b || ctx.impact_request?.date_b || null,\n    impact_level: impactBody?.impact_level || 'unknown',\n    impact_basis: impactBody?.impact_basis || null,\n    added_obligations: Array.isArray(impactBody?.added_obligations) ? impactBody.added_obligations : [],\n    modified_obligations: Array.isArray(impactBody?.modified_obligations) ? impactBody.modified_obligations : [],\n    removed_obligations: Array.isArray(impactBody?.removed_obligations) ? impactBody.removed_obligations : [],\n    action_items: Array.isArray(impactBody?.action_items) ? impactBody.action_items : [],\n    transition_notes: Array.isArray(impactBody?.transition_notes) ? impactBody.transition_notes : [],\n    warnings: Array.isArray(impactBody?.warnings) ? impactBody.warnings : [],\n    operative_amending_acts: operativeActs,\n    vbhn_reference_only_docs: vbhnRefs,\n    verified_precedents: verifiedPrecedents,\n    rejected_non_canonical_precedents: rejectedPrecedents,\n    precedent_detail_slug: verifiedPrecedentDetail?.slug || null,\n    precedent_detail: verifiedPrecedentDetail,\n    templates_found: matchedTemplates.length,\n    matched_templates: matchedTemplates,\n    template_detail_id: templateDetail?.id || null,\n    template_detail: templateDetail,\n    source_errors: sourceErrors,\n    human_review_required: true,\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n  },\n}];"
+      },
+      "id": "94000000-0000-4000-8000-000000000012",
+      "name": "Aggregate Impact, Verified Precedents & Templates (VBHN Separated)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2180, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status >= 400 ? $json.upstream_status : 502) }}"
+        }
+      },
+      "id": "94000000-0000-4000-8000-000000000013",
+      "name": "Respond Impact & Research Bundle",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2440, 140]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [{ "node": "Prepare Allowlisted Impact, Precedent & Template Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "Legal Impact & Research Webhook": {
+      "main": [
+        [{ "node": "Prepare Allowlisted Impact, Precedent & Template Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Allowlisted Impact, Precedent & Template Payloads": {
+      "main": [
+        [{ "node": "IF Valid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [
+          { "node": "Assess Regulatory Impact (POST /v1/law/compliance/impact)", "type": "main", "index": 0 },
+          { "node": "Streamable HTTP MCP 2025-03-26 Call (api.dos.ai/mcp/law)", "type": "main", "index": 0 }
+        ],
+        [{ "node": "Respond 400 Invalid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "Assess Regulatory Impact (POST /v1/law/compliance/impact)": {
+      "main": [
+        [{ "node": "Search Precedents (GET /v1/law/case-law)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Search Precedents (GET /v1/law/case-law)": {
+      "main": [
+        [{ "node": "IF Has Precedent Slug", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Has Precedent Slug": {
+      "main": [
+        [{ "node": "Get Precedent Detail (GET /v1/law/case-law/{slug})", "type": "main", "index": 0 }],
+        [{ "node": "Search Legal Templates (GET /v1/law/templates)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Precedent Detail (GET /v1/law/case-law/{slug})": {
+      "main": [
+        [{ "node": "Search Legal Templates (GET /v1/law/templates)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Search Legal Templates (GET /v1/law/templates)": {
+      "main": [
+        [{ "node": "IF Has Template ID", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Has Template ID": {
+      "main": [
+        [{ "node": "Get Legal Template Detail (GET /v1/law/templates/{id})", "type": "main", "index": 0 }],
+        [{ "node": "Aggregate Impact, Verified Precedents & Templates (VBHN Separated)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Legal Template Detail (GET /v1/law/templates/{id})": {
+      "main": [
+        [{ "node": "Aggregate Impact, Verified Precedents & Templates (VBHN Separated)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Aggregate Impact, Verified Precedents & Templates (VBHN Separated)": {
+      "main": [
+        [{ "node": "Respond Impact & Research Bundle", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "dos-law-n8n-22tools-impact-precedents-templates-v1"
+  },
+  "tags": [
+    { "name": "dos-law" },
+    { "name": "mcp-2025-03-26" },
+    { "name": "regulatory-impact" }
+  ]
+}

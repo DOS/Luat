@@ -1,0 +1,242 @@
+{
+  "schema_version": "1.0.0",
+  "name": "DOS Legal Core — n8n 22-Tool MCP 2025-03-26 Streamable HTTP Connector",
+  "description": "Full 22-tool MCP 2025-03-26 (17 Free + 5 Paid) Streamable HTTP connector and REST v1 parity catalog for n8n MCP Client / HTTP Request nodes targeting https://api.dos.ai/mcp/law and https://api.dos.ai/v1/law.",
+  "mcp": {
+    "protocolVersion": "2025-03-26",
+    "transport": "streamable-http",
+    "endpoint": "https://api.dos.ai/mcp/law",
+    "rest_base_url": "https://api.dos.ai/v1/law",
+    "authentication": {
+      "type": "bearer",
+      "env_placeholder": "{{$env.DOS_API_KEY}}",
+      "header_name": "Authorization",
+      "header_value_template": "Bearer {{$env.DOS_API_KEY}}"
+    },
+    "headers": {
+      "Authorization": "Bearer {{$env.DOS_API_KEY}}",
+      "MCP-Protocol-Version": "2025-03-26",
+      "Content-Type": "application/json",
+      "Accept": "application/json, text/event-stream"
+    },
+    "tenant_isolation_note": "Tenant identity is strictly bound server-side on api.dos.ai from the verified Bearer API key or DOS.Me OAuth 2.1 token. Never inject client-side tenant identifiers into subscribe_changes or assess_regulatory_impact payloads."
+  },
+  "disclaimers": {
+    "en": "Not legal or tax advice. For general legal, customs, and administrative reference only — always verify primary Vietnamese statutory texts on official government portals (https://vbpl.vn, https://dichvucong.gov.vn/) and consult a licensed lawyer or certified tax adviser.",
+    "vi": "Không phải tư vấn pháp lý hoặc thuế. Thông tin chỉ mang tính tham khảo chung — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (https://vbpl.vn, https://dichvucong.gov.vn/) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.",
+    "vbhn_warning_en": "VBHN (Văn bản hợp nhất / consolidated text) is for reference only and is NOT a primary operative legal act — always cite and verify the primary amending or replacing Decree/Law/Circular.",
+    "vbhn_warning_vi": "Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo kỹ thuật, KHÔNG thay thế văn bản quy phạm pháp luật gốc (Luật, Nghị định, Thông tư sửa đổi/thay thế) khi viện dẫn pháp lý."
+  },
+  "summary": {
+    "total_tools": 22,
+    "free_tools": 17,
+    "paid_tools": 5,
+    "mutating_tools": 1
+  },
+  "tools": [
+    {
+      "name": "search_laws",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_search",
+      "rest_method": "POST",
+      "rest_path": "/search",
+      "rest_url": "https://api.dos.ai/v1/law/search"
+    },
+    {
+      "name": "get_article",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_search",
+      "rest_method": "GET",
+      "rest_path": "/article",
+      "rest_url": "https://api.dos.ai/v1/law/article"
+    },
+    {
+      "name": "get_law_as_of",
+      "tier": "free",
+      "mutating": false,
+      "domain": "bitemporal",
+      "rest_method": "GET",
+      "rest_path": "/as-of",
+      "rest_url": "https://api.dos.ai/v1/law/as-of"
+    },
+    {
+      "name": "check_effectiveness",
+      "tier": "free",
+      "mutating": false,
+      "domain": "bitemporal",
+      "rest_method": "POST",
+      "rest_path": "/effectiveness",
+      "rest_url": "https://api.dos.ai/v1/law/effectiveness"
+    },
+    {
+      "name": "compare_versions",
+      "tier": "free",
+      "mutating": false,
+      "domain": "bitemporal",
+      "rest_method": "POST",
+      "rest_path": "/compare",
+      "rest_url": "https://api.dos.ai/v1/law/compare"
+    },
+    {
+      "name": "get_related_laws",
+      "tier": "free",
+      "mutating": false,
+      "domain": "knowledge_graph",
+      "rest_method": "POST",
+      "rest_path": "/related",
+      "rest_url": "https://api.dos.ai/v1/law/related"
+    },
+    {
+      "name": "get_recent_changes",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_watch",
+      "rest_method": "POST",
+      "rest_path": "/recent-changes",
+      "rest_url": "https://api.dos.ai/v1/law/recent-changes"
+    },
+    {
+      "name": "get_wiki_topic",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_wiki",
+      "rest_method": "POST",
+      "rest_path": "/wiki/topics",
+      "rest_url": "https://api.dos.ai/v1/law/wiki/topics"
+    },
+    {
+      "name": "verify_citation",
+      "tier": "free",
+      "mutating": false,
+      "domain": "citation_verification",
+      "rest_method": "POST",
+      "rest_path": "/citations/verify",
+      "rest_url": "https://api.dos.ai/v1/law/citations/verify"
+    },
+    {
+      "name": "check_obligations",
+      "tier": "paid",
+      "mutating": false,
+      "domain": "compliance",
+      "rest_method": "POST",
+      "rest_path": "/compliance/obligations",
+      "rest_url": "https://api.dos.ai/v1/law/compliance/obligations"
+    },
+    {
+      "name": "subscribe_changes",
+      "tier": "paid",
+      "mutating": true,
+      "domain": "legal_watch",
+      "rest_method": "POST",
+      "rest_path": "/watch/subscriptions",
+      "rest_url": "https://api.dos.ai/v1/law/watch/subscriptions"
+    },
+    {
+      "name": "assess_regulatory_impact",
+      "tier": "paid",
+      "mutating": false,
+      "domain": "compliance",
+      "rest_method": "POST",
+      "rest_path": "/compliance/impact",
+      "rest_url": "https://api.dos.ai/v1/law/compliance/impact"
+    },
+    {
+      "name": "search_precedents",
+      "tier": "free",
+      "mutating": false,
+      "domain": "case_law",
+      "rest_method": "GET",
+      "rest_path": "/case-law",
+      "rest_url": "https://api.dos.ai/v1/law/case-law"
+    },
+    {
+      "name": "get_precedent",
+      "tier": "free",
+      "mutating": false,
+      "domain": "case_law",
+      "rest_method": "GET",
+      "rest_path": "/case-law/{slug}",
+      "rest_url": "https://api.dos.ai/v1/law/case-law/{slug}"
+    },
+    {
+      "name": "search_templates",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_templates",
+      "rest_method": "GET",
+      "rest_path": "/templates",
+      "rest_url": "https://api.dos.ai/v1/law/templates"
+    },
+    {
+      "name": "get_template",
+      "tier": "free",
+      "mutating": false,
+      "domain": "legal_templates",
+      "rest_method": "GET",
+      "rest_path": "/templates/{id}",
+      "rest_url": "https://api.dos.ai/v1/law/templates/{id}"
+    },
+    {
+      "name": "check_business_risk",
+      "tier": "paid",
+      "mutating": false,
+      "domain": "business_risk",
+      "rest_method": "POST",
+      "rest_path": "/risk/lookup",
+      "rest_url": "https://api.dos.ai/v1/law/risk/lookup"
+    },
+    {
+      "name": "check_invoice_vendor_risk",
+      "tier": "paid",
+      "mutating": false,
+      "domain": "business_risk",
+      "rest_method": "POST",
+      "rest_path": "/risk/invoice-check",
+      "rest_url": "https://api.dos.ai/v1/law/risk/invoice-check"
+    },
+    {
+      "name": "search_hs_codes",
+      "tier": "free",
+      "mutating": false,
+      "domain": "customs_hs_fta",
+      "rest_method": "GET",
+      "rest_path": "/hs-codes",
+      "rest_url": "https://api.dos.ai/v1/law/hs-codes"
+    },
+    {
+      "name": "get_hs_tariff",
+      "tier": "free",
+      "mutating": false,
+      "domain": "customs_hs_fta",
+      "rest_method": "GET",
+      "rest_path": "/hs-codes/{code}",
+      "rest_url": "https://api.dos.ai/v1/law/hs-codes/{code}"
+    },
+    {
+      "name": "search_procedures",
+      "tier": "free",
+      "mutating": false,
+      "domain": "admin_procedures_tthc",
+      "rest_method": "GET",
+      "rest_path": "/procedures",
+      "rest_url": "https://api.dos.ai/v1/law/procedures"
+    },
+    {
+      "name": "get_procedure",
+      "tier": "free",
+      "mutating": false,
+      "domain": "admin_procedures_tthc",
+      "rest_method": "GET",
+      "rest_path": "/procedures/{codeOrSlug}",
+      "rest_url": "https://api.dos.ai/v1/law/procedures/{codeOrSlug}"
+    }
+  ],
+  "workflows": [
+    "hs-fta-customs-co-comparison.workflow.json",
+    "tthc-dvcqg-drift-monitor.workflow.json",
+    "einvoice-mst-preposting-risk-gate.workflow.json",
+    "regulatory-impact-precedents-templates.workflow.json"
+  ]
+}
