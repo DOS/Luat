@@ -1,0 +1,425 @@
+app:
+  description: >-
+    Dify 22-Tool MCP Parity Workflow — Regulatory Impact Assessment, Supreme
+    Court Precedents (Án lệ TANDTC), and Official Legal Templates calling
+    assess_regulatory_impact, search_precedents, get_precedent, search_templates,
+    and get_template via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
+    (MCP-Protocol-Version: 2025-03-26). Strictly server-bound tenant isolation
+    and VBHN primary-source separation. Not legal or tax advice. Không phải tư
+    vấn pháp lý hoặc thuế.
+  icon: "📚"
+  icon_background: "#EDE7F6"
+  mode: advanced-chat
+  name: DOS Law — Regulatory Impact, Precedents & Templates (22-Tool MCP)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables:
+    - description: Unified DOS.AI API key stored as a Dify secret environment variable (never hardcode)
+      id: env-dos-api-key
+      name: DOS_API_KEY
+      value: ""
+      value_type: secret
+  features:
+    opening_statement: >-
+      Xin chào! Trợ lý Đánh giá Tác động Pháp lý, Án lệ TANDTC và Biểu mẫu Hợp
+      đồng kết nối DOS Legal Core (22-Tool MCP 2025-03-26 tại
+      https://api.dos.ai/mcp/law). Không phải tư vấn pháp lý hoặc thuế
+      (Not legal or tax advice).
+    suggested_questions:
+      - Đánh giá tác động sửa đổi Nghị định 123/2020/NĐ-CP từ 2025-05-01 đến 2025-07-01 cho doanh nghiệp SME kèm Án lệ và biểu mẫu liên quan
+  graph:
+    edges:
+      - id: imp-e1
+        source: "1739000001001"
+        sourceHandle: source
+        target: "1739000001002"
+        targetHandle: target
+        type: custom
+      - id: imp-e2
+        source: "1739000001002"
+        sourceHandle: source
+        target: "1739000001003"
+        targetHandle: target
+        type: custom
+      - id: imp-e3
+        source: "1739000001003"
+        sourceHandle: source
+        target: "1739000001004"
+        targetHandle: target
+        type: custom
+      - id: imp-e4
+        source: "1739000001004"
+        sourceHandle: source
+        target: "1739000001005"
+        targetHandle: target
+        type: custom
+      - id: imp-e5
+        source: "1739000001005"
+        sourceHandle: source
+        target: "1739000001006"
+        targetHandle: target
+        type: custom
+      - id: imp-e6
+        source: "1739000001006"
+        sourceHandle: source
+        target: "1739000001007"
+        targetHandle: target
+        type: custom
+      - id: imp-e7
+        source: "1739000001007"
+        sourceHandle: source
+        target: "1739000001008"
+        targetHandle: target
+        type: custom
+      - id: imp-e8
+        source: "1739000001008"
+        sourceHandle: source
+        target: "1739000001009"
+        targetHandle: target
+        type: custom
+      - id: imp-e9
+        source: "1739000001009"
+        sourceHandle: source
+        target: "1739000001010"
+        targetHandle: target
+        type: custom
+    nodes:
+      - data:
+          desc: Nhập doc_uri, date_a, date_b, loại hình doanh nghiệp, slug Án lệ và ID biểu mẫu
+          title: Start
+          type: start
+          variables:
+            - default: vn/nd/2020/123-2020-nd-cp
+              label: Canonical Document URI
+              required: false
+              type: text-input
+              variable: doc_uri
+            - default: "2025-05-01"
+              label: Ngày đối chiếu trước (date_a)
+              required: false
+              type: text-input
+              variable: date_a
+            - default: "2025-07-01"
+              label: Ngày đối chiếu sau (date_b)
+              required: false
+              type: text-input
+              variable: date_b
+            - default: an-le-so-08-2016-al
+              label: Slug Án lệ TANDTC
+              required: false
+              type: text-input
+              variable: precedent_slug
+            - default: curated:hdld-xac-dinh-thoi-han
+              label: ID Biểu mẫu pháp lý (proc:/app:/curated:)
+              required: false
+              type: text-input
+              variable: template_id
+        id: "1739000001001"
+        position:
+          x: 60
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import re
+
+            def main(doc_uri: str, date_a: str, date_b: str, precedent_slug: str, template_id: str) -> dict:
+                uri = (doc_uri or "vn/nd/2020/123-2020-nd-cp").strip()
+                da = (date_a or "2025-05-01").strip()
+                db = (date_b or "2025-07-01").strip()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", da):
+                    da = "2025-05-01"
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", db) or db < da:
+                    db = "2025-07-01"
+                slug = (precedent_slug or "an-le-so-08-2016-al").strip()
+                if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+                    slug = "an-le-so-08-2016-al"
+                tid = (template_id or "curated:hdld-xac-dinh-thoi-han").strip()
+                if not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", tid):
+                    tid = "curated:hdld-xac-dinh-thoi-han"
+                return {
+                    "doc_uri": uri,
+                    "date_a": da,
+                    "date_b": db,
+                    "precedent_slug": slug,
+                    "template_id": tid,
+                }
+          code_language: python3
+          desc: Chuẩn hóa tham số allowlist (không bao giờ truyền mã tenant phía client)
+          outputs:
+            date_a:
+              type: string
+            date_b:
+              type: string
+            doc_uri:
+              type: string
+            precedent_slug:
+              type: string
+            template_id:
+              type: string
+          title: Normalize Allowlisted Research Inputs
+          type: code
+          variables:
+            - value_selector:
+                - "1739000001001"
+                - doc_uri
+              variable: doc_uri
+            - value_selector:
+                - "1739000001001"
+                - date_a
+              variable: date_a
+            - value_selector:
+                - "1739000001001"
+                - date_b
+              variable: date_b
+            - value_selector:
+                - "1739000001001"
+                - precedent_slug
+              variable: precedent_slug
+            - value_selector:
+                - "1739000001001"
+                - template_id
+              variable: template_id
+        id: "1739000001002"
+        position:
+          x: 340
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/compliance/impact (MCP assess_regulatory_impact)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Assess Regulatory Impact (assess_regulatory_impact)
+          tool_configurations: {}
+          tool_label: assess_regulatory_impact
+          tool_name: assess_regulatory_impact
+          tool_parameters:
+            date_a:
+              type: mixed
+              value: "{{#1739000001002.date_a#}}"
+            date_b:
+              type: mixed
+              value: "{{#1739000001002.date_b#}}"
+            doc_uri:
+              type: mixed
+              value: "{{#1739000001002.doc_uri#}}"
+          type: tool
+        id: "1739000001003"
+        position:
+          x: 620
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/case-law (MCP search_precedents)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Search Supreme Court Precedents (search_precedents)
+          tool_configurations: {}
+          tool_label: search_precedents
+          tool_name: search_precedents
+          tool_parameters:
+            doc_uri:
+              type: mixed
+              value: "{{#1739000001002.doc_uri#}}"
+            limit:
+              type: constant
+              value: 5
+            status:
+              type: constant
+              value: active
+          type: tool
+        id: "1739000001004"
+        position:
+          x: 900
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/case-law/{slug} (MCP get_precedent)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Get Precedent Detail (get_precedent)
+          tool_configurations: {}
+          tool_label: get_precedent
+          tool_name: get_precedent
+          tool_parameters:
+            slug:
+              type: mixed
+              value: "{{#1739000001002.precedent_slug#}}"
+          type: tool
+        id: "1739000001005"
+        position:
+          x: 1180
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/templates (MCP search_templates)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Search Legal Templates (search_templates)
+          tool_configurations: {}
+          tool_label: search_templates
+          tool_name: search_templates
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1739000001002.date_b#}}"
+            limit:
+              type: constant
+              value: 5
+            status:
+              type: constant
+              value: valid
+          type: tool
+        id: "1739000001006"
+        position:
+          x: 1460
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/templates/{id} (MCP get_template)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Get Legal Template Detail (get_template)
+          tool_configurations: {}
+          tool_label: get_template
+          tool_name: get_template
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1739000001002.date_b#}}"
+            id:
+              type: mixed
+              value: "{{#1739000001002.template_id#}}"
+          type: tool
+        id: "1739000001007"
+        position:
+          x: 1740
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import json
+
+            def main(raw_impact_json: str, raw_precedents_json: str) -> dict:
+                try:
+                    impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else (raw_impact_json or {})
+                except Exception:
+                    impact = {}
+                try:
+                    precs = json.loads(raw_precedents_json) if isinstance(raw_precedents_json, str) else (raw_precedents_json or {})
+                except Exception:
+                    precs = {}
+                diff = impact.get("diff_summary") or {}
+                operative = []
+                vbhn = []
+                for act in (diff.get("operative_amending_acts") or []):
+                    if not isinstance(act, dict):
+                        continue
+                    uri = str(act.get("doc_uri") or "")
+                    num = str(act.get("doc_number") or "")
+                    if "/vbhn/" in uri.lower() or "vbhn" in num.lower():
+                        vbhn.append(num or uri)
+                    else:
+                        operative.append(num or uri)
+                if diff.get("consolidated_source_doc_number"):
+                    vbhn.append(str(diff["consolidated_source_doc_number"]))
+                verified_precs = [
+                    str(it.get("precedent_number") or it.get("slug") or "")
+                    for it in (precs.get("items") or [])
+                    if isinstance(it, dict) and str(it.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
+                ]
+                return {
+                    "operative_acts_text": ", ".join(operative) if operative else "None",
+                    "vbhn_refs_text": ", ".join(vbhn) if vbhn else "None",
+                    "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
+                    "human_review_required": True,
+                }
+          code_language: python3
+          desc: Tách bạch Văn bản hợp nhất (VBHN) khỏi văn bản sửa đổi gốc và lọc Án lệ https://anle.toaan.gov.vn/
+          outputs:
+            human_review_required:
+              type: boolean
+            operative_acts_text:
+              type: string
+            vbhn_refs_text:
+              type: string
+            verified_precedents_text:
+              type: string
+          title: Separate VBHN & Filter Canonical Precedents
+          type: code
+          variables:
+            - value_selector:
+                - "1739000001003"
+                - text
+              variable: raw_impact_json
+            - value_selector:
+                - "1739000001004"
+                - text
+              variable: raw_precedents_json
+        id: "1739000001008"
+        position:
+          x: 2020
+          y: 220
+        type: custom
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Tổng hợp báo cáo tác động pháp lý, Án lệ và biểu mẫu kèm cảnh báo VBHN & miễn trừ trách nhiệm
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-impact-research
+              role: system
+              text: >-
+                Bạn là trợ lý phân tích tác động pháp lý, Án lệ TANDTC và biểu mẫu
+                hợp đồng dùng DOS Legal Core (22-Tool MCP 2025-03-26 tại
+                https://api.dos.ai/mcp/law; tools: assess_regulatory_impact,
+                search_precedents, get_precedent, search_templates, get_template).
+                QUY TẮC BẮT BUỘC:
+                1. Luôn đặt human_review_required = true.
+                2. Cảnh báo VBHN: Tách bạch tuyệt đối Văn bản hợp nhất (VBHN /
+                   consolidated_source_doc_*) khỏi Luật/Nghị định sửa đổi gốc;
+                   VBHN chỉ để tham khảo, không phải căn cứ pháp lý gốc.
+                3. Chỉ trích dẫn Án lệ có nguồn chính thức https://anle.toaan.gov.vn/.
+                4. Đính kèm cuối câu trả lời:
+                   - VI: Không phải tư vấn pháp lý hoặc thuế. Vui lòng tham vấn luật sư Việt Nam có chứng chỉ trước khi áp dụng.
+                   - EN: Not legal or tax advice. Consult a licensed Vietnamese lawyer before operational or contractual use.
+            - id: usr-impact-research
+              role: user
+              text: |-
+                Văn bản gốc sửa đổi: {{#1739000001008.operative_acts_text#}}
+                Văn bản hợp nhất (VBHN - chỉ tham khảo): {{#1739000001008.vbhn_refs_text#}}
+                Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedents_text#}}
+                Chi tiết Án lệ: {{#1739000001005.text#}}
+                Chi tiết Biểu mẫu: {{#1739000001007.text#}}
+          title: Synthesize Impact, Precedents & Templates (LLM)
+          type: llm
+          variables: []
+        id: "1739000001009"
+        position:
+          x: 2300
+          y: 220
+        type: custom
+      - data:
+          answer: "{{#1739000001009.text#}}"
+          title: Answer
+          type: answer
+          variables: []
+        id: "1739000001010"
+        position:
+          x: 2580
+          y: 220
+        type: custom

@@ -19,6 +19,24 @@ Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Co
 
 ---
 
+## 22-Tool MCP 2025-03-26 Parity Suite (`mcp-22tools/`)
+
+Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Streamable HTTP (`https://api.dos.ai/mcp/law`) and REST v1 (`https://api.dos.ai/v1/law`) templates using `Bearer {{$env.DOS_API_KEY}}`:
+
+| Asset | MCP Tools / REST Endpoints | Highlights |
+|---|---|---|
+| [`mcp-22tools/dos-law-mcp-22tools-connector.json`](./mcp-22tools/dos-law-mcp-22tools-connector.json) | All **22 MCP tools** (`17 Free` + `5 Paid`, `https://api.dos.ai/mcp/law`) | Streamable HTTP `MCP-Protocol-Version: 2025-03-26` connector manifest with `{{$env.DOS_API_KEY}}` placeholder, canonical REST v1 parity map, and VBHN primary-source warnings. |
+| [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | Compares **MFN vs EVFTA / ATIGA / CPTPP / RCEP** import duties, C/O forms (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`), and savings vs MFN. |
+| [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `search_procedures`, `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Canonical DVCQG codes **`1.001193`**, **`1.004602`**, **`2.002043`** and **`#545`** drift audit flagging Decree **`01/2021/NĐ-CP`** as `expired` and replaced by Decree **`168/2025/NĐ-CP`** effective **`2025-07-01`**. |
+| [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Enforces **Law `48/2024/QH15`** **`5,000,000 VND`** cashless payment threshold effective **`2025-07-01`** with deterministic **`HOLD` / `WARN` / `ALLOW`** ERP pre-posting routing. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` + 22-tool MCP router | Strict VBHN vs primary operative act separation, `https://anle.toaan.gov.vn/` precedent provenance filter, canonical `proc:`/`app:`/`curated:` template lookup, and server-bound tenant isolation. |
+
+> **Disclaimer (EN):** Not legal or tax advice. VBHN (Văn bản hợp nhất / consolidated text) is for reference only — always verify primary operative Vietnamese Laws, Decrees, and Circulars on official portals (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) and consult a licensed lawyer or certified tax adviser.
+>
+> **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.
+
+---
+
 ## Setup: Credentials & Environment Variables
 
 ### 1. HTTP Header Auth Credential (`DOS Law API Key (Bearer)`)

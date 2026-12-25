@@ -1,0 +1,336 @@
+app:
+  description: >-
+    Dify 22-Tool MCP Parity Workflow — DVCQG Administrative Procedures (TTHC)
+    & #545 Legal-Basis Drift Monitor (canonical codes 1.001193, 1.004602,
+    2.002043; Decree 01/2021/NĐ-CP replaced by Decree 168/2025/NĐ-CP effective
+    2025-07-01) calling search_procedures, get_procedure, and check_effectiveness
+    via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
+    (MCP-Protocol-Version: 2025-03-26). Not legal or tax advice. Không phải tư
+    vấn pháp lý hoặc thuế.
+  icon: "🏛️"
+  icon_background: "#FFF3E0"
+  mode: advanced-chat
+  name: DOS Law — DVCQG TTHC & #545 Drift Monitor (22-Tool MCP)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables:
+    - description: Unified DOS.AI API key stored as a Dify secret environment variable (never hardcode)
+      id: env-dos-api-key
+      name: DOS_API_KEY
+      value: ""
+      value_type: secret
+  features:
+    opening_statement: >-
+      Xin chào! Trợ lý kiểm toán Thủ tục hành chính DVCQG (TTHC) hỗ trợ các mã
+      chuẩn 1.001193 (Đăng ký khai sinh), 1.004602 (Lữ hành quốc tế), 2.002043
+      (Đăng ký doanh nghiệp) và phát hiện trôi căn cứ pháp lý #545 (Nghị định
+      01/2021/NĐ-CP hết hiệu lực, thay thế bởi Nghị định 168/2025/NĐ-CP từ
+      2025-07-01). Không phải tư vấn pháp lý hoặc thuế (Not legal or tax advice).
+    suggested_questions:
+      - Kiểm toán drift căn cứ pháp lý TTHC 2.002043 (Đăng ký doanh nghiệp) tại ngày 2026-07-01
+      - Tra cứu hồ sơ và nguồn DVCQG của TTHC 1.001193 (Đăng ký khai sinh) và 1.004602 (Lữ hành quốc tế)
+  graph:
+    edges:
+      - id: tthc-e1
+        source: "1737000001001"
+        sourceHandle: source
+        target: "1737000001002"
+        targetHandle: target
+        type: custom
+      - id: tthc-e2
+        source: "1737000001002"
+        sourceHandle: source
+        target: "1737000001003"
+        targetHandle: target
+        type: custom
+      - id: tthc-e3
+        source: "1737000001003"
+        sourceHandle: source
+        target: "1737000001004"
+        targetHandle: target
+        type: custom
+      - id: tthc-e4
+        source: "1737000001004"
+        sourceHandle: source
+        target: "1737000001005"
+        targetHandle: target
+        type: custom
+      - id: tthc-e5
+        source: "1737000001005"
+        sourceHandle: source
+        target: "1737000001006"
+        targetHandle: target
+        type: custom
+      - id: tthc-e6
+        source: "1737000001006"
+        sourceHandle: source
+        target: "1737000001007"
+        targetHandle: target
+        type: custom
+      - id: tthc-e7
+        source: "1737000001007"
+        sourceHandle: source
+        target: "1737000001008"
+        targetHandle: target
+        type: custom
+    nodes:
+      - data:
+          desc: Chọn mã TTHC DVCQG (1.001193, 1.004602, 2.002043) và mốc ngày as_of_date
+          title: Start
+          type: start
+          variables:
+            - default: "2.002043"
+              label: Mã TTHC DVCQG chuẩn
+              options:
+                - "2.002043"
+                - "1.001193"
+                - "1.004602"
+              required: false
+              type: select
+              variable: procedure_code
+            - default: "2026-07-01"
+              label: Mốc ngày kiểm tra hiệu lực (YYYY-MM-DD)
+              required: false
+              type: text-input
+              variable: as_of_date
+        id: "1737000001001"
+        position:
+          x: 60
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import re
+
+            CANONICAL_CODES = {
+                "1.001193": "Đăng ký khai sinh",
+                "1.004602": "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+                "2.002043": "Đăng ký thành lập doanh nghiệp",
+            }
+
+            def main(query: str, procedure_code: str, as_of_date: str) -> dict:
+                m = re.search(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", query or "")
+                code = m.group(1) if m else (procedure_code or "2.002043").strip()
+                if not re.fullmatch(r"(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}", code):
+                    code = "2.002043"
+                eff_date = (as_of_date or "2026-07-01").strip()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eff_date):
+                    eff_date = "2026-07-01"
+                return {
+                    "code_or_slug": code,
+                    "preset_name": CANONICAL_CODES.get(code, ""),
+                    "as_of_date": eff_date,
+                    "legal_basis_doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                }
+          code_language: python3
+          desc: Xác thực mã TTHC DVCQG (1.001193, 1.004602, 2.002043) và ngày as_of_date
+          outputs:
+            as_of_date:
+              type: string
+            code_or_slug:
+              type: string
+            legal_basis_doc_uri:
+              type: string
+            preset_name:
+              type: string
+          title: Validate DVCQG Code & Date
+          type: code
+          variables:
+            - value_selector:
+                - sys
+                - query
+              variable: query
+            - value_selector:
+                - "1737000001001"
+                - procedure_code
+              variable: procedure_code
+            - value_selector:
+                - "1737000001001"
+                - as_of_date
+              variable: as_of_date
+        id: "1737000001002"
+        position:
+          x: 340
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/procedures (tương ứng MCP search_procedures)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Search DVCQG Procedures (search_procedures)
+          tool_configurations: {}
+          tool_label: search_procedures
+          tool_name: search_procedures
+          tool_parameters:
+            page_size:
+              type: constant
+              value: 5
+            q:
+              type: mixed
+              value: "{{#1737000001002.code_or_slug#}}"
+          type: tool
+        id: "1737000001003"
+        position:
+          x: 620
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/procedures/{codeOrSlug} (tương ứng MCP get_procedure)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Get Procedure Detail & Drift (get_procedure)
+          tool_configurations: {}
+          tool_label: get_procedure
+          tool_name: get_procedure
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1737000001002.as_of_date#}}"
+            codeOrSlug:
+              type: mixed
+              value: "{{#1737000001002.code_or_slug#}}"
+          type: tool
+        id: "1737000001004"
+        position:
+          x: 900
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/effectiveness (tương ứng MCP check_effectiveness)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Check Legal Basis Effectiveness (check_effectiveness)
+          tool_configurations: {}
+          tool_label: check_effectiveness
+          tool_name: check_effectiveness
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1737000001002.as_of_date#}}"
+            doc_uri_or_node_uri:
+              type: mixed
+              value: "{{#1737000001002.legal_basis_doc_uri#}}"
+          type: tool
+        id: "1737000001005"
+        position:
+          x: 1180
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import json
+
+            def main(raw_proc_json: str, as_of_date: str) -> dict:
+                try:
+                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
+                except Exception:
+                    return {"has_drift_alert": True, "source_url": "", "drift_summary": "Lỗi phân tích phản hồi TTHC (fail-closed)."}
+                raw_url = str(data.get("source_url") or "").strip()
+                verified_url = raw_url if raw_url.startswith("https://dichvucong.gov.vn/") else ""
+                drifted = []
+                for lb in (data.get("legal_bases") or []):
+                    if not isinstance(lb, dict):
+                        continue
+                    doc_num = str(lb.get("doc_number") or lb.get("raw_code") or "")
+                    is_01_2021 = ("01/2021/NĐ-CP" in doc_num) and (as_of_date >= "2025-07-01")
+                    if lb.get("drift_alert") is True or lb.get("effectiveness_status") == "expired" or is_01_2021:
+                        msg = (
+                            "Nghị định 01/2021/NĐ-CP đã hết hiệu lực, bị thay thế bởi Nghị định 168/2025/NĐ-CP hiệu lực từ 2025-07-01."
+                            if is_01_2021
+                            else str(lb.get("drift_message") or "Căn cứ pháp lý đã thay đổi/hết hiệu lực.")
+                        )
+                        drifted.append(f"- {doc_num} [expired]: {msg}")
+                has_drift = bool(data.get("has_drift_alert")) or len(drifted) > 0
+                return {
+                    "has_drift_alert": has_drift,
+                    "source_url": verified_url,
+                    "drift_summary": "\n".join(drifted) if drifted else "Không phát hiện drift căn cứ pháp lý.",
+                }
+          code_language: python3
+          desc: Kiểm toán quy tắc #545 (01/2021/NĐ-CP -> 168/2025/NĐ-CP từ 2025-07-01) và nguồn https://dichvucong.gov.vn/
+          outputs:
+            drift_summary:
+              type: string
+            has_drift_alert:
+              type: boolean
+            source_url:
+              type: string
+          title: Audit #545 Drift & DVCQG Provenance
+          type: code
+          variables:
+            - value_selector:
+                - "1737000001004"
+                - text
+              variable: raw_proc_json
+            - value_selector:
+                - "1737000001002"
+                - as_of_date
+              variable: as_of_date
+        id: "1737000001006"
+        position:
+          x: 1460
+          y: 220
+        type: custom
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Tổng hợp báo cáo kiểm toán TTHC DVCQG & cảnh báo drift fail-closed
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-tthc-drift
+              role: system
+              text: >-
+                Bạn là trợ lý kiểm toán Thủ tục hành chính DVCQG (TTHC) sử dụng
+                search_procedures, get_procedure và check_effectiveness trên
+                https://api.dos.ai/v1/law và https://api.dos.ai/mcp/law
+                (MCP-Protocol-Version: 2025-03-26).
+                QUY TẮC BẮT BUỘC:
+                1. Chỉ công nhận URL nguồn bắt đầu bằng https://dichvucong.gov.vn/.
+                2. Nếu Nghị định 01/2021/NĐ-CP xuất hiện tại ngày >= 2025-07-01, PHẢI
+                   báo trạng thái expired và nêu rõ văn bản thay thế là Nghị định
+                   168/2025/NĐ-CP (hiệu lực từ 2025-07-01) với has_drift_alert=true.
+                3. Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo, không thay
+                   thế Luật/Nghị định gốc đang có hiệu lực.
+                4. Đính kèm cuối câu trả lời:
+                   - VI: Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu trực tiếp trên https://dichvucong.gov.vn/.
+                   - EN: Not legal or tax advice. Verify directly on https://dichvucong.gov.vn/.
+            - id: usr-tthc-drift
+              role: user
+              text: |-
+                Mã TTHC: {{#1737000001002.code_or_slug#}} | Mốc ngày: {{#1737000001002.as_of_date#}}
+                Nguồn DVCQG xác minh: {{#1737000001006.source_url#}}
+                Cảnh báo drift: {{#1737000001006.has_drift_alert#}}
+                Chi tiết drift:
+                {{#1737000001006.drift_summary#}}
+                Kết quả check_effectiveness:
+                {{#1737000001005.text#}}
+          title: Synthesize TTHC Drift Report (LLM)
+          type: llm
+          variables: []
+        id: "1737000001007"
+        position:
+          x: 1740
+          y: 220
+        type: custom
+      - data:
+          answer: "{{#1737000001007.text#}}"
+          title: Answer
+          type: answer
+          variables: []
+        id: "1737000001008"
+        position:
+          x: 2020
+          y: 220
+        type: custom

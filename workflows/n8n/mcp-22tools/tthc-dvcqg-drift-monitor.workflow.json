@@ -1,0 +1,273 @@
+{
+  "name": "DOS Law 22-Tool MCP — DVCQG TTHC & #545 Legal-Basis Drift Monitor",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "92000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 220]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-mcp-tthc-drift-monitor",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "92000000-0000-4000-8000-000000000002",
+      "name": "TTHC Drift Monitor Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 420],
+      "webhookId": "dos-mcp-tthc-drift-monitor-webhook",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ERP_WEBHOOK_HEADER_AUTH",
+          "name": "ERP Webhook Inbound Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const CODE_OR_SLUG_RE = /^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;\nconst ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst CONTROL_RE = /[\\x00-\\x1f\\x7f]/;\nconst CANONICAL_DVCQG_PRESETS = {\n  '1.001193': { name: 'Đăng ký khai sinh', agency: 'Bộ Tư pháp (MOJ)' },\n  '1.004602': { name: 'Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế', agency: 'Bộ Văn hóa, Thể thao và Du lịch' },\n  '2.002043': { name: 'Đăng ký thành lập doanh nghiệp', agency: 'Bộ Tài chính (trước đây Bộ KH&ĐT)' },\n};\n\nconst DISCLAIMER_EN = 'Not legal or tax advice. Verify Administrative Procedure (TTHC) dossier requirements, fees, and legal-basis effectiveness directly on Vietnam National Public Service Portal (https://dichvucong.gov.vn/) before submission.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu thành phần hồ sơ TTHC, lệ phí và hiệu lực văn bản căn cứ trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) trước khi nộp hồ sơ.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always verify the primary operative Decree (e.g., Decree 168/2025/ND-CP replacing Decree 01/2021/ND-CP effective 2025-07-01).';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn kiểm tra Nghị định gốc đang có hiệu lực (vd: Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 2025-07-01).';\n\nfunction isValidDate(iso) {\n  if (!ISO_DATE_RE.test(iso)) return false;\n  const [y, m, d] = iso.split('-').map(Number);\n  const dt = new Date(Date.UTC(y, m - 1, d));\n  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;\n}\n\nfunction fail(code, messageVi) {\n  return [{\n    json: {\n      valid_input: false,\n      http_status: 400,\n      error_code: code,\n      message_vi: messageVi,\n      disclaimer_en: DISCLAIMER_EN,\n      disclaimer_vi: DISCLAIMER_VI,\n      vbhn_warning_en: VBHN_WARNING_EN,\n      vbhn_warning_vi: VBHN_WARNING_VI,\n    },\n  }];\n}\n\nconst raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst asOfDate = typeof payload.as_of_date === 'string' && payload.as_of_date.trim()\n  ? payload.as_of_date.trim()\n  : '2026-07-01';\nif (!isValidDate(asOfDate)) {\n  return fail('INVALID_AS_OF_DATE', 'Ngày kiểm tra as_of_date phải là ngày lịch hợp lệ YYYY-MM-DD.');\n}\n\nconst rawCode = payload.code_or_slug ?? payload.procedure_code ?? '2.002043';\nconst codeOrSlug = String(rawCode).trim();\nif (CONTROL_RE.test(codeOrSlug) || !CODE_OR_SLUG_RE.test(codeOrSlug)) {\n  return fail('INVALID_PROCEDURE_CODE', 'Mã TTHC DVCQG không hợp lệ (vd: 1.001193, 1.004602, 2.002043).');\n}\n\nconst docUriToVerify = typeof payload.legal_basis_doc_uri === 'string' && payload.legal_basis_doc_uri.trim()\n  ? payload.legal_basis_doc_uri.trim()\n  : 'vn/nd/2021/01-2021-nd-cp';\n\nreturn [{\n  json: {\n    valid_input: true,\n    code_or_slug: codeOrSlug,\n    preset_info: CANONICAL_DVCQG_PRESETS[codeOrSlug] || null,\n    as_of_date: asOfDate,\n    legal_basis_doc_uri: docUriToVerify,\n    canonical_dvcqg_codes: ['1.001193', '1.004602', '2.002043'],\n    mcp_search_procedures_rpc: {\n      jsonrpc: '2.0',\n      id: 'tthc-search-1',\n      method: 'tools/call',\n      params: {\n        name: 'search_procedures',\n        arguments: { q: codeOrSlug, page_size: 5 },\n      },\n    },\n    mcp_get_procedure_rpc: {\n      jsonrpc: '2.0',\n      id: 'tthc-detail-1',\n      method: 'tools/call',\n      params: {\n        name: 'get_procedure',\n        arguments: { code_or_slug: codeOrSlug, as_of_date: asOfDate },\n      },\n    },\n    effectiveness_request: {\n      doc_uri_or_node_uri: docUriToVerify,\n      as_of_date: asOfDate,\n    },\n    disclaimer_en: DISCLAIMER_EN,\n    disclaimer_vi: DISCLAIMER_VI,\n    vbhn_warning_en: VBHN_WARNING_EN,\n    vbhn_warning_vi: VBHN_WARNING_VI,\n  },\n}];"
+      },
+      "id": "92000000-0000-4000-8000-000000000003",
+      "name": "Validate DVCQG Code & Build TTHC Drift Payloads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-tthc-valid",
+              "leftValue": "={{ $json.valid_input }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "92000000-0000-4000-8000-000000000004",
+      "name": "IF Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error_code: $json.error_code, message_vi: $json.message_vi, disclaimer: { en: $json.disclaimer_en, vi: $json.disclaimer_vi }, vbhn_warning: { en: $json.vbhn_warning_en, vi: $json.vbhn_warning_vi } }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "92000000-0000-4000-8000-000000000005",
+      "name": "Respond 400 Invalid TTHC Code",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 520]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dos.ai/v1/law/procedures/{{ $json.code_or_slug }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ as_of_date: $json.as_of_date }) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "92000000-0000-4000-8000-000000000006",
+      "name": "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/effectiveness",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.DOS_API_KEY}}"
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "value": "2025-03-26"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Validate DVCQG Code & Build TTHC Drift Payloads').first().json.effectiveness_request) }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "92000000-0000-4000-8000-000000000007",
+      "name": "Check Legal Basis Effectiveness (POST /v1/law/effectiveness)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const DISCLAIMER_EN = 'Not legal or tax advice. Verify Administrative Procedure (TTHC) dossier requirements, fees, and legal-basis effectiveness directly on Vietnam National Public Service Portal (https://dichvucong.gov.vn/) before submission.';\nconst DISCLAIMER_VI = 'Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu thành phần hồ sơ TTHC, lệ phí và hiệu lực văn bản căn cứ trực tiếp trên Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) trước khi nộp hồ sơ.';\nconst VBHN_WARNING_EN = 'VBHN (consolidated text) is reference-only — always verify the primary operative Decree (e.g., Decree 168/2025/ND-CP replacing Decree 01/2021/ND-CP effective 2025-07-01).';\nconst VBHN_WARNING_VI = 'Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo — luôn kiểm tra Nghị định gốc đang có hiệu lực (vd: Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 2025-07-01).';\n\nfunction sanitizeDvcqgUrl(rawUrl) {\n  if (typeof rawUrl !== 'string') return '';\n  const t = rawUrl.trim();\n  if (!t || t.length > 2048 || /[\\x00-\\x1f\\x7f\\s]/.test(t)) return '';\n  const m = t.match(/^https:\\/\\/([^/?#\\\\]+)((?:\\/[^?#\\\\]*)?(?:\\?[^#\\\\]*)?(?:#[^\\\\]*)?)$/i);\n  if (!m) return '';\n  if (m[1].toLowerCase() !== 'dichvucong.gov.vn') return '';\n  return 'https://dichvucong.gov.vn' + (m[2] && m[2].startsWith('/') ? m[2] : '/' + (m[2] || ''));\n}\n\nconst ctx = $('Validate DVCQG Code & Build TTHC Drift Payloads').first()?.json ?? {};\nconst procResp = $('Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})').first()?.json ?? {};\nconst effResp = $input.first()?.json ?? {};\n\nconst procStatus = typeof procResp.statusCode === 'number' ? procResp.statusCode : (procResp.error ? 502 : 200);\nconst procBody = typeof procResp.statusCode === 'number' ? procResp.body : procResp;\nconst effStatus = typeof effResp.statusCode === 'number' ? effResp.statusCode : (effResp.error ? 502 : 200);\nconst effBody = typeof effResp.statusCode === 'number' ? effResp.body : effResp;\n\nif (procStatus < 200 || procStatus >= 300 || !procBody || typeof procBody !== 'object' || procBody.error) {\n  return [{\n    json: {\n      ok: false,\n      upstream_status: procStatus,\n      has_drift_alert: true,\n      human_review_required: true,\n      error_code: `upstream_http_${procStatus}`,\n      disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n      vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n    },\n  }];\n}\n\nconst asOfDate = procBody.as_of_date || ctx.as_of_date || '2026-07-01';\nconst verifiedUrl = sanitizeDvcqgUrl(procBody.source_url || '');\nconst legalBases = Array.isArray(procBody.legal_bases) ? procBody.legal_bases : [];\nconst driftedBases = [];\n\nfor (const lb of legalBases) {\n  if (!lb || typeof lb !== 'object') continue;\n  const docNum = String(lb.doc_number || lb.raw_code || '');\n  const isSuperseded01 = /01\\/2021\\/NĐ-CP/i.test(docNum) && asOfDate >= '2025-07-01';\n  const isDrifted = Boolean(lb.drift_alert) || lb.effectiveness_status === 'expired' || isSuperseded01;\n  if (isDrifted) {\n    driftedBases.push({\n      doc_number: docNum,\n      doc_uri: lb.doc_uri || null,\n      effectiveness_status: isSuperseded01 ? 'expired' : (lb.effectiveness_status || 'expired'),\n      drift_alert: true,\n      drift_severity: isSuperseded01 ? 'expired' : (lb.drift_severity || 'expired'),\n      drift_message: isSuperseded01\n        ? 'Nghị định 01/2021/NĐ-CP đã hết hiệu lực, bị thay thế bởi Nghị định 168/2025/NĐ-CP có hiệu lực từ 2025-07-01.'\n        : (lb.drift_message || 'Căn cứ pháp lý đã thay đổi/hết hiệu lực.'),\n      replacement_doc_number: isSuperseded01 ? '168/2025/NĐ-CP' : null,\n      replacement_effective_date: isSuperseded01 ? '2025-07-01' : null,\n    });\n  }\n}\n\nconst effDrifted = effStatus >= 200 && effStatus < 300 && effBody?.effectiveness_status && effBody.effectiveness_status !== 'effective';\nconst hasDrift = Boolean(procBody.has_drift_alert) || driftedBases.length > 0 || Boolean(effDrifted);\n\nreturn [{\n  json: {\n    ok: true,\n    mcp_tools_used: ['search_procedures', 'get_procedure', 'check_effectiveness'],\n    rest_endpoints_used: ['GET /v1/law/procedures', 'GET /v1/law/procedures/{codeOrSlug}', 'POST /v1/law/effectiveness'],\n    procedure_code: procBody.procedure_code || ctx.code_or_slug,\n    name: procBody.name || ctx.preset_info?.name || '',\n    as_of_date: asOfDate,\n    source_url: verifiedUrl,\n    has_drift_alert: hasDrift,\n    drift_count: driftedBases.length,\n    drifted_legal_bases: driftedBases,\n    effectiveness_check: effStatus >= 200 && effStatus < 300 ? {\n      uri: effBody?.uri || ctx.legal_basis_doc_uri,\n      effectiveness_status: effBody?.effectiveness_status || null,\n    } : null,\n    human_review_required: true,\n    disclaimer: { en: DISCLAIMER_EN, vi: DISCLAIMER_VI },\n    vbhn_warning: { en: VBHN_WARNING_EN, vi: VBHN_WARNING_VI },\n  },\n}];"
+      },
+      "id": "92000000-0000-4000-8000-000000000008",
+      "name": "Audit #545 Decree 01/2021 -> 168/2025 Drift & DVCQG Provenance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok ? 200 : ($json.upstream_status >= 400 ? $json.upstream_status : 502) }}"
+        }
+      },
+      "id": "92000000-0000-4000-8000-000000000009",
+      "name": "Respond TTHC Drift Audit",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1740, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SLACK_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '🚨 TTHC Legal-Basis Drift Alert: ' + $json.procedure_code + ' (' + $json.name + ') — drifted_count=' + $json.drift_count + ' | ' + $json.disclaimer.vi }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "92000000-0000-4000-8000-000000000010",
+      "name": "Notify Compliance Slack (Disabled by Default)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1740, 420],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [{ "node": "Validate DVCQG Code & Build TTHC Drift Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "TTHC Drift Monitor Webhook": {
+      "main": [
+        [{ "node": "Validate DVCQG Code & Build TTHC Drift Payloads", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate DVCQG Code & Build TTHC Drift Payloads": {
+      "main": [
+        [{ "node": "IF Valid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF Valid Input": {
+      "main": [
+        [{ "node": "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Invalid TTHC Code", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": {
+      "main": [
+        [{ "node": "Check Legal Basis Effectiveness (POST /v1/law/effectiveness)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Legal Basis Effectiveness (POST /v1/law/effectiveness)": {
+      "main": [
+        [{ "node": "Audit #545 Decree 01/2021 -> 168/2025 Drift & DVCQG Provenance", "type": "main", "index": 0 }]
+      ]
+    },
+    "Audit #545 Decree 01/2021 -> 168/2025 Drift & DVCQG Provenance": {
+      "main": [
+        [
+          { "node": "Respond TTHC Drift Audit", "type": "main", "index": 0 },
+          { "node": "Notify Compliance Slack (Disabled by Default)", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "dos-law-n8n-22tools-tthc-drift-v1"
+  },
+  "tags": [
+    { "name": "dos-law" },
+    { "name": "mcp-2025-03-26" },
+    { "name": "tthc-dvcqg" }
+  ]
+}

@@ -1,0 +1,613 @@
+openapi: 3.0.3
+info:
+  title: DOS Law 22-Tool MCP Parity API (Dify Custom Tool)
+  version: 2.0.0
+  description: >-
+    Complete OpenAPI 3.0.3 schema for Dify Custom Tool import targeting
+    https://api.dos.ai/v1/law with 100% 22-tool MCP 2025-03-26 parity
+    (17 Free + 5 Paid operations across Vietnamese legal search, bitemporal
+    reconstruction, effectiveness, version diff, knowledge graph, Legal Watch,
+    Legal Wiki, citation verification, compliance obligations, regulatory impact,
+    Supreme Court Precedents, official legal templates, business & e-invoice
+    vendor risk, HS/FTA tariffs across 21 regimes, and DVCQG TTHC administrative
+    procedures). Not legal or tax advice. Không phải tư vấn pháp lý hoặc thuế.
+    VBHN (Văn bản hợp nhất) is reference-only — always verify primary operative
+    Laws and Decrees.
+servers:
+  - url: https://api.dos.ai/v1/law
+    description: DOS Legal Core Unified API Gateway
+security:
+  - BearerAuth: []
+
+paths:
+  /search:
+    post:
+      operationId: search_laws
+      summary: Hybrid bitemporal Vietnamese legal search (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Grounded EvidencePack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /article:
+    get:
+      operationId: get_article
+      summary: Fetch exact clause or article by Canonical URI (Free)
+      parameters:
+        - name: node_uri
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Article snapshot with breadcrumbs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /as-of:
+    get:
+      operationId: get_law_as_of
+      summary: Reconstruct point-in-time consolidated document view (Free)
+      parameters:
+        - name: doc_uri
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: locale
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - vi
+              - en
+      responses:
+        "200":
+          description: Consolidated document view labeled synthesized or official_consolidated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /effectiveness:
+    post:
+      operationId: check_effectiveness
+      summary: Deterministic point-in-time legal effectiveness check (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Effectiveness status, valid_range, and modifying edges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /compare:
+    post:
+      operationId: compare_versions
+      summary: Structured clause-level diff between date_a and date_b (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Clause-level diff hunks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /related:
+    post:
+      operationId: get_related_laws
+      summary: Traverse temporal legal knowledge graph edges (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Directed temporal graph edges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /recent-changes:
+    post:
+      operationId: get_recent_changes
+      summary: List newly published, amended, repealed, or upcoming legal provisions (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Recent legal change feed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /wiki/topics:
+    post:
+      operationId: get_wiki_topic
+      summary: Fetch derived Legal Wiki synthesis with immutable source_version_ids (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Derived Legal Wiki topic synthesis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /citations/verify:
+    post:
+      operationId: verify_citation
+      summary: Anti-hallucination citation verification (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Citation verification verdict and EvidencePack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /compliance/obligations:
+    post:
+      operationId: check_obligations
+      summary: Query human-approved deterministic statutory compliance rules (Paid)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Applicable human-approved obligations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /watch/subscriptions:
+    post:
+      operationId: subscribe_changes
+      summary: Create server-bound Legal Watch webhook subscription (Paid, Mutating)
+      description: >-
+        Registers an authenticated Legal Watch subscription. Tenant identity is
+        resolved strictly server-side from the Bearer token and never supplied by
+        the caller. webhook_url requires HTTPS.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "201":
+          description: Created subscription with one-time signing secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /compliance/impact:
+    post:
+      operationId: assess_regulatory_impact
+      summary: Deterministic before-vs-after regulatory impact assessment (Paid)
+      description: >-
+        Correlates clause-level legal diffs between date_a and date_b with
+        human_approved compliance obligations. Always returns human_review_required: true.
+        Tenant identity is strictly server-bound.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Structured regulatory impact delta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /case-law:
+    get:
+      operationId: search_precedents
+      summary: Search Vietnamese Supreme People's Court Precedents / Án lệ TANDTC (Free)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: domain
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - superseded
+              - revoked
+        - name: doc_uri
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated Supreme Court Precedent summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /case-law/{slug}:
+    get:
+      operationId: get_precedent
+      summary: Fetch full Supreme People's Court Precedent detail by slug (Free)
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full precedent detail with official anle.toaan.gov.vn source_url
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /templates:
+    get:
+      operationId: search_templates
+      summary: Search Official Legal Templates, Forms & Curated Contracts (Free)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: domain
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: source_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - all
+              - curated_contract
+              - procedure
+              - appendix
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - all
+              - valid
+              - amended
+              - expired
+        - name: as_of_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated Official Legal Templates list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /templates/{id}:
+    get:
+      operationId: get_template
+      summary: Fetch Legal Template or Curated Contract detail by canonical ID (Free)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Full template metadata, clauses, placeholders, and legal bases
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /risk/lookup:
+    post:
+      operationId: check_business_risk
+      summary: Look up Vietnamese taxpayer MST/HKD registration status and public risk bulletins (Paid, POST JSON only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Taxpayer registration status and adverse bulletins
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /risk/invoice-check:
+    post:
+      operationId: check_invoice_vendor_risk
+      summary: Evaluate point-in-time Vietnamese e-invoice vendor risk and Law 48/2024/QH15 5M VND cashless rule (Paid)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Point-in-time invoice vendor risk verdict and dossier checklist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /hs-codes:
+    get:
+      operationId: search_hs_codes
+      summary: Search Vietnam HS nomenclature codes (2/4/6/8-digit) with MFN and FTA highlights (Free)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: chapter
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated HS code summaries with MFN and best FTA highlights
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /hs-codes/{code}:
+    get:
+      operationId: get_hs_tariff
+      summary: Fetch full Vietnam HS code tariff rates across 21 MFN/FTA/VAT/SCT regimes and C/O forms (Free)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Full HS code detail, hierarchy breadcrumb, and tariff schedules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /hs-codes/calculate:
+    post:
+      operationId: calculate_hs_tariff
+      summary: Deterministic Vietnam import duty, SCT, VAT, and landed cost estimator (Free)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonObject"
+      responses:
+        "200":
+          description: Deterministic customs tax and landed cost breakdown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /procedures:
+    get:
+      operationId: search_procedures
+      summary: Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG (Free)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ministry
+              - province
+              - ward
+        - name: agency_code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: full_process
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated DVCQG TTHC summaries with drift alert indicators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+  /procedures/{codeOrSlug}:
+    get:
+      operationId: get_procedure
+      summary: Fetch full DVCQG TTHC detail, dossier checklist, and legal-basis drift alerts (Free)
+      parameters:
+        - name: codeOrSlug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Full TTHC detail with https://dichvucong.gov.vn/ provenance and legal-basis drift alerts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonObject"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: dos_sk_<your_key>
+      description: Unified DOS.AI API key stored in Dify Custom Tool Authentication or secret environment variable DOS_API_KEY
+  schemas:
+    JsonObject:
+      type: object
+      description: Structured JSON payload matching docs/openapi-v1.yaml and mcp/tools.json

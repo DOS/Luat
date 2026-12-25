@@ -19,6 +19,24 @@ Bộ mẫu workflow **n8n** sẵn sàng nhập (import) để kết nối trực
 
 ---
 
+## Bộ mẫu Chuẩn 22 Công cụ MCP 2025-03-26 (`mcp-22tools/`)
+
+Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Miễn phí + 5 Trả phí)** kết nối Streamable HTTP (`https://api.dos.ai/mcp/law`) và REST v1 (`https://api.dos.ai/v1/law`) với biến môi trường `Bearer {{$env.DOS_API_KEY}}`:
+
+| Tệp mẫu | Công cụ MCP / Endpoint REST | Điểm nổi bật |
+|---|---|---|
+| [`mcp-22tools/dos-law-mcp-22tools-connector.json`](./mcp-22tools/dos-law-mcp-22tools-connector.json) | Đủ **22 công cụ MCP** (`17 Free` + `5 Paid`, `https://api.dos.ai/mcp/law`) | Cấu hình connector Streamable HTTP `MCP-Protocol-Version: 2025-03-26` dùng placeholder `{{$env.DOS_API_KEY}}`, bảng ánh xạ REST v1 chuẩn và cảnh báo nguồn gốc VBHN. |
+| [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | So sánh thuế nhập khẩu **MFN với EVFTA / ATIGA / CPTPP / RCEP**, mẫu C/O (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`) và mức tiết kiệm thuế. |
+| [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `search_procedures`, `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Mã DVCQG chuẩn **`1.001193`**, **`1.004602`**, **`2.002043`** và quy tắc kiểm toán **`#545`** phát hiện Nghị định **`01/2021/NĐ-CP`** đã hết hiệu lực (`expired`), bị thay thế bởi Nghị định **`168/2025/NĐ-CP`** từ **`2025-07-01`**. |
+| [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Thực thi ngưỡng thanh toán không dùng tiền mặt **`5.000.000 VND`** theo **Luật `48/2024/QH15`** từ **`2025-07-01`** cùng định tuyến kiểm soát trước hạch toán **`HOLD` / `WARN` / `ALLOW`**. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` + bộ định tuyến 22 công cụ MCP | Tách bạch Văn bản hợp nhất (`VBHN`) khỏi văn bản sửa đổi gốc, lọc nguồn Án lệ `https://anle.toaan.gov.vn/`, tra cứu biểu mẫu chuẩn `proc:`/`app:`/`curated:` và cô lập tenant hoàn toàn phía máy chủ. |
+
+> **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.
+>
+> **Disclaimer (EN):** Not legal or tax advice. VBHN (consolidated text) is reference-only — always verify primary operative Vietnamese Laws, Decrees, and Circulars on official portals (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) and consult a licensed lawyer or certified tax adviser.
+
+---
+
 ## Hướng dẫn cấu hình
 
 ### 1. Thông tin xác thực Header Auth (`DOS Law API Key (Bearer)`)

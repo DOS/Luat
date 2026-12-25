@@ -1,0 +1,323 @@
+app:
+  description: >-
+    Dify 22-Tool MCP Parity Workflow — Vietnam HS Code & FTA Customs Duty / C/O
+    Comparison (MFN vs EVFTA, ATIGA, CPTPP, RCEP) calling search_hs_codes and
+    get_hs_tariff via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
+    (MCP-Protocol-Version: 2025-03-26). Not legal or tax advice. Không phải tư
+    vấn pháp lý hoặc thuế.
+  icon: "🚢"
+  icon_background: "#E8F5E9"
+  mode: advanced-chat
+  name: DOS Law — HS/FTA Customs Duty & C/O Comparison (22-Tool MCP)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables:
+    - description: Unified DOS.AI API key stored as a Dify secret environment variable (never hardcode)
+      id: env-dos-api-key
+      name: DOS_API_KEY
+      value: ""
+      value_type: secret
+  features:
+    opening_statement: >-
+      Xin chào! Trợ lý so sánh thuế suất XNK Việt Nam (MFN vs EVFTA, ATIGA, CPTPP,
+      RCEP) và mẫu C/O sử dụng DOS Legal Core (MCP 2025-03-26 — search_hs_codes,
+      get_hs_tariff). Không phải tư vấn pháp lý hoặc thuế (Not legal or tax advice).
+    suggested_questions:
+      - So sánh thuế suất MFN, EVFTA, ATIGA, CPTPP, RCEP và mẫu C/O cho mã HS 09012110 tại ngày 2026-07-01
+      - Tra cứu mã HS 84713020 máy tính xách tay và ưu đãi thuế nhập khẩu FTA
+  graph:
+    edges:
+      - id: hs-e1
+        source: "1736000001001"
+        sourceHandle: source
+        target: "1736000001002"
+        targetHandle: target
+        type: custom
+      - id: hs-e2
+        source: "1736000001002"
+        sourceHandle: source
+        target: "1736000001003"
+        targetHandle: target
+        type: custom
+      - id: hs-e3
+        source: "1736000001003"
+        sourceHandle: source
+        target: "1736000001004"
+        targetHandle: target
+        type: custom
+      - id: hs-e4
+        source: "1736000001004"
+        sourceHandle: source
+        target: "1736000001005"
+        targetHandle: target
+        type: custom
+      - id: hs-e5
+        source: "1736000001005"
+        sourceHandle: source
+        target: "1736000001006"
+        targetHandle: target
+        type: custom
+      - id: hs-e6
+        source: "1736000001006"
+        sourceHandle: source
+        target: "1736000001007"
+        targetHandle: target
+        type: custom
+    nodes:
+      - data:
+          desc: Nhận mã HS hoặc mô tả hàng hóa, mốc ngày as_of và trị giá CIF (VND)
+          title: Start
+          type: start
+          variables:
+            - default: "09012110"
+              label: Mã HS (2/4/6/8 chữ số) hoặc từ khóa hàng hóa
+              required: false
+              type: text-input
+              variable: hs_code
+            - default: "2026-07-01"
+              label: Ngày áp dụng thuế suất (YYYY-MM-DD)
+              required: false
+              type: text-input
+              variable: as_of
+            - default: "1000000000"
+              label: Trị giá CIF ước tính (VND)
+              required: false
+              type: text-input
+              variable: cif_value_vnd
+        id: "1736000001001"
+        position:
+          x: 60
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import re
+
+            def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
+                raw_hs = (hs_code or "").strip()
+                if not raw_hs:
+                    m = re.search(r"\b(\d{4}(?:\.\d{2}){0,2}|\d{6,8})\b", query or "")
+                    raw_hs = m.group(1) if m else "09012110"
+                digits = re.sub(r"[.\s]+", "", raw_hs)
+                valid_hs = bool(re.fullmatch(r"(?:\d{2}|\d{4}|\d{6}|\d{8})", digits))
+                eff_date = (as_of or "2026-07-01").strip()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eff_date):
+                    eff_date = "2026-07-01"
+                try:
+                    cif = float(cif_value_vnd or "1000000000")
+                    if cif <= 0 or cif > 1e15:
+                        cif = 1000000000.0
+                except Exception:
+                    cif = 1000000000.0
+                return {
+                    "hs_code": digits if valid_hs else "09012110",
+                    "search_query": (query or digits or "09012110").strip()[:200],
+                    "as_of": eff_date,
+                    "cif_value_vnd": cif,
+                    "compare_regimes": "MFN,EVFTA,ATIGA,CPTPP,RCEP",
+                }
+          code_language: python3
+          desc: Chuẩn hóa mã HS 2/4/6/8 chữ số và ngày hiệu lực as_of
+          outputs:
+            as_of:
+              type: string
+            cif_value_vnd:
+              type: number
+            compare_regimes:
+              type: string
+            hs_code:
+              type: string
+            search_query:
+              type: string
+          title: Normalize HS & FTA Parameters
+          type: code
+          variables:
+            - value_selector:
+                - sys
+                - query
+              variable: query
+            - value_selector:
+                - "1736000001001"
+                - hs_code
+              variable: hs_code
+            - value_selector:
+                - "1736000001001"
+                - as_of
+              variable: as_of
+            - value_selector:
+                - "1736000001001"
+                - cif_value_vnd
+              variable: cif_value_vnd
+        id: "1736000001002"
+        position:
+          x: 340
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes (tương ứng MCP search_hs_codes)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Search HS Codes (search_hs_codes)
+          tool_configurations: {}
+          tool_label: search_hs_codes
+          tool_name: search_hs_codes
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1736000001002.as_of#}}"
+            limit:
+              type: constant
+              value: 5
+            q:
+              type: mixed
+              value: "{{#1736000001002.search_query#}}"
+          type: tool
+        id: "1736000001003"
+        position:
+          x: 620
+          y: 220
+        type: custom
+      - data:
+          desc: Gọi GET https://api.dos.ai/v1/law/hs-codes/{code} (tương ứng MCP get_hs_tariff)
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Get HS Tariff & FTA Schedules (get_hs_tariff)
+          tool_configurations: {}
+          tool_label: get_hs_tariff
+          tool_name: get_hs_tariff
+          tool_parameters:
+            as_of:
+              type: mixed
+              value: "{{#1736000001002.as_of#}}"
+            code:
+              type: mixed
+              value: "{{#1736000001002.hs_code#}}"
+          type: tool
+        id: "1736000001004"
+        position:
+          x: 900
+          y: 220
+        type: custom
+      - data:
+          code: |
+            import json
+
+            DEFAULT_CO = {
+                "MFN": "None (Standard MFN)",
+                "EVFTA": "EUR.1 / REX self-certification",
+                "ATIGA": "Form D (e-Form D / AWSC)",
+                "CPTPP": "CPTPP Self-Certification of Origin",
+                "RCEP": "Form RCEP / Approved Exporter",
+            }
+            REGIMES = ["MFN", "EVFTA", "ATIGA", "CPTPP", "RCEP"]
+
+            def main(raw_tariff_json: str, cif_value_vnd: float) -> dict:
+                try:
+                    data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else (raw_tariff_json or {})
+                except Exception:
+                    return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": ""}
+                rates = data.get("rates") or []
+                mfn_rate = None
+                for r in rates:
+                    if str(r.get("regime", "")).upper() == "MFN" and isinstance(r.get("rate_pct"), (int, float)):
+                        mfn_rate = float(r["rate_pct"])
+                lines = ["| Biểu thuế | Thuế suất | Mẫu C/O | Thuế NK ước tính (VND) | Tiết kiệm so với MFN |", "|---|---|---|---|---|"]
+                best_fta = ""
+                best_pct = None
+                for reg in REGIMES:
+                    found = next((r for r in rates if str(r.get("regime", "")).upper() == reg), None)
+                    pct = found.get("rate_pct") if isinstance(found, dict) and isinstance(found.get("rate_pct"), (int, float)) else None
+                    co = (found.get("co_form") if isinstance(found, dict) else None) or DEFAULT_CO[reg]
+                    duty = round(cif_value_vnd * pct / 100.0) if pct is not None else None
+                    save = round(cif_value_vnd * (mfn_rate - pct) / 100.0) if (pct is not None and mfn_rate is not None) else None
+                    lines.append(f"| {reg} | {f'{pct}%' if pct is not None else 'N/A'} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
+                    if reg != "MFN" and pct is not None and (best_pct is None or pct < best_pct):
+                        best_pct = pct
+                        best_fta = f"{reg} ({pct}%, {co})"
+                return {
+                    "ok": len(rates) > 0,
+                    "comparison_markdown": "\n".join(lines),
+                    "best_fta": best_fta,
+                }
+          code_language: python3
+          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O
+          outputs:
+            best_fta:
+              type: string
+            comparison_markdown:
+              type: string
+            ok:
+              type: boolean
+          title: Compare MFN vs FTA & C/O Forms
+          type: code
+          variables:
+            - value_selector:
+                - "1736000001004"
+                - text
+              variable: raw_tariff_json
+            - value_selector:
+                - "1736000001002"
+                - cif_value_vnd
+              variable: cif_value_vnd
+        id: "1736000001005"
+        position:
+          x: 1180
+          y: 220
+        type: custom
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Trình bày bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP và cảnh báo VBHN + miễn trừ trách nhiệm
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-hs-fta
+              role: system
+              text: >-
+                Bạn là trợ lý tra cứu mã HS và biểu thuế XNK Việt Nam dùng dữ liệu
+                từ https://api.dos.ai/v1/law và https://api.dos.ai/mcp/law
+                (MCP-Protocol-Version: 2025-03-26; tools: search_hs_codes, get_hs_tariff).
+                Chỉ trình bày số liệu từ bảng so sánh MFN, EVFTA, ATIGA, CPTPP, RCEP
+                và mẫu C/O được cung cấp.
+                Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo — luôn
+                đối chiếu Nghị định biểu thuế gốc (như Nghị định 26/2023/NĐ-CP và các
+                Nghị định biểu thuế FTA hiện hành).
+                BẮT BUỘC đính kèm cuối câu trả lời:
+                - VI: Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu phân loại mã HS và quy tắc xuất xứ (C/O) với cơ quan Hải quan Việt Nam trước khi khai báo.
+                - EN: Not legal or tax advice. Verify HS classification, FTA Rules of Origin (C/O), and customs valuation with Vietnam Customs before filing.
+            - id: usr-hs-fta
+              role: user
+              text: |-
+                Mã HS: {{#1736000001002.hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}}
+                FTA tốt nhất: {{#1736000001005.best_fta#}}
+
+                Bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP:
+                {{#1736000001005.comparison_markdown#}}
+          title: Synthesize HS/FTA Report (LLM)
+          type: llm
+          variables: []
+        id: "1736000001006"
+        position:
+          x: 1460
+          y: 220
+        type: custom
+      - data:
+          answer: "{{#1736000001006.text#}}"
+          title: Answer
+          type: answer
+          variables: []
+        id: "1736000001007"
+        position:
+          x: 1740
+          y: 220
+        type: custom
