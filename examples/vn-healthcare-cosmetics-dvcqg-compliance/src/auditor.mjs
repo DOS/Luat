@@ -191,30 +191,144 @@ export const ALLOWED_REGISTRATION_TYPES = Object.freeze({
   pharmacy: Object.freeze(new Set(["drug_circulation_registration"])),
 });
 
+function stripHtmlCommentsLinear(text, collapseInline) {
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf("<!--", pos);
+    if (start === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const end = text.indexOf("-->", start + 4);
+    if (end === -1) {
+      // No closer left in document — stop searching immediately (strict O(n))
+      out += text.slice(pos);
+      break;
+    }
+    out += text.slice(pos, start);
+    const comment = text.slice(start, end + 3);
+    out += comment.replace(/[^\r\n]/g, collapseInline ? "" : " ");
+    pos = end + 3;
+  }
+  return out;
+}
+
+function stripHtmlTagsLinear(text, collapseInline) {
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf("<", pos);
+    if (start === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const nextChar = text[start + 1];
+    const isTagStart =
+      nextChar !== undefined &&
+      (/[a-zA-Z]/.test(nextChar) ||
+        (nextChar === "/" && text[start + 2] !== undefined && /[a-zA-Z]/.test(text[start + 2])));
+    if (!isTagStart) {
+      out += text.slice(pos, start + 1);
+      pos = start + 1;
+      continue;
+    }
+    const end = text.indexOf(">", start + 1);
+    if (end === -1) {
+      // No closing '>' left in input — stop searching immediately (strict O(n))
+      out += text.slice(pos);
+      break;
+    }
+    const nlIdx = text.indexOf("\n", start + 1);
+    if (nlIdx !== -1 && nlIdx < end) {
+      // Tag does not span newline; advance past '<' linearly
+      out += text.slice(pos, start + 1);
+      pos = start + 1;
+      continue;
+    }
+    out += text.slice(pos, start);
+    out += collapseInline ? "" : " ".repeat(end - start + 1);
+    pos = end + 1;
+  }
+  return out;
+}
+
+function decodeHtmlEntitiesLinear(text) {
+  return text.replace(/&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|([a-zA-Z]{2,12}));/g, (m, dec, hex, named) => {
+    if (named) {
+      const lower = named.toLowerCase();
+      if (lower === "nbsp") return " ";
+      if (lower === "amp") return "&";
+      if (lower === "lt") return "<";
+      if (lower === "gt") return ">";
+      if (lower === "quot") return '"';
+      if (lower === "apos") return "'";
+      return m;
+    }
+    const codePoint = dec ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
+    if (!Number.isInteger(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) return m;
+    if (codePoint === 160) return " ";
+    if (codePoint === 10 || codePoint === 13) return " ";
+    try {
+      return String.fromCodePoint(codePoint);
+    } catch {
+      return m;
+    }
+  });
+}
+
+function unwrapMarkdownLinksLinear(text) {
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const openBracket = text.indexOf("[", pos);
+    if (openBracket === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const closeBracket = text.indexOf("](", openBracket + 1);
+    if (closeBracket === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const closeParen = text.indexOf(")", closeBracket + 2);
+    if (closeParen === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const label = text.slice(openBracket + 1, closeBracket);
+    const urlPart = text.slice(closeBracket + 2, closeParen);
+    if (label.includes("\n") || urlPart.includes("\n")) {
+      out += text.slice(pos, openBracket + 1);
+      pos = openBracket + 1;
+      continue;
+    }
+    out += text.slice(pos, openBracket);
+    out += label;
+    pos = closeParen + 1;
+  }
+  return out;
+}
+
 /**
- * Strip Markdown emphasis/blockquote markers, HTML comments, inline HTML tags, HTML non-breaking
- * space entities, and zero-width characters while preserving newlines.
- * `collapseInline=false` replaces tags/emphasis with spaces (separating words around `<br>`),
- * whereas `collapseInline=true` removes inline tags/comments/emphasis directly so intra-word
- * obfuscation (`ch<b>ữa</b> bệnh`, `ch**ữa** bệnh`, `chữa<!-- --> bệnh`) is normalized cleanly.
+ * Strip Markdown emphasis/links/blockquote markers, HTML comments, inline HTML tags,
+ * HTML numeric/named entities, and zero-width characters in guaranteed O(n) linear time
+ * while preserving newlines.
  */
 function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
   const inlineReplacement = collapseInline ? "" : " ";
-  return nfcText
-    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
-    .replace(/(?:&nbsp;|&#160;|&#x0*a0;)/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, (comment) =>
-      comment.replace(/[^\r\n]/g, collapseInline ? "" : " "),
-    )
-    .replace(/<\/?[a-zA-Z][^>\r\n]*>/g, (tag) =>
-      collapseInline ? "" : " ".repeat(tag.length),
-    )
+  const withoutZw = nfcText.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
+  const withoutComments = stripHtmlCommentsLinear(withoutZw, collapseInline);
+  const withoutTags = stripHtmlTagsLinear(withoutComments, collapseInline);
+  const decoded = decodeHtmlEntitiesLinear(withoutTags).normalize("NFC");
+  const unwrapped = unwrapMarkdownLinksLinear(decoded);
+  return unwrapped
     .replace(/(^|\n)([ \t]*>+[ \t]*)/g, (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`)
     .replace(/[*_~`]/g, inlineReplacement);
 }
 
 const PATIENT_SAFETY_CAUTION_RE =
-  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+bệnh)?/giu;
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+bệnh)?(?!\s+(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|(?:cao\s+)?huyết\s+áp))/giu;
 
 /**
  * Strip the exact negated mandatory disclaimer phrase and standard patient safety cautions
@@ -3106,14 +3220,18 @@ export class VnHealthcareDvcqgAuditor {
           statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP", "16/2012/QH13"],
         });
       } else if (inferredCategory === "pharmacy") {
-        // Mask ONLY explicit negations ("không phải thuốc kê đơn") — never disable Rx check document-wide on "OTC"
-        const maskedForRx = nfcCopy.replace(
-          /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|not\s+a\s+prescription\s+drug)/giu,
-          " ",
-        );
-        const mentionsRx = /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drug)/iu.test(
-          maskedForRx,
-        );
+        // Mask ONLY explicit negations ("không phải thuốc kê đơn", "non-prescription drug") and test both stripped markup variants
+        const rxVariants = [
+          stripMarkupPreservingLines(nfcCopy, { collapseInline: false }),
+          stripMarkupPreservingLines(nfcCopy, { collapseInline: true }),
+        ];
+        const mentionsRx = rxVariants.some((variant) => {
+          const maskedForRx = variant.replace(
+            /(?:không\s+phải(?:\s+là)?\s+thuốc\s+kê\s+đơn|not\s+a\s+prescription\s+drug|non[-\s]?prescription\s+drugs?)/giu,
+            " ",
+          );
+          return /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drugs?)/iu.test(maskedForRx);
+        });
         if (mentionsRx) {
           allFindings.push({
             source: "copy_rule",

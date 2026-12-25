@@ -243,6 +243,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống <b>chữa</b> bệnh và chữa&nbsp;bệnh cùng chữa\u200B bệnh.", "vn-chua-benh"],
       ["Viên uống ch<b>ữa</b> bệnh và ch**ữa** bệnh và chữa<!-- comment --> bệnh.", "vn-chua-benh"],
       ["Viên uống chữa<br>bệnh dạ dày.", "vn-chua-benh"],
+      ["Viên uống chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
+      ["Viên uống ch&#7919;a bệnh dạ dày.", "vn-chua-benh"],
+      ["Giúp bệnh nhân đang điều trị dứt điểm ung thư.", "vn-dieu-tri"],
       ["This cream cures diseases fast.", "en-curative-claims"],
       ["Supplement treats diseases and cures cancers.", "en-curative-claims"],
       ["Formula replaces medicines naturally.", "en-curative-claims"],
@@ -617,15 +620,116 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(omittedAdStatus.decision, "WARN");
     assert.ok(omittedAdStatus.allFindings.some((f) => f.ruleId === "advertising-status-unknown"));
 
-    // ReDoS time-bounded test: 100k spaces after "giấy xác nhận nội dung quảng cáo" must finish in < 200ms
+    // ReDoS time-bounded tests: 100k spaces, 32k unclosed <!--, and 64k unclosed <a must each finish in < 200ms
     const redosStart = Date.now();
     const redosRes = await auditor.auditCopyText(
       `giấy xác nhận nội dung quảng cáo${" ".repeat(100_000)}không có số. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
     );
     const redosElapsed = Date.now() - redosStart;
-    assert.ok(redosElapsed < 200, `ReDoS check took ${redosElapsed}ms (expected < 200ms)`);
+    assert.ok(redosElapsed < 200, `ReDoS space check took ${redosElapsed}ms (expected < 200ms)`);
     assert.ok(redosRes.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+
+    const commentStart = Date.now();
+    scanProhibitedClaims("<!--".repeat(32_000));
+    assert.ok(Date.now() - commentStart < 200, "Unclosed <!-- stripper exceeded 200ms");
+
+    const tagStart = Date.now();
+    scanProhibitedClaims("<a".repeat(64_000));
+    assert.ok(Date.now() - tagStart < 200, "Unclosed <a stripper exceeded 200ms");
+
+    // Placeholder registration_number & ad_confirmation_number values must fail closed across all 5 categories
+    const placeholderBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "PH-COS",
+            category: "cosmetics",
+            registration_number: "N/A",
+            registration_type: "Phiếu công bố sản phẩm mỹ phẩm",
+            has_advertising: true,
+            ad_confirmation_number: "chưa có",
+          },
+          {
+            product_id: "PH-SUP",
+            category: "health_supplement",
+            registration_number: "đang chờ",
+            registration_type: "Giấy tiếp nhận đăng ký bản công bố sản phẩm",
+          },
+          {
+            product_id: "PH-FOOD",
+            category: "ordinary_food",
+            registration_number: "-",
+            registration_type: "Tự công bố sản phẩm",
+          },
+          {
+            product_id: "PH-MD",
+            category: "medical_device",
+            device_class: "D",
+            registration_number: "TBD",
+            registration_type: "Số đăng ký lưu hành",
+          },
+          {
+            product_id: "PH-RX",
+            category: "pharmacy",
+            registration_number: "none",
+            registration_type: "drug_circulation_registration",
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.ok(placeholderBatch.products[0].findings.some((f) => f.ruleId === "cosmetics-missing-notification-receipt"));
+    assert.ok(placeholderBatch.products[0].findings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+    assert.ok(placeholderBatch.products[1].findings.some((f) => f.ruleId === "supplement-missing-registration-certificate"));
+    assert.ok(placeholderBatch.products[2].findings.some((f) => f.ruleId === "ordinary-food-missing-self-declaration"));
+    assert.ok(placeholderBatch.products[3].findings.some((f) => f.ruleId === "medical-device-cd-missing-circulation-number"));
+    assert.ok(placeholderBatch.products[4].findings.some((f) => f.ruleId === "pharmacy-missing-circulation-registration"));
+
+    // Official Vietnamese dossier type names must normalize without wrong-dossier-type HOLD
+    const vnAliasBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "VN-COS",
+            category: "cosmetics",
+            registration_number: "123/25/CBMP-QLD",
+            registration_type: "Phiếu công bố sản phẩm mỹ phẩm",
+            has_advertising: false,
+          },
+          {
+            product_id: "VN-MD-B",
+            category: "medical_device",
+            device_class: "B",
+            registration_number: "24001/PCBB-HN",
+            registration_type: "Số công bố tiêu chuẩn áp dụng",
+            has_advertising: false,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(vnAliasBatch.decision, "ALLOW");
+
+    // Non-prescription drug copy must NOT trigger Rx ban, while Markdown-wrapped "thuốc **kê đơn**" MUST trigger Rx ban
+    const nonRxCopy = await auditor.auditCopyText(
+      "Approved non-prescription drug ad (00123/2025/XNQC-QLD).",
+      { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(nonRxCopy.decision, "ALLOW");
+
+    const mdRxCopy = await auditor.auditCopyText(
+      "Quảng cáo thuốc **kê đơn** Amox 500mg (00123/2025/XNQC-QLD).",
+      { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(mdRxCopy.decision, "HOLD");
+    assert.ok(mdRxCopy.allFindings.some((f) => f.ruleId === "pharmacy-prescription-advertising-prohibited"));
+
+    // CSV export must render has_advertising: null as empty cell (not "false")
+    const csvOmittedAd = formatCsvReport(omittedAdStatus);
+    assert.ok(csvOmittedAd.includes("SUP-OMIT-AD,Vitamin D3 Daily,health_supplement,,WARN,4567/2025/ĐKSP,product_registration,,,"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -1258,6 +1362,16 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
         }),
       });
       assert.equal(adBadRes.status, 400);
+
+      // Unsupported ?format=sarfi must return 400 INVALID_QUERY_PARAM
+      const badFmtRes = await fetch(`${baseDef}/v1/healthcare/audit/copy?format=sarfi`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Nội dung.", category: "cosmetics" }),
+      });
+      assert.equal(badFmtRes.status, 400);
+      const badFmtJson = await badFmtRes.json();
+      assert.equal(badFmtJson.error.code, "INVALID_QUERY_PARAM");
     } finally {
       await new Promise((r) => serverWithDefault.close(r));
     }

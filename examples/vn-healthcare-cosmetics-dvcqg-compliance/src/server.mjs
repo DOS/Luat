@@ -38,6 +38,8 @@ import {
 } from "./security.mjs";
 
 const POSITIVE_INT_RE = /^\d+$/;
+const VALID_HTTP_FORMATS = new Set(["json", "markdown", "md", "csv", "sarif"]);
+const VALID_HTTP_LANGS = new Set(["en", "vi", "bilingual"]);
 
 function closeExcessStreamAfterResponse(req, res) {
   req.on("error", () => {});
@@ -346,6 +348,17 @@ export async function handleHealthcareHttpRequest(
         : "auto";
     const outputFormat = (parsedUrl.searchParams.get("format") ?? "json").trim().toLowerCase();
     const lang = (parsedUrl.searchParams.get("lang") ?? "bilingual").trim().toLowerCase();
+    if (!VALID_HTTP_FORMATS.has(outputFormat) || !VALID_HTTP_LANGS.has(lang)) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_QUERY_PARAM",
+          message: `Unsupported format="${outputFormat}" or lang="${lang}" (expected format=json|markdown|md|csv|sarif, lang=bilingual|en|vi).`,
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
 
     if (
       inputFormat === "json" ||
@@ -435,6 +448,17 @@ export async function handleHealthcareHttpRequest(
 
     const outputFormat = (parsedUrl.searchParams.get("format") ?? "json").trim().toLowerCase();
     const lang = (parsedUrl.searchParams.get("lang") ?? "bilingual").trim().toLowerCase();
+    if (!VALID_HTTP_FORMATS.has(outputFormat) || !VALID_HTTP_LANGS.has(lang)) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_QUERY_PARAM",
+          message: `Unsupported format="${outputFormat}" or lang="${lang}" (expected format=json|markdown|md|csv|sarif, lang=bilingual|en|vi).`,
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
     const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
     const rawText = rawRes.buffer.toString("utf8");
     const cleanText = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;

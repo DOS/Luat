@@ -320,7 +320,7 @@ export function formatCsvReport(report, { secretsToRedact = [] } = {}) {
       p.registration_number ?? "",
       p.registration_type ?? "",
       p.registration_expiry_date ?? "",
-      p.has_advertising ? "true" : "false",
+      p.has_advertising === true ? "true" : p.has_advertising === false ? "false" : "",
       p.ad_confirmation_number ?? "",
       p.hs_code ?? "",
       p.fta_claimed ?? "",

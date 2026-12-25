@@ -67,11 +67,13 @@ const REGISTRATION_TYPE_ALIASES = Object.freeze({
   notification_receipt: "cosmetic_notification",
   phieu_cong_bo: "cosmetic_notification",
   phieu_cong_bo_my_pham: "cosmetic_notification",
+  phieu_cong_bo_san_pham_my_pham: "cosmetic_notification",
 
   product_registration: "product_registration",
   product_registration_certificate: "product_registration",
   dang_ky_ban_cong_bo: "product_registration",
   giay_tiep_nhan_dang_ky_ban_cong_bo: "product_registration",
+  giay_tiep_nhan_dang_ky_ban_cong_bo_san_pham: "product_registration",
 
   self_declaration: "self_declaration",
   tu_cong_bo: "self_declaration",
@@ -80,11 +82,13 @@ const REGISTRATION_TYPE_ALIASES = Object.freeze({
   applicable_standards_declaration: "applicable_standards_declaration",
   standards_declaration: "applicable_standards_declaration",
   cong_bo_tieu_chuan_ap_dung: "applicable_standards_declaration",
+  so_cong_bo_tieu_chuan_ap_dung: "applicable_standards_declaration",
 
   circulation_registration: "circulation_registration",
   circulation_number: "circulation_registration",
   dang_ky_luu_hanh: "circulation_registration",
   so_luu_hanh: "circulation_registration",
+  so_dang_ky_luu_hanh: "circulation_registration",
 
   drug_circulation_registration: "drug_circulation_registration",
   drug_registration: "drug_circulation_registration",
@@ -274,6 +278,38 @@ function cleanOptionalString(raw, fieldName = "field") {
  * Parse strict RFC 4180 CSV text into an array of `{ cells, startLine }` records
  * preserving exact 1-indexed physical source line numbers.
  */
+const PLACEHOLDER_IDENTIFIER_SLUGS = new Set([
+  "na",
+  "n_a",
+  "none",
+  "null",
+  "nil",
+  "undefined",
+  "tbd",
+  "todo",
+  "pending",
+  "unknown",
+  "chua_co",
+  "khong_co",
+  "dang_cho",
+  "dang_lam",
+  "cho_cap",
+  "khong_ap_dung",
+  "khong",
+  "no",
+]);
+
+function cleanOptionalIdentifier(raw, fieldName) {
+  const val = cleanOptionalString(raw, fieldName);
+  if (!val) return null;
+  if (/^[-–—_.\/\\0]+$/.test(val)) return null;
+  const slug = normalizeSlugKey(val.replace(/\//g, "_"));
+  if (!slug || PLACEHOLDER_IDENTIFIER_SLUGS.has(slug)) {
+    return null;
+  }
+  return val;
+}
+
 function parseCsvRowsWithLineNumbers(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {}) {
   if (typeof csvText !== "string") {
     throw new Error("CSV input must be a string.");
@@ -447,7 +483,7 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
     raw_category: rawCategory,
     device_class: deviceClass,
     raw_device_class: rawDeviceClass,
-    registration_number: cleanOptionalString(mapped.registration_number, "registration_number"),
+    registration_number: cleanOptionalIdentifier(mapped.registration_number, "registration_number"),
     registration_type: normalizeRegistrationType(
       cleanOptionalString(mapped.registration_type, "registration_type"),
     ),
@@ -455,7 +491,7 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
       mapped.registration_expiry_date,
       "registration_expiry_date",
     ),
-    ad_confirmation_number: cleanOptionalString(
+    ad_confirmation_number: cleanOptionalIdentifier(
       mapped.ad_confirmation_number,
       "ad_confirmation_number",
     ),
