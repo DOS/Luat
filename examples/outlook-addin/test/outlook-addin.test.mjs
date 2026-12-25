@@ -677,6 +677,40 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(buyerNameSubfieldsLow.overall_verdict, "WARN");
     assert.deepEqual(buyerNameSubfieldsLow.extracted.tax_codes, []);
 
+    // Regression (P1/P2): prose line after `Khách hàng:` ends buyer block, `AUD`, unit-note `(triệu đồng)`, `6,500k VND`, and `Đông Các`/`đôi giày` no false FX
+    const proseAfterBuyer = await auditEmailCompliance(
+      {
+        subject: "Hợp đồng",
+        body: "Khách hàng: Công ty ABC\nCông ty chúng tôi (MST: 0309998888-001) gửi hợp đồng.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(proseAfterBuyer.overall_verdict, "HOLD");
+    assert.deepEqual(proseAfterBuyer.extracted.tax_codes, ["0309998888-001"]);
+
+    const audAudit = await auditEmailCompliance(
+      { subject: "Invoice", body: "MST: 0101234567. Invoice total: 12,000 AUD." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(audAudit.overall_verdict, "WARN");
+    assert.deepEqual(audAudit.extracted.invoice_amounts_vnd, []);
+    assert.ok(audAudit.foreign_currency_warning?.en);
+
+    const unitNoteAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Số tiền (triệu đồng): 12.500. Tổng tiền: 6,500k VND." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(unitNoteAudit.overall_verdict, "WARN");
+    assert.ok(unitNoteAudit.extracted.invoice_amounts_vnd.includes(12_500_000_000));
+    assert.ok(unitNoteAudit.extracted.invoice_amounts_vnd.includes(6_500_000));
+
+    const noFalseFxAddress = await auditEmailCompliance(
+      { subject: "Giao hàng", body: "MST: 0101234567. Địa chỉ: Số 68 Đông Các, Hà Nội — 10 đôi giày, giá 2.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(noFalseFxAddress.overall_verdict, "ALLOW");
+    assert.equal(noFalseFxAddress.foreign_currency_warning, null);
+
     // Regression (P1): mixed foreign-currency contract (12,000 USD) + small 500k VND fee raises WARN (never ALLOW)
     const mixedCurrencyAudit = await auditEmailCompliance(
       {
