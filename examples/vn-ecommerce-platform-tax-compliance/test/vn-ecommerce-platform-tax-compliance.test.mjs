@@ -181,6 +181,32 @@ describe("Decree 117/2025/NĐ-CP Withholding Engine & Statutory Timelines", () =
     );
     assert.equal(law108Art52Feb2026.status, "EFFECTIVE");
 
+    const law108Article52Feb2026 = verifyCitationOffline(
+      {
+        kind: "doc_number",
+        raw: "108/2025/QH15",
+        citedDocNumber: "108/2025/QH15",
+        citedArticle: "Article 52",
+        claimText: "Article 52 of Law 108/2025/QH15",
+        line: 1,
+      },
+      "2026-02-15"
+    );
+    assert.equal(law108Article52Feb2026.status, "EFFECTIVE");
+    // Điều 10 on a line mentioning another statute's Art. 52 must NOT inherit Art. 52 early effectiveness
+    const law108Art10Feb2026 = verifyCitationOffline(
+      {
+        kind: "doc_number",
+        raw: "108/2025/QH15",
+        citedDocNumber: "108/2025/QH15",
+        citedArticle: "Điều 10",
+        claimText: "See Art. 52 of another law and Điều 10 Luật 108/2025/QH15",
+        line: 1,
+      },
+      "2026-02-15"
+    );
+    assert.equal(law108Art10Feb2026.status, "NOT_YET_EFFECTIVE");
+
     // Law 48/2024/QH15 is AMENDED by 90/2025/QH15 (2025-07-01) and 149/2025/QH15 (2026-01-01)
     const law48Amended = verifyCitationOffline(
       { kind: "doc_number", raw: "48/2024/QH15", citedDocNumber: "48/2024/QH15", line: 1 },
@@ -593,6 +619,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "Thuế khoán không còn tiếp tục áp dụng từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
         "The presumptive tax regime discontinues from 2026-01-01; presumptive tax no longer continues unchanged.",
         "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND and 20.000.000.000 VNĐ VAT cashless).",
+        "The former 20,000,000 VND cashless VAT threshold no longer applies; 20,000,000 VND cashless threshold abolished; now 5,000,000 VND.",
         "New sellers receive a 20 million VND activation bonus on private campaigns.",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
@@ -619,9 +646,11 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     const multiArt = extractLegalCitations([
       "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP; Law 108/2025/QH15 Art. 52 and Decree 254/2026/NĐ-CP.",
       "Nghị định 117/2025/NĐ-CP, Điều 52 Luật 108/2025/QH15.",
+      "Nghị định 117/2025/NĐ-CP, Điều 8 Thông tư 40/2021/TT-BTC.",
+      "Nghị định 117/2025/NĐ-CP, Điều 8 của Thông tư 40/2021/TT-BTC.",
       `${"filler ".repeat(80)}Pursuant to Decree 117/2025/NĐ-CP withholding applies.`,
     ]);
-    assert.equal(multiArt.all.length, 7);
+    assert.equal(multiArt.all.length, 11);
     assert.equal(multiArt.all[0].citedArticle, "Điều 5");
     assert.equal(multiArt.all[1].citedArticle, "Điều 99");
     assert.equal(multiArt.all[2].citedDocNumber, "108/2025/QH15");
@@ -632,7 +661,15 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.equal(multiArt.all[4].citedArticle, null); // Điều 52 belongs to following Luật 108/2025/QH15
     assert.equal(multiArt.all[5].citedDocNumber, "108/2025/QH15");
     assert.equal(multiArt.all[5].citedArticle, "Điều 52");
-    assert.ok(multiArt.all[6].claimText.includes("117/2025/NĐ-CP"));
+    assert.equal(multiArt.all[6].citedDocNumber, "117/2025/NĐ-CP");
+    assert.equal(multiArt.all[6].citedArticle, null); // Điều 8 belongs to following Thông tư 40/2021/TT-BTC
+    assert.equal(multiArt.all[7].citedDocNumber, "40/2021/TT-BTC");
+    assert.equal(multiArt.all[7].citedArticle, "Điều 8");
+    assert.equal(multiArt.all[8].citedDocNumber, "117/2025/NĐ-CP");
+    assert.equal(multiArt.all[8].citedArticle, null); // Điều 8 của Thông tư 40/2021/TT-BTC
+    assert.equal(multiArt.all[9].citedDocNumber, "40/2021/TT-BTC");
+    assert.equal(multiArt.all[9].citedArticle, "Điều 8");
+    assert.ok(multiArt.all[10].claimText.includes("117/2025/NĐ-CP"));
 
     // Unseparated 20000000 VND legacy cashless threshold must also be caught
     const unsep20m = await auditPolicyDocument({
@@ -916,11 +953,12 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
                     {
                       node_uri: "vn/nd/2026/254-nd-cp",
                       doc_number: body.cited_doc_number,
-                      effective_date: "2026-07-01",
+                      effectiveness_at_date: "not_yet_effective",
+                      valid_range: ["2026-07-01", null],
                     },
                   ],
                   wiki_context: [],
-                  warnings: ["not_yet_effective"],
+                  warnings: [],
                 },
               })
             );
@@ -1364,6 +1402,14 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       });
       assert.equal(leakBody.status, 400);
 
+      // UTF-8 BOM + unicode-escaped dos_sk_ on settlement endpoint must also be rejected 400
+      const bomLeakSettlement = await fetch(`${base}/v1/ecommerce-tax/audit/settlement`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '\uFEFF{"orders":[{"order_id":"\\u0064os_sk_mock_bom_leak"}]}',
+      });
+      assert.equal(bomLeakSettlement.status, 400);
+
       // 413 PAYLOAD_TOO_LARGE
       const tooBig = await fetch(`${base}/v1/ecommerce-tax/audit/policy`, {
         method: "POST",
@@ -1409,6 +1455,15 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       });
       assert.equal(impactRes.status, 200);
       assert.equal((await impactRes.json()).impact.human_review_required, true);
+
+      // Pre-cutover impact request omitting date_a clamps default date_a to date_b instead of 400
+      const preImpactRes = await fetch(`${base}/v1/ecommerce-tax/compliance/impact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date_b: "2025-06-15" }),
+      });
+      assert.equal(preImpactRes.status, 200);
+      assert.equal((await preImpactRes.json()).impact.date_a, "2025-06-15");
     } finally {
       await new Promise((r) => server.close(r));
     }

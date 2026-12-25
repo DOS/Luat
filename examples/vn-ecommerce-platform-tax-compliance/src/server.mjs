@@ -432,9 +432,14 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     const queryAsOf = parsedUrl.searchParams.get("as_of_date") ?? defaultAsOfDate ?? null;
     const includeImpact = parsedUrl.searchParams.get("include_impact") === "true";
 
-    if (inputFormat === "json" || rawText.trimStart().startsWith("{") || rawText.trimStart().startsWith("[")) {
+    const strippedRawText = rawText.replace(/^\uFEFF/, "");
+    if (
+      inputFormat === "json" ||
+      strippedRawText.trimStart().startsWith("{") ||
+      strippedRawText.trimStart().startsWith("[")
+    ) {
       try {
-        const decoded = JSON.parse(rawText);
+        const decoded = JSON.parse(strippedRawText);
         if (containsDosApiKey(decoded)) {
           sendJson(400, {
             ok: false,
@@ -754,9 +759,10 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     let dateA;
     let dateB;
     try {
-      dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : "2025-06-30";
       const rawB = body.date_b ?? defaultAsOfDate;
       dateB = rawB ? validateIsoDate(rawB, "date_b") : formatVietnamIsoDate(nowImpl());
+      const defaultDateA = dateB < "2025-06-30" ? dateB : "2025-06-30";
+      dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : defaultDateA;
       if (dateA > dateB) {
         throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
       }

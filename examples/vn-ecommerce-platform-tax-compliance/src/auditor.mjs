@@ -372,7 +372,7 @@ const STATUTORY_NUMBER_RE =
 const ARTICLE_REF_RE = /((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const FOLLOWING_ARTICLE_RE = /^\s*[,(]?\s*((?:[ĐđDd]i[eề]u|\bArt\.?|\bArticle)\s+\d+[a-z]?)(?![\p{L}\p{N}])/iu;
 const FOLLOWED_BY_STATUTE_RE =
-  /^\s*(?:(?:của|of)\s+)?(?:(?:luật|bộ\s+luật|nghị\s+định|thông\s+tư|quyết\s+định|nghị\s+quyết|law|decree|circular|code)\b|\d{1,4}\/\d{4}\/)/iu;
+  /^\s*(?:(?:của|of)\s+)?(?:(?:luật|bộ\s+luật|nghị\s+định|thông\s+tư|quyết\s+định|nghị\s+quyết|law|decree|circular|code)(?![\p{L}\p{N}])|\d{1,4}\/\d{4}\/)/iu;
 
 function extractContextWindow(rawLine, matchIndex, matchLength, maxLen = 320) {
   const trimmed = rawLine.trim();
@@ -760,9 +760,9 @@ export function verifyCitationOffline(citation, asOfDate) {
     const resolvedUrl = buildLuatAppUriUrl(fixture.canonical_uri);
     const citesEarlyArt52 =
       Boolean(fixture.early_hkd_valid_from) &&
-      (/(?:art\.?\s*52|điều\s*52|art-52)/i.test(
-        `${citation.citedArticle || ""} ${citation.claimText || ""} ${citation.canonicalUri || ""}`
-      ));
+      (citation.citedArticle
+        ? /^(?:điều|dieu|art\.?|article)\s+52$/iu.test(String(citation.citedArticle).trim())
+        : /\/art-52(?:\/|$)/i.test(String(citation.canonicalUri || "")));
     const effectiveValidFrom = citesEarlyArt52 ? fixture.early_hkd_valid_from : fixture.valid_from;
 
     if (validDate < effectiveValidFrom) {
@@ -1383,11 +1383,21 @@ export class DosLawEcommerceClient {
       const apiWarnings = Array.isArray(apiData.evidence_pack?.warnings)
         ? apiData.evidence_pack.warnings
         : [];
-      const firstEffDate =
-        partitioned.operative[0]?.effective_date || evidenceItems[0]?.effective_date || null;
+      const firstEv = partitioned.operative[0] || evidenceItems[0] || null;
+      const firstEffStatus =
+        typeof firstEv?.effectiveness_at_date === "string"
+          ? firstEv.effectiveness_at_date.toLowerCase()
+          : null;
+      const firstValidStart =
+        Array.isArray(firstEv?.valid_range) && typeof firstEv.valid_range[0] === "string"
+          ? firstEv.valid_range[0]
+          : null;
+      const firstEffDate = firstEv?.effective_date || firstValidStart || null;
       const isNotYetEffective =
         verdict !== "expired" &&
-        ((typeof firstEffDate === "string" && firstEffDate > validDate) ||
+        (firstEffStatus === "not_yet_effective" ||
+          (typeof firstValidStart === "string" && firstValidStart > validDate) ||
+          (typeof firstEffDate === "string" && firstEffDate > validDate) ||
           apiWarnings.some((w) => /not[_ ]yet[_ ]effective/i.test(String(w))));
 
       if (isNotYetEffective) {
@@ -3238,12 +3248,14 @@ function auditPolicyClauses(text, asOfDate) {
     const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|\bvat\b|\bgtgt\b)/i;
     const mentionsNew5mRe =
       /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5000000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
+    const repealed20mRe =
+      /(?:no\s+longer|abolished|repealed|replaced|former|superseded|không\s+còn|bãi\s+bỏ|chấm\s+dứt|thay\s+thế|ngưỡng\s+cũ)/iu;
     let legacy20mHit = null;
     for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(/[;]+/);
       for (const clause of clauses) {
         if (!amount20mRe.test(clause) || !cashlessVatKwRe.test(clause)) continue;
-        if (mentionsNew5mRe.test(clause)) continue;
+        if (mentionsNew5mRe.test(clause) || repealed20mRe.test(clause)) continue;
         legacy20mHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
         break;
       }
