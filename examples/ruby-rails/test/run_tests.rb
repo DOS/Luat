@@ -185,16 +185,23 @@ class DosLawRailsTest < Minitest::Test
     # All slots are now :in_flight -> capacity_exhausted (fail-closed)
     assert_equal :capacity_exhausted, cache.acquire("01950000-0000-7000-8000-000000000004")
 
-    # Release on handler error permits retry
+    # Release on handler error permits retry (only matching owner can release)
+    refute cache.release(id3, owner: "wrong-owner")
     assert cache.release(id3)
-    assert_equal :acquired, cache.acquire(id3)
+    assert_equal :acquired, cache.acquire(id3, owner: "owner-A")
+    refute cache.release(id3, owner: "owner-B")
+    assert cache.mark_done(id3, owner: "owner-A")
 
-    # Exact TTL boundary (+600s) MUST still deduplicate; +601s expires cleanly
+    # Active :in_flight lock (id2) never expires on normal TTL; :done entry (id3)
+    # remains deduplicated at exact +600s boundary and expires at +601s
     now += 600
-    assert_equal :duplicate_in_flight, cache.acquire(id2), "Entry must remain deduplicated at exact +600s boundary"
+    assert_equal :duplicate_done, cache.acquire(id3), "Done entry must remain deduplicated at exact +600s boundary"
+    assert_equal :duplicate_in_flight, cache.acquire(id2), "Active in-flight lock must not expire on normal TTL"
 
     now += 1
-    assert_equal 0, cache.size
+    assert_equal :acquired, cache.acquire(id3), "Done entry expires at +601s"
+    assert_equal :duplicate_in_flight, cache.acquire(id2), "Active in-flight lock stays held until explicitly released"
+    assert cache.release(id2)
     assert_equal :acquired, cache.acquire(id2)
   end
 
@@ -334,19 +341,26 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD_PAYMENT", blocked["payment_action"]
     assert_equal true, blocked["execution_gate_blocked"]
 
+    clean_summary = {
+      "overall_status" => "no_adverse_record",
+      "confirmed_signals" => [],
+      "entity_profile" => { "degraded" => false }
+    }
     clean_resp_2025 = {
       "tax_code" => "0101234567",
       "invoice_date" => "2025-07-01",
       "temporal_verdict" => "no_notice_recorded_verify_directly",
       "triggering_notices" => [],
-      "applicable_regime" => { "gate4_approved" => true }
+      "applicable_regime" => { "gate4_approved" => true },
+      "business_risk_summary" => clean_summary
     }
     clean_resp_2026 = {
       "tax_code" => "0101234567",
       "invoice_date" => "2026-07-15",
       "temporal_verdict" => "no_notice_recorded_verify_directly",
       "triggering_notices" => [],
-      "applicable_regime" => { "gate4_approved" => true }
+      "applicable_regime" => { "gate4_approved" => true },
+      "business_risk_summary" => clean_summary
     }
 
     # Law 48/2024/QH15 >= 5,000,000 VND paid in cash or VN cash aliases -> HOLD
@@ -453,6 +467,42 @@ class DosLawRailsTest < Minitest::Test
       api_response: clean_resp_2026
     )
     assert_equal "WARN", unverified_pm["decision"]
+
+    # issued_before_notice -> WARN + ALLOW_WITH_DOSSIER + dossier fields passed through
+    dossier_res = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 12_000_000,
+      payment_method: "bank_transfer",
+      api_response: clean_resp_2026.merge(
+        "temporal_verdict" => "issued_before_notice",
+        "explanatory_dossier_checklist" => ["signed_contract", "bank_voucher", "delivery_note"],
+        "earliest_subsequent_adverse_notice_date" => "2026-08-01"
+      )
+    )
+    assert_equal "WARN", dossier_res["decision"]
+    assert_equal "ALLOW_WITH_DOSSIER", dossier_res["payment_action"]
+    assert_equal true, dossier_res["human_review_required"]
+    assert_includes dossier_res["reasons"], "EXPLANATORY_DOSSIER_REQUIRED"
+    assert_equal ["signed_contract", "bank_voucher", "delivery_note"], dossier_res["explanatory_dossier_checklist"]
+    assert_equal "2026-08-01", dossier_res["earliest_subsequent_adverse_notice_date"]
+
+    # business_risk_summary missing, degraded, abnormal, or active confirmed signal -> fail-closed HOLD
+    [
+      clean_resp_2026.reject { |k, _| k == "business_risk_summary" },
+      clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("entity_profile" => { "degraded" => true })),
+      clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("overall_status" => "tax_status_abnormal")),
+      clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("confirmed_signals" => [{ "is_active" => true }]))
+    ].each do |adverse_summary_resp|
+      res = guard.evaluate_invoice_vendor_risk(
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        invoice_amount_vnd: 12_000_000,
+        payment_method: "bank_transfer",
+        api_response: adverse_summary_resp
+      )
+      assert_equal "HOLD", res["decision"], "Expected HOLD for adverse/missing business_risk_summary: #{res.inspect}"
+    end
 
     # >= 5,000,000 VND with bank_transfer & clean vendor -> ALLOW
     clean_bank = guard.evaluate_invoice_vendor_risk(
@@ -678,6 +728,57 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD", malformed_cite["decision"]
     assert_includes malformed_cite["reasons"], "INVALID_PAYLOAD"
 
+    # Missing cited_doc_number -> HOLD
+    missing_cited = guard.evaluate_citation(cited_doc_number: "  ", as_of_date: "2026-07-15")
+    assert_equal "HOLD", missing_cited["decision"]
+    assert_includes missing_cited["reasons"], "INVALID_CITATION_PARAMETERS"
+
+    # Mismatched evidence doc_number or query_as_of_date -> HOLD (CITATION_RESPONSE_MISMATCH)
+    mismatched_cite = guard.evaluate_citation(
+      cited_doc_number: "59/2020/QH14",
+      as_of_date: "2026-07-15",
+      verify_response: {
+        "verdict" => "supported",
+        "citation_exists" => true,
+        "effective_on_date" => true,
+        "evidence_pack" => {
+          "query_as_of_date" => "2026-07-15",
+          "evidence" => [{ "doc_number" => "48/2024/QH15", "doc_uri" => "vn/luat/2024/48-2024-qh15" }]
+        }
+      }
+    )
+    assert_equal "HOLD", mismatched_cite["decision"]
+    assert_includes mismatched_cite["reasons"], "CITATION_RESPONSE_MISMATCH"
+
+    # Matching operative primary citation & query_as_of_date -> ALLOW
+    valid_cite = guard.evaluate_citation(
+      cited_doc_number: "59/2020/QH14",
+      as_of_date: "2026-07-15",
+      verify_response: {
+        "verdict" => "supported",
+        "citation_exists" => true,
+        "effective_on_date" => true,
+        "evidence_pack" => {
+          "query_as_of_date" => "2026-07-15",
+          "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14" }]
+        }
+      }
+    )
+    assert_equal "ALLOW", valid_cite["decision"]
+    assert_equal "primary_operative_law", valid_cite["binding_authority"]
+
+    # Missing procedure_code in procedure_response -> HOLD (never falls back to catalog URL)
+    missing_proc_code = guard.evaluate_procedure_drift(
+      code_or_slug: "1.001193",
+      as_of_date: "2026-07-15",
+      procedure_response: {
+        "legal_bases" => [{ "doc_number" => "60/2014/QH13", "doc_uri" => "vn/luat/2014/60-2014-qh13", "effectiveness_status" => "effective" }]
+      }
+    )
+    assert_equal "HOLD", missing_proc_code["decision"]
+    assert_equal "PROCEDURE_CODE_MISMATCH", missing_proc_code["error_code"]
+    assert_equal false, missing_proc_code["source_url_verified"]
+
     # HS tariff EVFTA C/O warning -> WARN
     hs_evfta = guard.evaluate_hs_tariff(
       hs_code: "8471.30.20",
@@ -758,14 +859,24 @@ class DosLawRailsTest < Minitest::Test
     mw = DosLawRails::RackWebhookMiddleware.new(
       inner_app,
       webhook_secret: TEST_SECRET,
+      bounded_paths: ["/compliance/evaluate"],
       max_payload_bytes: 512,
       clock: -> { BASE_NOW },
       on_error: ->(_err, meta) { logged_errors << meta }
     )
 
-    # Pass-through on non-webhook path
+    # Pass-through on non-webhook path; bounded_paths enforces 413 before controller
     st, _hdrs, _body = mw.call("REQUEST_METHOD" => "GET", "PATH_INFO" => "/other")
     assert_equal 200, st
+
+    st, _hdrs, body = mw.call(
+      "REQUEST_METHOD" => "POST",
+      "PATH_INFO" => "/compliance/evaluate",
+      "CONTENT_LENGTH" => "600",
+      "rack.input" => StringIO.new("z" * 600)
+    )
+    assert_equal 413, st
+    assert_equal "PAYLOAD_TOO_LARGE", JSON.parse(body.join).dig("error", "code")
 
     # 405 on GET /webhooks/dos-legal
     st, hdrs, _body = mw.call("REQUEST_METHOD" => "GET", "PATH_INFO" => "/webhooks/dos-legal")
@@ -954,7 +1065,8 @@ class DosLawRailsTest < Minitest::Test
           "invoice_date" => "2026-07-15",
           "temporal_verdict" => "no_notice_recorded_verify_directly",
           "triggering_notices" => [],
-          "applicable_regime" => { "gate4_approved" => true }
+          "applicable_regime" => { "gate4_approved" => true },
+          "business_risk_summary" => { "overall_status" => "no_adverse_record", "confirmed_signals" => [], "entity_profile" => { "degraded" => false } }
         }
       })
       res5 = Net::HTTP.start(uri.host, uri.port) { |http| http.request(eval_req) }

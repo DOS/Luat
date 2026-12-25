@@ -60,6 +60,7 @@ if defined?(Rails) && Rails.respond_to?(:application) && Rails.application
       DosLawRails::RackWebhookMiddleware,
       webhook_secret: webhook_secret,
       path: ENV.fetch("DOS_LEGAL_WEBHOOK_PATH", DosLawRails::RackWebhookMiddleware::DEFAULT_PATH),
+      bounded_paths: ["/compliance/evaluate"],
       replay_cache: DosLawRails.replay_cache,
       tolerance_seconds: Integer(
         ENV.fetch("DOS_WEBHOOK_TOLERANCE_SECONDS", DosLawRails::DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS.to_s)

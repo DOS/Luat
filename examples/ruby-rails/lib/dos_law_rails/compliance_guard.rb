@@ -216,6 +216,24 @@ module DosLawRails
       end
       triggering_notices = response_hash["triggering_notices"]
 
+      summary = response_hash["business_risk_summary"]
+      unless summary.is_a?(Hash)
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVALID_PAYLOAD"],
+          warnings: ["Upstream api_response missing required business_risk_summary object; fail-closed HOLD_PAYMENT."]
+        )
+      end
+
+      entity_profile = summary["entity_profile"]
+      if entity_profile.is_a?(Hash) && entity_profile["degraded"] == true
+        decision = raise_decision(decision, "HOLD")
+        reasons << "PROVIDER_DEGRADED"
+        warnings << "Business risk provider reported degraded status (entity_profile.degraded=true); fail-closed HOLD_PAYMENT."
+      end
+
       applicable_regime = response_hash["applicable_regime"]
       unless applicable_regime.is_a?(Hash) && applicable_regime["gate4_approved"] == true
         execution_gate_blocked = true
@@ -223,6 +241,9 @@ module DosLawRails
         reasons << "EXECUTION_GATE_BLOCKED"
         warnings << "applicable_regime is missing, null, or gate4_approved is not true; fail-closed HOLD_PAYMENT."
       end
+
+      dossier_checklist = response_hash["explanatory_dossier_checklist"].is_a?(Array) ? response_hash["explanatory_dossier_checklist"] : []
+      earliest_subsequent_notice = response_hash["earliest_subsequent_adverse_notice_date"].is_a?(String) ? response_hash["earliest_subsequent_adverse_notice_date"] : nil
 
       if verdict == "verification_required_unapproved_rule"
         execution_gate_blocked = true
@@ -237,9 +258,31 @@ module DosLawRails
         decision = raise_decision(decision, "HOLD")
         reasons << verdict
         warnings << "Adverse or unverified supplier verdict '#{verdict}' with #{triggering_notices.length} notice(s); fail-closed HOLD_PAYMENT."
+      elsif verdict == "no_notice_recorded_verify_directly"
+        overall_status = summary["overall_status"].to_s.strip
+        active_confirmed = summary["confirmed_signals"].is_a?(Array) &&
+                           summary["confirmed_signals"].any? { |s| s.is_a?(Hash) && s["is_active"] == true }
+        if overall_status != "no_adverse_record" || active_confirmed
+          decision = raise_decision(decision, "HOLD")
+          reasons << "ADVERSE_BUSINESS_RISK_SUMMARY"
+          warnings << "business_risk_summary indicates overall_status='#{overall_status}' or active confirmed signal; fail-closed HOLD_PAYMENT."
+        end
+      elsif verdict == "issued_before_notice"
+        decision = raise_decision(decision, "WARN")
+        reasons << "EXPLANATORY_DOSSIER_REQUIRED"
+        warnings << "Invoice issued before subsequent adverse notice; attach explanatory_dossier_checklist and obtain chief accountant sign-off before posting."
       end
 
-      payment_action = decision == "HOLD" ? "HOLD_PAYMENT" : (decision == "WARN" ? "VERIFY_BEFORE_PAYMENT" : "ALLOW_WITH_VERIFICATION")
+      payment_action =
+        if decision == "HOLD"
+          "HOLD_PAYMENT"
+        elsif verdict == "issued_before_notice"
+          "ALLOW_WITH_DOSSIER"
+        elsif decision == "WARN"
+          "VERIFY_BEFORE_PAYMENT"
+        else
+          "ALLOW_WITH_VERIFICATION"
+        end
 
       {
         "decision" => decision,
@@ -251,6 +294,8 @@ module DosLawRails
         "invoice_date" => clean_date,
         "temporal_verdict" => verdict,
         "triggering_notices_count" => triggering_notices.length,
+        "explanatory_dossier_checklist" => dossier_checklist,
+        "earliest_subsequent_adverse_notice_date" => earliest_subsequent_notice,
         "cashless_gate" => cashless,
         "reasons" => reasons.uniq,
         "warnings" => warnings.uniq,
@@ -442,6 +487,25 @@ module DosLawRails
         }
       end
 
+      unless cited_doc_number.is_a?(String) && !cited_doc_number.strip.empty?
+        return {
+          "decision" => "HOLD",
+          "allowed_for_binding_decision" => false,
+          "fail_closed" => true,
+          "human_review_required" => true,
+          "is_consolidated_vbhn" => false,
+          "superseded_decree_545" => false,
+          "replacement_decree" => nil,
+          "binding_authority" => "invalid_parameters",
+          "verdict" => "invalid_parameters",
+          "primary_citations" => [],
+          "consolidated_vbhn_citations" => [],
+          "reasons" => ["INVALID_CITATION_PARAMETERS"],
+          "warnings" => ["cited_doc_number is required and must be a non-empty String."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
       is_vbhn = Security.consolidated_legal_doc_ref?(
         doc_uri: doc_uri,
         doc_number: cited_doc_number,
@@ -463,6 +527,9 @@ module DosLawRails
       verdict = "unverified"
       citation_exists = false
       effective_on_date = false
+      doc_matched = false
+      as_of_matched = false
+      norm_cited = normalize_doc_number_key(cited_doc_number)
 
       if !verify_response.nil? && !verify_response.is_a?(Hash)
         reasons << "INVALID_PAYLOAD"
@@ -476,6 +543,14 @@ module DosLawRails
           reasons << "INVALID_PAYLOAD"
           warnings << "Malformed verify_response.evidence_pack; expected JSON object."
         end
+        if evidence_pack.is_a?(Hash)
+          pack_as_of = Security.normalize_iso_date(evidence_pack["query_as_of_date"].to_s)
+          as_of_matched = (pack_as_of == clean_date)
+          unless as_of_matched
+            reasons << "CITATION_RESPONSE_MISMATCH"
+            warnings << "evidence_pack.query_as_of_date '#{evidence_pack['query_as_of_date']}' is missing or does not match requested as_of_date '#{clean_date}'."
+          end
+        end
         evidence_items = evidence_pack.is_a?(Hash) ? evidence_pack["evidence"] : nil
         if evidence_items.is_a?(Array)
           evidence_items.each do |item|
@@ -487,6 +562,9 @@ module DosLawRails
               vbhn_citations << item
             else
               primary_citations << item
+              if item_num.is_a?(String) && normalize_doc_number_key(item_num) == norm_cited
+                doc_matched = true
+              end
             end
           end
         end
@@ -497,11 +575,18 @@ module DosLawRails
         warnings << "Evidence pack contains only consolidated VBHN references; verify operative primary legislation before execution."
       end
 
+      if verify_response.is_a?(Hash) && !primary_citations.empty? && !doc_matched
+        reasons << "CITATION_RESPONSE_MISMATCH"
+        warnings << "No primary evidence item matched cited_doc_number '#{cited_doc_number}'; fail-closed HOLD."
+      end
+
       binding_ok = !is_vbhn &&
                    !superseded_545 &&
                    verdict == "supported" &&
                    citation_exists &&
                    effective_on_date &&
+                   as_of_matched &&
+                   doc_matched &&
                    !primary_citations.empty?
 
       unless binding_ok
@@ -605,7 +690,7 @@ module DosLawRails
 
       resp = procedure_response.is_a?(Hash) ? procedure_response : {}
       resp_code = resp["procedure_code"].is_a?(String) ? resp["procedure_code"].strip : ""
-      if !resp_code.empty? && procedure_code_like?(trimmed) && !procedure_codes_compatible?(trimmed, resp_code)
+      if resp_code.empty? || (procedure_code_like?(trimmed) && !procedure_codes_compatible?(trimmed, resp_code))
         return {
           "decision" => "HOLD",
           "gate_status" => "HOLD_PROCEDURE_CODE_MISMATCH",
@@ -621,13 +706,13 @@ module DosLawRails
           "drift_alerts" => [],
           "error_code" => "PROCEDURE_CODE_MISMATCH",
           "reasons" => ["PROCEDURE_CODE_MISMATCH"],
-          "warnings" => ["Response procedure_code '#{resp_code}' does not match requested code '#{trimmed}'; fail-closed hold."],
+          "warnings" => ["Response procedure_code '#{resp_code}' is missing or does not match requested code '#{trimmed}'; fail-closed hold."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         }
       end
 
-      proc_code = resp_code.empty? ? trimmed : resp_code
-      raw_source_url = resp["source_url"].is_a?(String) ? resp["source_url"] : canonical&.fetch("source_url", nil)
+      proc_code = resp_code
+      raw_source_url = resp["source_url"].is_a?(String) ? resp["source_url"] : nil
       safe_source_url = Security.sanitize_dvcqg_source_url(raw_source_url)
       source_verified = !safe_source_url.nil?
 
@@ -1010,6 +1095,10 @@ module DosLawRails
       req = requested.downcase
       ret = returned.downcase
       req == ret || ret.start_with?("#{req}.") || req.start_with?("#{ret}.")
+    end
+
+    def normalize_doc_number_key(raw)
+      raw.to_s.strip.downcase.tr("đĐ", "dd").gsub(/\s+/, "")
     end
 
     def evaluate_cashless_threshold(invoice_date:, invoice_amount_vnd:, payment_method:)

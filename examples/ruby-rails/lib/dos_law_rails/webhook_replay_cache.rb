@@ -16,7 +16,7 @@ module DosLawRails
     DEFAULT_TTL_SECONDS = 600 # 10 minutes (2x default 300s replay window)
     DEFAULT_MAX_ENTRIES = 10_000
 
-    Entry = Struct.new(:state, :expires_at, keyword_init: true)
+    Entry = Struct.new(:state, :expires_at, :owner, keyword_init: true)
 
     attr_reader :ttl_seconds, :max_entries
 
@@ -43,7 +43,7 @@ module DosLawRails
     # - `:duplicate_in_flight` — another thread is currently processing this delivery_id
     # - `:duplicate_done`      — already processed within TTL window
     # - `:capacity_exhausted`  — all `max_entries` slots are actively `:in_flight` (fail-closed)
-    def acquire(delivery_id, now: nil)
+    def acquire(delivery_id, now: nil, owner: nil)
       key = normalize_id(delivery_id)
       @mutex.synchronize do
         current_time = resolve_now(now)
@@ -58,34 +58,42 @@ module DosLawRails
           return :capacity_exhausted unless evict_oldest_done_locked
         end
 
-        @entries[key] = Entry.new(state: :in_flight, expires_at: current_time + @ttl_seconds)
+        @entries[key] = Entry.new(state: :in_flight, expires_at: current_time + @ttl_seconds, owner: owner)
         :acquired
       end
     end
 
     # Transition an in-flight `delivery_id` to `:done` (retaining TTL protection).
-    def mark_done(delivery_id, now: nil)
+    # When `owner` is supplied, only the lock owner may transition the entry.
+    def mark_done(delivery_id, now: nil, owner: nil)
       key = normalize_id(delivery_id)
       @mutex.synchronize do
         current_time = resolve_now(now)
         evict_expired_locked(current_time)
 
-        if @entries.key?(key)
+        existing = @entries[key]
+        if existing
+          return false if !owner.nil? && existing.owner != owner
+
           @entries.delete(key)
         elsif @entries.size >= @max_entries
           return false unless evict_oldest_done_locked
         end
 
-        @entries[key] = Entry.new(state: :done, expires_at: current_time + @ttl_seconds)
+        @entries[key] = Entry.new(state: :done, expires_at: current_time + @ttl_seconds, owner: nil)
         true
       end
     end
 
-    # Release / forget `delivery_id` when a downstream handler raises or returns 5xx
-    # so legitimate upstream retries are not rejected with 409 Conflict.
-    def release(delivery_id)
+    # Release / forget `delivery_id` when a downstream handler raises or returns non-2xx.
+    # When `owner` is supplied, only the lock owner can release an active `:in_flight` lock.
+    def release(delivery_id, owner: nil)
       key = normalize_id(delivery_id)
       @mutex.synchronize do
+        existing = @entries[key]
+        return false unless existing
+        return false if !owner.nil? && existing.owner != owner
+
         !@entries.delete(key).nil?
       end
     end
@@ -144,10 +152,12 @@ module DosLawRails
 
     # Inclusive TTL boundary (`<` rather than `<=`) ensures a delivery processed at
     # `t=0` remains deduplicated at `t = ttl_seconds` (matching verifier's `<= tolerance`).
+    # Active `:in_flight` locks are never expired by normal TTL so slow handlers cannot
+    # be raced or have another owner's lock released out from under them.
     def evict_expired_locked(current_time)
       evicted = 0
       @entries.delete_if do |_k, entry|
-        if entry.expires_at < current_time
+        if entry.state != :in_flight && entry.expires_at < current_time
           evicted += 1
           true
         else

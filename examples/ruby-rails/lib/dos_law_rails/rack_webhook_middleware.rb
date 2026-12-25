@@ -3,6 +3,7 @@
 # Apache-2.0 — Drop-in Rack Middleware for DOS Legal Watch HMAC-SHA256 Webhooks
 
 require "json"
+require "securerandom"
 require "stringio"
 
 module DosLawRails
@@ -36,6 +37,7 @@ module DosLawRails
       app,
       webhook_secret:,
       path: DEFAULT_PATH,
+      bounded_paths: [],
       replay_cache: nil,
       tolerance_seconds: DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS,
       max_payload_bytes: DEFAULT_MAX_PAYLOAD_BYTES,
@@ -45,6 +47,7 @@ module DosLawRails
     )
       @app = app
       @path = path.to_s
+      @bounded_paths = Array(bounded_paths).map { |p| p.to_s.sub(/\/+\z/, "") }.reject(&:empty?).freeze
       @on_error = on_error
       @webhook_secret = Security.assert_strong_secret(webhook_secret, label: "DOS Legal Watch webhook secret")
 
@@ -78,7 +81,13 @@ module DosLawRails
     alias to_s inspect
 
     def call(env)
-      return @app.call(env) unless matching_path?(env["PATH_INFO"])
+      unless matching_path?(env["PATH_INFO"])
+        if bounded_path?(env["PATH_INFO"])
+          bounded = enforce_body_cap_only(env)
+          return bounded if bounded
+        end
+        return @app.call(env)
+      end
 
       method = env["REQUEST_METHOD"].to_s.upcase
       unless method == "POST"
@@ -132,9 +141,10 @@ module DosLawRails
       end
 
       delivery_id = verification[:delivery_id]
+      lock_owner = SecureRandom.hex(16)
 
-      # 4. Atomic in-flight replay lock AFTER signature verification passes.
-      case @replay_cache.acquire(delivery_id)
+      # 4. Atomic owner-scoped in-flight replay lock AFTER signature verification passes.
+      case @replay_cache.acquire(delivery_id, owner: lock_owner)
       when :duplicate_in_flight, :duplicate_done
         return json_error(
           409,
@@ -165,7 +175,7 @@ module DosLawRails
         status, headers, body = @app.call(env)
         # Mark done ONLY on 2xx success; release on 404/408/429/5xx so retries succeed.
         if status.to_i >= 200 && status.to_i < 300
-          @replay_cache.mark_done(delivery_id)
+          @replay_cache.mark_done(delivery_id, owner: lock_owner)
           marked_done = true
         end
 
@@ -179,10 +189,10 @@ module DosLawRails
           details: { "delivery_id" => delivery_id, "event_type" => verification[:event_type] }
         )
       ensure
-        # Always release in-flight lock on 5xx, StandardError, non-StandardError
+        # Always release our own in-flight lock on non-2xx, StandardError, non-StandardError
         # Exception subclasses (e.g., Rack::Timeout::RequestTimeoutException),
         # or non-local throw (e.g., `throw :warden`).
-        @replay_cache.release(delivery_id) unless marked_done
+        @replay_cache.release(delivery_id, owner: lock_owner) unless marked_done
       end
     end
 
@@ -214,6 +224,42 @@ module DosLawRails
       clean = path_info.to_s.sub(/\/+\z/, "")
       target = @path.sub(/\/+\z/, "")
       clean == target
+    end
+
+    def bounded_path?(path_info)
+      return false if @bounded_paths.empty?
+
+      clean = path_info.to_s.sub(/\/+\z/, "")
+      @bounded_paths.include?(clean)
+    end
+
+    def enforce_body_cap_only(env)
+      declared_length = env["CONTENT_LENGTH"]
+      if declared_length && !declared_length.to_s.strip.empty?
+        len_str = declared_length.to_s.strip
+        unless /\A\d+\z/.match?(len_str)
+          return json_error(400, "INVALID_CONTENT_LENGTH", "Content-Length header must be a non-negative integer.")
+        end
+        if len_str.to_i > @max_payload_bytes
+          return json_error(
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "Request payload exceeds maximum allowed size of #{@max_payload_bytes} bytes.",
+            details: { "max_payload_bytes" => @max_payload_bytes, "received_bytes" => len_str.to_i }
+          )
+        end
+      end
+
+      raw_body = Security.read_bounded_io(env["rack.input"], max_bytes: @max_payload_bytes)
+      env["rack.input"] = StringIO.new(raw_body)
+      nil
+    rescue PayloadTooLargeError => e
+      json_error(
+        413,
+        e.code,
+        e.message,
+        details: { "max_payload_bytes" => e.max_bytes, "received_bytes" => e.received_bytes }
+      )
     end
 
     def json_error(status, code, message, details: nil, extra_headers: {})
