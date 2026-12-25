@@ -4849,17 +4849,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(p1.response.added_obligations.length >= 1);
       assert.ok(p1.response.modified_obligations.length >= 1);
       assert.ok(p1.response.removed_obligations.length >= 1);
-      assert.ok(
-        p1.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "76/2025/QH15")
-      );
-      assert.ok(
-        p1.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "168/2025/NĐ-CP")
-      );
+      assert.equal(p1.response.diff_summary.operative_amending_acts.length, 1);
+      assert.equal(p1.response.diff_summary.operative_amending_acts[0].doc_number, "168/2025/NĐ-CP");
       assert.equal(p1.response.diff_summary.amending_doc_number, "168/2025/NĐ-CP");
       assert.equal(p1.response.diff_summary.amending_doc_uri, "vn/nd/2025/168-2025-nd-cp");
       assert.equal(p1.response.diff_summary.consolidated_source_doc_number, "05/VBHN-BKHĐT");
+      assert.ok(p1.response.transition_notes.some((n) => n.includes("76/2025/QH15") && n.includes("68/2025/TT-BTC")));
 
-      // Preset 1 targeting Law 59/2020 selects Law 76/2025/QH15 as primary amending_doc_*
+      // Preset 1 targeting Law 59/2020 filters operative_amending_acts strictly to Law 76/2025/QH15 with distinct version IDs
       const p1Law59 = portal.evaluateRegulatoryImpact(
         {
           presetId: "enterprise_545",
@@ -4873,7 +4870,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "en"
       );
       assertStrictSchemaParity(p1Law59, "Preset 1 Law 59/2020 primary amending act");
+      assert.equal(p1Law59.response.diff_summary.operative_amending_acts.length, 1);
+      assert.equal(p1Law59.response.diff_summary.operative_amending_acts[0].doc_number, "76/2025/QH15");
       assert.equal(p1Law59.response.diff_summary.amending_doc_number, "76/2025/QH15");
+      assert.notEqual(
+        p1Law59.response.diff_summary.version_a_id,
+        p1.response.diff_summary.version_a_id
+      );
+      assert.notEqual(
+        p1Law59.response.diff_summary.version_b_id,
+        p1.response.diff_summary.version_b_id
+      );
 
       // Preset 2: VAT & 5M VND Cashless Threshold (Law 13/2008 -> 48/2024/QH15)
       const p2 = portal.evaluateRegulatoryImpact(
@@ -5140,12 +5147,38 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           "en"
         );
         assertStrictSchemaParity(outOfWindow, label);
+        assert.equal(outOfWindow.outsideOfflineCoverage, true);
         assert.equal(
           outOfWindow.response.impact_basis,
           "unmapped_text_change",
           `${label}: must fail closed to unmapped_text_change instead of fabricating no_change`
         );
+        assert.equal(outOfWindow.response.diff_summary.version_a_id, null);
+        assert.equal(outOfWindow.response.diff_summary.version_b_id, null);
+        assert.deepEqual(outOfWindow.response.source_version_ids, []);
       }
+
+      // Regression (P1): mixed window (partly outside offline coverage AND crossing known cutovers) emits partial-coverage warning & null version_a_id
+      const mixedCoverageRes = portal.evaluateRegulatoryImpact(
+        {
+          targetUri: "vn/nd/2020/123-nd-cp",
+          dateA: "2022-06-01",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(mixedCoverageRes, "Decree 123/2020 mixed offline coverage 2022-06-01 -> 2026-07-01");
+      assert.equal(mixedCoverageRes.outsideOfflineCoverage, true);
+      assert.equal(mixedCoverageRes.response.diff_summary.version_a_id, null);
+      assert.equal(mixedCoverageRes.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002542");
+      assert.deepEqual(mixedCoverageRes.response.source_version_ids, ["01950000-0000-7000-8000-000000002542"]);
+      assert.ok(
+        mixedCoverageRes.response.warnings.some((w) => w.includes("Partial offline coverage")),
+        "Mixed coverage window must emit Partial offline coverage warning"
+      );
 
       // Regression (P1): successor documents never inherit predecessor cutovers or falsely replace themselves
       for (const [label, uri, dateA, dateB] of [
@@ -5363,6 +5396,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(disclaimerEl.textContent.includes("not tax advice"));
       assert.ok(disclaimerEl.textContent.includes("not professional advice"));
       assert.ok(summaryOut.textContent.includes("mapped_obligations"));
+
+      // Regression (P1 DOM): uncovered windows MUST NOT claim "No operative amending or superseding acts took effect"
+      for (const [uri, dateA, dateB] of [
+        ["vn/nd/2020/123-nd-cp", "2022-06-01", "2022-07-01"],
+        ["vn/luat/2024/48-2024-qh15", "2025-12-31", "2026-01-01"],
+      ]) {
+        uriInput.value = uri;
+        dateAInput.value = dateA;
+        dateBInput.value = dateB;
+        dateBInput.dispatchEvent({ type: "input", target: dateBInput });
+        assert.equal(
+          summaryOut.textContent.includes("No operative amending or superseding acts took effect"),
+          false,
+          `${uri} (${dateA}->${dateB}) must not assert no operative acts when unverified offline`
+        );
+        assert.ok(
+          summaryOut.textContent.includes("unverified offline"),
+          `${uri} (${dateA}->${dateB}) must render unverified-offline operative acts note`
+        );
+      }
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }

@@ -1289,6 +1289,8 @@
       regImpactOperativeHeading: "Văn bản sửa đổi / thay thế có hiệu lực (operative_amending_acts — không gồm VBHN)",
       regImpactNoOperativeNote:
         "Không có văn bản sửa đổi hoặc thay thế mới có hiệu lực trong khoảng date_a → date_b.",
+      regImpactUnverifiedOperativeNote:
+        "Chưa có dữ liệu văn bản sửa đổi offline cho URI / khoảng ngày này — hãy gọi trực tiếp POST /v1/law/compliance/impact trên api.dos.ai để kiểm chứng.",
       regImpactVbhnHeading: "Văn bản hợp nhất tham khảo (VBHN — KHÔNG phải văn bản sửa đổi có hiệu lực)",
       regImpactVbhnNote:
         "VBHN chỉ mang tính hợp nhất tham khảo hành chính (isConsolidatedLegalDocRef = true), không có hiệu lực pháp lý độc lập để sửa đổi hay bãi bỏ văn bản gốc. Luôn tách riêng khỏi operative_amending_acts.",
@@ -2579,6 +2581,8 @@
       regImpactOperativeHeading: "Operative Amending / Superseding Acts (operative_amending_acts — zero VBHN)",
       regImpactNoOperativeNote:
         "No operative amending or superseding acts took effect within (date_a, date_b].",
+      regImpactUnverifiedOperativeNote:
+        "Operative amending acts are unverified offline for this URI/date window — verify live via POST /v1/law/compliance/impact on api.dos.ai.",
       regImpactVbhnHeading: "Consolidated Reference Text (VBHN — Non-Operative Reference Only)",
       regImpactVbhnNote:
         "VBHN is an administrative consolidation reference only (isConsolidatedLegalDocRef = true) with zero independent legal force to amend or repeal statutes. Always keep strictly separate from operative_amending_acts.",
@@ -14562,10 +14566,18 @@
       versionAId: "01950000-0000-7000-8000-000000005451",
       versionBId: "01950000-0000-7000-8000-000000005452",
       baseVersionId: "01950000-0000-7000-8000-000000005451",
+      baseVersionIdsByDoc: Object.freeze({
+        "vn/nd/2021/01-2021-nd-cp": "01950000-0000-7000-8000-000000005451",
+        "vn/luat/2020/59-2020-qh14": "01950000-0000-7000-8000-000000005901",
+      }),
       cutovers: Object.freeze([
         Object.freeze({
           effectiveDate: "2025-07-01",
           versionId: "01950000-0000-7000-8000-000000005452",
+          versionIdsByDoc: Object.freeze({
+            "vn/nd/2021/01-2021-nd-cp": "01950000-0000-7000-8000-000000005452",
+            "vn/luat/2020/59-2020-qh14": "01950000-0000-7000-8000-000000005902",
+          }),
           addedHunks: 4,
           deletedHunks: 2,
           replacedHunks: 5,
@@ -14576,6 +14588,7 @@
               effective_date: "2025-07-01",
               relation_type: "amends",
               affected_node_uris: Object.freeze([
+                "vn/luat/2020/59-2020-qh14",
                 "vn/luat/2020/59-2020-qh14/art-17",
                 "vn/luat/2020/59-2020-qh14/art-25",
               ]),
@@ -14586,13 +14599,6 @@
               effective_date: "2025-07-01",
               relation_type: "replaces",
               affected_node_uris: Object.freeze(["vn/nd/2021/01-2021-nd-cp"]),
-            }),
-            Object.freeze({
-              doc_uri: "vn/tt/2025/68-2025-tt-btc",
-              doc_number: "68/2025/TT-BTC",
-              effective_date: "2025-07-01",
-              relation_type: "replaces",
-              affected_node_uris: Object.freeze(["vn/tt/2021/01-2021-tt-bkhdt"]),
             }),
           ]),
           addedObligations: Object.freeze([
@@ -14674,10 +14680,10 @@
             "Prepare the Beneficial Ownership register mandated by Law 76/2025/QH15 prior to the next business-registration amendment filing.",
           ]),
           transitionNotesVi: Object.freeze([
-            "Mốc #545 (2025-07-01): Luật 76/2025/QH15 sửa đổi Luật Doanh nghiệp 59/2020/QH14 đồng thời Nghị định 168/2025/NĐ-CP thay thế hoàn toàn Nghị định 01/2021/NĐ-CP.",
+            "Mốc #545 (2025-07-01): Luật 76/2025/QH15 sửa đổi Luật Doanh nghiệp 59/2020/QH14, Nghị định 168/2025/NĐ-CP thay thế hoàn toàn Nghị định 01/2021/NĐ-CP và Thông tư 68/2025/TT-BTC thay thế biểu mẫu Thông tư 01/2021/TT-BKHĐT.",
           ]),
           transitionNotesEn: Object.freeze([
-            "#545 Cutover (2025-07-01): Law 76/2025/QH15 amends Law 59/2020/QH14 while Decree 168/2025/ND-CP fully supersedes Decree 01/2021/ND-CP.",
+            "#545 Cutover (2025-07-01): Law 76/2025/QH15 amends Law 59/2020/QH14, Decree 168/2025/ND-CP fully supersedes Decree 01/2021/ND-CP, and Circular 68/2025/TT-BTC replaces Circular 01/2021/TT-BKHDT forms.",
           ]),
         }),
       ]),
@@ -15143,31 +15149,49 @@
     return null;
   }
 
-  function resolvePresetVersionIdAtDate(preset, isoDate) {
-    let verId = preset.baseVersionId || preset.versionAId;
+  function resolvePresetVersionIdAtDate(preset, isoDate, targetUri = "") {
+    const vw = preset.verifiedWindow;
+    if (vw && (isoDate < vw.from || isoDate > vw.to)) {
+      return null;
+    }
+    const docPrefix = String(targetUri ?? "")
+      .trim()
+      .toLowerCase()
+      .split("/")
+      .slice(0, 4)
+      .join("/");
+    let verId =
+      (preset.baseVersionIdsByDoc && preset.baseVersionIdsByDoc[docPrefix]) ||
+      preset.baseVersionId ||
+      preset.versionAId;
     for (const cut of preset.cutovers) {
-      if (isoDate >= cut.effectiveDate && cut.versionId) {
-        verId = cut.versionId;
+      if (isoDate >= cut.effectiveDate) {
+        const cutVer =
+          (cut.versionIdsByDoc && cut.versionIdsByDoc[docPrefix]) || cut.versionId;
+        if (cutVer) verId = cutVer;
       }
     }
     return verId;
   }
 
+  function actMatchesTargetUri(act, targetUri) {
+    const targetLower = String(targetUri ?? "").trim().toLowerCase();
+    const affected = Array.isArray(act?.affected_node_uris) ? act.affected_node_uris : [];
+    return affected.some((u) => {
+      const uLower = String(u ?? "").trim().toLowerCase();
+      return (
+        uLower === targetLower ||
+        targetLower.startsWith(`${uLower}/`) ||
+        uLower.startsWith(`${targetLower}/`)
+      );
+    });
+  }
+
   function selectPrimaryOperativeAct(operativeActs, targetUri) {
     if (!Array.isArray(operativeActs) || operativeActs.length === 0) return null;
-    const targetLower = String(targetUri ?? "").trim().toLowerCase();
     let bestMatch = null;
     for (const act of operativeActs) {
-      const affected = Array.isArray(act?.affected_node_uris) ? act.affected_node_uris : [];
-      const matchesTarget = affected.some((u) => {
-        const uLower = String(u ?? "").trim().toLowerCase();
-        return (
-          uLower === targetLower ||
-          targetLower.startsWith(`${uLower}/`) ||
-          uLower.startsWith(`${targetLower}/`)
-        );
-      });
-      if (matchesTarget) {
+      if (actMatchesTargetUri(act, targetUri)) {
         bestMatch = act;
       }
     }
@@ -15254,6 +15278,7 @@
         taxMethod: taxMethodRaw,
         domains,
         targetIsVbhn: isConsolidatedLegalDocRef(rawUri, ""),
+        outsideOfflineCoverage: false,
         presetId: null,
         requestPayload: null,
         response: null,
@@ -15283,13 +15308,13 @@
     let activeCutovers = [];
     let hasTextChange = false;
     let outsideOfflineCoverage = false;
-    let versionAId = "01950000-0000-7000-8000-000000009001";
-    let versionBId = "01950000-0000-7000-8000-000000009001";
+    let versionAId = null;
+    let versionBId = null;
     let consolidatedRef = null;
 
     if (matchedPreset) {
-      versionAId = resolvePresetVersionIdAtDate(matchedPreset, dateARaw);
-      versionBId = resolvePresetVersionIdAtDate(matchedPreset, dateBRaw);
+      versionAId = resolvePresetVersionIdAtDate(matchedPreset, dateARaw, normalizedUri);
+      versionBId = resolvePresetVersionIdAtDate(matchedPreset, dateBRaw, normalizedUri);
       if (
         matchedPreset.consolidatedRef &&
         (!matchedPreset.consolidatedRef.effective_date ||
@@ -15311,9 +15336,8 @@
       // same-day window => no_change; wider window => unmapped_text_change (fail-closed #11148).
       hasTextChange = dateARaw < dateBRaw;
       outsideOfflineCoverage = hasTextChange;
-      versionBId = hasTextChange
-        ? "01950000-0000-7000-8000-000000009002"
-        : "01950000-0000-7000-8000-000000009001";
+      versionAId = hasTextChange ? null : "01950000-0000-7000-8000-000000009001";
+      versionBId = hasTextChange ? null : "01950000-0000-7000-8000-000000009001";
       if (targetIsVbhn) {
         consolidatedRef = {
           doc_number: normalizedUri.split("/")[3].toUpperCase(),
@@ -15349,7 +15373,9 @@
         deletedHunks += cut.deletedHunks;
         replacedHunks += cut.replacedHunks;
         for (const act of cut.operativeActs) {
-          operativeActsRaw.push(act);
+          if (actMatchesTargetUri(act, normalizedUri)) {
+            operativeActsRaw.push(act);
+          }
         }
         for (const note of isEn ? cut.transitionNotesEn : cut.transitionNotesVi) {
           transitionNotes.push(note);
@@ -15422,17 +15448,30 @@
       );
     }
 
-    if (outsideOfflineCoverage && matchedPreset && activeCutovers.length === 0) {
-      warnings.push(
-        isEn
-          ? `Not covered offline (${dateARaw} → ${dateBRaw} falls outside verified offline coverage ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): cannot assert no_change offline — run live POST /v1/law/compliance/impact on api.dos.ai.`
-          : `Ngoài phạm vi kiểm chứng offline (${dateARaw} → ${dateBRaw} nằm ngoài cửa sổ ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): không thể khẳng định no_change cục bộ — hãy gọi trực tiếp POST /v1/law/compliance/impact trên api.dos.ai.`
-      );
-      transitionNotes.push(
-        isEn
-          ? `Fail-closed #11148: date window ${dateARaw} → ${dateBRaw} extends beyond offline verified coverage (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
-          : `Fail-closed #11148: khoảng ngày ${dateARaw} → ${dateBRaw} vượt ngoài cửa sổ kiểm chứng offline (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
-      );
+    if (outsideOfflineCoverage && matchedPreset) {
+      if (activeCutovers.length > 0) {
+        warnings.push(
+          isEn
+            ? `Partial offline coverage (${dateARaw} → ${dateBRaw} extends outside verified offline window ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): results below are partial and cover only cutovers inside the verified window — run live POST /v1/law/compliance/impact on api.dos.ai for full historical coverage.`
+            : `Phạm vi kiểm chứng offline một phần (${dateARaw} → ${dateBRaw} vượt ngoài cửa sổ ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): kết quả bên dưới chỉ phản ánh các mốc trong cửa sổ kiểm chứng offline — hãy gọi trực tiếp POST /v1/law/compliance/impact trên api.dos.ai để đối chiếu toàn bộ lịch sử.`
+        );
+        transitionNotes.push(
+          isEn
+            ? `Partial offline coverage (#11148): results below are partial because ${dateARaw} → ${dateBRaw} spans dates outside offline verified window (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+            : `Kiểm chứng offline một phần (#11148): kết quả bên dưới chỉ mang tính một phần do khoảng ngày ${dateARaw} → ${dateBRaw} có đoạn ngoài cửa sổ kiểm chứng offline (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+        );
+      } else {
+        warnings.push(
+          isEn
+            ? `Not covered offline (${dateARaw} → ${dateBRaw} falls outside verified offline coverage ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): cannot assert no_change offline — run live POST /v1/law/compliance/impact on api.dos.ai.`
+            : `Ngoài phạm vi kiểm chứng offline (${dateARaw} → ${dateBRaw} nằm ngoài cửa sổ ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): không thể khẳng định no_change cục bộ — hãy gọi trực tiếp POST /v1/law/compliance/impact trên api.dos.ai.`
+        );
+        transitionNotes.push(
+          isEn
+            ? `Fail-closed #11148: date window ${dateARaw} → ${dateBRaw} extends beyond offline verified coverage (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+            : `Fail-closed #11148: khoảng ngày ${dateARaw} → ${dateBRaw} vượt ngoài cửa sổ kiểm chứng offline (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+        );
+      }
     }
 
     const totalMappedDeltas =
@@ -15541,6 +15580,7 @@
       taxMethod: taxMethodRaw,
       domains,
       targetIsVbhn,
+      outsideOfflineCoverage,
       presetId: matchedPreset ? matchedPreset.id : null,
       presetTitleVi: matchedPreset ? matchedPreset.titleVi : normalizedUri,
       presetTitleEn: matchedPreset ? matchedPreset.titleEn : normalizedUri,
@@ -15874,7 +15914,14 @@
     }
 
     const diff = res.diff_summary;
-    const hunksSummary = `+${diff.added_hunks} / ~${diff.replaced_hunks} / -${diff.deleted_hunks}`;
+    const hunksUnverified =
+      evalRes.outsideOfflineCoverage &&
+      diff.added_hunks === 0 &&
+      diff.replaced_hunks === 0 &&
+      diff.deleted_hunks === 0;
+    const hunksSummary = hunksUnverified
+      ? (langKey === "en" ? "unknown offline" : "chưa xác minh offline")
+      : `+${diff.added_hunks} / ~${diff.replaced_hunks} / -${diff.deleted_hunks}`;
     const metricsGrid = el("div", { className: "reg-impact-metrics-grid" });
     for (const metric of [
       { cls: "is-added", count: String(res.added_obligations.length), label: t("regImpactMetricAdded") },
@@ -15893,6 +15940,8 @@
     }
     summaryOut.append(metricsGrid);
 
+    const verALabel = diff.version_a_id || "null (unverified offline)";
+    const verBLabel = diff.version_b_id || "null (unverified offline)";
     summaryOut.append(
       el(
         "div",
@@ -15902,8 +15951,8 @@
           "div",
           { className: "cite-eval-citation-meta" },
           el("code", {}, res.target_uri),
-          el("code", {}, `version_a_id: ${diff.version_a_id}`),
-          el("code", {}, `version_b_id: ${diff.version_b_id}`)
+          el("code", {}, `version_a_id: ${verALabel}`),
+          el("code", {}, `version_b_id: ${verBLabel}`)
         ),
         el("p", { className: "field-hint" }, t("regImpactTenantGuardNote"))
       )
@@ -15917,10 +15966,22 @@
       el("div", { className: "kv-label" }, t("regImpactOperativeHeading"))
     );
     if (operativeActs.length === 0) {
-      opSection.append(el("p", { className: "field-hint" }, t("regImpactNoOperativeNote")));
+      opSection.append(
+        el(
+          "p",
+          { className: "field-hint" },
+          evalRes.outsideOfflineCoverage
+            ? t("regImpactUnverifiedOperativeNote")
+            : t("regImpactNoOperativeNote")
+        )
+      );
     } else {
       const opList = el("ul", { className: "einvoice-checklist" });
       for (const act of operativeActs) {
+        const affectedText =
+          Array.isArray(act.affected_node_uris) && act.affected_node_uris.length > 0
+            ? ` · affects ${act.affected_node_uris.join(", ")}`
+            : "";
         opList.append(
           el(
             "li",
@@ -15929,7 +15990,8 @@
             " · ",
             el("code", {}, act.doc_uri),
             act.relation_type ? ` (${act.relation_type})` : "",
-            act.effective_date ? ` · effective ${act.effective_date}` : ""
+            act.effective_date ? ` · effective ${act.effective_date}` : "",
+            affectedText
           )
         );
       }
