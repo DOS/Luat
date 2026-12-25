@@ -2,7 +2,7 @@
   "expo": {
     "name": "DOS Legal Mobile",
     "slug": "dos-legal-mobile",
-    "version": "0.49.0",
+    "version": "0.50.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {

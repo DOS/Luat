@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu cấu hình sẵn dùng **22 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.49.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Bộ mẫu cấu hình sẵn dùng **22 công cụ Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`, giấy phép `Apache-2.0`, phiên bản `v0.50.0`) cho **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x** và **Vercel AI SDK v6+**, kết nối trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | Tệp cấu hình | Framework & Gói thư viện | Lớp / Hàm Client |
 |---|---|---|

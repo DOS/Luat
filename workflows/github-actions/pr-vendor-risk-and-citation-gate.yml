@@ -25,7 +25,7 @@ jobs:
 
       - name: Audit Vietnamese Legal Citations
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.49.0
+        uses: DOS/Luat/actions/audit-citations@v0.50.0
         with:
           paths: |
             contracts/**/*.md
@@ -57,7 +57,7 @@ jobs:
       - name: Gate Vendor & Invoice Tax IDs (MST)
         id: vendor_gate
         if: hashFiles('vendors/approved-vendors.csv') != ''
-        uses: DOS/Luat/actions/vendor-risk-gate@v0.49.0
+        uses: DOS/Luat/actions/vendor-risk-gate@v0.50.0
         with:
           # Update manifest-path to match your repository's JSON or CSV vendor/invoice manifest.
           manifest-path: "vendors/approved-vendors.csv"

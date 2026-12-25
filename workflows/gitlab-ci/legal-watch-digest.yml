@@ -6,14 +6,14 @@
 # (e.g., `0 1 * * 1` UTC = Monday 08:00 Asia/Ho_Chi_Minh).
 #
 # Configure `DOS_API_KEY` as a MASKED and PROTECTED GitLab CI/CD variable.
-# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.49.0
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.50.0
 
 .dos_legal_watch_digest:
   stage: test
   image: node:22-alpine
   variables:
     DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
-    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.49.0"
+    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.50.0"
     DOS_LEGAL_GATE_SCRIPT: "workflows/gitlab-ci/scripts/gitlab-legal-gate.mjs"
     DOS_WATCH_DOC_URIS: "vn/luat/2019/38-2019-qh14,vn/nd/2020/123-nd-cp,vn/nd/2021/01-nd-cp,vn/nd/2025/168-nd-cp,vn/bl/2019/45-2019-qh14"
     DOS_WATCH_PROCEDURE_CODES: "1.001193,1.004602,2.002043"

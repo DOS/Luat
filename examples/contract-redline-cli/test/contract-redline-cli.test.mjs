@@ -438,7 +438,7 @@ describe("3. SARIF 2.1.0 schema validation, SSRF guards, secret redaction & live
 
     const run = sarif.runs[0];
     assert.equal(run.tool.driver.name, "dos-law-contract-redline-cli");
-    assert.equal(run.tool.driver.version, "0.49.0");
+    assert.equal(run.tool.driver.version, "0.50.0");
     assert.ok(run.tool.driver.rules.length > 0);
     assert.ok(run.results.length > 0);
 

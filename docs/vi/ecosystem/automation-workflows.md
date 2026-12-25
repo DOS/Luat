@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: DOS/Luat/actions/audit-citations@v0.49.0
+      - uses: DOS/Luat/actions/audit-citations@v0.50.0
         with:
           paths: "docs/**/*.md"
           api-key: ${{ secrets.DOS_API_KEY }}

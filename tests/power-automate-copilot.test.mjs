@@ -1,7 +1,7 @@
 /**
  * Repo-level verification test for `examples/power-automate-copilot/` (Issue #551).
  *
- * Verifies required files, zero-dependency package.json at 0.49.0, strict parity
+ * Verifies required files, zero-dependency package.json at 0.50.0, strict parity
  * between apiDefinition.swagger.json (OpenAPI 2.0), openapi-copilot.json (OpenAPI 3.0.3),
  * ai-plugin.json (v2.2), declarativeAgent.json (v1.2), and canonical docs/openapi-v1.yaml,
  * plus host pinning, DVCQG provenance, VBHN primary-source checks, #545 sample alignment,
@@ -73,7 +73,7 @@ describe("Microsoft Power Automate Custom Connector & M365 Copilot Declarative A
     readFileSync(join(REPO_ROOT, "docs", "openapi-v1.yaml"), "utf8")
   );
 
-  it("contains all required files and a zero-dependency package.json at 0.49.0", () => {
+  it("contains all required files and a zero-dependency package.json at 0.50.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -82,7 +82,7 @@ describe("Microsoft Power Automate Custom Connector & M365 Copilot Declarative A
     }
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.49.0");
+    assert.equal(pkg.version, "0.50.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);

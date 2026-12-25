@@ -10,7 +10,7 @@
  * @license Apache-2.0
  */
 
-export const PACKAGE_VERSION = "0.49.0";
+export const PACKAGE_VERSION = "0.50.0";
 export const USER_AGENT = `dos-law-otel-observability-pack/${PACKAGE_VERSION}`;
 export const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
