@@ -10049,11 +10049,39 @@
     }),
   });
 
-  const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+(?:phải\s+(?:là\s+)?|cấu\s+thành\s+|được\s+coi\s+là\s+)tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:(?:\s*,\s*(?:(?:hay|hoặc|và)\s+)?|\s*(?:\/|hay|hoặc|và)\s*)(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|(?:not|n['’]t)\s+(?:constitute\s+|provide\s+|offer\s+|be\s+(?:(?:construed|considered|treated|relied\s+upon)\s+(?:as\s+)?)?|intended\s+(?:as|to\s+be)\s+|a\s+substitute\s+for\s+)?(?:legal|tax|professional)(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s*(?:\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
+  const CITE_EVAL_DISCLAIMER_STRONG_RE =
+    /(?:không\s+(?:phải\s+(?:là\s+)?|cấu\s+thành\s+|được\s+coi\s+là\s+)(?:tư\s+vấn|lời\s+khuyên)\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:(?:\s*,\s*(?:(?:hay|hoặc|và)\s+)?|\s*(?:\/|hay|hoặc|và)\s*)(?:(?:tư\s+vấn|lời\s+khuyên)\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+(?:tư\s+vấn|lời\s+khuyên)|(?:not|n['’]t)\s+(?:constitute\s+|provide\s+|offer\s+|be\s+(?:(?:construed|considered|treated|taken|relied\s+upon)\s+(?:as\s+)?)?|intended\s+(?:as|to\s+be)\s+|a\s+substitute\s+for\s+)?(?:legal|tax|professional)(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s*(?:\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice)/iu;
+  const CITE_EVAL_DISCLAIMER_REF_RE =
+    /(?:mang\s+tính(?:\s+chất)?\s+tham\s+khảo|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes\s+only)/giu;
+  const CITE_EVAL_DISCLAIMER_REF_NEG_BEFORE_RE =
+    /(?:(?:^|[^\p{L}\p{N}])(?:không(?:\s+chỉ)?|chỉ\s+không|not(?:\s+(?:just|merely))?)|n['’]t(?:\s+(?:just|merely))?)\s*$/iu;
 
-  const CITE_EVAL_VBHN_CAVEAT_RE =
-    /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
+  function hasMandatoryDisclaimer(text) {
+    const src = String(text || "");
+    if (CITE_EVAL_DISCLAIMER_STRONG_RE.test(src)) return true;
+    for (const m of src.matchAll(CITE_EVAL_DISCLAIMER_REF_RE)) {
+      const idx = m.index || 0;
+      const before = src.slice(Math.max(0, idx - 24), idx);
+      if (!CITE_EVAL_DISCLAIMER_REF_NEG_BEFORE_RE.test(before)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const CITE_EVAL_VBHN_TOPIC_RE = /(?:vbhn|hợp\s+nhất|consolidat)/iu;
+  const CITE_EVAL_VBHN_EDITORIAL_RE =
+    /(?:biên\s+tập|chỉ\s+(?:để|mang\s+tính(?:\s+chất)?)\s+tra\s+cứu|không\s+(?:phải|làm)\s+(?:văn\s+bản|căn\s+cứ)|editorial|reference[\s-]only|non-normative|convenience\s+only|not\s+(?:a\s+)?primary)/iu;
+
+  function hasVbhnEditorialCaveat(text) {
+    const sentences = String(text || "")
+      .split(/[.!?\n;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return sentences.some(
+      (sent) => CITE_EVAL_VBHN_TOPIC_RE.test(sent) && CITE_EVAL_VBHN_EDITORIAL_RE.test(sent)
+    );
+  }
 
   const CITE_EVAL_NEGATION_RE =
     /(?:(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|cannot)|n['’]t)(?![\p{L}\p{N}])/iu;
@@ -10072,17 +10100,17 @@
   const CITE_EVAL_DOC_LIST_ITEM_RE =
     /^(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|luật|decree|law|code|circular|decision|resolution|the|của|với|và|and|số|no\.?|\([^)]{1,80}\)|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
   const CITE_EVAL_PASSIVE_PREFIX_ITEM_RE =
-    /^(?:__phrase__|luật|decree|law|code|circular|decision|resolution|the|former|previous|old|previously|historically|formerly|note|số|no\.?|cũ)$/iu;
+    /^(?:__phrase__|luật|decree|law|code|circular|decision|resolution|the|former|previous|old|previously|historically|formerly|note|số|no\.?|cũ|và|and|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
 
   function isDocListTail(tail) {
     const trimmed = String(tail || "").trim();
     if (!trimmed) return true;
     const withoutParens = trimmed.replace(/\([^)]{1,80}\)/g, " ").trim();
     if (!withoutParens) return true;
-    // Normalize known two-word Vietnamese/English phrases with Unicode-safe boundaries (never ASCII \b) so split is O(N)
+    // Normalize known two-word Vietnamese/English phrases without lookbehind (Safari <16.4 safe) so split is O(N)
     const collapsed = withoutParens.replace(
-      /(?<![\p{L}\p{N}])(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
-      "__phrase__"
+      /(^|[^\p{L}\p{N}])(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
+      "$1__phrase__"
     );
     const parts = collapsed.split(/(?:\s*[,&]\s*|\s+)/).filter(Boolean);
     return parts.every((p) => p === "__phrase__" || CITE_EVAL_DOC_LIST_ITEM_RE.test(p));
@@ -10097,10 +10125,10 @@
       );
     if (!trimmed) return true;
     const collapsed = trimmed.replace(
-      /(?<![\p{L}\p{N}])(?:lưu\s+ý|trước\s+đây|về\s+hiệu\s+lực|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
-      "__phrase__"
+      /(^|[^\p{L}\p{N}])(?:lưu\s+ý|trước\s+đây|về\s+hiệu\s+lực|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
+      "$1__phrase__"
     );
-    const parts = collapsed.split(/(?:\s*[,:]\s*|\s+)/).filter(Boolean);
+    const parts = collapsed.split(/(?:\s*[,:&]\s*|\s+)/).filter(Boolean);
     return parts.every((p) => CITE_EVAL_PASSIVE_PREFIX_ITEM_RE.test(p));
   }
 
@@ -10172,7 +10200,7 @@
     const newOccRes = newLabels.map((nl) => new RegExp(buildDocLabelPattern(nl), "giu"));
     const oldUriRes = oldUris
       .filter(Boolean)
-      .map((u) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\p{L}\\p{N}])`, "giu"));
+      .map((u) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`, "giu"));
 
     let totalOldOccurrences = 0;
     for (const sent of sentences) {
@@ -10362,10 +10390,10 @@
       addNormativeMatch(rawCv, "cv");
     }
 
-    // 3. Canonical ELI/AKN URIs (excluding hostnames like https://example.vn/tin/2025/bai-viet; retries 4-segment doc URI when node segment is malformed)
-    const eliRe = /(?<![\p{L}\p{N}_./-])(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)(?![\p{L}\p{N}_-])/giu;
+    // 3. Canonical ELI/AKN URIs (excluding hostnames like https://example.vn/tin/2025/bai-viet without lookbehind; retries 4-segment doc URI when node segment is malformed)
+    const eliRe = /(^|[^\p{L}\p{N}_./-])(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)(?![\p{L}\p{N}_-])/giu;
     for (const match of raw.matchAll(eliRe)) {
-      let uri = match[1].toLowerCase();
+      let uri = match[2].toLowerCase();
       let uriCheck = parseAndValidateCanonicalUri(uri);
       if (!uriCheck.valid) {
         const segs = uri.split("/");
@@ -10528,10 +10556,11 @@
           .split(/[&,]/)
           .map((tok) => tok.trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP"))
           .filter((tok) => tok && validNormativeLabels.has(tok));
+        const baseOldUri = CITATION_EVAL_STATUTES[c.label]?.uri ?? c.canonicalUri;
         if (
           presentReplacements.length > 0 &&
           hasDirectionalReplacementContext(trimmed, c.label, presentReplacements, [
-            c.canonicalUri,
+            baseOldUri,
             ...(CITATION_EVAL_STATUTES[c.label]?.aliases || []),
           ])
         ) {
@@ -10545,8 +10574,8 @@
       return c;
     });
 
-    const hasDisclaimer = CITE_EVAL_DISCLAIMER_RE.test(trimmed);
-    const hasVbhnCaveat = CITE_EVAL_VBHN_CAVEAT_RE.test(trimmed);
+    const hasDisclaimer = hasMandatoryDisclaimer(trimmed);
+    const hasVbhnCaveat = hasVbhnEditorialCaveat(trimmed);
 
     const validCount = citations.filter((c) => c.status === "valid" || c.status === "historical_context").length;
     const supersededCount = citations.filter((c) => c.status === "superseded").length;

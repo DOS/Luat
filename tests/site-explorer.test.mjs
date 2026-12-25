@@ -3485,6 +3485,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree 168/2025/ND-CP supersedes and replaces Decree 01/2021/ND-CP. Not legal advice.",
         "Từ 01/07/2025, Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Since 2025-07-01, Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP. Not legal advice.",
+        "Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP được thay thế bởi Nghị định 254/2026/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
@@ -3503,6 +3504,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế vn/nd/2021/01-2021-nd-cp/art-32. Nộp hồ sơ theo vn/nd/2021/01-2021-nd-cp/art-40. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế quy định cũ, nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP, doanh nghiệp vẫn áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
@@ -3558,9 +3560,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       for (const discText of [
         "Theo Nghị định 168/2025/NĐ-CP. Nội dung này không phải là tư vấn pháp lý.",
         "Theo Nghị định 168/2025/NĐ-CP. Tài liệu này không cấu thành tư vấn pháp lý.",
+        "Theo Nghị định 168/2025/NĐ-CP. Thông tin chỉ mang tính chất tham khảo.",
+        "Theo Nghị định 168/2025/NĐ-CP. Đây không phải là lời khuyên pháp lý.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
         "Under Decree 168/2025/ND-CP. This does not provide legal advice.",
         "Under Decree 168/2025/ND-CP. This isn't legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be taken as legal advice.",
         "Under Decree 168/2025/ND-CP. This is not legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute professional legal advice.",
@@ -3641,12 +3646,20 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(fourPlusPending.counts.notYetEffective, 1);
       assert.notEqual(fourPlusPending.verdict, "PASS", "Not-yet-effective citations must block PASS");
 
-      // Regression: 4 valid primary acts + 1 uncaveated VBHN + disclaimer (score=85) MUST NOT PASS (WARN only)
-      const fourPlusUncaveatedVbhn = portal.evaluateCitationFaithfulness({
-        answerText: "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. Lưu ý: không phải tư vấn pháp lý.",
-        asOfDate: "2026-12-24",
-      });
-      assert.equal(fourPlusUncaveatedVbhn.verdict, "WARN", "Uncaveated VBHN alongside primary acts must not PASS");
+      // Regression: 4 valid primary acts + 1 uncaveated VBHN + disclaimer (VI or EN "For reference only") MUST NOT PASS (WARN only)
+      for (const uncaveatedVbhnText of [
+        "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. Lưu ý: không phải tư vấn pháp lý.",
+        "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. For reference only, not legal advice.",
+      ]) {
+        const fourPlusUncaveatedVbhn = portal.evaluateCitationFaithfulness({
+          answerText: uncaveatedVbhnText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(fourPlusUncaveatedVbhn.verdict, "WARN", `Uncaveated VBHN must not PASS: ${uncaveatedVbhnText}`);
+      }
+
+      // Regression: site/app.js must contain zero regex lookbehinds (Safari <16.4 parse compatibility)
+      assert.equal(/\(\?<[=!]/.test(appJs), false, "site/app.js must not use regex lookbehind assertions");
 
       // Regression: mixed valid decree + obsolete TTHC scores BOTH in Langfuse eval snippet (OBSOLETE_TTHC_COUNT=1)
       const mixedDocAndObsoleteTthc = portal.evaluateCitationFaithfulness({
