@@ -424,8 +424,9 @@ export async function handleHrHttpRequest(
     }
     let asOfDate;
     try {
-      asOfDate = body.as_of_date
-        ? validateIsoDate(body.as_of_date, "as_of_date")
+      const effectiveRawDate = body.as_of_date ?? defaultAsOfDate;
+      asOfDate = effectiveRawDate
+        ? validateIsoDate(effectiveRawDate, "as_of_date")
         : formatVietnamIsoDate(nowImpl());
     } catch (err) {
       sendJson(400, {
@@ -491,8 +492,9 @@ export async function handleHrHttpRequest(
     }
     let asOfDate;
     try {
-      asOfDate = body.as_of_date
-        ? validateIsoDate(body.as_of_date, "as_of_date")
+      const effectiveRawDate = body.as_of_date ?? defaultAsOfDate;
+      asOfDate = effectiveRawDate
+        ? validateIsoDate(effectiveRawDate, "as_of_date")
         : formatVietnamIsoDate(nowImpl());
     } catch (err) {
       sendJson(400, {
@@ -551,7 +553,10 @@ export async function handleHrHttpRequest(
     const docUri = body.doc_uri || "vn/luat/2024/41-2024-qh15";
     try {
       dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : "2025-06-30";
-      dateB = body.date_b ? validateIsoDate(body.date_b, "date_b") : formatVietnamIsoDate(nowImpl());
+      const effectiveDateB = body.date_b ?? defaultAsOfDate;
+      dateB = effectiveDateB
+        ? validateIsoDate(effectiveDateB, "date_b")
+        : formatVietnamIsoDate(nowImpl());
       if (dateA > dateB) {
         throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
       }
@@ -627,8 +632,9 @@ export async function handleHrHttpRequest(
     const domain = parsedUrl.searchParams.get("domain") || "labor";
     let asOfDate;
     try {
-      asOfDate = parsedUrl.searchParams.get("as_of_date")
-        ? validateIsoDate(parsedUrl.searchParams.get("as_of_date"), "as_of_date")
+      const effectiveTplDate = parsedUrl.searchParams.get("as_of_date") ?? defaultAsOfDate;
+      asOfDate = effectiveTplDate
+        ? validateIsoDate(effectiveTplDate, "as_of_date")
         : formatVietnamIsoDate(nowImpl());
     } catch (err) {
       sendJson(400, {

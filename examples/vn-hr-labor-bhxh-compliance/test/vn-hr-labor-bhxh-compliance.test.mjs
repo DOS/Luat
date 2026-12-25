@@ -617,34 +617,37 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
   });
 
   it("handles Vietnamese clause edge cases (giờ làm thêm, trong 01 tháng, multi-tier policy notice, 24m->5d notice, Giám đốc phrasing, Unicode Ð)", async () => {
-    // 1. False positive calendar date, negated prohibitions, & multi-tier HR notice policy should ALLOW
+    // 1. False positive calendar date, post-probation transition, director signatory, negated prohibitions, & single/multi-line multi-tier notice policies should ALLOW
     const cleanDoc = await auditHrDocument({
       content: [
         "Căn cứ Bộ luật Lao động 45/2019/QH14.",
+        "Bên A: Công ty TNHH ABC — Đại diện: Ông Nguyễn Văn A — Chức vụ: Giám đốc.",
+        "Vị trí công việc: Kế toán tổng hợp (trình độ Đại học). Hợp đồng lao động không xác định thời hạn.",
         "Thử việc từ ngày 15 tháng 7 năm 2026 đến ngày 15 tháng 8 năm 2026.",
+        "Sau khi kết thúc thử việc ký hợp đồng lao động 12 tháng.",
         "Hai bên không được trả tiền mặt thay cho đóng BHXH bắt buộc.",
         "Công ty không được chấm dứt hợp đồng ngay lập tức không cần báo trước.",
-        "Đơn phương chấm dứt HĐLĐ không xác định thời hạn báo trước 45 ngày.",
-        "Đơn phương chấm dứt HĐLĐ xác định thời hạn báo trước 30 ngày.",
-        "Đơn phương chấm dứt HĐLĐ xác định thời hạn dưới 12 tháng báo trước 3 ngày.",
+        "Đơn phương chấm dứt HĐLĐ báo trước ít nhất 30 ngày đối với HĐLĐ xác định thời hạn, 45 ngày đối với HĐLĐ không xác định thời hạn, 3 ngày đối với HĐLĐ dưới 12 tháng.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(cleanDoc.decision, "ALLOW", `Unexpected findings: ${JSON.stringify(cleanDoc.allFindings)}`);
 
-    // 2. Violating edge cases: "trong 01 tháng", "trong một năm", "per month", "theo quyết định của Giám đốc", Unicode Ð
+    // 2. Violating edge cases: spelled-out durations, full "bảo hiểm xã hội", general no-notice termination, Unicode Ð, multi-tier bad line
     const badDoc = await auditHrDocument({
       content: [
         "Căn cứ Nghị định 01/2021/N\u00D0-CP.",
         "Hợp đồng lao động xác định thời hạn 24 tháng.",
-        "Làm thêm giờ tối đa 60 giờ trong 01 tháng và 400 giờ trong một năm.",
+        "Làm thêm giờ tối đa 60 (sáu mươi) giờ trong 01 tháng và 400 giờ trong một năm.",
         "Overtime up to 65 hours per month.",
+        "Thời gian thử việc: 03 (ba) tháng.",
         "Thử việc 90 ngày theo quyết định của Giám đốc.",
-        "Thử việc 3 tháng, báo trước 3 ngày.",
         "Lao động phổ thông thử việc 30 ngày.",
         "Thử việc 1000 ngày.",
-        "Khi đơn phương chấm dứt hợp đồng lao động, báo trước 5 ngày.",
+        "Hai bên thỏa thuận không tham gia bảo hiểm xã hội bắt buộc.",
+        "Công ty có quyền đơn phương chấm dứt hợp đồng bất kỳ lúc nào mà không cần báo trước.",
+        "Đơn phương chấm dứt: báo trước 3 ngày đối với HĐLĐ dưới 12 tháng, 10 ngày đối với HĐLĐ không xác định thời hạn.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
@@ -655,12 +658,35 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
     assert.ok(ids.has("labor-overtime-monthly-cap"));
     assert.ok(ids.has("labor-overtime-annual-cap"));
     assert.ok(ids.has("labor-probation-cap-exceeded"));
-    assert.ok(ids.has("labor-termination-notice-insufficient"), "Must catch 5-day notice on 24-month contract");
+    assert.ok(ids.has("bhxh-compulsory-opt-out-prohibited"), "Must catch full Vietnamese 'không tham gia bảo hiểm xã hội bắt buộc'");
+    assert.ok(ids.has("labor-unilateral-termination-notice"), "Must catch employer no-notice termination");
+    assert.ok(ids.has("labor-termination-notice-insufficient"), "Must catch 10d indefinite notice even when 3d <12m is on same line");
     assert.equal(
       badDoc.allFindings.filter((f) => f.ruleId === "labor-probation-cap-exceeded").length,
       4,
-      "Expected 4 probation findings (90d by Director decision, 3m=90d, unskilled 30d>6d, 1000d>180d)"
+      "Expected 4 probation findings (03 (ba) tháng=90d, 90d by Director decision, unskilled 30d>6d, 1000d>180d)"
     );
+
+    // 3. cited_documents with prose prefix ("Luật BHXH 58/2014/QH13") & Unicode Ð ("01/2021/NÐ-CP") must extract & HOLD
+    const proseCitedBatch = await auditOnboardingBatch({
+      batch: {
+        employees: [
+          {
+            employee_id: "PROSE-CIT",
+            worker_type: "full_time",
+            contract_term_months: 12,
+            probation_days: 0,
+            monthly_salary_vnd: 12_000_000,
+            bhxh_enrolled: true,
+            cited_documents: ["Luật BHXH 58/2014/QH13", "01/2021/N\u00D0-CP"],
+          },
+        ],
+      },
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(proseCitedBatch.decision, "HOLD");
+    assert.equal(proseCitedBatch.citations.expiredOrSupersededCount, 2);
   });
 
   it("audits clean sample onboarding batch with ALLOW", async () => {

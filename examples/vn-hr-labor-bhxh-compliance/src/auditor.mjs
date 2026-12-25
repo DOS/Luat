@@ -60,6 +60,7 @@ export const MAX_MONTHLY_OVERTIME_HOURS_RES_17 = 60; // Resolution 17/2022/UBTVQ
 export const MAX_ANNUAL_OVERTIME_HOURS_STANDARD = 200;
 export const MAX_ANNUAL_OVERTIME_HOURS_SPECIAL = 300;
 export const MAX_SALARY_VND = 1e12;
+export const MAX_LIVE_CITATIONS_PER_AUDIT = 100;
 
 export const SEVERITY_RANK = Object.freeze({
   critical: 4,
@@ -1497,22 +1498,39 @@ export function evaluateContractClauses(lines, asOfDate) {
   const CALENDAR_DATE_RE =
     /(?:từ\s*)?ngày\s+\d{1,2}\s+tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?/giu;
   const PROBATION_TRIGGER_RE = /(?:thử\s*việc|probation)/giu;
-  const DURATION_DAYS_RE = /(?<!\d)(\d{1,5})\s*(?:ngày|days?)(?![\p{L}\p{N}])/giu;
-  const DURATION_MONTHS_RE = /(?<!\d)(\d{1,3})\s*(?:tháng|months?)(?![\p{L}\p{N}])/giu;
-  const OT_MONTH_RE =
-    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,60}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*(?:\/\s*|trong\s+(?:(?:0?1|một)\s+)?|mỗi\s+|một\s+|per\s+)(?:tháng|month)/iu;
-  const OT_YEAR_RE =
-    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,90}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*(?:\/\s*|trong\s+(?:(?:0?1|một)\s+)?|mỗi\s+|một\s+|per\s+)(?:năm|year)/iu;
+  const PAREN_WORD_OPT = "(?:\\([^)\\n]{1,40}\\)\\s*)?";
+  const DURATION_DAYS_RE = new RegExp(
+    `(?<!\\d)(\\d{1,5})\\s*${PAREN_WORD_OPT}(?:ngày|days?)(?![\\p{L}\\p{N}])`,
+    "giu"
+  );
+  const DURATION_MONTHS_RE = new RegExp(
+    `(?<!\\d)(\\d{1,3})\\s*${PAREN_WORD_OPT}(?:tháng|months?)(?![\\p{L}\\p{N}])`,
+    "giu"
+  );
+  const OT_MONTH_RE = new RegExp(
+    `(?:làm\\s*thêm\\s*giờ|(?:số|thời)?\\s*giờ\\s*làm\\s*thêm|overtime|tăng\\s*ca)[^.\\n]{0,60}?(?<!\\d)(\\d{1,5})\\s*${PAREN_WORD_OPT}(?:giờ|hours?|h)\\s*(?:\\/\\s*|trong\\s+(?:(?:0?1|một)\\s+)?|mỗi\\s+|một\\s+|per\\s+)(?:tháng|month)`,
+    "iu"
+  );
+  const OT_YEAR_RE = new RegExp(
+    `(?:làm\\s*thêm\\s*giờ|(?:số|thời)?\\s*giờ\\s*làm\\s*thêm|overtime|tăng\\s*ca)[^.\\n]{0,90}?(?<!\\d)(\\d{1,5})\\s*${PAREN_WORD_OPT}(?:giờ|hours?|h)\\s*(?:\\/\\s*|trong\\s+(?:(?:0?1|một)\\s+)?|mỗi\\s+|một\\s+|per\\s+)(?:năm|year)`,
+    "iu"
+  );
   const AT_WILL_TERMINATION_RE =
-    /(?:ngay\s*lập\s*tức\s*không\s*cần\s*báo\s*trước|không\s*cần\s*báo\s*trước\s*và\s*không\s*cần\s*lý\s*do|terminate\s+immediately\s+without\s+notice|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause)/iu;
+    /(?:ngay\s*lập\s*tức\s*không\s*(?:cần|phải)\s*báo\s*trước|không\s*(?:cần|phải)\s*báo\s*trước\s*và\s*không\s*cần\s*lý\s*do|chấm\s*dứt[^.\n]{0,80}?không\s*(?:cần|phải)\s*báo\s*trước|terminate\s+immediately\s+without\s+notice|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause)/iu;
+  const STATUTORY_NO_NOTICE_EXEMPTION_RE =
+    /(?:điều\s*35|điều\s*36|khoản\s*2|khoản\s*3|tự\s*ý\s*bỏ\s*việc|không\s*có\s*mặt|art\.?\s*35|art\.?\s*36)/iu;
   const BHXH_OPTOUT_RE =
-    /(?:không\s*tham\s*gia\s*bhxh\s*bắt\s*buộc|thay\s*cho\s*đóng\s*bhxh|cash\s+in\s+lieu\s+of\s+(?:social\s+insurance|bhxh)|opt\s*out\s+of\s+(?:compulsory\s+)?(?:social\s+insurance|bhxh))/iu;
+    /(?:không\s*(?:tham\s*gia|đóng)\s*(?:bhxh|bảo\s*hiểm\s*xã\s*hội)(?:\s*bắt\s*buộc)?|thay\s*cho\s*(?:đóng\s*)?(?:bhxh|bảo\s*hiểm\s*xã\s*hội)|cash\s+in\s+lieu\s+of\s+(?:social\s+insurance|bhxh)|opt\s*out\s+of\s+(?:compulsory\s+)?(?:social\s+insurance|bhxh))/iu;
   const NEGATION_PREFIX_RE =
     /(?:không\s*được|nghiêm\s*cấm|cấm|must\s+not|shall\s+not|prohibited\s+from|cannot)/iu;
-  const TERMINATION_NOTICE_RE =
-    /(?:báo\s*trước(?:\s*ít\s*nhất|\s*tối\s*thiểu)?|advance\s+notice(?:\s+of)?)\s*(?<!\d)(\d{1,4})\s*(?:ngày|days?)/iu;
+  const TERMINATION_NOTICE_RE = new RegExp(
+    `(?:báo\\s*trước(?:\\s*ít\\s*nhất|\\s*tối\\s*thiểu)?|advance\\s+notice(?:\\s+of)?)\\s*(?<!\\d)(\\d{1,4})\\s*${PAREN_WORD_OPT}(?:ngày|days?)`,
+    "iu"
+  );
   const EXEC_ROLE_RE =
-    /(?:vị\s*trí|chức\s*danh|chức\s*vụ|vai\s*trò|role|position|title)\s*[:\-]?\s*(?:tổng\s*)?(?:giám\s*đốc|người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))|\b(?:người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+executive|enterprise\s+manager)\b/iu;
+    /(?:vị\s*trí|chức\s*danh|vai\s*trò|role|position|title)\s*[:\-]?\s*(?:tổng\s*)?(?:giám\s*đốc|người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))|\b(?:người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+executive|enterprise\s+manager)\b/iu;
+  const EMPLOYER_REP_LINE_RE =
+    /(?:bên\s*a|đại\s*diện|người\s*sử\s*dụng\s*lao\s*động|employer\s*representative|ký\s*tên|signature)/iu;
 
   const fullDocNorm = normalizeForMatch(lines.join("\n"));
   const hasDocIndefinite =
@@ -1520,7 +1538,7 @@ export function evaluateContractClauses(lines, asOfDate) {
   const hasDocDefinite =
     /(?:hợp\s*đồng\s*(?:lao\s*động\s*)?xác\s*định\s*thời\s*hạn|definite[\s-]term\s*contract)/iu.test(fullDocNorm);
   const definiteMonthsMatch =
-    /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.\n]{0,40}?(?<!\d)(\d{1,2})\s*(?:tháng|months?)/iu.exec(
+    /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.\n]{0,40}?(?<!\d)(\d{1,2})\s*(?:\([^)\n]{1,30}\)\s*)?(?:tháng|months?)/iu.exec(
       fullDocNorm
     );
   // Only apply document-level fallback when the document describes a single unambiguous contract type
@@ -1532,8 +1550,31 @@ export function evaluateContractClauses(lines, asOfDate) {
           ? "short_definite"
           : "definite_12_plus"
         : null;
+  // Derive executive status only from employee job-title lines (ignore employer rep / signature blocks)
+  const docHasEmployeeExecLine = lines.some((l) => {
+    const ln = normalizeForMatch(l);
+    return EXEC_ROLE_RE.test(ln) && !EMPLOYER_REP_LINE_RE.test(ln);
+  });
+  const docHasCollegeHint =
+    fullDocNorm.includes("đại học") ||
+    fullDocNorm.includes("cao đẳng") ||
+    fullDocNorm.includes("kỹ sư") ||
+    fullDocNorm.includes("college") ||
+    fullDocNorm.includes("university");
+  const docHasVocationalHint =
+    fullDocNorm.includes("trung cấp") ||
+    fullDocNorm.includes("công nhân kỹ thuật") ||
+    fullDocNorm.includes("vocational");
+  const docHasOtherRoleHint =
+    fullDocNorm.includes("lao động phổ thông") ||
+    fullDocNorm.includes("công việc khác") ||
+    fullDocNorm.includes("unskilled") ||
+    fullDocNorm.includes("general labor");
   const unambiguousDocExec =
-    EXEC_ROLE_RE.test(fullDocNorm) && !fullDocNorm.includes("nhân viên") && !fullDocNorm.includes("kỹ sư");
+    docHasEmployeeExecLine &&
+    !fullDocNorm.includes("nhân viên") &&
+    !fullDocNorm.includes("kỹ sư") &&
+    !fullDocNorm.includes("kế toán");
 
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = String(lines[i] ?? "");
@@ -1543,7 +1584,12 @@ export function evaluateContractClauses(lines, asOfDate) {
     if (!excerpt) continue;
 
     // 1. Probation cap checks (Art. 25, Labor Code 45/2019/QH14)
-    const isExecutiveLine = EXEC_ROLE_RE.test(norm);
+    const isExecutiveLine = EXEC_ROLE_RE.test(norm) && !EMPLOYER_REP_LINE_RE.test(norm);
+    const isCollegeLine =
+      norm.includes("đại học") ||
+      norm.includes("cao đẳng") ||
+      norm.includes("college") ||
+      norm.includes("university");
     const isVocationalLine =
       norm.includes("trung cấp") || norm.includes("công nhân kỹ thuật") || norm.includes("vocational");
     const isOtherRoleLine =
@@ -1558,9 +1604,18 @@ export function evaluateContractClauses(lines, asOfDate) {
     PROBATION_TRIGGER_RE.lastIndex = 0;
     let trigMatch;
     while ((trigMatch = PROBATION_TRIGGER_RE.exec(normNoDates)) !== null) {
-      const afterTrigger = normNoDates.slice(trigMatch.index + trigMatch[0].length, trigMatch.index + trigMatch[0].length + 60);
-      // Stop window at clause separator or notice phrase so "báo trước 3 ngày" is not parsed as probation
-      const clauseWindow = afterTrigger.split(/[,;.\n]|báo\s*trước|notice/iu)[0] || "";
+      const beforeTrigger = normNoDates.slice(Math.max(0, trigMatch.index - 24), trigMatch.index);
+      // Skip post-probation transition clauses ("Sau khi kết thúc thử việc ký HĐLĐ 12 tháng")
+      if (/(?:kết\s*thúc|hết\s*(?:thời\s*gian)?|sau\s*(?:khi)?|after\s+)\s*$/iu.test(beforeTrigger)) {
+        continue;
+      }
+      const afterTrigger = normNoDates.slice(
+        trigMatch.index + trigMatch[0].length,
+        trigMatch.index + trigMatch[0].length + 70
+      );
+      // Stop window at clause separator, notice phrase, or contract phrase
+      const clauseWindow =
+        afterTrigger.split(/[,;.\n]|báo\s*trước|notice|hợp\s*đồng|hđlđ|\bký\b|contract/iu)[0] || "";
       DURATION_DAYS_RE.lastIndex = 0;
       let dm;
       while ((dm = DURATION_DAYS_RE.exec(clauseWindow)) !== null) {
@@ -1580,7 +1635,23 @@ export function evaluateContractClauses(lines, asOfDate) {
     }
 
     if (maxProbationDays !== null && Number.isFinite(maxProbationDays)) {
-      const cap = isExecutiveLine ? 180 : isOtherRoleLine ? 6 : isVocationalLine ? 30 : 60;
+      const hasKnownTier =
+        isExecutiveLine ||
+        isOtherRoleLine ||
+        isVocationalLine ||
+        isCollegeLine ||
+        unambiguousDocExec ||
+        docHasOtherRoleHint ||
+        docHasVocationalHint ||
+        docHasCollegeHint;
+      const cap =
+        isExecutiveLine || unambiguousDocExec
+          ? 180
+          : isOtherRoleLine || (!isCollegeLine && !isVocationalLine && docHasOtherRoleHint)
+            ? 6
+            : isVocationalLine || (!isCollegeLine && docHasVocationalHint)
+              ? 30
+              : 60;
       if (maxProbationDays > cap) {
         findings.push({
           source: "clause",
@@ -1602,6 +1673,29 @@ export function evaluateContractClauses(lines, asOfDate) {
           remediation: {
             en: `Reduce probation period to <= ${cap} days (or explicitly document enterprise executive status under Law 59/2020/QH14 if <= 180 days).`,
             vi: `Điều chỉnh thời gian thử việc không quá ${cap} ngày (hoặc ghi rõ chức danh người quản lý doanh nghiệp theo Luật Doanh nghiệp 59/2020/QH14 nếu <= 180 ngày).`,
+          },
+        });
+      } else if (!hasKnownTier && maxProbationDays > 6) {
+        findings.push({
+          source: "clause",
+          ruleId: "labor-probation-tier-unspecified",
+          category: "labor_probation",
+          severity: "medium",
+          line: lineNum,
+          employeeId: null,
+          excerpt,
+          statutoryRefs: ["45/2019/QH14 (Điều 25)"],
+          title: {
+            en: `Probation (${maxProbationDays} days) exceeds 6 working days without explicit qualification tier`,
+            vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt 6 ngày làm việc nhưng chưa ghi rõ trình độ/nhóm công việc`,
+          },
+          riskSummary: {
+            en: "Art. 25 Labor Code 45/2019/QH14 permits >6 working days of probation only when the role requires vocational (<=30d), college+ (<=60d), or enterprise executive (<=180d) qualifications.",
+            vi: "Điều 25 BLLĐ 45/2019/QH14 chỉ cho phép thử việc trên 6 ngày làm việc đối với vị trí đòi hỏi trình độ trung cấp (<=30 ngày), cao đẳng trở lên (<=60 ngày) hoặc người quản lý DN (<=180 ngày).",
+          },
+          remediation: {
+            en: "State the required qualification tier explicitly in the contract or limit probation to <= 6 working days.",
+            vi: "Ghi rõ yêu cầu trình độ/chức danh trong hợp đồng hoặc giới hạn thử việc tối đa 6 ngày làm việc.",
           },
         });
       }
@@ -1693,7 +1787,7 @@ export function evaluateContractClauses(lines, asOfDate) {
     const atWillMatch = AT_WILL_TERMINATION_RE.exec(norm);
     if (atWillMatch) {
       const prefix = norm.slice(Math.max(0, atWillMatch.index - 40), atWillMatch.index);
-      if (!NEGATION_PREFIX_RE.test(prefix)) {
+      if (!NEGATION_PREFIX_RE.test(prefix) && !STATUTORY_NO_NOTICE_EXEMPTION_RE.test(norm)) {
         findings.push({
           source: "clause",
           ruleId: "labor-unilateral-termination-notice",
@@ -1722,26 +1816,37 @@ export function evaluateContractClauses(lines, asOfDate) {
       !norm.includes("thử việc") &&
       !norm.includes("probation")
     ) {
-      const noticeMatch = TERMINATION_NOTICE_RE.exec(norm);
-      if (noticeMatch) {
-        const noticeDays = Number(noticeMatch[1]);
-        const lineShortDefinite =
-          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(norm);
-        const lineIndefinite =
-          norm.includes("không xác định thời hạn") || norm.includes("indefinite");
-        const lineDefinite12Plus =
-          !lineShortDefinite &&
-          !lineIndefinite &&
-          (norm.includes("xác định thời hạn") || norm.includes("definite"));
+      // Split single-line multi-tier clauses into segments so each (days, contract-type) pair is checked independently
+      const noticeSegments = norm.split(/[,;]|\bvà\b|\bhoặc\b|\band\b|\bor\b/iu);
+      let prevSegmentHadNotice = false;
+      for (const rawSeg of noticeSegments) {
+        const seg = rawSeg.trim();
+        if (!seg) continue;
+        const m =
+          TERMINATION_NOTICE_RE.exec(seg) ||
+          (prevSegmentHadNotice ? DURATION_DAYS_RE.exec(seg) : null);
+        DURATION_DAYS_RE.lastIndex = 0;
+        if (!m) continue;
+        prevSegmentHadNotice = true;
+        const noticeDays = Number(m[1]);
+        const segExec = EXEC_ROLE_RE.test(seg) && !EMPLOYER_REP_LINE_RE.test(seg);
+        const segShortDefinite =
+          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(seg);
+        const segIndefinite =
+          seg.includes("không xác định thời hạn") || seg.includes("indefinite");
+        const segDefinite12Plus =
+          !segShortDefinite &&
+          !segIndefinite &&
+          (seg.includes("xác định thời hạn") || seg.includes("definite"));
 
-        let minNotice = null;
-        if (isExecutiveLine) {
-          minNotice = lineShortDefinite ? 3 : 120;
-        } else if (lineShortDefinite) {
+        let minNotice = 3;
+        if (segExec) {
+          minNotice = segShortDefinite ? 3 : 120;
+        } else if (segShortDefinite) {
           minNotice = 3;
-        } else if (lineIndefinite) {
+        } else if (segIndefinite) {
           minNotice = 45;
-        } else if (lineDefinite12Plus) {
+        } else if (segDefinite12Plus) {
           minNotice = 30;
         } else if (unambiguousDocExec) {
           minNotice = unambiguousDocTermType === "short_definite" ? 3 : 120;
@@ -1751,11 +1856,9 @@ export function evaluateContractClauses(lines, asOfDate) {
           minNotice = 30;
         } else if (unambiguousDocTermType === "short_definite") {
           minNotice = 3;
-        } else {
-          minNotice = 3;
         }
 
-        if (Number.isFinite(noticeDays) && minNotice !== null && noticeDays < minNotice) {
+        if (Number.isFinite(noticeDays) && noticeDays < minNotice) {
           findings.push({
             source: "clause",
             ruleId: "labor-termination-notice-insufficient",
@@ -2492,6 +2595,19 @@ async function verifyCitationList(
   citations,
   { asOfDate, offline, client }
 ) {
+  if (!offline) {
+    const uniqueKeys = new Set(
+      citations.map((item) => {
+        const key = item.canonicalUri || item.citedDocNumber || item.raw;
+        return `${item.kind}:${String(key).toLowerCase()}:${item.asOfDate || asOfDate}`;
+      })
+    );
+    if (uniqueKeys.size > MAX_LIVE_CITATIONS_PER_AUDIT) {
+      throw new Error(
+        `Too many unique citations (${uniqueKeys.size}) for a single live audit (maximum ${MAX_LIVE_CITATIONS_PER_AUDIT})`
+      );
+    }
+  }
   const results = [];
   const upstreamErrors = [];
 
@@ -2859,43 +2975,59 @@ export async function auditOnboardingBatch({
     employeeRuleFindingsByIndex.set(idx, empFindings);
 
     for (const rawDoc of emp.cited_documents) {
-      const lower = rawDoc.toLowerCase();
-      if (lower.startsWith("vn/")) {
-        const syntaxError = validateCanonicalUriSyntax(lower);
-        allCitationInputs.push({
-          kind: "canonical_uri",
-          raw: rawDoc,
-          canonicalUri: lower,
-          citedDocNumber: null,
-          citedArticle: null,
-          line: 1,
-          employeeId: emp.employee_id,
-          employeeIndex: idx,
-          batchDedupe: true,
-          asOfDate: emp.as_of_date,
-          claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${rawDoc}`,
-          invalidSyntax: Boolean(syntaxError),
-          syntaxError,
-          isVbhn: isConsolidatedVbhn(lower),
-        });
+      const normalizedEntry = normalizeCitationText(rawDoc).trim();
+      const extractedEntry = extractLegalCitations([normalizedEntry]);
+      if (extractedEntry.all.length > 0) {
+        for (const item of extractedEntry.all) {
+          allCitationInputs.push({
+            ...item,
+            line: 1,
+            employeeId: emp.employee_id,
+            employeeIndex: idx,
+            batchDedupe: true,
+            asOfDate: emp.as_of_date,
+            claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${item.citedDocNumber || item.canonicalUri || rawDoc}`,
+          });
+        }
       } else {
-        const normalizedNum = normalizeDocNumber(rawDoc);
-        allCitationInputs.push({
-          kind: "doc_number",
-          raw: rawDoc,
-          citedDocNumber: normalizedNum,
-          citedArticle: null,
-          canonicalUri: null,
-          line: 1,
-          employeeId: emp.employee_id,
-          employeeIndex: idx,
-          batchDedupe: true,
-          asOfDate: emp.as_of_date,
-          claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${normalizedNum}`,
-          invalidSyntax: false,
-          syntaxError: null,
-          isVbhn: isConsolidatedVbhn(normalizedNum),
-        });
+        const lower = normalizedEntry.toLowerCase();
+        if (lower.startsWith("vn/")) {
+          const syntaxError = validateCanonicalUriSyntax(lower);
+          allCitationInputs.push({
+            kind: "canonical_uri",
+            raw: normalizedEntry,
+            canonicalUri: lower,
+            citedDocNumber: null,
+            citedArticle: null,
+            line: 1,
+            employeeId: emp.employee_id,
+            employeeIndex: idx,
+            batchDedupe: true,
+            asOfDate: emp.as_of_date,
+            claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${normalizedEntry}`,
+            invalidSyntax: Boolean(syntaxError),
+            syntaxError,
+            isVbhn: isConsolidatedVbhn(lower),
+          });
+        } else {
+          const normalizedNum = normalizeDocNumber(normalizedEntry);
+          allCitationInputs.push({
+            kind: "doc_number",
+            raw: normalizedEntry,
+            citedDocNumber: normalizedNum,
+            citedArticle: null,
+            canonicalUri: null,
+            line: 1,
+            employeeId: emp.employee_id,
+            employeeIndex: idx,
+            batchDedupe: true,
+            asOfDate: emp.as_of_date,
+            claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${normalizedNum}`,
+            invalidSyntax: false,
+            syntaxError: null,
+            isVbhn: isConsolidatedVbhn(normalizedNum),
+          });
+        }
       }
     }
   }
