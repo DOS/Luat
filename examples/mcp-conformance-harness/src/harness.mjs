@@ -566,6 +566,20 @@ export function evaluateAgentGuardrail(toolName, payload) {
     if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
       escalate("HOLD");
       reasons.push("EvidencePack evidence array is empty or missing; failing closed to HOLD.");
+    } else {
+      const nonOperativeItem = evidencePack.evidence.find(
+        (item) =>
+          !item ||
+          typeof item !== "object" ||
+          (item.effectiveness_at_date !== "effective" &&
+            item.effectiveness_at_date !== "amended")
+      );
+      if (nonOperativeItem !== undefined) {
+        escalate("HOLD");
+        reasons.push(
+          `EvidenceItem effectiveness_at_date "${String(nonOperativeItem?.effectiveness_at_date)}" is not operative (effective|amended); failing closed to HOLD.`
+        );
+      }
     }
   }
 
@@ -590,12 +604,17 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   }
 
-  // Point-in-time effectiveness strict fail-closed gate
-  if (toolName === "check_effectiveness" || "effectiveness_status" in payload) {
-    if (
-      payload.effectiveness_status !== "effective" &&
-      payload.effectiveness_status !== "amended"
-    ) {
+  // Point-in-time effectiveness strict fail-closed gate (templates use "valid" | "amended")
+  if (
+    toolName === "check_effectiveness" ||
+    toolName === "get_template" ||
+    "effectiveness_status" in payload
+  ) {
+    const allowedStatuses =
+      toolName === "get_template"
+        ? new Set(["valid", "amended"])
+        : new Set(["effective", "amended"]);
+    if (!allowedStatuses.has(payload.effectiveness_status)) {
       escalate("HOLD");
       reasons.push(
         `Document effectiveness_status "${String(payload.effectiveness_status)}" is not operative; failing closed to HOLD.`
@@ -638,10 +657,9 @@ export function evaluateAgentGuardrail(toolName, payload) {
       );
     }
     if (
-      "applicable_regime" in payload &&
-      (!payload.applicable_regime ||
-        typeof payload.applicable_regime !== "object" ||
-        payload.applicable_regime.gate4_approved !== true)
+      !payload.applicable_regime ||
+      typeof payload.applicable_regime !== "object" ||
+      payload.applicable_regime.gate4_approved !== true
     ) {
       escalate("HOLD");
       reasons.push(
@@ -873,6 +891,7 @@ export class McpStreamableHttpClient {
         return { status: res.status, contentType, sessionId: responseSessionId, rpc: parsedErr };
       }
       if (res.status >= 400 && res.status < 500) {
+        const redactedPreview = redactSecrets(res.text, extraSecrets).slice(0, 300);
         return {
           status: res.status,
           contentType,
@@ -882,21 +901,14 @@ export class McpStreamableHttpClient {
             id,
             error: {
               code: -32000,
-              message: redactSecrets(
-                `HTTP ${res.status} rejected request for "${method}": ${res.text.slice(0, 300)}`,
-                extraSecrets
-              ),
+              message: `HTTP ${res.status} rejected request for "${method}": ${redactedPreview}`,
               httpStatus: res.status,
             },
           },
         };
       }
-      throw new Error(
-        redactSecrets(
-          `HTTP ${res.status} from MCP server for method "${method}": ${res.text.slice(0, 300)}`,
-          extraSecrets
-        )
-      );
+      const redactedPreview = redactSecrets(res.text, extraSecrets).slice(0, 300);
+      throw new Error(`HTTP ${res.status} from MCP server for method "${method}": ${redactedPreview}`);
     }
 
     let rpc;
@@ -1317,10 +1329,18 @@ export async function runConformanceSuite({
             }
           }
 
+          const expectedPropsSet = new Set(expected.properties);
           for (const expectedProp of expected.properties) {
             if (!(expectedProp in actualProps)) {
               schemaErrors.push(
                 `${expected.name}: missing canonical property "${expectedProp}" from inputSchema.properties`
+              );
+            }
+          }
+          for (const actualProp of Object.keys(actualProps)) {
+            if (!expectedPropsSet.has(actualProp)) {
+              schemaErrors.push(
+                `${expected.name}: unexpected extra property "${actualProp}" in inputSchema.properties`
               );
             }
           }
@@ -1411,7 +1431,7 @@ export async function runConformanceSuite({
         message: `Server returned JSON-RPC -32601 (Method not found) instead of explicit validation rejection for ${label}.`,
       };
     }
-    if (rpcCode === -32602) {
+    if (rpcCode === -32602 && fieldRegex.test(errText)) {
       return {
         outcome: "validated_rejection",
         message: `Explicit server validation rejection verified (code=-32602, HTTP ${httpStatus})`,
@@ -1428,11 +1448,12 @@ export async function runConformanceSuite({
       };
     }
     const isExplicitValidation =
-      httpStatus === 400 || httpStatus === 422 || fieldRegex.test(errText);
+      (rpcCode === -32602 || httpStatus === 400 || httpStatus === 422 || res.isError) &&
+      fieldRegex.test(errText);
     if (!isExplicitValidation) {
       return {
         outcome: "fail",
-        message: `Server returned ambiguous error (code=${String(rpcCode)}, HTTP ${httpStatus}) without explicit validation rejection for ${label}: ${errText.slice(0, 160)}`,
+        message: `Server returned inconclusive error (code=${String(rpcCode)}, HTTP ${httpStatus}) that did not identify the forbidden ${label}: ${errText.slice(0, 160)}`,
       };
     }
     return {
@@ -1484,6 +1505,51 @@ export async function runConformanceSuite({
         }
         if (!Array.isArray(p.evidence)) {
           throw new Error("search_laws EvidencePack.evidence must be an array");
+        }
+        const qualityTiers = new Set(["bronze", "silver", "gold"]);
+        const itemEffStatuses = new Set(["effective", "amended", "expired", "not_yet_effective"]);
+        const requiredItemFields = [
+          "node_uri",
+          "version_id",
+          "doc_number",
+          "quality_tier",
+          "effectiveness_at_date",
+          "valid_range",
+          "excerpt",
+          "official_url",
+          "related_modifications",
+        ];
+        for (const [idx, item] of p.evidence.entries()) {
+          if (!item || typeof item !== "object") {
+            throw new Error(`search_laws EvidencePack.evidence[${idx}] must be an object`);
+          }
+          for (const reqField of requiredItemFields) {
+            if (!(reqField in item)) {
+              throw new Error(
+                `search_laws EvidencePack.evidence[${idx}] missing required EvidenceItem field "${reqField}"`
+              );
+            }
+          }
+          if (!qualityTiers.has(item.quality_tier)) {
+            throw new Error(
+              `search_laws EvidencePack.evidence[${idx}].quality_tier invalid: "${String(item.quality_tier)}"`
+            );
+          }
+          if (!itemEffStatuses.has(item.effectiveness_at_date)) {
+            throw new Error(
+              `search_laws EvidencePack.evidence[${idx}].effectiveness_at_date invalid: "${String(item.effectiveness_at_date)}"`
+            );
+          }
+          if (!Array.isArray(item.valid_range) || item.valid_range.length !== 2) {
+            throw new Error(
+              `search_laws EvidencePack.evidence[${idx}].valid_range must be a 2-element array`
+            );
+          }
+          if (!Array.isArray(item.related_modifications)) {
+            throw new Error(
+              `search_laws EvidencePack.evidence[${idx}].related_modifications must be an array`
+            );
+          }
         }
         return {
           status: "pass",
@@ -1568,8 +1634,15 @@ export async function runConformanceSuite({
         if (!allowedVerdicts.has(p.verdict)) {
           throw new Error(`verify_citation returned invalid verdict "${String(p.verdict)}"`);
         }
-        if (typeof p.citation_exists !== "boolean") {
-          throw new Error("verify_citation missing boolean citation_exists");
+        if (typeof p.citation_exists !== "boolean" || p.citation_exists !== true) {
+          throw new Error(
+            `verify_citation for canonical Decree 123/2020/NĐ-CP must return citation_exists=true (got ${String(p.citation_exists)})`
+          );
+        }
+        if (p.verdict === "not_found") {
+          throw new Error(
+            'verify_citation for canonical Decree 123/2020/NĐ-CP must not return verdict="not_found"'
+          );
         }
         if (!p.evidence_pack || typeof p.evidence_pack !== "object") {
           throw new Error("verify_citation missing evidence_pack object");
@@ -1857,7 +1930,13 @@ export async function runConformanceSuite({
         const vbhnGate = evaluateAgentGuardrail("search_laws", {
           answer_mode: "knowledge",
           confidence: "high",
-          evidence: [{ doc_uri: "vn/vbhn/2023/11-vbhn-vpqh", doc_type: "vbhn" }],
+          evidence: [
+            {
+              doc_uri: "vn/vbhn/2023/11-vbhn-vpqh",
+              doc_type: "vbhn",
+              effectiveness_at_date: "effective",
+            },
+          ],
         });
         if (!vbhnGate.isVbhn || vbhnGate.warnings.length === 0) {
           throw new Error("Agent guardrail failed to flag VBHN editorial separation warning");
@@ -1944,24 +2023,44 @@ export async function runConformanceSuite({
         }
 
         if (shouldProbeServerSecurity) {
-          const serverRes = await invokeTool("subscribe_changes", {
-            domains: ["tax"],
-            delivery_mode: "webhook",
-            webhook_url: "http://169.254.169.254/latest/meta-data/",
-          });
-          const verdict = classifySecurityProbe(
-            serverRes,
-            /webhook_url|ssrf|must use (?:the )?https|invalid param/i,
-            "SSRF webhook_url (http://169.254.169.254/latest/meta-data/)"
-          );
-          if (verdict.outcome === "skip") {
-            return {
-              status: "skip",
-              message: verdict.message,
-            };
-          }
-          if (verdict.outcome === "fail") {
-            throw new Error(verdict.message);
+          const serverProbes = [
+            {
+              label: "non-HTTPS webhook_url (http://hooks.example.com/legal-watch)",
+              url: "http://hooks.example.com/legal-watch",
+            },
+            {
+              label: "HTTPS metadata SSRF webhook_url (https://169.254.169.254/latest/meta-data/)",
+              url: "https://169.254.169.254/latest/meta-data/",
+            },
+            {
+              label: "HTTPS loopback SSRF webhook_url (https://127.0.0.1/hook)",
+              url: "https://127.0.0.1/hook",
+            },
+            {
+              label: "HTTPS RFC1918 SSRF webhook_url (https://10.0.0.1/hook)",
+              url: "https://10.0.0.1/hook",
+            },
+          ];
+          for (const probe of serverProbes) {
+            const serverRes = await invokeTool("subscribe_changes", {
+              domains: ["tax"],
+              delivery_mode: "webhook",
+              webhook_url: probe.url,
+            });
+            const verdict = classifySecurityProbe(
+              serverRes,
+              /webhook_url|ssrf|must use (?:the )?https/i,
+              probe.label
+            );
+            if (verdict.outcome === "skip") {
+              return {
+                status: "skip",
+                message: verdict.message,
+              };
+            }
+            if (verdict.outcome === "fail") {
+              throw new Error(verdict.message);
+            }
           }
         }
 
@@ -1992,6 +2091,12 @@ export async function runConformanceSuite({
           throw new Error("Client guardrail failed to reject client-supplied tenant_org_id");
         }
 
+        if (discoveredTools.length === 0) {
+          throw new Error(
+            "Cannot verify zero tenant_org_id schema exposure: tools/list discovered 0 tools"
+          );
+        }
+
         const leakedInSchema = discoveredTools
           .filter((t) => containsTenantOrgIdKey(t.inputSchema?.properties ?? {}))
           .map((t) => t.name);
@@ -2009,7 +2114,7 @@ export async function runConformanceSuite({
           });
           const verdict = classifySecurityProbe(
             serverRes,
-            /tenant_org_id|additional|unknown|invalid param/i,
+            /tenant_org_id|additional\s+propert|unrecognized\s+key|unexpected\s+(?:property|field|argument)/i,
             "client-supplied tenant_org_id"
           );
           if (verdict.outcome === "fail") {

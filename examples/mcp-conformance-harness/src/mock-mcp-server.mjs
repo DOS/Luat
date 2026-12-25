@@ -110,15 +110,17 @@ function buildMockToolResult(toolName, args, faults) {
           evidence: [
             {
               node_uri: "vn/nd/2020/123-nd-cp/art-11",
-              doc_uri: "vn/nd/2020/123-nd-cp",
-              doc_number: "123/2020/NĐ-CP",
               version_id: "22222222-2222-4222-8222-222222222222",
-              title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
-              doc_type: "nd",
-              effectiveness_status: "amended",
+              doc_number: "123/2020/NĐ-CP",
+              quality_tier: "gold",
+              effectiveness_at_date: "amended",
+              valid_range: ["2022-07-01", null],
               excerpt:
                 "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế.",
-              source_url: "https://luat.app/law/vn/nd/2020/123-nd-cp",
+              official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+              related_modifications: [],
+              title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+              doc_type: "nd",
             },
           ],
           wiki_context: [],
@@ -211,9 +213,14 @@ function buildMockToolResult(toolName, args, faults) {
               evidence: [
                 {
                   node_uri: "vn/nd/2021/01-nd-cp",
-                  doc_uri: "vn/nd/2021/01-nd-cp",
-                  doc_number: "01/2021/NĐ-CP",
                   version_id: "44444444-4444-4444-8444-444444444444",
+                  doc_number: "01/2021/NĐ-CP",
+                  quality_tier: "gold",
+                  effectiveness_at_date: "expired",
+                  valid_range: ["2021-01-04", "2025-06-30"],
+                  excerpt: "Nghị định về đăng ký doanh nghiệp (đã hết hiệu lực từ 01/07/2025).",
+                  official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=202330",
+                  related_modifications: [],
                 },
               ],
               wiki_context: [],
@@ -234,9 +241,15 @@ function buildMockToolResult(toolName, args, faults) {
             evidence: [
               {
                 node_uri: "vn/nd/2020/123-nd-cp/art-11",
-                doc_uri: "vn/nd/2020/123-nd-cp",
-                doc_number: cited || "123/2020/NĐ-CP",
                 version_id: "22222222-2222-4222-8222-222222222222",
+                doc_number: cited || "123/2020/NĐ-CP",
+                quality_tier: "gold",
+                effectiveness_at_date: "amended",
+                valid_range: ["2022-07-01", null],
+                excerpt:
+                  "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế.",
+                official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+                related_modifications: [],
               },
             ],
             wiki_context: [],
@@ -264,8 +277,14 @@ function buildMockToolResult(toolName, args, faults) {
             evidence: [
               {
                 node_uri: docUri,
-                doc_uri: docUri,
                 version_id: "55555555-5555-4555-8555-555555555555",
+                doc_number: "123/2020/NĐ-CP",
+                quality_tier: "gold",
+                effectiveness_at_date: "amended",
+                valid_range: ["2022-07-01", null],
+                excerpt: "Văn bản tổng hợp tại mốc ngày tham chiếu.",
+                official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+                related_modifications: [],
               },
             ],
             wiki_context: [],
@@ -506,7 +525,17 @@ function buildMockToolResult(toolName, args, faults) {
 
     case "subscribe_changes": {
       if (safeArgs.webhook_url !== undefined && safeArgs.webhook_url !== null) {
-        if (!faults.acceptSsrfWebhook) {
+        if (faults.schemeOnlyWebhookCheck) {
+          if (!String(safeArgs.webhook_url).startsWith("https://")) {
+            return {
+              error: {
+                code: -32602,
+                message: "Invalid webhook_url: webhook_url must use https://",
+              },
+            };
+          }
+          // Fault: scheme-only check omits SSRF blocking for https://169.254.169.254 / 127.0.0.1 / 10.0.0.1
+        } else if (!faults.acceptSsrfWebhook) {
           try {
             validateWebhookUrl(safeArgs.webhook_url);
           } catch (err) {
@@ -608,6 +637,10 @@ export async function startMockMcpServer({
           if (schema.properties) {
             delete schema.properties[faults.dropOptionalProperty.field];
           }
+        }
+        if (faults.extraOptionalProperty && t.name === faults.extraOptionalProperty.tool) {
+          schema.properties = schema.properties || {};
+          schema.properties[faults.extraOptionalProperty.field] = { type: "string" };
         }
         return {
           name: t.name,

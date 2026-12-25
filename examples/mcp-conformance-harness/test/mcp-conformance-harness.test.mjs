@@ -224,7 +224,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
     }
   });
 
-  it("fails closed when target server accepts SSRF webhook_url on subscribe_changes", async () => {
+  it("fails closed when target server accepts SSRF webhook_url or enforces scheme-only https:// check", async () => {
     const mock = await startMockMcpServer({
       faults: { acceptSsrfWebhook: true },
     });
@@ -240,13 +240,33 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         (c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection"
       );
       assert.equal(ssrfCheck.status, "fail");
-      assert.match(ssrfCheck.message, /SSRF webhook_url/i);
+      assert.match(ssrfCheck.message, /webhook_url/i);
     } finally {
       await mock.close();
     }
+
+    const mockSchemeOnly = await startMockMcpServer({
+      faults: { schemeOnlyWebhookCheck: true },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockSchemeOnly.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const ssrfCheck = report.checks.find(
+        (c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection"
+      );
+      assert.equal(ssrfCheck.status, "fail");
+      assert.match(ssrfCheck.message, /169\.254\.169\.254/);
+    } finally {
+      await mockSchemeOnly.close();
+    }
   });
 
-  it("fails closed on schema drift (extra required field or dropped optional property)", async () => {
+  it("fails closed on schema drift (extra required field, dropped optional property, or undocumented extra property)", async () => {
     const mockExtraReq = await startMockMcpServer({
       faults: { extraRequiredField: { tool: "search_laws", field: "unexpected_required_arg" } },
     });
@@ -281,6 +301,24 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       assert.match(schemaCheck.message, /missing canonical property "as_of_date"/);
     } finally {
       await mockDroppedProp.close();
+    }
+
+    const mockExtraProp = await startMockMcpServer({
+      faults: { extraOptionalProperty: { tool: "search_laws", field: "undocumented_arg" } },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockExtraProp.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+      assert.equal(schemaCheck.status, "fail");
+      assert.match(schemaCheck.message, /unexpected extra property "undocumented_arg"/);
+    } finally {
+      await mockExtraProp.close();
     }
   });
 
@@ -551,11 +589,13 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     assert.equal(sanitizeDvcqgUrl("https://evil.dichvucong.gov.vn/p/home"), null);
     assert.equal(sanitizeDvcqgUrl("http://dichvucong.gov.vn/p/home"), null);
 
-    // Workspace path traversal & symlink rejection
+    // Workspace path traversal & symlink rejection (including absolute path inside symlinked tmpdir on macOS)
     const tmpDir = mkdtempSync(join(tmpdir(), "dos-mcp-harness-"));
     try {
       const safeOut = resolveSafeWorkspacePath("reports/out.xml", tmpDir);
       assert.ok(safeOut.endsWith(join("reports", "out.xml")));
+      const absSafeOut = resolveSafeWorkspacePath(join(tmpDir, "reports", "abs.xml"), tmpDir);
+      assert.ok(absSafeOut.endsWith(join("reports", "abs.xml")));
       assert.throws(() => resolveSafeWorkspacePath("../escape.xml", tmpDir), /escapes workspace/);
 
       const targetFile = join(tmpDir, "real.txt");
@@ -639,6 +679,62 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
           cashless_threshold_vnd: null,
           cashless_proof_required: null,
         },
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "law_48_2024",
+          gate4_approved: true,
+          cashless_threshold_vnd: 5000000,
+          cashless_proof_required: "mandatory",
+        },
+      }).action,
+      "ALLOW"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [{ node_uri: "vn/nd/2021/01-nd-cp", effectiveness_at_date: "expired" }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [{ node_uri: "vn/nd/2026/01-nd-cp", effectiveness_at_date: "not_yet_effective" }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [{ node_uri: "vn/nd/2025/168-nd-cp" }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_template", {
+        id: "curated:hdld-xac-dinh-thoi-han",
+        effectiveness_status: "valid",
+      }).action,
+      "ALLOW"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_template", {
+        id: "curated:hdld-xac-dinh-thoi-han",
+        effectiveness_status: "expired",
       }).action,
       "HOLD"
     );

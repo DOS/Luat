@@ -617,10 +617,25 @@ export function resolveSafeWorkspacePath(targetPath, workspaceRoot = process.cwd
   if (/[\u0000-\u001F\u007F]/.test(targetPath)) {
     throw new Error("Path contains illegal control characters");
   }
-  const canonicalRoot = realpathSync(resolve(workspaceRoot));
-  const candidate = isAbsolute(targetPath)
-    ? resolve(targetPath)
-    : resolve(canonicalRoot, targetPath);
+  const absRoot = resolve(workspaceRoot);
+  const canonicalRoot = realpathSync(absRoot);
+  let candidate;
+  if (isAbsolute(targetPath)) {
+    const absTarget = resolve(targetPath);
+    const relFromAbs = relative(absRoot, absTarget);
+    if (
+      relFromAbs !== "" &&
+      relFromAbs !== ".." &&
+      !relFromAbs.startsWith(`..${sep}`) &&
+      !isAbsolute(relFromAbs)
+    ) {
+      candidate = resolve(canonicalRoot, relFromAbs);
+    } else {
+      candidate = absTarget;
+    }
+  } else {
+    candidate = resolve(canonicalRoot, targetPath);
+  }
 
   const rel = relative(canonicalRoot, candidate);
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
