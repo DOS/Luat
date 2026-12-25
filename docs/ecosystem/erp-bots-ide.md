@@ -53,6 +53,6 @@ Every bot starter supports slash commands (`/tra`, `/danhmuc`, `/hieuluc`, `/xac
 
 ---
 
-## 4. Production OpenTelemetry Starters
+## 4. Production OpenTelemetry Starters & Grafana/Datadog Observability Pack
 
-Zero-dependency OTLP/HTTP + W3C `traceparent` instrumentation starters for **TypeScript**, **Python**, and **Go** are documented in [Production Observability & OpenTelemetry](../observability.md).
+Zero-dependency OTLP/HTTP + W3C `traceparent` instrumentation starters for **TypeScript**, **Python**, and **Go**, plus the **Grafana, Datadog & OpenTelemetry GenAI MCP Gateway Observability Pack** ([`examples/otel-grafana-datadog-dashboards`](https://github.com/DOS/Luat/tree/main/examples/otel-grafana-datadog-dashboards)), are documented in [Production Observability & OpenTelemetry](../observability.md).

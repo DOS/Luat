@@ -75,6 +75,9 @@ jobs:
       - run: node --test examples/vn-accounting-einvoice-bridge/test/*.test.mjs tests/vn-accounting-einvoice-bridge.test.mjs
       - run: node --test examples/outlook-addin/test/*.test.mjs tests/outlook-addin.test.mjs
       - run: node --test tests/workflows-n8n-dify-22tools.test.mjs
+      - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-17-clients.test.mjs
+      - run: node --test examples/otel-grafana-datadog-dashboards/test/*.test.mjs tests/otel-grafana-datadog-dashboards.test.mjs
+      - run: node --test tests/workflows-make-flowise-22tools.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -223,6 +226,9 @@ jobs:
       - run: node --test examples/vn-accounting-einvoice-bridge/test/*.test.mjs tests/vn-accounting-einvoice-bridge.test.mjs
       - run: node --test examples/outlook-addin/test/*.test.mjs tests/outlook-addin.test.mjs
       - run: node --test tests/workflows-n8n-dify-22tools.test.mjs
+      - run: node --test tests/mcp-17-clients.test.mjs
+      - run: node --test examples/otel-grafana-datadog-dashboards/test/*.test.mjs tests/otel-grafana-datadog-dashboards.test.mjs
+      - run: node --test tests/workflows-make-flowise-22tools.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)

@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Zero-dependency starter kit (`Node.js >= 20`, v`0.48.0`) for **JetBrains IDEs (IntelliJ IDEA, WebStorm, PyCharm, GoLand, Rider, PhpStorm, CLion, RustRover)** that bundles:
+Zero-dependency starter kit (`Node.js >= 20`, v`0.49.0`) for **JetBrains IDEs (IntelliJ IDEA, WebStorm, PyCharm, GoLand, Rider, PhpStorm, CLion, RustRover)** that bundles:
 
 1. **JetBrains AI Assistant / Junie MCP JSON config** ([`jetbrains/mcp.json`](./jetbrains/mcp.json)) pinned to `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`) exposing all **22 canonical Vietnamese legal MCP tools**.
 2. **JetBrains External Tools XML** ([`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml)) + **Node.js Citation/HS/TTHC File Auditor CLI** ([`src/audit-file.mjs`](./src/audit-file.mjs)) with clickable `$FILE_PATH$:$LINE$:$COLUMN$` Run console links.

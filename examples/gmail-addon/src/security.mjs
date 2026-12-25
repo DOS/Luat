@@ -24,7 +24,7 @@ export const MAX_SENDER_CHARS = 500;
 export const MAX_EXTRACTED_ITEMS = 20;
 export const MAX_RESPONSE_BYTES = 1024 * 1024; // 1 MiB
 export const DEFAULT_TIMEOUT_MS = 10000;
-export const USER_AGENT = "dos-law-gmail-addon/0.48.0";
+export const USER_AGENT = "dos-law-gmail-addon/0.49.0";
 
 export const BILINGUAL_DISCLAIMER_EN =
   "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.";

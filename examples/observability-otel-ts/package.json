@@ -1,6 +1,6 @@
 {
   "name": "observability-otel-ts",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "private": true,
   "description": "Zero-dependency OpenTelemetry (OTLP/HTTP JSON + W3C Traceparent) observability starter for @dos.ai/law (TypeScript / Node.js) targeting https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law.",
   "license": "Apache-2.0",

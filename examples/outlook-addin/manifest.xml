@@ -6,7 +6,7 @@
   xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
   xsi:type="MailApp">
   <Id>c4e82a19-7b53-4d2e-9a14-6f3b8c205614</Id>
-  <Version>0.48.0.0</Version>
+  <Version>0.49.0.0</Version>
   <ProviderName>DOS.AI (Luat.app)</ProviderName>
   <DefaultLocale>vi-VN</DefaultLocale>
   <DisplayName DefaultValue="Luat.app — Outlook Legal &amp; MST Compliance">

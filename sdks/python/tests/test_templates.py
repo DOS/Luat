@@ -225,7 +225,7 @@ class TemplateConstantsAndValidatorsTests(unittest.TestCase):
             r"^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$",
         )
 
-        self.assertEqual(dos_law.__version__, "0.48.0")
+        self.assertEqual(dos_law.__version__, "0.49.0")
         self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 22)
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[14], "search_templates")
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[15], "get_template")

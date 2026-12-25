@@ -2,7 +2,7 @@
  * Repo-level Contract & Hygiene Test Suite for `examples/outlook-addin` (Issue #614).
  *
  * Verifies:
- * 1. Exact file layout, `package.json` @ `0.48.0` (matching repo SDK version), zero runtime
+ * 1. Exact file layout, `package.json` @ `0.49.0` (matching repo SDK version), zero runtime
  *    and dev dependencies, `Apache-2.0` license, Node.js >= 20 ESM.
  * 2. Least-privilege Outlook Office Add-in XML manifest (`<Permissions>ReadItem</Permissions>`,
  *    never `ReadWriteMailbox`), `MessageReadCommandSurface`, pinned HTTPS origin placeholders.
@@ -88,7 +88,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/outlook-addin repo-level contract (Issue #614)", () => {
-  it("ships all required files, zero-dependency package.json at 0.48.0, and least-privilege ReadItem manifest.xml", () => {
+  it("ships all required files, zero-dependency package.json at 0.49.0, and least-privilege ReadItem manifest.xml", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -99,7 +99,7 @@ describe("examples/outlook-addin repo-level contract (Issue #614)", () => {
     const tsPkg = JSON.parse(readFileSync(join(REPO_ROOT, "sdks/typescript/package.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.version, tsPkg.version);
-    assert.equal(pkg.version, "0.48.0");
+    assert.equal(pkg.version, "0.49.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);

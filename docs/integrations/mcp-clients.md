@@ -1,12 +1,13 @@
-# MCP Client Setup: 13 Local CLI, IDE & Desktop Clients
+# MCP Client Setup: 17 Local CLI, IDE & Desktop Clients
 
 All clients connect to the hosted **Streamable HTTP MCP (`2025-03-26`)** server at `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) with zero local server installation. For **Claude.ai Web/Mobile**, **ChatGPT Connectors**, **ChatGPT Custom GPT Actions**, and **Claude Code / Gemini CLI / Codex CLI / VS Code** guides, see [`../../connectors/README.md`](../../connectors/README.md).
 
-Generate or non-destructively merge any of the 13 local client configs with `@dos.ai/law` or `dos-law`:
+Generate or non-destructively merge any of the 17 local client configs with `@dos.ai/law` or `dos-law`:
 
 ```bash
-npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]
-# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
+npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force] [--format json|toml|yaml] [--dry-run]
+# List all 17 clients: dos-law-check init --list
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio, opencode, goose, continue, amazon-q
 ```
 
 ## Prerequisites
@@ -197,6 +198,13 @@ Import [`../../mcp/configs/cherry-studio.json`](../../mcp/configs/cherry-studio.
 - **Gemini CLI:** [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) (`~/.gemini/settings.json`) or `dos-law-check init gemini-cli --write ~/.gemini/settings.json --force`
 - **OpenAI Codex CLI:** [`../../mcp/configs/codex-cli.toml`](../../mcp/configs/codex-cli.toml) (`~/.codex/config.toml`) or `dos-law-check init codex-cli --write ~/.codex/config.toml --force`
 - **VS Code Copilot:** [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) (`.vscode/mcp.json`) or `dos-law-check init vscode --write .vscode/mcp.json --force`
+
+## 11. OpenCode, Goose, Continue.dev & Amazon Q Developer
+
+- **OpenCode:** [`../../mcp/configs/opencode.json`](../../mcp/configs/opencode.json) (`opencode.json`) or `dos-law-check init opencode --write opencode.json --force`
+- **Goose:** [`../../mcp/configs/goose.yaml`](../../mcp/configs/goose.yaml) (`~/.config/goose/config.yaml`) or `dos-law-check init goose --write ~/.config/goose/config.yaml --force`
+- **Continue.dev:** [`../../mcp/configs/continue.yaml`](../../mcp/configs/continue.yaml) (`.continue/mcpServers/dos-law.yaml`) or `dos-law-check init continue --write .continue/mcpServers/dos-law.yaml --force`
+- **Amazon Q Developer:** [`../../mcp/configs/amazon-q.json`](../../mcp/configs/amazon-q.json) (`~/.aws/amazonq/mcp.json`) or `dos-law-check init amazon-q --write ~/.aws/amazonq/mcp.json --force`
 
 ---
 

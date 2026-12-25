@@ -121,7 +121,7 @@ php sdks/php/bin/dos-law-check doctor --mock --json
 java -cp /path/to/dos-law.jar ai.dos.law.DosLawCheckCli mcp-test --mock --all --json
 ```
 
-Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
+Or print/merge any of the 17 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`, `opencode`, `goose`, `continue`, `amazon-q`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]` (or `dos-law-check init --list`).
 
 ### Next Steps
 - [Full-Stack Web App Starters (Next.js, Nuxt, SvelteKit, FastAPI, Django 5)](./ecosystem/web-starters.md)

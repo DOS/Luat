@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Run DOS Legal Watch Digest
         id: watch
-        uses: DOS/Luat/actions/legal-watch-digest@v0.48.0 # Pin to a release tag or commit SHA in production
+        uses: DOS/Luat/actions/legal-watch-digest@v0.49.0 # Pin to a release tag or commit SHA in production
         with:
           doc-uris: |
             vn/nd/2020/123-nd-cp
@@ -64,7 +64,7 @@ jobs:
 ### 2. Zero-Secret Offline Canonical URI Check (Fork-Safe PR Gate)
 
 ```yaml
-      - uses: DOS/Luat/actions/legal-watch-digest@v0.48.0 # Pin to a release tag or commit SHA in production
+      - uses: DOS/Luat/actions/legal-watch-digest@v0.49.0 # Pin to a release tag or commit SHA in production
         with:
           doc-uris: "vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13"
           as-of-date: "2026-12-20"

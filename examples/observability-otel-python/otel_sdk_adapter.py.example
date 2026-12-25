@@ -63,7 +63,7 @@ def configure_opentelemetry(
     resource = Resource.create(
         {
             "service.name": service_name,
-            "service.version": "0.48.0",
+            "service.version": "0.49.0",
         }
     )
 
@@ -104,8 +104,8 @@ def create_otel_sdk_transport(
     """
     from dos_law.client import HttpResponse
 
-    tracer = trace.get_tracer(tracer_name, "0.48.0")
-    meter = metrics.get_meter(tracer_name, "0.48.0")
+    tracer = trace.get_tracer(tracer_name, "0.49.0")
+    meter = metrics.get_meter(tracer_name, "0.49.0")
 
     calls_counter = meter.create_counter("dos.law.calls", unit="1")
     errors_counter = meter.create_counter("dos.law.errors", unit="1")

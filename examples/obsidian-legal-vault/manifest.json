@@ -1,7 +1,7 @@
 {
   "id": "dos-law-citation-auditor",
   "name": "DOS Legal Citation Auditor",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "minAppVersion": "1.5.0",
   "description": "Audit Vietnamese legal citations (vn/...), DVCQG TTHC procedure codes, and Vietnam HS/FTA tariff codes in Obsidian vaults via DOS Legal Core (https://api.dos.ai/v1/law). Not legal, tax, or professional advice.",
   "author": "DOS.AI",
