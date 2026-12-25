@@ -739,6 +739,62 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
       "HOLD"
     );
     assert.equal(
+      evaluateAgentGuardrail("unknown_tool_xyz", { ok: true }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("assess_regulatory_impact", {
+        target_uri: "vn/nd/2020/123-nd-cp",
+        human_review_required: true,
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_precedent", { slug: "an-le-01", status: "revoked" }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_precedent", { slug: "an-le-01", status: "active" }).action,
+      "ALLOW"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_wiki_topic", {
+        slug: "e-invoices",
+        verification_status: "stale",
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_procedure", {
+        procedure_code: "1.001193",
+        has_drift_alert: false,
+        legal_basis_count: 2,
+        linked_legal_basis_count: 1,
+        legal_bases: [{ doc_number: "60/2014/QH13", effectiveness_status: "effective", drift_alert: false }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_procedure", {
+        procedure_code: "1.001193",
+        has_drift_alert: false,
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        legal_bases: [{ doc_number: "01/2021/NĐ-CP", effectiveness_status: "expired", drift_alert: false }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_procedure", {
+        procedure_code: "1.001193",
+        has_drift_alert: false,
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        legal_bases: [{ doc_number: "60/2014/QH13", effectiveness_status: "effective", drift_alert: false }],
+      }).action,
+      "ALLOW"
+    );
+    assert.equal(
       evaluateAgentGuardrail("check_effectiveness", { effectiveness_status: "unknown_status" })
         .action,
       "HOLD"
@@ -762,6 +818,9 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     assert.ok(!redactedObj.nested[0].note.includes("dos_sk_fake_key_999999"));
     assert.ok(!redactedObj.nested[0].note.includes("whsec_fake_hook_888"));
     assert.ok(!redactSecrets("x-api-key: my_api_key_value").includes("my_api_key_value"));
+    const redactedBasic = redactSecrets("Authorization: Basic dXNlcjpwYXNz");
+    assert.ok(!redactedBasic.includes("dXNlcjpwYXNz"), "Basic auth credential leaked");
+    assert.ok(redactedBasic.includes("[REDACTED]"));
   });
 
   it("strictly escapes XML special chars, CDATA closers, and illegal XML 1.0 control chars in JUnit XML", () => {

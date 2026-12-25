@@ -158,9 +158,13 @@ export function isValidMcpSessionId(value) {
  */
 export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
+    .replace(
+      /(["']?authorization["']?\s*[:=]\s*["']?)(?:[A-Za-z][A-Za-z0-9._-]{0,31}(?:\s+|%20|\+))?[^\s"',;&}]+/gi,
+      "$1[REDACTED]"
+    )
     .replace(/Bearer(?:\s+|%20|\+)[^\s"',;&}]+/gi, "Bearer [REDACTED]")
     .replace(
-      /(["']?(?:authorization|x-api-key|api[_-]?key|signing_secret_once|webhook_secret)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
+      /(["']?(?:x-api-key|api[_-]?key|signing_secret_once|webhook_secret)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
       "$1[REDACTED]"
     )
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")

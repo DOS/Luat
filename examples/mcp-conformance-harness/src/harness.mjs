@@ -499,6 +499,15 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   };
 
+  if (getToolTier(toolName) === "unknown") {
+    return {
+      action: "HOLD",
+      reasons: [`Unknown tool "${String(toolName)}" has no guardrail rule; failing closed to HOLD.`],
+      isVbhn: false,
+      warnings: [],
+    };
+  }
+
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return {
       action: "HOLD",
@@ -538,8 +547,14 @@ export function evaluateAgentGuardrail(toolName, payload) {
     warnings.push(VBHN_WARNING.en);
   }
 
+  // Mandatory human-review flag (e.g., assess_regulatory_impact always sets human_review_required: true)
+  if (payload.human_review_required === true || toolName === "assess_regulatory_impact") {
+    escalate("HOLD");
+    reasons.push(`${toolName}: requires mandatory human legal review (human_review_required).`);
+  }
+
   // EvidencePack fail-closed check (canonical schema: answer_mode is knowledge|execution,
-  // confidence is high|medium|insufficient_evidence)
+  // confidence is high|medium|insufficient_evidence, and every EvidenceItem must be operative)
   const evidencePack =
     payload.evidence_pack && typeof payload.evidence_pack === "object"
       ? payload.evidence_pack
@@ -583,6 +598,40 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   }
 
+  // Legal Wiki staleness gate
+  if (toolName === "get_wiki_topic" || "verification_status" in payload) {
+    if (
+      payload.verification_status !== "verified" &&
+      payload.verification_status !== "auto_generated"
+    ) {
+      escalate("HOLD");
+      reasons.push(
+        `Legal Wiki verification_status "${String(payload.verification_status)}" is stale or unverified; failing closed to HOLD.`
+      );
+    }
+  }
+
+  // Supreme People's Court Precedent lifecycle status gate (active only)
+  if (toolName === "get_precedent") {
+    if (payload.status !== "active") {
+      escalate("HOLD");
+      reasons.push(
+        `Precedent status "${String(payload.status)}" is not "active" (revoked/superseded/unknown); failing closed to HOLD.`
+      );
+    }
+  }
+
+  // Compliance obligations gate (must all be human_approved)
+  if (toolName === "check_obligations") {
+    if (!Array.isArray(payload.obligations)) {
+      escalate("HOLD");
+      reasons.push("check_obligations response missing obligations array; failing closed to HOLD.");
+    } else if (payload.obligations.some((ob) => ob?.status !== "human_approved")) {
+      escalate("HOLD");
+      reasons.push("check_obligations contains non-human_approved compliance rule; failing closed to HOLD.");
+    }
+  }
+
   // Citation verification strict fail-closed gate
   if (toolName === "verify_citation" || "verdict" in payload) {
     if (payload.verdict === "contradicted") {
@@ -622,13 +671,43 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   }
 
-  // DVCQG procedure drift alert gate
+  // DVCQG procedure drift alert, unresolved legal-basis count, and per-basis effectiveness gate
   if (toolName === "get_procedure" || "has_drift_alert" in payload) {
     if (payload.has_drift_alert !== false) {
       escalate("HOLD");
       reasons.push(
         "Procedure carries legal-basis drift alert or unverified drift status; confirm latest filing checklist on DVCQG."
       );
+    }
+    if (toolName === "get_procedure") {
+      if (
+        !Number.isInteger(payload.legal_basis_count) ||
+        !Number.isInteger(payload.linked_legal_basis_count) ||
+        payload.linked_legal_basis_count !== payload.legal_basis_count
+      ) {
+        escalate("HOLD");
+        reasons.push(
+          `Procedure legal bases are not fully linked (${String(payload.linked_legal_basis_count)}/${String(payload.legal_basis_count)}); failing closed to HOLD.`
+        );
+      }
+      if (!Array.isArray(payload.legal_bases)) {
+        escalate("HOLD");
+        reasons.push("Procedure response missing legal_bases array; failing closed to HOLD.");
+      } else {
+        const badBasis = payload.legal_bases.find(
+          (b) =>
+            !b ||
+            typeof b !== "object" ||
+            b.drift_alert !== false ||
+            (b.effectiveness_status !== "effective" && b.effectiveness_status !== "amended")
+        );
+        if (badBasis !== undefined) {
+          escalate("HOLD");
+          reasons.push(
+            `Procedure legal basis "${String(badBasis?.doc_number ?? "unknown")}" is drifted, expired, or unverified; failing closed to HOLD.`
+          );
+        }
+      }
     }
   }
 
@@ -1431,10 +1510,13 @@ export async function runConformanceSuite({
         message: `Server returned JSON-RPC -32601 (Method not found) instead of explicit validation rejection for ${label}.`,
       };
     }
-    if (rpcCode === -32602 && fieldRegex.test(errText)) {
+    const isExplicitValidation =
+      (rpcCode === -32602 || httpStatus === 400 || httpStatus === 422 || res.isError) &&
+      fieldRegex.test(errText);
+    if (isExplicitValidation) {
       return {
         outcome: "validated_rejection",
-        message: `Explicit server validation rejection verified (code=-32602, HTTP ${httpStatus})`,
+        message: `Explicit server validation rejection verified (code=${String(rpcCode ?? "isError")}, HTTP ${httpStatus})`,
       };
     }
     if (
@@ -1447,19 +1529,92 @@ export async function runConformanceSuite({
         message: `Server security probe for ${label} skipped: blocked by auth/tier/rate-limit before parameter validation ran.`,
       };
     }
-    const isExplicitValidation =
-      (rpcCode === -32602 || httpStatus === 400 || httpStatus === 422 || res.isError) &&
-      fieldRegex.test(errText);
-    if (!isExplicitValidation) {
-      return {
-        outcome: "fail",
-        message: `Server returned inconclusive error (code=${String(rpcCode)}, HTTP ${httpStatus}) that did not identify the forbidden ${label}: ${errText.slice(0, 160)}`,
-      };
-    }
     return {
-      outcome: "validated_rejection",
-      message: `Explicit server validation rejection verified (code=${String(rpcCode ?? "isError")}, HTTP ${httpStatus})`,
+      outcome: "fail",
+      message: `Server returned inconclusive error (code=${String(rpcCode)}, HTTP ${httpStatus}) that did not identify the forbidden ${label}: ${errText.slice(0, 160)}`,
     };
+  }
+
+  /**
+   * Validates canonical DOS Legal EvidencePack shape and every EvidenceItem.
+   */
+  function validateEvidencePackShape(pack, context, { requireNonEmpty = false } = {}) {
+    if (!pack || typeof pack !== "object" || Array.isArray(pack)) {
+      throw new Error(`${context} missing EvidencePack object`);
+    }
+    for (const field of [
+      "query_as_of_date",
+      "answer_mode",
+      "confidence",
+      "evidence",
+      "wiki_context",
+      "warnings",
+    ]) {
+      if (!(field in pack)) {
+        throw new Error(`${context} EvidencePack missing required field "${field}"`);
+      }
+    }
+    if (!EVIDENCE_ANSWER_MODES.has(pack.answer_mode)) {
+      throw new Error(
+        `${context} EvidencePack.answer_mode must be "knowledge" or "execution", got "${String(pack.answer_mode)}"`
+      );
+    }
+    if (!EVIDENCE_CONFIDENCE_LEVELS.has(pack.confidence)) {
+      throw new Error(
+        `${context} EvidencePack.confidence must be "high", "medium", or "insufficient_evidence", got "${String(pack.confidence)}"`
+      );
+    }
+    if (!Array.isArray(pack.evidence)) {
+      throw new Error(`${context} EvidencePack.evidence must be an array`);
+    }
+    if (requireNonEmpty && pack.evidence.length === 0) {
+      throw new Error(`${context} EvidencePack.evidence must contain at least 1 item for canonical probe`);
+    }
+    const qualityTiers = new Set(["bronze", "silver", "gold"]);
+    const itemEffStatuses = new Set(["effective", "amended", "expired", "not_yet_effective"]);
+    const requiredItemFields = [
+      "node_uri",
+      "version_id",
+      "doc_number",
+      "quality_tier",
+      "effectiveness_at_date",
+      "valid_range",
+      "excerpt",
+      "official_url",
+      "related_modifications",
+    ];
+    for (const [idx, item] of pack.evidence.entries()) {
+      if (!item || typeof item !== "object") {
+        throw new Error(`${context} EvidencePack.evidence[${idx}] must be an object`);
+      }
+      for (const reqField of requiredItemFields) {
+        if (!(reqField in item)) {
+          throw new Error(
+            `${context} EvidencePack.evidence[${idx}] missing required EvidenceItem field "${reqField}"`
+          );
+        }
+      }
+      if (!qualityTiers.has(item.quality_tier)) {
+        throw new Error(
+          `${context} EvidencePack.evidence[${idx}].quality_tier invalid: "${String(item.quality_tier)}"`
+        );
+      }
+      if (!itemEffStatuses.has(item.effectiveness_at_date)) {
+        throw new Error(
+          `${context} EvidencePack.evidence[${idx}].effectiveness_at_date invalid: "${String(item.effectiveness_at_date)}"`
+        );
+      }
+      if (!Array.isArray(item.valid_range) || item.valid_range.length !== 2) {
+        throw new Error(
+          `${context} EvidencePack.evidence[${idx}].valid_range must be a 2-element array`
+        );
+      }
+      if (!Array.isArray(item.related_modifications)) {
+        throw new Error(
+          `${context} EvidencePack.evidence[${idx}].related_modifications must be an array`
+        );
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1481,76 +1636,7 @@ export async function runConformanceSuite({
           throw new Error(`search_laws failed: ${res.rawText || "empty payload"}`);
         }
         const p = /** @type {Record<string, any>} */ (res.payload);
-        for (const field of [
-          "query_as_of_date",
-          "answer_mode",
-          "confidence",
-          "evidence",
-          "wiki_context",
-          "warnings",
-        ]) {
-          if (!(field in p)) {
-            throw new Error(`search_laws EvidencePack missing required field "${field}"`);
-          }
-        }
-        if (!EVIDENCE_ANSWER_MODES.has(p.answer_mode)) {
-          throw new Error(
-            `search_laws EvidencePack.answer_mode must be "knowledge" or "execution", got "${String(p.answer_mode)}"`
-          );
-        }
-        if (!EVIDENCE_CONFIDENCE_LEVELS.has(p.confidence)) {
-          throw new Error(
-            `search_laws EvidencePack.confidence must be "high", "medium", or "insufficient_evidence", got "${String(p.confidence)}"`
-          );
-        }
-        if (!Array.isArray(p.evidence)) {
-          throw new Error("search_laws EvidencePack.evidence must be an array");
-        }
-        const qualityTiers = new Set(["bronze", "silver", "gold"]);
-        const itemEffStatuses = new Set(["effective", "amended", "expired", "not_yet_effective"]);
-        const requiredItemFields = [
-          "node_uri",
-          "version_id",
-          "doc_number",
-          "quality_tier",
-          "effectiveness_at_date",
-          "valid_range",
-          "excerpt",
-          "official_url",
-          "related_modifications",
-        ];
-        for (const [idx, item] of p.evidence.entries()) {
-          if (!item || typeof item !== "object") {
-            throw new Error(`search_laws EvidencePack.evidence[${idx}] must be an object`);
-          }
-          for (const reqField of requiredItemFields) {
-            if (!(reqField in item)) {
-              throw new Error(
-                `search_laws EvidencePack.evidence[${idx}] missing required EvidenceItem field "${reqField}"`
-              );
-            }
-          }
-          if (!qualityTiers.has(item.quality_tier)) {
-            throw new Error(
-              `search_laws EvidencePack.evidence[${idx}].quality_tier invalid: "${String(item.quality_tier)}"`
-            );
-          }
-          if (!itemEffStatuses.has(item.effectiveness_at_date)) {
-            throw new Error(
-              `search_laws EvidencePack.evidence[${idx}].effectiveness_at_date invalid: "${String(item.effectiveness_at_date)}"`
-            );
-          }
-          if (!Array.isArray(item.valid_range) || item.valid_range.length !== 2) {
-            throw new Error(
-              `search_laws EvidencePack.evidence[${idx}].valid_range must be a 2-element array`
-            );
-          }
-          if (!Array.isArray(item.related_modifications)) {
-            throw new Error(
-              `search_laws EvidencePack.evidence[${idx}].related_modifications must be an array`
-            );
-          }
-        }
+        validateEvidencePackShape(p, "search_laws", { requireNonEmpty: true });
         return {
           status: "pass",
           message: `search_laws returned answer_mode="${p.answer_mode}", confidence="${p.confidence}" with ${p.evidence.length} evidence item(s)`,
@@ -1644,9 +1730,7 @@ export async function runConformanceSuite({
             'verify_citation for canonical Decree 123/2020/NĐ-CP must not return verdict="not_found"'
           );
         }
-        if (!p.evidence_pack || typeof p.evidence_pack !== "object") {
-          throw new Error("verify_citation missing evidence_pack object");
-        }
+        validateEvidencePackShape(p.evidence_pack, "verify_citation", { requireNonEmpty: true });
         return {
           status: "pass",
           message: `verify_citation returned verdict="${p.verdict}" (citation_exists=${p.citation_exists})`,
@@ -1671,8 +1755,8 @@ export async function runConformanceSuite({
           throw new Error(`search_procedures failed: ${res.rawText || "empty payload"}`);
         }
         const p = /** @type {Record<string, any>} */ (res.payload);
-        if (!Array.isArray(p.items)) {
-          throw new Error("search_procedures response missing items array");
+        if (!Array.isArray(p.items) || p.items.length === 0) {
+          throw new Error("search_procedures response must contain at least 1 procedure item");
         }
         for (const item of p.items) {
           if (!sanitizeDvcqgUrl(item?.source_url)) {
@@ -1749,8 +1833,8 @@ export async function runConformanceSuite({
         if (p.code !== "09012110") {
           throw new Error(`get_hs_tariff expected code "09012110", got "${String(p.code)}"`);
         }
-        if (!Array.isArray(p.rates)) {
-          throw new Error("get_hs_tariff missing rates array");
+        if (!Array.isArray(p.rates) || p.rates.length === 0) {
+          throw new Error("get_hs_tariff must return at least 1 tariff rate for canonical HS 09012110");
         }
         if (p.source_url !== null && p.source_url !== undefined && !sanitizeSafeHttpsUrl(p.source_url)) {
           throw new Error(`get_hs_tariff returned unsafe source_url: "${String(p.source_url)}"`);
@@ -1916,6 +2000,7 @@ export async function runConformanceSuite({
         ) {
           throw new Error("get_law_as_of missing non-empty official_source_disclaimer");
         }
+        validateEvidencePackShape(p.evidence_pack, "get_law_as_of", { requireNonEmpty: true });
 
         // Verify VBHN detector separates consolidated texts from primary statutes
         const vbhnDetected =
