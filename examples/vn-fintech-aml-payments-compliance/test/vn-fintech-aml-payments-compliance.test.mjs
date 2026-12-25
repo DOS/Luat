@@ -1082,31 +1082,90 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         assert.equal(r.decision, "HOLD", `Expected live HOLD for: ${liveAdversarial}`);
       }
 
-      // Fail-closed on EvidencePack confidence === "insufficient_evidence" even when verdict === "supported"
-      const insufficientDoc = await auditComplianceDocument({
-        content: "Reference 52/2024/NĐ-CP.",
+      // Fail-closed on EvidencePack confidence === "insufficient_evidence" across ALL combinations
+      // (supported+true, supported+null, partially_supported, and cited VBHN)
+      for (const combo of [
+        { content: "Reference 52/2024/NĐ-CP.", verdict: "supported", effective_on_date: true },
+        { content: "Reference 52/2024/NĐ-CP.", verdict: "supported", effective_on_date: null },
+        { content: "Reference 52/2024/NĐ-CP.", verdict: "partially_supported", effective_on_date: true },
+        { content: "Reference 05/VBHN-NHNN.", verdict: "supported", effective_on_date: true },
+      ]) {
+        const insufficientDoc = await auditComplianceDocument({
+          content: combo.content,
+          asOfDate: "2026-07-01",
+          offline: false,
+          apiKey,
+          baseUrl: `${mock.baseUrl}/v1/law`,
+          allowLoopback: true,
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                verdict: combo.verdict,
+                citation_exists: true,
+                effective_on_date: combo.effective_on_date,
+                evidence_pack: {
+                  confidence: "insufficient_evidence",
+                  evidence: [],
+                  warnings: ["Insufficient primary evidence"],
+                },
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            ),
+        });
+        assert.equal(
+          insufficientDoc.decision,
+          "HOLD",
+          `Expected HOLD for insufficient_evidence combo ${JSON.stringify(combo)}`
+        );
+        assert.ok(
+          insufficientDoc.allFindings.some((f) => f.ruleId === "citation-insufficient-evidence")
+        );
+      }
+
+      // Linear-time ReDoS regression: 120 KB whitespace run after citation must complete fast in both doc & batch audits
+      const redosPayload = `52/2024/NĐ-CP${" ".repeat(120_000)}x`;
+      const t0 = Date.now();
+      const docRedos = await auditComplianceDocument({
+        content: redosPayload,
         asOfDate: "2026-07-01",
-        offline: false,
-        apiKey,
-        baseUrl: `${mock.baseUrl}/v1/law`,
-        allowLoopback: true,
-        fetchImpl: async () =>
-          new Response(
-            JSON.stringify({
-              verdict: "supported",
-              citation_exists: true,
-              effective_on_date: true,
-              evidence_pack: {
-                confidence: "insufficient_evidence",
-                evidence: [],
-                warnings: ["Insufficient primary evidence"],
-              },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          ),
+        offline: true,
       });
-      assert.equal(insufficientDoc.decision, "HOLD");
-      assert.ok(insufficientDoc.allFindings.some((f) => f.ruleId === "citation-insufficient-evidence"));
+      const batchRedos = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "REDOS-1",
+            customer_id: "C-R",
+            amount_vnd: 1_000_000,
+            payment_channel: "bank_transfer",
+            ekyc_status: "verified",
+            cited_doc_number: redosPayload,
+          },
+        ],
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      const elapsedMs = Date.now() - t0;
+      assert.equal(docRedos.decision, "ALLOW");
+      assert.equal(batchRedos.decision, "ALLOW");
+      assert.ok(elapsedMs < 500, `Expected linear-time <500ms on 120KB whitespace run, took ${elapsedMs}ms`);
+
+      // Date-aware CDD/eKYC statutory basis: 2022-06-01 row must cite 07/2012/QH13 & 101/2012/NĐ-CP (not 2024 laws)
+      const oldEkycBatch = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "OLD-EKYC",
+            customer_id: "C-OLD",
+            tx_date: "2022-06-01",
+            amount_vnd: 1_000_000,
+            payment_channel: "bank_transfer",
+            ekyc_status: "unverified",
+          },
+        ],
+        asOfDate: "2022-06-01",
+        offline: true,
+      });
+      const oldEkycFinding = oldEkycBatch.allFindings.find((f) => f.ruleId === "ekyc-unverified-payment");
+      assert.deepEqual(oldEkycFinding.statutoryRefs, ["101/2012/NĐ-CP", "07/2012/QH13"]);
 
       // Circuit breaker opens after 3 consecutive 503s so large batches don't wait 200x timeouts
       let failFetchCalls = 0;

@@ -491,7 +491,7 @@ function findAllIdentifierIndices(textUpper, identifiers) {
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:(?:was|were|is|has\s+been|had\s+been)\s+)?(?:(?:đã|sẽ)\s+)?(?:(?:được|bị)\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:(?:was|were|is|has\s+been|had\s+been)\s+)?(?:(?:đã|sẽ)\s+)?(?:(?:được|bị)\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|(?<!\s)\s+(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -1374,6 +1374,35 @@ export class DosLawFintechClient {
         },
         statutoryRefs: [docNumber],
       };
+    } else if (apiData.evidence_pack?.confidence === "insufficient_evidence") {
+      status = "INSUFFICIENT_EVIDENCE";
+      severity = "high";
+      warnings.push(
+        `DOS Legal API returned EvidencePack confidence="insufficient_evidence" for ${docNumber} as of ${validDate}.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-insufficient-evidence",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Fail-closed: DOS Legal API returned insufficient_evidence for ${docNumber}`,
+          vi: `Khóa an toàn (fail-closed): DOS Legal API trả về insufficient_evidence cho ${docNumber}`,
+        },
+        riskSummary: {
+          en: `EvidencePack confidence is "insufficient_evidence" for ${docNumber} on ${validDate}; fail-closed citation gate forces HOLD.`,
+          vi: `Độ tin cậy bằng chứng là "insufficient_evidence" đối với ${docNumber} tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
+        },
+        remediation: {
+          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
+          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
+        },
+        statutoryRefs: [docNumber],
+      };
     } else if (citedIsVbhn) {
       status = "VBHN_NON_OPERATIVE";
       severity = "medium";
@@ -1449,35 +1478,6 @@ export class DosLawFintechClient {
           en: `Align FinTech/AML policy wording with exact statutory provisions of ${docNumber}.`,
           vi: `Đối chiếu và chỉnh sửa câu chữ theo đúng quy định của ${docNumber}.`,
         },
-      };
-    } else if (apiData.evidence_pack?.confidence === "insufficient_evidence") {
-      status = "INSUFFICIENT_EVIDENCE";
-      severity = "high";
-      warnings.push(
-        `DOS Legal API returned EvidencePack confidence="insufficient_evidence" for ${docNumber} as of ${validDate}.`
-      );
-      finding = {
-        source: "citation",
-        ruleId: "citation-insufficient-evidence",
-        category: "citation_verification",
-        severity: "high",
-        line: citation.line ?? null,
-        txId: citation.txId || null,
-        customerId: citation.customerId || null,
-        excerpt: claimText,
-        title: {
-          en: `Fail-closed: DOS Legal API returned insufficient_evidence for ${docNumber}`,
-          vi: `Khóa an toàn (fail-closed): DOS Legal API trả về insufficient_evidence cho ${docNumber}`,
-        },
-        riskSummary: {
-          en: `EvidencePack confidence is "insufficient_evidence" for ${docNumber} on ${validDate}; fail-closed citation gate forces HOLD.`,
-          vi: `Độ tin cậy bằng chứng là "insufficient_evidence" đối với ${docNumber} tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
-        },
-        remediation: {
-          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
-          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
-        },
-        statutoryRefs: [docNumber],
       };
     } else if (evidenceOnlyVbhn && !citedIsVbhn) {
       status = "VBHN_EVIDENCE_ONLY";
@@ -1908,6 +1908,23 @@ function getAmlStatutoryBasis(isoDate) {
     decisionRef:
       isoDate >= DECISION_11_2023_EFFECTIVE_DATE ? "11/2023/QĐ-TTg" : "20/2013/QĐ-TTg",
   };
+}
+
+function getCddStatutoryBasis(isoDate) {
+  const amlLawRef = getAmlStatutoryBasis(isoDate).lawRef;
+  const cashlessDecreeRef =
+    isoDate >= DECREE_52_2024_EFFECTIVE_DATE ? "52/2024/NĐ-CP" : "101/2012/NĐ-CP";
+  const circular17Active = isoDate >= CIRCULAR_17_2024_EFFECTIVE_DATE;
+  const refs = circular17Active
+    ? ["17/2024/TT-NHNN", cashlessDecreeRef, amlLawRef]
+    : [cashlessDecreeRef, amlLawRef];
+  const labelEn = circular17Active
+    ? `Circular 17/2024/TT-NHNN, Decree ${cashlessDecreeRef}, and AML Law ${amlLawRef}`
+    : `Decree ${cashlessDecreeRef} and AML Law ${amlLawRef}`;
+  const labelVi = circular17Active
+    ? `Thông tư 17/2024/TT-NHNN, Nghị định ${cashlessDecreeRef} và Luật ${amlLawRef}`
+    : `Nghị định ${cashlessDecreeRef} và Luật ${amlLawRef}`;
+  return { amlLawRef, cashlessDecreeRef, circular17Active, refs, labelEn, labelVi };
 }
 
 function getVatCashlessThreshold(isoDate) {
@@ -2595,6 +2612,7 @@ export async function auditPaymentBatch({
     }
 
     if (!tx.customer_id) {
+      const cddBasis = getCddStatutoryBasis(effectiveDate);
       txFindings.push({
         source: "payment_rule",
         ruleId: "tx-missing-customer-id",
@@ -2609,14 +2627,14 @@ export async function auditPaymentBatch({
           vi: `Giao dịch ${tx.tx_id} thiếu customer_id (bắt buộc cho tổng hợp AML & sinh trắc học theo ngày)`,
         },
         riskSummary: {
-          en: "Without customer_id, same-day AML split-structuring (>= 400M VND) and SBV cumulative daily biometric (> 20M VND) controls cannot be enforced.",
-          vi: "Thiếu mã khách hàng khiến hệ thống không thể kiểm soát hành vi chia nhỏ giao dịch AML (>= 400 triệu) và hạn mức sinh trắc học cộng dồn trong ngày (> 20 triệu).",
+          en: "Without customer_id, same-day AML split-structuring and SBV cumulative daily biometric controls cannot be enforced.",
+          vi: "Thiếu mã khách hàng khiến hệ thống không thể kiểm soát hành vi chia nhỏ giao dịch AML và hạn mức sinh trắc học cộng dồn trong ngày.",
         },
         remediation: {
-          en: "Populate customer_id on every transaction record per AML Law 14/2022/QH15 Art. 9 (CDD).",
-          vi: "Bổ sung customer_id cho mọi giao dịch theo nghĩa vụ nhận biết khách hàng (Điều 9 Luật 14/2022/QH15).",
+          en: `Populate customer_id on every transaction record per AML Law ${cddBasis.amlLawRef} (CDD).`,
+          vi: `Bổ sung customer_id cho mọi giao dịch theo nghĩa vụ nhận biết khách hàng (Luật ${cddBasis.amlLawRef}).`,
         },
-        statutoryRefs: ["14/2022/QH15"],
+        statutoryRefs: [cddBasis.amlLawRef],
       });
     }
 
@@ -3059,8 +3077,9 @@ export async function auditPaymentBatch({
       }
     }
 
-    // 4. eKYC / Customer Due Diligence check (strict allowlist — fail-closed)
+    // 4. eKYC / Customer Due Diligence check (strict allowlist — fail-closed, date-aware statutory basis)
     if (!VERIFIED_EKYC_STATUSES.has(tx.ekyc_status)) {
+      const cddBasis = getCddStatutoryBasis(tx.effective_date);
       if (tx.ekyc_status === "unknown") {
         tx.findings.push({
           source: "payment_rule",
@@ -3076,14 +3095,14 @@ export async function auditPaymentBatch({
             vi: `Giao dịch ${tx.tx_id} thiếu thông tin trạng thái xác thực eKYC`,
           },
           riskSummary: {
-            en: "Omitting ekyc_status prevents automated CDD confirmation under Circular 17/2024/TT-NHNN and AML Law 14/2022/QH15.",
-            vi: "Thiếu trường ekyc_status khiến hệ thống không thể xác nhận hoàn tất nhận biết khách hàng theo Thông tư 17/2024/TT-NHNN và Luật 14/2022/QH15.",
+            en: `Omitting ekyc_status prevents automated CDD confirmation under ${cddBasis.labelEn}.`,
+            vi: `Thiếu trường ekyc_status khiến hệ thống không thể xác nhận hoàn tất nhận biết khách hàng theo ${cddBasis.labelVi}.`,
           },
           remediation: {
             en: 'Supply explicit ekyc_status="verified" (or chip_cccd_verified / vneid_l2_verified) after identity confirmation.',
             vi: 'Bổ sung trạng thái ekyc_status="verified" sau khi đã hoàn tất xác minh danh tính khách hàng.',
           },
-          statutoryRefs: ["17/2024/TT-NHNN", "14/2022/QH15"],
+          statutoryRefs: cddBasis.refs,
         });
       } else if (tx.ekyc_status === "pending") {
         tx.findings.push({
@@ -3104,10 +3123,10 @@ export async function auditPaymentBatch({
             vi: "Hồ sơ eKYC khách hàng đang chờ duyệt; cần xác nhận hoàn tất trước khi giải ngân.",
           },
           remediation: {
-            en: "Finalize eKYC verification per Circular 17/2024/TT-NHNN before settlement.",
-            vi: "Hoàn tất thẩm định eKYC theo Thông tư 17/2024/TT-NHNN trước khi thanh toán.",
+            en: `Finalize customer identity verification per ${cddBasis.labelEn} before settlement.`,
+            vi: `Hoàn tất thẩm định nhận biết khách hàng theo ${cddBasis.labelVi} trước khi thanh toán.`,
           },
-          statutoryRefs: ["17/2024/TT-NHNN"],
+          statutoryRefs: cddBasis.refs,
         });
       } else {
         tx.findings.push({
@@ -3124,14 +3143,14 @@ export async function auditPaymentBatch({
             vi: `Chặn giao dịch ${tx.tx_id}: trạng thái eKYC/xác thực khách hàng là "${tx.ekyc_status}" (chưa được xác thực)`,
           },
           riskSummary: {
-            en: "Circular 17/2024/TT-NHNN, Decree 52/2024/NĐ-CP, and AML Law 14/2022/QH15 prohibit electronic payment execution for accounts with unverified, expired, suspended, or unrecognized identity status.",
-            vi: "Thông tư 17/2024/TT-NHNN, Nghị định 52/2024/NĐ-CP và Luật 14/2022/QH15 không cho phép thực hiện giao dịch điện tử khi giấy tờ tùy thân/eKYC chưa xác thực, hết hiệu lực hoặc không hợp lệ.",
+            en: `${cddBasis.labelEn} prohibit electronic payment execution for accounts with unverified, expired, suspended, or unrecognized identity status.`,
+            vi: `${cddBasis.labelVi} không cho phép thực hiện giao dịch điện tử khi giấy tờ tùy thân/eKYC chưa xác thực, hết hiệu lực hoặc không hợp lệ.`,
           },
           remediation: {
-            en: "Complete chip-based CCCD / VNeID eKYC verification before releasing funds.",
-            vi: "Hoàn tất xác thực eKYC bằng CCCD gắn chip / VNeID trước khi cho phép giao dịch.",
+            en: "Complete customer identity / eKYC verification before releasing funds.",
+            vi: "Hoàn tất xác thực danh tính / eKYC trước khi cho phép giao dịch.",
           },
-          statutoryRefs: ["17/2024/TT-NHNN", "52/2024/NĐ-CP", "14/2022/QH15"],
+          statutoryRefs: cddBasis.refs,
         });
       }
     }
