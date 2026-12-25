@@ -149,6 +149,15 @@ workflow:
               required: false
               type: text-input
               variable: same_day_total_vnd
+            - default: vat_einvoice
+              label: Loại hóa đơn (vat_einvoice / sales_einvoice / pos_cash_register)
+              options:
+                - vat_einvoice
+                - sales_einvoice
+                - pos_cash_register
+              required: false
+              type: select
+              variable: invoice_type
             - default: "false"
               label: Đã có chứng từ thanh toán không dùng tiền mặt (true/false)
               options:
@@ -169,6 +178,7 @@ workflow:
             import re
 
             MST_RE = re.compile(r"^(?:\d{10}(?:-\d{3})?|\d{12})$")
+            ALLOWED_INVOICE_TYPES = {"vat_einvoice", "sales_einvoice", "pos_cash_register"}
             DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
             DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
 
@@ -179,9 +189,11 @@ workflow:
                 except Exception:
                     return False
 
-            def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, same_day_total_vnd: str, cashless_proof_provided: str) -> dict:
+            def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, same_day_total_vnd: str, cashless_proof_provided: str, invoice_type: str = "vat_einvoice") -> dict:
                 tc = (tax_code or "").strip()
                 dt = (invoice_date or "").strip()
+                inv_type = (invoice_type or "vat_einvoice").strip()
+                inv_type_valid = inv_type in ALLOWED_INVOICE_TYPES
                 try:
                     amt = float(invoice_amount_vnd if invoice_amount_vnd is not None else -1)
                     if not math.isfinite(amt):
@@ -203,7 +215,7 @@ workflow:
                         sdt_valid = False
 
                 base_valid = bool(MST_RE.fullmatch(tc)) and is_valid_date(dt) and amt >= 0
-                valid = base_valid and sdt_valid
+                valid = base_valid and sdt_valid and inv_type_valid
                 threshold = 5000000 if (is_valid_date(dt) and dt >= "2025-07-01") else 20000000
                 effective_amount = max(amt, sdt) if (amt >= 0 and sdt is not None) else amt
                 cashless_mandatory = (effective_amount >= threshold) if valid else True
@@ -213,10 +225,13 @@ workflow:
                     reason = "invalid_mst_or_invoice_date"
                 elif not sdt_valid:
                     reason = "invalid_same_day_total_vnd"
+                elif not inv_type_valid:
+                    reason = "invalid_invoice_type"
                 return {
                     "valid_input": valid,
                     "tax_code": tc,
                     "invoice_date": dt,
+                    "invoice_type": inv_type if inv_type_valid else "vat_einvoice",
                     "invoice_amount_vnd": amt,
                     "same_day_total_vnd": sdt if sdt is not None else 0.0,
                     "same_day_total_known": sdt is not None,
@@ -230,7 +245,7 @@ workflow:
                     "disclaimer_vi": DISCLAIMER_VI,
                 }
           code_language: python3
-          desc: Kiểm tra MST Việt Nam, tổng cùng ngày (same_day_total_vnd) & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
+          desc: Kiểm tra MST Việt Nam, loại hóa đơn, tổng cùng ngày (same_day_total_vnd) & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
           outputs:
             block_payment:
               type: boolean
@@ -247,6 +262,8 @@ workflow:
             invoice_amount_vnd:
               type: number
             invoice_date:
+              type: string
+            invoice_type:
               type: string
             reason:
               type: string
@@ -283,6 +300,10 @@ workflow:
                 - "1738000001001"
                 - cashless_proof_provided
               variable: cashless_proof_provided
+            - value_selector:
+                - "1738000001001"
+                - invoice_type
+              variable: invoice_type
         id: "1738000001002"
         position:
           x: 340
@@ -344,8 +365,8 @@ workflow:
               type: mixed
               value: "{{#1738000001002.invoice_date#}}"
             invoice_type:
-              type: constant
-              value: vat_einvoice
+              type: mixed
+              value: "{{#1738000001002.invoice_type#}}"
             same_day_total_vnd:
               type: mixed
               value: "{{#1738000001002.same_day_total_vnd#}}"
@@ -376,8 +397,8 @@ workflow:
               type: mixed
               value: "{{#1738000001002.invoice_date#}}"
             invoice_type:
-              type: constant
-              value: vat_einvoice
+              type: mixed
+              value: "{{#1738000001002.invoice_type#}}"
             tax_code:
               type: mixed
               value: "{{#1738000001002.tax_code#}}"
@@ -416,9 +437,24 @@ workflow:
                 "issued_before_notice",
             }
             NON_HOLD_STATUSES = {"no_adverse_record", "adverse_bulletin_recorded"}
+            NON_ADVERSE_NOTICE_TYPES = {"tax_invoice_suspension_lifted"}
             DISCLAIMER_EN = "Not legal or tax advice. Verify seller status on https://tracuunnt.gdt.gov.vn/ and bank payment vouchers under Law 48/2024/QH15."
             DISCLAIMER_VI = "Không phải tư vấn pháp lý hoặc thuế. Luôn đối chiếu MST trên https://tracuunnt.gdt.gov.vn/ và chứng từ chuyển khoản theo Luật 48/2024/QH15."
             VBHN_WARNING = "VBHN (Văn bản hợp nhất) chỉ để tham khảo — luôn viện dẫn Luật Thuế GTGT 48/2024/QH15 và Nghị định 125/2020/NĐ-CP gốc."
+
+            def is_adverse_notice(item) -> bool:
+                if not isinstance(item, dict):
+                    return True
+                return str(item.get("notice_type") or "").strip() not in NON_ADVERSE_NOTICE_TYPES
+
+            def has_adverse_triggering(notices) -> bool:
+                return isinstance(notices, list) and any(is_adverse_notice(n) for n in notices)
+
+            def has_active_adverse_signal(signals) -> bool:
+                return isinstance(signals, list) and any(
+                    isinstance(s, dict) and s.get("is_active") is not False and is_adverse_notice(s)
+                    for s in signals
+                )
 
             def fail_hold(reason: str) -> dict:
                 return {
@@ -462,14 +498,29 @@ workflow:
                 regime = inv.get("applicable_regime")
                 gate4_approved = isinstance(regime, dict) and regime.get("gate4_approved") is True
                 api_cashless = str(regime.get("cashless_proof_required") or "") if isinstance(regime, dict) else ""
+                inv_ep = inv.get("entity_profile") if isinstance(inv.get("entity_profile"), dict) else {}
+                biz_ep = biz.get("entity_profile") if isinstance(biz.get("entity_profile"), dict) else {}
+                is_degraded = (
+                    inv_ep.get("degraded") is True
+                    or inv.get("degraded") is True
+                    or biz_ep.get("degraded") is True
+                    or biz.get("degraded") is True
+                )
+                has_triggering = has_adverse_triggering(inv.get("triggering_notices")) or has_adverse_triggering(biz.get("triggering_notices"))
+                has_active_signals = has_active_adverse_signal(inv.get("confirmed_signals")) or has_active_adverse_signal(biz.get("confirmed_signals"))
 
                 if (
                     verdict not in ALLOWED_NON_HOLD_VERDICTS
                     or not gate4_approved
+                    or is_degraded
+                    or has_triggering
+                    or has_active_signals
                     or inv_overall not in NON_HOLD_STATUSES
                     or biz_overall not in NON_HOLD_STATUSES
                 ):
-                    return fail_hold(f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}")
+                    return fail_hold(
+                        f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:notices={has_triggering}:signals={has_active_signals}"
+                    )
 
                 cashless_review_needed = (not cashless_proof_provided) and (
                     cashless_proof_mandatory

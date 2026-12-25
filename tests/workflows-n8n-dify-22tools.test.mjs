@@ -633,6 +633,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       },
       inputItem: { json: selNull.json },
     });
+    assert.equal(nullBasisAudit.json.ok, true, "Procedure with unlinked basis should return HTTP 200 data-gap audit, not 502");
     assert.equal(nullBasisAudit.json.effectiveness_verified, false);
     assert.equal(nullBasisAudit.json.has_drift_alert, true);
     assert.equal(nullBasisAudit.json.unverified_legal_bases.length, 1);
@@ -1125,6 +1126,91 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(pre2025Warn.json.decision, "WARN");
     assert.ok(pre2025Warn.json.reasons.includes("cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime"));
     assert.equal(pre2025Warn.json.reasons.some((r) => r.includes("law_48_2024_qh15")), false);
+
+    // 10. Fail-closed HOLD on entity_profile.degraded, adverse triggering_notices, and active confirmed_signals (exempting tax_invoice_suspension_lifted)
+    const [degradedHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+            entity_profile: { degraded: true },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+    });
+    assert.equal(degradedHold.json.decision, "HOLD");
+    assert.equal(degradedHold.json.block_payment, true);
+
+    const [triggeringHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+            triggering_notices: [{ notice_type: "tax_invoice_suspension" }],
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(triggeringHold.json.decision, "HOLD");
+
+    const [activeSignalHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+          },
+        },
+      },
+    });
+    assert.equal(activeSignalHold.json.decision, "HOLD");
+
+    const [liftedNoticeAllow] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+            triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
+          },
+        },
+      },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            confirmed_signals: [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }],
+          },
+        },
+      },
+    });
+    assert.equal(liftedNoticeAllow.json.decision, "ALLOW");
   });
 
   it("executes Regulatory Impact, Precedents & Templates Code nodes (22-tool parity, VBHN separation, upstream failure handling)", async () => {
@@ -1211,6 +1297,25 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(badTpl.json.valid_input, false);
     assert.equal(badTpl.json.error_code, "INVALID_TEMPLATE_ID");
 
+    // Omitted precedent_slug & template_id skip unrelated defaults (has_precedent_slug: false, has_template_id: false)
+    const [prepOmitted] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            date_a: "2025-05-01",
+            date_b: "2025-07-01",
+            entity_type: "sme",
+          },
+        },
+      },
+    });
+    assert.equal(prepOmitted.json.valid_input, true);
+    assert.equal(prepOmitted.json.has_precedent_slug, false);
+    assert.equal(prepOmitted.json.precedent_slug, null);
+    assert.equal(prepOmitted.json.has_template_id, false);
+    assert.equal(prepOmitted.json.template_id, null);
+
     const [prep] = await runN8nCodeNode(prepNode.parameters.jsCode, {
       inputItem: {
         json: {
@@ -1219,12 +1324,16 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
             date_a: "2025-05-01",
             date_b: "2025-07-01",
             entity_type: "sme",
+            precedent_slug: "an-le-so-08-2016-al",
+            template_id: "curated:hdld-xac-dinh-thoi-han",
             extra_untrusted_field: "should-be-dropped",
           },
         },
       },
     });
     assert.equal(prep.json.valid_input, true);
+    assert.equal(prep.json.has_precedent_slug, true);
+    assert.equal(prep.json.has_template_id, true);
     assert.deepEqual(Array.from(prep.json.supported_mcp_tools), CANONICAL_22_TOOLS);
     assert.equal("extra_untrusted_field" in prep.json.impact_request, false);
 
@@ -1339,6 +1448,34 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(aggSpoofPrec.json.precedent_detail, null);
     assert.equal(aggSpoofPrec.json.source_errors.get_precedent_provenance.code, "NON_CANONICAL_PRECEDENT_SOURCE_URL");
+
+    // 1c. Singular amending_doc_uri/amending_doc_number fallback & consolidated_source_doc_number-only VBHN preserved
+    const [aggSingular] = await runN8nCodeNode(aggNode.parameters.jsCode, {
+      nodes: {
+        "Prepare Allowlisted Impact, Precedent & Template Payloads": prepOmitted.json,
+        "Assess Regulatory Impact (POST /v1/law/compliance/impact)": {
+          statusCode: 200,
+          body: {
+            impact_level: "medium",
+            diff_summary: {
+              amending_doc_uri: "vn/nd/2025/70-2025-nd-cp",
+              amending_doc_number: "70/2025/NĐ-CP",
+              consolidated_source_doc_number: "01/VBHN-BTC",
+            },
+          },
+        },
+        "Search Precedents (GET /v1/law/case-law)": { statusCode: 200, body: { items: [] } },
+        "Search Legal Templates (GET /v1/law/templates)": { statusCode: 200, body: { items: [] } },
+      },
+      inputItem: { json: { statusCode: 200, body: { items: [] } } },
+    });
+    assert.equal(aggSingular.json.operative_amending_acts.length, 1);
+    assert.equal(aggSingular.json.operative_amending_acts[0].doc_number, "70/2025/NĐ-CP");
+    assert.equal(aggSingular.json.vbhn_reference_only_docs.length, 1);
+    assert.equal(aggSingular.json.vbhn_reference_only_docs[0].doc_number, "01/VBHN-BTC");
+    assert.equal(aggSingular.json.precedent_detail, null);
+    assert.equal(aggSingular.json.template_detail, null);
+    assert.equal(Object.keys(aggSingular.json.source_errors).length, 0);
 
     // 2. Upstream failure on impact API (HTTP 402) fails closed with ok: false and upstream_status: 402
     const [impactFail] = await runN8nCodeNode(aggNode.parameters.jsCode, {
@@ -1572,6 +1709,17 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const hsMultiCode = runPythonFunction(hsNormCode, ["so sánh mã HS 84713020 và mã HS 09012110", "", "", "1000000000"]);
     assert.equal(hsMultiCode.valid_input, false);
+
+    // Chained multi-code ("mã HS 84713020 và 09012110"), filler ("mã HS là 84713020"), and malformed dotted ("mã HS 8471.3020")
+    const hsChainedMulti = runPythonFunction(hsNormCode, ["mã HS 84713020 và 09012110", "", "", "1000000000"]);
+    assert.equal(hsChainedMulti.valid_input, false);
+
+    const hsFillerLa = runPythonFunction(hsNormCode, ["mã HS là 84713020", "", "", "1000000000"]);
+    assert.equal(hsFillerLa.valid_input, true);
+    assert.equal(hsFillerLa.hs_code, "84713020");
+
+    const hsMalformedDot = runPythonFunction(hsNormCode, ["mã HS 8471.3020", "", "", "1000000000"]);
+    assert.equal(hsMalformedDot.valid_input, false);
 
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
@@ -1978,6 +2126,87 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(pre2025DifyWarn.decision, "WARN");
     assert.equal(pre2025DifyWarn.reason, "cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime");
 
+    // Dify invoice_type validation + fail-closed HOLD on degraded, triggering_notices, active confirmed_signals (exempting lifted)
+    const posVal = runPythonFunction(riskValCode, ["0101234567", "2026-07-15", 4000000, "4000000", "false", "pos_cash_register"]);
+    assert.equal(posVal.valid_input, true);
+    assert.equal(posVal.invoice_type, "pos_cash_register");
+    const badInvType = runPythonFunction(riskValCode, ["0101234567", "2026-07-15", 4000000, "4000000", "false", "bogus_type"]);
+    assert.equal(badInvType.valid_input, false);
+    assert.equal(badInvType.decision, "HOLD");
+
+    const difyDegradedHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+        entity_profile: { degraded: true },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyDegradedHold.decision, "HOLD");
+
+    const difyTriggeringHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+        triggering_notices: [{ notice_type: "tax_high_risk_invoice" }],
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyTriggeringHold.decision, "HOLD");
+
+    const difyActiveSignalHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      "",
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+      }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyActiveSignalHold.decision, "HOLD");
+
+    const difyLiftedAllow = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+        triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
+      }),
+      "",
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        confirmed_signals: [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }],
+      }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyLiftedAllow.decision, "ALLOW");
+
     // 4. Regulatory Impact: sys.query parsing, required doc_uri/dates (no silent default), entity_profile, VBHN separation, source_errors
     const impRaw = readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8");
     const impNormCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001002");
@@ -2057,6 +2286,31 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(mixedOrderImp.valid_input, true);
     assert.equal(mixedOrderImp.date_a, "2025-05-01");
     assert.equal(mixedOrderImp.date_b, "2025-07-01");
+    assert.equal(mixedOrderImp.has_precedent_slug, false);
+    assert.equal(mixedOrderImp.has_template_id, false);
+
+    // Singular amending_doc_uri fallback + consolidated_source_doc_uri-only VBHN + skipped detail calls
+    const singularDifyImp = runPythonFunction(impSepCode, [
+      JSON.stringify({
+        impact_level: "medium",
+        impact_basis: "diff_only",
+        diff_summary: {
+          amending_doc_uri: "vn/nd/2025/70-2025-nd-cp",
+          amending_doc_number: "70/2025/NĐ-CP",
+          consolidated_source_doc_uri: "vn/vbhn/2025/01-vbhn-btc",
+        },
+      }),
+      JSON.stringify({ items: [] }),
+      "",
+      JSON.stringify({ items: [] }),
+      "",
+      false,
+      false,
+    ]);
+    assert.equal(singularDifyImp.operative_acts_text, "70/2025/NĐ-CP");
+    assert.equal(singularDifyImp.vbhn_refs_text, "vn/vbhn/2025/01-vbhn-btc");
+    assert.equal(singularDifyImp.verified_precedent_detail_text, "None (not requested)");
+    assert.equal(singularDifyImp.source_errors_text, "None");
 
     const validImp = runPythonFunction(impNormCode, [
       "",

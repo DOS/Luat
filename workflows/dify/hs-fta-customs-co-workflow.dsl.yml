@@ -152,12 +152,18 @@ workflow:
 
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
             QUERY_EXPLICIT_LABEL_HS_RE = re.compile(
-                r"(?i)(?:mã\s*hs|hs\s*code)\s*[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})\b"
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d])"
             )
             QUERY_SHORT_HS_RE = re.compile(
-                r"(?i)\bhs\s*[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})\b"
+                r"(?i)\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})(?![.\d])"
             )
-            QUERY_DOTTED_8_RE = re.compile(r"\b(\d{4}\.\d{2}\.\d{2})\b")
+            QUERY_MALFORMED_LABELED_HS_RE = re.compile(
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+\.\d+(?:\.\d+)*)"
+            )
+            QUERY_CHAIN_HS_RE = re.compile(
+                r"(?i)^\s*(?:,|;|và|and)\s*(?:(?:mã\s*hs|hs\s*code|hs)\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d])"
+            )
+            QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?![.\d])")
             QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
             QUERY_DOTTED_YMD_RE = re.compile(r"\b((?:19|20)\d{2})\.(\d{2})\.(\d{2})\b")
             QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
@@ -216,6 +222,24 @@ workflow:
                         if HS_DIGITS_RE.fullmatch(candidate):
                             used_spans.append((m.start(), m.end()))
                             matches.append((m.start(), candidate))
+                            pos = m.end()
+                            while True:
+                                cm = QUERY_CHAIN_HS_RE.match(q_str[pos:])
+                                if not cm:
+                                    break
+                                c_cand = re.sub(r"[.\s]+", "", cm.group(1))
+                                if HS_DIGITS_RE.fullmatch(c_cand):
+                                    c_start = pos + cm.start()
+                                    c_end = pos + cm.end()
+                                    used_spans.append((c_start, c_end))
+                                    matches.append((c_start, c_cand))
+                                    pos = c_end
+                                else:
+                                    break
+
+                for mm in QUERY_MALFORMED_LABELED_HS_RE.finditer(q_str):
+                    if not overlaps(mm.start(), mm.end()):
+                        return None, q_str, f"Mã HS trong câu hỏi không đúng định dạng phân nhóm ({mm.group(1)}). Vui lòng dùng 8 chữ số (vd: 84713020 hoặc 8471.30.20)."
 
                 for dm in QUERY_DOTTED_8_RE.finditer(q_str):
                     if overlaps(dm.start(), dm.end()):
@@ -232,7 +256,7 @@ workflow:
                     for idx in range(s, e):
                         chars[idx] = " "
                 cleaned_q = "".join(chars)
-                return distinct_codes, cleaned_q
+                return distinct_codes, cleaned_q, ""
 
             def fail_hs(msg: str, eff_date: str = "") -> dict:
                 return {
@@ -247,7 +271,9 @@ workflow:
             def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
                 q_str = (query or "").strip()
                 field_hs = (hs_code or "").strip()
-                query_hs_list, q_without_hs = extract_query_hs(q_str)
+                query_hs_list, q_without_hs, hs_err = extract_query_hs(q_str)
+                if hs_err:
+                    return fail_hs(hs_err)
                 if len(query_hs_list) > 1:
                     return fail_hs(f"Phát hiện nhiều mã HS ({', '.join(query_hs_list)}). Mỗi lượt đối chiếu chỉ hỗ trợ 01 mã HS.")
                 query_hs = query_hs_list[0] if query_hs_list else ""

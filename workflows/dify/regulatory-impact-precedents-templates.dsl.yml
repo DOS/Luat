@@ -71,7 +71,19 @@ workflow:
       - id: imp-e6
         source: "1739000001004"
         sourceHandle: source
+        target: "1739000001015"
+        targetHandle: target
+        type: custom
+      - id: imp-e6-true
+        source: "1739000001015"
+        sourceHandle: "true"
         target: "1739000001005"
+        targetHandle: target
+        type: custom
+      - id: imp-e6-false
+        source: "1739000001015"
+        sourceHandle: "false"
+        target: "1739000001006"
         targetHandle: target
         type: custom
       - id: imp-e7
@@ -83,7 +95,19 @@ workflow:
       - id: imp-e8
         source: "1739000001006"
         sourceHandle: source
+        target: "1739000001016"
+        targetHandle: target
+        type: custom
+      - id: imp-e8-true
+        source: "1739000001016"
+        sourceHandle: "true"
         target: "1739000001007"
+        targetHandle: target
+        type: custom
+      - id: imp-e8-false
+        source: "1739000001016"
+        sourceHandle: "false"
+        target: "1739000001008"
         targetHandle: target
         type: custom
       - id: imp-e9
@@ -147,13 +171,11 @@ workflow:
               required: false
               type: select
               variable: entity_type
-            - default: an-le-so-08-2016-al
-              label: Slug Án lệ TANDTC
+            - label: Slug Án lệ TANDTC (tùy chọn, để trống để bỏ qua bước tải chi tiết Án lệ)
               required: false
               type: text-input
               variable: precedent_slug
-            - default: curated:hdld-xac-dinh-thoi-han
-              label: ID Biểu mẫu pháp lý (proc:/app:/curated:)
+            - label: ID Biểu mẫu pháp lý (tùy chọn, proc:/app:/curated:, để trống để bỏ qua tải chi tiết)
               required: false
               type: text-input
               variable: template_id
@@ -211,7 +233,9 @@ workflow:
                     "date_a": "",
                     "date_b": "",
                     "entity_profile_json": "",
+                    "has_precedent_slug": False,
                     "precedent_slug": "",
+                    "has_template_id": False,
                     "template_id": "",
                     "template_query": "",
                 }
@@ -255,12 +279,10 @@ workflow:
                 if et not in ALLOWED_ENTITY_TYPES:
                     return fail_input("Loại hình tổ chức entity_type không hợp lệ (chấp nhận: sme, hkd, llc, jsc, fdi, individual, other).")
                 raw_slug = (precedent_slug or "").strip()
-                slug = raw_slug or "an-le-so-08-2016-al"
-                if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+                if raw_slug and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", raw_slug):
                     return fail_input("Slug Án lệ precedent_slug không hợp lệ (chỉ chấp nhận chữ thường, số và dấu gạch ngang, vd: an-le-so-08-2016-al).")
                 raw_tid = (template_id or "").strip()
-                tid = raw_tid or "curated:hdld-xac-dinh-thoi-han"
-                if not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", tid):
+                if raw_tid and not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", raw_tid):
                     return fail_input("ID biểu mẫu template_id không hợp lệ (phải có tiền tố proc:, app: hoặc curated:).")
                 t_query = (template_query or "").strip()[:200] or "hợp đồng lao động"
                 return {
@@ -270,8 +292,10 @@ workflow:
                     "date_a": da,
                     "date_b": db,
                     "entity_profile_json": json.dumps({"entity_type": et}),
-                    "precedent_slug": slug,
-                    "template_id": tid,
+                    "has_precedent_slug": bool(raw_slug),
+                    "precedent_slug": raw_slug,
+                    "has_template_id": bool(raw_tid),
+                    "template_id": raw_tid,
                     "template_query": t_query,
                 }
           code_language: python3
@@ -287,6 +311,10 @@ workflow:
               type: string
             error_message:
               type: string
+            has_precedent_slug:
+              type: boolean
+            has_template_id:
+              type: boolean
             precedent_slug:
               type: string
             template_id:
@@ -414,6 +442,25 @@ workflow:
           y: 160
         type: custom
       - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-has-prec-slug
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1739000001002"
+                    - has_precedent_slug
+              logical_operator: and
+          title: Has Precedent Slug?
+          type: if-else
+        id: "1739000001015"
+        position:
+          x: 1180
+          y: 160
+        type: custom
+      - data:
           default_value:
             - key: text
               type: string
@@ -468,6 +515,25 @@ workflow:
         id: "1739000001006"
         position:
           x: 1580
+          y: 160
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-has-tpl-id
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1739000001002"
+                    - has_template_id
+              logical_operator: and
+          title: Has Template ID?
+          type: if-else
+        id: "1739000001016"
+        position:
+          x: 1710
           y: 160
         type: custom
       - data:
@@ -534,6 +600,8 @@ workflow:
                 raw_precedent_detail_json: str = "",
                 raw_templates_json: str = "",
                 raw_template_detail_json: str = "",
+                has_precedent_slug: bool = True,
+                has_template_id: bool = True,
             ) -> dict:
                 try:
                     impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else raw_impact_json
@@ -560,13 +628,17 @@ workflow:
                     }
                 source_errors = []
                 precs = parse_optional(raw_precedents_json, "search_precedents", source_errors)
-                prec_detail = parse_optional(raw_precedent_detail_json, "get_precedent", source_errors)
+                prec_detail = parse_optional(raw_precedent_detail_json, "get_precedent", source_errors) if has_precedent_slug else {}
                 tmpls = parse_optional(raw_templates_json, "search_templates", source_errors)
-                parse_optional(raw_template_detail_json, "get_template", source_errors)
+                if has_template_id:
+                    parse_optional(raw_template_detail_json, "get_template", source_errors)
                 diff = impact.get("diff_summary") or {}
+                raw_acts = list(diff.get("operative_amending_acts") or [])
+                if not raw_acts and (diff.get("amending_doc_uri") or diff.get("amending_doc_number")):
+                    raw_acts = [{"doc_uri": diff.get("amending_doc_uri") or "", "doc_number": diff.get("amending_doc_number") or ""}]
                 operative = []
                 vbhn = []
-                for act in (diff.get("operative_amending_acts") or []):
+                for act in raw_acts:
                     if not isinstance(act, dict):
                         continue
                     uri = str(act.get("doc_uri") or "")
@@ -575,14 +647,19 @@ workflow:
                         vbhn.append(num or uri)
                     else:
                         operative.append(num or uri)
-                if diff.get("consolidated_source_doc_number"):
-                    vbhn.append(str(diff["consolidated_source_doc_number"]))
+                cons_ref = str(diff.get("consolidated_source_doc_number") or diff.get("consolidated_source_doc_uri") or "").strip()
+                if cons_ref and cons_ref not in vbhn:
+                    vbhn.append(cons_ref)
                 verified_precs = [
                     str(it.get("precedent_number") or it.get("slug") or "")
                     for it in (precs.get("items") or [])
                     if isinstance(it, dict) and str(it.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
                 ]
-                verified_detail = "None (unverified or missing https://anle.toaan.gov.vn/ source_url rejected)"
+                verified_detail = (
+                    "None (not requested)"
+                    if not has_precedent_slug
+                    else "None (unverified or missing https://anle.toaan.gov.vn/ source_url rejected)"
+                )
                 if (
                     isinstance(prec_detail, dict)
                     and prec_detail
@@ -687,6 +764,14 @@ workflow:
                 - "1739000001007"
                 - text
               variable: raw_template_detail_json
+            - value_selector:
+                - "1739000001002"
+                - has_precedent_slug
+              variable: has_precedent_slug
+            - value_selector:
+                - "1739000001002"
+                - has_template_id
+              variable: has_template_id
         id: "1739000001008"
         position:
           x: 2100
