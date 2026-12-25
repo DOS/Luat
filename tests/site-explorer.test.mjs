@@ -2583,6 +2583,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         goSnip.includes('w.Header().Set("Content-Type", "application/json")'),
         "Go receiver snippet must set Content-Type: application/json"
       );
+      const pySnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.python;
+      assert.ok(
+        pySnip.includes("except ValueError:") && pySnip.includes('"invalid_json"'),
+        "Python receiver snippet must return 400 invalid_json on malformed JSON"
+      );
 
       // P2 regression (#605): malformed JSON body keeps raw-byte HMAC signing active,
       // but reports HTTP 400 invalid_json after HMAC verification instead of 200 PROCESSED
@@ -3209,11 +3214,55 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       }
       document.getElementById("citation-eval-tab-eval").click();
       assert.ok(snippetsOut.textContent.includes("AUDIT_JSON="));
+      assert.ok(snippetsOut.textContent.includes("|| exit 1"));
       assert.ok(snippetsOut.textContent.includes("SCORE_PAYLOAD="));
+      assert.ok(snippetsOut.textContent.includes("r.uniqueCitations"));
       assert.ok(snippetsOut.textContent.includes("OtlpHttpJsonExporter"));
       assert.ok(snippetsOut.textContent.includes("OtelDosLawWrapper"));
       assert.ok(snippetsOut.textContent.includes("wrapper.verify_citation("));
       assert.ok(snippetsOut.textContent.includes("wrapper.flush()"));
+
+      // Execute the embedded Langfuse Node scorer directly on real-shaped AuditCitationsReport payloads
+      const scorerMatch = groundedSnippets.snippets.eval.match(/node -e '([^']+)'/);
+      assert.ok(scorerMatch, "Failed to extract embedded Node Langfuse scorer");
+      const runEmbeddedScorer = (envVars) => {
+        const logs = [];
+        const fn = new Function("process", "console", scorerMatch[1]);
+        fn({ env: envVars }, { log: (s) => logs.push(s) });
+        return JSON.parse(logs.join("\n"));
+      };
+      const validOnlyScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: true,
+          uniqueCitations: 2,
+          summary: { valid: 2, amended: 0, expired: 0, notYetEffective: 0, unresolved: 0, invalid: 0 },
+        }),
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-1",
+      });
+      assert.equal(validOnlyScore.value, 1, "Valid-only AuditCitationsReport must score 1.0 (reading uniqueCitations)");
+      const expiredPlusTthcScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 1,
+          summary: { valid: 0, amended: 0, expired: 1, notYetEffective: 0, unresolved: 0, invalid: 1 },
+        }),
+        TTHC_TOTAL: "1",
+        TTHC_PASSED: "1",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-2",
+      });
+      assert.equal(expiredPlusTthcScore.value, 0.5, "Expired statute + 1 passing TTHC must score 0.5, never 1.0");
+      const obsoleteTthcScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({ uniqueCitations: 1, summary: { invalid: 0 } }),
+        TTHC_TOTAL: "1",
+        TTHC_PASSED: "1",
+        OBSOLETE_TTHC_COUNT: "1",
+        TRACE_ID: "t-3",
+      });
+      assert.equal(obsoleteTthcScore.value, 0, "Any obsolete TTHC code must force score 0");
 
       // Beta gateway switch
       const envSelect = document.getElementById("citation-eval-env-select");
@@ -3313,18 +3362,31 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(reversedReplacementTrap.verdict, "FAIL", "Reversed replacement claim must FAIL");
       assert.ok(reversedReplacementTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
 
-      // Reversed passive & negated forms in VI and EN MUST also FAIL
+      // Reversed passive, negated forms & mixed replacement+reliance MUST FAIL;
+      // while valid active/passive replacement with intervening clauses MUST PASS
+      for (const goodReplacementText of [
+        "Decree 168/2025/ND-CP, which is effective 2025-07-01, replaces Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Decree 01/2021/ND-CP was replaced on 2025-07-01 by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+      ]) {
+        const resGood = portal.evaluateCitationFaithfulness({
+          answerText: goodReplacementText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(resGood.verdict, "PASS", `Valid replacement wording must PASS: ${goodReplacementText}`);
+      }
+
       for (const badReplacementText of [
         "Nghị định 168/2025/NĐ-CP đã bị thay thế bởi Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 168/2025/ND-CP was superseded by Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP không thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 01/2021/ND-CP was not superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
       ]) {
         const resBad = portal.evaluateCitationFaithfulness({
           answerText: badReplacementText,
           asOfDate: "2026-12-24",
         });
-        assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated replacement: ${badReplacementText}`);
+        assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated/mixed reliance: ${badReplacementText}`);
       }
 
       // Common VI/EN disclaimer phrasings ("không phải là tư vấn pháp lý", "does not constitute legal advice")

@@ -7993,9 +7993,14 @@
       "    if delivery_id in SEEN_DELIVERY_IDS:",
       '        return 200, {"status": "duplicate", "delivery_id": delivery_id}',
       "",
-      '    event = json.loads(raw_body.decode("utf-8"))',
+      "    try:",
+      '        event = json.loads(raw_body.decode("utf-8"))',
+      "    except ValueError:",
+      '        return 400, {"error": "invalid_json", "delivery_id": delivery_id}',
+      "    if not isinstance(event, dict):",
+      '        return 400, {"error": "invalid_json", "delivery_id": delivery_id}',
       '    SEEN_DELIVERY_IDS.add(delivery_id)',
-      '    return 200, {"status": "processed", "delivery_id": delivery_id, "event_type": event["event_type"]}',
+      '    return 200, {"status": "processed", "delivery_id": delivery_id, "event_type": event.get("event_type")}',
     ].join("\n");
 
     const goSnippet = [
@@ -10041,52 +10046,95 @@
 
   const CITE_EVAL_NEGATION_RE =
     /(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|n't|cannot|can't)(?![\p{L}\p{N}])/iu;
-  const CITE_EVAL_ACTIVE_PASSIVE_MARKER_RE =
-    /(?:^|[^\p{L}\p{N}])(?:bị|được|bởi|bằng|theo|was|were|is|are|been|being|by)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_ACTIVE_VERB_RE =
     /(?:thay\s+thế|bãi\s+bỏ|supersedes?|replaces?|repeals?)/iu;
+  const CITE_EVAL_PASSIVE_AUX_BEFORE_RE =
+    /(?:^|[^\p{L}\p{N}])(?:bị|được|was|were|been|being|is|are)\s+(?:đã\s+)?$/iu;
+  const CITE_EVAL_PASSIVE_PREP_AFTER_RE =
+    /^\s*(?:bởi|bằng|theo|by|tư\s+vấn|chuyên\s+môn)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_PASSIVE_VERB_RE =
-    /(?:(?:bị|được)\s+(?:thay\s+thế|bãi\s+bỏ)|thay\s+thế\s+(?:bởi|bằng)|bãi\s+bỏ\s+(?:bởi|theo)|hết\s+hiệu\s+lực[^.!?\n;]{0,40}(?:thay\s+thế|theo)|(?:superseded|replaced|repealed)\s+by)/iu;
+    /(?:(?:bị|được)\s+(?:thay\s+thế|bãi\s+bỏ)|thay\s+thế\s+(?:bởi|bằng)|bãi\s+bỏ\s+(?:bởi|theo)|hết\s+hiệu\s+lực[^.!?\n;]{0,40}(?:thay\s+thế|theo)|(?:superseded|replaced|repealed)(?:[^.!?\n;]{0,40})\s+by(?![\p{L}\p{N}]))/iu;
 
   function buildDocLabelPattern(docLabel) {
     const escaped = String(docLabel || "")
       .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       .replace(/NĐ-CP/gi, "N[ĐD]-CP")
       .replace(/QĐ-/gi, "Q[ĐD]-");
-    return `(?:^|[^\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`;
+    return `(?:^|[^\\p{L}\\p{N}])(${escaped})(?![\\p{L}\\p{N}])`;
   }
 
-  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels) {
+  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUri = "") {
     const sentences = String(answerText || "")
       .split(/[.!?\n;]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0 && !CITE_EVAL_DISCLAIMER_RE.test(s));
     const oldPat = buildDocLabelPattern(oldLabel);
-    for (const newLabel of newLabels) {
-      const newPat = buildDocLabelPattern(newLabel);
-      const activePairRe = new RegExp(`${newPat}([^.!?\n;]{0,100})${oldPat}`, "giu");
-      const passivePairRe = new RegExp(`${oldPat}([^.!?\n;]{0,100})${newPat}`, "giu");
-      for (const sent of sentences) {
+    const oldOccRe = new RegExp(oldPat, "giu");
+    const oldUriEscaped = oldUri
+      ? oldUri.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      : "";
+    const oldUriOccRe = oldUriEscaped
+      ? new RegExp(`(?:^|[^\\p{L}\\p{N}])(${oldUriEscaped})(?![\\p{L}\\p{N}])`, "giu")
+      : null;
+
+    let totalOldOccurrences = 0;
+    for (const sent of sentences) {
+      const oldMatches = [...sent.matchAll(oldOccRe)];
+      const uriMatches = oldUriOccRe ? [...sent.matchAll(oldUriOccRe)] : [];
+      if (oldMatches.length === 0 && uriMatches.length === 0) continue;
+
+      const coveredRanges = [];
+      for (const newLabel of newLabels) {
+        const newPat = buildDocLabelPattern(newLabel);
+        const activePairRe = new RegExp(`${newPat}([^.!?\n;]{0,120})${oldPat}`, "giu");
+        const passivePairRe = new RegExp(`${oldPat}([^.!?\n;]{0,120})${newPat}`, "giu");
+
         for (const m of sent.matchAll(activePairRe)) {
-          const conn = m[1] || "";
+          const conn = m[2] || "";
+          const verbMatch = conn.match(CITE_EVAL_ACTIVE_VERB_RE);
+          if (!verbMatch || verbMatch.index === undefined) continue;
+          const beforeVerb = conn.slice(0, verbMatch.index);
+          const afterVerb = conn.slice(verbMatch.index + verbMatch[0].length);
+          const nearBefore = beforeVerb.slice(-30);
+          const nearAfter = afterVerb.slice(0, 25);
           if (
-            CITE_EVAL_ACTIVE_VERB_RE.test(conn) &&
-            !CITE_EVAL_NEGATION_RE.test(conn) &&
-            !CITE_EVAL_ACTIVE_PASSIVE_MARKER_RE.test(conn) &&
-            !/(?:tư\s+vấn|chuyên\s+môn)/iu.test(conn)
+            !CITE_EVAL_NEGATION_RE.test(nearBefore) &&
+            !CITE_EVAL_NEGATION_RE.test(nearAfter) &&
+            !CITE_EVAL_PASSIVE_AUX_BEFORE_RE.test(beforeVerb) &&
+            !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb)
           ) {
-            return true;
+            coveredRanges.push([m.index || 0, (m.index || 0) + m[0].length]);
           }
         }
         for (const m of sent.matchAll(passivePairRe)) {
-          const conn = m[1] || "";
+          const conn = m[2] || "";
           if (CITE_EVAL_PASSIVE_VERB_RE.test(conn) && !CITE_EVAL_NEGATION_RE.test(conn)) {
-            return true;
+            coveredRanges.push([m.index || 0, (m.index || 0) + m[0].length]);
           }
         }
       }
+
+      if (coveredRanges.length === 0) {
+        return false;
+      }
+
+      const isCovered = (idx, len) =>
+        coveredRanges.some(([start, end]) => idx >= start && idx + len <= end);
+
+      for (const om of oldMatches) {
+        totalOldOccurrences += 1;
+        const tokIdx = (om.index || 0) + om[0].indexOf(om[1]);
+        if (!isCovered(tokIdx, om[1].length)) {
+          return false;
+        }
+      }
+      // If sentence mentions oldUri outside a replacement sentence (e.g. parenthetical URI next to an active replacement is ok when sentence already matched)
+      if (oldMatches.length === 0 && uriMatches.length > 0) {
+        return false;
+      }
     }
-    return false;
+
+    return totalOldOccurrences > 0;
   }
 
   function extractClaimWindow(fullText, citationLabel, maxLen = 4000) {
@@ -10338,7 +10386,7 @@
           .filter((tok) => tok && validNormativeLabels.has(tok));
         if (
           presentReplacements.length > 0 &&
-          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements)
+          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements, c.canonicalUri)
         ) {
           return {
             ...c,
@@ -10530,10 +10578,10 @@
       if (docCitations.length > 0) {
         evalLines.push(
           "# Step 1: Run live citation audit via dos-law-check (full answer piped via stdin; JSON report on stdout)",
-          `AUDIT_JSON="$(printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`
+          `AUDIT_JSON="$(printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)" || exit 1`
         );
       } else {
-        evalLines.push(`AUDIT_JSON='{"summary":{"total":0,"invalid":0}}'`);
+        evalLines.push(`AUDIT_JSON='{"uniqueCitations":0,"summary":{"invalid":0}}'`);
       }
 
       if (citedTthcCodes.length > 0) {
@@ -10567,7 +10615,7 @@
       evalLines.push(
         "",
         "# Step 2a: Compute combined live faithfulness score (statutes + cited TTHC) and POST to Langfuse Scores API",
-        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const docTotal=r.summary?.total||0; const docOk=Math.max(0,docTotal-(r.summary?.invalid||0)); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')"`,
+        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const docTotal=Number(r.uniqueCitations||0); const docOk=Math.max(0,docTotal-Number(r.summary?.invalid||0)); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')" || exit 1`,
         `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
         `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
