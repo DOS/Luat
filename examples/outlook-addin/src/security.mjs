@@ -613,7 +613,8 @@ export function sanitizeOfficialDeepLinks(rawLinks) {
 
 /**
  * Strips unsafe ASCII control characters, normalizes Unicode non-breaking/narrow spaces
- * (`&nbsp;` / `Intl.NumberFormat`), and normalizes typographic dashes (`–`, `—`, `−`) to ASCII `-`.
+ * (`&nbsp;` / `Intl.NumberFormat`), and normalizes hyphens/en-dashes/minus (`‐`..`–`, `−`) to ASCII `-`
+ * (preserving em-dash `—` as a clause punctuation separator).
  */
 export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
   if (typeof value !== "string") return "";

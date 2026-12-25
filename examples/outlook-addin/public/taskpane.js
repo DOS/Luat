@@ -192,6 +192,31 @@ export function sanitizeEmailPayload({ subject = "", sender = "", body = "" } = 
 }
 
 /**
+ * Builds the BFF POST payload from sanitized email fields and preserves `client_truncated`
+ * when the original Outlook item exceeded the 30,000-character body limit before loading into the form.
+ */
+export function buildAuditRequestPayload(
+  { subject = "", sender = "", body = "" } = {},
+  {
+    asOfDate = "",
+    invoiceAmountVnd = undefined,
+    lang = "vi",
+    previouslyTruncated = false,
+  } = {}
+) {
+  const sanitized = sanitizeEmailPayload({ subject, sender, body });
+  const payload = {
+    ...sanitized,
+    ...(previouslyTruncated || sanitized.client_truncated ? { client_truncated: true } : {}),
+    as_of_date: String(asOfDate || "").trim() || undefined,
+    ...(invoiceAmountVnd !== undefined ? { invoice_amount_vnd: invoiceAmountVnd } : {}),
+    lang: lang === "en" ? "en" : "vi",
+  };
+  assertNoClientDosApiKey(payload);
+  return payload;
+}
+
+/**
  * Maps compliance verdict (`HOLD` / `WARN` / `ALLOW`) to CSS tone class.
  */
 export function classifyVerdictTone(decision) {
@@ -610,6 +635,7 @@ function initTaskpaneUi() {
   let itemChangedRegistered = false;
   let bffHealthMode = "connecting";
   let inMemorySessionToken = "";
+  let loadedEmailTruncated = false;
   let activeGeneration = 0;
 
   const langToggleBtn = document.getElementById("lang-toggle");
@@ -665,6 +691,7 @@ function initTaskpaneUi() {
 
   function resetAuditState({ clearEmailFields = false, keepSubmitDisabled = false } = {}) {
     activeGeneration += 1;
+    loadedEmailTruncated = false;
     if (clearEmailFields) {
       subjectInput.value = "";
       senderInput.value = "";
@@ -743,6 +770,7 @@ function initTaskpaneUi() {
       subjectInput.value = active.subject;
       senderInput.value = active.sender;
       bodyInput.value = active.body;
+      loadedEmailTruncated = Boolean(active.client_truncated);
       auditSubmitBtn.disabled = false;
       announceStatus(
         currentLang === "vi" ? "Đã đọc email Outlook (ReadItem)." : "Active Outlook email loaded (ReadItem)."
@@ -832,13 +860,19 @@ function initTaskpaneUi() {
         throw numErr;
       }
 
-      const payload = {
-        ...sanitized,
-        as_of_date: asOfInput.value.trim() || undefined,
-        ...(invoiceAmountVnd !== undefined ? { invoice_amount_vnd: invoiceAmountVnd } : {}),
-        lang: currentLang,
-      };
-      assertNoClientDosApiKey(payload);
+      const payload = buildAuditRequestPayload(
+        {
+          subject: subjectInput.value,
+          sender: senderInput.value,
+          body: bodyInput.value,
+        },
+        {
+          asOfDate: asOfInput.value,
+          invoiceAmountVnd,
+          lang: currentLang,
+          previouslyTruncated: loadedEmailTruncated,
+        }
+      );
 
       const headers = {
         "Content-Type": "application/json; charset=utf-8",

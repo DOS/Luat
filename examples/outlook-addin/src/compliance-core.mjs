@@ -120,7 +120,8 @@ function looksLikeDottedCalendarDate(rawGrouped) {
   const match = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawGrouped);
   if (!match) return false;
   const year = Number(match[1]);
-  if (year < 1900 || year > 2199) return false;
+  // Restrict to plausible document years (1990..2099) so HS Chapter 19 codes like 1901.10.20 are never dropped
+  if (year < 1990 || year > 2099) return false;
   return isValidIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
 }
 
@@ -228,31 +229,32 @@ export function extractEmailEntities(email, options = {}) {
 
   // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), capturing buyer vs supplier role
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)(?:[ \t]{1,4}hàng)?|khách[ \t]{1,4}hàng|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)(?:[ \t]{1,4}hàng)?|khách[ \t]{1,4}hàng|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     const roleText = (m[1] || "").trim().toLowerCase();
     let isBuyer = /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(roleText);
     if (!roleText) {
-      // Infer buyer role ONLY from a real line-start party heading (`Bên mua:`, `Người mua:`, `Khách hàng:`),
-      // scoped to the current block (terminated by blank line or any seller heading including `NCC:` / `Bên cung cấp:`).
-      const headingWindow = combined.slice(Math.max(0, m.index - 220), m.index);
-      const lastBlankBreak = headingWindow.lastIndexOf("\n\n");
-      const blockText = lastBlankBreak >= 0 ? headingWindow.slice(lastBlankBreak + 2) : headingWindow;
+      // Infer buyer role ONLY from a real line-start party heading in the current paragraph block
+      // (split on any blank/whitespace-only line `\r?\n[ \t]*\r?\n`). Any subsequent party heading
+      // (e.g., `Bên bán (Bên A):`, `Bên B (Bên bán):`, `Đơn vị bán hàng:`, `Bên cung cấp dịch vụ:`, `NCC:`)
+      // ends the buyer block and screens the MST as supplier.
+      const headingWindow = combined.slice(Math.max(0, m.index - 260), m.index);
+      const blocks = headingWindow.split(/\r?\n[ \t]*\r?\n/);
+      const blockText = blocks[blocks.length - 1] || "";
 
-      const buyerHeadingRe = /(?:^|\n)[ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)[ \t]{0,4}:/gi;
-      const sellerHeadingRe = /(?:^|\n)[ \t]{0,4}(?:bên[ \t]+bán|người[ \t]+bán(?:[ \t]+hàng)?|nhà[ \t]+cung[ \t]+cấp|bên[ \t]+cung[ \t]+cấp|ncc)[ \t]{0,4}:/gi;
-
-      let lastBuyerIdx = -1;
+      const partyHeadingRe =
+        /(?:^|\r?\n)[ \t]{0,4}((?:bên|người|đơn[ \t]+vị|nhà)[ \t]+[^\r\n:]{1,48}|khách[ \t]+hàng[^\r\n:]{0,24}|ncc[^\r\n:]{0,24}):/gi;
+      let lastHeading = "";
       let hm;
-      while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
-        lastBuyerIdx = hm.index;
+      while ((hm = partyHeadingRe.exec(blockText)) !== null) {
+        lastHeading = hm[1].toLowerCase();
       }
-      let lastSellerIdx = -1;
-      while ((hm = sellerHeadingRe.exec(blockText)) !== null) {
-        lastSellerIdx = hm.index;
-      }
-      if (lastBuyerIdx >= 0 && lastBuyerIdx > lastSellerIdx) {
+      if (
+        lastHeading &&
+        /(?:bên[ \t]+mua|người[ \t]+mua|đơn[ \t]+vị[ \t]+mua|khách[ \t]+hàng)/.test(lastHeading) &&
+        !/(?:bán|cung[ \t]+cấp|\bncc\b)/.test(lastHeading)
+      ) {
         isBuyer = true;
       }
     }
@@ -403,9 +405,9 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 5b. Labeled 4/6/8-digit HS codes
+  // 5b. Labeled 4/6/8-digit HS codes (accepts `:`, `#`, `-`, `–`, `—` separators)
   const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
   while ((m = labeledHsRe.exec(combined)) !== null) {
     pushHs(m[1]);
   }

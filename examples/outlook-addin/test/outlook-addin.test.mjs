@@ -40,6 +40,7 @@ import {
 } from "../src/security.mjs";
 import {
   assertNoClientDosApiKey,
+  buildAuditRequestPayload,
   classifyVerdictTone,
   DISCLAIMERS,
   parseOptionalVndInput,
@@ -280,10 +281,32 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     const errSection = renderedFailed[renderedFailed.length - 1];
     assert.equal(errSection.children[1].children[0].children[0].textContent, "WARN");
 
-    // Client-side truncation flag set before slicing
-    const oversizedPayload = sanitizeEmailPayload({ subject: "Big", body: "X".repeat(31000) });
-    assert.equal(oversizedPayload.body.length, 30000);
-    assert.equal(oversizedPayload.client_truncated, true);
+    // Client-side truncation flag preserved across readActiveOutlookItem -> buildAuditRequestPayload
+    const longOffice = {
+      CoercionType: { Text: "text" },
+      AsyncResultStatus: { Succeeded: "succeeded" },
+      context: {
+        mailbox: {
+          item: {
+            subject: "Long email",
+            from: { emailAddress: "legal@partner.example" },
+            body: {
+              getAsync(_type, cb) {
+                cb({ status: "succeeded", value: "X".repeat(31000) });
+              },
+            },
+          },
+        },
+      },
+    };
+    const longItem = await readActiveOutlookItem(longOffice);
+    assert.equal(longItem.body.length, 30000);
+    assert.equal(longItem.client_truncated, true);
+    const submitPayload = buildAuditRequestPayload(
+      { subject: longItem.subject, sender: longItem.sender, body: longItem.body },
+      { previouslyTruncated: Boolean(longItem.client_truncated) }
+    );
+    assert.equal(submitPayload.client_truncated, true);
   });
 });
 
@@ -403,10 +426,19 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.deepEqual(greetingVendor.taxCodes, ["0309998888"]);
 
     const headingRoles = extractEmailEntities({
-      body: "BÊN MUA: Công ty A\nMST: 0101234567\nNCC: Công ty B\nMST: 0309998888\nMST khách hàng: 0109999999",
+      body:
+        "BÊN MUA: Công ty A\nMST: 0101234567\n" +
+        "Bên bán (Bên A): Công ty B\nMST: 0309998888\n" +
+        "MST khách hàng: 0109999999\n \n" +
+        "Đơn vị bán hàng: Công ty C\nMST — 0312345678\n" +
+        "HS — 85171300 và 1901.10.20.",
     });
     assert.deepEqual(headingRoles.buyerTaxCodes, ["0101234567", "0109999999"]);
-    assert.deepEqual(headingRoles.taxCodes, ["0309998888"]);
+    assert.deepEqual(headingRoles.taxCodes, ["0309998888", "0312345678"]);
+    assert.deepEqual(
+      headingRoles.hsCodes.map((h) => h.code),
+      ["19011020", "85171300"]
+    );
 
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
