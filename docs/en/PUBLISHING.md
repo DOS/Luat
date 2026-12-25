@@ -2,11 +2,11 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/PUBLISHING.md)
 
-This guide documents the one-time setup, OIDC / secret configuration, GitHub Environments, opt-in repository variables, and release procedure for all **8 publication channels** of `DOS/Luat` (**7 SDK package registries + the Official MCP Registry**).
+This guide documents the one-time setup, OIDC / secret configuration, GitHub Environments, opt-in repository variables, and release procedure for all **9 publication channels** of `DOS/Luat` (**8 SDK package registries + the Official MCP Registry**).
 
 All automated publishing jobs in [`.github/workflows/release.yml`](../.github/workflows/release.yml) and [`.github/workflows/mcp-registry-publish.yml`](../.github/workflows/mcp-registry-publish.yml) are **strictly opt-in** (disabled by default) and prefer **keyless OIDC Trusted Publishing** wherever the target registry supports it.
 
-> **Rollout Status Note:** All 8 channels are wired in workflows today: Channels 1–2 (`npm`, `PyPI`) and Channels 4–7 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`) are wired as strictly opt-in jobs in `.github/workflows/release.yml`, Channel 3 (`Go Module Proxy`) is tag-driven (`sdks/go/v<ver>`), and Channel 8 (`Official MCP Registry`) is wired in `.github/workflows/mcp-registry-publish.yml`. Note that `publish-npm` and `publish-pypi` in `release.yml` do not yet declare `environment:` (see §3.1–3.2 before registering Trusted Publishers with an environment name), whereas `publish-nuget`, `publish-crates`, `publish-maven`, and `publish-packagist` bind directly to their dedicated GitHub Environments.
+> **Rollout Status Note:** All 9 channels are wired in workflows today: Channels 1–2 (`npm`, `PyPI`) and Channels 4–8 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`, `RubyGems.org`) are wired as strictly opt-in jobs in `.github/workflows/release.yml`, Channel 3 (`Go Module Proxy`) is tag-driven (`sdks/go/v<ver>`), and Channel 9 (`Official MCP Registry`) is wired in `.github/workflows/mcp-registry-publish.yml`. Note that `publish-npm` and `publish-pypi` in `release.yml` do not yet declare `environment:` (see §3.1–3.2 before registering Trusted Publishers with an environment name), whereas `publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist`, and `publish-rubygems` bind directly to their dedicated GitHub Environments.
 
 ---
 
@@ -21,7 +21,8 @@ All automated publishing jobs in [`.github/workflows/release.yml`](../.github/wo
 | 5 | **crates.io** | `dos-law` | `sdks/rust` | Wired in `release.yml` | Keyless OIDC (`rust-lang/crates-io-auth-action@v1`) or token fallback | `crates-publish` | `ENABLE_CRATES_PUBLISH=true` | None for OIDC, or `CARGO_REGISTRY_TOKEN` (secret fallback) |
 | 6 | **Maven Central Portal** | `ai.dos:dos-law` | `sdks/java` | Wired in `release.yml` | Central Portal User Token + GPG signing | `maven-central-publish` | `ENABLE_MAVEN_PUBLISH=true` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
 | 7 | **Packagist** | `dos-ai/law` | `sdks/php` | Wired in `release.yml` | `git subtree split --prefix=sdks/php` to mirror repo + webhook | `packagist-publish` | `ENABLE_PACKAGIST_PUBLISH=true` | `PACKAGIST_SPLIT_REPO` (var), `PACKAGIST_MIRROR_TOKEN` (secret), optional `PACKAGIST_USERNAME`/`PACKAGIST_API_TOKEN` |
-| 8 | **Official MCP Registry** | `ai.dos/law` | `server.json` | Wired in `mcp-registry-publish.yml` | Apex `dos.ai` DNS Ed25519 TXT + `mcp-registry-publish.yml` | `mcp-registry-publish` | `ENABLE_MCP_REGISTRY_PUBLISH=true` | `MCP_PRIVATE_KEY` (secret; none if using `io.github.DOS/luat` OIDC) |
+| 8 | **RubyGems.org** | `dos-law` | `sdks/ruby` | Wired in `release.yml` | Keyless OIDC (`rubygems/configure-rubygems-credentials@v1`) or API key fallback | `rubygems-publish` | `ENABLE_RUBYGEMS_PUBLISH=true` | None for OIDC, or `RUBYGEMS_API_KEY` (secret fallback) |
+| 9 | **Official MCP Registry** | `ai.dos/law` | `server.json` | Wired in `mcp-registry-publish.yml` | Apex `dos.ai` DNS Ed25519 TXT + `mcp-registry-publish.yml` | `mcp-registry-publish` | `ENABLE_MCP_REGISTRY_PUBLISH=true` | `MCP_PRIVATE_KEY` (secret; none if using `io.github.DOS/luat` OIDC) |
 
 ---
 
@@ -35,6 +36,7 @@ Create dedicated GitHub Environments under **`DOS/Luat` -> Settings -> Environme
 - `crates-publish`
 - `maven-central-publish`
 - `packagist-publish`
+- `rubygems-publish`
 - `mcp-registry-publish` *(currently bound in `.github/workflows/mcp-registry-publish.yml`)*
 
 Recommended protection rules for every publish environment:
@@ -107,16 +109,16 @@ Recommended protection rules for every publish environment:
 Go modules living in a monorepo subdirectory require a path-prefixed SemVer tag `sdks/go/v<ver>` alongside the root release tag `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.50.0 -m "Release Go SDK v0.50.0"
-git push origin sdks/go/v0.50.0
+git tag -a sdks/go/v0.51.0 -m "Release Go SDK v0.51.0"
+git push origin sdks/go/v0.51.0
 ```
 
 Warm the official Go Module Proxy (`proxy.golang.org`) and `pkg.go.dev` immediately after pushing the tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.50.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.51.0
 # Or via HTTP (note Go module path case-encoding: uppercase letters become !<lower>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.50.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.51.0.info"
 ```
 
 ---
@@ -240,7 +242,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Safe subtree-split push procedure (keeps tokens off URLs and avoids force-overwriting existing tags):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # e.g. v0.50.0
+TAG="${GITHUB_REF_NAME}" # e.g. v0.51.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Option A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY written to a 0600 temp file)
@@ -262,7 +264,30 @@ fi
 
 ---
 
-### 3.8 Official MCP Registry (`ai.dos/law`)
+### 3.8 RubyGems.org (`dos-law`)
+
+- **Manifest:** [`sdks/ruby/dos-law.gemspec`](../sdks/ruby/dos-law.gemspec) & [`sdks/ruby/lib/dos_law/version.rb`](../sdks/ruby/lib/dos_law/version.rb) (`name = "dos-law"`, `required_ruby_version = ">= 3.2.0"`, `license = "Apache-2.0"`, zero runtime dependencies, `rubygems_mfa_required = "true"`).
+- **Status:** Wired in `.github/workflows/release.yml` (`publish-rubygems`; gem artifact `dos-law-<ver>.gem` attached to GitHub Release).
+- **Auth:** Keyless OIDC via `rubygems/configure-rubygems-credentials@v1` (recommended) or `RUBYGEMS_API_KEY` secret fallback.
+- **Target environment:** `rubygems-publish`
+- **Target opt-in variable:** `ENABLE_RUBYGEMS_PUBLISH=true`
+
+**One-time setup (Keyless OIDC — Recommended):**
+
+1. Sign in to [rubygems.org](https://rubygems.org/) -> **Trusted Publishing** -> add a GitHub Actions publisher for `dos-law`:
+   - **Repository Owner:** `DOS`
+   - **Repository Name:** `Luat`
+   - **Workflow Filename:** `release.yml`
+   - **Environment:** `rubygems-publish`
+2. **Optional API key fallback:** Generate a scoped `push_rubygem` API key on RubyGems.org and store it as `RUBYGEMS_API_KEY` in the `rubygems-publish` environment secrets.
+3. Enable the opt-in variable:
+   ```bash
+   gh variable set ENABLE_RUBYGEMS_PUBLISH --body "true" --repo DOS/Luat
+   ```
+
+---
+
+### 3.9 Official MCP Registry (`ai.dos/law`)
 
 - **Manifest:** [`server.json`](../server.json) (`"name": "ai.dos/law"`, Official MCP Registry `2025-12-11` schema).
 - **Workflow:** [`.github/workflows/mcp-registry-publish.yml`](../.github/workflows/mcp-registry-publish.yml) (`workflow_dispatch` only; `dry_run` defaults to `true`, *wired today*).
@@ -290,7 +315,7 @@ fi
 
 ---
 
-### 3.9 Post-Release DOS Claw Auto-Announcer (Opt-In)
+### 3.10 Post-Release DOS Claw Auto-Announcer (Opt-In)
 
 - **Script & Workflows:** [`scripts/announce-dosclaw-release.mjs`](../scripts/announce-dosclaw-release.mjs), `announce-dosclaw` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) (`continue-on-error: true`, runs after `github-release` and `publish-npm`/`publish-pypi` succeed or skip), and standalone manual workflow [`.github/workflows/announce-dosclaw-release.yml`](../.github/workflows/announce-dosclaw-release.yml) (`dry_run: true` default).
 - **Companion Agent Blueprint:** [`examples/dosclaw-luat-agent-kit/`](../examples/dosclaw-luat-agent-kit/README.md) (Telegram, Zalo, Facebook & Discord release templates + 22-tool MCP legal assistant guardrails).
@@ -305,17 +330,17 @@ fi
 
 ```bash
 # Local zero-network dry-run
-node scripts/announce-dosclaw-release.mjs --tag v0.50.0 --dry-run
+node scripts/announce-dosclaw-release.mjs --tag v0.51.0 --dry-run
 
 # Manual GitHub Actions dispatch (dry_run defaults to true)
-gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.50.0 -f mode=draft -f dry_run=true
+gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.51.0 -f mode=draft -f dry_run=true
 ```
 
 ---
 
 ## 4. End-to-End Release Checklist
 
-1. **Version parity:** Bump all 7 SDK manifests (`sdks/typescript/package.json`, `sdks/python/pyproject.toml`, `sdks/go/types.go`, `sdks/dotnet/src/Dos.Law/Dos.Law.csproj`, `sdks/rust/Cargo.toml`, `sdks/java/pom.xml`, `sdks/php/src/Version.php`) and `server.json` together in a single release PR on `main`.
+1. **Version parity:** Bump all 8 SDK manifests (`sdks/typescript/package.json`, `sdks/python/pyproject.toml`, `sdks/go/types.go`, `sdks/dotnet/src/Dos.Law/Dos.Law.csproj`, `sdks/rust/Cargo.toml`, `sdks/java/pom.xml`, `sdks/php/src/Version.php`, `sdks/ruby/lib/dos_law/version.rb`) and `server.json` together in a single release PR on `main`.
 2. **Local & CI pre-flight:** Confirm all local validators (matching `release.yml`) and GitHub Actions CI checks pass on `main`:
    ```bash
    node scripts/validate-specs.mjs
@@ -328,10 +353,10 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
 3. **Tag and push:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.50.0 -m "Release v0.50.0"
-   git tag -a sdks/go/v0.50.0 -m "Release Go SDK v0.50.0"
-   git push origin v0.50.0
-   git push origin sdks/go/v0.50.0
+   git tag -a v0.51.0 -m "Release v0.51.0"
+   git tag -a sdks/go/v0.51.0 -m "Release Go SDK v0.51.0"
+   git push origin v0.51.0
+   git push origin sdks/go/v0.51.0
    ```
 4. **Monitor `release.yml`:** Verify `verify-and-build`, `github-release`, all wired opt-in publish jobs, and (when `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` succeed (approve any protected environment gates). For any channel not yet wired in `release.yml`, run its manual publish command from §3.4–3.7.
 5. **Dispatch Official MCP Registry publish:** After `@dos.ai/law@<ver>` is live on npm, dispatch `mcp-registry-publish.yml` on `main` with `dry_run=false`.
@@ -343,4 +368,5 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
    - crates.io: `curl -fsSL https://crates.io/api/v1/crates/dos-law | jq -r '.crate.max_version'`
    - Maven Central: check `https://central.sonatype.com/artifact/ai.dos/dos-law`
    - Packagist: `curl -fsSL https://repo.packagist.org/p2/dos-ai/law.json | jq -r '.packages["dos-ai/law"][0].version'`
+   - RubyGems: `curl -fsSL https://rubygems.org/api/v1/gems/dos-law.json | jq -r '.version'`
    - MCP Registry: `curl -fsSL "https://registry.modelcontextprotocol.io/v0.1/servers/ai.dos%2Flaw/versions/latest"`

@@ -1,6 +1,6 @@
-# AI Connectors & 12 Agent Skills
+# AI Connectors & 16 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **17+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **12 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **17+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **16 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ---
 
@@ -46,9 +46,9 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 
 ---
 
-## 2. 12 Agent Skills Pháp lý Việt Nam
+## 2. 16 Agent Skills Pháp lý Việt Nam
 
-Cài đặt trọn bộ **12 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
+Cài đặt trọn bộ **16 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
 
 ```bash
 npx skills add DOS/Luat
@@ -70,6 +70,10 @@ Mã nguồn đầy đủ nằm tại [`skills/`](https://github.com/DOS/Luat/tre
 | 10 | **`vn-legal-templates`** | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation` | Tra cứu và xác minh Biểu mẫu pháp lý chính thức (`https://*.gov.vn`/`vbpl.vn`/`quochoi.vn`), bắt buộc kiểm tra `effectiveness_status` theo `as_of_date` và kiểm chứng `legal_bases` |
 | 11 | **`vn-hs-tariff`** | `search_hs_codes`, `get_hs_tariff`, `check_effectiveness`, `verify_citation` | Tra cứu Mã HS (2/4/6/8 chữ số) & 21 biểu thuế XNK – 16 FTA, nhắc mẫu C/O (`co_form`), tính thuế nhập khẩu qua `POST /hs-codes/calculate`, bắt buộc mốc ngày `as_of` & kiểm chứng Nghị định gốc |
 | 12 | **`vn-admin-procedures`** | `search_procedures`, `get_procedure`, `check_effectiveness`, `verify_citation` | Tra cứu 7.145 Thủ tục hành chính (*TTHC*) đồng bộ từ `https://dichvucong.gov.vn/`, xác minh nguồn chính thức và cảnh báo độ trễ căn cứ pháp lý theo `as_of_date` |
+| 13 | **`vn-customs-co-audit`** | `search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`, `verify_citation` | Kiểm toán tờ khai hải quan VNACCS/VCIS, 21 biểu thuế XNK – 16 FTA, điều kiện C/O & tính thuế chồng tầng Nhập khẩu/TTĐB/GTGT với cổng fail-closed `HOLD`/`WARN`/`ALLOW` |
+| 14 | **`vn-hr-bhxh-41-2024`** | `search_laws`, `check_effectiveness`, `assess_regulatory_impact`, `check_obligations`, `verify_citation` | Kiểm toán hợp đồng lao động & nhóm đối tượng BHXH bắt buộc theo Bộ luật Lao động `45/2019/QH14` và Luật BHXH `41/2024/QH15` (`2025-07-01`), tách bạch VBHN & `#545` |
+| 15 | **`vn-statutory-calendar`** | `check_obligations`, `search_laws`, `check_effectiveness`, `verify_citation` | Sinh lịch nghĩa vụ thuế/BCTC kiểm toán 90 ngày/BHXH Điều 34(4) Luật `41/2024/QH15` giai đoạn 2025–2027, chuyển ngày nghỉ Điều 86 TT `80/2021/TT-BTC`, mốc Luật `108/2025/QH15` & `.ics` RFC 5545 |
+| 16 | **`vn-cloud-drive-legal-audit`** | `verify_citation`, `check_effectiveness`, `get_procedure`, `search_hs_codes` | Kiểm toán theo lô thư mục tài liệu `.docx`/`.md`/`.txt` trên Google Drive, SharePoint & Local với rào chắn mã TTHC `#545`, tách bạch VBHN, cô lập token đám mây & báo cáo SARIF 2.1.0 |
 
 ---
 

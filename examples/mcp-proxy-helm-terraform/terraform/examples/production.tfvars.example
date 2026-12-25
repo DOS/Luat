@@ -8,7 +8,7 @@ release_name     = "dos-law-mcp-gateway"
 
 # Build from examples/mcp-proxy-docker/Dockerfile and pin an immutable SHA-256 digest in your internal registry
 image_repository = "ghcr.io/your-org/dos-law-mcp-gateway"
-image_tag        = "0.50.0"
+image_tag        = "0.51.0"
 # image_digest   = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 # Strictly allowlisted DOS Legal Core MCP upstream (MCP 2025-03-26, 22 tools)

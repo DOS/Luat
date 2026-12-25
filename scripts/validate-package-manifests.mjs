@@ -2,7 +2,7 @@
 /**
  * Validates package manifests, version parity, Apache-2.0 licensing, zero runtime
  * dependencies, zero retired `law.dos.ai` references, and registry-required
- * metadata across all 7 DOS/Luat SDKs and `server.json`.
+ * metadata across all 8 DOS/Luat SDKs and `server.json`.
  *
  * Pure Node.js standard library (zero external dependencies).
  */
@@ -435,7 +435,49 @@ export function validatePackageManifests(repoRoot = REPO_ROOT) {
     recordVersion("sdks/rust/src/constants.rs (DEFAULT_USER_AGENT)", uaMatch?.[1] ?? null);
   }
 
-  // 8. Official MCP Registry manifest (server.json)
+  // 8. Ruby SDK (sdks/ruby)
+  const rubyGemspecRaw = readText("sdks/ruby/dos-law.gemspec");
+  if (rubyGemspecRaw !== null) {
+    check(
+      /spec\.name\s*=\s*["']dos-law["']/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec spec.name must be "dos-law"`
+    );
+    check(
+      /spec\.version\s*=\s*DosLaw::VERSION\b/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec spec.version must reference DosLaw::VERSION`
+    );
+    check(
+      /spec\.license\s*=\s*["']Apache-2\.0["']/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec spec.license must be "Apache-2.0"`
+    );
+    check(
+      /spec\.required_ruby_version\s*=\s*["']>=\s*3\.2(?:\.0)?["']/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec spec.required_ruby_version must be ">= 3.2.0"`
+    );
+    check(
+      /spec\.homepage\s*=\s*["']https:\/\/luat\.app["']/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec spec.homepage must be "https://luat.app"`
+    );
+    check(
+      !/\badd_(?:runtime_)?dependency\b/.test(rubyGemspecRaw),
+      `Ruby dos-law.gemspec must have zero runtime dependencies`
+    );
+  }
+  const rubyVersionRaw = readText("sdks/ruby/lib/dos_law/version.rb");
+  if (rubyVersionRaw !== null) {
+    const verMatch = rubyVersionRaw.match(/\bVERSION\s*=\s*["']([^"']+)["']/);
+    recordVersion("sdks/ruby/lib/dos_law/version.rb (VERSION)", verMatch?.[1] ?? null);
+    check(
+      rubyVersionRaw.includes('DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"'),
+      `Ruby version.rb must set DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"`
+    );
+    check(
+      rubyVersionRaw.includes('DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law"'),
+      `Ruby version.rb must set DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law"`
+    );
+  }
+
+  // 9. Official MCP Registry manifest (server.json)
   const serverJsonRaw = readText("server.json");
   if (serverJsonRaw !== null) {
     let serverJson;
@@ -482,7 +524,7 @@ function main() {
     process.exit(1);
   }
   process.stdout.write(
-    `OK: All 7 SDK package manifests & server.json passed validation at version ${result.version} (${result.checkedCount} version anchors verified, Apache-2.0, zero runtime dependencies).\n`
+    `OK: All 8 SDK package manifests & server.json passed validation at version ${result.version} (${result.checkedCount} version anchors verified, Apache-2.0, zero runtime dependencies).\n`
   );
 }
 

@@ -193,6 +193,29 @@ const javacBin = process.env.JAVAC_BIN || "javac";
 const javaBin = process.env.JAVA_BIN || "java";
 const cargoBin = process.env.CARGO_BIN || "cargo";
 
+function resolveRubyBin() {
+  const candidates = [
+    process.env.RUBY_BIN,
+    "ruby",
+    "/opt/homebrew/opt/ruby/bin/ruby",
+    "/usr/local/opt/ruby/bin/ruby",
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    const res = spawnSync(bin, ["-e", "puts RUBY_VERSION"], { encoding: "utf8" });
+    if (res.status !== 0) continue;
+    const parts = res.stdout
+      .trim()
+      .split(".")
+      .map((n) => Number.parseInt(n, 10));
+    if (parts.length >= 2 && (parts[0] > 3 || (parts[0] === 3 && parts[1] >= 2))) {
+      return bin;
+    }
+  }
+  return null;
+}
+
+const rubyBin = resolveRubyBin();
+
 function buildGoConformanceRunner() {
   const tmpDir = mkdtempSync(join(tmpdir(), "luat-go-conformance-"));
   const binPath = join(
@@ -735,7 +758,7 @@ for (const axis of bmFixture.axes) {
   }
 }
 
-// 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET <-> Java <-> Rust HMAC-SHA256 interoperability + webhook receiver tests
+// 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET <-> Java <-> Rust <-> Ruby HMAC-SHA256 interoperability + webhook receiver tests
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");
 const pythonBin = process.env.PYTHON_BIN || "python3";
 
@@ -845,6 +868,16 @@ const externalRunners = [
     cwd: join(ROOT, "sdks/rust"),
     userAgentPrefix: "dos-law-rust/",
     unavailableMessage: "Rust conformance binary is unavailable (build failed)",
+  },
+  {
+    id: "ruby",
+    label: "Ruby",
+    command: rubyBin,
+    baseArgs: [join(ROOT, "sdks/ruby/bin/conformance.rb")],
+    cwd: join(ROOT, "sdks/ruby"),
+    userAgentPrefix: "dos-law-ruby/",
+    unavailableMessage:
+      "Ruby >= 3.2 runtime is unavailable (set RUBY_BIN or install Ruby >= 3.2)",
   },
 ];
 const externalRunnerById = Object.fromEntries(externalRunners.map((r) => [r.id, r]));
@@ -1012,6 +1045,7 @@ for (const peerRunner of [
   externalRunnerById.dotnet,
   externalRunnerById.java,
   externalRunnerById.rust,
+  externalRunnerById.ruby,
 ]) {
   const peerHmacOut = await runConformanceProcess(peerRunner, "hmac", {
     hmacVectors: hmacVectorsForPeers,
@@ -1150,7 +1184,7 @@ for (const peerRunner of [
   }
 }
 
-// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python + Go + PHP + .NET SDKs)
+// 6. Full 22-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python + Go + PHP + .NET + Java + Rust + Ruby SDKs)
 {
   const mcpManifest = readJson("mcp/tools.json");
   const expectedApiKey = "dos_sk_conformance_mock_key";
@@ -1162,6 +1196,7 @@ for (const peerRunner of [
     dotnet: new Set(),
     java: new Set(),
     rust: new Set(),
+    ruby: new Set(),
   };
   let notificationsInitializedCount = 0;
 
@@ -1396,7 +1431,7 @@ print(json.dumps({"called": seen}))
       assert(calledToolsByClient.py.size === 22, "Python MCP did not cover all 22 tools");
     }
 
-    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 22 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET + Java + Rust + Ruby MCP clients across all 22 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
@@ -1426,8 +1461,8 @@ print(json.dumps({"called": seen}))
     }
 
     assert(
-      notificationsInitializedCount === 7,
-      `Expected 7 notifications/initialized handshakes (TS + Python + Go + PHP + .NET + Java + Rust), got ${notificationsInitializedCount}`
+      notificationsInitializedCount === 8,
+      `Expected 8 notifications/initialized handshakes (TS + Python + Go + PHP + .NET + Java + Rust + Ruby), got ${notificationsInitializedCount}`
     );
   } finally {
     await new Promise((resolveClose) => mcpServer.close(resolveClose));
@@ -2543,6 +2578,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     dotnet: new Set(),
     java: new Set(),
     rust: new Set(),
+    ruby: new Set(),
   };
   let activeRestSdk = "ts";
   const restServerErrors = [];
@@ -4161,7 +4197,7 @@ print(json.dumps({"ok": True}))
       `Python 37-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET + Java + Rust clients across all 37 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust + Ruby clients across all 37 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -4190,7 +4226,7 @@ print(json.dumps({"ok": True}))
       }
     }
 
-    for (const sdkName of ["ts", "py", "go", "php", "dotnet", "java", "rust"]) {
+    for (const sdkName of ["ts", "py", "go", "php", "dotnet", "java", "rust", "ruby"]) {
       for (const route of expectedRestRoutes) {
         assert(
           seenRestRoutes[sdkName].has(route),
@@ -4238,5 +4274,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 37-endpoint REST v1 E2E (incl. binary .docx, HS tariffs & TTHC procedures), 22-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 8-SDK (TS/Python/Go/PHP/.NET/Java/Rust/Ruby) Canonical URI & TaxCode parity, byte-identical 8-SDK HMAC interop, webhook receivers, 37-endpoint REST v1 E2E (incl. binary .docx, HS tariffs & TTHC procedures), 22-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

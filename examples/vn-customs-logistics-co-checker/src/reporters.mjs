@@ -47,7 +47,7 @@ export function formatMarkdownReport(report, extraSecrets = []) {
   out.push(`# Vietnam Customs HS & FTA C/O Batch Compliance Report`);
   out.push("");
   out.push(`- **Batch Gate Decision:** \`${safe.decision ?? "HOLD"}\``);
-  out.push(`- **Mode:** \`${safe.mode ?? "offline"}\` | **Starter Version:** \`${safe.version ?? "0.50.0"}\``);
+  out.push(`- **Mode:** \`${safe.mode ?? "offline"}\` | **Starter Version:** \`${safe.version ?? "0.51.0"}\``);
   if (safe.declaration_id) {
     out.push(`- **Declaration / Batch ID:** \`${escapeMarkdownCell(safe.declaration_id)}\``);
   }

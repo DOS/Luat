@@ -2857,7 +2857,7 @@ final class DosLawMobileClient {
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'dos-law-flutter-starter/0.50.0',
+        'dos-law-flutter-starter/0.51.0',
       );
 
       for (final entry in config.defaultHeaders.entries) {

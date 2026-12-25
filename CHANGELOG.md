@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-25
+
+### Added
+- **Zero-Dependency Ruby 3.2+ SDK (`sdks/ruby/`, `dos-law` gem, `#650`, PR `#656`):** Added the 8th official zero-dependency SDK (`Apache-2.0`, pure Ruby 3.2+ stdlib — compatible through Ruby 4.0, zero runtime dependencies, zero removed stdlib gems) covering all **37 OpenAPI REST v1 operations** (`DosLaw::Client`, bounded `429`/`503` retries, binary `.docx` download, `CATALOG_QUERY_MAX_LENGTH = 160` guard), all **22 `MCP 2025-03-26` Streamable HTTP tools** (`DosLaw::McpClient`, JSON + SSE), Canonical ELI/AKN URI & `VBHN` (`is_consolidated_legal_doc_ref`) helpers, Vietnam `TaxCode` validation, constant-time `HMAC-SHA256` Legal Watch webhook verification, `bin/conformance.rb`, pure-Ruby `test/run_tests.rb`, and `tests/ruby-sdk-contract.test.mjs` wired into CI.
+- **Zero-Dependency Ruby on Rails & Rack Enterprise Legal Compliance & HMAC Webhook Starter (`examples/ruby-rails/`, `#651`, PR `#657`):** Added zero-dependency Ruby 3.2+ Rails/Rack enterprise compliance & webhook starter (`DosLawRails::RackWebhookMiddleware`, `DosLawWebhookVerifier`, bounded `WebhookReplayCache`, `LegalComplianceGuard`, `DemoServer`, Rails initializer/controller templates) enforcing `EXECUTION_GATE_BLOCKED`, `VBHN` primary-source separation, `#11148` `impact_basis`/`operative_amending_acts`, HS/FTA & DVCQG TTHC (`HOLD_DRIFT_DETECTED`) guards, HTTP `413` payload limits, `no-store`/`nosniff` headers, pure-stdlib Minitest suite, and `tests/ruby-rails.test.mjs` wired into CI.
+- **4 New Vietnam Enterprise Agent Skills (`skills/`, `12 -> 16` Skills) & Docs Portal `#statutory-deadline-explorer` (`site/`, `#653`, PR `#655`):** Expanded `skills/` to **16 Agent Skills** (`YAML.safe_load` valid, verified by `tests/skills-16-parity.test.mjs`) adding `vn-customs-co-audit`, `vn-hr-bhxh-41-2024`, `vn-statutory-calendar`, and `vn-cloud-drive-legal-audit`; embedded the 100% client-side, zero-network **Interactive Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer** (`#statutory-deadline-explorer` — 2025–2027 schedules, Circular `80/2021/TT-BTC` Art. 86 holiday rollover, BHXH `41/2024/QH15` Art. 34(4), 90-day audited FS, Law `108/2025/QH15`, live RFC 5545 `.ics` CRLF + 75-octet preview/download) and P2 EN i18n/a11y/custom-URI polish on `#regulatory-impact-playground`.
+- **4-Gate Real-World QA Workflow (`CONTRIBUTING.md`, PR `#649`):** Documented the 4-Gate Real-World QA protocol (real-browser dogfooding, live `.env` preflight, desktop/mobile visual UX audit, and risk-tiered dual review) in `CONTRIBUTING.md`.
+
+### Fixed
+- **Wave `v0.50.0` Starters P2 Hardening Sweep (`#652`, PR `#658`):** Hardened `examples/vn-hr-labor-bhxh-compliance/`, `examples/vn-statutory-deadline-calendar/`, `examples/cloud-drive-legal-folder-auditor/`, and `examples/vn-customs-logistics-co-checker/` across edge-case date/threshold validation, security boundaries, and deterministic reporting.
+
+### Changed
+- **8-SDK Cross-Conformance, Ruby CI & RubyGems OIDC Release Wiring, Bilingual GitBook/Portal Sync & Atomic `0.51.0` Prep (`#654`):** Integrated `sdks/ruby/bin/conformance.rb` into `scripts/run-conformance.mjs` (**8-SDK parity**: TS/Python/Go/PHP/.NET/Java/Rust/Ruby), expanded `scripts/validate-package-manifests.mjs` & `tests/multi-registry-publishing.test.mjs` to all **8 SDKs / 9 channels**, added the `ruby-sdk` CI job + Ruby 3.3 setup in `conformance` & `release.yml` (attaching `dos-law-0.51.0.gem` + opt-in `publish-rubygems` OIDC job via `ENABLE_RUBYGEMS_PUBLISH`), synced counts (`7 -> 8 SDKs`, `12 -> 16 Agent Skills`) across `README*.md`, `ROADMAP*.md`, `examples/README.md`, `docs/{,vi/}README.md`, `docs/{,vi/}PUBLISHING.md`, `docs/{,vi/}ecosystem/*`, synced `docs/en/**`, rebuilt `site/**`, and atomically bumped all active version anchors across SDKs, starters, skills, connectors, workflows, extensions, and tests to `0.51.0`.
+
 ## [0.50.0] - 2026-12-25
 
 ### Added

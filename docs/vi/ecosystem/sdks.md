@@ -1,10 +1,10 @@
-# 7 SDK chính thức & CLI `dos-law-check`
+# 8 SDK chính thức & CLI `dos-law-check`
 
-Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.50.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
+Toàn bộ **8 SDK chính thức** trong `DOS/Luat` (`v0.51.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**8-SDK Cross-Conformance**).
 
 ---
 
-## 1. Bảng tổng hợp 7 SDK không phụ thuộc ngoài
+## 1. Bảng tổng hợp 8 SDK không phụ thuộc ngoài
 
 | Ngôn ngữ | Tên gói / Module | Phiên bản runtime | Thành phần chính | Mã nguồn |
 |---|---|---|---|---|
@@ -15,8 +15,9 @@ Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.50.0`, giấy phép `Ap
 | **C# / .NET** | **`Dos.Law` & `Dos.Law.Cli`** | .NET `8+` | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier`, `LawConstants`, CLI `Dos.Law.Cli` (`dos-law-check` global tool: `doctor`, `mcp-test`, `templates`, `catalog`, 100% .NET BCL) | [`sdks/dotnet/`](https://github.com/DOS/Luat/tree/main/sdks/dotnet) |
 | **Java / Kotlin** | **`ai.dos:dos-law`** | Java `17+` / Kotlin | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier` (100% `java.net.http` & JDK stdlib), CLI `dos-law-check` (`ai.dos.law.DosLawCheckCli`: `doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/java/`](https://github.com/DOS/Luat/tree/main/sdks/java) |
 | **Rust** | **`dos-law`** | Rust `1.75+` | `DosLawClient`, `DosLawMcpClient`, Canonical URI, `TaxCode`, `verify_webhook_signature`, binary CLI `dos-law-check` (`doctor`, `mcp-test`, `templates`, `catalog`, 0 phụ thuộc ngoài) | [`sdks/rust/`](https://github.com/DOS/Luat/tree/main/sdks/rust) |
+| **Ruby** | **`dos-law`** *(gem, `require "dos_law"`)* | Ruby `3.2+` (tới `4.0`) | `DosLaw::Client` (37 tuyến REST), `DosLaw::McpClient` (22 công cụ JSON+SSE), `DosLaw::Uri` & `VBHN`, `DosLaw::TaxCode`, `DosLaw::Webhooks` (`HMAC-SHA256` hằng thời gian, 0 phụ thuộc ngoài) | [`sdks/ruby/`](https://github.com/DOS/Luat/tree/main/sdks/ruby) |
 
-### Đảm bảo kỹ thuật chung trên cả 7 SDK
+### Đảm bảo kỹ thuật chung trên cả 8 SDK
 - **Độ phủ đầy đủ:** Hỗ trợ REST API v1 (`https://api.dos.ai/v1/law`) và Remote MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`).
 - **Tự động thử lại an toàn:** Exponential backoff + tôn trọng header `Retry-After` cho lỗi `429` và `503`.
 - **Xác minh Webhook `HMAC-SHA256` chuẩn hóa:** So sánh chữ ký theo thời gian hằng (*constant-time*), chống tấn công phát lại (*replay attack*) trong cửa sổ ±5 phút (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`).

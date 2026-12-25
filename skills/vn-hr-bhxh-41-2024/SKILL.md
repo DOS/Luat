@@ -5,7 +5,7 @@ description: "Audit Vietnamese labor contract templates, HR policies, and employ
 
 # Vietnam HR, Labor Code `45/2019` & BHXH `41/2024/QH15` Compliance Audit (`api.dos.ai/mcp/law`)
 
-Audit Vietnamese employment contracts, HR handbooks, and employee onboarding batches across the **Labor Code `45/2019/QH14`** (`vn/bl/2019/45-2019-qh14`), **Decree `145/2020/NĐ-CP`** (`vn/nd/2020/145-nd-cp`), **Resolution `17/2022/UBTVQH15`**, and the **Social Insurance Law transition (`58/2014/QH13` -> `41/2024/QH15`, effective `2025-07-01`)** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.50.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Audit Vietnamese employment contracts, HR handbooks, and employee onboarding batches across the **Labor Code `45/2019/QH14`** (`vn/bl/2019/45-2019-qh14`), **Decree `145/2020/NĐ-CP`** (`vn/nd/2020/145-nd-cp`), **Resolution `17/2022/UBTVQH15`**, and the **Social Insurance Law transition (`58/2014/QH13` -> `41/2024/QH15`, effective `2025-07-01`)** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.51.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

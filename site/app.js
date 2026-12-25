@@ -7425,7 +7425,7 @@
         params: {
           protocolVersion: "2025-03-26",
           capabilities: {},
-          clientInfo: { name: "dos-luat-usage-plan", version: "0.50.0" },
+          clientInfo: { name: "dos-luat-usage-plan", version: "0.51.0" },
         },
       });
       const initializedPayload = JSON.stringify({
@@ -17170,7 +17170,7 @@
     const logicalLines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//DOS Legal Core//VN Statutory Deadline Calendar 0.50.0//EN",
+      "PRODID:-//DOS Legal Core//VN Statutory Deadline Calendar 0.51.0//EN",
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
       `X-WR-CALNAME:${escapeStatutoryIcsText(calName)}`,

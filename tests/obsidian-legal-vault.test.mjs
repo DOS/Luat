@@ -72,7 +72,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/obsidian-legal-vault repo-level contract (Issue #553)", () => {
-  it("contains all required starter files and valid zero-dependency manifests pinned at 0.50.0", () => {
+  it("contains all required starter files and valid zero-dependency manifests pinned at 0.51.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -81,7 +81,7 @@ describe("examples/obsidian-legal-vault repo-level contract (Issue #553)", () =>
     }
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.50.0");
+    assert.equal(pkg.version, "0.51.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(
@@ -97,13 +97,13 @@ describe("examples/obsidian-legal-vault repo-level contract (Issue #553)", () =>
 
     const manifest = JSON.parse(readFileSync(join(STARTER_DIR, "manifest.json"), "utf8"));
     assert.equal(manifest.id, "dos-law-citation-auditor");
-    assert.equal(manifest.version, "0.50.0");
+    assert.equal(manifest.version, "0.51.0");
     assert.equal(manifest.authorUrl, "https://luat.app/");
     assert.equal(manifest.isDesktopOnly, false);
     assert.match(manifest.description, /Not legal.*advice/i);
 
     const versions = JSON.parse(readFileSync(join(STARTER_DIR, "versions.json"), "utf8"));
-    assert.equal(versions["0.50.0"], manifest.minAppVersion);
+    assert.equal(versions["0.51.0"], manifest.minAppVersion);
 
     // Ensure every plugin-loaded module is free of `node:*` imports for Obsidian Mobile compatibility
     for (const rel of MOBILE_SAFE_PLUGIN_FILES) {

@@ -4,14 +4,14 @@
 # as a MASKED and PROTECTED GitLab CI/CD variable (Settings -> CI/CD -> Variables).
 # Never print or expose `$DOS_API_KEY` in job scripts.
 #
-# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.50.0
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.51.0
 
 .dos_legal_citation_audit:
   stage: test
   image: node:22-alpine
   variables:
     DOS_LAW_BASE_URL: "https://api.dos.ai/v1/law"
-    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.50.0"
+    DOS_LAW_CLI_PACKAGE: "@dos.ai/law@0.51.0"
     DOS_LEGAL_GATE_SCRIPT: "workflows/gitlab-ci/scripts/gitlab-legal-gate.mjs"
     DOS_CITATION_PATHS: "contracts/**/*.md,policies/**/*.md,docs/**/*.md"
     DOS_AS_OF_DATE: ""

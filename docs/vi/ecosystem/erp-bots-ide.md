@@ -1,6 +1,6 @@
 # ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE
 
-Bộ mẫu tích hợp hoàn chỉnh (zero-dependency, sẵn sàng kiểm thử offline) giúp kết nối **DOS Legal Core** trực tiếp vào phần mềm kế toán – ERP phổ biến tại Việt Nam, kênh chat nội bộ doanh nghiệp, 5 khung backend doanh nghiệp và công cụ làm việc hằng ngày của lập trình viên.
+Bộ mẫu tích hợp hoàn chỉnh (zero-dependency, sẵn sàng kiểm thử offline) giúp kết nối **DOS Legal Core** trực tiếp vào phần mềm kế toán – ERP phổ biến tại Việt Nam, kênh chat nội bộ doanh nghiệp, 6 khung backend doanh nghiệp và công cụ làm việc hằng ngày của lập trình viên.
 
 ---
 
@@ -31,7 +31,7 @@ Toàn bộ 5 bot đều không phụ thuộc thư viện nặng, hỗ trợ nh�
 
 ---
 
-## 3. 5 Enterprise Backend Framework Starters
+## 3. 6 Enterprise Backend Framework Starters
 
 Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính thức của từng ngôn ngữ (kèm endpoint xác minh webhook `HMAC-SHA256`, tra cứu song thời, kiểm tra rủi ro hóa đơn và bộ bảo vệ Mã HS/FTA & độ trễ căn cứ pháp lý TTHC fail-closed):
 
@@ -42,6 +42,7 @@ Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính th
 | **ASP.NET Core** | C# / .NET 8+ (`Dos.Law`) | [`examples/dotnet-aspnet-core/`](https://github.com/DOS/Luat/tree/main/examples/dotnet-aspnet-core) |
 | **Java Spring Boot** | Java 17+ / Kotlin (`ai.dos:dos-law`) | [`examples/java-spring-boot/`](https://github.com/DOS/Luat/tree/main/examples/java-spring-boot) |
 | **Rust Axum** | Rust 1.75+ (`dos-law`) | [`examples/rust-axum/`](https://github.com/DOS/Luat/tree/main/examples/rust-axum) |
+| **Ruby on Rails / Rack** | Ruby 3.2+ (`dos-law` gem) | [`examples/ruby-rails/`](https://github.com/DOS/Luat/tree/main/examples/ruby-rails) |
 
 ---
 
@@ -74,7 +75,7 @@ Các dự án mẫu chuẩn sản xuất sử dụng trực tiếp SDK chính th
 
 ## Tài liệu liên quan
 
-- [7 SDK chính thức & CLI `dos-law-check`](./sdks.md)
+- [8 SDK chính thức & CLI `dos-law-check`](./sdks.md)
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./automation-workflows.md)
 - [Giám sát Production, OpenTelemetry & SLO](../observability.md)
 - [Xác thực & Bảo mật Webhook (`HMAC-SHA256`)](../authentication.md)
