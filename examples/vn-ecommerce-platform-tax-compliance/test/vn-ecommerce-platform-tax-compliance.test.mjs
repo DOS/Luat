@@ -657,6 +657,10 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
         "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 117/2025/NĐ-CP.",
         "The platform withholds VAT/PIT for household sellers and does not withhold VAT/PIT for corporate sellers.",
+        "Corporate sellers issue their own e-invoices and are not withheld under Decree 117/2025/NĐ-CP.",
+        "Doanh nghiệp tự kê khai và không bị khấu trừ thuế.",
+        "The platform does not withhold seller payouts for more than 7 days.",
+        "Shipping fees are not deducted from seller payouts.",
         "Sàn khấu trừ thuế cho hộ kinh doanh và không khấu trừ thuế đối với doanh nghiệp.",
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
@@ -759,10 +763,11 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       );
     }
 
-    // Reverse-order EN & VI presumptive tax continuation clauses must trigger Law 108 HOLD
+    // Reverse-order & compound EN/VI presumptive tax continuation clauses must trigger Law 108 HOLD
     for (const badPresumptive of [
       "Hộ kinh doanh tiếp tục áp dụng thuế khoán.",
       "Household sellers continue to pay presumptive tax.",
+      "Presumptive tax remains applicable and household sellers do not need e-invoices.",
     ]) {
       const res = await auditPolicyDocument({
         content: `MOIT online.gov.vn & refund policy.\n${badPresumptive}`,

@@ -1481,44 +1481,6 @@ export class DosLawEcommerceClient {
       };
     }
 
-    if (isVbhn) {
-      return {
-        ...citation,
-        mode: "live",
-        asOfDate: validDate,
-        docNumber,
-        canonicalUri: firstUri,
-        verdict: "vbhn_non_operative",
-        status: "VBHN_NON_OPERATIVE",
-        severity: "medium",
-        verified: true,
-        superseded: false,
-        isVbhn: true,
-        resolvedUrl,
-        warnings: [VBHN_WARNING.en],
-        finding: {
-          source: "citation",
-          ruleId: "citation-vbhn-non-operative",
-          category: "vbhn_separation",
-          severity: "medium",
-          line: citation.line ?? null,
-          orderId: citation.orderId || null,
-          sellerId: citation.sellerId || null,
-          excerpt: citation.claimText || citation.raw,
-          title: {
-            en: `Non-operative consolidated text (VBHN) cited: ${docNumber}`,
-            vi: `Trích dẫn Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${docNumber}`,
-          },
-          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
-          remediation: {
-            en: "Cite the operative primary Law/Decree and amending acts directly.",
-            vi: "Viện dẫn trực tiếp Luật/Nghị định gốc và các văn bản sửa đổi, bổ sung.",
-          },
-          statutoryRefs: [docNumber],
-        },
-      };
-    }
-
     if (verdict === "partially_supported") {
       return {
         ...citation,
@@ -1531,7 +1493,7 @@ export class DosLawEcommerceClient {
         severity: "medium",
         verified: false,
         superseded: false,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
         finding: {
@@ -1578,7 +1540,7 @@ export class DosLawEcommerceClient {
         severity: "high",
         verified: false,
         superseded: false,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
         finding: {
@@ -1601,6 +1563,44 @@ export class DosLawEcommerceClient {
           remediation: {
             en: "Verify exact statute and effective period directly on https://luat.app/.",
             vi: "Đối chiếu trực tiếp văn bản và thời điểm hiệu lực trên https://luat.app/.",
+          },
+          statutoryRefs: [docNumber],
+        },
+      };
+    }
+
+    if (isVbhn) {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber,
+        canonicalUri: firstUri,
+        verdict: "vbhn_non_operative",
+        status: "VBHN_NON_OPERATIVE",
+        severity: "medium",
+        verified: true,
+        superseded: false,
+        isVbhn: true,
+        resolvedUrl,
+        warnings: [VBHN_WARNING.en],
+        finding: {
+          source: "citation",
+          ruleId: "citation-vbhn-non-operative",
+          category: "vbhn_separation",
+          severity: "medium",
+          line: citation.line ?? null,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Non-operative consolidated text (VBHN) cited: ${docNumber}`,
+            vi: `Trích dẫn Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${docNumber}`,
+          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          remediation: {
+            en: "Cite the operative primary Law/Decree and amending acts directly.",
+            vi: "Viện dẫn trực tiếp Luật/Nghị định gốc và các văn bản sửa đổi, bổ sung.",
           },
           statutoryRefs: [docNumber],
         },
@@ -3247,7 +3247,7 @@ function auditPolicyClauses(text, asOfDate) {
       /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)|not\s+be\s+(?:withheld|deducted)|no\s+vat\/pit\s+withholding)/iu;
     const noWithholdViVerbRe =
       /không\s+(?:được\s+|bị\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
-    const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax\b)/iu;
+    const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
@@ -3257,23 +3257,36 @@ function auditPolicyClauses(text, asOfDate) {
       /(?:\b(?:any|all|every)\s+sellers?\b|(?:(?<!\p{L})(?:mọi|tất\s+cả(?:\s+các)?)\s+người\s+bán(?!\p{L})))/iu;
     let noWithholdHit = null;
     for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
-      const clauses = normalizeCitationText(lines[i]).split(
-        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))|\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|không|withholds?|deducts?|khấu\s+trừ))/iu
+      const majorClauses = normalizeCitationText(lines[i]).split(
+        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
       );
-      for (const clause of clauses) {
-        const matchesNoWithhold =
-          noWithholdEnRe.test(clause) || (noWithholdViVerbRe.test(clause) && taxNounRe.test(clause));
-        if (!matchesNoWithhold) continue;
-        if (nonPaymentPlatformRe.test(clause)) continue;
-        if (
-          corporateExclusionRe.test(clause) &&
-          !mentionsHkdOrIndividualRe.test(clause) &&
-          !universalSellerRe.test(clause)
-        ) {
-          continue;
+      for (const major of majorClauses) {
+        const subClauses = major.split(
+          /\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|không|withholds?|deducts?|khấu\s+trừ))/iu
+        );
+        for (let s = 0; s < subClauses.length; s += 1) {
+          const clause = subClauses[s];
+          const prev = s > 0 ? subClauses[s - 1] : "";
+          const hasExplicitScope =
+            corporateExclusionRe.test(clause) ||
+            mentionsHkdOrIndividualRe.test(clause) ||
+            universalSellerRe.test(clause) ||
+            nonPaymentPlatformRe.test(clause);
+          const scopeContext = !hasExplicitScope && prev ? `${prev} ${clause}` : clause;
+          const matchesVerb = noWithholdEnRe.test(clause) || noWithholdViVerbRe.test(clause);
+          if (!matchesVerb || !taxNounRe.test(clause)) continue;
+          if (nonPaymentPlatformRe.test(scopeContext)) continue;
+          if (
+            corporateExclusionRe.test(scopeContext) &&
+            !mentionsHkdOrIndividualRe.test(scopeContext) &&
+            !universalSellerRe.test(scopeContext)
+          ) {
+            continue;
+          }
+          noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+          break;
         }
-        noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
-        break;
+        if (noWithholdHit) break;
       }
     }
     if (noWithholdHit) {
@@ -3352,7 +3365,7 @@ function auditPolicyClauses(text, asOfDate) {
     const continuationRe =
       /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/iu;
     const negatedContinuationRe =
-      /(?:\b(?:no\s+longer|does\s+not|do\s+not|will\s+not|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
+      /(?:\b(?:no\s+longer|(?:does|do|will|shall)\s+not\s+(?:continue|remain|apply)|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
     let presumptiveHit = null;
     for (let i = 0; i < lines.length && !presumptiveHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
