@@ -1,0 +1,36 @@
+{
+  "name": "vn-accounting-einvoice-bridge",
+  "version": "0.47.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM E-Invoice & MST compliance bridge starter for MISA AMIS Accounting/meInvoice, Fast Accounting, and Base.vn Workflow calling DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/bridge.mjs",
+  "bin": {
+    "dos-vn-accounting-bridge": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs --serve",
+    "start:offline": "node src/cli.mjs --serve --offline --audit-only",
+    "demo:offline": "node src/cli.mjs --offline",
+    "demo:json": "node src/cli.mjs --offline --json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "misa-amis",
+    "meinvoice",
+    "fast-accounting",
+    "base-vn",
+    "einvoice",
+    "mst-risk",
+    "tthc",
+    "dvcqg",
+    "compliance",
+    "dos-ai"
+  ]
+}

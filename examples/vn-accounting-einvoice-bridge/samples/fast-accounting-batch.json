@@ -1,0 +1,51 @@
+{
+  "batch_id": "FAST-AP-20260715-01",
+  "ma_dvcs": "FAST-HQ-HCM",
+  "vouchers": [
+    {
+      "stt_rec": "AP202607150001",
+      "ma_ct": "PN1",
+      "ma_kh": "NCC001",
+      "ten_kh": "CÔNG TY CỔ PHẦN GIẢI PHÁP DOANH NGHIỆP MẪU",
+      "ma_so_thue": "0101234567",
+      "ky_hieu": "1C26TBB",
+      "so_hd": "00002101",
+      "ngay_hd": "15/07/2026",
+      "loai_hd": "01GTKT",
+      "tong_tien": 12500000,
+      "ht_tt": "CK"
+    },
+    {
+      "stt_rec": "AP202607150002",
+      "ma_ct": "PN1",
+      "ma_kh": "NCC002",
+      "ten_kh": "CÔNG TY TNHH THƯƠNG MẠI MẪU HỒ SƠ GIẢI TRÌNH",
+      "ma_so_thue": "0312345678",
+      "ky_hieu": "1C26TCC",
+      "so_hd": "00000918",
+      "ngay_hd": "2026-07-10",
+      "loai_hd": "vat_einvoice",
+      "tong_tien": 6200000,
+      "ht_tt": "Chuyển khoản",
+      "cited_documents": [
+        {
+          "cited_doc_number": "08/VBHN-BTC",
+          "claim_text": "Tham chiếu Văn bản hợp nhất về hóa đơn điện tử"
+        }
+      ]
+    },
+    {
+      "stt_rec": "AP202607150003",
+      "ma_ct": "PN1",
+      "ma_kh": "NCC003",
+      "ten_kh": "CÔNG TY TNHH RỦI RO MẪU",
+      "ma_so_thue": "0309999999",
+      "ky_hieu": "1C26TDD",
+      "so_hd": "00000305",
+      "ngay_hd": "2026-07-12",
+      "loai_hd": "vat_einvoice",
+      "tong_tien": 4200000,
+      "ht_tt": "Chuyển khoản"
+    }
+  ]
+}
