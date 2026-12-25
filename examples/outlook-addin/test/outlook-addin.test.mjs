@@ -1971,5 +1971,44 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(unrelatedEvidence.decision, "ALLOW");
     assert.equal(unrelatedEvidence.node_uri, null);
     assert.equal(unrelatedEvidence.replaced_by, null);
+
+    // 29. Grouped VND amounts written after `tài khoản` / `TK` are preserved while ungrouped bank accounts stay excluded
+    for (const tkAmountBody of [
+      "MST: 0101234567. Hóa đơn: phí vận chuyển 200.000 đồng. Vui lòng thanh toán vào tài khoản 12.000.000 đồng.",
+      "MST: 0101234567. Hóa đơn thanh toán qua TK 12.000.000đ.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Hóa đơn", body: tkAmountBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_000_000, `Expected 12,000,000 from: ${tkAmountBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Hóa đơn", body: tkAmountBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 30. Non-money count nouns after `triệu`/`tỷ` (`10 triệu người dùng`, `100 triệu cổ phiếu`) are NOT extracted as VND
+    const nonMoneyAudit = await auditEmailCompliance(
+      { subject: "Bản tin", body: "Nền tảng đạt 10 triệu người dùng và phát hành 100 triệu cổ phiếu." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(nonMoneyAudit.extracted.invoice_amounts_vnd, []);
+    assert.equal(nonMoneyAudit.overall_verdict, "ALLOW");
+
+    // 31. Unhyphenated 13-digit branch MST (`MST: 0309998888001`) normalizes to `0309998888-001` and screens adverse risk
+    const mst13Ext = extractEmailEntities({ subject: "Chi nhánh", body: "MST: 0309998888001" });
+    assert.deepEqual(mst13Ext.taxCodes, ["0309998888-001"]);
+    const mst13Audit = await auditEmailCompliance(
+      { subject: "Chi nhánh", body: "MST: 0309998888001" },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(mst13Audit.overall_verdict, "HOLD");
+
+    // 32. `2 đô thị` must NOT trigger false foreign-currency warning
+    const doThiExt = extractEmailEntities({
+      subject: "Quy hoạch",
+      body: "Dự án kết nối 2 đô thị lớn tại khu vực.",
+    });
+    assert.equal(doThiExt.hasForeignCurrencyAmount, false);
   });
 });
